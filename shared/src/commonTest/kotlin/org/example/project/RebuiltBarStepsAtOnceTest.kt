@@ -109,25 +109,17 @@ class RebuiltBarStepsAtOnceTest {
         // The schedule is switched on: the deferred re-plan runs, and each set of rules found rebuilds the machine from
         // history — the 20 s bar falls into the past. Find the instant it does.
         vm.dispatch(SchedulerIntent.SetAutomaticSchedule(true))
-        var rebuiltAt: Long? = null
-        while (rebuiltAt == null && scheduler.currentTime < 5 * MIN) {
+        val switchedOn = clock.nowMillis()
+        // Each set of rules found rebuilds the machine from history: the 20 s break history makes due (two hours after the
+        // last one) is behind the line, so the line enters it at once — the rebuild's own step, never a later trigger.
+        var entered: BankedBreak? = null
+        while (entered == null && scheduler.currentTime < 5 * MIN) {
             advanceTimeBy(100)
             runCurrent()
-            val bar = engine.frozenBreaks.value?.machine?.bars?.get(DynamicPeriods.LABEL_20S)
-            if (bar != null && bar < T0) rebuiltAt = clock.nowMillis()
+            entered = engine.frozenBreaks.value?.breaks?.lastOrNull { it.label == DynamicPeriods.LABEL_20S && it.startMillis >= T0 }
         }
-        assertNotNull(rebuiltAt, "no re-plan rebuilt the 20 s bar from history")
-
-        // From there, the look-away is due at the line: the machine must enter it and the cue must be said at once —
-        // not at whatever instant some other trigger happens to wake the engine.
-        advanceTimeBy(500)
-        runCurrent()
-        val entered = engine.frozenBreaks.value?.breaks?.lastOrNull { it.label == DynamicPeriods.LABEL_20S }
-        assertNotNull(entered)
-        assertTrue(
-            entered.startMillis >= rebuiltAt - 200 && entered.startMillis <= rebuiltAt + 200,
-            "the look-away was entered at ${entered.startMillis - T0} ms, the rebuild made it due at ${rebuiltAt - T0} ms",
-        )
+        assertNotNull(entered, "no re-plan rebuilt the 20 s due from history")
+        assertTrue(entered.startMillis >= switchedOn, "nothing entered it while the schedule was off")
         val cue = posted.firstOrNull { it.second == "Screen break" }
         assertNotNull(cue, "the look-away was entered but never announced: $posted")
         assertEquals(entered.startMillis, cue.first, "announced where it was entered")

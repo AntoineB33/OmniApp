@@ -26,7 +26,7 @@ class ModeSwitchingTest {
 
     /** The machine a line at a screen carries into its first look-away (due at 20 min), [intoIt] later. */
     private fun inside(intoIt: Long, events: MutableList<Event> = ArrayList()): BreakMachine.State =
-        BreakMachine.advance(BreakMachine.initial(0L, specs), 20 * MIN + intoIt, emptyList(), specs, events)
+        BreakMachine.advance(anchoredMachine(0L, specs), 20 * MIN + intoIt, emptyList(), specs, events)
 
     private fun record(machine: BreakMachine.State) = FrozenScreenBreaks(emptyList(), machine.atMillis, machine.atMillis, machine)
 
@@ -41,7 +41,7 @@ class ModeSwitchingTest {
     @Test
     fun it_cannot_go_to_mode_1_during_a_look_away_it_entered_in_mode_3() {
         // Entered by a line away (mode 3, the button); the button clears at the unlock — the line stays in mode 3.
-        var s = BreakMachine.initial(0L, specs, MODE_ON_BREAK)
+        var s = anchoredMachine(0L, specs, MODE_ON_BREAK)
         s = BreakMachine.advance(s, 20 * MIN + 5 * SEC, emptyList(), specs)
         assertEquals(DynamicPeriods.LABEL_20S, s.active?.label)
         s = BreakMachine.switchMode(s, MODE_AT_SCREEN, emptyList(), specs)
@@ -57,34 +57,14 @@ class ModeSwitchingTest {
     }
 
     @Test
-    fun the_hold_follows_the_break_the_look_away_grew_into() {
-        // The chain rule can make the look-away the start of a longer break: "it" is the break the line entered.
-        val s0 =
-            BreakMachine.initial(0L, specs).copy(
-                bars = mapOf(DynamicPeriods.LABEL_20S to 20 * MIN, DynamicPeriods.LABEL_5MIN to 20 * MIN + 10 * SEC, DynamicPeriods.LABEL_15MIN to 5 * 60 * MIN),
-            )
-        val events = ArrayList<Event>()
-        val s = BreakMachine.advance(s0, 20 * MIN + 15 * SEC, emptyList(), specs, events)
-        assertTrue(events.any { it is Event.Grew }, "$events")
-        assertEquals(MODE_ON_BREAK, BreakMachine.effectiveMode(s), "held through the pose it grew into")
-        val after = BreakMachine.advance(s, 26 * MIN, emptyList(), specs)
-        assertEquals(MODE_AT_SCREEN, BreakMachine.effectiveMode(after))
-    }
-
-    @Test
-    fun a_pose_entered_while_away_does_not_hold_a_line_that_comes_back_to_the_screen() {
-        // Only a look-away holds the line; a pose the line is inside when it comes back is removed instead (the
-        // requirements' exception to the frozen past).
-        var s = BreakMachine.initial(0L, specs, MODE_ON_BREAK)
+    fun a_line_back_at_a_screen_inside_a_pose_it_entered_away_is_covered_until_it_ends() {
+        // The three breaks induce "no screen", and nothing removes a pose: the line is inside it, covered, to its end.
+        var s = anchoredMachine(0L, specs, MODE_ON_BREAK)
         s = BreakMachine.advance(s, 61 * MIN, emptyList(), specs)
-        assertEquals(DynamicPeriods.LABEL_5MIN, s.active?.label, "the pose was entered where it fell due")
-        val events = ArrayList<Event>()
-        s = BreakMachine.switchMode(s, MODE_AT_SCREEN, emptyList(), specs, events)
-        assertTrue(events.any { it is Event.Removed })
-        assertTrue(s.active?.label != DynamicPeriods.LABEL_5MIN, "the pose is gone, and is not what holds the line")
-        // What may hold it is the 20 s break that fell due meanwhile (requirements 2026-10-05: a stretch of "no screen"
-        // no longer bars it) — and then only for its twenty seconds.
-        s = BreakMachine.advance(s, 61 * MIN + 30_000L, emptyList(), specs)
+        assertEquals(DynamicPeriods.LABEL_5MIN, BreakMachine.activesOf(s).first { it.label == DynamicPeriods.LABEL_5MIN }.label)
+        s = BreakMachine.switchMode(s, MODE_AT_SCREEN, emptyList(), specs)
+        assertEquals(MODE_ON_BREAK, BreakMachine.effectiveMode(s))
+        s = BreakMachine.advance(s, 66 * MIN, emptyList(), specs)
         assertEquals(MODE_AT_SCREEN, BreakMachine.effectiveMode(s))
     }
 }

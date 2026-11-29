@@ -22,7 +22,7 @@ object DynamicPeriods {
     /** After a >= 15-minute rest stretch (or a 5 min break), no 5 min period for an hour. */
     const val BAR_5MIN_AFTER_STRETCH_MILLIS: Long = 60L * 60_000L
 
-    /** After a >= 15-minute rest stretch, no 15 min period for two hours. */
+    /** After a >= 15-minute rest stretch, a 15 min period at least two hours on (`docs/scheduler/default_scheduler_rules.md`). */
     const val BAR_15MIN_AFTER_LONG_MILLIS: Long = 2L * 60L * 60_000L
 
     /**
@@ -205,21 +205,15 @@ object DynamicPeriods {
 
     /**
      * **Does a line in [mode] DRAG this one when it reaches it?** — pushes it onto itself as `(t_p, t_p + d]`, and
-     * goes on pushing it, because the line may not be inside it in that mode. `docs/scheduler/scheduler_requirements.md`:
-     * - **a pose, in mode 1**: *"$now line$ must not be covered by the period 'no screen'"*, and a pose comes with
-     *   one — *"If the $now line$ reaches a 5min break in mode 1, this 5min break becomes ]$now line$; $now line$ +
-     *   5min]"*. Five or fifteen minutes away from the screen is something the user must DO, so an untaken one is
-     *   owed and rides the line;
-     * - **the 20 s look-away, in mode 2**: *"The $now line$ must be in mode 1 or 3 before entering the 20s break"* —
-     *   *"If the $now line$ reaches a 20s break in mode 2, this 20s break becomes ]$now line$; $now line$ + 20s]"*.
-     *   In mode 1 the line enters it and is in mode 3 for its twenty seconds (§ *Mode switching*,
-     *   [BreakMachine.effectiveMode]); in mode 3 it simply enters it.
+     * goes on pushing it, because the line may not be inside it in that mode. `docs/scheduler/default_scheduler_rules.md`:
+     * only **the 20 s look-away, in mode 2** — it *"verifies not ('all computer shut' and 'all phone shut')"*, and mode 2
+     * is every device locked. The 5 and 15 minute breaks carry no mode condition (2026-11-29; a line at a screen dragged
+     * them until then): a line enters them where they fall.
      *
      * Keyed on the label, like every other bar rule here: [LABEL_20S] is the role of the shortest of the three,
      * not a title, so a retitled or debug-retimed account still answers this the same way.
      */
-    internal fun dragsAt(label: String, mode: Int): Boolean =
-        if (label == LABEL_20S) mode == MODE_AWAY else mode == MODE_AT_SCREEN
+    internal fun dragsAt(label: String, mode: Int): Boolean = label == LABEL_20S && mode == MODE_AWAY
 }
 
 /**

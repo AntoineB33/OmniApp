@@ -28,7 +28,7 @@ class CueSweepOrderingTest {
     private fun events(sides: List<ScreenBreak>, to: Long): List<BreakMachine.Event> {
         val specs = SchedulerDomain.dynamicPeriodSpecs(sides)
         val out = ArrayList<BreakMachine.Event>()
-        BreakMachine.advance(BreakMachine.initial(0L, specs), to, emptyList(), specs, out)
+        BreakMachine.advance(anchoredMachine(0L, specs), to, emptyList(), specs, out)
         return out
     }
 
@@ -52,7 +52,6 @@ class CueSweepOrderingTest {
             events(sides, 4 * HOUR).mapNotNull {
                 when (it) {
                     is BreakMachine.Event.Started -> it.startMillis
-                    is BreakMachine.Event.Owed -> it.atMillis
                     else -> null
                 }
             }

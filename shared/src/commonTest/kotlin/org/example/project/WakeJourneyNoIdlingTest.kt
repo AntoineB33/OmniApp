@@ -71,6 +71,18 @@ class WakeJourneyNoIdlingTest {
                 scope = CoroutineScope(Dispatchers.Unconfined),
                 screenActive = { true },
                 speak = {},
+                // One break of each kind ending where the sleep starts: what the rules count the next ones from.
+                frozenBreakStore = object : org.example.project.scheduler.persistence.FrozenScreenBreakStore {
+                    override fun loadFrozenScreenBreaks() = anchoredRecord(sleepStart)
+                    override fun saveFrozenScreenBreaks(
+                        added: List<org.example.project.scheduler.domain.BankedBreak>,
+                        untilMillis: Long,
+                        lineMillis: Long,
+                        pruneBeforeMillis: Long,
+                        removed: List<org.example.project.scheduler.domain.BankedBreak>,
+                        machine: org.example.project.scheduler.domain.BreakMachine.State?,
+                    ) {}
+                },
             )
         SchedulerReducer.tpMode = { engine.tpModeNow() }
         SchedulerReducer.scheduleHorizonEndMillis = { it + 3 * HOUR }
@@ -101,10 +113,10 @@ class WakeJourneyNoIdlingTest {
         val held = TaskTimeRange(sleepStart + 5 * MIN, sleepStart + 3 * HOUR - 10 * MIN)
         val worked = SchedulerDomain.intersectRegions(walk.record, listOf(held)).sumOf { it.endEpochMillis - it.startEpochMillis }
         assertTrue(worked > (held.endEpochMillis - held.startEpochMillis) / 2, "the held rules for mode 2 are walked: ${worked / MIN} min")
-        // …and the landing is back on the live reading: the 20 s break mode 2 dragged through the journey is entered
-        // where the line lands at a screen (requirements 2026-10-05: no stretch of "no screen" bars it), in mode 3 for
-        // its twenty seconds, and the line is at the screen after it.
-        assertEquals(DynamicPeriods.LABEL_20S, engine.frozenBreaks.value?.machine?.active?.label, "the 20 s break, and no pose grown out of it")
-        assertTrue(engine.tpModeNow(NOW + MIN) == DynamicPeriods.MODE_AT_SCREEN)
+        // …and the landing is back on the live reading: the 20 s break mode 2 held through the journey (every device shut)
+        // is entered where the line lands at a screen, in mode 3 for its twenty seconds, and the line is at the screen
+        // after it.
+        assertEquals(DynamicPeriods.LABEL_20S, engine.frozenBreaks.value?.machine?.active?.label, "the 20 s break")
+        assertTrue(engine.tpModeNow(NOW + MIN) == DynamicPeriods.MODE_AT_SCREEN, "${engine.frozenBreaks.value?.machine} ${engine.frozenBreaks.value?.breaks?.filter { it.startMillis >= NOW - 31 * HOUR }}")
     }
 }

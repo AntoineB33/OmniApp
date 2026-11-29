@@ -108,9 +108,11 @@ class CatchUpAtUnlockedScreenTest {
     fun an_app_closed_at_an_unlocked_computer_is_no_rest() {
         val (m, noScreen) = afterRestart(locked = emptyList())
         assertEquals(emptyList(), noScreen, "the stretch the app was closed at an unlocked computer is not \"no screen\"")
-        assertEquals(DynamicPeriods.LABEL_5MIN, m.drag?.label, "the 5-min break due in it is dragged by the line")
-        assertEquals(CLOSED + 10 * MIN, m.drag?.dueMillis, "…from where it fell due, in mode 1")
-        assertTrue(m.bars.getValue(DynamicPeriods.LABEL_5MIN) < T0 + HOUR, "and not barred an hour past the restart")
+        // The 5-min break due in it is taken where it fell due, in mode 1 (nothing drags a pose); no stretch of "no
+        // screen" puts the next one an hour past the restart.
+        assertEquals(null, m.drag)
+        val next5 = BreakMachine.duesOf(m)[DynamicPeriods.LABEL_5MIN]?.single()
+        assertTrue(next5 == null || next5 < T0 + HOUR, "not an hour past the restart: $next5")
     }
 
     @Test

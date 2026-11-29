@@ -57,7 +57,8 @@ class FrozenScreenBreaksTest {
         periods: List<RestrictivePeriod> = emptyList(),
         modeAt: (Long, FrozenScreenBreaks?) -> Int,
     ): FrozenScreenBreaks {
-        var frozen: FrozenScreenBreaks? = null
+        // (one break of each kind ending where the walk starts: the rules place none without an i to count from)
+        var frozen: FrozenScreenBreaks? = anchoredRecord(fromMillis, breaks)
         var now = fromMillis
         while (now <= toMillis) {
             frozen = step(frozen, now, periods, modeAt(now, frozen))
@@ -114,7 +115,7 @@ class FrozenScreenBreaksTest {
         val t0 = 100 * DAY + 9 * HOUR
         val mid = t0 + 3 * HOUR
         val atScreen = bankAlong(t0, mid, 5 * MIN) { _, _ -> DynamicPeriods.MODE_AT_SCREEN }
-        val before = atScreen.breaks.toList()
+        val before = atScreen.breaks.filter { it.startMillis >= t0 }
         assertTrue(before.isNotEmpty())
         val drawnOver = listOf(RestrictivePeriod(t0 + HOUR, mid + HOUR, PeriodKinds.NO_SCREEN, "later", closedEnd = true))
         var frozen = atScreen
@@ -123,7 +124,7 @@ class FrozenScreenBreaksTest {
             frozen = step(frozen, now, drawnOver, DynamicPeriods.MODE_AWAY)
             now += 5 * MIN
         }
-        assertEquals(before, frozen.breaks.filter { it.startMillis < mid }, "the past the line banked did not move")
+        assertEquals(before, frozen.breaks.filter { it.startMillis in t0 until mid }, "the past the line banked did not move")
         assertEquals(
             before.map { it.startMillis to it.endMillis },
             SchedulerDomain.takenScreenBreakPanels(breaks, t0, mid - 1, frozen).map { it.startEpochMillis to it.endEpochMillis },
@@ -133,37 +134,29 @@ class FrozenScreenBreaksTest {
     }
 
     @Test
-    fun a_pose_the_line_is_inside_is_removed_when_the_line_goes_back_to_the_screen() {
-        // The requirements' one exception: "when a 'screen break' period needs to get removed to satisfy its restrictive
-        // period rules". Mode 1 may not be covered by a pose, so the one the line is inside goes.
-        // At the screen until the pose falls due (owed), then away for a minute: the line enters it, and is inside it.
+    fun a_pose_the_line_is_inside_stays_when_the_line_goes_back_to_the_screen() {
+        // The poses carry no mode condition (default_scheduler_rules.md, 2026-11-29): one the line entered away is on the
+        // line, and a line coming back to a screen is inside it to its end — nothing removes it.
         val t0 = 100 * DAY + 9 * HOUR
-        var frozen: FrozenScreenBreaks? = null
+        var frozen: FrozenScreenBreaks? = anchoredRecord(t0, breaks)
         var now = t0
-        while (frozen?.machine?.drag == null) {
-            frozen = step(frozen, now, emptyList(), DynamicPeriods.MODE_AT_SCREEN)
+        while (frozen?.machine?.active?.label != DynamicPeriods.LABEL_5MIN) {
+            frozen = step(frozen, now, emptyList(), DynamicPeriods.MODE_AWAY)
             now += MIN
             check(now < t0 + 6 * HOUR) { "the case needs a pose" }
         }
-        frozen = step(frozen, now, emptyList(), DynamicPeriods.MODE_AWAY)
-        now += MIN
-        frozen = step(frozen, now, emptyList(), DynamicPeriods.MODE_AWAY)
-        val inside = frozen.breaks.last()
-        assertEquals(inside.label, frozen.machine!!.active!!.label, "the line is inside the pose it walked away to take")
+        val inside = frozen.breaks.last { it.label == DynamicPeriods.LABEL_5MIN }
         val back = step(frozen, now, emptyList(), DynamicPeriods.MODE_AT_SCREEN)
-        assertTrue(inside !in back.breaks, "the pose the line is inside is removed in mode 1")
-        assertEquals(frozen.breaks - inside, back.breaks, "and nothing else behind the line moves")
-        assertEquals(inside.label, back.machine!!.drag!!.label, "…and it is owed again")
-        val stays = step(frozen, now, emptyList(), DynamicPeriods.MODE_AWAY)
-        assertTrue(inside in stays.breaks, "an away line stays inside it")
+        assertTrue(inside in back.breaks, "the pose stays banked")
+        assertEquals(DynamicPeriods.LABEL_5MIN, back.machine!!.active?.label, "and the line is still inside it")
     }
 
     @Test
-    fun an_owed_pose_at_the_screen_is_never_banked_and_its_published_window_holds_still() {
+    fun a_pose_at_the_screen_is_banked_once_and_the_published_windows_hold_still() {
         // 2026-09-29: an owed pose chained with an overdue look-away was banked, removed and banked again at every advance,
         // and the published rules flipped each time (`ServerQuotaTest` saw the extra writes).
         val t0 = 100 * DAY + 9 * HOUR
-        var frozen: FrozenScreenBreaks? = null
+        var frozen: FrozenScreenBreaks? = anchoredRecord(t0, breaks)
         var now = t0
         var lastWindows: List<SchedulerDomain.PoseWindow>? = null
         var changes = 0
@@ -171,10 +164,6 @@ class FrozenScreenBreaksTest {
             val before = frozen?.breaks.orEmpty()
             frozen = step(frozen, now, emptyList(), DynamicPeriods.MODE_AT_SCREEN)
             assertTrue(before.all { it in frozen.breaks }, "at the screen nothing banked is ever removed again")
-            assertTrue(
-                frozen.breaks.none { it.label != DynamicPeriods.LABEL_20S },
-                "a pose owed at the screen is dragged, never banked",
-            )
             val windows = SchedulerDomain.poseWindowsBetween(breaks, now, frozen = frozen)
             if (windows != lastWindows) changes++
             lastWindows = windows
@@ -194,12 +183,12 @@ class FrozenScreenBreaksTest {
         state = SchedulerReducer.reduce(state, SchedulerIntent.SetCellTitle(row, "Work")).copy(screenBreaks = breaks)
         val tz = TimeZone.UTC
         val planned =
-            SchedulerDomain.fillSchedule(state, now, timeZone = tz, horizonMillis = to)
+            SchedulerDomain.fillSchedule(state, now, timeZone = tz, horizonMillis = to, frozenBreaks = anchoredRecord(now, breaks))
                 .filter { it.screenBreak && it.startEpochMillis >= from && it.startEpochMillis < to }
                 .map { it.title to it.startEpochMillis }
         val env = SchedulerDomain.breakEnvironment(state, now, to, tz)
         val drawn =
-            SchedulerDomain.screenBreakPanels(breaks, now, to, env.periods)
+            SchedulerDomain.screenBreakPanels(breaks, now, to, env.periods, frozen = anchoredRecord(now, breaks))
                 .filter { it.startEpochMillis >= from && it.startEpochMillis < to }
                 .map { it.title to it.startEpochMillis }
         assertTrue(planned.isNotEmpty())
@@ -211,7 +200,7 @@ class FrozenScreenBreaksTest {
         // PRD §15 "Look away now": a look-away falling due while the conducted one runs joins it (the chain rule), and the
         // next is barred for twenty minutes after it.
         val t0 = 100 * DAY + 9 * HOUR
-        var frozen: FrozenScreenBreaks? = null
+        var frozen: FrozenScreenBreaks? = anchoredRecord(t0, breaks)
         var now = t0
         while (now < t0 + 20 * MIN - 10 * SEC) {
             frozen = step(frozen, now, emptyList(), DynamicPeriods.MODE_AT_SCREEN)

@@ -1,5 +1,6 @@
 package org.example.project.scheduler
 
+import org.example.project.anchoredMachine
 import kotlinx.datetime.TimeZone
 import org.example.project.scheduler.domain.BreakMachine
 import org.example.project.scheduler.domain.DynamicPeriods
@@ -53,7 +54,7 @@ class BreakRulesShadowTest {
         println("known no-screen ahead: " + chains.joinToString { "${(it.startMillis - now) / 60_000}..${(it.endMillis - now) / 60_000} min" })
 
         // The app's machine, as the calendar draws ahead ([SchedulerDomain.screenBreakPanels]).
-        val app = measureTimedValue { BreakMachine.predictExpected(BreakMachine.initial(now, specs), until + 1, BreakMachine.chainsOf(env.periods), specs) }
+        val app = measureTimedValue { BreakMachine.predictExpected(anchoredMachine(now, specs), until + 1, BreakMachine.chainsOf(env.periods), specs) }
         val appBreaks = app.value.filter { it.endMillis > now && it.startMillis < until }.map { Triple(it.label, it.startMillis - now, it.endMillis - now) }
 
         // The rule engine's ScreenBreaks: each break is "no screen", positions in seconds after now.

@@ -359,7 +359,7 @@ class QuotaTest {
         val quota = weekly() // default resilience: 0 to sleep and to the hour before bed
         val now = T0 + 5 * DAY
         // The state as the app holds it five days in: the plan — and its nights — laid from the line on.
-        val planned = base.copy(panels = SchedulerDomain.fillSchedule(base, now, tz, horizonMillis = T0 + WEEK))
+        val planned = base.copy(panels = SchedulerDomain.fillSchedule(base, now, tz, horizonMillis = T0 + WEEK, frozenBreaks = anchoredRecord(now)))
         assertTrue(planned.panels.any { it.sleep && it.startEpochMillis > now }, "the fixture holds the nights to come")
         assertTrue(planned.panels.none { it.sleep && it.endEpochMillis < now - DAY }, "and none of the nights gone")
 
@@ -379,7 +379,7 @@ class QuotaTest {
         val tz = kotlinx.datetime.TimeZone.UTC
         val base = SchedulerState.empty().copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
         val now = T0 + 3 * DAY
-        val planned = base.copy(panels = SchedulerDomain.fillSchedule(base, now, tz, horizonMillis = T0 + WEEK))
+        val planned = base.copy(panels = SchedulerDomain.fillSchedule(base, now, tz, horizonMillis = T0 + WEEK, frozenBreaks = anchoredRecord(now)))
         assertTrue(planned.panels.any { it.screenBreak }, "the fixture's plan holds breaks ahead of the line")
         val periods = SchedulerDomain.quotaPeriods(planned, T0, T0 + WEEK, tz)
         assertTrue(periods.none { it.screenBreak }, "a break the machine placed is on one side of the line only")

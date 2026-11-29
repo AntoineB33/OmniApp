@@ -102,7 +102,7 @@ class SchedulerSleepTest {
         // user's spec makes every grey period a period accepting nobody.)
         val now = utc(2024, 1, 1, 10, 0)
         val state = soloTask().copy(sleep = SchedulerDomain.DEFAULT_SLEEP)
-        val panels = SchedulerDomain.fillSchedule(state, now, tz)
+        val panels = SchedulerDomain.fillSchedule(state, now, tz, frozenBreaks = anchoredRecord(now))
         val autos = panels.filter { it.auto && !SchedulerDomain.isLineBranch(it) } // the plan's own runs: what the rules hold for a line still at a screen there is held at the line (2026-11-06)
         val sleeps = panels.filter { it.sleep }
         assertTrue(autos.isNotEmpty() && sleeps.isNotEmpty())
@@ -120,7 +120,7 @@ class SchedulerSleepTest {
         // bed" and no task is resilient to it by default. So the plan runs up to the wind-down's start —
         // not to the sleep window's — and opens a fresh chunk on the far side of the night.
         val now = utc(2024, 1, 1, 10, 0)
-        val panels = SchedulerDomain.fillSchedule(soloTask().copy(sleep = SchedulerDomain.DEFAULT_SLEEP), now, tz)
+        val panels = SchedulerDomain.fillSchedule(soloTask().copy(sleep = SchedulerDomain.DEFAULT_SLEEP), now, tz, frozenBreaks = anchoredRecord(now))
         val autos = panels.filter { it.auto && !SchedulerDomain.isLineBranch(it) } // the plan's own runs: what the rules hold for a line still at a screen there is held at the line (2026-11-06)
         val firstNight = panels.filter { it.sleep }.minByOrNull { it.startEpochMillis }
         assertNotNull(firstNight, "no sleep window was projected")
@@ -148,7 +148,7 @@ class SchedulerSleepTest {
         val to = now + 2L * 24 * HOUR_MS
         val regions = SchedulerDomain.sleepRegions(SchedulerDomain.DEFAULT_SLEEP, now, to, tz)
         assertTrue(regions.isNotEmpty())
-        val sides = SchedulerDomain.screenBreakPanels(SchedulerDomain.DEFAULT_SCREEN_BREAKS, now, to)
+        val sides = SchedulerDomain.screenBreakPanels(SchedulerDomain.DEFAULT_SCREEN_BREAKS, now, to, frozen = anchoredRecord(now, SchedulerDomain.DEFAULT_SCREEN_BREAKS))
         regions.forEach { r ->
             assertTrue(
                 sides.any { it.startEpochMillis >= r.startEpochMillis && it.startEpochMillis < r.endEpochMillis },

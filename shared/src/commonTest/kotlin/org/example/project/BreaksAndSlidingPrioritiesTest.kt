@@ -101,7 +101,7 @@ class BreaksAndSlidingPrioritiesTest {
         assertEquals(0.6, SchedulerDomain.absoluteTaskPriorities(s, T0 + DAY)[admin]!!, 1e-9)
 
         val from = T0 - DAY
-        val panels = SchedulerDomain.fillSchedule(s, from, horizonMillis = T0 + 3 * DAY)
+        val panels = SchedulerDomain.fillSchedule(s, from, horizonMillis = T0 + 3 * DAY, frozenBreaks = anchoredRecord(from))
         fun served(id: TaskId, a: Long, b: Long): Long =
             panels.filter { it.auto && it.taskId == id }.sumOf { maxOf(0L, minOf(it.endEpochMillis, b) - maxOf(it.startEpochMillis, a)) }
         fun ratio(a: Long, b: Long): Double {
@@ -128,7 +128,7 @@ class BreaksAndSlidingPrioritiesTest {
         val shares =
             (0..4).map { step ->
                 val now = T0 + step * DAY / 4
-                val panels = SchedulerDomain.fillSchedule(s, now, horizonMillis = now + 2 * DAY)
+                val panels = SchedulerDomain.fillSchedule(s, now, horizonMillis = now + 2 * DAY, frozenBreaks = anchoredRecord(now))
                 val total = panels.filter { it.auto }.sumOf { it.endEpochMillis - it.startEpochMillis }
                 servedMillis(panels, focus).toDouble() / total
             }
@@ -146,12 +146,12 @@ class BreaksAndSlidingPrioritiesTest {
         val now = T0 + DAY / 2 // mid-transition: both arrangements are in force at once
         val s = keyframes().let { it.copy(panels = it.panels + restBefore(now)) }
         val stretch = taskId(s, "Stretch")
-        val panels = SchedulerDomain.fillSchedule(s, now, horizonMillis = now + DAY)
+        val panels = SchedulerDomain.fillSchedule(s, now, horizonMillis = now + DAY, frozenBreaks = anchoredRecord(now))
         // The breaks the line WILL meet ([SchedulerDomain.breaksTheLineWillMeet]) — what a plan is built around. In
         // mode 1 a pose the line reaches is dragged and never happens, and while one is owed it bars every look-away
         // behind it, so the plan runs straight through those (the calendar clips them out of what it draws). The rest
         // that ended just before the line leaves no pose owed, so the look-aways ahead are real stretches.
-        val bands = metBy(s, now, now + DAY)
+        val bands = metBy(s, now, now + DAY, frozen = anchoredRecord(now))
         assertTrue(bands.isNotEmpty(), "the break grid must be materialized")
         val work = panels.filter { it.auto }
         fun overlaps(p: TaskPanel, b: TaskPanel) =

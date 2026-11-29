@@ -31,7 +31,7 @@ class PoseWindowRulesTest {
 
     @Test
     fun the_rules_are_the_two_poses_placed_over_the_next_day_and_nothing_else() {
-        val rules = SchedulerDomain.poseWindowsBetween(breaks, NOW)
+        val rules = SchedulerDomain.poseWindowsBetween(breaks, NOW, frozen = anchoredRecord(NOW, breaks))
         assertTrue(rules.isNotEmpty(), "there must be rules for this to be about")
 
         // Only the poses. The 20 s look-away is assumed taken as it falls due, so it is never cued, and its
@@ -53,10 +53,10 @@ class PoseWindowRulesTest {
         // The undragged run, like every other question that is not about the line itself: the server is told
         // where the scheduler PLACED a break, never where a now-line has pushed one. Same instants the calendar
         // draws and the local cue sweep fires on.
-        val rules = SchedulerDomain.poseWindowsBetween(breaks, NOW)
+        val rules = SchedulerDomain.poseWindowsBetween(breaks, NOW, frozen = anchoredRecord(NOW, breaks))
         val bars =
             SchedulerDomain.screenBreakOccurrencesBetween(
-                breaks, NOW, NOW + SchedulerDomain.NEXT_BREAK_SEARCH_MILLIS, nowMillis = NOW,
+                breaks, NOW, NOW + SchedulerDomain.NEXT_BREAK_SEARCH_MILLIS, nowMillis = NOW, frozen = anchoredRecord(NOW, breaks),
             )
         val posesFromBars =
             bars.filter { panel -> breaks.any { it.restBreak && it.title == panel.title } }
@@ -76,10 +76,10 @@ class PoseWindowRulesTest {
         // A line away (mode 3, the mode the server is asked about) enters the first pose where it falls due; the record
         // it carries is what the set is read from, as the engine reads it.
         val mode = org.example.project.scheduler.domain.DynamicPeriods.MODE_ON_BREAK
-        val rules = SchedulerDomain.poseWindowsBetween(breaks, NOW, mode = mode)
+        val rules = SchedulerDomain.poseWindowsBetween(breaks, NOW, mode = mode, frozen = anchoredRecord(NOW, breaks))
         val first = rules.first()
         val inside = first.startMillis + 1
-        var record: org.example.project.scheduler.domain.FrozenScreenBreaks? = null
+        var record: org.example.project.scheduler.domain.FrozenScreenBreaks? = anchoredRecord(NOW, breaks)
         for (t in listOf(NOW, inside)) record = SchedulerDomain.stepScreenBreaks(breaks, record, t, emptyList(), mode).record
         val fromInside = SchedulerDomain.poseWindowsBetween(breaks, inside, mode = mode, frozen = record)
         assertTrue(
@@ -96,15 +96,15 @@ class PoseWindowRulesTest {
     fun an_account_with_no_pose_publishes_no_rules() {
         // Nothing to say is said as nothing: the server then finds no window and pass (c) never fires.
         val lookAwayOnly = listOf(ScreenBreak("20s", intervalMillis = 20 * MIN, durationMillis = 20 * SEC))
-        assertEquals(emptyList(), SchedulerDomain.poseWindowsBetween(lookAwayOnly, NOW))
-        assertEquals(emptyList(), SchedulerDomain.poseWindowsBetween(emptyList(), NOW))
+        assertEquals(emptyList(), SchedulerDomain.poseWindowsBetween(lookAwayOnly, NOW, frozen = anchoredRecord(NOW, lookAwayOnly)))
+        assertEquals(emptyList(), SchedulerDomain.poseWindowsBetween(emptyList(), NOW, frozen = anchoredRecord(NOW, emptyList())))
     }
 
     @Test
     fun the_environment_reaches_the_rules() {
         // The set is a function of the same environment the fill and the cue sweep are handed. A no-screen period ahead
-        // takes every pose falling due in it at its own start (the chain rule keeps the longest), and bars the ones
-        // after it — so the server is told exactly that.
+        // takes every pose falling due in it at its own start — both kinds there, overlapping (default_scheduler_rules.md:
+        // no chain rule) — and is the i the next ones count from — so the server is told exactly that.
         val night =
             listOf(
                 org.example.project.scheduler.domain.RestrictivePeriod(
@@ -113,9 +113,10 @@ class PoseWindowRulesTest {
                     "No screen",
                 ),
             )
-        val rules = SchedulerDomain.poseWindowsBetween(breaks, NOW, basePeriods = night)
+        val rules = SchedulerDomain.poseWindowsBetween(breaks, NOW, basePeriods = night, frozen = anchoredRecord(NOW, breaks))
         val inside = rules.filter { it.startMillis >= NOW + 90 * MIN && it.startMillis < NOW + 12 * HOUR }
-        assertEquals(listOf(NOW + 90 * MIN), inside.map { it.startMillis }, "one pose, at the period's start: $rules")
+        assertEquals(listOf(NOW + 90 * MIN), inside.map { it.startMillis }.distinct(), "the poses, at the period's start: $rules")
+        assertEquals(setOf(SchedulerDomain.FIVE_MIN_BREAK_KEY, SchedulerDomain.FIFTEEN_MIN_BREAK_KEY), inside.map { it.key }.toSet())
         assertTrue(rules.none { it.startMillis in NOW + 12 * HOUR until NOW + 13 * HOUR }, "and the stretch bars the next")
     }
 }

@@ -229,7 +229,7 @@ class NoScreenInactivityPanelTest {
     fun fill_keeps_an_on_screen_task_out_of_a_no_screen_period() {
         val (s0, solo) = stateWithOneTask()
         val s = SchedulerReducer.reduce(s0, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.NO_SCREEN, NOW + HOUR, NOW + 2 * HOUR))
-        val panels = SchedulerDomain.fillSchedule(s, NOW)
+        val panels = SchedulerDomain.fillSchedule(s, NOW, frozenBreaks = anchoredRecord(NOW))
         fun overlapsPeriod(p: TaskPanel) = p.startEpochMillis < NOW + 2 * HOUR && p.endEpochMillis > NOW + HOUR
         // The calendar: the period ahead reads whole, with no on-screen chunk in it…
         val drawn = drawnAt(panels, NOW).filter { it.taskId == solo }
@@ -259,7 +259,7 @@ class NoScreenInactivityPanelTest {
             SchedulerIntent.SetTaskResilience(solo, PeriodKinds.NO_SCREEN, 1.0),
         )
         s = SchedulerReducer.reduce(s, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.NO_SCREEN, NOW + HOUR, NOW + 2 * HOUR))
-        val panels = SchedulerDomain.fillSchedule(s, NOW)
+        val panels = SchedulerDomain.fillSchedule(s, NOW, frozenBreaks = anchoredRecord(NOW))
         val taskPanels = panels.filter { it.taskId == solo && it.auto }
         assertTrue(taskPanels.isNotEmpty(), "the resilient task must be scheduled")
         assertTrue(
@@ -297,7 +297,7 @@ class NoScreenInactivityPanelTest {
                 periodKind = "noisy",
             ),
         )
-        val panels = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = NOW + 6 * HOUR)
+        val panels = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = NOW + 6 * HOUR, frozenBreaks = anchoredRecord(NOW))
         fun served(id: org.example.project.scheduler.model.TaskId) =
             panels.filter { it.taskId == id && it.auto }.sumOf { it.endEpochMillis - it.startEpochMillis }
         val mine = served(solo)
@@ -317,7 +317,7 @@ class NoScreenInactivityPanelTest {
         // nothing at all — the fill planned straight over it.)
         val (s0, solo) = stateWithOneTask()
         val s = SchedulerReducer.reduce(s0, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.INACTIVITY, NOW + HOUR, NOW + 2 * HOUR))
-        val taskPanels = SchedulerDomain.fillSchedule(s, NOW).filter { it.taskId == solo }
+        val taskPanels = SchedulerDomain.fillSchedule(s, NOW, frozenBreaks = anchoredRecord(NOW)).filter { it.taskId == solo }
         assertTrue(taskPanels.isNotEmpty())
         assertTrue(
             taskPanels.none { it.startEpochMillis < NOW + 2 * HOUR && it.endEpochMillis > NOW + HOUR },
@@ -345,7 +345,7 @@ class NoScreenInactivityPanelTest {
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds[1], "B"))
         s.tasks.keys.forEach { s = SchedulerReducer.reduce(s, SchedulerIntent.SetTaskMinimumTime(it, 45)) }
         s = SchedulerReducer.reduce(s, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.INACTIVITY, NOW + 30 * MIN, NOW + 90 * MIN))
-        val autos = SchedulerDomain.fillSchedule(s, NOW).filter { it.auto }.sortedBy { it.startEpochMillis }
+        val autos = SchedulerDomain.fillSchedule(s, NOW, frozenBreaks = anchoredRecord(NOW)).filter { it.auto }.sortedBy { it.startEpochMillis }
         val head = autos.first()
         assertEquals(NOW, head.startEpochMillis, "the half-hour before the grey period must not be left idle")
         assertEquals(NOW + 30 * MIN, head.endEpochMillis, "the run must stop at the grey period, not enter it")
@@ -366,7 +366,7 @@ class NoScreenInactivityPanelTest {
             SchedulerIntent.SetTaskResilience(solo, PeriodKinds.NO_SCREEN, 1.0),
         )
         s = SchedulerReducer.reduce(s, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.INACTIVITY, NOW + HOUR, NOW + 2 * HOUR))
-        val taskPanels = SchedulerDomain.fillSchedule(s, NOW).filter { it.taskId == solo && it.auto }
+        val taskPanels = SchedulerDomain.fillSchedule(s, NOW, frozenBreaks = anchoredRecord(NOW)).filter { it.taskId == solo && it.auto }
         assertTrue(taskPanels.isNotEmpty(), "the task must still fill the timeline around the grey period")
         assertTrue(
             taskPanels.none { it.startEpochMillis < NOW + 2 * HOUR && it.endEpochMillis > NOW + HOUR },
@@ -383,7 +383,7 @@ class NoScreenInactivityPanelTest {
             s0,
             SchedulerIntent.SetTaskResilience(solo, PeriodKinds.NO_SCREEN, 1.0),
         )
-        val panels = SchedulerDomain.fillSchedule(s, NOW)
+        val panels = SchedulerDomain.fillSchedule(s, NOW, frozenBreaks = anchoredRecord(NOW))
         assertTrue(panels.any { it.taskId == solo && it.auto })
     }
 
@@ -409,7 +409,7 @@ class NoScreenInactivityPanelTest {
             SchedulerIntent.SetTaskResilience(solo, PeriodKinds.NO_SCREEN, 1.0),
         )
         s = withRestPose(s)
-        val panels = SchedulerDomain.fillSchedule(s, NOW)
+        val panels = SchedulerDomain.fillSchedule(s, NOW, frozenBreaks = anchoredRecord(NOW))
         val breakRange = panels.first { it.screenBreak }
         assertTrue(
             panels.none {
@@ -431,7 +431,7 @@ class NoScreenInactivityPanelTest {
             SchedulerIntent.SetTaskResilience(solo, PeriodKinds.NO_SCREEN, 1.0),
         )
         s = withRestPose(s)
-        val panels = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = NOW + 4 * HOUR)
+        val panels = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = NOW + 4 * HOUR, frozenBreaks = anchoredRecord(NOW))
         val breaks = panels.filter { it.screenBreak }
         assertTrue(breaks.isNotEmpty(), "the case needs a break to be about")
         assertTrue(
@@ -464,7 +464,7 @@ class NoScreenInactivityPanelTest {
                 ),
             ),
         )
-        val panels = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = NOW + 2 * HOUR)
+        val panels = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = NOW + 2 * HOUR, frozenBreaks = anchoredRecord(NOW))
         val lookAways = panels.filter { it.screenBreak }
         assertTrue(lookAways.isNotEmpty(), "the look-aways must still be materialized")
         assertTrue(
@@ -509,7 +509,7 @@ class NoScreenInactivityPanelTest {
                 ),
             ),
         )
-        val panels = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = NOW + 4 * HOUR)
+        val panels = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = NOW + 4 * HOUR, frozenBreaks = anchoredRecord(NOW))
         val breaks = panels.filter { it.screenBreak }
         assertTrue(breaks.isNotEmpty())
         assertTrue(
@@ -535,7 +535,7 @@ class NoScreenInactivityPanelTest {
                     (solo to s0.tasks[solo]!!.copy(resilience = mapOf(PeriodKinds.NO_SCREEN to 0.0))),
             ),
         )
-        val panels = SchedulerDomain.fillSchedule(s, NOW)
+        val panels = SchedulerDomain.fillSchedule(s, NOW, frozenBreaks = anchoredRecord(NOW))
         val breakRange = panels.first { it.screenBreak }
         assertTrue(
             panels.none {

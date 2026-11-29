@@ -42,7 +42,7 @@ class ScreenBreakKindTest {
 
     @Test
     fun each_break_carries_the_kind_of_its_role() {
-        val panels = SchedulerDomain.screenBreakPanels(SchedulerDomain.DEFAULT_SCREEN_BREAKS, NOW, NOW + 6 * HOUR)
+        val panels = SchedulerDomain.screenBreakPanels(SchedulerDomain.DEFAULT_SCREEN_BREAKS, NOW, NOW + 6 * HOUR, frozen = anchoredRecord(NOW, SchedulerDomain.DEFAULT_SCREEN_BREAKS))
         assertTrue(panels.isNotEmpty(), "the case needs breaks to be about")
         val kinds = panels.associate { it.title to it.restrictiveKind }
         val byDuration = SchedulerDomain.DEFAULT_SCREEN_BREAKS.sortedBy { it.durationMillis }
@@ -94,8 +94,8 @@ class ScreenBreakKindTest {
     fun the_fill_puts_a_resilient_task_in_a_pose_and_never_in_what_allows_no_task() {
         val (state, resilient) = stateWithResilientTask()
         val rest = TaskPanel("rest/0", null, "No screen", NOW - 30 * MIN, NOW - 5 * MIN, noScreen = true)
-        val panels = SchedulerDomain.fillSchedule(state.copy(panels = listOf(rest)), NOW, horizonMillis = NOW + 8 * HOUR)
-        val bands = metBy(state.copy(panels = listOf(rest)), NOW, NOW + 8 * HOUR)
+        val panels = SchedulerDomain.fillSchedule(state.copy(panels = listOf(rest)), NOW, horizonMillis = NOW + 8 * HOUR, frozenBreaks = anchoredRecord(NOW))
+        val bands = metBy(state.copy(panels = listOf(rest)), NOW, NOW + 8 * HOUR, frozen = anchoredRecord(NOW))
         fun workIn(from: Long, to: Long) =
             panels.filter { it.auto && it.taskId != null && it.startEpochMillis < to && it.endEpochMillis > from }
         val noTask =

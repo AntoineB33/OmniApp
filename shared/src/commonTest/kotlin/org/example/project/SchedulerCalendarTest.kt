@@ -867,7 +867,7 @@ class SchedulerCalendarTest {
         val s = s0.copy(tasks = s0.tasks + (a to s0.tasks[a]!!.copy(childTaskIds = listOf(b))))
         assertFalse(SchedulerDomain.isLeafTask(s, a))
         assertTrue(SchedulerDomain.isLeafTask(s, b))
-        val panels = SchedulerDomain.fillSchedule(s, now)
+        val panels = SchedulerDomain.fillSchedule(s, now, frozenBreaks = anchoredRecord(now))
         assertTrue(panels.none { it.taskId == a }, "non-leaf A was scheduled: ${panels.map { it.taskId }}")
         assertTrue(panels.any { it.taskId == b }, "leaf B was not scheduled")
     }
@@ -1020,7 +1020,7 @@ class SchedulerCalendarTest {
         )
 
         // The line carries its break machine from one fill to the next (the engine's record; here, stepped by hand).
-        var record = SchedulerDomain.stepScreenBreaks(s.screenBreaks, null, start, emptyList(), DynamicPeriods.MODE_AT_SCREEN).record
+        var record = SchedulerDomain.stepScreenBreaks(s.screenBreaks, anchoredRecord(start, s.screenBreaks), start, emptyList(), DynamicPeriods.MODE_AT_SCREEN).record
         SchedulerReducer.frozenScreenBreaks = { record }
         SchedulerReducer.scheduleHorizonEndMillis = { it + 3 * 60 * MIN }
         try {

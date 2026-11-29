@@ -223,8 +223,16 @@ class MovedPastBreakTest {
         runCurrent()
 
         val moved = BankedBreak(L15, pose.startMillis - HOUR, pose.endMillis - HOUR, byHand = true)
-        assertEquals(listOf(lookAway, moved), engine.frozenBreaks.value?.breaks)
-        assertEquals(listOf(moved), store.added, "the store is told what was banked")
+        val now = T0 + 5 * SEC
+        assertEquals(listOf(lookAway, moved), engine.frozenBreaks.value?.breaks?.filter { it.startMillis < now })
+        // The history the move leaves is what the breaks count from: the 15 min break's own 15 minutes of "no screen" now
+        // end an hour sooner, so the 5 min break due an hour after them is due behind the line — taken at the line — and
+        // so is the 20 s one, three hours after the last (default_scheduler_rules.md).
+        assertEquals(
+            setOf(DynamicPeriods.LABEL_5MIN, L20),
+            engine.frozenBreaks.value?.breaks?.filter { it.startMillis >= now }?.map { it.label }?.toSet(),
+        )
+        assertEquals(listOf(moved), store.added.filter { it.startMillis < now }, "the store is told what was banked")
         assertEquals(listOf(pose), store.removed, "and what was un-banked")
         assertEquals(
             listOf(TaskTimeRange(T0 - 2 * HOUR, moved.startMillis), TaskTimeRange(moved.endMillis, T0 - HOUR)),

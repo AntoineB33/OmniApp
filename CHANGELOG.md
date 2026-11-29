@@ -11,6 +11,25 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### The three screen breaks follow `default_scheduler_rules.md` word for word — 2026-11-29
+
+- A break comes after its intervals `i` and after nothing else: 20s after a 20s break (20 min); 5min after a 5min break or
+  15 minutes of continuous "no screen" (1 h); 15min after 15 minutes of "no screen" (2 h). **One break for all the past
+  `i`**, the latest counting (user: *"there is only one 5min break added by the scheduler for all the past anchors"*) —
+  read one per `i`, the 5min breaks multiplied to 155 a day. The three breaks induce "no screen": a 15min break is an `i`
+  of both poses.
+- **Gone, none being in the rules**: a pose dragged by a line at a screen (`Event.Owed`), the chain rule and its
+  "teleport" (`Event.Grew`), the removal of a pose a mode-1 line is inside (`Event.Removed`), and the rested start (a
+  break one cadence after a line with no history). **No `i`, no break**: a fresh account has none until one happens.
+- Breaks of two kinds may overlap (`BreakMachine.State.others`); the store already keyed a break by start AND label, the
+  bank now does too. Only the 20s break is ever held, by a mode-2 line (*"verifies not ('all computer shut' and 'all phone
+  shut')"*); the pull of a 5/15 min break to an all-shut period's start meets every due of that kind in the period, in
+  history too. The fill no longer retracts a break (nor its "no screen") at a mode-1 line nor searches a branch under it.
+- Persisted: `BreakMachine.State` gains `dues` and `others` (defaults); a row without `dues` (an older build's) is not
+  continued from — the dues are rebuilt from history. No SQLite or Supabase change.
+- Tests: fixtures state the history the breaks count from (`anchoredMachine`, `anchoredRecord`); `DraggedPoseNoIdlingTest`
+  deleted (its subject is gone). Needs an app rebuild (`scriptsccount3-deploy-windows.bat`).
+
 ### A row's button is its element's own "Clicks and keys" — 2026-11-29
 
 - User: *"Any button/field that open a window do it because they have this behavior defined in their action section or

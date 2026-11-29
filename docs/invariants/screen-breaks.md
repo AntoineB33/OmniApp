@@ -7,21 +7,15 @@ Global rules that always apply: `CLAUDE.md`.
 
 ## The break rules are also asked at random
 
-`BreakMachineFuzzTest` (2026-10-10, in `:shared:jvmTest`): the now line moved by random amounts and its mode switched
-at random between the three, 300 seeds of 400 steps, and every break the line leaves behind checked against
-`docs/scheduler/scheduler_requirements.md` § *screen breaks* — it lasts as long as its name implies; no two overlap; after a
-break of a label has ended, none of that label inside its bar; the line is never in mode 1 during a 20 s break; no
-20 s break starts under a mode-2 line; the events say what the state holds. `BreakMachineTest` pins each rule on the
-case that shows it; this asks them of whatever sequence the seeds reach.
+`BreakMachineFuzzTest` (2026-10-10, rewritten 2026-11-29, in `:shared:jvmTest`): the now line moved by random amounts and
+its mode switched at random between the three, 300 seeds of 400 steps, and every break the line leaves behind checked
+against `docs/scheduler/default_scheduler_rules.md` — it lasts as long as its name implies; two breaks of one kind never
+overlap nor touch (an element type cannot be present twice at one position; two kinds may overlap); 20s breaks are at
+least 20 minutes apart; no 20s break starts under a mode-2 line; a line at a screen inside a break is covered; the events
+say what the state holds. `BreakMachineTest` pins each rule on the case that shows it.
 
-- **What it does not ask**, so a green run says nothing about it: the pull to the start of a known "no screen" period
-  (the one rule the requirements let contradict the others — there is no such period on its timeline), a break a hand
-  placed, and the bars a STRETCH away from a screen sets (the machine reads *"after a 15 minute 'no screen'"* as
-  after the stretch has ended, so a 5min break 45 minutes after a 15min one, the line still away, is taken there).
-- **What it found**: two breaks can TOUCH — a 20 s break starting at the very instant a pose ends — when the mode
-  switches to 1 at that exact millisecond with a 20 s break owed since before the pose. In continuous time that has
-  no length, and a second later it is the requirements' own rule (the end of a pose bars no 20 s break), so the test
-  asks "never overlap" and the machine is unchanged. Read strictly, the chain rule would make them one break.
+- **What it does not ask**: the pull to the start of a known all-shut period (no such period is on its timeline), a
+  break a hand placed.
 
 ---
 
@@ -54,55 +48,36 @@ persisted keys.
   the first stretch the line was not at a screen for, the chain that "outlasted" a break, the day-quantized origin,
   the pull-back floor). Do not bring a walk back beside the machine — two placements of one break is the drift the
   due/place split, the banked record and the one cue sweep each existed to remove.
-- **The rules, as transitions:**
-  - *As early as possible*: a break falls due when the line reaches its bar. A machine with nothing to continue from
-    starts **rested**: each bar is what the past it can see sets (the banked record, the conducted breaks, the
-    stretches of "no screen" behind the line — `BreakMachine.absorbHistory`), and a break that past says nothing
-    about is barred one cadence from the line.
-  - *"After the end of a 20s break, no 20s break in the next 20 minutes"* and each break's own recurrence
-    (`ScreenBreak.intervalMillis`) are set when a break ENDS. **Only a 20 s break bars the next 20 s break**
-    (requirements 2026-10-05; it was "a screen break", any of the three): the end of a pose bars none, unless a 20 s
-    break was of its chain.
-  - *"After … a 15 minute 'no screen'"* (`docs/scheduler/default_scheduler_rules.md`) is set when the line's stretch of
-    "no screen" ENDS (a mode edge back to 1, or a break the line entered at a screen ending). **One threshold, 15
-    minutes, for both**: it bars the 5 min break an hour and the 15 min break two; a shorter absence bars nothing
-    (the 5 min break's other bar is a 5 min break, at its end) — until 2026-11-28 a 5-minute stretch barred the 5 min
-    break, which is not the user's rule. It bars **never the
-    20 s break** (the ≥15-minute clause that did was dropped the same day). The consequence is the requirements' own
-    example: the 20 s break mode 2 drags through an absence — a night included — is entered where the line comes back
-    to a screen. The poses that stretch took are barred from the line there (`switchMode`, and `absorbHistory` for a
-    rest the line is still in), or they fall due again inside those twenty seconds and grow them into a pose that
-    holds the line.
-  - **A break is "no screen"** (user rule 2026-11-28: *"any screen break -> 'no screen'"*), so a break that starts
-    where the last stretch ended CONTINUES it (`BreakMachine.enter`, `State.lastStretchEnd`): the 20 s break entered on
-    return from a night ends the rest, and the 5-min and 15-min bars run from the end of that break, not of the night
-    — as `absorbHistory` already read the record (breaks merged into the rests). Measured against the rule engine on
-    the real account (`BreakRulesShadowTest`): 167 breaks over four nights, every one at the same instant.
-  - **"No screen" itself** (user rule 2026-11-28): *("no computer unlocked" or "not on computer") and ("no phone
-    unlocked" or "not on phone") -> "no screen"* — `RuleEngineBridge.BREAK_RULES` in the rule language.
-  - **A journey tells the machine each stretch's mode where the stretch STARTS** (`sweepNowLineTo`). The machine
-    walks in the mode it holds and takes a new one at the line; told by the step that ended a stretch, it walked every
-    stretch in the mode of the one before. A break falling due INSIDE a stretch is taken there
-    — the stretch bars what comes after it, never the break it is the taking of.
-  - *The chain rule*: a break falling due while another is in progress (or touching its end) joins it; the break the
-    line is in becomes the longest of them from the same start (`Event.Grew`), re-banked as that. A break falling due
-    within the reach of a dragged one joins the drag; a longer one **teleports** onto the line
-    (*"the 15min break teleports 5 minutes backward, starting right after $now line$, the 5min break is removed"*).
-  - *"In a 'no screen' period, if t_b is the start of a screen break and $now line$ < t_b, the break starts at
-    max($now line$, t_s)"* (`BreakMachine.dueOf`): a bar inside a known no-screen period ahead is pulled to its start,
-    or to the line if the line is already in it (a mode-1 line retracts the period, so `t_s` is the line). **Once per
-    continuous period and label** (`State.taken`): a later bar of that label inside the same period waits for its end.
-    A continuous period includes the line's own stretch and the last one it ended (`State.lastStretchStart/End`), so a
-    line that comes back to a screen inside the night it walked into while away owes nothing the night already took
-    (start-up of account 3, 2026-09-30).
-  - **The owed pose a prediction takes at the line takes its period's occurrence too** (`BreakMachine.predict`,
-    `Policy.TAKE_POSES`, 2026-10-02): the calendar's look ahead enters the dragged pose by a shortcut, not through
-    `enter`, and it left `State.taken` unset — so inside a known no-screen period (the hour before bed) the next
-    bar of that label was pulled onto the pose's own end, and two 15-min breaks were drawn back to back right after
-    the line. The shortcut now writes the same `taken` key `enter` does.
-  - It reads **no task, no pre-placed block and no emptiness**: *"the three screen breaks are placed everywhere in
-    the timeline as earliest as possible"*. The walk pushed a break out of any stretch nobody could run in, a rule
-    the requirements do not have. The environment it reads is the no-screen periods (`BreakMachine.chainsOf`).
+- **The rules, as transitions** (`docs/scheduler/default_scheduler_rules.md`, rewritten 2026-11-29 — the drag of a pose
+  at a screen, the chain rule, the "teleport", the rested start and the removal of a pose a mode-1 line is inside are
+  GONE: none is in the rules):
+  - **A break comes after its intervals `i`, and after nothing else** (*"can't be placed by the scheduler outside of
+    those rules"*). The `i` of the 20s break: every 20s break (20 minutes after it). Of the 5min break: every 5min break
+    and every 15 minutes of continuous "no screen" (an hour). Of the 15min break: every 15 minutes of continuous "no
+    screen" (**two hours**). A stretch is an `i` once it has ENDED; the three breaks induce "no screen", so a 15min break
+    is one by itself and a break continues the stretch it touches (`BreakMachine.enter`, the resumed stretch).
+  - **ONE break for all the past `i`** (user, 2026-11-29): `t` is at least the gap after every one of them, so after the
+    latest — each label holds ONE due (`BreakMachine.State.dues`). Read as one break per `i`, the 5min breaks multiply
+    until they fill most of the day (measured 2026-11-29: 155 a day at a screen).
+  - **No `i`, no break**: a fresh account has no screen break until one happens ("Look away now" is a 20s break; 15
+    minutes of "no screen" is an `i` of both poses). `BreakMachine.initial` holds no due.
+  - *"as close as possible … to the 'now line' chip"*: a due is taken at `max(due, line)`. Breaks of different kinds may
+    OVERLAP (`State.active` + `State.others`): a 5min and a 15min break due at one instant both start there. A due falling
+    in a break of its own kind, or at its end, is met by it.
+  - **The 20s break *"verifies not ('all computer shut' and 'all phone shut')"***: a mode-2 line holds it (`State.drag`,
+    `]line; line + 20s]`) and takes it where the mode leaves 2. It is the ONE break ever held (`DynamicPeriods.dragsAt`).
+  - **The 5 and 15 minute breaks carry no mode condition**: a line enters them where they fall, at a screen too, and a
+    line at a screen inside one is covered (mode 3 by `BreakMachine.effectiveMode`). Nothing removes one.
+  - **The pull** (`BreakMachine.dueOf`): a 5 or 15 minute break due inside an all-shut period starts at `max(period
+    start, line)`. The all-shut periods are the known no-screen periods ahead (`chainsOf`, a prediction expects every
+    device shut there: `expectedModeAt` is mode 2 in them) and a mode-2 stretch of the line. Every due of a kind falling
+    in one period is met by the period's one break of that kind (`State.taken`) — in history too
+    (`BreakMachine.historyDues`), or a re-run would bring a met due back at the wake.
+  - **A re-run rebuilds the dues from history** (`BreakMachine.rebuildFromHistory`): the banked breaks, the conducted
+    ones and the observed "no screen" — never the stretch the line is still in (it has not ended). A machine row an older
+    build wrote (no `dues`) is not continued from: it is rebuilt from history (`SchedulerDomain.breakMachineAt`).
+  - **The fill**: a break gives nothing up to a line at a screen, so neither a break nor the "no screen" it carries is
+    retracted, and the mode-1 branch searches no run under a break (`fillScheduleUninstrumented`, `lineBranchPanels`).
 - **What is armed** (`BreakMachine.nextEventMillis`): the end of the break the line is in, each break's due, and — while
   a break is dragged — the instant each other break's due comes within its reach. The runtime compares the line with
   that one instant and does nothing before it. A mode edge and a history rewrite are triggers of their own.
@@ -190,12 +165,10 @@ persisted keys.
 - **A mode-3 stretch is drawn as one** (ADR 0002, `docs/invariants/calendar.md`): every device's layer covers it and
   the calendar hatches BOTH — which by the layers' own identity makes it a no-screen period. The away device is the half
   the OS cannot report, so the button feeds that layer itself (`SchedulerDomain.declaredAwayRegions`).
-- **Who is dragged depends on the mode** (`DynamicPeriods.dragsAt(label, mode)`, the ONE predicate): the two poses in
-  **mode 1** (*"$now line$ must not be covered by the period 'no screen'"*), the 20 s look-away in **mode 2** (*"the
-  $now line$ must be in mode 1 or 3 before entering the 20s break"*). A dragged break is `]now line; now line + d]` —
-  in discrete time `[t_p + 1, t_p + d + 1)` (`BreakMachine.Placed.coveredFromMillis`) — and never happens while the
-  mode holds. A line that becomes covered (a lock, the away chord) ENTERS the pose it was dragging at that instant; a
-  line switching to mode 1 inside a pose removes it and drags it again.
+- **Only the 20s break is ever held at the line, and only in mode 2** (`DynamicPeriods.dragsAt(label, mode)`, the ONE
+  predicate; *"verifies not ('all computer shut' and 'all phone shut')"*). A held break is `]now line; now line + d]` — in
+  discrete time `[t_p + 1, t_p + d + 1)` (`BreakMachine.Placed.coveredFromMillis`). A pose is never dragged (until
+  2026-11-29 a mode-1 line dragged one, and a line switching to mode 1 inside one removed it).
 - **A mode-1 line ENTERS the look-away and is in mode 3 until it leaves it** (`BreakMachine.effectiveMode`, read by the
   engine and the calendar through `SchedulerDomain.effectiveTpMode`; *"can't go in mode 1 during a '20s screen
   break'"*). "It" is the break the line entered: grown into a pose by the chain rule, the hold lasts to its end. Mode 2
@@ -209,9 +182,7 @@ persisted keys.
   the panel id, `DRAGGED_BREAK_ID_SUFFIX`). No instant of the timeline is ever inside it. Both answers about **what
   restricts the timeline** — `fillSchedule`'s `restrictions` and `SchedulerDomain.restrictiveKindsAt` — ask the predicate.
 - **The plan is built around the breaks the line WILL MEET** (`SchedulerDomain.breaksTheLineWillMeet` —
-  `BreakMachine.predict` with the mode held). At a screen a pose the line reaches is dragged, and every break falling
-  due within its reach joins it, so only the look-aways before the first pose obstruct and the plan runs straight
-  through the rest. A line away is covered from now on — one stretch of "no screen" — so it takes each break once.
+  `BreakMachine.predict` with the mode held): every break, the poses included, obstructs the plan where it falls.
 - **What is DRAWN ahead is the machine for a line that follows the app** (`SchedulerDomain.screenBreakPanels` —
   `BreakMachine.predictExpected`): at a screen, it takes each break where it falls and is away in every known no-screen
   period; away, it goes on away (the plan's own breaks). No task is laid under a break ahead of the line: the runs the rules name there hold at the line
@@ -243,9 +214,7 @@ persisted keys.
   `switchTpModePlan`), and moves the break machine at the edge (`advanceBreaks`), not at the next tick.
 - **The SCHEDULER RETURNS A SET OF RULES, and that set is the whole of what the server is told about where breaks fall**
   (`SchedulerDomain.poseWindowsBetween` → `publish_break_rules` → `screen_break_rule`). The windows are the machine's
-  drawn prediction; **a pose the line owes publishes its own window alone**, from its due and one length long — a fixed
-  pair, so the rules do not move with the line at every beat (the breaks after it depend on when it is taken, and the
-  line taking it is an edge that publishes again). The server never runs the scheduler.
+  drawn prediction (no pose is ever owed at the line since 2026-11-29: nothing drags one). The server never runs the scheduler.
 - **"WHAT IS THE TASK TO DO NOW" IS ASKED WITH THE MODE** (`SchedulerDomain.currentPanelOf`, over the panel the runtime
   cursor holds): in either away mode an ON-SCREEN task is not at the line, whatever a plan built under mode 1 says.
 - **That is NOT the away flag silencing the device** (`AwayVersusLockedCueTest`). A LOCK gates the OUTPUT

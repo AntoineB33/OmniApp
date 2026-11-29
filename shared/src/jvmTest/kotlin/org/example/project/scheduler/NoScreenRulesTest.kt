@@ -1,5 +1,6 @@
 package org.example.project.scheduler
 
+import org.example.project.anchoredMachine
 import org.example.project.scheduler.domain.BreakMachine
 import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.RuleEngineBridge
@@ -51,7 +52,7 @@ class NoScreenRulesTest {
         val t0 = 1_800_000_000_000L
         // A night of "no screen" from 30 min to 9 h 30 after the start, the line at a screen around it.
         val night = DynamicPeriods.Span(t0 + 30 * min, t0 + 570 * min)
-        val placed = BreakMachine.predictExpected(BreakMachine.initial(t0, specs), t0 + 720 * min, listOf(night), specs)
+        val placed = BreakMachine.predictExpected(anchoredMachine(t0, specs), t0 + 720 * min, listOf(night), specs)
         val first20s = placed.first { it.label == DynamicPeriods.LABEL_20S && it.startMillis >= night.endMillis }
         assertEquals(night.endMillis, first20s.startMillis, "a 20 s break on return")
         val first5 = placed.first { it.label == DynamicPeriods.LABEL_5MIN && it.startMillis >= night.endMillis }

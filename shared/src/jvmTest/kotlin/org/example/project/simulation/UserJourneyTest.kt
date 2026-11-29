@@ -117,7 +117,10 @@ class UserJourneyTest {
         // The record of the breaks the line banked, stepped as the engine steps it (`SchedulerEngine.advanceBreaks`) and
         // read by every re-plan: a pose the user took is on record, and bars the next one (default_scheduler_rules.md:
         // an hour after a 5min break). Without it a re-plan sees only the 5 minutes away, which bars nothing.
-        var record: org.example.project.scheduler.domain.FrozenScreenBreaks? = null
+        // It starts with one break of each kind at the first wake (`docs/scheduler/default_scheduler_rules.md` places none
+        // without an earlier one to count from).
+        var record: org.example.project.scheduler.domain.FrozenScreenBreaks? =
+            org.example.project.anchoredRecord(T0 + 7 * HOUR, account.state.screenBreaks)
         var mode = DynamicPeriods.MODE_AT_SCREEN
         SchedulerReducer.frozenScreenBreaks = { record }
         fun stepBreaks() {

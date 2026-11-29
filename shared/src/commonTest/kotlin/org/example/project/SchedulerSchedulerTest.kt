@@ -315,9 +315,10 @@ class SchedulerSchedulerTest {
         // the horizon only appends later occurrences.
         val now = 1_000_000_000_000L
         val sides = listOf(ScreenBreak("look 20 feet away", intervalMillis = 20 * MIN, durationMillis = 20_000L))
-        val defaultPanels = SchedulerDomain.screenBreakPanels(sides, now)
+        val record = anchoredRecord(now, sides)
+        val defaultPanels = SchedulerDomain.screenBreakPanels(sides, now, frozen = record)
         val twoWeeksOut = now + 14L * 24 * HOUR_MS
-        val extendedPanels = SchedulerDomain.screenBreakPanels(sides, now, twoWeeksOut)
+        val extendedPanels = SchedulerDomain.screenBreakPanels(sides, now, twoWeeksOut, frozen = record)
 
         assertTrue(extendedPanels.size > defaultPanels.size)
         assertTrue(defaultPanels.last().startEpochMillis <= now + SchedulerDomain.SCHEDULE_HORIZON_MILLIS)
@@ -518,7 +519,8 @@ class SchedulerSchedulerTest {
         val pose5 = breaks.first { it.durationMillis == 5L * 60_000 }
         val now = 1_000_000_000_000L
 
-        assertTrue(SchedulerDomain.nextScreenBreakStartMillis(breaks, pose5.title, now) != null)
+        val record = anchoredRecord(now, breaks)
+        assertTrue(SchedulerDomain.nextScreenBreakStartMillis(breaks, pose5.title, now, frozen = record) != null)
         val restEnd = now + 16 * MIN
         val afterRest = SchedulerDomain.nextScreenBreakStartMillis(
             breaks, pose5.title, now,
@@ -527,6 +529,7 @@ class SchedulerSchedulerTest {
                     now, restEnd, org.example.project.scheduler.domain.PeriodKinds.INACTIVITY, "away",
                 ),
             ),
+            frozen = record,
         )
         assertTrue(afterRest != null && afterRest >= restEnd + 60 * MIN, "got $afterRest")
     }
@@ -549,12 +552,13 @@ class SchedulerSchedulerTest {
             screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS,
             panels = listOf(TaskPanel("rest/0", null, "No screen", now - 30 * MIN, now - 5 * MIN, noScreen = true)),
         )
-        val panels = SchedulerDomain.fillSchedule(s0, now, horizonMillis = now + 4 * HOUR_MS)
+        val record = anchoredRecord(now)
+        val panels = SchedulerDomain.fillSchedule(s0, now, horizonMillis = now + 4 * HOUR_MS, frozenBreaks = record)
         // The breaks the line WILL meet ([SchedulerDomain.breaksTheLineWillMeet]) — what a plan is built around. In
         // mode 1 a pose the line reaches is dragged and never happens, and while one is owed it bars every look-away
         // behind it, so the plan runs straight through those (the calendar clips them out of what it draws). The rest
         // that ended just before the line leaves no pose owed, so the look-aways ahead are real stretches.
-        val breaks = metBy(s0, now, now + 4 * HOUR_MS)
+        val breaks = metBy(s0, now, now + 4 * HOUR_MS, frozen = record)
         assertTrue(breaks.isNotEmpty(), "the case needs a break to be about")
         val mine = panels.filter { it.taskId == solo && it.auto }.sortedBy { it.startEpochMillis }
         assertTrue(mine.isNotEmpty())

@@ -3341,12 +3341,7 @@ class SchedulerEngine(
             is org.example.project.scheduler.domain.BreakMachine.Event.Started ->
                 "${e.label} entered ${Diagnostics.formatInstant(e.startMillis)}–${Diagnostics.formatInstant(e.endMillis)}" +
                     if (e.conducted) " (conducted)" else ""
-            is org.example.project.scheduler.domain.BreakMachine.Event.Grew ->
-                "${e.fromLabel} grew into ${e.label} ${Diagnostics.formatInstant(e.startMillis)}–${Diagnostics.formatInstant(e.endMillis)}"
             is org.example.project.scheduler.domain.BreakMachine.Event.Ended -> "${e.label} ended ${Diagnostics.formatInstant(e.endMillis)}"
-            is org.example.project.scheduler.domain.BreakMachine.Event.Removed ->
-                "${e.label} removed at ${Diagnostics.formatInstant(e.atMillis)} (a line at a screen was inside it)"
-            is org.example.project.scheduler.domain.BreakMachine.Event.Owed -> "${e.label} owed from ${Diagnostics.formatInstant(e.atMillis)}"
         }
 
     /**
@@ -3979,14 +3974,8 @@ class SchedulerEngine(
                     pendingReminders.clear()
                     val notices = pendingNotices.toList()
                     pendingNotices.clear()
-                    // A pose the line is dragging is OWED: a level, announced once per due and — while nobody can be told
-                    // — again at the first sweep somebody can ([sidePoseNotifiedDue] is left untouched on a lock).
-                    val machine = _frozenBreaks.value?.machine
-                    val owed =
-                        machine?.drag?.takeIf { it.label != DynamicPeriods.LABEL_20S }
-                            ?.let { org.example.project.scheduler.domain.BreakMachine.Event.Owed(it.dueMillis, it.label) to machine.baseMode }
                     val crossings =
-                        (breakCues + listOfNotNull(owed)).groupBy({ it.second }, { it.first }).flatMap { (eventMode, events) ->
+                        breakCues.groupBy({ it.second }, { it.first }).flatMap { (eventMode, events) ->
                             SchedulerDomain.cueCrossings(
                                 screenBreaks = st.screenBreaks,
                                 breakEvents = events,

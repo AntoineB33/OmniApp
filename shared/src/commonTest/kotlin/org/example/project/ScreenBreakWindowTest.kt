@@ -18,12 +18,12 @@ class ScreenBreakWindowTest {
     private val SEC = 1_000L
     private val WEEK = 7L * 24 * 60 * MIN
     private val lookAway = ScreenBreak("look 20 feet away", intervalMillis = 20 * MIN, durationMillis = 20 * SEC)
-    private val pose5 = ScreenBreak("take a 5min pose", intervalMillis = MIN, durationMillis = 5 * MIN, restBreak = true)
+    private val pose5 = ScreenBreak("take a 5min pose", intervalMillis = 60 * MIN, durationMillis = 5 * MIN, restBreak = true)
 
     @Test
     fun a_week_ahead_holds_at_most_what_the_bars_allow() {
         val specs = SchedulerDomain.dynamicPeriodSpecs(listOf(lookAway, pose5))
-        val placed = BreakMachine.predictExpected(BreakMachine.initial(0L, specs), WEEK, emptyList(), specs)
+        val placed = BreakMachine.predictExpected(anchoredMachine(0L, specs), WEEK, emptyList(), specs)
         assertTrue(placed.isNotEmpty())
         // No 20 s break within 20 minutes of another break, and no 5 min one within an hour of a 5-minute stretch: at
         // most three look-aways and one pose an hour.
@@ -35,7 +35,7 @@ class ScreenBreakWindowTest {
         // With nothing but the bars in play the machine settles into one rhythm: a week a hundred weeks out holds the
         // same number of breaks as the next one.
         val specs = SchedulerDomain.dynamicPeriodSpecs(listOf(lookAway, pose5))
-        val far = BreakMachine.predictExpected(BreakMachine.initial(0L, specs), 101 * WEEK, emptyList(), specs)
+        val far = BreakMachine.predictExpected(anchoredMachine(0L, specs), 101 * WEEK, emptyList(), specs)
         fun inWeek(k: Int) = far.count { it.startMillis >= k * WEEK && it.startMillis < (k + 1) * WEEK }
         // A week's edges cut the rhythm at different phases, so one break either side is the same pattern.
         assertTrue(kotlin.math.abs(inWeek(1) - inWeek(100)) <= 1, "week 1: ${inWeek(1)}, week 100: ${inWeek(100)}")

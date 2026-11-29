@@ -195,10 +195,8 @@ class CalendarLineMotionTest {
         val t0 = NOW + 2 * MIN
         val read = withLineMotion(readRules(state, plan, t0), readRules(state, plan, t0 + 1))
 
-        val pose = read.firstOrNull { it.screenBreak && it.startFollowsLine }
-        assertTrue(pose != null, "the case needs a pose the line is dragging: ${read.map { it.title to it.range }}")
-        assertTrue(pose.endFollowsLine, "a dragged pose moves rigidly")
-        assertTrue(read.any { !it.screenBreak && it.endFollowsLine }, "the panel behind the line grows with it")
+        // (A line at a screen drags no pose any more — default_scheduler_rules.md, 2026-11-29 — so this reading may hold no
+        // record that follows the line; what is asked is that its motion is the rules' own.)
 
         val (fixed, offsets) = displayBoundsOf(read, t0)
         val boundary =

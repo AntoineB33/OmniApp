@@ -74,64 +74,50 @@ class TpModeTest {
     }
 
     @Test
-    fun the_default_is_mode_one_and_it_keeps_every_pose_off_the_line() {
-        // Mode 1 is what a shell with no device signal assumes — somebody is at a screen — and it is what the
-        // reducer's seam defaults to. Its rule: `t_p` is never covered by a POSE.
-        //
-        // The 20 s look-away is deliberately not part of this: it is taken as done as it falls due, so it is
-        // never dragged and may sit on or behind the line. That exemption is pinned in [DynamicPeriodsTest].
+    fun the_default_is_mode_one_and_it_enters_a_pose_where_it_falls() {
+        // Mode 1 is what a shell with no device signal assumes — somebody is at a screen — and it is what the reducer's
+        // seam defaults to. The poses carry no mode condition (default_scheduler_rules.md, 2026-11-29): nothing drags
+        // them, a line at a screen enters one where it falls.
         val (s, _) = oneTask()
-        // The line has been at a screen for seventy minutes: the pose fell due ten minutes ago and is owed.
-        val specs = SchedulerDomain.dynamicPeriodSpecs(s.screenBreaks)
-        val owing = BreakMachine.advance(BreakMachine.initial(NOW - 70 * MIN, specs), NOW, emptyList(), specs)
-        SchedulerReducer.frozenScreenBreaks = { FrozenScreenBreaks(emptyList(), NOW, NOW, owing) }
+        sixHours()
+        SchedulerReducer.frozenScreenBreaks = { anchoredRecord(NOW, s.screenBreaks) }
         val filled = SchedulerReducer.reduce(s, SchedulerIntent.RefreshSchedule(NOW))
         val poses = filled.panels.filter { it.screenBreak && it.title == "5min" }
         assertTrue(poses.isNotEmpty(), "there must be poses for this to be about")
-        assertTrue(
-            poses.none { it.startEpochMillis <= NOW && NOW < it.endEpochMillis },
-            "mode 1: a pose may not cover the line — it is pushed ahead of it instead",
-        )
-        // …and the one the line has swept is owed AT the line, which is where the drag leaves it.
-        assertEquals(
-            NOW + 1,
-            poses.minOf { it.startEpochMillis },
-            "the swept chain sits on the line, as the half-open (t_p, t_p + duration]",
-        )
+        assertEquals(NOW + HOUR, poses.minOf { it.startEpochMillis }, "an hour after the last 5 min break")
+        assertTrue(poses.none { SchedulerDomain.isDraggedScreenBreak(it) })
     }
 
     @Test
-    fun the_seam_is_what_the_fill_reads_so_mode_three_stops_the_dragging() {
-        // The seam the engine injects over the lock signal and the "I'm away" button. In mode 3 nothing is
-        // dragged — the user declared they are away, so a pose the line reaches is BEING TAKEN — and the three
-        // sit where the recurrence bars put them, which is the bars' own answer.
+    fun the_seam_is_what_the_fill_reads_and_mode_three_places_the_breaks_where_the_rules_do() {
         val (s, _) = oneTask()
         sixHours()
+        val history = anchoredRecord(NOW, s.screenBreaks)
+        SchedulerReducer.frozenScreenBreaks = { history }
         SchedulerReducer.tpMode = { DynamicPeriods.MODE_ON_BREAK }
         val away = SchedulerReducer.reduce(s, SchedulerIntent.RefreshSchedule(NOW)).panels
             .filter { it.screenBreak }
             .map { it.startEpochMillis }
         val bars = SchedulerDomain.screenBreakOccurrencesBetween(
-            s.screenBreaks, NOW, away.max(), nowMillis = NOW, mode = DynamicPeriods.MODE_ON_BREAK,
+            s.screenBreaks, NOW, away.max(), nowMillis = NOW, mode = DynamicPeriods.MODE_ON_BREAK, frozen = history,
         ).map { it.startEpochMillis }
         assertTrue(bars.isNotEmpty())
-        assertTrue(away.containsAll(bars), "mode 3 places the three where the bars do: $away vs $bars")
+        assertTrue(away.containsAll(bars), "mode 3 places the breaks where the rules do: $away vs $bars")
     }
 
     @Test
-    fun mode_2_drags_the_look_away_and_the_pose_joins_its_chain_where_mode_3_enters_both() {
-        // `docs/scheduler/scheduler_requirements.md`: *"The $now line$ must be in mode 1 or 3 before entering the 20s break"* — so a
-        // mode-2 line drags the look-away it reaches (`]now line; now line + 20s]`), and the pose falling due within the
-        // reach of that drag joins its chain: *"the interval of the whole chain only contains one screen break, which is
-        // the longest ... brought to the start of the interval"*. Mode 3 enters each where it falls.
+    fun mode_2_holds_the_look_away_and_every_mode_enters_the_pose_where_it_falls() {
+        // The 20s break *"verifies not ('all computer shut' and 'all phone shut')"*: a mode-2 line holds it. The pose
+        // carries no such condition, and there is no chain rule: it starts where it falls in either away mode.
         val (s, _) = oneTask()
         sixHours()
+        SchedulerReducer.frozenScreenBreaks = { anchoredRecord(NOW, s.screenBreaks) }
 
         SchedulerReducer.tpMode = { DynamicPeriods.MODE_AWAY }
         val locked = SchedulerReducer.reduce(s, SchedulerIntent.RefreshSchedule(NOW)).panels
             .filter { it.screenBreak }.map { it.title to it.startEpochMillis }
-        assertTrue(locked.none { it.first == "20s" }, "mode 2 enters no look-away: $locked")
-        assertEquals(NOW + HOUR - 20 * SEC, locked.first { it.first == "5min" }.second, "the pose starts where the chain does")
+        assertTrue(locked.none { it.first == "20s" && it.second > NOW + 1 }, "mode 2 enters no look-away: $locked")
+        assertEquals(NOW + HOUR, locked.first { it.first == "5min" }.second, "the pose starts where it falls")
 
         SchedulerReducer.tpMode = { DynamicPeriods.MODE_ON_BREAK }
         val onBreak = SchedulerReducer.reduce(s, SchedulerIntent.RefreshSchedule(NOW)).panels

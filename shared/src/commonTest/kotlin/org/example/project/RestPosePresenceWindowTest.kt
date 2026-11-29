@@ -52,7 +52,7 @@ class RestPosePresenceWindowTest {
         // The spec's row: the account plus the scheduled time of apparition of BOTH breaks. No selection is
         // made client-side — the server picks the longest one that was already overdue at the last beat.
         val breaks = listOf(pose5(), pose15())
-        val dues = SchedulerEngine.restPoseDueMillisByKey(breaks, NOW)
+        val dues = SchedulerEngine.restPoseDueMillisByKey(breaks, NOW, frozen = anchoredRecord(NOW, breaks))
         assertEquals(
             setOf(SchedulerDomain.FIVE_MIN_BREAK_KEY, SchedulerDomain.FIFTEEN_MIN_BREAK_KEY),
             dues.keys,
@@ -67,9 +67,9 @@ class RestPosePresenceWindowTest {
         // bars put it. (Not where mode 1 leaves the period: the line pushes a period it has reached, so the
         // period's own start moves with the line and is no instant to publish.)
         val breaks = listOf(pose5(), pose15())
-        val dues = SchedulerEngine.restPoseDueMillisByKey(breaks, NOW)
+        val dues = SchedulerEngine.restPoseDueMillisByKey(breaks, NOW, frozen = anchoredRecord(NOW, breaks))
         val announced = SchedulerDomain.screenBreakOccurrencesBetween(
-            breaks, NOW, NOW + 12 * HOUR, nowMillis = NOW,
+            breaks, NOW, NOW + 12 * HOUR, nowMillis = NOW, frozen = anchoredRecord(NOW, breaks)
         )
         for (side in breaks) {
             val next = announced.firstOrNull { it.title == side.title && it.startEpochMillis >= NOW } ?: continue
@@ -90,13 +90,13 @@ class RestPosePresenceWindowTest {
         // look-away's role — never dragged, and so taken by a stretch it falls due in rather than pushed past
         // it (`DynamicPeriods.chainTaking`).
         val breaks = listOf(lookAway(), pose5())
-        val bare = SchedulerEngine.restPoseDueMillisByKey(breaks, NOW)[SchedulerDomain.FIVE_MIN_BREAK_KEY]
+        val bare = SchedulerEngine.restPoseDueMillisByKey(breaks, NOW, frozen = anchoredRecord(NOW, breaks))[SchedulerDomain.FIVE_MIN_BREAK_KEY]
         val withRest = SchedulerEngine.restPoseDueMillisByKey(
             breaks,
             NOW,
             basePeriods = listOf(
                 RestrictivePeriod(NOW, NOW + 30 * MIN, PeriodKinds.INACTIVITY, "away"),
-            ),
+            ), frozen = anchoredRecord(NOW, breaks)
         )[SchedulerDomain.FIVE_MIN_BREAK_KEY]
         assertNotNull(bare)
         assertNotNull(withRest)
@@ -119,7 +119,7 @@ class RestPosePresenceWindowTest {
         )
         assertEquals(
             emptyMap<String, Long>(),
-            SchedulerEngine.restPoseDueMillisByKey(listOf(lookAway, adHoc), NOW),
+            SchedulerEngine.restPoseDueMillisByKey(listOf(lookAway, adHoc), NOW, frozen = anchoredRecord(NOW, listOf(lookAway, adHoc))),
         )
     }
 
@@ -138,6 +138,8 @@ class RestPosePresenceWindowTest {
                     "asleep",
                 ),
             ),
+            // (the last 5 min break ended before the period: the next, due inside it, is pulled onto the line)
+            frozen = anchoredRecord(NOW - 70 * MIN, listOf(pose5())),
         )
         assertEquals(NOW, dues[SchedulerDomain.FIVE_MIN_BREAK_KEY], "pulled onto the line: $dues")
     }
@@ -148,6 +150,6 @@ class RestPosePresenceWindowTest {
             "look 20 feet away", intervalMillis = 20 * MIN, durationMillis = 20 * SEC,
             key = SchedulerDomain.LOOK_AWAY_KEY,
         )
-        assertEquals(emptyMap<String, Long>(), SchedulerEngine.restPoseDueMillisByKey(listOf(lookAway), NOW))
+        assertEquals(emptyMap<String, Long>(), SchedulerEngine.restPoseDueMillisByKey(listOf(lookAway), NOW, frozen = anchoredRecord(NOW, listOf(lookAway))))
     }
 }

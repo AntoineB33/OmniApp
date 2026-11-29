@@ -41,7 +41,7 @@ class LineBoundRunTest {
     @Test
     fun in_mode_1_no_task_is_laid_inside_a_no_screen_period_ahead_only_rules_held_at_the_line() {
         val (s, solo) = withNoScreenAhead()
-        val plan = SchedulerDomain.fillSchedule(s, now, TimeZone.UTC, horizonMillis = now + 6 * hour)
+        val plan = SchedulerDomain.fillSchedule(s, now, TimeZone.UTC, horizonMillis = now + 6 * hour, frozenBreaks = anchoredRecord(now))
         val inside = plan.filter { it.taskId != null && !it.isRestrictivePeriod && overlapsPeriod(it) }
         assertTrue(inside.isNotEmpty(), "the rules name the task a line at a screen is on there")
         // ONE run across the period, not pieces — and the stretch of it inside the period holds only at the line.
@@ -67,32 +67,23 @@ class LineBoundRunTest {
 
     @Test
     fun no_task_is_laid_under_a_screen_break_ahead_either() {
-        // § *screen breaks*: at a screen the line drags a pose it reaches and is on a task meanwhile. The run the
-        // rules name under a break ahead holds at the line there, for a task the break refuses.
+        // A screen break gives nothing up to a line at a screen (default_scheduler_rules.md, 2026-11-29: no mode
+        // condition on the breaks), so the plan names no run of a task the break refuses under it at all.
         var s = SchedulerState.empty()
         val c0 = s.lists[s.rootListId]!!.cellIds[0]
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(c0, "Solo"))
         val solo = s.tasks.keys.first { s.tasks[it]!!.title == "Solo" }
         s = s.copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
-        val plan = SchedulerDomain.fillSchedule(s, now, TimeZone.UTC, horizonMillis = now + 6 * hour)
+        val plan = SchedulerDomain.fillSchedule(s, now, TimeZone.UTC, horizonMillis = now + 6 * hour, frozenBreaks = anchoredRecord(now))
         val breaks = plan.filter { it.screenBreak && it.endEpochMillis > now }
+        assertTrue(breaks.any { it.endEpochMillis - it.startEpochMillis >= 5 * 60_000L }, "the fixture needs a pose ahead")
         val runs = plan.filter { it.auto && it.taskId == solo }
         fun under(run: TaskPanel) = breaks.flatMap { SchedulerDomain.breakRefusedRanges(it, s.tasks[solo]) }
             .mapNotNull { r ->
                 TaskTimeRange(maxOf(r.startEpochMillis, run.startEpochMillis, now), minOf(r.endEpochMillis, run.endEpochMillis))
                     .takeIf { it.endEpochMillis > it.startEpochMillis }
             }
-        val crossed = runs.filter { under(it).isNotEmpty() }
-        assertTrue(crossed.isNotEmpty(), "the fixture needs a run the rules name under a break ahead")
-        for (run in crossed) {
-            val held = SchedulerDomain.mergeOccupied(run.heldAtLine)
-            for (r in under(run)) {
-                assertTrue(
-                    held.any { it.startEpochMillis <= r.startEpochMillis && it.endEpochMillis >= r.endEpochMillis },
-                    "the stretch of ${run.id} under a break must hold at the line: $r not in $held",
-                )
-            }
-        }
+        assertTrue(runs.all { under(it).isEmpty() }, "a run under a break: ${runs.filter { under(it).isNotEmpty() }}")
         // As the rules give them at the line, breaks included: no stretch of the task stands under a break ahead.
         val drawn = SchedulerDomain.atLine(plan, breaks, now, s.screenBreaks, s.tasks).filter { it.auto && it.taskId == solo }
         assertTrue(drawn.all { under(it).isEmpty() }, "a task drawn under a break ahead of the line")
@@ -102,7 +93,7 @@ class LineBoundRunTest {
     fun the_covered_modes_hold_no_run_at_the_line() {
         val (s, _) = withNoScreenAhead()
         val plan = SchedulerDomain.fillSchedule(
-            s, now, TimeZone.UTC, horizonMillis = now + 6 * hour, tpMode = DynamicPeriods.MODE_AWAY,
+            s, now, TimeZone.UTC, horizonMillis = now + 6 * hour, tpMode = DynamicPeriods.MODE_AWAY, frozenBreaks = anchoredRecord(now)
         )
         assertTrue(plan.none { it.lineBound }, "a period stands for a line that is covered: nothing gives way to it")
     }
@@ -110,7 +101,7 @@ class LineBoundRunTest {
     @Test
     fun a_run_held_at_the_line_survives_a_restart_and_an_older_payload_holds_none() {
         val (s, _) = withNoScreenAhead()
-        val planned = s.copy(panels = SchedulerDomain.fillSchedule(s, now, TimeZone.UTC, horizonMillis = now + 6 * hour))
+        val planned = s.copy(panels = SchedulerDomain.fillSchedule(s, now, TimeZone.UTC, horizonMillis = now + 6 * hour, frozenBreaks = anchoredRecord(now)))
         assertTrue(planned.panels.any { it.lineBound })
         val reloaded = SchedulerStateCodec.decode(SchedulerStateCodec.encode(planned))!!
         assertEquals(

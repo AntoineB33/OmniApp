@@ -162,8 +162,9 @@ class NowLineSweepTest {
             "the journey must be walked in mode 2: ${walk.map { it.second }.distinct()}",
         )
 
-        // …and the arrival is back on the live reading, or the app would stay away after the user came back.
-        assertEquals(DynamicPeriods.MODE_AT_SCREEN, h.engine.tpModeNow(NOW))
+        // …and the arrival is back on the live reading, or the app would stay away after the user came back — mode 1, or
+        // mode 3 for the 20 s break the journey held while every device was shut, taken at the return.
+        assertTrue(h.engine.tpModeNow(NOW) != DynamicPeriods.MODE_AWAY, "back at a screen")
     }
 
     @Test
@@ -224,16 +225,15 @@ class NowLineSweepTest {
         // since 2026-10-05 only the end of a 20 s break bars the next one.) The swept cover
         // reaches the machine the line carries as history rewritten behind it ([SchedulerDomain.absorbScreenBreakHistory]).
         val specs = SchedulerDomain.dynamicPeriodSpecs(breaks)
-        // Before the night the line was at a screen and owed a pose: without the cover the machine has no idea the night
-        // happened, and the owed pose is dragging AT the line the instant the user comes back.
+        // Before the night the line was at a screen: without the cover the machine has no idea the night happened.
         val owing =
             org.example.project.scheduler.domain.BreakMachine.advance(
-                org.example.project.scheduler.domain.BreakMachine.initial(NOW - 10 * HOUR, specs), NOW, emptyList(), specs,
+                anchoredMachine(NOW - 10 * HOUR - 7 * MIN, specs), NOW, emptyList(), specs,
             )
         val blindRecord = org.example.project.scheduler.domain.FrozenScreenBreaks(emptyList(), NOW, NOW, owing)
         fun place(record: org.example.project.scheduler.domain.FrozenScreenBreaks?): List<TaskPanel> =
             SchedulerDomain.screenBreakPanels(breaks, NOW, NOW + 3 * HOUR, emptyList(), DynamicPeriods.MODE_AT_SCREEN, record)
-        assertEquals(NOW + 1, place(blindRecord).minOfOrNull { it.startEpochMillis }, "the scenario owes a break at the line")
+        assertTrue(place(blindRecord).any { it.title != lookAway && it.startEpochMillis < NOW + 60 * MIN }, "the scenario has a pose due within the hour")
 
         val swept = SchedulerDomain.absorbScreenBreakHistory(breaks, blindRecord, listOf(TaskTimeRange(NOW - 8 * HOUR, NOW)), emptyList())
         val placed = place(swept)
@@ -243,7 +243,7 @@ class NowLineSweepTest {
             "a swept night bars both poses for an hour; got ${earliestPose?.minus(NOW)?.div(MIN)}min",
         )
         val pose = placed.filter { it.title == pose15 }.minOfOrNull { it.startEpochMillis }
-        assertTrue(pose == null || pose >= NOW + 2 * HOUR, "a swept night bars the 15 min period for two hours")
+        assertTrue(pose == null || pose >= NOW + 2 * HOUR, "a swept night puts the 15 min period two hours on")
     }
 
     @Test

@@ -71,7 +71,7 @@ class ScheduleHorizonTest {
         val (s, _) = stateWithOneTask()
         for (displayed in listOf(null, NOW + DAY)) {
             val horizon = SchedulerDomain.scheduleHorizonEndMillis(NOW, displayed, UTC)
-            val near = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = horizon)
+            val near = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = horizon, frozenBreaks = anchoredRecord(NOW))
             assertTrue(near.isNotEmpty(), "the goal must still be scheduled")
             assertTrue(
                 near.none { it.startEpochMillis >= horizon },
@@ -93,7 +93,7 @@ class ScheduleHorizonTest {
         val s = SchedulerState.empty().copy(screenBreaks = breaks)
         val horizon = NOW + DAY
 
-        val panels = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = horizon).filter { it.screenBreak }
+        val panels = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = horizon, frozenBreaks = anchoredRecord(NOW)).filter { it.screenBreak }
         assertTrue(panels.isNotEmpty(), "a day still holds screen breaks")
         assertTrue(
             panels.none { it.startEpochMillis >= horizon },
@@ -101,7 +101,7 @@ class ScheduleHorizonTest {
         )
 
         // And the far-week direction: a display fill past the ceiling projects breaks across it.
-        val far = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = NOW + 3 * WEEK).filter { it.screenBreak }
+        val far = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = NOW + 3 * WEEK, frozenBreaks = anchoredRecord(NOW)).filter { it.screenBreak }
         assertTrue(
             far.any { it.startEpochMillis > NOW + 2 * WEEK },
             "a far-week display fill must project screen breaks across the week it is showing",
@@ -140,7 +140,7 @@ class ScheduleHorizonTest {
         // the line — otherwise the engine would refill forever. The calendar's scroll asks for nothing either way.
         val (s, _) = stateWithOneTask()
         val margin = SchedulerDomain.HORIZON_REFILL_MARGIN_MILLIS
-        val filled = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = SchedulerDomain.scheduleHorizonEndMillis(NOW, null, UTC))
+        val filled = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = SchedulerDomain.scheduleHorizonEndMillis(NOW, null, UTC), frozenBreaks = anchoredRecord(NOW))
         val coverage = SchedulerDomain.firstFreeMoment(filled, NOW)
         assertTrue(coverage >= NOW + WEEK, "the fill reaches the goal")
         for (displayed in listOf(null, NOW + DAY, NOW + 40 * DAY)) {
@@ -157,8 +157,8 @@ class ScheduleHorizonTest {
         val breaks = listOf(
             ScreenBreak("look 20 feet away", intervalMillis = 20 * 60_000, durationMillis = 20_000),
         )
-        val short = SchedulerDomain.screenBreakPanels(breaks, NOW, NOW + 6 * HOUR).map { it.startEpochMillis }
-        val long = SchedulerDomain.screenBreakPanels(breaks, NOW, NOW + WEEK)
+        val short = SchedulerDomain.screenBreakPanels(breaks, NOW, NOW + 6 * HOUR, frozen = anchoredRecord(NOW, breaks)).map { it.startEpochMillis }
+        val long = SchedulerDomain.screenBreakPanels(breaks, NOW, NOW + WEEK, frozen = anchoredRecord(NOW, breaks))
             .map { it.startEpochMillis }.filter { it <= NOW + 6 * HOUR }
         assertEquals(long, short)
     }

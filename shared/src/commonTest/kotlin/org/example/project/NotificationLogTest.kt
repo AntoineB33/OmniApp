@@ -113,19 +113,31 @@ class NotificationLogTest {
         // A fresh account holds one task, its first tree's (user rule 2026-11-16): its own "Task to do now" is not
         // what this drives.
         fun breakLog() = vm.state.value.notificationLog.filter { it.title != "Task to do now" }
+        val lookAway = ScreenBreak(
+            title = "look 20 feet away",
+            intervalMillis = 20 * 60_000L,
+            durationMillis = 20_000L,
+        )
+        // The last 20 s break ended nineteen minutes before the start: the rules count the next one from it
+        // (default_scheduler_rules.md places none without one).
+        val history = anchoredRecord(start - 19 * 60_000L, listOf(lookAway))
         val engine = SchedulerEngine(
             vm = vm,
             clock = clock,
             scope = backgroundScope,
             screenActive = { true },
             speak = {},
-        )
-        // `side-dev/README.md`: where the break falls is the recurrence bars' answer, not an anchor's — so
-        // the instant to cross is read off the placement itself, which is exactly what the cue keys on.
-        val lookAway = ScreenBreak(
-            title = "look 20 feet away",
-            intervalMillis = 20 * 60_000L,
-            durationMillis = 20_000L,
+            frozenBreakStore = object : org.example.project.scheduler.persistence.FrozenScreenBreakStore {
+                override fun loadFrozenScreenBreaks() = history
+                override fun saveFrozenScreenBreaks(
+                    added: List<org.example.project.scheduler.domain.BankedBreak>,
+                    untilMillis: Long,
+                    lineMillis: Long,
+                    pruneBeforeMillis: Long,
+                    removed: List<org.example.project.scheduler.domain.BankedBreak>,
+                    machine: org.example.project.scheduler.domain.BreakMachine.State?,
+                ) {}
+            },
         )
         vm.dispatch(SchedulerIntent.SetScreenBreaks(listOf(lookAway)))
         // No sleep window: a night is a rest stretch and would bar the first break for hours, putting the
@@ -141,7 +153,7 @@ class NotificationLogTest {
         // start at all. The due is the fixed instant, and it is what the sweep keys on.
         val firstStart =
             SchedulerDomain.screenBreakOccurrencesBetween(
-                vm.state.value.screenBreaks, start, start + 24 * 60 * 60_000L, nowMillis = start,
+                vm.state.value.screenBreaks, start, start + 24 * 60 * 60_000L, nowMillis = start, frozen = history,
             ).minOfOrNull { it.startEpochMillis }
         assertNotNull(firstStart)
         assertTrue(firstStart > start, "the first break must be ahead of the line for the sweep to cross it")

@@ -37,7 +37,7 @@ class ScreenBreakCueRuleTest {
     /** The transitions a line at a screen crosses over `(from, to]`, from a machine rested at [NOW]. */
     private fun events(from: Long, to: Long): List<BreakMachine.Event> {
         val specs = SchedulerDomain.dynamicPeriodSpecs(breaks)
-        val s = BreakMachine.advance(BreakMachine.initial(NOW, specs), from, emptyList(), specs)
+        val s = BreakMachine.advance(anchoredMachine(NOW, specs), from, emptyList(), specs)
         val out = ArrayList<BreakMachine.Event>()
         BreakMachine.advance(s, to, emptyList(), specs, out)
         return out
@@ -63,13 +63,13 @@ class ScreenBreakCueRuleTest {
     fun a_look_away_cue_fires_at_the_instant_the_line_entered_it() {
         // What the app SAYS and what it banks are one transition of the break machine: the line entering the break.
         val to = NOW + 6 * HOUR
-        var record: FrozenScreenBreaks? = null
+        var record: FrozenScreenBreaks? = anchoredRecord(NOW, breaks)
         var t = NOW
         while (t <= to) {
             record = SchedulerDomain.stepScreenBreaks(breaks, record, t, emptyList(), DynamicPeriods.MODE_AT_SCREEN).record
             t += 7 * SEC
         }
-        val banked = record!!.breaks.filter { it.label == DynamicPeriods.LABEL_20S }.map { it.startMillis }
+        val banked = record!!.breaks.filter { it.label == DynamicPeriods.LABEL_20S && it.startMillis >= NOW }.map { it.startMillis }
         val fired = crossings(NOW, to).filter { it.kind == SchedulerDomain.CueKind.LookAwayStart }.map { it.instant }
         assertTrue(banked.isNotEmpty(), "the case needs look-aways to be about")
         assertEquals(banked, fired, "every look-away the line entered is announced, and every one announced was entered")
