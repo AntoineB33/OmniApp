@@ -273,8 +273,20 @@ internal fun SettingEditor(
             }
         SearchDomain.Setting.ExcludedElements ->
             ElementsDropDown(setting.name, state, f.excludedElements, windows) { filters(f.copy(excludedElements = it)) }
-        SearchDomain.Setting.IncludedElements ->
-            ElementsDropDown(setting.name, state, f.includedElements, windows) { filters(f.copy(includedElements = it)) }
+        // User request 2026-11-29 (walked: *"Add a row named 'yo'"*): a name no element has makes a task of it (in no tree),
+        // included at once — "add a parent"'s creation row's rule.
+        SearchDomain.Setting.IncludedElements -> {
+            val dispatch = LocalPatternExceptionDispatch.current
+            ElementsDropDown(setting.name, state, f.includedElements, windows,
+                onCreate = dispatch?.let { send ->
+                    { title: String ->
+                        val (id, _) = state.allocateTaskId()
+                        send(org.example.project.scheduler.state.SchedulerIntent.CreatePathlessTask(title.trim()))
+                        filters(f.copy(includedElements = f.includedElements + SearchDomain.taskKey(id)))
+                    }
+                },
+            ) { filters(f.copy(includedElements = it)) }
+        }
         // User rule 2026-11-12: only the parents of these elements (what the "List of parents" asks).
         SearchDomain.Setting.ParentsOf ->
             ElementsDropDown(setting.name, state, f.parentsOf, windows) { filters(f.copy(parentsOf = it)) }
@@ -860,6 +872,7 @@ private fun ElementsDropDown(name: String,
     state: SchedulerState,
     checked: Set<String>,
     windows: List<SearchDomain.WindowEntry>,
+    onCreate: ((String) -> Unit)? = null,
     onChange: (Set<String>) -> Unit,
 ) {
     val elements =
@@ -878,6 +891,7 @@ private fun ElementsDropDown(name: String,
         label = ::nameOf,
         onChange = onChange,
         onNearEnd = { if (shown < elements.size) shown += ELEMENTS_LISTED_AT_ONCE },
+        onCreate = onCreate,
     )
 }
 

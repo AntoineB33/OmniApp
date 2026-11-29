@@ -949,6 +949,9 @@ sealed interface SchedulerIntent {
     /** User rule 2026-11-02: the links between elements as they now stand, one History Unit ([org.example.project.scheduler.domain.ElementTree]). */
     data class SetElementLinks(val entries: List<org.example.project.scheduler.domain.ElementLink>) : SchedulerIntent
 
+    /** User rule 2026-11-29: what the presses on the elements' rows do as they now stand, one History Unit ([org.example.project.scheduler.domain.PressBinding]). */
+    data class SetPressBindings(val entries: List<org.example.project.scheduler.domain.PressBinding>) : SchedulerIntent
+
     data class SetChronos(
         val entries: List<org.example.project.scheduler.model.ChronoEntry>,
         val editKey: String? = null,

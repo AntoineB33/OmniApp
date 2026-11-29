@@ -325,8 +325,15 @@ arrow; *by default* is the list as its configuration opens, the rows only select
    first row. *"…and back to normal clicks."* Turn it off: the rows keep their places — **Order › Sort by** now reads
    *the order dragged into* first, which says why. (*Fixed 2026-11-29: the order was read only while dragging was on, so
    hello!'s arrow, which a press opens, could not be used in the order the user made.*)
-9. *"yo, ninth, with a button that opens an empty pop-up."* **Not answered yet** (below): which element "yo" is, and
-   what a button on a row is, are the user's call. Placing it ninth is step 8 once it exists.
+9. *"yo, ninth, with a button that opens an empty pop-up."* *"A row named yo: a new element."* In the bar of the
+   **Included elements** pop-up, type **yo**: its first row makes a task "yo", in no tree, included at once.
+   *"A button on it: what a click does is its own behaviour — 'Clicks and keys'."* Select **yo**; in the actions
+   section open **Clicks and keys › these elements' own › click on its button** and choose **opens a pop-up window**. A
+   **▾ window** button stands at the right of yo's row; clicked, a Search pop-up stuck to it shows nothing in its search
+   section and nothing in its added elements list. What the user sets in it stays with the button. Then step 8 drags
+   yo ninth. (*Fixed 2026-11-29, user rule: "Any button/field that open a window do it because they have this behavior
+   defined in their action section … something the user can change". "Clicks and keys" only said what the presses do;
+   it now sets the button's, `PressBinding`.*)
 
 | Request | Thinking | Hovers › set |
 | --- | --- | --- |
@@ -337,13 +344,12 @@ arrow; *by default* is the list as its configuration opens, the rows only select
 | R out of the top level, kept under hello! | "Leave them out." | Which elements › Include & exclude › **Excluded elements** |
 | hello! second | "Move it." | Display › Interaction & menus › **Arrange by dragging**, drag, turn it off |
 | why the rows keep that order | "Order." | Order › **Sort by** › *the order dragged into* |
+| a row yo with a button opening an empty pop-up | "What a click does: its own behaviour." | yo's actions › **Clicks and keys** › these elements' own › **click on its button** › opens a pop-up window |
 
 ## Known gaps, not fixed yet
 
-- **"yo": a row with a button opening an empty pop-up** (2026-11-29). No element's row carries a button the user puts
-  on it, and no element is "a Search window of the user's own" that a row can open as a pop-up: a menu button
-  (`CustomMenuButton`) is one but stands in the left-side menu alone and opens a window with a tab; creating a
-  "window" row opens the list of window types. Open: what "yo" is, and what its button is.
+- **Only a row's button is set by the user so far**: the other presses of "Clicks and keys" (click, double-click,
+  Enter…) and a field's window are still said, not set.
 - **A row under a listed parent is also listed at the top** until excluded (step 7): no configuration says "a row
   shown under a listed row is not listed again".
 

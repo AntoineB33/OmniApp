@@ -41,6 +41,7 @@ import org.example.project.scheduler.state.ExternalDelta
 import org.example.project.scheduler.state.EntryChanges
 import org.example.project.scheduler.state.SettingsDelta
 import org.example.project.scheduler.state.ElementLinksDelta
+import org.example.project.scheduler.state.PressBindingsDelta
 import org.example.project.scheduler.state.MdElementsDelta
 import org.example.project.scheduler.state.TreeAndMdDelta
 import org.example.project.scheduler.state.WorkplaceSetupsDelta
@@ -620,6 +621,7 @@ object SchedulerStateCodec {
             presenceEvolutions = presenceEvolutions.map { it.toPersisted() },
             elementLinks = elementLinks.map { it.toPersisted() },
             categoryTimes = categoryTimes.map { PersistedCategoryTime(it.id, it.atMillis) },
+            pressBindings = pressBindings.map { it.toPersisted() },
             // Quotas (2026-10-03): the list whole; a quota's progression is derived and never written.
             quotas = quotas.map { it.toPersisted() },
             // PRD §5: the relative-priority window's pinned cells, sorted so the encoded payload (and the
@@ -986,6 +988,8 @@ object SchedulerStateCodec {
                 PersistedDelta.Timers(changes.before.values.map { it.toPersisted() }, changes.after.values.map { it.toPersisted() })
             is ElementLinksDelta ->
                 PersistedDelta.ElementLinks(changes.before.values.map { it.toPersisted() }, changes.after.values.map { it.toPersisted() })
+            is PressBindingsDelta ->
+                PersistedDelta.PressBindings(changes.before.values.map { it.toPersisted() }, changes.after.values.map { it.toPersisted() })
             is TreeAndMdDelta -> PersistedDelta.TreeAndMd(tree.toPersisted() as PersistedDelta.TreeMutation, md.toPersisted() as PersistedDelta.MdElements)
             is MdElementsDelta ->
                 PersistedDelta.MdElements(changes.before.values.map { PersistedMdElement(it.id, it.text, it.of) }, changes.after.values.map { PersistedMdElement(it.id, it.text, it.of) })
@@ -1354,6 +1358,8 @@ object SchedulerStateCodec {
             // New 2026-11-29: a payload written before has none; the history still dates what it holds (`categoryGivenAt`).
             categoryTimes = categoryTimes.filter { it.id.isNotBlank() }.distinctBy { it.id }
                 .map { org.example.project.scheduler.domain.CategoryTime(it.id, it.atMillis) },
+            // New 2026-11-29: a payload written before has none — every press does what the app does.
+            pressBindings = pressBindings.filter { it.id.isNotBlank() && it.element.isNotBlank() }.distinctBy { it.id }.map { it.toPressBinding() },
             // PRD §18 Chronos: a payload written before chronos existed decodes to an empty list; every row healed.
             chronos = ChronoDomain.assignChronoIds(chronos.map { it.toChronoEntry() }).map(ChronoDomain::healed),
             // Quotas: a payload written before quotas existed decodes to an empty list; every row healed.
@@ -1642,6 +1648,7 @@ object SchedulerStateCodec {
                     TimerDomain.assignTimerIds(after.map { it.toTimerEntry() }).map(TimerDomain::healed),
                 )
             is PersistedDelta.ElementLinks -> ElementLinksDelta(before.map { it.toElementLink() }, after.map { it.toElementLink() })
+            is PersistedDelta.PressBindings -> PressBindingsDelta(before.map { it.toPressBinding() }, after.map { it.toPressBinding() })
             is PersistedDelta.TreeAndMd -> TreeAndMdDelta(tree.toDelta() as TreeMutationDelta, md.toDelta() as MdElementsDelta)
             is PersistedDelta.MdElements -> MdElementsDelta(before.map { it.toMdElement() }, after.map { it.toMdElement() })
             is PersistedDelta.PresenceEvolutions ->
@@ -1873,6 +1880,8 @@ private data class PersistedState(
     val elementLinks: List<PersistedElementLink> = emptyList(),
     /** New 2026-11-29: absent from every older payload, which has none. */
     val categoryTimes: List<PersistedCategoryTime> = emptyList(),
+    /** New 2026-11-29: absent from every older payload, which has none. */
+    val pressBindings: List<PersistedPressBinding> = emptyList(),
     // User rule 2026-10-03: a missing quota list decodes to empty (payloads written before quotas existed).
     val quotas: List<PersistedQuota> = emptyList(),
     // PRD §5: the relative-priority window's pinned cells; a missing list decodes to no pins (payloads
@@ -2439,6 +2448,15 @@ private fun PersistedQuota.toQuotaEntry(): QuotaEntry =
 @Serializable
 private data class PersistedCategoryTime(val id: String = "", val atMillis: Long = 0L)
 
+/** User rule 2026-11-29: what one press on an element's row does. */
+@Serializable
+private data class PersistedPressBinding(val id: String = "", val element: String = "", val press: String = "", val does: String = "", val config: String? = null)
+
+private fun org.example.project.scheduler.domain.PressBinding.toPersisted(): PersistedPressBinding = PersistedPressBinding(id, element, press, does, config)
+
+private fun PersistedPressBinding.toPressBinding(): org.example.project.scheduler.domain.PressBinding =
+    org.example.project.scheduler.domain.PressBinding(id, element, press, does, config)
+
 @Serializable
 private data class PersistedElementLink(val id: String = "", val parent: String = "", val child: String = "", val rank: Double = 0.0)
 
@@ -2837,6 +2855,14 @@ private sealed interface PersistedDelta {
     data class PresenceEvolutions(
         val before: List<PersistedPresenceEvolution>,
         val after: List<PersistedPresenceEvolution>,
+    ) : PersistedDelta
+
+    /** New 2026-11-29: what the presses on elements' rows do; an older build cannot read it and skips the unit (`decodeUnit`). */
+    @Serializable
+    @SerialName("pressBindings")
+    data class PressBindings(
+        val before: List<PersistedPressBinding>,
+        val after: List<PersistedPressBinding>,
     ) : PersistedDelta
 
     /** New 2026-11-25: the contexts' defaults; an older build cannot read it and skips the unit (`decodeUnit`). */

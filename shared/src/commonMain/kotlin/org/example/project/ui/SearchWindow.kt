@@ -2252,6 +2252,8 @@ fun SearchWindow(
                                 return@Box
                             }
                             // User rule 2026-11-12: with the drop buttons on, each element has one at its right.
+                            // User rule 2026-11-29: the button the element's own "Clicks and keys" put on its row.
+                            RowPressButton(state, result, openers, onIntent, shown = !arranging) {
                             DropButtonRow(drop = dropOf(result)) {
                             when (result) {
                                 is SearchDomain.TaskResult -> taskRow(index, result, false)
@@ -2345,6 +2347,7 @@ fun SearchWindow(
                                     }
                                 } }
                                 }
+                            }
                             }
                             }
                             }
@@ -3395,6 +3398,72 @@ internal fun isSearchSection(actionRows: ActionSearchRows?, addedList: AddedSear
 val EMBEDDED_SEARCH_SPLITS: SearchSplits = SearchSplits(headerRemoved = true, actionsRemoved = true, addedRemoved = true)
 
 /**
+ * User rule 2026-11-29: **a row with the button its element's own "Clicks and keys" put on it** ([content] the row), at its
+ * right — "open" opening the element, "▾ window" its pop-up window ([ButtonSearchPopup]); none drawn while it has none, nor
+ * while "Arrange by dragging" is on ([shown]), when a press on a row does nothing.
+ */
+@Composable
+internal fun RowPressButton(
+    state: SchedulerState,
+    row: SearchDomain.Result,
+    openers: SearchRowOpeners,
+    onIntent: (SchedulerIntent) -> Unit,
+    shown: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val presses = org.example.project.scheduler.domain.PressDomain
+    val key = SearchDomain.keyOf(row)
+    val does = if (shown && row.kind != SearchDomain.Kind.Creation) presses.buttonOf(state.pressBindings, key) else org.example.project.scheduler.domain.PressDomain.ButtonDoes.None
+    if (does == org.example.project.scheduler.domain.PressDomain.ButtonDoes.None) {
+        content()
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Box(Modifier.weight(1f)) { content() }
+        when (does) {
+            org.example.project.scheduler.domain.PressDomain.ButtonDoes.Open -> FrameButton(does.buttonText) { openers.open(state, row) }
+            // Shown at its click, stuck to the button (the blank child row's pop-up, `popups.md`).
+            org.example.project.scheduler.domain.PressDomain.ButtonDoes.PopUp ->
+                HoverPopupRow(popup = { ButtonSearchPopup(key, state, onIntent) }, opensOnHover = false) { FrameButton(does.buttonText) {} }
+            org.example.project.scheduler.domain.PressDomain.ButtonDoes.None -> Unit
+        }
+    }
+}
+
+/**
+ * User rule 2026-11-29: **the pop-up window a row's button opens** — a Search window like any, as it opens nothing in its
+ * search section and nothing added ([org.example.project.scheduler.domain.PressDomain.EMPTY_POPUP]); what the user sets in
+ * it is the button's, kept with it ([org.example.project.scheduler.domain.PressBinding.config]), one History Unit each.
+ */
+@Composable
+internal fun ButtonSearchPopup(key: String, state: SchedulerState, onIntent: (SchedulerIntent) -> Unit) {
+    val search = LocalEmbeddedSearch.current ?: return
+    val presses = org.example.project.scheduler.domain.PressDomain
+    val latestState by rememberUpdatedState(state)
+    var typed by remember(key) { mutableStateOf("") }
+    val config = presses.popupConfigOf(state.pressBindings, key).copy(query = typed)
+    val set: (SearchDomain.Config) -> Unit = { next ->
+        typed = next.query
+        val bindings = presses.withPopupConfig(latestState.pressBindings, key, next)
+        if (bindings != latestState.pressBindings) onIntent(SchedulerIntent.SetPressBindings(bindings))
+    }
+    val id = embeddedSearchId("button of:$key")
+    var parts by rememberKeptParts(id, SearchSplits(headerRemoved = true))
+    RegisterEmbeddedSearch(id, "button", config, open = true, saved = false, set = set, parts = parts)
+    search(
+        EmbeddedSearchRequest(
+            config = config,
+            onConfigChange = set,
+            onDrop = null,
+            splits = parts,
+            onSplitsChange = { parts = it },
+            openedConfig = presses.EMPTY_POPUP,
+        ),
+        contextSize("Children search").let { Modifier.width(it.widthDp.dp).height(it.heightDp.dp) },
+    )
+}
+
+/**
  * User rule 2026-11-12: **a row of a Search window's list with its drop button** at its right ([drop]; none drawn while it
  * is null), the app's cross ([CrossButton]) — the row keeps the rest of the width.
  */
@@ -3916,6 +3985,8 @@ internal fun <T> CheckBoxDropDown(name: String,
      * more must show as the user scrolls down in it"*. Null: the list is whole.
      */
     onNearEnd: (() -> Unit)? = null,
+    /** A name the bar holds that no option has: the "create “…”" row, and what it makes ([SearchOptions.onCreate]). Null: none. */
+    onCreate: ((String) -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     val range = rememberCheckRange<T>()
@@ -3965,6 +4036,7 @@ internal fun <T> CheckBoxDropDown(name: String,
                     open = false
                 },
                 onNearEnd = onNearEnd,
+                onCreate = onCreate,
             ),
         )
     }}

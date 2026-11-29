@@ -977,6 +977,8 @@ data class SchedulerState(
     val elementLinks: List<org.example.project.scheduler.domain.ElementLink> = emptyList(),
     /** User request 2026-11-29: when each category was given to what carries it ([org.example.project.scheduler.domain.CategoryTime]); synced like [elementLinks]. */
     val categoryTimes: List<org.example.project.scheduler.domain.CategoryTime> = emptyList(),
+    /** User rule 2026-11-29: what a press on an element's row does, as the user set it ([org.example.project.scheduler.domain.PressBinding]); synced like [elementLinks]. */
+    val pressBindings: List<org.example.project.scheduler.domain.PressBinding> = emptyList(),
     /**
      * User rule 2026-10-03: the account's **quotas** ([org.example.project.scheduler.model.QuotaEntry]). Authoritative,
      * persisted and synced like [chronos]; a quota's progression is derived and never stored.

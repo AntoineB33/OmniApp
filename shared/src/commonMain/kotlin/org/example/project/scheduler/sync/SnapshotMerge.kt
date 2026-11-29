@@ -164,6 +164,8 @@ object SnapshotMerge {
                 elementLinks = mergeKeyedList(base.elementLinks, local.elementLinks, remote.elementLinks, { it.id }) { b, l, r -> pick(b, l, r) },
                 // Row by row too: each device's time for what it gave.
                 categoryTimes = mergeKeyedList(base.categoryTimes, local.categoryTimes, remote.categoryTimes, { it.id }) { b, l, r -> pick(b, l, r) },
+                // Row by row: each element's press, each device's.
+                pressBindings = mergeKeyedList(base.pressBindings, local.pressBindings, remote.pressBindings, { it.id }) { b, l, r -> pick(b, l, r) },
                 chronos = chronos.map(org.example.project.scheduler.domain.ChronoDomain::healed),
                 quotas = quotas.map(org.example.project.scheduler.domain.QuotaDomain::healed),
                 automaticSchedule = pick(base.automaticSchedule, local.automaticSchedule, remote.automaticSchedule),

@@ -3,6 +3,17 @@ package org.example.project.scheduler.domain
 import org.example.project.scheduler.domain.SearchDomain.Kind
 
 /**
+ * User rule 2026-11-29: *"Any button/field that open a window do it because they have this behavior defined in their action
+ * section or the action section of the window itself, so it is something the user can change, like practically everything
+ * in the app."* **What one press on [element]'s row does, as the user set it** — [press] a [PressDomain.Press] by name,
+ * [does] a [PressDomain.ButtonDoes] by name, [config] the configuration of the window it opens (a pop-up's), encoded
+ * ([SearchDomain.Config.encode]), null for the one it opens with ([PressDomain.EMPTY_POPUP]). Its [id] is made of the two
+ * ([PressDomain.bindingId]): two devices setting the same press write one row. Authoritative, persisted and synced, one
+ * row each; set and taken back in the element's "Clicks and keys" action.
+ */
+data class PressBinding(val id: String, val element: String, val press: String, val does: String, val config: String? = null)
+
+/**
  * User rule 2026-11-26: *"Make sure each element has in the action section the behavior of when [it] is clicked, when it
  * is double-clicked etc…"* and *"each element with a state has in the action section the state for all contexts"*.
  * **What each press does on a row of a kind, in each context** ([ContextDomain.CONTEXTS]) — the one place it is said,
@@ -23,6 +34,56 @@ object PressDomain {
         Enter("Enter"),
         HeldPress("held press"),
         Hover("hover"),
+
+        /**
+         * User rule 2026-11-29: **a click on the button the element's own "Clicks and keys" put on its row** — there is a
+         * button only while it does something ([buttonOf]).
+         */
+        ButtonClick("click on its button"),
+    }
+
+    /** User rule 2026-11-29: what a click on a row's own button does ([Press.ButtonClick]); [None] is no button. */
+    enum class ButtonDoes(val label: String, val buttonText: String) {
+        None("no button", ""),
+        Open("opens it", "open"),
+        PopUp("opens a pop-up window", "▾ window"),
+    }
+
+    /** [PressBinding.id] of [press] on [element]. */
+    fun bindingId(element: String, press: Press): String = element + "|" + press.name
+
+    /**
+     * User rule 2026-11-29: **the pop-up window a row's button opens, as it opens**: nothing in its search section (no type
+     * listed) and nothing added. What the user sets in it afterwards is kept with the button ([PressBinding.config]).
+     */
+    val EMPTY_POPUP: SearchDomain.Config by lazy { SearchDomain.Config(kinds = emptySet(), pageTypesOnly = false) }
+
+    /** What a click on [key]'s row button does ([ButtonDoes.None]: it has none). */
+    fun buttonOf(bindings: List<PressBinding>, key: String): ButtonDoes =
+        bindings.firstOrNull { it.id == bindingId(key, Press.ButtonClick) }
+            ?.let { b -> ButtonDoes.entries.firstOrNull { it.name == b.does } } ?: ButtonDoes.None
+
+    /** The configuration of the pop-up [key]'s button opens ([EMPTY_POPUP] until the user changed it). */
+    fun popupConfigOf(bindings: List<PressBinding>, key: String): SearchDomain.Config =
+        bindings.firstOrNull { it.id == bindingId(key, Press.ButtonClick) }?.config?.let(SearchDomain.Config::decode) ?: EMPTY_POPUP
+
+    /**
+     * [bindings] once a click on the row button of each of [elements] does [does] — no button for [ButtonDoes.None], its row
+     * taken out. What its pop-up was set to is kept while it has one.
+     */
+    fun withButton(bindings: List<PressBinding>, elements: List<String>, does: ButtonDoes): List<PressBinding> {
+        val ids = elements.associateBy { bindingId(it, Press.ButtonClick) }
+        val kept = bindings.filter { it.id !in ids }
+        if (does == ButtonDoes.None) return kept
+        val before = bindings.associateBy { it.id }
+        return kept + ids.map { (id, element) -> PressBinding(id, element, Press.ButtonClick.name, does.name, before[id]?.config) }
+    }
+
+    /** [bindings] with the pop-up [key]'s button opens set to [config], the query left out: what is typed in its bar is not kept. */
+    fun withPopupConfig(bindings: List<PressBinding>, key: String, config: SearchDomain.Config): List<PressBinding> {
+        val id = bindingId(key, Press.ButtonClick)
+        val text = config.copy(query = "").takeIf { it != EMPTY_POPUP }?.encode()
+        return bindings.map { if (it.id == id && it.config != text) it.copy(config = text) else it }
     }
 
     /** One press and what it does. */

@@ -1235,7 +1235,16 @@ suggestions before it was ever entered.
   (`PressDomain.groups`) — the same everywhere is one group — each group its context row (opening those contexts, added)
   and one line per press. What a press does is said in `PressDomain` alone: the double-click's commands
   (`PressDomain.doubleClickOpens`, which `SearchRowOpeners` reads) and what opening does (`PressDomain.opening`, matched to
-  `SearchRowOpeners.open` by `PressDomainTest`). A context's "Arrange by dragging" changes it there. Read-only.
+  `SearchRowOpeners.open` by `PressDomainTest`). A context's "Arrange by dragging" changes it there.
+  **What opens a window is set there, by the user** (user rule 2026-11-29: *"Any button/field that open a window do it
+  because they have this behavior defined in their action section or the action section of the window itself, so it is
+  something the user can change"*; `PressBinding`, `SchedulerState.pressBindings`, `RowButtonPressTest`): its first group,
+  **these elements' own** (in every context), says what **a click on its button** does — no button (the default), opens
+  it, or opens a pop-up window — written for every added element at once, one History Unit. A row whose element has one
+  draws the button at its right ("open", "▾ window"; `RowPressButton`, none while "Arrange by dragging" is on); the pop-up
+  is a Search window stuck to it (`ButtonSearchPopup`), opening on nothing listed and nothing added
+  (`PressDomain.EMPTY_POPUP`), and what is set in it is the button's (`PressBinding.config`, its bar's text left out). The
+  other presses' lines are still said, not set: each becomes a binding the same way when the user asks for one.
 - **A menu's entries are one search configuration** (user rule 2026-11-25, *"one search configuration that basically just
   set the elements in the right place"*): **"Entries, in order"** (`Config.entries`, entry ids) — on in every row menu's
   context (`ContextDomain.ROW_MENUS`, default `ROW_MENU_ENTRIES`), whose list names what the menu lists and where; the

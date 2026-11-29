@@ -96,6 +96,7 @@ object ContextDomain {
             "workplace operating system" to "a workplace setup's operating system",
             "period drawing" to "a period's drawing",
             "picked timers" to "the timers picked",
+            "button of the row" to "what a click on a row's own button does",
             "picked chronos" to "the chronos picked",
             "ShortcutWindowEditor" to "a shortcut's window",
             "ResilienceEditor" to "a task's resilience",

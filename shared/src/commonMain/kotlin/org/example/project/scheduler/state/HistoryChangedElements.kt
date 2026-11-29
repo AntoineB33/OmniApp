@@ -142,6 +142,11 @@ val Delta.changedElements: Set<ChangedElement>
                 (delta.changes.before.values + delta.changes.after.values).flatMap { listOf(it.parent, it.child) }.forEach { key ->
                     org.example.project.scheduler.domain.ElementTree.kindOf(key)?.let { add(ChangedElement(it, key.substringAfter('/'))) }
                 }
+            // User rule 2026-11-29: the element whose press was set.
+            is PressBindingsDelta ->
+                (delta.changes.before.values + delta.changes.after.values).map { it.element }.distinct().forEach { key ->
+                    org.example.project.scheduler.domain.ElementTree.kindOf(key)?.let { add(ChangedElement(it, key.substringAfter('/'))) }
+                }
             is QuotasDelta -> delta.changes.touched.forEach { add(ChangedElement(SearchDomain.Kind.Quota, it)) }
             is ShortcutBindingDelta ->
                 GlobalShortcut.entries

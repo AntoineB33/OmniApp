@@ -11,6 +11,16 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### A row's button is its element's own "Clicks and keys" — 2026-11-29
+
+- User: *"Any button/field that open a window do it because they have this behavior defined in their action section or
+  the action section of the window itself, so it is something the user can change."* "Clicks and keys" opens on
+  **these elements' own › click on its button**: no button, opens it, opens a pop-up window (`PressBinding`,
+  `SchedulerState.pressBindings`, persisted and synced one row each, no migration; `SetPressBindings`,
+  `PressBindingsDelta`, one History Unit). The row draws the button (`RowPressButton`); its pop-up is a Search window
+  opening on nothing (`ButtonSearchPopup`, `PressDomain.EMPTY_POPUP`) whose configuration is kept with the button. Walk
+  step 9 ("yo") answered. `RowButtonPressTest`. Needs an app rebuild (`scripts\account3-deploy-windows.bat`).
+
 ### "Any window" of the windows checked; the order dragged into stays — 2026-11-29
 
 - User (walk): *"those that appear in 'added elements' list sections that are hidden but in an open window that doesn't

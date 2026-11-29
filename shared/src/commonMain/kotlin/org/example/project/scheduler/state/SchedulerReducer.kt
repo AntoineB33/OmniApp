@@ -676,6 +676,9 @@ object SchedulerReducer {
             is SchedulerIntent.SetElementLinks ->
                 if (state.elementLinks == intent.entries) state
                 else commitDelta(state, ElementLinksDelta(state.elementLinks, intent.entries))
+            is SchedulerIntent.SetPressBindings ->
+                if (state.pressBindings == intent.entries) state
+                else commitDelta(state, PressBindingsDelta(state.pressBindings, intent.entries))
             is SchedulerIntent.SetMdElements ->
                 if (state.mdElements == intent.entries) state
                 else commitDelta(state, MdElementsDelta(state.mdElements, intent.entries, intent.editKey))
@@ -7786,6 +7789,31 @@ internal data class QuotasDelta(
 
     override fun commit(state: SchedulerState): SchedulerState =
         state.copy(quotas = changes.applyToList(state.quotas, forward = true, exact = true) { it.id })
+}
+
+/** User rule 2026-11-29: a change to **what the presses on the elements' rows do** ([org.example.project.scheduler.domain.PressBinding]), the rows whole. */
+internal data class PressBindingsDelta(
+    val changes: EntryChanges<String, org.example.project.scheduler.domain.PressBinding>,
+) : Delta {
+    constructor(
+        before: List<org.example.project.scheduler.domain.PressBinding>,
+        after: List<org.example.project.scheduler.domain.PressBinding>,
+    ) : this(EntryChanges.ofList(before, after) { it.id })
+
+    override val label: String
+        get() = "Clicks and keys"
+
+    override val details: List<String>
+        get() = changes.touched.map { id -> changes.after[id]?.let { "$id: ${it.does}" } ?: "$id: as the app does" }
+
+    override fun undo(state: SchedulerState): SchedulerState =
+        state.copy(pressBindings = changes.applyToList(state.pressBindings, forward = false) { it.id })
+
+    override fun redo(state: SchedulerState): SchedulerState =
+        state.copy(pressBindings = changes.applyToList(state.pressBindings, forward = true) { it.id })
+
+    override fun commit(state: SchedulerState): SchedulerState =
+        state.copy(pressBindings = changes.applyToList(state.pressBindings, forward = true, exact = true) { it.id })
 }
 
 /** User rule 2026-11-02: a change to the **links between elements**: [ChronosDelta]'s rule, the rows whole. */

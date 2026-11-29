@@ -460,7 +460,7 @@ private fun AddedActionList(
                 }
                 SearchDomain.AddedAction.ConfigurationContextStates ->
                     configurationContextStateRows(state, members, rawIntent(members), handlers.onOpenSearch, handlers.claudeLogs())
-                SearchDomain.AddedAction.ElementPresses -> elementPressRows(state, members, handlers.onOpenSearch)
+                SearchDomain.AddedAction.ElementPresses -> elementPressRows(state, members, handlers.onOpenSearch, onIntent)
                 SearchDomain.AddedAction.OptionPresences -> optionPresenceRows(state, members, rawIntent(members), handlers.onOpenSearch)
                 else -> emptyList()
             }
@@ -3099,10 +3099,42 @@ private fun elementPressRows(
     state: SchedulerState,
     added: List<SearchDomain.Result>,
     onOpenSearch: (SearchDomain.Config) -> Unit,
+    onIntent: (SchedulerIntent) -> Unit,
 ): List<SubRowSpec> {
     val presses = org.example.project.scheduler.domain.PressDomain
     val kinds = added.map { it.kind }.distinct()
-    return kinds.flatMap { kind ->
+    // User rule 2026-11-29 (*"Any button/field that open a window do it because they have this behavior defined in their
+    // action section … something the user can change"*): what these elements' own presses do, set here, in every context —
+    // first, a click on a button of their row: none, opening the element, or a pop-up window of its own.
+    val keys = added.filter { it.kind != SearchDomain.Kind.Creation }.map(SearchDomain::keyOf)
+    val own = if (keys.isEmpty()) emptyList() else {
+        val now = keys.map { presses.buttonOf(state.pressBindings, it) }.distinct()
+        listOf(
+            SubRowSpec(
+                "own", "these elements' own", "in every context",
+                children = listOf(
+                    SubRowSpec(
+                        "press/" + org.example.project.scheduler.domain.PressDomain.Press.ButtonClick.name, org.example.project.scheduler.domain.PressDomain.Press.ButtonClick.label,
+                        copyDetail = now.singleOrNull()?.label ?: "mixed",
+                        content = {
+                            ChoiceDropDown("button of the row",
+                                options = org.example.project.scheduler.domain.PressDomain.ButtonDoes.entries,
+                                selected = now.singleOrNull(),
+                                label = { it?.label ?: "mixed" },
+                                onSelect = { does ->
+                                    if (does != null) {
+                                        val next = presses.withButton(state.pressBindings, keys, does)
+                                        if (next != state.pressBindings) onIntent(SchedulerIntent.SetPressBindings(next))
+                                    }
+                                },
+                            )
+                        },
+                    ),
+                ),
+            ),
+        )
+    }
+    return own + kinds.flatMap { kind ->
         val groups = remember(state.contextDefaults, kind) { presses.groups(state.contextDefaults, kind) }
         headed(kind.label, kinds.size, groups.mapIndexed { index, group ->
             val ids = group.contexts.map { it.id }
