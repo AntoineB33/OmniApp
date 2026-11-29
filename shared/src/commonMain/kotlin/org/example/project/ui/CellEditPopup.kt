@@ -431,7 +431,6 @@ internal fun PopupSearchField(
     androidx.compose.runtime.CompositionLocalProvider(LocalArrowOwner provides windowId) {
         locals = androidx.compose.runtime.currentCompositionLocalContext
     }
-    RegisterEmbeddedSearch(windowId, placeholder, config, open = open, saved = config.copy(addedFor = null) != openedConfig.copy(addedFor = null), set = onConfigChange)
     var bounds by remember { mutableStateOf<Rect?>(null) }
     val focusManager = LocalFocusManager.current
     val close = {
@@ -452,6 +451,8 @@ internal fun PopupSearchField(
         if (restored && windowId != null) memory?.setField(windowId, open)
     }
     var parts by rememberKeptParts(windowId, openedParts)
+    // User request 2026-11-29: with what it shows of itself — whether its added elements are drawn is asked of it.
+    RegisterEmbeddedSearch(windowId, placeholder, config, open = open, saved = config.copy(addedFor = null) != openedConfig.copy(addedFor = null), set = onConfigChange, parts = parts)
     // Anomaly 2026-11-15 (*"when I click on list of parents it must open the default window for this element"*): opened
     // by the user — a click, a letter typed — its window is its DEFAULT one: its configuration what it opens with
     // ([openedConfig]; what the bar holds kept), its parts the default ones, and nothing of what was opened inside it

@@ -290,12 +290,25 @@ internal fun SettingEditor(
             val choices = listOf<String?>(null, SearchDomain.ADDED_IN_THIS_WINDOW, SearchDomain.ADDED_IN_ANY_WINDOW) +
                 (lists.map { it.id } + windows.filter { !it.placeholder && it.mapping == null && it.configuration != null }.map { it.id } + listOfNotNull(f.addedIn))
                     .distinct().filter { it != SearchDomain.ADDED_IN_THIS_WINDOW && it != SearchDomain.ADDED_IN_ANY_WINDOW }
-            ChoiceDropDown(setting.name,
-                options = choices,
-                selected = f.addedIn,
-                label = { id -> SearchDomain.addedInLabel(id, lists, windows) },
-                onSelect = { filters(f.copy(addedIn = it)) },
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                ChoiceDropDown(setting.name,
+                    options = choices,
+                    selected = f.addedIn,
+                    label = { id -> SearchDomain.addedInLabel(id, lists, windows) },
+                    onSelect = { filters(f.copy(addedIn = it)) },
+                )
+                // User request 2026-11-29 (walked: *"added elements list sections that are hidden but in an open window that
+                // doesn't have a tab in the system tray"*): "any window" narrowed to the windows that are what is checked.
+                if (f.addedIn == SearchDomain.ADDED_IN_ANY_WINDOW) {
+                    CheckBoxDropDown(setting.name + " windows",
+                        options = SearchDomain.AddedWindowTrait.entries,
+                        checked = f.addedInWindows,
+                        face = SearchDomain.addedWindowTraitsLabel(f.addedInWindows),
+                        label = { it.label },
+                        onChange = { filters(f.copy(addedInWindows = it)) },
+                    )
+                }
+            }
         }
         SearchDomain.Setting.ChangedFrom ->
             SpanFromField(setting.name, f.changedFrom, { from, until -> filters(f.copy(changedFrom = from, changedUntil = until)) }) {

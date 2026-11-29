@@ -32,8 +32,8 @@ internal fun CalendarMenuSearch(add: Boolean, atMillis: Long) {
     var config by remember(opened) { mutableStateOf(opened) }
     // It has an id, the window's the calendar is in and the entry's: its ▾ windows and its parts are kept under it.
     val id = embeddedSearchId(if (add) "calendar menu:add" else "calendar menu:edit")
-    RegisterEmbeddedSearch(id, if (add) "add…" else "edit…", config, open = true, saved = false, set = { config = it })
     var parts by rememberKeptParts(id, SearchSplits(headerRemoved = true))
+    RegisterEmbeddedSearch(id, if (add) "add…" else "edit…", config, open = true, saved = false, set = { config = it }, parts = parts)
     search(
         EmbeddedSearchRequest(
             config = config,

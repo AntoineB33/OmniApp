@@ -1122,14 +1122,22 @@ internal fun RegisterEmbeddedSearch(
     open: Boolean,
     saved: Boolean,
     set: ((SearchDomain.Config) -> Unit)?,
+    /**
+     * User request 2026-11-29: what it shows of itself ([SearchSplits]), for whether its added elements are drawn
+     * ([SearchDomain.AddedWindowTrait]). Null: drawn. A window drawn inside another has no tab in the window bar.
+     */
+    parts: SearchSplits? = null,
 ) {
     val registry = LocalArrowSearches.current ?: return
     id ?: return
     val latestSet by rememberUpdatedState(set)
     val writes = set != null
-    DisposableEffect(registry, id, title, config, open, saved, writes) {
+    val addedShown = parts == null || (!parts.addedRemoved && !parts.addedHidden)
+    DisposableEffect(registry, id, title, config, open, saved, writes, addedShown) {
         if (open || saved) {
-            registry.embedded[id] = SearchDomain.SearchWindowState(id, title, config, open, if (writes) { next -> latestSet?.invoke(next) } else null)
+            registry.embedded[id] = SearchDomain.SearchWindowState(
+                id, title, config, open, if (writes) { next -> latestSet?.invoke(next) } else null, tab = false, addedShown = addedShown,
+            )
         }
         onDispose { registry.embedded.remove(id) }
     }

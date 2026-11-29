@@ -11,6 +11,18 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### "Any window" of the windows checked; the order dragged into stays — 2026-11-29
+
+- User (walk): *"those that appear in 'added elements' list sections that are hidden but in an open window that doesn't
+  have a tab in the system tray, … put them as children in a row named 'hello!' appearing as the second row"*. **"Added
+  in window › any window" has check boxes** — open / not open, with a tab in the window bar / without, its added
+  elements shown / hidden (`Filters.addedInWindows`, `AddedWindowTrait`, stored as `StoredConfig.addedInWindows`, absent
+  = every window; `SearchWindowState.tab` / `.addedShown`, `AddedList.matches`, `RegisterEmbeddedSearch`'s `parts`).
+  **A drop under "Arrange by dragging" keeps its order once dragging is off**: new sort **the order dragged into**
+  (`SortKey.Arranged`, `withArrangedDrop`, `results`' `arranged`), put first by the drop. Walk in
+  `docs/new-user-walks.md`; "yo" (a row with a button opening an empty pop-up) left open there.
+  `CategoryRowsAndAddedInTest`, `NewUserWalksTest`. Needs an app rebuild (`scripts\account3-deploy-windows.bat`).
+
 ### "Any window" is every Search window, the pop-ups included — 2026-11-29
 
 - User: *"Any pop-up window is a search window."* "Added in window › any window", the choice of a window, the row part

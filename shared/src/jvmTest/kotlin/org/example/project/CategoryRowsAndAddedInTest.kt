@@ -8,6 +8,7 @@ import org.example.project.scheduler.domain.ElementLink
 import org.example.project.scheduler.domain.ElementTree
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.domain.SearchDomain.Kind
+import org.example.project.scheduler.domain.SearchDomain.AddedWindowTrait as t
 import org.example.project.scheduler.domain.SearchDomain.Setting
 import org.example.project.scheduler.domain.SearchDomain.SortKey
 import org.example.project.scheduler.domain.SearchDomain.SortMethod
@@ -292,4 +293,79 @@ class CategoryRowsAndAddedInTest {
         assertEquals(listOf("Alarm/tea", "Task/gym"), frames.getValue("Search"))
         assertEquals(null, lists.first { it.id == "button:b1" }.remove, "a saved window is shown, not written from here")
     }
+
+    /**
+     * User request 2026-11-29 (walked): *"Get every row that appears by default in the first level of an added elements list
+     * everywhere in the app. Take those that appear in 'added elements' list sections that are hidden but in an open window
+     * that doesn't have a tab in the system tray"* - "Added in window › any window" and its check boxes: open, without a
+     * tab, its added elements hidden. Two of one group are either one; none checked, every window.
+     */
+    @Test
+    fun any_window_narrowed_to_the_open_pop_ups_whose_added_list_is_hidden() {
+        fun window(id: String, added: List<String>, open: Boolean, tab: Boolean, addedShown: Boolean) =
+            SearchDomain.SearchWindowState(id, id, SearchDomain.Config(added = added), open = open, tab = tab, addedShown = addedShown)
+        val windows = listOf(
+            // The frame the list stands in: a tab, its added elements shown.
+            window("Search", listOf("Task/dentist"), open = true, tab = true, addedShown = true),
+            // A field's pop-up, open, its added list taken off as a field's opens: what is asked.
+            window("Search#2/field:parents", listOf("Task/gym", "Alarm/wake"), open = true, tab = false, addedShown = false),
+            // A field's pop-up whose added list the user showed.
+            window("Search#2/field:children", listOf("Alarm/tea"), open = true, tab = false, addedShown = true),
+            // A ▾ window kept but not open, its list hidden.
+            window("Search▾", listOf("Task/plain"), open = false, tab = false, addedShown = false),
+        )
+        val lists = SearchDomain.addedListsOf(windows)
+        val resolve = { keys: List<String> -> SearchDomain.resolve(state, keys, { emptyMap() }) }
+        val own = resolve(listOf("Task/dentist"))
+        fun any(vararg traits: SearchDomain.AddedWindowTrait) =
+            SearchDomain.addedInAnyWindow(own, lists, ownId = "Search", traits = traits.toSet(), resolveKeys = resolve).map(SearchDomain::keyOf)
+        assertEquals(listOf("Task/dentist", "Task/gym", "Alarm/wake", "Alarm/tea", "Task/plain"), any(), "none checked: every window, its own first")
+        assertEquals(listOf("Task/gym", "Alarm/wake"), any(t.Open, t.NoTab, t.AddedHidden), "the request: its own window has a tab, so it is not read")
+        assertEquals(listOf("Task/gym", "Alarm/wake", "Task/plain"), any(t.NoTab, t.AddedHidden), "open or not")
+        assertEquals(listOf("Task/dentist", "Task/gym", "Alarm/wake", "Alarm/tea"), any(t.Open), "open: the ▾ window kept is left out")
+        assertEquals(listOf("Task/dentist", "Alarm/tea"), any(t.AddedShown, t.Open), "its own first when its window is asked")
+        assertEquals(any(), any(t.AddedShown, t.AddedHidden), "both of one group: either one")
+        // The row says what is checked.
+        assertEquals("every window", SearchDomain.addedWindowTraitsLabel(emptySet()))
+        assertEquals("open, without a tab, its added elements hidden", SearchDomain.addedWindowTraitsLabel(setOf(t.AddedHidden, t.NoTab, t.Open)))
+        // The ▾'s bar finds the configuration by the request's words.
+        val labels = SearchDomain.settingButtonLabels(Setting.AddedIn).joinToString(" ")
+        for (word in listOf("tab", "hidden", "pop-up", "any window")) assertTrue(word in labels, word)
+    }
+
+    /** The check boxes are kept with the window's configuration; one stored before them reads as every window. */
+    @Test
+    fun the_windows_checked_are_stored_and_an_older_configuration_reads_every_window() {
+        val config = SearchDomain.Config(filters = SearchDomain.Filters(addedIn = SearchDomain.ADDED_IN_ANY_WINDOW, addedInWindows = setOf(t.Open, t.NoTab, t.AddedHidden)))
+        val read = SearchDomain.Config.decode(config.encode())!!
+        assertEquals(setOf(t.Open, t.NoTab, t.AddedHidden), read.filters.addedInWindows)
+        val before = SearchDomain.Config(filters = SearchDomain.Filters(addedIn = SearchDomain.ADDED_IN_ANY_WINDOW)).encode()
+        assertEquals(emptySet(), SearchDomain.Config.decode(before)!!.filters.addedInWindows)
+        assertEquals(SearchDomain.ADDED_IN_ANY_WINDOW, SearchDomain.Config.decode(before)!!.filters.addedIn)
+    }
+
+    /**
+     * User request 2026-11-29 (walked: *"a row named 'hello!' appearing as the second row … 'yo' as the 9th row"*): rows
+     * dragged into place keep it once "Arrange by dragging" is off — the drop puts "the order dragged into" first in the
+     * sorts. It was read only while dragging was on, when a press on a row (its arrow, its button) does nothing.
+     */
+    @Test
+    fun the_order_dragged_into_stays_once_dragging_is_off() {
+        val base = SearchDomain.Config(kinds = setOf(Kind.Task, Kind.Alarm), menuCustomizing = true, sorts = listOf(SortMethod(null, SortKey.Name)), sortFollowsDefault = false)
+        val shown = listed(base, emptyList())
+        assertEquals(listOf("Task/dentist", "Task/gym", "Task/plain", "Alarm/tea", "Alarm/wake"), shown)
+        // "Tea" dragged before the second row, then "Plain" to the end.
+        val once = SearchDomain.withArrangedDrop(base, shown, listOf("Alarm/tea"), "Task/gym")
+        val twice = SearchDomain.withArrangedDrop(once, listed(once.copy(menuCustomizing = false), once.arranged), listOf("Task/plain"), null)
+        assertEquals(listOf(SortMethod(null, SortKey.Arranged), SortMethod(null, SortKey.Name)), twice.sorts, "its sort first, once")
+        val off = twice.copy(menuCustomizing = false)
+        assertEquals(listOf("Task/dentist", "Alarm/tea", "Task/gym", "Alarm/wake", "Task/plain"), listed(off, off.arranged))
+        // Taken out of "Sort by": the list's own order is back.
+        assertEquals(shown, listed(off.copy(sorts = listOf(SortMethod(null, SortKey.Name))), off.arranged))
+        assertTrue(SortKey.Arranged in SearchDomain.sortKeysOf(null), "offered under Order › Sort by")
+    }
+
+    private fun listed(config: SearchDomain.Config, arranged: List<String>) =
+        SearchDomain.results(state, config.searchedKinds, config.query, { emptyMap() }, config.filters, config.sorts, arranged = arranged)
+            .filter { it.kind != Kind.Creation }.map(SearchDomain::keyOf)
 }

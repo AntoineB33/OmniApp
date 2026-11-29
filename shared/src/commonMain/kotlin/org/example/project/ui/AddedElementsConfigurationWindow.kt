@@ -571,7 +571,6 @@ private fun AddedActionList(
     }
     // The section its own actions are about is the one it stands in ([ActionSectionHost.parent]).
     val host = ActionSectionHost(state, rows.associateBy { it.key }, editor, LocalActionSectionHost.current)
-    RegisterEmbeddedSearch(sectionId, "actions", config, open = true, saved = true, set = onConfigChange)
     // Its search section alone as it opens — with its own actions and added elements where it holds some (user rule
     // 2026-11-13: what was added to it comes back shown, a restart later).
     // Anomaly 2026-11-14: what its background menu shows or hides since is kept with the window ([rememberKeptParts]).
@@ -580,6 +579,7 @@ private fun AddedActionList(
         opened = if (own.added.isEmpty()) EMBEDDED_SEARCH_SPLITS else EMBEDDED_SEARCH_SPLITS.copy(actionsRemoved = false, addedRemoved = false),
         fixed = { if (ownBar) it else it.copy(barRemoved = true) },
     )
+    RegisterEmbeddedSearch(sectionId, "actions", config, open = true, saved = true, set = onConfigChange, parts = splits)
     HighlightsSearch(highlighted) {
       // What is drawn in the section is inside IT: its id names its fields' windows and its own actions section's.
       androidx.compose.runtime.CompositionLocalProvider(LocalArrowOwner provides sectionId, LocalActionSectionHost provides host) {

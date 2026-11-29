@@ -821,7 +821,9 @@ fun SearchWindow(
             addedList?.rows,
             addedRows,
             // Another window's lists, read where "Added in window" names one (the registry's maps are snapshot state).
-            filters.addedIn?.takeIf { it != SearchDomain.ADDED_IN_THIS_WINDOW }?.let { addedListsNow().map { l -> l.id to l.added } },
+            filters.addedIn?.takeIf { it != SearchDomain.ADDED_IN_THIS_WINDOW }?.let { addedListsNow().map { l -> listOf(l.id, l.added, l.open, l.tab, l.addedShown) } },
+            // "The order dragged into" ([SearchDomain.SortKey.Arranged]).
+            config.arranged,
         ) {
             val own = addedList?.rows ?: addedRows
             val resolveKeys = { keys: List<String> -> SearchDomain.resolve(state, keys, { allPaths }, windows, schedulerRuns, claudeLogs) }
@@ -829,7 +831,8 @@ fun SearchWindow(
                 when (id) {
                     SearchDomain.ADDED_IN_THIS_WINDOW -> own
                     // User request 2026-11-29: every Search window's, pop-ups included, this one's first, each element once.
-                    SearchDomain.ADDED_IN_ANY_WINDOW -> SearchDomain.addedInAnyWindow(own, addedListsNow().filter { it.id != ownWindowId }, resolveKeys)
+                    // User request 2026-11-29: only the windows that are what its check boxes ask (open, no tab, list hidden…).
+                    SearchDomain.ADDED_IN_ANY_WINDOW -> SearchDomain.addedInAnyWindow(own, addedListsNow(), ownWindowId, filters.addedInWindows, resolveKeys)
                     else -> addedListsNow().firstOrNull { it.id == id }?.added?.let(resolveKeys)
                 }
             }
@@ -846,6 +849,7 @@ fun SearchWindow(
                     queryFormula = config.queryFormula,
                     // The added elements list's rows are its "Added in window"'s answer, never given beside its configuration.
                     addedRowsOf = addedRowsOf,
+                    arranged = config.arranged,
                 )
             if (addedList != null) {
                 found
@@ -1969,7 +1973,8 @@ fun SearchWindow(
                         onGroup = { keys, onto -> menuList?.onGroup?.invoke(keys.map(::menuItemOf), menuItemOf(onto)) },
                         onArrange = { keys, before, parent ->
                             if (menuList != null) menuList.onArrange(keys.map(::menuItemOf), before?.let(::menuItemOf), parent?.let(::menuItemOf))
-                            else onConfigChange(config.copy(arranged = SearchDomain.arrangedAfterDrop(resultKeys, config.arranged, keys, before)))
+                            // User request 2026-11-29: with its sort, so the order stays once dragging is off.
+                            else onConfigChange(SearchDomain.withArrangedDrop(config, resultKeys, keys, before))
                         },
                     )
                     LaunchedEffect(menuList?.scrollToEnd) {
@@ -3233,7 +3238,7 @@ internal fun OptionSearchMenu(
         val nothing = remember { SchedulerState.empty() }
         val rows = (options.integers?.let { it.count + 1 } ?: options.options.size) + (if (options.checked != null) 1 else 0) + (if (options.onCreate != null) 1 else 0)
         val height = (OPTION_MENU_BAR_HEIGHT + RESULT_ROW_HEIGHT * rows.coerceAtLeast(1)).coerceAtMost(OPTION_MENU_MAX_HEIGHT)
-        RegisterEmbeddedSearch(listId, name, config, open = true, saved = false, set = setConfig)
+        RegisterEmbeddedSearch(listId, name, config, open = true, saved = false, set = setConfig, parts = splits)
         SearchWindow(
             state = nothing,
             openers = OPTION_OPENERS,
@@ -5298,8 +5303,8 @@ internal fun ChildSearchPopup(parent: String) {
     val opened = remember(parent) { org.example.project.scheduler.domain.ElementTree.childSearchConfig(parent, "") }
     var config by remember(opened) { mutableStateOf(opened) }
     val id = embeddedSearchId("children of:$parent")
-    RegisterEmbeddedSearch(id, "children", config, open = true, saved = false, set = { config = it })
     var parts by rememberKeptParts(id, SearchSplits(headerRemoved = true))
+    RegisterEmbeddedSearch(id, "children", config, open = true, saved = false, set = { config = it }, parts = parts)
     search(
         EmbeddedSearchRequest(
             config = config,

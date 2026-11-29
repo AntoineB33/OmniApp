@@ -1512,6 +1512,15 @@ suggestions before it was ever entered.
     can be turned off like any configuration: off, "Added in window" lets the list search the account. Any Search window
     may ask "Added in window". A list stored before reads the three (`SearchDomain.healedAddedList`, on
     `StoredConfig.addedListMode` absent).
+  - **"Added in window › any window" asks what the windows are** (user request 2026-11-29, walked: *"those that appear in
+    'added elements' list sections that are hidden but in an open window that doesn't have a tab in the system tray"*;
+    `Filters.addedInWindows`, `AddedWindowTrait`, `AddedList.matches`, `CategoryRowsAndAddedInTest`): check boxes in its
+    row — open / not open, with a tab in the window bar / without (a pop-up, the left-side menu, a window drawn inside
+    another), its added elements shown / hidden (neither retracted to its arrow nor taken off). Two of one pair are
+    either one; the pairs are all asked; none checked, every window. Each window says it in `App`'s one list
+    (`SearchWindowState.tab`, `.addedShown`): a frame has its tab, its parts read off `App`'s `searchSplits`; a window
+    drawn inside another says its parts as it registers (`RegisterEmbeddedSearch`'s `parts`); a ▾ window not changed
+    reads as it opens (its added elements off). The window the list stands in is read only where it is what is asked.
   - **The actions section has its own added elements and its own actions over them** (user rule 2026-11-13, the use
     case *"right-click on the element with the 'list of parents' field and select 'add' … right-click on the background
     of the action section, select 'show the actions'"*; `AddedActionList`, `ACTIONS_SECTION_OWN`, `ActionSectionHost`,

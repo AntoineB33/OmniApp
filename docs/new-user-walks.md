@@ -287,7 +287,65 @@ parents of a task, the tasks an evolution goes to), a drop-down's, an actions se
 **remove from …** is that pop-up's own change: for a field whose list is its caller's value, it writes that value (the
 task loses that parent). A menu button's saved window is listed, shown and not written from here, as everywhere.
 
+## Rows of hidden added lists under "hello!", second; "yo", ninth
+
+User 2026-11-29: *"Get every row that appears by default in the first level of an added elements list everywhere in the
+app. Take those that appear in 'added elements' list sections that are hidden but in an open window that doesn't have a
+tab in the system tray, and put them as children in a row named 'hello!' appearing as the second row of the resulting
+list. Add a row named 'yo' as the 9th row. This row will have a button on it that opens a pop-up window with nothing in
+the search section and the added elements list section."* The words, as the app has them: the *system tray* is the
+window bar along the bottom; a window without a tab there is a pop-up (a field's list, a drop-down, a ▾ window), the
+left-side menu or a window drawn inside another; an added elements section is *hidden* when retracted to its arrow or
+taken off by the background menu; *the first level* is what was added (`Config.added`), not the children under a row's
+arrow; *by default* is the list as its configuration opens, the rows only selected (shown while selected) left out.
+`CategoryRowsAndAddedInTest`, `NewUserWalksTest`.
+
+1. *"A list of rows: Search."* Left-side menu › **Search**. *"The options are behind the arrow."* Click the **▾**.
+2. *"Rows that are in the added lists: which elements are taken in."* Hover **Which elements › Include & exclude** ›
+   **Added in window**, choose **any window** in its drop-down. The list holds every Search window's first-level added
+   elements, this window's first, each once.
+3. *"Only some windows: open, no tab, the list hidden."* A second drop-down appeared beside "any window", reading
+   **every window**. Open it and check **open**, **without a tab (a pop-up, …)**, **its added elements hidden**: it reads
+   "open, without a tab, its added elements hidden", and the list holds only those windows' rows — call them R.
+   (*Fixed 2026-11-29: "any window" could not be narrowed; nothing knew which window had a tab or hid its list.*)
+4. *"Put them in a row named hello!: they need a parent."* Click the first row, **Ctrl+A** (every row selected, so every
+   one is in the added elements, and the actions section acts on them all). In the actions section, open **Categories,
+   parents & notes › Parents** and click its **add a parent** field: a Search pop-up whose first row makes a new task from
+   the bar. Type
+   **hello!**, choose **create “hello!”**: a task "hello!" (in no tree) is the parent of every row of R — tasks, alarms,
+   windows' rows alike (`AddedCommand.NewParentTask`). Already there.
+5. *"Now the whole list again."* Back in the ▾, uncheck the three boxes (**every window**): the list holds every added
+   row again, R among them.
+6. *"hello! is not in the list: no window added it."* Hover **Which elements › Include & exclude › Included elements**,
+   pick **hello!**. It is listed whatever the filter says. Its arrow opens on R.
+7. *"R is twice: under hello! and at the top."* Same node, **Excluded elements**, pick R's rows (or, quicker: Display ›
+   Interaction & menus › **A drop button per element**, then each R row's ✕ at the top level — what is under hello!'s
+   arrow is hello!'s child and keeps no ✕ of the list's). They stay under hello!.
+8. *"hello! second."* Hover **Display › Interaction & menus**, turn on **Arrange by dragging**, then drag hello! under the
+   first row. *"…and back to normal clicks."* Turn it off: the rows keep their places — **Order › Sort by** now reads
+   *the order dragged into* first, which says why. (*Fixed 2026-11-29: the order was read only while dragging was on, so
+   hello!'s arrow, which a press opens, could not be used in the order the user made.*)
+9. *"yo, ninth, with a button that opens an empty pop-up."* **Not answered yet** (below): which element "yo" is, and
+   what a button on a row is, are the user's call. Placing it ninth is step 8 once it exists.
+
+| Request | Thinking | Hovers › set |
+| --- | --- | --- |
+| the first-level rows of every added elements list | "Which elements, taken in." | Which elements › Include & exclude › **Added in window** › any window |
+| only those of open pop-ups whose added list is hidden | "Same row: which windows." | Added in window's check boxes › **open, without a tab, its added elements hidden** |
+| make them the children of a new row hello! | "A parent." | Ctrl+A, actions › Categories, parents & notes › Parents › **add a parent** › create “hello!” |
+| hello! in the list though no window added it | "Leave one in." | Which elements › Include & exclude › **Included elements** |
+| R out of the top level, kept under hello! | "Leave them out." | Which elements › Include & exclude › **Excluded elements** |
+| hello! second | "Move it." | Display › Interaction & menus › **Arrange by dragging**, drag, turn it off |
+| why the rows keep that order | "Order." | Order › **Sort by** › *the order dragged into* |
+
 ## Known gaps, not fixed yet
+
+- **"yo": a row with a button opening an empty pop-up** (2026-11-29). No element's row carries a button the user puts
+  on it, and no element is "a Search window of the user's own" that a row can open as a pop-up: a menu button
+  (`CustomMenuButton`) is one but stands in the left-side menu alone and opens a window with a tab; creating a
+  "window" row opens the list of window types. Open: what "yo" is, and what its button is.
+- **A row under a listed parent is also listed at the top** until excluded (step 7): no configuration says "a row
+  shown under a listed row is not listed again".
 
 - **A pop-up is listed while it exists**: open, or keeping a configuration of its own. A field whose pop-up was never
   opened has no window yet, so its list is not among them.

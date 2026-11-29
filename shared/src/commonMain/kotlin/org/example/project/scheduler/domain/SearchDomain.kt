@@ -649,7 +649,51 @@ object SearchDomain {
      * window's own change, which for a field whose list is its caller's value writes that value; null where the window is
      * shown, not written from here - a menu button's saved window).
      */
-    class AddedList(val id: String, val title: String, val added: List<String>, val remove: ((Set<String>) -> Unit)? = null)
+    class AddedList(
+        val id: String,
+        val title: String,
+        val added: List<String>,
+        val remove: ((Set<String>) -> Unit)? = null,
+        /** User request 2026-11-29: the window is open ([SearchWindowState.open]). */
+        val open: Boolean = true,
+        /** The window has a tab in the window bar ([SearchWindowState.tab]). */
+        val tab: Boolean = false,
+        /** Its added elements section is drawn ([SearchWindowState.addedShown]). */
+        val addedShown: Boolean = true,
+    ) {
+        /** Whether the window is what [trait] says. */
+        fun has(trait: AddedWindowTrait): Boolean = when (trait) {
+            AddedWindowTrait.Open -> open
+            AddedWindowTrait.NotOpen -> !open
+            AddedWindowTrait.Tab -> tab
+            AddedWindowTrait.NoTab -> !tab
+            AddedWindowTrait.AddedShown -> addedShown
+            AddedWindowTrait.AddedHidden -> !addedShown
+        }
+
+        /** Whether the window is every [traits] asks: one of each group checked ([AddedWindowTrait.group]); none checked, any. */
+        fun matches(traits: Set<AddedWindowTrait>): Boolean =
+            traits.groupBy { it.group }.values.all { group -> group.any(::has) }
+    }
+
+    /**
+     * User request 2026-11-29 (walked: *"those that appear in 'added elements' list sections that are hidden but in an open
+     * window that doesn't have a tab in the system tray"*): **what "Added in window: any window" may ask of the windows whose
+     * lists it reads** ([Filters.addedInWindows]) — the check boxes of its row. Two of one [group] are either one; groups
+     * are all asked. None checked: every window.
+     */
+    enum class AddedWindowTrait(val label: String, val group: Int) {
+        Open("open", 0),
+        NotOpen("not open (a menu button's saved window)", 0),
+        Tab("with a tab in the window bar", 1),
+        NoTab("without a tab (a pop-up, the left-side menu, a window inside another)", 1),
+        AddedShown("its added elements shown", 2),
+        AddedHidden("its added elements hidden", 2),
+    }
+
+    /** What "Added in window"'s check boxes say: "every window", or what is checked. */
+    fun addedWindowTraitsLabel(traits: Set<AddedWindowTrait>): String =
+        if (traits.isEmpty()) "every window" else AddedWindowTrait.entries.filter { it in traits }.joinToString(", ") { it.label.substringBefore(" (") }
 
     /**
      * **The added elements lists of [windows]** - `App`'s every Search window open or kept, the one list "State in each
@@ -657,14 +701,29 @@ object SearchDomain {
      */
     fun addedListsOf(windows: List<SearchWindowState>): List<AddedList> =
         windows.filter { it.config.added.isNotEmpty() }.distinctBy { it.id }.map { w ->
-            AddedList(w.id, w.title, w.config.added.distinct(), w.set?.let { set -> { keys -> set(w.config.copy(added = removing(w.config.added, keys))) } })
+            AddedList(
+                w.id, w.title, w.config.added.distinct(), w.set?.let { set -> { keys -> set(w.config.copy(added = removing(w.config.added, keys))) } },
+                open = w.open, tab = w.tab, addedShown = w.addedShown,
+            )
         }
 
-    /** "Added in window: any window" ([ADDED_IN_ANY_WINDOW]): [own] - the window's own - then every other list's, each once. */
-    fun addedInAnyWindow(own: List<Result>, lists: List<AddedList>, resolveKeys: (List<String>) -> List<Result>): List<Result> {
-        val ownKeys = own.mapTo(HashSet(), ::keyOf)
-        val others = lists.flatMap { it.added }.distinct().filter { it !in ownKeys }
-        return if (others.isEmpty()) own else own + resolveKeys(others)
+    /**
+     * "Added in window: any window" ([ADDED_IN_ANY_WINDOW]): [own] - the window's own, [ownId]'s - then every other list's,
+     * each once. User request 2026-11-29: only the lists of the windows that are what [traits] asks
+     * ([Filters.addedInWindows], [AddedList.matches]) - the window's own among them only where its window is.
+     */
+    fun addedInAnyWindow(
+        own: List<Result>,
+        lists: List<AddedList>,
+        ownId: String? = null,
+        traits: Set<AddedWindowTrait> = emptySet(),
+        resolveKeys: (List<String>) -> List<Result>,
+    ): List<Result> {
+        val kept = if (traits.isEmpty()) lists else lists.filter { it.matches(traits) }
+        val ownKept = if (traits.isEmpty() || lists.any { it.id == ownId && it.matches(traits) }) own else emptyList()
+        val ownKeys = ownKept.mapTo(HashSet(), ::keyOf)
+        val others = kept.filter { it.id != ownId }.flatMap { it.added }.distinct().filter { it !in ownKeys }
+        return if (others.isEmpty()) ownKept else ownKept + resolveKeys(others)
     }
 
     /**
@@ -1425,6 +1484,7 @@ object SearchDomain {
                     taskCategory = filters.taskCategory?.value,
                     hasCategory = filters.hasCategory.name,
                     addedIn = filters.addedIn,
+                    addedInWindows = filters.addedInWindows.takeIf { it.isNotEmpty() }?.let { t -> AddedWindowTrait.entries.filter { it in t }.map { it.name } },
                     categoryHasRules = filters.categoryHasRules.name,
                     periodOrigin = filters.periodOrigin.name,
                     periodDrawing = filters.periodDrawing?.name,
@@ -1567,6 +1627,7 @@ object SearchDomain {
                         // Since 2026-11-29 about every type: one written as the tasks' alone reads the same of a task.
                         hasCategory = enumNamed(stored.hasCategory ?: stored.taskHasCategory, Tri.Any),
                         addedIn = stored.addedIn,
+                        addedInWindows = stored.addedInWindows.orEmpty().mapNotNullTo(LinkedHashSet()) { name -> AddedWindowTrait.entries.firstOrNull { it.name == name } },
                         categoryHasRules = enumNamed(stored.categoryHasRules, Tri.Any),
                         periodOrigin = enumNamed(stored.periodOrigin, PeriodOrigin.Any),
                         periodDrawing = stored.periodDrawing?.let { name -> PeriodDrawing.entries.firstOrNull { it.name == name } },
@@ -2045,6 +2106,11 @@ object SearchDomain {
          */
         val addedIn: String? = null,
         /**
+         * User request 2026-11-29: with [addedIn] "any window", **only the windows that are what is checked** - open or not,
+         * with a tab in the window bar or none, their added elements shown or hidden ([AddedWindowTrait]). Empty: every one.
+         */
+        val addedInWindows: Set<AddedWindowTrait> = emptySet(),
+        /**
          * User rule 2026-11-02: the elements always in the list, by key: **this overrides every other way of narrowing it**,
          * the filters, [excludedElements], the checked kinds and the search text ([results]).
          */
@@ -2216,7 +2282,7 @@ object SearchDomain {
                 Setting.TaskSchedulable -> taskSchedulable
                 Setting.TaskCategory -> taskCategory
                 Setting.HasCategory -> hasCategory
-                Setting.AddedIn -> addedIn
+                Setting.AddedIn -> addedIn to addedInWindows
                 Setting.CategoryHasRules -> categoryHasRules
                 Setting.PeriodOriginSetting -> periodOrigin
                 Setting.PeriodDrawingSetting -> periodDrawing
@@ -2419,6 +2485,14 @@ object SearchDomain {
          * since the history began has no value, and goes last.
          */
         CategoryGiven(null, "when given its category"),
+
+        /**
+         * User request 2026-11-29 (walked: *"a row named hello! appearing as the second row … 'yo' as the 9th row"*): **the
+         * order the rows were dragged into** ([Config.arranged]) — those dragged first, in that order, the others after. A
+         * drop under "Arrange by dragging" puts it first in the sorts, so the order stays once dragging is turned off and the
+         * rows' presses work again (it was read only while dragging was on).
+         */
+        Arranged(null, "the order dragged into"),
     }
 
     /**
@@ -2427,7 +2501,7 @@ object SearchDomain {
      */
     fun sortKeysOf(kind: Kind?): List<SortKey> =
         if (kind == null) {
-            listOf(SortKey.Relevance, SortKey.Name, SortKey.Type, SortKey.CalendarBubble, SortKey.CreationFirst, SortKey.Date, SortKey.TreeOrder, SortKey.IdFromEnd, SortKey.AddedOrder, SortKey.CategoryGiven)
+            listOf(SortKey.Relevance, SortKey.Name, SortKey.Type, SortKey.CalendarBubble, SortKey.CreationFirst, SortKey.Date, SortKey.TreeOrder, SortKey.IdFromEnd, SortKey.AddedOrder, SortKey.CategoryGiven, SortKey.Arranged)
         } else {
             listOf(SortKey.Relevance, SortKey.Name) + SortKey.entries.filter { it.kind == kind }
         }
@@ -3113,6 +3187,18 @@ object SearchDomain {
         return order + arranged.filterNot { it in shownSet }
     }
 
+    /**
+     * User request 2026-11-29: **[config] once the rows [moved] are dropped before [beforeKey]** under "Arrange by dragging"
+     * in a list that is no menu: the order dragged ([arrangedAfterDrop]) and its sort, "the order dragged into"
+     * ([SortKey.Arranged]), first - so the rows keep their places once dragging is turned off and a press on them works
+     * again. Another sort chosen later goes after it; taken out of "Sort by", the list's own order is back.
+     */
+    fun withArrangedDrop(config: Config, shown: List<String>, moved: List<String>, beforeKey: String?): Config {
+        val arranged = SortMethod(null, SortKey.Arranged)
+        val sorts = if (config.sorts.firstOrNull()?.sameMethod(arranged) == true) config.sorts else listOf(arranged) + config.sorts.filterNot { it.sameMethod(arranged) }
+        return config.copy(arranged = arrangedAfterDrop(shown, config.arranged, moved, beforeKey), sorts = sorts, sortFollowsDefault = false)
+    }
+
     /** The Claude kinds' filters but the prompt's: the same three filters, listed again under another kind. */
     val CLAUDE_SETTING_ECHOES: Set<Setting> by lazy {
         setOf(
@@ -3751,6 +3837,8 @@ object SearchDomain {
             Setting.IncludedElements -> "Elements always in the list, whatever else narrows it."
             Setting.AddedIn ->
                 "Only the elements added in the window chosen, in its added elements list: \"this window\" is the one the list stands in. " +
+                    "\"Any window\" reads every window's, or only those of the windows checked: open or not, with a tab in the window bar " +
+                    "or none (a pop-up), their added elements shown or hidden. " +
                     "Sort by \"when added to the window\" lists them in the order they were added."
             Setting.HasCategory -> "Yes: only the elements carrying a category, of any type. No: only those with none."
             Setting.AddedListMode ->
@@ -3923,6 +4011,10 @@ object SearchDomain {
         val config: Config,
         val open: Boolean,
         val set: ((Config) -> Unit)? = null,
+        /** User request 2026-11-29: a tab of the window bar stands for it - a frame open; a pop-up, the menu, a window inside another have none. */
+        val tab: Boolean = false,
+        /** Its added elements section is drawn - neither retracted to its arrow nor taken off ([AddedWindowTrait]). */
+        val addedShown: Boolean = true,
     )
 
     /**
@@ -3969,6 +4061,8 @@ object SearchDomain {
         val hasCategory: String? = null,
         /** New 2026-11-29: absent = no window's added elements asked ([Filters.addedIn]). */
         val addedIn: String? = null,
+        /** New 2026-11-29: absent = every window's ([Filters.addedInWindows]). */
+        val addedInWindows: List<String>? = null,
         /**
          * New 2026-11-29: absent = written before the added elements list was configured by its filters
          * ([healedAddedList]); a configuration written since writes it, on or off.
@@ -4959,6 +5053,8 @@ object SearchDomain {
          * those of the account; read from that window's list, not by a search of the account. Null: that window adds nothing.
          */
         addedRowsOf: (String) -> List<Result>? = { null },
+        /** The order the rows were dragged into ([Config.arranged]), read by the sort "the order dragged into" ([SortKey.Arranged]). */
+        arranged: List<String> = emptyList(),
     ): List<Result> {
         val calendar = if (filters.readsCalendar) CalendarBoxes(state, timeZone) else null
         // Several bars, or a regular expression: every row of the kinds is read, and the bars decide ([barsMatch]). One
@@ -5128,7 +5224,7 @@ object SearchDomain {
         val addedOrder =
             if (sorts.none { it.key == SortKey.AddedOrder }) emptyMap()
             else (addedRows ?: addedRowsOf(ADDED_IN_THIS_WINDOW)).orEmpty().withIndex().associate { (i, row) -> keyOf(row) to i }
-        val keys = SortValues(state, query, treeOrder, filters.involvementOf, addedOrder)
+        val keys = SortValues(state, query, treeOrder, filters.involvementOf, addedOrder, arranged.withIndex().associate { (i, key) -> key to i })
         var rows = base
         for (method in sorts.asReversed()) {
             val kind = method.kind
@@ -5218,6 +5314,7 @@ object SearchDomain {
         private val treeOrder: Map<String, Int> = emptyMap(),
         private val involvementOf: Set<String> = emptySet(),
         private val addedOrder: Map<String, Int> = emptyMap(),
+        private val arrangedOrder: Map<String, Int> = emptyMap(),
     ) {
         private val parents by lazy { ElementTree.parentIndex(state) }
         private val involvement by lazy {
@@ -5254,6 +5351,7 @@ object SearchDomain {
                 SortKey.CreationFirst -> if (row.kind == Kind.Creation) 0 else 1
                 SortKey.TreeOrder -> treeOrder[keyOf(row)]
                 SortKey.AddedOrder -> addedOrder[keyOf(row)]
+                SortKey.Arranged -> arrangedOrder[keyOf(row)]
                 SortKey.CategoryGiven -> keyOf(row).let { key -> categoryGivenOrder(state, key, parents[key].orEmpty()) }
                 SortKey.IdFromEnd -> keyOf(row).substringAfter('/').reversed()
                 SortKey.TaskPriority -> (row as? TaskResult)?.let { priorities[it.taskId] }
@@ -5899,6 +5997,8 @@ object SearchDomain {
             // Every method it offers ("date", "time"), so "sort by date" finds the sorts that can (user 2026-11-28).
             Setting.SortResults -> listOf("Default") + sortMethodsOffered(null).map { it.label }
             Setting.SearchBars -> listOf("Add a search bar")
+            // Its choices and the windows' check boxes, so the bar finds it by "any window", "tab", "pop-up", "hidden".
+            Setting.AddedIn -> listOf("this window", "any window") + AddedWindowTrait.entries.map { it.label }
             Setting.ResetSearch -> listOf("Reset")
             // A type's own methods (not the relevance and name every list has), so "sort by date" finds its sorts alone.
             else -> if (setting.sorts && setting.section != null) SortKey.entries.filter { it.kind == setting.section }.map { it.label } else emptyList()

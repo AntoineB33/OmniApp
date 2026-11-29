@@ -5628,9 +5628,17 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                             // User rule 2026-11-13: every Search window open or saved, by id: the frames, the menu
                             // buttons' (saved: shown, not written from there) and the ▾ windows with an id.
                             searchWindows = {
+                                // User request 2026-11-29: whether each window's added elements are drawn ([SearchDomain.AddedWindowTrait]),
+                                // read off what it shows of itself, [opened] where it never changed it.
+                                fun addedShown(id: String, opened: org.example.project.ui.SearchSplits) =
+                                    (searchSplits[id] ?: opened).let { !it.addedRemoved && !it.addedHidden }
+                                // A frame open has its tab in the window bar; nothing else has one.
                                 val open = openSearchFrames().map { id ->
                                     val held = searchConfigOf(id)
-                                    SearchDomain.SearchWindowState(id, SearchDomain.windowTitle(held), held, open = true) { setSearchConfig(id, it) }
+                                    SearchDomain.SearchWindowState(
+                                        id, SearchDomain.windowTitle(held), held, open = true, set = { setSearchConfig(id, it) },
+                                        tab = true, addedShown = addedShown(id, org.example.project.ui.SearchSplits()),
+                                    )
                                 }
                                 val saved = CustomMenuButtons.PAGES.flatMap(::menuButtonsOfPage).distinctBy { it.id }
                                     .filter { it.control == null && it.action == null && lateralWindowOf(it.windowId) == FloatingWindow.Search }
@@ -5649,15 +5657,20 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                 val menuId = org.example.project.ui.LATERAL_MENU_ID
                                 val menu = listOfNotNull(
                                     searchConfigs[menuId]?.let { held ->
-                                        SearchDomain.SearchWindowState(menuId, "left-side menu", held, open = !menuCollapsed) { setSearchConfig(menuId, it, follow = false) }
+                                        SearchDomain.SearchWindowState(
+                                            menuId, "left-side menu", held, open = !menuCollapsed, set = { setSearchConfig(menuId, it, follow = false) },
+                                            addedShown = addedShown(menuId, org.example.project.ui.EMBEDDED_SEARCH_SPLITS),
+                                        )
                                     },
                                 )
                                 val arrows = (openSearchFrames() + menuId).flatMap { root ->
                                     arrowSearches.listed(root).map { relative ->
                                         val held = arrowSearches.of(root, relative)
-                                        SearchDomain.SearchWindowState(root + relative, SearchDomain.windowTitle(held), held, open = (root + relative) in arrowSearches.open) {
-                                            arrowSearches.set(root, relative, it)
-                                        }
+                                        SearchDomain.SearchWindowState(
+                                            root + relative, SearchDomain.windowTitle(held), held, open = (root + relative) in arrowSearches.open,
+                                            set = { arrowSearches.set(root, relative, it) },
+                                            addedShown = addedShown(root + relative, org.example.project.ui.CellEditPopupHost.PICKER_SPLITS),
+                                        )
                                     }
                                 }
                                 // The windows drawn inside another (a field's list, a drop-down's, the actions section).

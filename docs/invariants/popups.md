@@ -154,8 +154,11 @@ means.
     presses nothing, and a held press drags **the selected rows** (`ArrangeState`, `arrangePress`): over the middle of
     a row they go into a folder with it, between two before the lower, at the depth the line shows. The same drag
     arranges **any** Search window's list, which keeps the order in `Config.arranged` (`SearchDomain.arrangedResults`,
-    `arrangedAfterDrop`, `ArrangedOrderTest`) while the setting is on; not a drop-down's options nor the actions
-    section. Its background is the menu's (`CalColors.menuBackground`), not the windows'. **It is built by the app's one
+    `arrangedAfterDrop`, `ArrangedOrderTest`); not a drop-down's options nor the actions section. **The order stays once
+    the setting is off** (user request 2026-11-29, walked: *"'hello!' … as the second row … 'yo' as the 9th row"*): a
+    drop puts **Sort by › the order dragged into** (`SortKey.Arranged`, `SearchDomain.withArrangedDrop`) first in the
+    sorts, read in the one sort funnel (`results`' `arranged`) — it was read only while dragging was on, when a press on
+    a row (its arrow, a button on it) does nothing. Taken out of "Sort by", the list's own order is back. Its background is the menu's (`CalColors.menuBackground`), not the windows'. **It is built by the app's one
     builder of a Search window drawn inside something** (anomaly 2026-11-19: *"only the background color is the only
     difference in the logic"*; `App.embeddedSearchOf`, `LateralMenu`'s `search`, `EmbeddedSearchRequest.menuList`,
     `LateralMenuIsASearchWindowTest`): the account's state, the rows' openers, the actions' handlers, its gestures

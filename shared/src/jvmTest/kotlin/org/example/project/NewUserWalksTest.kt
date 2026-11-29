@@ -70,6 +70,14 @@ class NewUserWalksTest {
         // 2026-11-29: the added elements list is a list like any other.
         Walk("the elements added in another Search window", listOf("Which elements", "Include & exclude"), Setting.AddedIn),
         Walk("the rows act as the window's added elements", listOf("Display", "Interaction & menus"), Setting.AddedListMode),
+        // 2026-11-29: "the first-level rows of every added list; those of hidden lists in open windows with no tab under a
+        // row hello!, second; a row yo, ninth".
+        Walk("the first-level rows of every added elements list", listOf("Which elements", "Include & exclude"), Setting.AddedIn),
+        Walk("only those of open pop-ups whose added list is hidden", listOf("Which elements", "Include & exclude"), Setting.AddedIn),
+        Walk("a row I made, in the list though no filter keeps it", listOf("Which elements", "Include & exclude"), Setting.IncludedElements),
+        Walk("the rows now under hello!, out of the top level", listOf("Which elements", "Include & exclude"), Setting.ExcludedElements),
+        Walk("hello! second, yo ninth: drag them there", listOf("Display", "Interaction & menus"), Setting.MenuCustomizing),
+        Walk("why the rows keep the order I dragged", listOf("Order"), Setting.SortResults),
         // Calendar
         Walk("the restrictive periods I made myself", listOf("Calendar", "Restrictive periods"), Setting.PeriodOriginSetting),
         Walk("the periods never put on the calendar", listOf("Calendar", "Restrictive periods"), Setting.PeriodOnCalendar),
