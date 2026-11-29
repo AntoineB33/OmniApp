@@ -59,13 +59,12 @@ The rules generator must be able to resume its run after a program sleep.
 
 The "allocated resources quantity" hyperparameter q in [0, 1] balances between resource usage economy (0) and optimization problem-solving (1). When q is lower, then a rules generator run will be faster and use less CPU resources to solve the optimization problems, and the current generated script will trigger less frequently a new rules generator run. At 1, the generator uses all the time the pace allows finding the best arrangement.
 
-There are two scheduler.
+There are two schedulers.
 - Instantaneous scheduler. When it runs, it almost instantly gives a schedule for [now, now + 10s] and all the currently displayed parts of the timeline. The schedule must satisfy all the constraints, and must not appear obviously wrong regarding the optimization goals.
 - Big scheduler. When it runs, it has a minimum pace to schedule the future.
 
-A run of the big scheduler is progressive: it publishes a series of generated scripts, each replacing the previous one, and ends after publishing the last one (or never ends if there is no last one). It has a minimum progressive pace. $t_{def}$ is initialized to $t_{start}$ + 10s, where $t_{start}$ is the moment the big scheduler starts, and when $t_{def}$ gets a value $t_{val}$ at $t_{real}$ in the wall-clock time, then at $t_{real}$ + 10s, $t_{def}$ is >= $t_{val}$ + 10min, unless the generator’s run ends before. The big scheduler doesn’t change the schedule in [now; $t_{def}$].
+A run of the big scheduler is progressive: it publishes a series of generated scripts, each replacing the previous one, and ends after publishing the last one (or never ends if there is no last one). It has a minimum progressive pace. $t_{def}$ is initialized to $t_{start}$ + 10s, where $t_{start}$ is the moment the big scheduler starts, and when $t_{def}$ gets a value $t_{val}$ at $t_{real}$ in the wall-clock time, then at $t_{real}$ + 10s, $t_{def}$ is >= $t_{val}$ + 10min. If the program gets interrupted, this pace can be adjusted. The big scheduler doesn’t change the schedule in [now; $t_{def}$].
 To satisfy this pace, the generator can look at the current generated script.
-When now > $t_{def}$, then the two schedulers start running.
 
 When the user defines a set of rules that makes it difficult for the two schedulers to satisfy those paces, then those two paces are modified accordingly. The set of rules described in docs\scheduler\default_scheduler_rules.md must abide by those two paces.
 
