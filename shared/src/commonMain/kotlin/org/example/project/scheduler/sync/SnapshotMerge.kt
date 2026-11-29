@@ -162,6 +162,8 @@ object SnapshotMerge {
                 presenceEvolutions = mergeKeyedList(base.presenceEvolutions, local.presenceEvolutions, remote.presenceEvolutions, { it.id }) { b, l, r -> pick(b, l, r) },
                 // Row by row, a line of a tab being one: two devices writing in two lines of a tab keep both.
                 elementLinks = mergeKeyedList(base.elementLinks, local.elementLinks, remote.elementLinks, { it.id }) { b, l, r -> pick(b, l, r) },
+                // Row by row too: each device's time for what it gave.
+                categoryTimes = mergeKeyedList(base.categoryTimes, local.categoryTimes, remote.categoryTimes, { it.id }) { b, l, r -> pick(b, l, r) },
                 chronos = chronos.map(org.example.project.scheduler.domain.ChronoDomain::healed),
                 quotas = quotas.map(org.example.project.scheduler.domain.QuotaDomain::healed),
                 automaticSchedule = pick(base.automaticSchedule, local.automaticSchedule, remote.automaticSchedule),

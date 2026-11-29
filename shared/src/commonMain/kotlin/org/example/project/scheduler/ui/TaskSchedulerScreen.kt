@@ -2577,12 +2577,14 @@ internal fun TaskRow(
      */
     minHeight: Dp = TASK_ROW_MIN_HEIGHT,
     /**
-     * User rule 2026-11-22, the Search window's "Row layout" ([org.example.project.scheduler.domain.SearchDomain.Config.taskRowLayout]):
+     * User rule 2026-11-22, the Search window's "Row layout" ([org.example.project.scheduler.domain.SearchDomain.Config.rowLayout]):
      * **the parts the row shows, in this order**, each drawn by the code below that draws it in the default row — [rowLeading]
      * the kind, [afterTitle] the path, [rowTrailing] the not-in-a-tree logo. Null, the default row. Given, a title among
      * them is shown whole, never clipped: the list scrolls sideways instead.
      */
-    parts: List<org.example.project.scheduler.domain.SearchDomain.TaskRowPart>? = null,
+    parts: List<org.example.project.scheduler.domain.SearchDomain.RowPart>? = null,
+    /** With [parts]: what a part that is a text says of this row (its id, when it was given its category...); null, none. */
+    partText: ((org.example.project.scheduler.domain.SearchDomain.RowPart) -> String?)? = null,
     /** The cell's share of its parent ([org.example.project.scheduler.domain.RelativePriorityDomain.cellShare]), for [parts]. */
     relativePriorityLabel: String? = null,
     /** With [parts]: the least the row is wide — the widest row of its list, so every row's band reaches as far. */
@@ -2925,9 +2927,9 @@ internal fun TaskRow(
                 ) {
                     parts.orEmpty().forEach { part ->
                         when (part) {
-                            SearchDomain.TaskRowPart.Kind -> rowLeading?.invoke(this)
-                            SearchDomain.TaskRowPart.Arrow -> arrowPart()
-                            SearchDomain.TaskRowPart.RelativePriority ->
+                            SearchDomain.RowPart.Kind -> rowLeading?.invoke(this)
+                            SearchDomain.RowPart.Arrow -> arrowPart()
+                            SearchDomain.RowPart.RelativePriority ->
                                 if (relativePriorityLabel != null) {
                                     Text(
                                         text = relativePriorityLabel,
@@ -2943,12 +2945,23 @@ internal fun TaskRow(
                                             .padding(horizontal = 6.dp),
                                     )
                                 }
-                            SearchDomain.TaskRowPart.Title -> title()
-                            SearchDomain.TaskRowPart.Path -> afterTitle?.invoke()
-                            SearchDomain.TaskRowPart.Priority -> percent?.invoke()
-                            SearchDomain.TaskRowPart.MinimumTime -> minTime?.invoke()
-                            SearchDomain.TaskRowPart.Categories -> categories?.invoke()
-                            SearchDomain.TaskRowPart.NotInTree -> rowTrailing?.invoke(cellId)
+                            SearchDomain.RowPart.Title -> title()
+                            SearchDomain.RowPart.Path -> afterTitle?.invoke()
+                            SearchDomain.RowPart.Priority -> percent?.invoke()
+                            SearchDomain.RowPart.MinimumTime -> minTime?.invoke()
+                            SearchDomain.RowPart.Categories -> categories?.invoke()
+                            SearchDomain.RowPart.NotInTree -> rowTrailing?.invoke(cellId)
+                            // User 2026-11-29: the parts every row has that are a text - the Search window says them.
+                            SearchDomain.RowPart.Detail, SearchDomain.RowPart.Id, SearchDomain.RowPart.CategoryGiven, SearchDomain.RowPart.AddedIn ->
+                                partText?.invoke(part)?.let { text ->
+                                    Text(
+                                        text = text,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = onTaskColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 6.dp),
+                                    )
+                                }
                         }
                     }
                 }

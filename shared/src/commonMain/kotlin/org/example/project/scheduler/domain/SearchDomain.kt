@@ -635,6 +635,30 @@ object SearchDomain {
     const val ADDED_IN_THIS_WINDOW: String = "this"
 
     /**
+     * User request 2026-11-29 (walked: *"the rows that are in any added elements list right now"*): **"Added in window: any
+     * window"** - the added elements of every Search window ([WindowEntry.added]) and of the window the list stands in,
+     * each once, window after window in the order each added them.
+     */
+    const val ADDED_IN_ANY_WINDOW: String = "any"
+
+    /** "Added in window: any window" ([ADDED_IN_ANY_WINDOW]): [own] - the window's own - then every other window's, each once. */
+    fun addedInAnyWindow(own: List<Result>, windows: List<WindowEntry>, resolveKeys: (List<String>) -> List<Result>): List<Result> {
+        val ownKeys = own.mapTo(HashSet(), ::keyOf)
+        val others = windows.flatMap { it.added }.distinct().filter { it !in ownKeys }
+        return if (others.isEmpty()) own else own + resolveKeys(others)
+    }
+
+    /**
+     * User request 2026-11-29: **the windows whose added elements hold each element**, by its key - what "Row layout"'s
+     * "in the added elements of" says, and what a row's "remove from …" entries offer. [windows] in their order.
+     */
+    fun addedHolders(windows: List<WindowEntry>): Map<String, List<WindowEntry>> {
+        val out = HashMap<String, MutableList<WindowEntry>>()
+        for (w in windows) for (key in w.added.distinct()) out.getOrPut(key, ::ArrayList) += w
+        return out
+    }
+
+    /**
      * User rule 2026-11-29 (*"since the list in the added elements list section is a list like any other, what is in the
      * list only depends on its search configurations, which here would be: filter to only the rows that got added in window
      * [window id]; sort on the date the user added it in window [window id]; activate the mode 'added elements list' for
@@ -653,8 +677,9 @@ object SearchDomain {
     /** What "Added in window" says of [id]: "any", "this window", or the window's title and id. */
     fun addedInLabel(id: String?, windows: List<WindowEntry>): String =
         when (id) {
-            null -> "any"
+            null -> "off"
             ADDED_IN_THIS_WINDOW -> "this window"
+            ADDED_IN_ANY_WINDOW -> "any window"
             else -> windows.firstOrNull { it.id == id }?.let { "${it.title} ($id)" } ?: id
         }
 
@@ -1246,12 +1271,13 @@ object SearchDomain {
          */
         val entries: List<String> = emptyList(),
         /**
-         * User rule 2026-11-22, a search configuration ([Setting.TaskRowLayout]): **what a task row shows, in this order**
-         * ([TaskRowPart]). Empty — the default — is the row as the tree draws it: the kind, the arrow, the title clipped
+         * User rule 2026-11-22, a search configuration ([Setting.RowLayout]): **what a row shows, in this order**
+         * ([RowPart]) - a task row's since 2026-11-22, EVERY row's since 2026-11-29 (user: *"Why only tasks?"*): each row
+         * draws the parts it has, in this order, and skips the others (an alarm has no path). Empty — the default — is the row as the tree draws it: the kind, the arrow, the title clipped
          * to its column, the path, the percentage, the minimum time, the categories. Given, the row is exactly these parts,
          * a title among them shown whole, and the rows scroll sideways together where they are wider than the list.
          */
-        val taskRowLayout: List<TaskRowPart> = emptyList(),
+        val rowLayout: List<RowPart> = emptyList(),
         /**
          * User rule 2026-10-11: **the actions section's own search bar**. It SORTS — inside each group of elements
          * (a macro group), the actions (the micro groups, each under its title) that answer it come first, the best
@@ -1442,7 +1468,7 @@ object SearchDomain {
                     sizeMaxWidthPercent = size?.maxWidthPercent,
                     sizeMaxHeightPercent = size?.maxHeightPercent,
                     entries = entries,
-                    taskRowLayout = taskRowLayout.map { it.name },
+                    rowLayout = rowLayout.map { it.name },
                     actionSearch = actionSearch,
                     pickedBlocks = pickedBlocks.sorted(),
                     pickedTimers = pickedTimers.sorted(),
@@ -1620,7 +1646,7 @@ object SearchDomain {
                     rightClickChecksAlone = stored.rightClickChecksAlone,
                     size = WindowSize.of(stored.sizeWidthDp, stored.sizeHeightDp, stored.sizeMaxWidthPercent, stored.sizeMaxHeightPercent),
                     entries = healedEntries(stored.entries),
-                    taskRowLayout = TaskRowPart.decode(stored.taskRowLayout),
+                    rowLayout = RowPart.decode(stored.rowLayout),
                     actionSearch = stored.actionSearch,
                     pickedBlocks = stored.pickedBlocks.toSet(),
                     pickedTimers = stored.pickedTimers.toSet(),
@@ -2577,37 +2603,44 @@ object SearchDomain {
     }
 
     /**
-     * User rule 2026-11-22: **one part of a task row** ([Config.taskRowLayout]) — what the row can show, each drawn by the
+     * User rule 2026-11-22: **one part of a task row** ([Config.rowLayout]) — what the row can show, each drawn by the
      * tree cell's own code ([org.example.project.scheduler.ui.TaskRow]), only the order and the choice being the window's.
      */
-    enum class TaskRowPart(val label: String) {
+    enum class RowPart(val label: String, val tasksOnly: Boolean = false) {
         Kind("type"),
         Arrow("expansion arrow"),
-        RelativePriority("priority relative to the parent"),
+        RelativePriority("priority relative to the parent", tasksOnly = true),
         Title("title, uncut"),
-        Path("path"),
-        Priority("priority percentage"),
-        MinimumTime("minimum time"),
+        Path("path", tasksOnly = true),
+        Priority("priority percentage", tasksOnly = true),
+        MinimumTime("minimum time", tasksOnly = true),
         Categories("categories"),
-        NotInTree("not-in-a-tree logo"),
+        NotInTree("not-in-a-tree logo", tasksOnly = true),
+        /** User 2026-11-29: what a row of any type says after its name (an alarm's time, a timer's state…). */
+        Detail("details"),
+        Id("id"),
+        /** When it was given the categories it carries ([categoryGivenOrder], [categoryGivenLabel]). */
+        CategoryGiven("when given its category"),
+        /** The windows whose added elements hold it ([addedHolders]). */
+        AddedIn("in the added elements of"),
         ;
 
         companion object {
             /** A stored layout: the parts this build knows, each once, in their order. */
-            fun decode(names: List<String>): List<TaskRowPart> =
+            fun decode(names: List<String>): List<RowPart> =
                 names.mapNotNull { name -> entries.firstOrNull { it.name == name } }.distinct()
 
             /** The user's example (2026-11-22): the arrow, then the share of the parent, then the whole title. */
-            val ARROW_RELATIVE_TITLE: List<TaskRowPart> = listOf(Arrow, RelativePriority, Title)
+            val ARROW_RELATIVE_TITLE: List<RowPart> = listOf(Arrow, RelativePriority, Title)
         }
     }
 
     /** [layout] with [part] added at its end ([on]) or taken out of it. */
-    fun withTaskRowPart(layout: List<TaskRowPart>, part: TaskRowPart, on: Boolean): List<TaskRowPart> =
+    fun withRowPart(layout: List<RowPart>, part: RowPart, on: Boolean): List<RowPart> =
         if (on) (if (part in layout) layout else layout + part) else layout - part
 
     /** [layout] with the part at [from] moved to [to] — the others keep their order around it. */
-    fun movedTaskRowPart(layout: List<TaskRowPart>, from: Int, to: Int): List<TaskRowPart> {
+    fun movedRowPart(layout: List<RowPart>, from: Int, to: Int): List<RowPart> {
         if (from !in layout.indices) return layout
         val list = layout.toMutableList()
         val part = list.removeAt(from)
@@ -2781,8 +2814,8 @@ object SearchDomain {
         IntegerSort(Kind.Integer, "Sort by", sorts = true),
         /** User rule 2026-11-12: the actions section's rows, sorted as any kind's rows are. */
         ActionSort(Kind.Action, "Sort by", sorts = true),
-        /** User rule 2026-11-22: what a task row shows, in which order ([Config.taskRowLayout]). */
-        TaskRowLayout(Kind.Task, "Row layout"),
+        /** User rule 2026-11-22: what a row shows, in which order ([Config.rowLayout]); every row's since 2026-11-29. */
+        RowLayout(null, "Row layout"),
         TaskInTree(Kind.Task, "In a task tree"),
         /** User rule 2026-11-14: only the roots of the trees ([Filters.taskTreeRoot]). */
         TaskTreeRoot(Kind.Task, "Root of a tree"),
@@ -2869,7 +2902,7 @@ object SearchDomain {
             setting.sorts || setting == Setting.SearchSortsOnly -> SettingRole.Sort
             setting == Setting.GroupByAddedElements || setting == Setting.ExpandResults || setting == Setting.NavigationTree -> SettingRole.Children
             setting == Setting.DropButtons || setting == Setting.CompletionList || setting == Setting.MenuCustomizing ||
-                setting == Setting.ButtonFollowsExpansion || setting == Setting.TaskRowLayout || setting == Setting.Separators || setting == Setting.Entries ||
+                setting == Setting.ButtonFollowsExpansion || setting == Setting.RowLayout || setting == Setting.Separators || setting == Setting.Entries ||
                 setting == Setting.RightClickChecksAlone || setting == Setting.Size || setting == Setting.AddedListMode -> SettingRole.Display
             setting == Setting.ResetSearch -> null
             else -> SettingRole.Filter
@@ -2915,7 +2948,7 @@ object SearchDomain {
             Setting.CompletionList -> config.completion
             Setting.Entries -> config.entries
             Setting.Size -> config.size
-            Setting.TaskRowLayout -> config.taskRowLayout
+            Setting.RowLayout -> config.rowLayout
             else ->
                 if (setting.sorts && setting.section != null) config.sorts.filter { it.kind == setting.section }
                 else config.filters.valueOf(setting)
@@ -2956,7 +2989,7 @@ object SearchDomain {
             Setting.RightClickChecksAlone.takeIf { config.rightClickChecksAlone },
             Setting.Size.takeIf { config.size != null },
             Setting.Entries.takeIf { config.entries.isNotEmpty() },
-            Setting.TaskRowLayout.takeIf { config.taskRowLayout.isNotEmpty() },
+            Setting.RowLayout.takeIf { config.rowLayout.isNotEmpty() },
         )
 
     /**
@@ -3317,7 +3350,7 @@ object SearchDomain {
             node(
                 "display", "Display", "How the window and its rows are drawn, and what pressing them does.",
                 // Walked 2026-11-29 (*"customize the display of every row"*): what a row shows is display first, not "Tasks".
-                Setting.Size, Setting.TaskRowLayout, Setting.ExpandResults, Setting.NavigationTree, Setting.GroupByAddedElements, Setting.Separators,
+                Setting.Size, Setting.RowLayout, Setting.ExpandResults, Setting.NavigationTree, Setting.GroupByAddedElements, Setting.Separators,
                 node(
                     "display/interaction", "Interaction & menus", "What a press, a right-click or a drag does on a row, and what a menu lists.",
                     Setting.AddedListMode, Setting.MenuCustomizing, Setting.DropButtons, Setting.RightClickChecksAlone, Setting.ButtonFollowsExpansion, Setting.Entries, Setting.CompletionList,
@@ -3327,7 +3360,7 @@ object SearchDomain {
                 "tasks", "Tasks & targets", "The tasks, their categories and relations, the quotas, and the targets that evolve over time.",
                 type(
                     Kind.Task, "Tasks",
-                    Setting.TaskSort, Setting.TaskRowLayout, Setting.TaskInTree, Setting.TaskTreeRoot, Setting.TaskSchedulable, Setting.TaskCategory, Setting.HasCategory,
+                    Setting.TaskSort, Setting.RowLayout, Setting.TaskInTree, Setting.TaskTreeRoot, Setting.TaskSchedulable, Setting.TaskCategory, Setting.HasCategory,
                     Setting.ChildrenOf, Setting.TaskOnCalendar,
                     Setting.TaskBoxesFrom, Setting.TaskBoxesUntil,
                 ),
@@ -3735,9 +3768,10 @@ object SearchDomain {
             Setting.Separators ->
                 "A horizontal line between groups of rows: in a background menu, between the window's own options and those of " +
                     "the section right-clicked (its actions or its added elements)."
-            Setting.TaskRowLayout ->
-                "What a task row shows, in this order. Default: the row as the tree draws it. Set, a title in it is shown " +
-                    "whole and the list scrolls sideways (Shift + wheel, or the bar under it) where a row is wider than it."
+            Setting.RowLayout ->
+                "What a row shows, in this order, whatever its type: each row draws the parts it has (an alarm has no path). " +
+                    "Default: the row as the list draws it. Set, a title in it is shown whole and the task rows scroll sideways " +
+                    "(Shift + wheel, or the bar under it) where one is wider than the list."
             Setting.ButtonFollowsExpansion ->
                 "On: the left-side menu button that opened this window saves which rows are open (sub-tree rows included) each " +
                     "time one is opened or closed, and opens this window with them next time. Off: the button keeps the open " +
@@ -4027,8 +4061,9 @@ object SearchDomain {
         val sizeMaxHeightPercent: Int? = null,
         /** New 2026-11-25: absent = every entry the code gives ([Config.entries]). */
         val entries: List<String> = emptyList(),
-        /** New 2026-11-22: absent = the default task row ([Config.taskRowLayout]); a part this build does not know is skipped. */
-        val taskRowLayout: List<String> = emptyList(),
+        /** New 2026-11-22: absent = the default row ([Config.rowLayout]); a part this build does not know is skipped. */
+        @kotlinx.serialization.SerialName("taskRowLayout")
+        val rowLayout: List<String> = emptyList(),
         /** New 2026-10-11: absent from an older build's = the actions in their own order. */
         val actionSearch: String = "",
         /** New 2026-10-11: absent = no block picked in "Blocks on the calendar". */
@@ -5202,7 +5237,7 @@ object SearchDomain {
                 SortKey.CreationFirst -> if (row.kind == Kind.Creation) 0 else 1
                 SortKey.TreeOrder -> treeOrder[keyOf(row)]
                 SortKey.AddedOrder -> addedOrder[keyOf(row)]
-                SortKey.CategoryGiven -> keyOf(row).let { key -> categoryGivenAt(state, key, parents[key].orEmpty()) }
+                SortKey.CategoryGiven -> keyOf(row).let { key -> categoryGivenOrder(state, key, parents[key].orEmpty()) }
                 SortKey.IdFromEnd -> keyOf(row).substringAfter('/').reversed()
                 SortKey.TaskPriority -> (row as? TaskResult)?.let { priorities[it.taskId] }
                 SortKey.TaskPathLength -> (row as? TaskResult)?.takeIf { it.paths.isNotEmpty() }?.shownPath?.size
@@ -7492,9 +7527,43 @@ object SearchDomain {
                     }
                 }
             }.also { categoryGivenIndex = state.histories to it }
-        val times = index[key] ?: return null
-        return carried.mapNotNull { times[it] }.maxOrNull()
+        // The time kept with the category first ([CategoryTime]): the history forgets, it does not.
+        val storedCache = categoryTimeIndex
+        val stored =
+            if (storedCache != null && storedCache.first === state.categoryTimes) storedCache.second
+            else state.categoryTimes.associate { it.id to it.atMillis }.also { categoryTimeIndex = state.categoryTimes to it }
+        val times = index[key].orEmpty()
+        return carried.mapNotNull { category -> stored[ElementTree.linkId(category, key)] ?: times[category] }.maxOrNull()
     }
+
+    /**
+     * What the sort "when given its category" ([SortKey.CategoryGiven]) reads of a row carrying [carried]: [categoryGivenAt],
+     * else - a category carried and dated nowhere, given before the history began and before its time was kept -
+     * [GIVEN_BEFORE_ANY_TIME], earlier than every known time, so it comes FIRST in ascending order, as it was. Null: no
+     * category carried.
+     */
+    fun categoryGivenOrder(state: SchedulerState, key: String, carried: Set<String>): Long? {
+        val categories = carried.filterTo(HashSet()) { ElementTree.kindOf(it) == Kind.Category }
+        if (categories.isEmpty()) return null
+        return categoryGivenAt(state, key, categories) ?: GIVEN_BEFORE_ANY_TIME
+    }
+
+    /** A category given before anything dates it ([categoryGivenOrder]). */
+    const val GIVEN_BEFORE_ANY_TIME: Long = Long.MIN_VALUE
+
+    /** How a row's [categoryGivenOrder] reads on it ("Row layout"'s part): a date, or "before <the oldest unit's date>". */
+    fun categoryGivenLabel(state: SchedulerState, at: Long?, timeZone: TimeZone = TimeZone.currentSystemDefault()): String? {
+        at ?: return null
+        fun day(millis: Long) = Instant.fromEpochMilliseconds(millis).toLocalDateTime(timeZone).let {
+            "${it.date} ${it.hour.toString().padStart(2, '0')}:${it.minute.toString().padStart(2, '0')}"
+        }
+        if (at != GIVEN_BEFORE_ANY_TIME) return "category given " + day(at)
+        val oldest = HistoryCategory.entries.mapNotNull { state.histories.forCategory(it).units.minOfOrNull { u -> u.timeMillis } }.minOrNull()
+        return if (oldest == null) "category given before this device's history" else "category given before " + day(oldest)
+    }
+
+    @Volatile
+    private var categoryTimeIndex: Pair<List<CategoryTime>, Map<String, Long>>? = null
 
     @Volatile
     private var categoryGivenIndex: Pair<org.example.project.scheduler.state.SchedulerHistories, Map<String, Map<String, Long>>>? = null

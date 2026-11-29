@@ -184,8 +184,8 @@ internal fun SettingEditor(
         SearchDomain.Setting.MenuCustomizing ->
             CompactSwitch(checked = config.menuCustomizing, onCheckedChange = { onChange(config.copy(menuCustomizing = it)) })
         // User rule 2026-11-22: what a task row shows, and in which order.
-        SearchDomain.Setting.TaskRowLayout ->
-            TaskRowLayoutEditor(config.taskRowLayout) { onChange(config.copy(taskRowLayout = it)) }
+        SearchDomain.Setting.RowLayout ->
+            RowLayoutEditor(config.rowLayout) { onChange(config.copy(rowLayout = it)) }
         // The Search window's Reset, the same button with the same rule; this window's own Reset (top section)
         // clears this window's search instead.
         SearchDomain.Setting.ResetSearch -> {
@@ -285,9 +285,9 @@ internal fun SettingEditor(
             Choices(SearchDomain.Tri.entries, f.hasCategory, { it.label }) { filters(f.copy(hasCategory = it)) }
         // User rule 2026-11-29: only the elements added in a window - this one, or another Search window by its id.
         SearchDomain.Setting.AddedIn -> {
-            val choices = listOf<String?>(null, SearchDomain.ADDED_IN_THIS_WINDOW) +
+            val choices = listOf<String?>(null, SearchDomain.ADDED_IN_THIS_WINDOW, SearchDomain.ADDED_IN_ANY_WINDOW) +
                 (windows.filter { !it.placeholder && it.mapping == null && it.configuration != null }.map { it.id } + listOfNotNull(f.addedIn)).distinct()
-                    .filter { it != SearchDomain.ADDED_IN_THIS_WINDOW }
+                    .filter { it != SearchDomain.ADDED_IN_THIS_WINDOW && it != SearchDomain.ADDED_IN_ANY_WINDOW }
             ChoiceDropDown(setting.name,
                 options = choices,
                 selected = f.addedIn,
@@ -580,38 +580,42 @@ private fun SortMethodPicker(
 }
 
 /**
- * User rule 2026-11-22, "Row layout" ([SearchDomain.Config.taskRowLayout]): rows of ONE height, as every configuration's
+ * User rule 2026-11-22, "Row layout" ([SearchDomain.Config.rowLayout]): rows of ONE height, as every configuration's
  * (`SettingRowHeightTest`) — the buttons' row, then a row per part in the layout, in its order, each moved up or down
  * and taken out by its ✕. The buttons: a part to add at the end, and one layout at a click (the arrow, the share of the
  * parent and the whole title; or, once set, back to the default row).
  */
+/** A row part as the layout's editor names it: one only a task row has says so. */
+private fun rowPartLabel(part: SearchDomain.RowPart): String = if (part.tasksOnly) part.label + " (task rows)" else part.label
+
 @Composable
-private fun TaskRowLayoutEditor(
-    layout: List<SearchDomain.TaskRowPart>,
-    onChange: (List<SearchDomain.TaskRowPart>) -> Unit,
+private fun RowLayoutEditor(
+    layout: List<SearchDomain.RowPart>,
+    onChange: (List<SearchDomain.RowPart>) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(COMPACT_ROW_GAP), modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val left = SearchDomain.TaskRowPart.entries.filter { it !in layout }
+            val left = SearchDomain.RowPart.entries.filter { it !in layout }
             var open by remember { mutableStateOf(false) }
             val popupOpener = rememberPopupOpener()
             Box { OpenedBy(popupOpener) {
                 FrameButton("Add a part", enabled = left.isNotEmpty()) { open = !open }
-                OptionSearchMenu("task row parts",
+                OptionSearchMenu("row parts",
                     open = open,
                     onDismiss = { open = false },
-                    options = choiceOptions(left, { it.label }) { part ->
+                    // User 2026-11-29: a part only a task row has says so, the rest are every row's.
+                    options = choiceOptions(left, ::rowPartLabel) { part ->
                         open = false
-                        onChange(SearchDomain.withTaskRowPart(layout, part, on = true))
+                        onChange(SearchDomain.withRowPart(layout, part, on = true))
                     },
                 )
             }}
-            val example = SearchDomain.TaskRowPart.ARROW_RELATIVE_TITLE
+            val example = SearchDomain.RowPart.ARROW_RELATIVE_TITLE
             if (layout.isEmpty()) FrameButton("Arrow, relative priority, title") { onChange(example) }
             else FrameButton("Default row") { onChange(emptyList()) }
             InfoMark(
-                "Empty: the row as the tree draws it. Set: the row shows these parts in this order, a title whole; " +
-                    "the list scrolls sideways where a row is wider than it.",
+                "Empty: the row as the list draws it. Set: every row shows these parts in this order, those it has " +
+                    "(an alarm has no path), a title whole; the task rows scroll sideways where one is wider than the list.",
             )
         }
         layout.forEachIndexed { index, part ->
@@ -627,9 +631,9 @@ private fun TaskRowLayoutEditor(
                     // User rule 2026-11-04: wrapped, never cut by "…".
                     modifier = Modifier.weight(1f),
                 )
-                MoveMark("↑", enabled = index > 0) { onChange(SearchDomain.movedTaskRowPart(layout, index, index - 1)) }
-                MoveMark("↓", enabled = index < layout.lastIndex) { onChange(SearchDomain.movedTaskRowPart(layout, index, index + 1)) }
-                CrossButton { onChange(SearchDomain.withTaskRowPart(layout, part, on = false)) }
+                MoveMark("↑", enabled = index > 0) { onChange(SearchDomain.movedRowPart(layout, index, index - 1)) }
+                MoveMark("↓", enabled = index < layout.lastIndex) { onChange(SearchDomain.movedRowPart(layout, index, index + 1)) }
+                CrossButton { onChange(SearchDomain.withRowPart(layout, part, on = false)) }
             }
         }
     }

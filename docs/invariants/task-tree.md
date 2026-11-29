@@ -1088,8 +1088,14 @@ suggestions before it was ever entered.
 
 #### A row is a tree cell: selection, menu, opening
 
-- **"Row layout" changes the order and the choice of a task row's parts, never their drawing** (user rule
-  2026-11-22, `Config.taskRowLayout`, `TaskRowPart`, `TaskRowLayoutTest`). The parts are passed to `TaskRow` (`parts`),
+- **"Row layout" changes the order and the choice of a row's parts, never their drawing** (user rule
+  2026-11-22, `Config.rowLayout`, `RowPart`, `RowLayoutTest`; stored as `taskRowLayout`). **Every row's since 2026-11-29**
+  (user: *"Why only tasks?"*): `Setting.RowLayout` is about every type; a row draws the parts it has and skips the others
+  (`RowPart.tasksOnly`: the share of the parent, the path, the percentage, the minimum time, the logo). A row that is no
+  task (`ItemResultRow`) reads the window's layout from `LocalRowLayout` (each Search window provides its own, so a menu
+  opened from a row has its own) and draws its kind section, arrow, name, details and categories by its own code; the
+  parts that are a text — **id**, **when given its category** (`categoryGivenLabel`), **in the added elements of**
+  (`addedHolders`) — are said once for both kinds of row (`LocalRowPartText`, `TaskRow`'s `partText`). The parts are passed to `TaskRow` (`parts`),
   which emits the very lambdas its default row draws — the kind is `rowLeading`, the path `afterTitle`, the logo
   `rowTrailing`, the share of the parent `RelativePriorityDomain.cellShare` — so a part is never drawn by a second code.
   With a layout the title is uncut (no column width, no red arrow) and every task row of the list scrolls sideways

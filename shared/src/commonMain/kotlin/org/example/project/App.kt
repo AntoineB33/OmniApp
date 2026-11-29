@@ -4662,6 +4662,11 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             LocalTaskIdentityRow provides taskIdentityRow,
             // User rule 2026-11-25: what each menu and drop-down opens with ([org.example.project.scheduler.domain.ContextDomain]).
             org.example.project.ui.LocalContextDefaults provides schedulerState.contextDefaults,
+            // User request 2026-11-29 (*"decide which one to remove them from"*): a row's "remove from <window>" takes the
+            // elements out of that window's added elements, its own change of configuration (and History Unit).
+            org.example.project.ui.LocalAddedListRemover provides { windowId, keys ->
+                setSearchConfig(windowId, searchConfigOf(windowId).let { it.copy(added = SearchDomain.removing(it.added, keys)) })
+            },
             // User rule 2026-11-27: a window's head writes its size as its context's.
             org.example.project.ui.LocalContextSizeWriter provides contextSizeWriter,
             LocalPeriodRefusal provides periodRefusal,

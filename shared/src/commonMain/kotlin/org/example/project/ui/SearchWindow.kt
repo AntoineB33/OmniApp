@@ -634,6 +634,8 @@ fun SearchWindow(
     @Suppress("NAME_SHADOWING")
     val openedConfig = openedConfig?.let { SearchDomain.withListedFrom(it, listedFrom) }
     val frame = if (picker == null && !embedded) rememberWindowFrameState("Search", initialOffset, initialSize) else null
+    // User request 2026-11-29: a row of another window's added elements can leave that window's list ([addedMenu]).
+    val addedListRemover = LocalAddedListRemover.current
     val query = config.query
     // User rule 2026-11-04: the kinds searched are the checked ones among those offered ([SearchDomain.Config.searchedKinds]).
     val kinds = config.searchedKinds
@@ -815,9 +817,15 @@ fun SearchWindow(
             addedList?.rows,
             addedRows,
         ) {
+            val own = addedList?.rows ?: addedRows
             val addedRowsOf = { id: String ->
-                if (id == SearchDomain.ADDED_IN_THIS_WINDOW) addedList?.rows ?: addedRows
-                else windows.firstOrNull { it.id == id }?.added?.let { keys -> SearchDomain.resolve(state, keys, { allPaths }, windows, schedulerRuns, claudeLogs) }
+                when (id) {
+                    SearchDomain.ADDED_IN_THIS_WINDOW -> own
+                    // User request 2026-11-29: every window's, this one's first, each element once.
+                    SearchDomain.ADDED_IN_ANY_WINDOW ->
+                        SearchDomain.addedInAnyWindow(own, windows) { keys -> SearchDomain.resolve(state, keys, { allPaths }, windows, schedulerRuns, claudeLogs) }
+                    else -> windows.firstOrNull { it.id == id }?.added?.let { keys -> SearchDomain.resolve(state, keys, { allPaths }, windows, schedulerRuns, claudeLogs) }
+                }
             }
             val found =
                 SearchDomain.results(
@@ -1316,17 +1324,39 @@ fun SearchWindow(
      * selected elements off the list, the list down to them, and the actions of the row under the pointer alone.
      */
     fun addedMenu(row: SearchDomain.Result): List<MenuAction>? {
-        val given = addedList ?: return null
         // User rule 2026-11-29: what a row offers is the configuration's word — "Added elements list" on, the added rows' own.
         if (!config.addedListMode) return null
         val picked = menuRows().toSet().ifEmpty { setOf(resultKey(row)) }
-        return listOfNotNull(
-            MenuAction(if (picked.size == 1) "remove" else "remove ${picked.size}", id = "remove") { given.onRemove(picked) },
-            // Nothing to offer once the selection is all the list holds.
-            MenuAction(REMOVE_OTHERS_LABEL) { given.onKeepOnly(picked) }.takeIf { given.rows.size > picked.size },
-            // About the row under the pointer alone, whatever is selected: a group is ONE element's.
-            MenuAction(SHOW_ONLY_ACTIONS_LABEL) { given.onShowOnlyActions(row) },
-        )
+        val given = addedList
+        val own =
+            if (given != null) {
+                listOfNotNull(
+                    MenuAction(if (picked.size == 1) "remove" else "remove ${picked.size}", id = "remove") { given.onRemove(picked) },
+                    // Nothing to offer once the selection is all the list holds.
+                    MenuAction(REMOVE_OTHERS_LABEL) { given.onKeepOnly(picked) }.takeIf { given.rows.size > picked.size },
+                    // About the row under the pointer alone, whatever is selected: a group is ONE element's.
+                    MenuAction(SHOW_ONLY_ACTIONS_LABEL) { given.onShowOnlyActions(row) },
+                )
+            } else {
+                // A window listing its own added elements by its search: they leave its own list.
+                val mine = picked.filterTo(HashSet()) { it in config.added }
+                listOfNotNull(
+                    MenuAction(if (mine.size == 1) "remove" else "remove ${mine.size}", id = "remove") {
+                        onConfigChange(config.copy(added = SearchDomain.removing(config.added, mine)))
+                    }.takeIf { mine.isNotEmpty() },
+                )
+            }
+        // User request 2026-11-29 (walked: *"the rows that are in any added elements list right now, and decide which one to
+        // remove them from"*): each OTHER window whose added elements hold some of them, by name — the choice is the user's.
+        val remover = addedListRemover
+        val host = given?.hostWindowId ?: frame?.id
+        val elsewhere =
+            if (remover == null) emptyList()
+            else windows.filter { it.id != host && it.added.any { key -> key in picked } }.map { w ->
+                val there = picked.filterTo(HashSet()) { it in w.added }
+                MenuAction("remove from " + SearchDomain.addedInLabel(w.id, windows) + if (there.size == 1) "" else " (${there.size})", id = "remove from") { remover(w.id, there) }
+            }
+        return (own + elsewhere).takeIf { it.isNotEmpty() || given != null }
     }
     fun taskActions(result: SearchDomain.TaskResult, path: List<String>?): TaskCellMenuActions {
         val state = currentState
@@ -1832,7 +1862,7 @@ fun SearchWindow(
                     // User rule 2026-11-22, "Row layout": the task rows show the parts it lists, a title whole, and scroll
                     // sideways TOGETHER (one scroll state) where one is wider than the list — every row as wide as the
                     // widest, so the bands line up and the bar under the list is the scroll of them all.
-                    val rowLayout = config.taskRowLayout.takeIf { it.isNotEmpty() }
+                    val rowLayout = config.rowLayout.takeIf { it.isNotEmpty() }
                     val rowScroll = sharedRowScroll
                     val partWidths = remember(rowLayout) { androidx.compose.runtime.mutableStateMapOf<TaskId, Int>() }
                     var listWidthPx by remember { mutableStateOf(0) }
@@ -1909,7 +1939,7 @@ fun SearchWindow(
                             // Up on its first cell is this row; down on its last, the row drawn under it (anomaly 2026-11-19).
                             onSubtreeWalkOut = { step -> walkOutOf(index, step) },
                             layout = rowLayout?.let { parts ->
-                                TaskRowLayout(parts, rowScroll, widestRow) { width ->
+                                RowLayout(parts, rowScroll, widestRow) { width ->
                                     if (partWidths[result.taskId] != width) partWidths[result.taskId] = width
                                 }
                             },
@@ -2418,7 +2448,7 @@ fun SearchWindow(
                     openEnd = options?.integers?.let { it.highest + 1 },
                 )
                 // User rule 2026-11-22, "Row layout": the rows' sideways scroll, under the list.
-                if (count > 0 && config.taskRowLayout.isNotEmpty() && treeList == null) {
+                if (count > 0 && config.rowLayout.isNotEmpty() && treeList == null) {
                     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(end = SCROLLBAR_ROOM)) {
                         org.example.project.scheduler.ui.HorizontalScrollThumb(sharedRowScroll)
                     }
@@ -2612,6 +2642,7 @@ fun SearchWindow(
                             onDrop = { row -> onConfigChange(latestConfig.copy(added = latestConfig.added - resultKey(row))) },
                             addedList = AddedSearchRows(
                                 rows = shownAddedRows,
+                                hostWindowId = frame?.id,
                                 surface = surfaceState,
                                 onAdd = { keys, replacing -> addKeys(keys, replacing) },
                                 onRemove = { keys -> onConfigChange(latestConfig.copy(added = SearchDomain.removing(latestConfig.added, keys))) },
@@ -2655,8 +2686,31 @@ fun SearchWindow(
       }
       }
     }
+    // User 2026-11-29 (*"Why only tasks?"*): the "Row layout" is every row's; the parts that are a text are said here, once
+    // for the task rows and the others, read only for the parts the layout holds.
+    val rowLayoutParts = config.rowLayout.takeIf { it.isNotEmpty() }
+    val addedHolders = remember(windows) { SearchDomain.addedHolders(windows) }
+    val categoryParents =
+        if (rowLayoutParts?.contains(SearchDomain.RowPart.CategoryGiven) != true) emptyMap()
+        else remember(state.tasks, state.elementLinks, state.cells, state.lists, state.mdElements) { ElementTree.parentIndex(state) }
+    val rowPartText: ((String, SearchDomain.RowPart) -> String?)? =
+        if (rowLayoutParts == null) null
+        else { key, part ->
+            when (part) {
+                SearchDomain.RowPart.Id -> key.substringAfter('/')
+                SearchDomain.RowPart.CategoryGiven ->
+                    SearchDomain.categoryGivenLabel(state, SearchDomain.categoryGivenOrder(state, key, categoryParents[key].orEmpty()))
+                SearchDomain.RowPart.AddedIn ->
+                    addedHolders[key]?.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "added in ") { SearchDomain.addedInLabel(it.id, windows) }
+                else -> null
+            }
+        }
     // User rule 2026-11-04: with the bar's match case or whole word on, only what matches with them is highlighted.
-    androidx.compose.runtime.CompositionLocalProvider(LocalSearchMatch provides filters.queryOptions) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalSearchMatch provides filters.queryOptions,
+        LocalRowLayout provides rowLayoutParts,
+        LocalRowPartText provides rowPartText,
+    ) {
     // User rule 2026-11-25: what this window draws outlines the added elements' rows — its sub-trees' cells included. A
     // section that is a Search window of its own (the actions, the added elements) provides its own, empty.
     val windowContent: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
@@ -3701,6 +3755,8 @@ class AddedSearchRows(
     val onRemove: (Set<String>) -> Unit,
     val onKeepOnly: (Set<String>) -> Unit,
     val onShowOnlyActions: (SearchDomain.Result) -> Unit,
+    /** User 2026-11-29: the window the list stands in, by its frame id — its own list is "remove", never "remove from" it. */
+    val hostWindowId: String? = null,
 )
 
 /**
@@ -4132,18 +4188,33 @@ internal fun menuItemOf(listKey: String): String = listKey.removePrefix(SearchDo
  *  - **expanding** shows the task's sub-tree under the row as the tree's own cells ([SearchSubtree]).
  */
 /**
- * User rule 2026-11-22, a Search window's "Row layout" ([SearchDomain.Config.taskRowLayout]) as its task rows draw it: the
+ * User rule 2026-11-22, a Search window's "Row layout" ([SearchDomain.Config.rowLayout]) as its task rows draw it: the
  * [parts], the one sideways [scroll] every row shares, the [minWidth] every row takes (the widest's), and where a row says
  * how wide its parts are ([onWidth], px).
  */
-internal class TaskRowLayout(
-    val parts: List<SearchDomain.TaskRowPart>,
+/**
+ * User request 2026-11-29 (walked: *"decide which one to remove them from"*): **takes elements out of another window's
+ * added elements**, by its frame id — `App`'s, through that window's configuration and its History Unit.
+ */
+val LocalAddedListRemover = androidx.compose.runtime.compositionLocalOf<((windowId: String, keys: Set<String>) -> Unit)?> { null }
+
+/**
+ * User 2026-11-29 (*"Why only tasks?"*): **the window's "Row layout" for the rows that are no task** ([ItemResultRow]) -
+ * each Search window provides its own, null where none is set, so a menu or pop-up opened from a row has its own.
+ */
+internal val LocalRowLayout = androidx.compose.runtime.compositionLocalOf<List<SearchDomain.RowPart>?> { null }
+
+/** What a row part that is a text says of the row of a key ([SearchDomain.RowPart.Id], when given its category...). */
+internal val LocalRowPartText = androidx.compose.runtime.compositionLocalOf<((String, SearchDomain.RowPart) -> String?)?> { null }
+
+internal class RowLayout(
+    val parts: List<SearchDomain.RowPart>,
     val scroll: androidx.compose.foundation.ScrollState,
     val minWidth: Dp,
     val onWidth: (Int) -> Unit,
 )
 
-/** Under the list, the room the rows' sideways bar takes ([TaskRowLayout]). */
+/** Under the list, the room the rows' sideways bar takes ([RowLayout]). */
 private val ROW_SCROLLBAR_ROOM = 10.dp
 
 /** A path box's own room around its text: its padding, and its arrow when it lists several paths ([TaskPathBox]). */
@@ -4203,8 +4274,8 @@ private fun SearchTaskRow(
     subtreeEnter: SubtreeEnter? = null,
     /** The sub-tree's walk going out of it, up (-1) to this row or down (+1) to the row under it. */
     onSubtreeWalkOut: ((step: Int) -> Unit)? = null,
-    /** The window's "Row layout" ([SearchDomain.Config.taskRowLayout]), null for the default row. */
-    layout: TaskRowLayout? = null,
+    /** The window's "Row layout" ([SearchDomain.Config.rowLayout]), null for the default row. */
+    layout: RowLayout? = null,
     /** User rule 2026-11-25: its task is in the window's added elements — this row is outlined, not its sub-tree. */
     outlined: Boolean = false,
 ) {
@@ -4234,7 +4305,7 @@ private fun SearchTaskRow(
     // "Row layout": the row's share of its parent, read off the cell the row's figures reach — the relative-priority
     // window's own number ([RelativePriorityDomain.cellShare]).
     val relativeLabel =
-        if (layout?.parts?.contains(SearchDomain.TaskRowPart.RelativePriority) == true) {
+        if (layout?.parts?.contains(SearchDomain.RowPart.RelativePriority) == true) {
             remember(occurrence, state.cells, state.lists, state.tasks) {
                 occurrence?.let { formatPriorityPercent(org.example.project.scheduler.domain.RelativePriorityDomain.cellShare(state, it.cellId)) }
             }
@@ -4243,7 +4314,7 @@ private fun SearchTaskRow(
         }
     // "Row layout": the path box as wide as its text, the rows scrolling sideways rather than squeezing it.
     val pathWidth =
-        if (layout?.parts?.contains(SearchDomain.TaskRowPart.Path) == true) {
+        if (layout?.parts?.contains(SearchDomain.RowPart.Path) == true) {
             val label = if (result.shownPath.isEmpty()) "no path" else SearchDomain.pathLabel(result.shownPath)
             val labelStyle = MaterialTheme.typography.labelMedium
             with(density) { textMeasurer.measure(label, labelStyle).size.width.toDp() } + PATH_BOX_CHROME
@@ -4351,6 +4422,7 @@ private fun SearchTaskRow(
             afterTitleMinWidth = MIN_PATH_BOX_WIDTH + 8.dp,
             rowTrailing = { if (!result.inTaskTree) Box(Modifier.padding(start = 6.dp)) { NotInTreeLogo() } },
             parts = layout?.parts,
+            partText = LocalRowPartText.current?.let { said -> { part -> said(SearchDomain.taskKey(taskId), part) } },
             relativePriorityLabel = relativeLabel,
             minRowWidth = layout?.minWidth ?: 0.dp,
             onPartsWidth = layout?.onWidth,
@@ -4925,15 +4997,70 @@ internal fun ItemResultRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(RESULT_ROW_GAP),
         ) {
+            // User 2026-11-29 (*"Why only tasks?"*): the window's "Row layout" is every row's - the parts this row has, in its
+            // order ([LocalRowLayout]); none set, the row as before.
+            val layout = LocalRowLayout.current
+            val partText = LocalRowPartText.current
             // A drop-down lists options alone, the actions section actions, a column of the ▾ tree search configurations:
             // no column saying so on each row ([kindShown]).
-            if (kindShown && !SearchDomain.isPickedRow(item.kind) && item.kind != SearchDomain.Kind.Action) KindSection(item.kind, kindWidth)
+            val kindPart: @Composable () -> Unit = {
+                if (kindShown && !SearchDomain.isPickedRow(item.kind) && item.kind != SearchDomain.Kind.Action) KindSection(item.kind, kindWidth)
+            }
             // User rule 2026-11-02: every element has its arrow. A "creation" row is a command, and an option a choice:
             // neither is an element.
-            if (showArrow && item.kind != SearchDomain.Kind.Creation && !SearchDomain.isPickedRow(item.kind)) SectionArrow(!expanded, onToggleExpand)
+            val arrowPart: @Composable () -> Unit = {
+                if (showArrow && item.kind != SearchDomain.Kind.Creation && !SearchDomain.isPickedRow(item.kind)) SectionArrow(!expanded, onToggleExpand)
+            }
+            if (layout == null) {
+                kindPart()
+                arrowPart()
+            }
             if (checkBox != null) Checkbox(checked = checkBox, onCheckedChange = null)
             leading?.invoke()
-            if (timerRun != null) {
+            if (layout != null) {
+                val key = SearchDomain.keyOf(item)
+                for (part in layout) {
+                    val text: String? =
+                        when (part) {
+                            SearchDomain.RowPart.Kind -> { kindPart(); null }
+                            SearchDomain.RowPart.Arrow -> { arrowPart(); null }
+                            SearchDomain.RowPart.Title -> {
+                                if (timerRun != null) {
+                                    timerRun()
+                                } else {
+                                    Text(
+                                        text = searchHighlighted(item.name, query),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = logEntryColor(item.kind) ?: Color.Unspecified,
+                                    )
+                                }
+                                null
+                            }
+                            SearchDomain.RowPart.Detail -> SearchDomain.shownDetail(item) { workplaceRuns?.isRunning(it) == true }
+                            SearchDomain.RowPart.Categories -> categories.joinToString(", ")
+                            else -> if (part.tasksOnly) null else partText?.invoke(key, part)
+                        }
+                    if (!text.isNullOrEmpty()) {
+                        Text(
+                            text = searchHighlighted(text, query),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                }
+                if (warning != null) {
+                    Text(
+                        text = warning,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+                if (trailing != null) {
+                    Box((if (trailingFills) Modifier.weight(1f) else Modifier).onPlaced { trailingCoords[0] = it }) { trailing() }
+                }
+            } else if (timerRun != null) {
                 timerRun()
             } else {
                 // User 2026-11-27: the element's description is its name's info bubble on every row that names it

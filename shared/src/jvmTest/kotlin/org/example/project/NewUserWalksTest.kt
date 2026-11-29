@@ -63,7 +63,10 @@ class NewUserWalksTest {
         Walk("every row I gave a category", listOf("Which elements", "By category"), Setting.HasCategory),
         Walk("the rows of one category, whatever their type", listOf("Which elements", "By category"), Setting.ChildrenOf),
         Walk("those rows by when they got their category", listOf("Order"), Setting.SortResults),
-        Walk("what a task row shows", listOf("Display"), Setting.TaskRowLayout),
+        Walk("what a row shows, whatever its type", listOf("Display"), Setting.RowLayout),
+        // 2026-11-29: "the rows in any added elements list right now, then remove them from one of those lists".
+        Walk("the rows in any added elements list right now", listOf("Which elements", "Include & exclude"), Setting.AddedIn),
+        Walk("which lists hold each row", listOf("Display"), Setting.RowLayout),
         // 2026-11-29: the added elements list is a list like any other.
         Walk("the elements added in another Search window", listOf("Which elements", "Include & exclude"), Setting.AddedIn),
         Walk("the rows act as the window's added elements", listOf("Display", "Interaction & menus"), Setting.AddedListMode),

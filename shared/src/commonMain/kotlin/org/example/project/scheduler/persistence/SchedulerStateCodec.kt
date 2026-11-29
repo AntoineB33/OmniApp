@@ -619,6 +619,7 @@ object SchedulerStateCodec {
             mdElements = mdElements.map { PersistedMdElement(it.id, it.text, it.of) },
             presenceEvolutions = presenceEvolutions.map { it.toPersisted() },
             elementLinks = elementLinks.map { it.toPersisted() },
+            categoryTimes = categoryTimes.map { PersistedCategoryTime(it.id, it.atMillis) },
             // Quotas (2026-10-03): the list whole; a quota's progression is derived and never written.
             quotas = quotas.map { it.toPersisted() },
             // PRD §5: the relative-priority window's pinned cells, sorted so the encoded payload (and the
@@ -1350,6 +1351,9 @@ object SchedulerStateCodec {
             mdElements = mdElements.map { it.toMdElement() },
             presenceEvolutions = presenceEvolutions.map { it.toPresenceEvolution() },
             elementLinks = elementLinks.map { it.toElementLink() },
+            // New 2026-11-29: a payload written before has none; the history still dates what it holds (`categoryGivenAt`).
+            categoryTimes = categoryTimes.filter { it.id.isNotBlank() }.distinctBy { it.id }
+                .map { org.example.project.scheduler.domain.CategoryTime(it.id, it.atMillis) },
             // PRD §18 Chronos: a payload written before chronos existed decodes to an empty list; every row healed.
             chronos = ChronoDomain.assignChronoIds(chronos.map { it.toChronoEntry() }).map(ChronoDomain::healed),
             // Quotas: a payload written before quotas existed decodes to an empty list; every row healed.
@@ -1867,6 +1871,8 @@ private data class PersistedState(
     val presenceEvolutions: List<PersistedPresenceEvolution> = emptyList(),
     /** New 2026-11-02: absent from every older payload, which has none. */
     val elementLinks: List<PersistedElementLink> = emptyList(),
+    /** New 2026-11-29: absent from every older payload, which has none. */
+    val categoryTimes: List<PersistedCategoryTime> = emptyList(),
     // User rule 2026-10-03: a missing quota list decodes to empty (payloads written before quotas existed).
     val quotas: List<PersistedQuota> = emptyList(),
     // PRD §5: the relative-priority window's pinned cells; a missing list decodes to no pins (payloads
@@ -2430,6 +2436,9 @@ private fun PersistedQuota.toQuotaEntry(): QuotaEntry =
     )
 
 /** User rule 2026-11-02: one link between two elements. */
+@Serializable
+private data class PersistedCategoryTime(val id: String = "", val atMillis: Long = 0L)
+
 @Serializable
 private data class PersistedElementLink(val id: String = "", val parent: String = "", val child: String = "", val rank: Double = 0.0)
 

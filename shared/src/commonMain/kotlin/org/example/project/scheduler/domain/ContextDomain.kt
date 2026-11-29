@@ -68,7 +68,7 @@ object ContextDomain {
      * (`MenuAction.id`); which are listed, and where, is this.
      */
     val ROW_MENU_ENTRIES: List<String> = listOf(
-        "start this task now", "add", "add and remove the others", "remove", "remove the others", "show only its actions", "pin",
+        "start this task now", "add", "add and remove the others", "remove", "remove the others", "remove from", "show only its actions", "pin",
         "check only this", "open in Task relations", "open in Keyboard shortcuts", "show window", "create", "apply",
         "rename (enter)", "add a sub-task", "delete (del)", "edit task", "copy id (ctrl c)", "copy path", "deep copy", "collapse",
     )
@@ -113,7 +113,7 @@ object ContextDomain {
             "LengthField" to "a length",
             "ClaudeFilterEditor" to "a Claude Code logs filter",
             "sort by" to "the sorting methods",
-            "task row parts" to "a task row's parts",
+            "row parts" to "a row's parts, whatever its type",
             "menu entries" to "a menu's entries",
             "SleepTimeChoice" to "a sleep time",
             "TaskCategoryCell" to "a task's categories",

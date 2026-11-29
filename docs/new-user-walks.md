@@ -247,14 +247,43 @@ no longer names it).
 | the added elements by name instead | "Order." | the list's ▾ › Order › **Sort by** › name |
 | the added elements' rows offering "add" again | "What a right-click does." | Display › Interaction & menus › **Added elements list** › off |
 
+*Fixed 2026-11-29* (user: *"Why only tasks? What do you mean 'before the history began'? 'its row goes last'?"*):
+- **Row layout is every row's.** An alarm's row shows the parts it has, in the order set: type, arrow, title, details,
+  categories, id, **when given its category**, **in the added elements of**; the task-only parts (path, percentages,
+  minimum time, logo) are marked "(task rows)" in its drop-down.
+- **When a category was given is kept with it** (`categoryTimes`), not only in the history, which keeps the last 1000
+  units a category: before, an older gift had no time and its row went last — as if it were the newest. A category
+  given before any time was kept (before this build, its unit since trimmed) is older than every dated one: it comes
+  **first** in ascending order, and its row says "category given before <the oldest unit's date>".
+- **Another window's added elements can be taken out of its list** from here (below).
+
+## The rows of every added elements list
+
+User 2026-11-29: *"get the list of rows that are in any added elements list right now, and decide which one to remove
+them from a specific added elements list."* `CategoryRowsAndAddedInTest`, `NewUserWalksTest`.
+
+1. *"A list of rows: Search."* Left-side menu › **Search**, then the **▾**.
+2. *"Rows that are in the added lists… which elements are taken in."* Hover **Which elements › Include & exclude**:
+   **Added in window**. Its drop-down offers off, this window, **any window**, then each Search window by name and id.
+   Choose **any window**: the list holds every window's added elements, this window's first, each once, in the order
+   each was added ("when added to the window" is its default order).
+3. *"Which list is each one in?"* Hover **Display › Row layout**, add the part **in the added elements of**: each row
+   says "added in Search (Search#2), Search (Search#3)".
+4. *"Take it out of that one."* Turn on **Display › Interaction & menus › Added elements list**, select the rows,
+   right-click: **remove from Search (Search#2)** — one entry per window whose list holds some of them, the count
+   beside it when it holds several. It is that window's own change (its History Unit, its Ctrl+Z). In the window's
+   own added elements list, the same rows offer "remove" for that list and "remove from …" for the others.
+
+| Request | Thinking | Hovers › set |
+| --- | --- | --- |
+| the rows in any added elements list right now | "Which elements, taken in." | Which elements › Include & exclude › **Added in window** › any window |
+| which lists hold each row | "How the row looks." | Display › **Row layout** › *in the added elements of* |
+| take them out of one of those lists | "What a right-click does." | Display › Interaction & menus › **Added elements list**, then the row's **remove from …** |
+
 ## Known gaps, not fixed yet
 
-- **"Row layout" is a task row's alone.** "Customize the display of every row" reaches the task rows; an alarm's or a
-  timer's row has no layout to set.
-- **"When given its category" knows what the history holds**: a category given before the history began (or on another
-  device whose units have not reached this one) has no time, and its row goes last.
-- **"Added in window" reads another window's elements as they were last kept**, and that window's "remove" stays its
-  own: a list of another window's elements is to read, not to edit.
+- **"Any window" is the Search windows' lists and this one's**: a field's pop-up keeps an added elements list of its own
+  (the parents of a task…), which is its caller's state, not a window's; those are not listed.
 
 - **Conditions across types are two walks, not one.** "The alarms changed on a day a timer ran" reads the day off the
   timer's history, then asks Changed from / until of the alarms; no one configuration joins two types.

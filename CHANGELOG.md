@@ -11,6 +11,21 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### Row layout for every row; when a category was given kept with it; the rows of every added list — 2026-11-29
+
+- User: *"Why only tasks? What do you mean 'before the history began'? 'its row goes last'? Fix those gaps."* **Row
+  layout** is every row's (`Setting.RowLayout`, was `TaskRowLayout`; `Config.rowLayout`, stored as `taskRowLayout`;
+  `RowPart`, new parts details, id, when given its category, in the added elements of; `LocalRowLayout`,
+  `LocalRowPartText`). **When a category was given** is stored (`SchedulerState.categoryTimes`, `CategoryTime`,
+  persisted and synced one row each, no migration): the commit that gives it writes it, and a unit the 1000-unit cap
+  takes out leaves its times (`SchedulerReducer.withCategoryTimes`). A category no time dates is older than all: first
+  in ascending order, "category given before <oldest unit>". `persistence.md`'s table.
+- User: *"get the list of rows that are in any added elements list right now, and decide which one to remove them from
+  a specific added elements list."* **Added in window › any window** (`ADDED_IN_ANY_WINDOW`, `addedInAnyWindow`), the row
+  part **in the added elements of** (`addedHolders`), and a row's **remove from <window>** in the "Added elements list"
+  mode (`LocalAddedListRemover`, through `App.setSearchConfig`). Walks in `docs/new-user-walks.md`;
+  `CategoryRowsAndAddedInTest`. Needs an app rebuild (`scripts\account3-deploy-windows.bat`); no Supabase deploy.
+
 ### New-user walks: rows by category whatever their type; the added elements list is its own configuration — 2026-11-29
 
 - User: *"customize the display of every row that the user would have given a custom category, and get a list of all
@@ -24,22 +39,7 @@ Check here before assuming the code matches the docs.
   this window** (`Filters.addedIn`), **Sort by › when added to the window** (`SortKey.AddedOrder`) and the mode
   **Added elements list** (`Config.addedListMode`), each in its ▾ and each can be turned off; any Search window may ask
   "Added in window" of another (`WindowEntry.added`). A list stored before is healed on read (`healedAddedList`).
-  `CategoryRowsAndAddedInTest`. Needs an app rebuild (`scriptsccount3-deploy-windows.bat`).
-
-### New-user walks: rows by category whatever their type; the added elements list is its own configuration — 2026-11-29
-
-- User: *"customize the display of every row that the user would have given a custom category, and get a list of all
-  those rows sorted by the time the user gave them this category"*. **Has a category** is about every type now
-  (`Filters.hasCategory`, was `taskHasCategory`, the tasks' alone; a stored one reads as it), under a new **Which
-  elements › By category** (with Children of and Category) and still under Tasks. New sort **when given its category**
-  (`SortKey.CategoryGiven`, `SearchDomain.categoryGivenAt` over `Delta.categoriesGiven`, units not undone). **Row
-  layout** also under Display. Walks in `docs/new-user-walks.md`, held by `NewUserWalksTest`.
-- User: *"since the list in the added elements list section is a list like any other, what is in the list only depends
-  on its search configurations"*. The list's rows are no longer given ("Listed from"): it opens with **Added in window ›
-  this window** (`Filters.addedIn`), **Sort by › when added to the window** (`SortKey.AddedOrder`) and the mode
-  **Added elements list** (`Config.addedListMode`), each in its ▾ and each can be turned off; any Search window may ask
-  "Added in window" of another (`WindowEntry.added`). A list stored before is healed on read (`healedAddedList`).
-  `CategoryRowsAndAddedInTest`. Needs an app rebuild (`scriptsccount3-deploy-windows.bat`).
+  `CategoryRowsAndAddedInTest`. Needs an app rebuild (`scripts\account3-deploy-windows.bat`).
 
 ### A break is "no screen": the 20 s break taken on return ends the rest — 2026-11-28
 
@@ -49,7 +49,7 @@ Check here before assuming the code matches the docs.
   on return (20 s later than before), as `absorbHistory` already read the record. Both rules are
   `RuleEngineBridge.BREAK_RULES` in the rule language (`NoScreenRulesTest`). On the real account the app's and the rule
   engine's breaks are now the same over four nights, 167 of 167 (`BreakRulesShadowTest`). Needs an app rebuild
-  (`scriptsccount3-deploy-windows.bat`).
+  (`scripts\account3-deploy-windows.bat`).
 
 ### The rule engine's 20 s break follows the user's rule — 2026-11-28
 
@@ -77,7 +77,7 @@ Check here before assuming the code matches the docs.
   2.5 s), and better than the rule engine's search. That search is an optional seed, off
   (`ScheduleFill.Input.ruleEngine`). `limitDenominatorOf` no longer overflows on a real account's positions
   (`LimitDenominatorTest`, against CPython). ADR 0018 step 7. Needs an app rebuild to take effect
-  (`scriptsccount3-deploy-windows.bat`).
+  (`scripts\account3-deploy-windows.bat`).
 
 ### The rule engine: the generator, the two schedulers, the simulation — 2026-11-28
 
@@ -11168,7 +11168,7 @@ Pinned by `TaskListRowsTest`; `TaskListWindowTest` still pins the domain's order
 → ADR 0002. `shared` (`scheduler/state/SchedulerReducer.kt`, `scheduler/platform/WindowsPowerLog.kt`).
 Client rebuild — no Supabase deploy.
 
-Reported as: *"I run `scriptsccount3-deploy-windows.bat`, and I see a gray panel in the calendar as an
+Reported as: *"I run `scripts\account3-deploy-windows.bat`, and I see a gray panel in the calendar as an
 inactivity layer."* The deploy stops the running app, builds for minutes, reinstalls and relaunches; the app
 banks nothing while it is down, and on restart `materializePastInactivity` wrote every elapsed span where
 scheduled on-screen work met a no-screen period into `state.panels` as a real `no task allowed` period.

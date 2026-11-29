@@ -24,6 +24,11 @@ import org.example.project.scheduler.state.SchedulerHistory
 import org.example.project.scheduler.state.SchedulerState
 import org.example.project.scheduler.state.TreeDiff
 import org.example.project.scheduler.state.TreeMutationDelta
+import org.example.project.scheduler.domain.CategoryTime
+import org.example.project.scheduler.persistence.SchedulerStateCodec
+import org.example.project.scheduler.state.SchedulerIntent
+import org.example.project.scheduler.state.SchedulerReducer
+import org.example.project.time.AppClock
 import org.example.project.ui.ADDED_LIST_SEARCH
 
 /**
@@ -169,5 +174,107 @@ class CategoryRowsAndAddedInTest {
         val older = SearchDomain.Config(kinds = setOf(Kind.Task)).encode().replace(Regex(""","?hasCategory":("[^"]*"|null)"""), "")
             .removeSuffix("}") + ""","taskHasCategory":"No"}"""
         assertEquals(SearchDomain.Tri.No, SearchDomain.Config.decode(older)!!.filters.hasCategory)
+    }
+
+    private fun <T> at(now: Long, block: () -> T): T {
+        val before = SchedulerReducer.clock
+        SchedulerReducer.clock = object : AppClock { override fun nowMillis(): Long = now }
+        try {
+            return block()
+        } finally {
+            SchedulerReducer.clock = before
+        }
+    }
+
+    /**
+     * User 2026-11-29: *"What do you mean 'before the history began'?"* The history keeps 1000 units a category: the time a
+     * category was given is kept beside it ([CategoryTime]), written by the commit that gives it.
+     */
+    @Test
+    fun the_time_a_category_is_given_is_kept_with_it() {
+        val teaLink = ElementLink(ElementTree.linkId(urgentKey, "Alarm/tea"), urgentKey, "Alarm/tea")
+        val given = at(5_000) { SchedulerReducer.reduce(state, SchedulerIntent.SetElementLinks(listOf(wakeLink, teaLink))) }
+        assertEquals(listOf(CategoryTime(teaLink.id, 5_000)), given.categoryTimes)
+        assertEquals(5_000L, SearchDomain.categoryGivenAt(given, "Alarm/tea", setOf(urgentKey)))
+        // Undone, it is not carried, so its time says nothing; done again, the same time (an undo is no new gift).
+        val undone = SchedulerReducer.reduce(given, SchedulerIntent.Undo)
+        assertEquals(null, SearchDomain.categoryGivenOrder(undone, "Alarm/tea", ElementTree.parentIndex(undone)["Alarm/tea"].orEmpty()))
+        assertEquals(given.categoryTimes, undone.categoryTimes)
+        // Kept by the store, and an older payload without them reads none.
+        assertEquals(given.categoryTimes, SchedulerStateCodec.decode(SchedulerStateCodec.encode(given))!!.categoryTimes)
+        val older = SchedulerStateCodec.encode(state.copy(histories = SchedulerState.empty().histories))
+        assertFalse("categoryTimes\":[{" in older)
+        assertEquals(emptyList(), SchedulerStateCodec.decode(older)!!.categoryTimes)
+        // The times of a category deleted go with it, the next time one is given.
+        val other = Category(CategoryId("home"), "Home")
+        val homeKey = ElementTree.categoryKey(other.id)
+        val homeLink = ElementLink(ElementTree.linkId(homeKey, "Alarm/tea"), homeKey, "Alarm/tea")
+        val gone = at(6_000) {
+            SchedulerReducer.reduce(given.copy(categories = listOf(other)), SchedulerIntent.SetElementLinks(listOf(homeLink)))
+        }
+        assertEquals(listOf(CategoryTime(homeLink.id, 6_000)), gone.categoryTimes)
+    }
+
+    /** A unit leaving the history (the 1000-unit cap) leaves the times of what it gave behind. */
+    @Test
+    fun a_unit_the_history_forgets_leaves_its_category_times() {
+        val me = SchedulerReducer.LOCAL_DEVICE_ID
+        val first = HistoryUnit(timeMillis = 10, delta = ElementLinksDelta(emptyList(), listOf(wakeLink)), deviceId = me, deviceSeq = 10)
+        val filler = (1 until 1000).map { i ->
+            val link = ElementLink(ElementTree.linkId("Alarm/tea", "Alarm/f$i"), "Alarm/tea", "Alarm/f$i")
+            HistoryUnit(timeMillis = 10L + i, delta = ElementLinksDelta(emptyList(), listOf(link)), deviceId = me, deviceSeq = 10L + i)
+        }
+        val units = listOf(first) + filler
+        val full = state.copy(
+            categoryTimes = emptyList(),
+            histories = SchedulerState.empty().histories.withCategory(HistoryCategory.Main, SchedulerHistory(pointer = units.size - 1, units = units)),
+        )
+        assertEquals(10L, SearchDomain.categoryGivenAt(full, "Alarm/wake", setOf(urgentKey)), "the history still says it")
+        val next = at(9_000) { SchedulerReducer.reduce(full, SchedulerIntent.SetElementLinks(full.elementLinks)) }
+        val after = at(9_001) { SchedulerReducer.reduce(full, SchedulerIntent.SetElementLinks(emptyList())) }
+        assertTrue(after.histories.forCategory(HistoryCategory.Main).units.none { it.timeMillis == 10L }, "the cap took the first unit")
+        assertEquals(listOf(CategoryTime(wakeLink.id, 10)), after.categoryTimes)
+        assertEquals(full, next, "nothing changed: no unit, no time")
+    }
+
+    /** A category no time dates is older than every one: first in ascending order, said "before" the oldest unit. */
+    @Test
+    fun a_category_older_than_every_time_comes_first() {
+        val undated = state.copy(histories = SchedulerState.empty().histories, categoryTimes = emptyList())
+        val config = SearchDomain.Config(
+            kinds = setOf(Kind.Task, Kind.Alarm),
+            filters = SearchDomain.Filters(hasCategory = SearchDomain.Tri.Yes),
+            sorts = listOf(SortMethod(null, SortKey.CategoryGiven)),
+            sortFollowsDefault = false,
+        )
+        val dated = undated.copy(categoryTimes = listOf(CategoryTime(wakeLink.id, 500)))
+        val keys = SearchDomain.results(dated, config.searchedKinds, "", { emptyMap() }, config.filters, config.sorts).map(SearchDomain::keyOf)
+        assertEquals("Alarm/wake", keys.last(), "the dated one after the two given before anything dates them: $keys")
+        assertEquals(SearchDomain.GIVEN_BEFORE_ANY_TIME, SearchDomain.categoryGivenOrder(dated, "Task/gym", setOf(urgentKey)))
+        assertEquals("category given before this device's history", SearchDomain.categoryGivenLabel(dated, SearchDomain.GIVEN_BEFORE_ANY_TIME))
+        assertTrue(SearchDomain.categoryGivenLabel(state, SearchDomain.GIVEN_BEFORE_ANY_TIME)!!.startsWith("category given before 19"))
+    }
+
+    /**
+     * User 2026-11-29, a new user: *"get the list of rows that are in any added elements list right now, and decide which one
+     * to remove them from a specific added elements list."*
+     */
+    @Test
+    fun the_rows_of_every_added_list_and_the_lists_holding_each() {
+        val windows = listOf(
+            SearchDomain.WindowEntry("Search", "Search", SearchDomain.WindowStatus.Open, added = listOf("Alarm/tea", "Task/gym")),
+            SearchDomain.WindowEntry("Search#2", "Search", SearchDomain.WindowStatus.Open, added = listOf("Task/gym", "Alarm/wake")),
+        )
+        val own = SearchDomain.resolve(state, listOf("Task/dentist"), { emptyMap() })
+        val any = SearchDomain.addedInAnyWindow(own, windows) { keys -> SearchDomain.resolve(state, keys, { emptyMap() }) }
+        assertEquals(listOf("Task/dentist", "Alarm/tea", "Task/gym", "Alarm/wake"), any.map(SearchDomain::keyOf))
+        val config = ADDED_LIST_SEARCH.copy(filters = ADDED_LIST_SEARCH.filters.copy(addedIn = SearchDomain.ADDED_IN_ANY_WINDOW))
+        assertEquals(any.map(SearchDomain::keyOf), listed(config) { if (it == SearchDomain.ADDED_IN_ANY_WINDOW) any else null })
+        // Which lists hold each: what "Row layout › in the added elements of" says and "remove from …" offers.
+        val holders = SearchDomain.addedHolders(windows)
+        assertEquals(listOf("Search", "Search#2"), holders.getValue("Task/gym").map { it.id })
+        assertEquals(listOf("Search#2"), holders.getValue("Alarm/wake").map { it.id })
+        assertEquals("any window", SearchDomain.addedInLabel(SearchDomain.ADDED_IN_ANY_WINDOW, windows))
+        assertEquals("Search (Search#2)", SearchDomain.addedInLabel("Search#2", windows))
     }
 }

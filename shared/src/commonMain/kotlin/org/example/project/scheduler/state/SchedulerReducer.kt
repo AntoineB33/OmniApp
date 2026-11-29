@@ -4674,7 +4674,8 @@ object SchedulerReducer {
                                 changedAtMillis = clock.nowMillis(),
                             )
                     }
-                return newState.copy(histories = withoutBranches.withCategory(category, historyOf(absorbed, me)))
+                return withCategoryTimes(newState, forward.categoriesGiven, clock.nowMillis(), overwrite = true)
+                    .copy(histories = withoutBranches.withCategory(category, historyOf(absorbed, me)))
             }
         }
 
@@ -4704,8 +4705,38 @@ object SchedulerReducer {
         // units are exempt from the cap: dropping one would break the chain the restart rollback walks,
         // leaving a half-reverted state, so only the oldest *untainted* units are evicted.
         val (cappedUnits, _) = capped(appendedUnits, me)
+        // User request 2026-11-29: when a category was given is kept beside the history, which forgets: the commit's own
+        // time for what it gives, and a unit's for what it gave as the cap takes it out ([CategoryTime]).
+        val kept = cappedUnits.mapTo(HashSet()) { it.deviceId to it.deviceSeq }
+        val evicted = appendedUnits.filter { (it.deviceId to it.deviceSeq) !in kept && !it.undone }
+        val timed = evicted.fold(withCategoryTimes(newState, forward.categoriesGiven, now, overwrite = true)) { out, unit ->
+            withCategoryTimes(out, unit.delta.categoriesGiven, unit.timeMillis, overwrite = false)
+        }
 
-        return newState.copy(histories = withoutBranches.withCategory(category, historyOf(cappedUnits, me)))
+        return timed.copy(histories = withoutBranches.withCategory(category, historyOf(cappedUnits, me)))
+    }
+
+    /**
+     * User request 2026-11-29: [state] with [given] (element key, category key) dated [atMillis] ([CategoryTime]) -
+     * [overwrite]: a category given again is dated anew; else only what has no time yet. The times of a category the
+     * account no longer holds go with it, so the rows are bounded by what is carried. The same instance when nothing changes.
+     */
+    private fun withCategoryTimes(state: SchedulerState, given: List<Pair<String, String>>, atMillis: Long, overwrite: Boolean): SchedulerState {
+        if (given.isEmpty()) return state
+        val byId = LinkedHashMap<String, org.example.project.scheduler.domain.CategoryTime>()
+        for (t in state.categoryTimes) byId[t.id] = t
+        var changed = false
+        for ((child, category) in given) {
+            val id = org.example.project.scheduler.domain.ElementTree.linkId(category, child)
+            val old = byId[id]
+            if (old != null && (!overwrite || old.atMillis == atMillis)) continue
+            byId[id] = org.example.project.scheduler.domain.CategoryTime(id, atMillis)
+            changed = true
+        }
+        val live = state.categories.mapTo(HashSet()) { org.example.project.scheduler.domain.ElementTree.categoryKey(it.id) + ">" }
+        val pruned = byId.values.filter { t -> live.any { t.id.startsWith(it) } }
+        if (!changed && pruned.size == state.categoryTimes.size) return state
+        return state.copy(categoryTimes = pruned)
     }
 
     /**

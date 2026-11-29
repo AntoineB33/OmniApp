@@ -98,7 +98,7 @@ class SettingRowHeightTest {
         // Nothing added: the button's row alone.
         assertEquals(row, heights(SearchDomain.Config()).getValue(Setting.SearchBars))
         // User rule 2026-11-22, "Row layout": the buttons' row, then a row per part.
-        val layout = heights(SearchDomain.Config(taskRowLayout = SearchDomain.TaskRowPart.ARROW_RELATIVE_TITLE))
-        assertEquals(4 * controlRow + 3 * gap, layout.getValue(Setting.TaskRowLayout))
+        val layout = heights(SearchDomain.Config(rowLayout = SearchDomain.RowPart.ARROW_RELATIVE_TITLE))
+        assertEquals(4 * controlRow + 3 * gap, layout.getValue(Setting.RowLayout))
     }
 }

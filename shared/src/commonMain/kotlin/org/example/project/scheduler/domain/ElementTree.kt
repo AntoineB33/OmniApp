@@ -21,6 +21,16 @@ import org.example.project.scheduler.state.SchedulerState
 data class ElementLink(val id: String, val parent: String, val child: String, val rank: Double = 0.0)
 
 /**
+ * User request 2026-11-29 (walked: *"sorted by the time the user gave them this category"*): **when the element [id]
+ * names was given the category** - [id] is [ElementTree.linkId] of the category's key and the element's, whether the
+ * category is carried by a link or by a task's own `categoryIds`. Authoritative: the history that said it is trimmed
+ * (1000 units a category), so the time is kept here, written in the commit that gave it and, for a unit leaving the
+ * history, from that unit (`SchedulerReducer.commitDelta`). Persisted and synced, one row each; never in a delta, so an
+ * undo or a redo is exactly what it was. `SearchDomain.categoryGivenAt` reads it.
+ */
+data class CategoryTime(val id: String, val atMillis: Long)
+
+/**
  * **The one reading of "parent" and "child" between elements.** Two things stay where they were, and this routes to them:
  * a task's children are its sub-list's tasks (the tree), and the categories a task carries are [org.example.project.scheduler.model.Task.categoryIds].
  * Every other relation is an [ElementLink].
