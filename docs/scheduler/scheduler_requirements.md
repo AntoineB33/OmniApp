@@ -67,6 +67,7 @@ A run of the big scheduler is progressive: it publishes a series of generated sc
 To satisfy this pace, the generator can look at the current generated script.
 
 When the user defines a set of rules that makes it difficult for the two schedulers to satisfy those paces, then those two paces are modified accordingly. The set of rules described in docs\scheduler\default_scheduler_rules.md must abide by those two paces.
+The two schedulers must be ultra optimized for the default scheduler rules.
 
 The "probability finder" program is used to find probability rules in the mode transitions pattern. This helps the rules generator be more performant with a low q.
 
