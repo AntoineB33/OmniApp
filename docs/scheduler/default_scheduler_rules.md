@@ -43,7 +43,7 @@
     else
       "5min break" 100% on [t0, t0 + 5min)
 
-- "no screen" 100% [duration >= 15min] → on [now, +∞), unless contradicted by user edits:
+- "no screen" 100% [length >= 15min] → on [now, +∞), unless contradicted by user edits:
     let t0 = earliest t >= max(r + 1h, now) : "5min break" 100% on [t, t + 5min)
     if ("all computer shut" 100% & "all phone shut" 100%) at t0 then
       at earliest t >= max(l("all computer shut" 100% & "all phone shut" 100%, t0), now) :
@@ -52,7 +52,7 @@
       "5min break" 100% on [t0, t0 + 5min)
 
 ## 15min break recurrence (triggered by >= 15min continuous "no screen")
-- "no screen" 100% [duration >= 15min] → on [now, +∞), unless contradicted by user edits:
+- "no screen" 100% [length >= 15min] → on [now, +∞), unless contradicted by user edits:
     let t0 = earliest t >= max(r + 2h, now) : "15min break" 100% on [t, t + 15min)
     if ("all computer shut" 100% & "all phone shut" 100%) at t0 then
       at earliest t >= max(l("all computer shut" 100% & "all phone shut" 100%, t0), now) :
