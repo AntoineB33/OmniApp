@@ -257,24 +257,39 @@ class CategoryRowsAndAddedInTest {
 
     /**
      * User 2026-11-29, a new user: *"get the list of rows that are in any added elements list right now, and decide which one
-     * to remove them from a specific added elements list."*
+     * to remove them from a specific added elements list."* - then *"Any pop-up window is a search window."*: a field's
+     * pop-up's list is one of them, its removal its own change (for a field whose list is its caller's value, that value).
      */
     @Test
     fun the_rows_of_every_added_list_and_the_lists_holding_each() {
+        var parents = listOf("Task/gym", "Alarm/wake")
+        fun window(id: String, title: String, added: List<String>, set: ((SearchDomain.Config) -> Unit)?) =
+            SearchDomain.SearchWindowState(id, title, SearchDomain.Config(added = added), open = true, set = set)
+        val frames = mutableMapOf("Search" to listOf("Alarm/tea", "Task/gym"))
         val windows = listOf(
-            SearchDomain.WindowEntry("Search", "Search", SearchDomain.WindowStatus.Open, added = listOf("Alarm/tea", "Task/gym")),
-            SearchDomain.WindowEntry("Search#2", "Search", SearchDomain.WindowStatus.Open, added = listOf("Task/gym", "Alarm/wake")),
+            window("Search", "Search", frames.getValue("Search")) { frames["Search"] = it.added },
+            // A field's pop-up inside Search#2: its added elements are its caller's value (the task's parents).
+            window("Search#2/field:parents", "list of parents", parents) { parents = it.added },
+            // Shown, not written from here: a menu button's saved window.
+            window("button:b1", "My list", listOf("Task/gym"), null),
+            window("Search#3", "Search", emptyList()) {},
         )
+        val lists = SearchDomain.addedListsOf(windows)
+        assertEquals(listOf("Search", "Search#2/field:parents", "button:b1"), lists.map { it.id }, "every Search window holding any, pop-ups too")
         val own = SearchDomain.resolve(state, listOf("Task/dentist"), { emptyMap() })
-        val any = SearchDomain.addedInAnyWindow(own, windows) { keys -> SearchDomain.resolve(state, keys, { emptyMap() }) }
+        val any = SearchDomain.addedInAnyWindow(own, lists) { keys -> SearchDomain.resolve(state, keys, { emptyMap() }) }
         assertEquals(listOf("Task/dentist", "Alarm/tea", "Task/gym", "Alarm/wake"), any.map(SearchDomain::keyOf))
         val config = ADDED_LIST_SEARCH.copy(filters = ADDED_LIST_SEARCH.filters.copy(addedIn = SearchDomain.ADDED_IN_ANY_WINDOW))
         assertEquals(any.map(SearchDomain::keyOf), listed(config) { if (it == SearchDomain.ADDED_IN_ANY_WINDOW) any else null })
         // Which lists hold each: what "Row layout › in the added elements of" says and "remove from …" offers.
-        val holders = SearchDomain.addedHolders(windows)
-        assertEquals(listOf("Search", "Search#2"), holders.getValue("Task/gym").map { it.id })
-        assertEquals(listOf("Search#2"), holders.getValue("Alarm/wake").map { it.id })
-        assertEquals("any window", SearchDomain.addedInLabel(SearchDomain.ADDED_IN_ANY_WINDOW, windows))
-        assertEquals("Search (Search#2)", SearchDomain.addedInLabel("Search#2", windows))
+        val holders = SearchDomain.addedHolders(lists)
+        assertEquals(listOf("Search", "Search#2/field:parents", "button:b1"), holders.getValue("Task/gym").map { it.id })
+        assertEquals("list of parents (Search#2/field:parents)", SearchDomain.addedInLabel("Search#2/field:parents", lists))
+        assertEquals("any window", SearchDomain.addedInLabel(SearchDomain.ADDED_IN_ANY_WINDOW, lists))
+        // Removed from the pop-up: its own setter, which writes the caller's value; the other lists keep it.
+        holders.getValue("Task/gym").first { it.id == "Search#2/field:parents" }.remove!!.invoke(setOf("Task/gym"))
+        assertEquals(listOf("Alarm/wake"), parents)
+        assertEquals(listOf("Alarm/tea", "Task/gym"), frames.getValue("Search"))
+        assertEquals(null, lists.first { it.id == "button:b1" }.remove, "a saved window is shown, not written from here")
     }
 }

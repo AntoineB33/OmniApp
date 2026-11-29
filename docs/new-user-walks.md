@@ -280,10 +280,17 @@ them from a specific added elements list."* `CategoryRowsAndAddedInTest`, `NewUs
 | which lists hold each row | "How the row looks." | Display › **Row layout** › *in the added elements of* |
 | take them out of one of those lists | "What a right-click does." | Display › Interaction & menus › **Added elements list**, then the row's **remove from …** |
 
+*Fixed 2026-11-29* (user: *"Any pop-up window is a search window."*): "any window" read the frames' lists alone. It
+reads `App`'s one list of every Search window (`SearchDomain.addedListsOf`, the list "State in each window" and
+"Recent › Elsewhere" read): the frames, the left-side menu, every window drawn in another — a field's pop-up (the
+parents of a task, the tasks an evolution goes to), a drop-down's, an actions section — and the ▾ windows. A pop-up's
+**remove from …** is that pop-up's own change: for a field whose list is its caller's value, it writes that value (the
+task loses that parent). A menu button's saved window is listed, shown and not written from here, as everywhere.
+
 ## Known gaps, not fixed yet
 
-- **"Any window" is the Search windows' lists and this one's**: a field's pop-up keeps an added elements list of its own
-  (the parents of a task…), which is its caller's state, not a window's; those are not listed.
+- **A pop-up is listed while it exists**: open, or keeping a configuration of its own. A field whose pop-up was never
+  opened has no window yet, so its list is not among them.
 
 - **Conditions across types are two walks, not one.** "The alarms changed on a day a timer ran" reads the day off the
   timer's history, then asks Changed from / until of the alarms; no one configuration joins two types.

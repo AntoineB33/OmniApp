@@ -634,8 +634,12 @@ fun SearchWindow(
     @Suppress("NAME_SHADOWING")
     val openedConfig = openedConfig?.let { SearchDomain.withListedFrom(it, listedFrom) }
     val frame = if (picker == null && !embedded) rememberWindowFrameState("Search", initialOffset, initialSize) else null
-    // User request 2026-11-29: a row of another window's added elements can leave that window's list ([addedMenu]).
-    val addedListRemover = LocalAddedListRemover.current
+    // User 2026-11-29 (*"Any pop-up window is a search window."*): every Search window's added elements list - the frames',
+    // the pop-ups', the windows drawn in another - read off `App`'s one list of them ([SearchDomain.addedListsOf]).
+    val searchRegistry = LocalArrowSearches.current
+    val addedListsNow = { SearchDomain.addedListsOf(searchRegistry?.searchWindows?.invoke().orEmpty()) }
+    // This window's own id among them: its added elements are its "remove", never a "remove from" it.
+    val ownWindowId = frame?.id ?: LocalArrowOwner.current
     val query = config.query
     // User rule 2026-11-04: the kinds searched are the checked ones among those offered ([SearchDomain.Config.searchedKinds]).
     val kinds = config.searchedKinds
@@ -816,15 +820,17 @@ fun SearchWindow(
             // window the list stands in, for the added elements list), another's by its id — in the order added.
             addedList?.rows,
             addedRows,
+            // Another window's lists, read where "Added in window" names one (the registry's maps are snapshot state).
+            filters.addedIn?.takeIf { it != SearchDomain.ADDED_IN_THIS_WINDOW }?.let { addedListsNow().map { l -> l.id to l.added } },
         ) {
             val own = addedList?.rows ?: addedRows
+            val resolveKeys = { keys: List<String> -> SearchDomain.resolve(state, keys, { allPaths }, windows, schedulerRuns, claudeLogs) }
             val addedRowsOf = { id: String ->
                 when (id) {
                     SearchDomain.ADDED_IN_THIS_WINDOW -> own
-                    // User request 2026-11-29: every window's, this one's first, each element once.
-                    SearchDomain.ADDED_IN_ANY_WINDOW ->
-                        SearchDomain.addedInAnyWindow(own, windows) { keys -> SearchDomain.resolve(state, keys, { allPaths }, windows, schedulerRuns, claudeLogs) }
-                    else -> windows.firstOrNull { it.id == id }?.added?.let { keys -> SearchDomain.resolve(state, keys, { allPaths }, windows, schedulerRuns, claudeLogs) }
+                    // User request 2026-11-29: every Search window's, pop-ups included, this one's first, each element once.
+                    SearchDomain.ADDED_IN_ANY_WINDOW -> SearchDomain.addedInAnyWindow(own, addedListsNow().filter { it.id != ownWindowId }, resolveKeys)
+                    else -> addedListsNow().firstOrNull { it.id == id }?.added?.let(resolveKeys)
                 }
             }
             val found =
@@ -1347,14 +1353,16 @@ fun SearchWindow(
                 )
             }
         // User request 2026-11-29 (walked: *"the rows that are in any added elements list right now, and decide which one to
-        // remove them from"*): each OTHER window whose added elements hold some of them, by name — the choice is the user's.
-        val remover = addedListRemover
-        val host = given?.hostWindowId ?: frame?.id
+        // remove them from"*): each OTHER Search window whose added elements hold some of them — a pop-up's as a frame's —
+        // by name; the choice is the user's, and the change that window's own.
+        val host = given?.hostWindowId ?: ownWindowId
+        val lists = addedListsNow()
         val elsewhere =
-            if (remover == null) emptyList()
-            else windows.filter { it.id != host && it.added.any { key -> key in picked } }.map { w ->
-                val there = picked.filterTo(HashSet()) { it in w.added }
-                MenuAction("remove from " + SearchDomain.addedInLabel(w.id, windows) + if (there.size == 1) "" else " (${there.size})", id = "remove from") { remover(w.id, there) }
+            lists.filter { it.id != host && it.remove != null && it.added.any { key -> key in picked } }.map { list ->
+                val there = picked.filterTo(HashSet()) { it in list.added }
+                MenuAction("remove from " + SearchDomain.addedInLabel(list.id, lists, windows) + if (there.size == 1) "" else " (${there.size})", id = "remove from") {
+                    list.remove?.invoke(there)
+                }
             }
         return (own + elsewhere).takeIf { it.isNotEmpty() || given != null }
     }
@@ -2642,7 +2650,7 @@ fun SearchWindow(
                             onDrop = { row -> onConfigChange(latestConfig.copy(added = latestConfig.added - resultKey(row))) },
                             addedList = AddedSearchRows(
                                 rows = shownAddedRows,
-                                hostWindowId = frame?.id,
+                                hostWindowId = ownWindowId,
                                 surface = surfaceState,
                                 onAdd = { keys, replacing -> addKeys(keys, replacing) },
                                 onRemove = { keys -> onConfigChange(latestConfig.copy(added = SearchDomain.removing(latestConfig.added, keys))) },
@@ -2689,7 +2697,8 @@ fun SearchWindow(
     // User 2026-11-29 (*"Why only tasks?"*): the "Row layout" is every row's; the parts that are a text are said here, once
     // for the task rows and the others, read only for the parts the layout holds.
     val rowLayoutParts = config.rowLayout.takeIf { it.isNotEmpty() }
-    val addedHolders = remember(windows) { SearchDomain.addedHolders(windows) }
+    val addedLists = if (rowLayoutParts?.contains(SearchDomain.RowPart.AddedIn) == true) addedListsNow() else emptyList()
+    val addedHolders = SearchDomain.addedHolders(addedLists)
     val categoryParents =
         if (rowLayoutParts?.contains(SearchDomain.RowPart.CategoryGiven) != true) emptyMap()
         else remember(state.tasks, state.elementLinks, state.cells, state.lists, state.mdElements) { ElementTree.parentIndex(state) }
@@ -2701,7 +2710,7 @@ fun SearchWindow(
                 SearchDomain.RowPart.CategoryGiven ->
                     SearchDomain.categoryGivenLabel(state, SearchDomain.categoryGivenOrder(state, key, categoryParents[key].orEmpty()))
                 SearchDomain.RowPart.AddedIn ->
-                    addedHolders[key]?.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "added in ") { SearchDomain.addedInLabel(it.id, windows) }
+                    addedHolders[key]?.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "added in ") { SearchDomain.addedInLabel(it.id, addedLists, windows) }
                 else -> null
             }
         }
@@ -4192,12 +4201,6 @@ internal fun menuItemOf(listKey: String): String = listKey.removePrefix(SearchDo
  * [parts], the one sideways [scroll] every row shares, the [minWidth] every row takes (the widest's), and where a row says
  * how wide its parts are ([onWidth], px).
  */
-/**
- * User request 2026-11-29 (walked: *"decide which one to remove them from"*): **takes elements out of another window's
- * added elements**, by its frame id — `App`'s, through that window's configuration and its History Unit.
- */
-val LocalAddedListRemover = androidx.compose.runtime.compositionLocalOf<((windowId: String, keys: Set<String>) -> Unit)?> { null }
-
 /**
  * User 2026-11-29 (*"Why only tasks?"*): **the window's "Row layout" for the rows that are no task** ([ItemResultRow]) -
  * each Search window provides its own, null where none is set, so a menu or pop-up opened from a row has its own.

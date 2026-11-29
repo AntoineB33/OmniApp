@@ -630,31 +630,50 @@ object SearchDomain {
     /**
      * User rule 2026-11-29: **"Added in window: this window"** ([Filters.addedIn]) - the window the list stands in, whose
      * own id the list's configuration need not know (a field's list, a copy of the window): the same configuration means
-     * the same thing in each. Any other value is a window's frame id (`Search#3`).
+     * the same thing in each. Any other value is a Search window's id: a frame's (`Search#3`), or that of a window drawn
+     * inside one - a field's pop-up, a drop-down, an actions section ([AddedList]).
      */
     const val ADDED_IN_THIS_WINDOW: String = "this"
 
     /**
      * User request 2026-11-29 (walked: *"the rows that are in any added elements list right now"*): **"Added in window: any
-     * window"** - the added elements of every Search window ([WindowEntry.added]) and of the window the list stands in,
-     * each once, window after window in the order each added them.
+     * window"** - the added elements of EVERY Search window ([addedListsOf]: the frames, the pop-ups, the windows drawn in
+     * another) and of the window the list stands in, each once, window after window in the order each added them.
      */
     const val ADDED_IN_ANY_WINDOW: String = "any"
 
-    /** "Added in window: any window" ([ADDED_IN_ANY_WINDOW]): [own] - the window's own - then every other window's, each once. */
-    fun addedInAnyWindow(own: List<Result>, windows: List<WindowEntry>, resolveKeys: (List<String>) -> List<Result>): List<Result> {
+    /**
+     * User 2026-11-29 (*"Any pop-up window is a search window."*): **one Search window's added elements list** - any Search
+     * window's: a frame's, a pop-up's (a field's list, the parents of a task, the tasks an evolution goes to), an actions
+     * section's - by its id and title, the elements in the order added, and what takes some out of it ([remove]: that
+     * window's own change, which for a field whose list is its caller's value writes that value; null where the window is
+     * shown, not written from here - a menu button's saved window).
+     */
+    class AddedList(val id: String, val title: String, val added: List<String>, val remove: ((Set<String>) -> Unit)? = null)
+
+    /**
+     * **The added elements lists of [windows]** - `App`'s every Search window open or kept, the one list "State in each
+     * window" and "Recent › Elsewhere" read ([SearchWindowState]) - those holding any, each window once.
+     */
+    fun addedListsOf(windows: List<SearchWindowState>): List<AddedList> =
+        windows.filter { it.config.added.isNotEmpty() }.distinctBy { it.id }.map { w ->
+            AddedList(w.id, w.title, w.config.added.distinct(), w.set?.let { set -> { keys -> set(w.config.copy(added = removing(w.config.added, keys))) } })
+        }
+
+    /** "Added in window: any window" ([ADDED_IN_ANY_WINDOW]): [own] - the window's own - then every other list's, each once. */
+    fun addedInAnyWindow(own: List<Result>, lists: List<AddedList>, resolveKeys: (List<String>) -> List<Result>): List<Result> {
         val ownKeys = own.mapTo(HashSet(), ::keyOf)
-        val others = windows.flatMap { it.added }.distinct().filter { it !in ownKeys }
+        val others = lists.flatMap { it.added }.distinct().filter { it !in ownKeys }
         return if (others.isEmpty()) own else own + resolveKeys(others)
     }
 
     /**
-     * User request 2026-11-29: **the windows whose added elements hold each element**, by its key - what "Row layout"'s
-     * "in the added elements of" says, and what a row's "remove from …" entries offer. [windows] in their order.
+     * User request 2026-11-29: **the lists holding each element**, by its key - what "Row layout"'s "in the added elements
+     * of" says, and what a row's "remove from …" entries offer. [lists] in their order.
      */
-    fun addedHolders(windows: List<WindowEntry>): Map<String, List<WindowEntry>> {
-        val out = HashMap<String, MutableList<WindowEntry>>()
-        for (w in windows) for (key in w.added.distinct()) out.getOrPut(key, ::ArrayList) += w
+    fun addedHolders(lists: List<AddedList>): Map<String, List<AddedList>> {
+        val out = HashMap<String, MutableList<AddedList>>()
+        for (list in lists) for (key in list.added) out.getOrPut(key, ::ArrayList) += list
         return out
     }
 
@@ -674,13 +693,13 @@ object SearchDomain {
         )
     }
 
-    /** What "Added in window" says of [id]: "any", "this window", or the window's title and id. */
-    fun addedInLabel(id: String?, windows: List<WindowEntry>): String =
+    /** What "Added in window" says of [id]: off, "this window", "any window", or the window's title and id. */
+    fun addedInLabel(id: String?, lists: List<AddedList>, windows: List<WindowEntry> = emptyList()): String =
         when (id) {
             null -> "off"
             ADDED_IN_THIS_WINDOW -> "this window"
             ADDED_IN_ANY_WINDOW -> "any window"
-            else -> windows.firstOrNull { it.id == id }?.let { "${it.title} ($id)" } ?: id
+            else -> (lists.firstOrNull { it.id == id }?.title ?: windows.firstOrNull { it.id == id }?.title)?.let { "$it ($id)" } ?: id
         }
 
     /** The added elements in the order they were added ([SortKey.AddedOrder]). */
@@ -1078,8 +1097,6 @@ object SearchDomain {
         val configuration: String? = null,
         /** The types that configuration lists — what "Lists types" reads ([Filters.windowListedKinds]). */
         val listedKinds: Set<Kind> = emptySet(),
-        /** User rule 2026-11-29: its added elements, by key, in the order added — what "Added in window" reads ([Filters.addedIn]). */
-        val added: List<String> = emptyList(),
     ) {
         /** What a mapping says: the window it brings back (null: none chosen yet) and its chord (null: none yet). */
         data class WindowChord(val windowTitle: String?, val chord: String?)

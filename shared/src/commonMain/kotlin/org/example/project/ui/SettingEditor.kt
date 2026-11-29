@@ -285,13 +285,15 @@ internal fun SettingEditor(
             Choices(SearchDomain.Tri.entries, f.hasCategory, { it.label }) { filters(f.copy(hasCategory = it)) }
         // User rule 2026-11-29: only the elements added in a window - this one, or another Search window by its id.
         SearchDomain.Setting.AddedIn -> {
+            // User 2026-11-29: every Search window holding added elements, a pop-up's as a frame's ([SearchDomain.addedListsOf]).
+            val lists = SearchDomain.addedListsOf(LocalArrowSearches.current?.searchWindows?.invoke().orEmpty())
             val choices = listOf<String?>(null, SearchDomain.ADDED_IN_THIS_WINDOW, SearchDomain.ADDED_IN_ANY_WINDOW) +
-                (windows.filter { !it.placeholder && it.mapping == null && it.configuration != null }.map { it.id } + listOfNotNull(f.addedIn)).distinct()
-                    .filter { it != SearchDomain.ADDED_IN_THIS_WINDOW && it != SearchDomain.ADDED_IN_ANY_WINDOW }
+                (lists.map { it.id } + windows.filter { !it.placeholder && it.mapping == null && it.configuration != null }.map { it.id } + listOfNotNull(f.addedIn))
+                    .distinct().filter { it != SearchDomain.ADDED_IN_THIS_WINDOW && it != SearchDomain.ADDED_IN_ANY_WINDOW }
             ChoiceDropDown(setting.name,
                 options = choices,
                 selected = f.addedIn,
-                label = { id -> SearchDomain.addedInLabel(id, windows) },
+                label = { id -> SearchDomain.addedInLabel(id, lists, windows) },
                 onSelect = { filters(f.copy(addedIn = it)) },
             )
         }

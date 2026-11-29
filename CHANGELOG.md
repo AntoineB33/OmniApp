@@ -11,6 +11,16 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### "Any window" is every Search window, the pop-ups included — 2026-11-29
+
+- User: *"Any pop-up window is a search window."* "Added in window › any window", the choice of a window, the row part
+  "in the added elements of" and a row's "remove from …" read `App`'s one list of every Search window
+  (`SearchDomain.AddedList`, `addedListsOf` over `ArrowSearches.searchWindows`): the frames, the menu, every window drawn
+  in another (a field's pop-up, a drop-down, an actions section) and the ▾ windows — no longer the frames alone
+  (`WindowEntry.added` and `LocalAddedListRemover` removed). A removal is that window's own setter: a field whose list is
+  its caller's value writes that value. `CategoryRowsAndAddedInTest`. Needs an app rebuild
+  (`scripts\account3-deploy-windows.bat`).
+
 ### Row layout for every row; when a category was given kept with it; the rows of every added list — 2026-11-29
 
 - User: *"Why only tasks? What do you mean 'before the history began'? 'its row goes last'? Fix those gaps."* **Row
