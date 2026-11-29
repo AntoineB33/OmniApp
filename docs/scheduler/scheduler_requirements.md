@@ -57,21 +57,19 @@ At the absolute start of the program, the generated script is only an instructio
 
 The rules generator must be able to resume its run after a program sleep.
 
-For different machines, if the same generated script get published at the same time and the same accepted user edits and mode switches occur at the same time, then at any point, if the chip stops and the user does nothing, the same line state must be found, if adding a few more loop iterations on the scripts.
-
 The "allocated resources quantity" hyperparameter q in [0, 1] balances between resource usage economy (0) and optimization problem-solving (1). When q is lower, then a rules generator run will be faster and use less CPU resources to solve the optimization problems, and the current generated script will trigger less frequently a new rules generator run. At 1, the generator uses all the time the pace allows finding the best arrangement.
 
 There are two scheduler.
-- Instantaneous scheduler. When it runs, it instantly gives a schedule for [now, now + 10s] and all the currently displayed parts of the timeline. The schedule must satisfy all the constraints, and must not appear obviously wrong regarding the optimization goals.
+- Instantaneous scheduler. When it runs, it almost instantly gives a schedule for [now, now + 10s] and all the currently displayed parts of the timeline. The schedule must satisfy all the constraints, and must not appear obviously wrong regarding the optimization goals.
 - Big scheduler. When it runs, it has a minimum pace to schedule the future.
 
-A run of the big scheduler is progressive: it publishes a series of generated scripts, each replacing the previous one, and ends after publishing the last one (or never ends if there is no last one). It has a minimum progressive pace. $t_{def}$ is initialized to $t_{start}$ + 10s, where $t_{start}$ is the moment the big scheduler starts, and when $t_{def}$ gets a value $t_{val}$ at $t_{real}$, then at $t_{real}$ + 10s, $t_{def}$ is >= $t_{val}$ + 10min. The big scheduler doesn’t change the schedule in [now; $t_{def}$].
+A run of the big scheduler is progressive: it publishes a series of generated scripts, each replacing the previous one, and ends after publishing the last one (or never ends if there is no last one). It has a minimum progressive pace. $t_{def}$ is initialized to $t_{start}$ + 10s, where $t_{start}$ is the moment the big scheduler starts, and when $t_{def}$ gets a value $t_{val}$ at $t_{real}$ in the wall-clock time, then at $t_{real}$ + 10s, $t_{def}$ is >= $t_{val}$ + 10min, unless the generator’s run ends before. The big scheduler doesn’t change the schedule in [now; $t_{def}$].
 To satisfy this pace, the generator can look at the current generated script.
-When now > $t_{def}$, then the two scheduler start running.
+When now > $t_{def}$, then the two schedulers start running.
 
-When the user defines a set of rules that makes it difficult for the two scheduler to satisfy those paces, then those two paces are modified accordingly. The set of rules described in docs\scheduler\default_scheduler_rules.md must abide by those two paces.
+When the user defines a set of rules that makes it difficult for the two schedulers to satisfy those paces, then those two paces are modified accordingly. The set of rules described in docs\scheduler\default_scheduler_rules.md must abide by those two paces.
 
-The "probability finder" program is used to find probability rules in the mode transitions pattern. This helps the rules generator being more performant with a low q.
+The "probability finder" program is used to find probability rules in the mode transitions pattern. This helps the rules generator be more performant with a low q.
 
 Edits from the user (including mode switches) win over what is on the line. The fewest older elements are changed. If a result cannot be computed in reasonable time, the edit is refused. For example:
 "A → B 100% or C 100%"
@@ -94,4 +92,4 @@ Now the line is empty again.
 Every calculation, except for the run of the rules generator, must be considered instantaneous for the state of the line. If the user does an edit that takes time to compute, then when done the state of the line is shown as if the edit was instantaneous. During the calculation, the display of the line doesn't stop and continues to update smoothly, then when it is complete it updates as if the calculation happened instantly. For example, the user changes a mode that must cut the element the chip was pushing forward, but it takes time. So the chip continues to push the element forward, and when the calculation is done, the element has a hole behind the chip as if it started to cut the element at the chip's position when the mode was changed.
 For the rules generator however, when a new generated script is published, it is applied and doesn't revert the display. When the rules generator starts, it takes a snapshot of the current state of the line and the chip's position, and uses it to compute the generated script. That means that if it returns a new script, it could be that the current state already disrupts the new plans so much that the new script instantly triggers a new run.
 
-To not hit memory limits, the most useless information gets deteriorated or removed.
+To not hit memory limits, the most useless information gets deteriorated or removed. It can deteriorate some features like the edit replay.
