@@ -259,7 +259,10 @@ object ContextDomain {
     fun configOf(defaults: List<ContextDefault>, id: String): SearchDomain.Config {
         val code = context(id)?.default ?: SearchDomain.Config()
         val base = inheritedOf(defaults, id)
-        val stored = defaults.firstOrNull { it.id == id }?.let { SearchDomain.Config.decode(it.config) } ?: return base
+        // Healed (2026-11-29): an added elements list's default the account saved before its rows came from "Added in
+        // window" takes the code's three (`SearchDomain.healedAddedList`), or its change would take them away.
+        val stored = defaults.firstOrNull { it.id == id }?.let { d -> SearchDomain.Config.decode(d.config)?.let { SearchDomain.healedAddedList(d.config, it, code) } }
+            ?: return base
         return if (base === code) stored else withChange(base, code, stored)
     }
 

@@ -1006,7 +1006,10 @@ class ArrowSearches(
         openedBy[root + relative] = opened
         // Healed (2026-11-16): one stored before the ▾'s search sorted by the tree's order still follows its default sort,
         // which is that order now ([SearchDomain.defaultSortsOf]).
-        return SearchDomain.Config.decode(read(root)[relative])?.let(SearchDomain::withDefaultSort)
+        val text = read(root)[relative]
+        return SearchDomain.Config.decode(text)?.let(SearchDomain::withDefaultSort)
+            // Healed (2026-11-29): an added elements list stored before its rows came from "Added in window" takes it.
+            ?.let { SearchDomain.healedAddedList(text, it, opened) }
             // Healed (2026-11-27): one stored before contexts were kept says no context, and read no "Tree to navigate":
             // it takes what it opens with ([SearchDomain.Config.navigationTree]).
             ?.let { if (it.context == null) it.copy(navigationTree = opened.navigationTree) else it }

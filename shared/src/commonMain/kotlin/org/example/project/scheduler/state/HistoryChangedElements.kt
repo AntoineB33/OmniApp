@@ -280,3 +280,36 @@ private fun MutableSet<ChangedElement>.addPanels(panels: Collection<TaskPanel>) 
         }
     }
 }
+
+/**
+ * User request 2026-11-29 (walked: *"every row the user gave a custom category, sorted by the time they were given it"*):
+ * **the categories this unit gave to elements** - each as (the element's Search key, the category's key), read off the
+ * delta, never stored: a task's category ids it added ([org.example.project.scheduler.model.Task.categoryIds]), or a link
+ * it made from a category to an element ([org.example.project.scheduler.domain.ElementLink]). What the sort "when given
+ * its category" reads ([SearchDomain.categoryGivenAt]).
+ */
+val Delta.categoriesGiven: List<Pair<String, String>>
+    get() = buildList {
+        fun ofTree(diff: TreeDiff) {
+            for ((id, after) in diff.tasks.after) {
+                val before = diff.tasks.before[id]?.categoryIds.orEmpty()
+                for (category in after.categoryIds - before.toSet()) {
+                    add(SearchDomain.taskKey(id) to org.example.project.scheduler.domain.ElementTree.categoryKey(category))
+                }
+            }
+        }
+        when (val delta = this@categoriesGiven) {
+            is TreeMutationDelta -> ofTree(delta.diff)
+            is EmptyCellsDelta -> ofTree(delta.diff)
+            is DefaultSubtreeDelta -> ofTree(delta.live)
+            is TaskTreeDelta -> ofTree(delta.diff.live)
+            is TreeAndMdDelta -> addAll(delta.tree.categoriesGiven)
+            is SettingsDelta -> delta.tree?.let(::ofTree)
+            is ElementLinksDelta ->
+                for ((id, link) in delta.changes.after) {
+                    if (id in delta.changes.before) continue
+                    if (org.example.project.scheduler.domain.ElementTree.kindOf(link.parent) == SearchDomain.Kind.Category) add(link.child to link.parent)
+                }
+            else -> Unit
+        }
+    }

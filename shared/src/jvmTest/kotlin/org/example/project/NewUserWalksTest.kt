@@ -58,7 +58,15 @@ class NewUserWalksTest {
         Walk("the tasks I deleted", listOf("Tasks & targets", "Tasks"), Setting.TaskInTree),
         Walk("the tasks the scheduler can place", listOf("Tasks & targets", "Tasks"), Setting.TaskSchedulable),
         Walk("the tasks of one category", listOf("Tasks & targets", "Tasks"), Setting.TaskCategory),
-        Walk("the tasks with no category", listOf("Tasks & targets", "Tasks"), Setting.TaskHasCategory),
+        Walk("the tasks with no category", listOf("Tasks & targets", "Tasks"), Setting.HasCategory),
+        // 2026-11-29: "every row I gave a custom category, sorted by when I gave it, displayed my way".
+        Walk("every row I gave a category", listOf("Which elements", "By category"), Setting.HasCategory),
+        Walk("the rows of one category, whatever their type", listOf("Which elements", "By category"), Setting.ChildrenOf),
+        Walk("those rows by when they got their category", listOf("Order"), Setting.SortResults),
+        Walk("what a task row shows", listOf("Display"), Setting.TaskRowLayout),
+        // 2026-11-29: the added elements list is a list like any other.
+        Walk("the elements added in another Search window", listOf("Which elements", "Include & exclude"), Setting.AddedIn),
+        Walk("the rows act as the window's added elements", listOf("Display", "Interaction & menus"), Setting.AddedListMode),
         // Calendar
         Walk("the restrictive periods I made myself", listOf("Calendar", "Restrictive periods"), Setting.PeriodOriginSetting),
         Walk("the periods never put on the calendar", listOf("Calendar", "Restrictive periods"), Setting.PeriodOnCalendar),
@@ -192,14 +200,14 @@ class NewUserWalksTest {
         val with = org.example.project.scheduler.model.Task(id = org.example.project.scheduler.model.TaskId("t-with"), title = "With", categoryIds = listOf(org.example.project.scheduler.model.CategoryId("c")))
         val without = org.example.project.scheduler.model.Task(id = org.example.project.scheduler.model.TaskId("t-without"), title = "Without")
         val state = SchedulerState.empty().let { it.copy(tasks = it.tasks + (with.id to with) + (without.id to without)) }
-        fun found(tri: SearchDomain.Tri) = SearchDomain.Config(kinds = setOf(Kind.Task), filters = SearchDomain.Filters(taskHasCategory = tri)).let { c ->
+        fun found(tri: SearchDomain.Tri) = SearchDomain.Config(kinds = setOf(Kind.Task), filters = SearchDomain.Filters(hasCategory = tri)).let { c ->
             SearchDomain.results(state, c.searchedKinds, "", filters = c.filters, sorts = c.sorts, timeZone = zone).map(SearchDomain::keyOf)
         }
         assertTrue(SearchDomain.taskKey(without.id) in found(SearchDomain.Tri.No) && SearchDomain.taskKey(with.id) !in found(SearchDomain.Tri.No))
         assertTrue(SearchDomain.taskKey(with.id) in found(SearchDomain.Tri.Yes) && SearchDomain.taskKey(without.id) !in found(SearchDomain.Tri.Yes))
-        val stored = SearchDomain.Config(kinds = setOf(Kind.Task), filters = SearchDomain.Filters(taskHasCategory = SearchDomain.Tri.No))
-        assertEquals(SearchDomain.Tri.No, SearchDomain.Config.decode(stored.encode())!!.filters.taskHasCategory)
-        assertEquals(SearchDomain.Tri.Any, SearchDomain.Config.decode(SearchDomain.Config(kinds = setOf(Kind.Task)).encode().replace(Regex(""","?taskHasCategory":("[^"]*"|null)"""), ""))!!.filters.taskHasCategory)
+        val stored = SearchDomain.Config(kinds = setOf(Kind.Task), filters = SearchDomain.Filters(hasCategory = SearchDomain.Tri.No))
+        assertEquals(SearchDomain.Tri.No, SearchDomain.Config.decode(stored.encode())!!.filters.hasCategory)
+        assertEquals(SearchDomain.Tri.Any, SearchDomain.Config.decode(SearchDomain.Config(kinds = setOf(Kind.Task)).encode().replace(Regex(""","?hasCategory":("[^"]*"|null)"""), ""))!!.filters.hasCategory)
     }
 
     /** "The alarms changed on a day a timer ran", step 2: Changed from › the day — the alarm changed then, not the one changed before. */

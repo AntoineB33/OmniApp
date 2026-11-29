@@ -193,7 +193,68 @@ more than 11 rows. `TaskActionsTreeTest` holds every walk below.
 hold. A creation row ("New alarm") keeps its few default rows flat, as the default configuration's group does. The
 calendar's own right-click menu (edit…, add…, day…, display…, lock…) was already short and is unchanged.
 
+## Categories, whatever the type
+
+User 2026-11-29: *"customize the display of every row that the user would have given a custom category, and get a list
+of all those rows sorted by the time the user gave them this category."* Every category is the user's (the app ships
+none), so "a custom category" is any category. `CategoryRowsAndAddedInTest` and `NewUserWalksTest` hold it.
+
+**The walk, step by step.**
+
+1. *"I want a list of rows. Lists are made in Search."* Click **Search** in the left-side menu. The window opens on the
+   tasks; the bar is empty.
+2. *"It shows only tasks; I want everything that has a category. The options are behind the arrow."* Click the **▾**
+   beside the bar. The root reads: Recent, Currently on, Find by text, **Which elements**, Order, Display, …
+3. *"Which rows: that's 'Which elements'."* Hover **Which elements**. It reads: Types, Only this page's types, Letters at
+   places, Include & exclude, Date & calendar, By parent or child, **By category**.
+4. *"By category."* Hover it: **Has a category**, Children of, Category. Set **Has a category › yes**. The list now
+   holds the tasks AND the alarms, timers, shortcuts… that carry one (a task-only filter would have hidden them; a new
+   user does not think of "Types" first).
+   - *"Only one category, 'Urgent'?"* Same node: **Children of › Urgent** (carrying a category is being its child).
+5. *"Now the order: when I gave them the category."* Back to the root, hover **Order**; set **Sort by** and check
+   **when given its category** (the ▾'s bar finds it by "sort by category"). Descending puts the latest first. A row
+   given its category before the history began has no time and goes last.
+6. *"Now how each row looks."* Hover **Display**: **Row layout** stands right there (until today it stood only under
+   Tasks & targets › Tasks, where someone thinking "display" never looks). Set the parts a task row shows, in order.
+
+| Request | Thinking | Hovers › set |
+| --- | --- | --- |
+| every row I gave a category | "Which rows." | Which elements › By category › **Has a category** › yes |
+| the rows of the category Urgent, whatever their type | "Same place." | Which elements › By category › **Children of** › Urgent |
+| those rows by when they got their category | "Order." | Order › **Sort by** › *when given its category* |
+| what a task row shows | "How it looks." | Display › **Row layout** |
+| the tasks with no category | "Tasks." | Tasks & targets › Tasks › **Has a category** › no |
+
+*Fixed 2026-11-29:* "Has a category" was a task filter (only under Tasks): set, it listed the tasks alone, and an alarm
+carrying a category was never found. It is about every type now (read off the one parent index), under the new
+**Which elements › By category** and still under Tasks. No order said when a category was given: **when given its
+category** reads it off the history (`SearchDomain.categoryGivenAt`, the units not undone). **Row layout** also stands
+under Display.
+
+## The added elements list is a list like any other
+
+User 2026-11-29: *"since the list in the added elements list section is a list like any other, what is in the list only
+depends on its search configurations, which here would be: filter to only the rows that got added in window [window
+id]; sort on the date the user added it in window [window id]; activate the mode 'added elements list' for those
+rows."* Its ▾'s "Currently on" now reads exactly those three: **Added in window › this window**, **Sort by › when added
+to the window**, **Added elements list** (with "A drop button per element"). No row is given beside them ("Listed from"
+no longer names it).
+
+| Request | Thinking | Hovers › set |
+| --- | --- | --- |
+| why is this list holding these rows? | "What's on." | the list's ▾ › **Currently on** |
+| the elements I added in my other Search window, here | "Which elements… taken in." | Which elements › Include & exclude › **Added in window** › that window |
+| the added elements by name instead | "Order." | the list's ▾ › Order › **Sort by** › name |
+| the added elements' rows offering "add" again | "What a right-click does." | Display › Interaction & menus › **Added elements list** › off |
+
 ## Known gaps, not fixed yet
+
+- **"Row layout" is a task row's alone.** "Customize the display of every row" reaches the task rows; an alarm's or a
+  timer's row has no layout to set.
+- **"When given its category" knows what the history holds**: a category given before the history began (or on another
+  device whose units have not reached this one) has no time, and its row goes last.
+- **"Added in window" reads another window's elements as they were last kept**, and that window's "remove" stays its
+  own: a list of another window's elements is to read, not to edit.
 
 - **Conditions across types are two walks, not one.** "The alarms changed on a day a timer ran" reads the day off the
   timer's history, then asks Changed from / until of the alarms; no one configuration joins two types.

@@ -166,6 +166,8 @@ internal fun SettingEditor(
         // User rule 2026-11-12: a button on every element of the list to drop it.
         SearchDomain.Setting.DropButtons ->
             CompactSwitch(checked = config.dropButtons, onCheckedChange = { onChange(config.copy(dropButtons = it)) })
+        SearchDomain.Setting.AddedListMode ->
+            CompactSwitch(checked = config.addedListMode, onCheckedChange = { onChange(config.copy(addedListMode = it)) })
         SearchDomain.Setting.Entries ->
             EntriesEditor(config.entries) { onChange(config.copy(entries = it)) }
         SearchDomain.Setting.RightClickChecksAlone ->
@@ -279,8 +281,20 @@ internal fun SettingEditor(
         // User request 2026-11-28: only the direct children of these elements.
         SearchDomain.Setting.ChildrenOf ->
             ElementsDropDown(setting.name, state, f.childrenOf, windows) { filters(f.copy(childrenOf = it)) }
-        SearchDomain.Setting.TaskHasCategory ->
-            Choices(SearchDomain.Tri.entries, f.taskHasCategory, { it.label }) { filters(f.copy(taskHasCategory = it)) }
+        SearchDomain.Setting.HasCategory ->
+            Choices(SearchDomain.Tri.entries, f.hasCategory, { it.label }) { filters(f.copy(hasCategory = it)) }
+        // User rule 2026-11-29: only the elements added in a window - this one, or another Search window by its id.
+        SearchDomain.Setting.AddedIn -> {
+            val choices = listOf<String?>(null, SearchDomain.ADDED_IN_THIS_WINDOW) +
+                (windows.filter { !it.placeholder && it.mapping == null && it.configuration != null }.map { it.id } + listOfNotNull(f.addedIn)).distinct()
+                    .filter { it != SearchDomain.ADDED_IN_THIS_WINDOW }
+            ChoiceDropDown(setting.name,
+                options = choices,
+                selected = f.addedIn,
+                label = { id -> SearchDomain.addedInLabel(id, windows) },
+                onSelect = { filters(f.copy(addedIn = it)) },
+            )
+        }
         SearchDomain.Setting.ChangedFrom ->
             SpanFromField(setting.name, f.changedFrom, { from, until -> filters(f.copy(changedFrom = from, changedUntil = until)) }) {
                 filters(f.copy(changedFrom = it))

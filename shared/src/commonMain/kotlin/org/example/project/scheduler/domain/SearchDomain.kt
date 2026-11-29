@@ -12,6 +12,7 @@ import org.example.project.scheduler.state.HistoryCategory
 import org.example.project.scheduler.state.NotificationSource
 import org.example.project.scheduler.state.ChangedElement
 import org.example.project.scheduler.state.changedElements
+import org.example.project.scheduler.state.categoriesGiven
 import org.example.project.scheduler.state.windowChanges
 import org.example.project.scheduler.persistence.WindowChange
 import org.example.project.scheduler.state.configurationChanges
@@ -555,7 +556,7 @@ object SearchDomain {
                 // User rule 2026-11-27: the ▾ lays its configurations out as a tree to navigate ([configurationTree]).
                 navigationTree = true,
             )),
-            c(ADDED_LIST_CONTEXT, "default of an added elements section", Config(kinds = Kind.entries.toSet(), pageTypesOnly = false, dropButtons = true)),
+            c(ADDED_LIST_CONTEXT, "default of an added elements section", ADDED_LIST_DEFAULT),
             c(ACTIONS_SECTION_CONTEXT, "default of an actions section", Config(kinds = setOf(Kind.Action), pageTypesOnly = false)),
             c(HISTORY_CONTEXT, "default of the History window", Config(
                 kinds = setOf(Kind.HistoryUnit),
@@ -625,6 +626,58 @@ object SearchDomain {
         contextDefault(ELEMENT_CONTEXT).copy(kinds = kinds, added = keys, pinnedActionRow = pinned, pickedBlocks = pickedBlocks)
     const val CONFIGURATION_TREE_CONTEXT: String = "configurations-tree"
     const val ADDED_LIST_CONTEXT: String = "added-list"
+
+    /**
+     * User rule 2026-11-29: **"Added in window: this window"** ([Filters.addedIn]) - the window the list stands in, whose
+     * own id the list's configuration need not know (a field's list, a copy of the window): the same configuration means
+     * the same thing in each. Any other value is a window's frame id (`Search#3`).
+     */
+    const val ADDED_IN_THIS_WINDOW: String = "this"
+
+    /**
+     * User rule 2026-11-29 (*"since the list in the added elements list section is a list like any other, what is in the
+     * list only depends on its search configurations, which here would be: filter to only the rows that got added in window
+     * [window id]; sort on the date the user added it in window [window id]; activate the mode 'added elements list' for
+     * those rows"*): **the added elements list's configuration as it opens** - every type, a drop button on each row, and
+     * those three. Nothing gives it its rows: its filter does ([results]' `addedRowsOf`). `task-tree.md` § *Listed from*.
+     */
+    val ADDED_LIST_DEFAULT: Config by lazy {
+        Config(
+            kinds = Kind.entries.toSet(), pageTypesOnly = false, dropButtons = true,
+            filters = Filters(addedIn = ADDED_IN_THIS_WINDOW),
+            sorts = ADDED_ORDER_SORTS, sortFollowsDefault = false,
+            addedListMode = true,
+        )
+    }
+
+    /** What "Added in window" says of [id]: "any", "this window", or the window's title and id. */
+    fun addedInLabel(id: String?, windows: List<WindowEntry>): String =
+        when (id) {
+            null -> "any"
+            ADDED_IN_THIS_WINDOW -> "this window"
+            else -> windows.firstOrNull { it.id == id }?.let { "${it.title} ($id)" } ?: id
+        }
+
+    /** The added elements in the order they were added ([SortKey.AddedOrder]). */
+    val ADDED_ORDER_SORTS: List<SortMethod> by lazy { listOf(SortMethod(null, SortKey.AddedOrder)) }
+
+    /**
+     * **Healed** (2026-11-29): an added elements list's configuration [stored] by a build before its rows came from its
+     * filter ([StoredConfig.addedListMode] absent) said nothing of where they come from - its rows were given beside it.
+     * It is read with [opened]'s "Added in window" and mode, and its order where it kept the default one; what the user
+     * set in it (its bar, its types, its other filters) is kept. Any other configuration is [decoded] as it is.
+     */
+    fun healedAddedList(stored: String?, decoded: Config, opened: Config): Config {
+        if (!opened.addedListMode || stored == null) return decoded
+        val before = runCatching { configJson.decodeFromString(StoredConfig.serializer(), stored) }.getOrNull() ?: return decoded
+        if (before.addedListMode != null) return decoded
+        return decoded.copy(
+            filters = decoded.filters.copy(addedIn = decoded.filters.addedIn ?: opened.filters.addedIn),
+            sorts = if (decoded.sorts == DEFAULT_SORTS) opened.sorts else decoded.sorts,
+            sortFollowsDefault = if (decoded.sorts == DEFAULT_SORTS) opened.sortFollowsDefault else decoded.sortFollowsDefault,
+            addedListMode = true,
+        )
+    }
     const val ACTIONS_SECTION_CONTEXT: String = "actions-section"
 
     /**
@@ -1000,6 +1053,8 @@ object SearchDomain {
         val configuration: String? = null,
         /** The types that configuration lists — what "Lists types" reads ([Filters.windowListedKinds]). */
         val listedKinds: Set<Kind> = emptySet(),
+        /** User rule 2026-11-29: its added elements, by key, in the order added — what "Added in window" reads ([Filters.addedIn]). */
+        val added: List<String> = emptyList(),
     ) {
         /** What a mapping says: the window it brings back (null: none chosen yet) and its chord (null: none yet). */
         data class WindowChord(val windowTitle: String?, val chord: String?)
@@ -1154,6 +1209,13 @@ object SearchDomain {
          * the row off its list ([Filters.excludedElements]). Off by default.
          */
         val dropButtons: Boolean = false,
+        /**
+         * User rule 2026-11-29, a search configuration ([Setting.AddedListMode]): **the rows are the added elements of the
+         * window the list stands in** - a row's menu removes it from that window's list, keeps it alone or shows its actions
+         * alone, where another list's adds it. What the added elements list opens with, beside "Added in window: this window"
+         * ([Filters.addedIn]) and its sort by "when added to the window" ([SortKey.AddedOrder]).
+         */
+        val addedListMode: Boolean = false,
         /**
          * User rule 2026-11-19, a search configuration ([Setting.ButtonFollowsExpansion]): *"when on updates the button in the
          * left-side menu automatically only for which rows are expanded"*: the menu button that opened this window keeps its
@@ -1318,7 +1380,8 @@ object SearchDomain {
                     taskTreeRoot = filters.taskTreeRoot.name,
                     taskSchedulable = filters.taskSchedulable.name,
                     taskCategory = filters.taskCategory?.value,
-                    taskHasCategory = filters.taskHasCategory.name,
+                    hasCategory = filters.hasCategory.name,
+                    addedIn = filters.addedIn,
                     categoryHasRules = filters.categoryHasRules.name,
                     periodOrigin = filters.periodOrigin.name,
                     periodDrawing = filters.periodDrawing?.name,
@@ -1370,6 +1433,7 @@ object SearchDomain {
                     menuCustomizing = menuCustomizing,
                     arranged = arranged,
                     dropButtons = dropButtons,
+                    addedListMode = addedListMode,
                     buttonFollowsExpansion = buttonFollowsExpansion,
                     separators = separators,
                     rightClickChecksAlone = rightClickChecksAlone,
@@ -1457,7 +1521,9 @@ object SearchDomain {
                         taskTreeRoot = enumNamed(stored.taskTreeRoot, Tri.Any),
                         taskSchedulable = enumNamed(stored.taskSchedulable, Tri.Any),
                         taskCategory = stored.taskCategory?.let { CategoryId(it) },
-                        taskHasCategory = enumNamed(stored.taskHasCategory, Tri.Any),
+                        // Since 2026-11-29 about every type: one written as the tasks' alone reads the same of a task.
+                        hasCategory = enumNamed(stored.hasCategory ?: stored.taskHasCategory, Tri.Any),
+                        addedIn = stored.addedIn,
                         categoryHasRules = enumNamed(stored.categoryHasRules, Tri.Any),
                         periodOrigin = enumNamed(stored.periodOrigin, PeriodOrigin.Any),
                         periodDrawing = stored.periodDrawing?.let { name -> PeriodDrawing.entries.firstOrNull { it.name == name } },
@@ -1548,6 +1614,7 @@ object SearchDomain {
                     menuCustomizing = stored.menuCustomizing,
                     arranged = stored.arranged,
                     dropButtons = stored.dropButtons,
+                    addedListMode = stored.addedListMode ?: false,
                     buttonFollowsExpansion = stored.buttonFollowsExpansion,
                     separators = stored.separators,
                     rightClickChecksAlone = stored.rightClickChecksAlone,
@@ -1752,8 +1819,12 @@ object SearchDomain {
         val taskSchedulable: Tri = Tri.Any,
         /** Null = any category. */
         val taskCategory: CategoryId? = null,
-        /** User request 2026-11-28 (walked: *"the tasks with no category"*): Yes, only the tasks carrying a category; No, those with none. */
-        val taskHasCategory: Tri = Tri.Any,
+        /**
+         * User request 2026-11-28 (walked: *"the tasks with no category"*): Yes, only the elements carrying a category; No,
+         * those with none. Since 2026-11-29 about EVERY type (walked: *"every row the user gave a custom category"*): a
+         * category is carried by being its child ([ElementTree.parentIndex]), a task's and any other element's alike.
+         */
+        val hasCategory: Tri = Tri.Any,
         val categoryHasRules: Tri = Tri.Any,
         val periodOrigin: PeriodOrigin = PeriodOrigin.Any,
         /**
@@ -1925,6 +1996,12 @@ object SearchDomain {
          */
         val listedFrom: ListedFrom? = null,
         /**
+         * User rule 2026-11-29 (*"filter to only the rows that got added in window [window id]"*): **only the elements added
+         * in one window** - its frame id (`Search#3`), or [ADDED_IN_THIS_WINDOW] for the window the list stands in; null =
+         * any. What the added elements list opens with ([ADDED_LIST_DEFAULT]); any Search window may ask it.
+         */
+        val addedIn: String? = null,
+        /**
          * User rule 2026-11-02: the elements always in the list, by key: **this overrides every other way of narrowing it**,
          * the filters, [excludedElements], the checked kinds and the search text ([results]).
          */
@@ -2095,7 +2172,8 @@ object SearchDomain {
                 Setting.TaskTreeRoot -> taskTreeRoot
                 Setting.TaskSchedulable -> taskSchedulable
                 Setting.TaskCategory -> taskCategory
-                Setting.TaskHasCategory -> taskHasCategory
+                Setting.HasCategory -> hasCategory
+                Setting.AddedIn -> addedIn
                 Setting.CategoryHasRules -> categoryHasRules
                 Setting.PeriodOriginSetting -> periodOrigin
                 Setting.PeriodDrawingSetting -> periodDrawing
@@ -2158,7 +2236,8 @@ object SearchDomain {
                 Setting.TaskTreeRoot -> taskTreeRoot != Tri.Any
                 Setting.TaskSchedulable -> taskSchedulable != Tri.Any
                 Setting.TaskCategory -> taskCategory != null
-                Setting.TaskHasCategory -> taskHasCategory != Tri.Any
+                Setting.HasCategory -> hasCategory != Tri.Any
+                Setting.AddedIn -> addedIn != null
                 Setting.CategoryHasRules -> categoryHasRules != Tri.Any
                 Setting.PeriodOriginSetting -> periodOrigin != PeriodOrigin.Any
                 Setting.PeriodDrawingSetting -> periodDrawing != null
@@ -2285,6 +2364,18 @@ object SearchDomain {
          * back** - its last character decides, the one before it a tie, and so on.
          */
         IdFromEnd(null, "id, from its last character"),
+        /**
+         * User rule 2026-11-29 (*"sort on the date the user added it in window [window id]"*): **the order the rows were
+         * added in the window "Added in window" names** ([Filters.addedIn]), the first added first - that window's added
+         * elements keep that order. A row not added there has no value, and goes last.
+         */
+        AddedOrder(null, "when added to the window"),
+        /**
+         * User request 2026-11-29 (walked: *"sorted by the time the user gave them this category"*): **when the row was given
+         * the categories it carries**, the latest of them, read off the history ([categoryGivenAt]). A row given none
+         * since the history began has no value, and goes last.
+         */
+        CategoryGiven(null, "when given its category"),
     }
 
     /**
@@ -2293,7 +2384,7 @@ object SearchDomain {
      */
     fun sortKeysOf(kind: Kind?): List<SortKey> =
         if (kind == null) {
-            listOf(SortKey.Relevance, SortKey.Name, SortKey.Type, SortKey.CalendarBubble, SortKey.CreationFirst, SortKey.Date, SortKey.TreeOrder, SortKey.IdFromEnd)
+            listOf(SortKey.Relevance, SortKey.Name, SortKey.Type, SortKey.CalendarBubble, SortKey.CreationFirst, SortKey.Date, SortKey.TreeOrder, SortKey.IdFromEnd, SortKey.AddedOrder, SortKey.CategoryGiven)
         } else {
             listOf(SortKey.Relevance, SortKey.Name) + SortKey.entries.filter { it.kind == kind }
         }
@@ -2344,6 +2435,8 @@ object SearchDomain {
     fun defaultSortsOf(config: Config): List<SortMethod>? {
         // User rule 2026-11-16: the search configurations alone are in the tree's order, whatever the bar holds — the ▾'s.
         if (config.searchedKinds == setOf(Kind.SearchConfiguration)) return TREE_ORDER_SORTS
+        // User rule 2026-11-29: a window's added elements are in the order they were added, whatever else narrows them.
+        if (config.filters.addedIn != null && config.query.isBlank()) return ADDED_ORDER_SORTS
         // User rule 2026-11-25 (*"the creation element must appear at the top … fix it as well for other contexts"*): the
         // element a pop-up comes from, excluded from its own list, is no filter of the user's.
         if (config.query.isNotBlank() || config.filters.copy(excludedElements = emptySet()).activeCount > 0) return null
@@ -2605,6 +2698,13 @@ object SearchDomain {
         ExcludedElements(null, "Excluded elements"),
         /** User rule 2026-11-21: where the rows a caller gives come from ([Filters.listedFrom]). */
         ListedFrom(null, "Listed from"),
+        /**
+         * User rule 2026-11-29 (*"since the list in the added elements list section is a list like any other, what is in the
+         * list only depends on its search configurations"*): only the elements added in one window ([Filters.addedIn]).
+         */
+        AddedIn(null, "Added in window"),
+        /** User request 2026-11-29: whether the element carries a category at all, whatever its type ([Filters.hasCategory]). */
+        HasCategory(null, "Has a category"),
         IncludedElements(null, "Included elements"),
         /** User rule 2026-11-12: only the elements with no parent of the checked kinds ([Filters.noParentOfKinds]). */
         NoParentOfKinds(null, "Has no parent of the types"),
@@ -2638,6 +2738,8 @@ object SearchDomain {
         MenuCustomizing(null, "Arrange by dragging"),
         /** User rule 2026-11-12: a button on every element to drop it ([Config.dropButtons]). */
         DropButtons(null, "A drop button per element"),
+        /** User rule 2026-11-29: the rows act as the window's added elements ([Config.addedListMode]). */
+        AddedListMode(null, "Added elements list"),
         /** User rule 2026-11-19: the menu button that opened the window keeps its open rows ([Config.buttonFollowsExpansion]). */
         ButtonFollowsExpansion(null, "Button saves open rows"),
         /** User rule 2026-11-25: the horizontal separators between groups of rows ([Config.separators]). */
@@ -2686,8 +2788,7 @@ object SearchDomain {
         TaskTreeRoot(Kind.Task, "Root of a tree"),
         TaskSchedulable(Kind.Task, "Schedulable"),
         TaskCategory(Kind.Task, "Category"),
-        /** User request 2026-11-28: whether the task carries a category at all ([Filters.taskHasCategory]). */
-        TaskHasCategory(Kind.Task, "Has a category"),
+
         TaskOnCalendar(Kind.Task, "On the calendar"),
         TaskBoxesFrom(Kind.Task, "Every box from"),
         TaskBoxesUntil(Kind.Task, "Every box until"),
@@ -2769,7 +2870,7 @@ object SearchDomain {
             setting == Setting.GroupByAddedElements || setting == Setting.ExpandResults || setting == Setting.NavigationTree -> SettingRole.Children
             setting == Setting.DropButtons || setting == Setting.CompletionList || setting == Setting.MenuCustomizing ||
                 setting == Setting.ButtonFollowsExpansion || setting == Setting.TaskRowLayout || setting == Setting.Separators || setting == Setting.Entries ||
-                setting == Setting.RightClickChecksAlone || setting == Setting.Size -> SettingRole.Display
+                setting == Setting.RightClickChecksAlone || setting == Setting.Size || setting == Setting.AddedListMode -> SettingRole.Display
             setting == Setting.ResetSearch -> null
             else -> SettingRole.Filter
         }
@@ -2849,6 +2950,7 @@ object SearchDomain {
             Setting.SearchSortsOnly.takeIf { !config.actionSearchSortsOnly },
             Setting.MenuCustomizing.takeIf { config.menuCustomizing },
             Setting.DropButtons.takeIf { config.dropButtons },
+            Setting.AddedListMode.takeIf { config.addedListMode },
             Setting.ButtonFollowsExpansion.takeIf { config.buttonFollowsExpansion },
             Setting.Separators.takeIf { config.separators },
             Setting.RightClickChecksAlone.takeIf { config.rightClickChecksAlone },
@@ -3189,7 +3291,15 @@ object SearchDomain {
             node(
                 "which", "Which elements", "Which elements the window lists: their types, the ones taken in or left out, when, and under whom.",
                 Setting.Types, Setting.PageTypes, Setting.LettersAt,
-                node("which/include", "Include & exclude", "The elements listed whatever else is set, and those never listed.", Setting.ListedFrom, Setting.IncludedElements, Setting.ExcludedElements),
+                node(
+                    "which/include", "Include & exclude", "The elements listed whatever else is set, those never listed, and those added in a window.",
+                    Setting.ListedFrom, Setting.AddedIn, Setting.IncludedElements, Setting.ExcludedElements,
+                ),
+                // Walked 2026-11-29 (*"every row the user gave a custom category"*): a new user thinks "category", never "child of".
+                node(
+                    "which/categories", "By category", "The elements carrying a category, or none, or one category's elements, whatever their type.",
+                    Setting.HasCategory, Setting.ChildrenOf, Setting.TaskCategory,
+                ),
                 node(
                     "which/dates", "Date & calendar", "The elements of a day (dated on it, or checked on it), or of a moment of the calendar.",
                     Setting.DatedFrom, Setting.DatedUntil, Setting.DatedOnDays, Setting.ChangedFrom, Setting.ChangedUntil, Setting.CheckedOnDays,
@@ -3206,17 +3316,18 @@ object SearchDomain {
             ),
             node(
                 "display", "Display", "How the window and its rows are drawn, and what pressing them does.",
-                Setting.Size, Setting.ExpandResults, Setting.NavigationTree, Setting.GroupByAddedElements, Setting.Separators,
+                // Walked 2026-11-29 (*"customize the display of every row"*): what a row shows is display first, not "Tasks".
+                Setting.Size, Setting.TaskRowLayout, Setting.ExpandResults, Setting.NavigationTree, Setting.GroupByAddedElements, Setting.Separators,
                 node(
                     "display/interaction", "Interaction & menus", "What a press, a right-click or a drag does on a row, and what a menu lists.",
-                    Setting.MenuCustomizing, Setting.DropButtons, Setting.RightClickChecksAlone, Setting.ButtonFollowsExpansion, Setting.Entries, Setting.CompletionList,
+                    Setting.AddedListMode, Setting.MenuCustomizing, Setting.DropButtons, Setting.RightClickChecksAlone, Setting.ButtonFollowsExpansion, Setting.Entries, Setting.CompletionList,
                 ),
             ),
             node(
                 "tasks", "Tasks & targets", "The tasks, their categories and relations, the quotas, and the targets that evolve over time.",
                 type(
                     Kind.Task, "Tasks",
-                    Setting.TaskSort, Setting.TaskRowLayout, Setting.TaskInTree, Setting.TaskTreeRoot, Setting.TaskSchedulable, Setting.TaskCategory, Setting.TaskHasCategory,
+                    Setting.TaskSort, Setting.TaskRowLayout, Setting.TaskInTree, Setting.TaskTreeRoot, Setting.TaskSchedulable, Setting.TaskCategory, Setting.HasCategory,
                     Setting.ChildrenOf, Setting.TaskOnCalendar,
                     Setting.TaskBoxesFrom, Setting.TaskBoxesUntil,
                 ),
@@ -3588,6 +3699,12 @@ object SearchDomain {
             Setting.ExcludedElements -> "Elements always kept out of the list."
             Setting.ListedFrom -> "Where the rows come from: what the window is given to list. The rest of its configuration narrows them."
             Setting.IncludedElements -> "Elements always in the list, whatever else narrows it."
+            Setting.AddedIn ->
+                "Only the elements added in the window chosen, in its added elements list: \"this window\" is the one the list stands in. " +
+                    "Sort by \"when added to the window\" lists them in the order they were added."
+            Setting.HasCategory -> "Yes: only the elements carrying a category, of any type. No: only those with none."
+            Setting.AddedListMode ->
+                "The rows are a window's added elements: a row's menu removes it from the window's list, keeps it alone or shows its actions alone, where another list's adds it."
             Setting.NoParentOfKinds -> "Only the elements with no parent of the types checked."
             Setting.ParentsOf -> "Only the parents of the elements given."
             Setting.ChildrenOf -> "Only the direct children of the elements given: the subtasks of a task, the tasks of a category..."
@@ -3631,7 +3748,7 @@ object SearchDomain {
             Setting.TaskTreeRoot -> "Yes: only the tasks at the root of a task tree, directly under \"Task trees\". No: every other task."
             Setting.TaskSchedulable -> "Yes: only the tasks the scheduler can place — a task with no sub-task, still in a tree. No: the others."
             Setting.TaskCategory -> "Only the tasks carrying the category chosen."
-            Setting.TaskHasCategory -> "Yes: only the tasks carrying a category. No: only the tasks with none."
+
             Setting.TaskOnCalendar -> "Yes: only the tasks with at least one block on the calendar. No: the tasks with none."
             Setting.TaskBoxesFrom -> "Only the tasks with a block on the calendar still running at this instant (with \"until\", one block doing both)."
             Setting.TaskBoxesUntil -> "Only the tasks with a block on the calendar starting by this instant (with \"from\", one block doing both)."
@@ -3795,8 +3912,17 @@ object SearchDomain {
         /** New 2026-10-01: absent from an older build's = any. */
         val taskSchedulable: String? = null,
         val taskCategory: String? = null,
-        /** New 2026-11-28: absent = any. */
+        /** New 2026-11-28: absent = any. Read since 2026-11-29 where [hasCategory] is absent. */
         val taskHasCategory: String? = null,
+        /** New 2026-11-29: absent = [taskHasCategory]'s, else any. */
+        val hasCategory: String? = null,
+        /** New 2026-11-29: absent = no window's added elements asked ([Filters.addedIn]). */
+        val addedIn: String? = null,
+        /**
+         * New 2026-11-29: absent = written before the added elements list was configured by its filters
+         * ([healedAddedList]); a configuration written since writes it, on or off.
+         */
+        val addedListMode: Boolean? = null,
         val categoryHasRules: String? = null,
         val periodOrigin: String? = null,
         /** New 2026-10-11: absent from an older build's = any drawing, no resilience asked. */
@@ -4775,6 +4901,12 @@ object SearchDomain {
         configurationRows: ConfigurationRows? = null,
         /** 1 while a context's own rows are listed for its facts ([contextRowFacts]): theirs are not listed again. */
         factsDepth: Int = 0,
+        /**
+         * User rule 2026-11-29: **the added elements of a window**, by its frame id or [ADDED_IN_THIS_WINDOW], in the order
+         * added - what "Added in window" ([Filters.addedIn]) keeps and "when added to the window" orders. The filter keeps
+         * those of the account; read from that window's list, not by a search of the account. Null: that window adds nothing.
+         */
+        addedRowsOf: (String) -> List<Result>? = { null },
     ): List<Result> {
         val calendar = if (filters.readsCalendar) CalendarBoxes(state, timeZone) else null
         // Several bars, or a regular expression: every row of the kinds is read, and the bars decide ([barsMatch]). One
@@ -4784,8 +4916,11 @@ object SearchDomain {
         // User rule 2026-11-16: bars read against more than the names ([Filters.searchIn]) read every row of the kinds too.
         val whereWide = !filters.searchesNamesOnly
         val kindQuery = if (severalBars || match.regex || whereWide) "" else query
+        // "Added in window": only that window's added elements - so they are where its rows are read from.
+        val addedRows = filters.addedIn?.let { addedRowsOf(it).orEmpty() }
+        val listed = given ?: addedRows
         val base =
-            (given?.filter { it.kind in kinds && (kindQuery.isBlank() || matchRank(it.name, kindQuery) != null) }
+            (listed?.filter { it.kind in kinds && (kindQuery.isBlank() || matchRank(it.name, kindQuery) != null) }
                 ?: Kind.entries
                 .filter { it in kinds }
                 .flatMap { kind ->
@@ -4844,7 +4979,7 @@ object SearchDomain {
                 .let { rows ->
                     // User rule 2026-11-12: no parent of the checked kinds — every element's parents read once.
                     // ...and only the parents of the given elements.
-                    if (filters.noParentOfKinds.isEmpty() && filters.parentsOf.isEmpty() && filters.childrenOf.isEmpty()) return@let rows
+                    if (filters.noParentOfKinds.isEmpty() && filters.parentsOf.isEmpty() && filters.childrenOf.isEmpty() && filters.hasCategory == Tri.Any) return@let rows
                     val parents = ElementTree.parentIndex(state)
                     // ...as far above them as the parent distance says.
                     val wanted =
@@ -4853,7 +4988,9 @@ object SearchDomain {
                     rows.filter { row ->
                         val key = keyOf(row)
                         (wanted == null || key in wanted) && parents[key].orEmpty().none { ElementTree.kindOf(it) in filters.noParentOfKinds } &&
-                            (filters.childrenOf.isEmpty() || parents[key].orEmpty().any { it in filters.childrenOf })
+                            (filters.childrenOf.isEmpty() || parents[key].orEmpty().any { it in filters.childrenOf }) &&
+                            // "Has a category": carrying one is being its child, whatever the type.
+                            (filters.hasCategory == Tri.Any || (filters.hasCategory == Tri.Yes) == parents[key].orEmpty().any { ElementTree.kindOf(it) == Kind.Category })
                     }
                 }
                 .let { rows ->
@@ -4935,7 +5072,11 @@ object SearchDomain {
         if (sorts == DEFAULT_SORTS) return base
         // User rule 2026-11-16, "tree order": the place of each row in the tree it comes from.
         val treeOrder = (given ?: configurationRows?.rows)?.withIndex()?.associate { (i, row) -> keyOf(row) to i }.orEmpty()
-        val keys = SortValues(state, query, treeOrder, filters.involvementOf)
+        // "When added to the window": the place of each row in the added elements of the window "Added in window" names.
+        val addedOrder =
+            if (sorts.none { it.key == SortKey.AddedOrder }) emptyMap()
+            else (addedRows ?: addedRowsOf(ADDED_IN_THIS_WINDOW)).orEmpty().withIndex().associate { (i, row) -> keyOf(row) to i }
+        val keys = SortValues(state, query, treeOrder, filters.involvementOf, addedOrder)
         var rows = base
         for (method in sorts.asReversed()) {
             val kind = method.kind
@@ -5024,7 +5165,9 @@ object SearchDomain {
         private val query: String,
         private val treeOrder: Map<String, Int> = emptyMap(),
         private val involvementOf: Set<String> = emptySet(),
+        private val addedOrder: Map<String, Int> = emptyMap(),
     ) {
+        private val parents by lazy { ElementTree.parentIndex(state) }
         private val involvement by lazy {
             val tasks = involvementOf.mapNotNull { key -> key.takeIf { it.startsWith(Kind.Task.name + "/") }?.substringAfter('/')?.let(::TaskId) }
             val rank = HashMap<String, Int>()
@@ -5058,6 +5201,8 @@ object SearchDomain {
                 SortKey.CalendarBubble -> CalendarBubbleRank.of(row.kind, (row as? ItemResult)?.id)
                 SortKey.CreationFirst -> if (row.kind == Kind.Creation) 0 else 1
                 SortKey.TreeOrder -> treeOrder[keyOf(row)]
+                SortKey.AddedOrder -> addedOrder[keyOf(row)]
+                SortKey.CategoryGiven -> keyOf(row).let { key -> categoryGivenAt(state, key, parents[key].orEmpty()) }
                 SortKey.IdFromEnd -> keyOf(row).substringAfter('/').reversed()
                 SortKey.TaskPriority -> (row as? TaskResult)?.let { priorities[it.taskId] }
                 SortKey.TaskPathLength -> (row as? TaskResult)?.takeIf { it.paths.isNotEmpty() }?.shownPath?.size
@@ -5108,7 +5253,6 @@ object SearchDomain {
                     (filters.taskSchedulable == Tri.Any ||
                         tri(filters.taskSchedulable, SchedulerDomain.isPlaceableTask(state, result.taskId))) &&
                     (filters.taskCategory == null || task?.categoryIds?.contains(filters.taskCategory) == true) &&
-                    tri(filters.taskHasCategory, task?.categoryIds?.isNotEmpty() == true) &&
                     (calendar == null ||
                         calendar.passes(
                             calendar.ofTask(result.taskId), filters.taskOnCalendar, filters.taskBoxesFrom, filters.taskBoxesUntil,
@@ -5678,7 +5822,7 @@ object SearchDomain {
         fun <T> labels(entries: List<T>, label: (T) -> String) = entries.map(label)
         return when (setting) {
             Setting.TaskInTree -> labels(Tri.entries, ::taskInTreeLabel)
-            Setting.TaskTreeRoot, Setting.TaskSchedulable, Setting.TaskHasCategory, Setting.TaskOnCalendar, Setting.CategoryHasRules,
+            Setting.TaskTreeRoot, Setting.TaskSchedulable, Setting.HasCategory, Setting.TaskOnCalendar, Setting.CategoryHasRules,
             Setting.PeriodOnCalendar, Setting.QuotaRepeatsSetting, Setting.HistoryUndoneSetting,
             Setting.ShortcutReboundSetting,
             -> labels(Tri.entries) { it.label }
@@ -7329,6 +7473,32 @@ object SearchDomain {
      * [org.example.project.scheduler.state.changedElements] names it, the one index "Changed from" / "Changed until" read
      * (the reverse of "Changed element"). Built once per histories value.
      */
+    /**
+     * User request 2026-11-29 (walked: *"sorted by the time the user gave them this category"*): **when the element [key]
+     * was given the categories it carries now** ([carried], its parents - [ElementTree.parentIndex]) - the latest time a
+     * history unit not undone gave it one of them ([org.example.project.scheduler.state.categoriesGiven]). Null: none was
+     * given since the history began. Built once per histories value.
+     */
+    fun categoryGivenAt(state: SchedulerState, key: String, carried: Set<String>): Long? {
+        val cached = categoryGivenIndex
+        val index =
+            if (cached != null && cached.first === state.histories) cached.second
+            else HashMap<String, HashMap<String, Long>>().also { out ->
+                for (category in HistoryCategory.entries) for (unit in state.histories.forCategory(category).units) {
+                    if (unit.undone) continue
+                    for ((child, parent) in unit.delta.categoriesGiven) {
+                        val times = out.getOrPut(child, ::HashMap)
+                        if ((times[parent] ?: Long.MIN_VALUE) < unit.timeMillis) times[parent] = unit.timeMillis
+                    }
+                }
+            }.also { categoryGivenIndex = state.histories to it }
+        val times = index[key] ?: return null
+        return carried.mapNotNull { times[it] }.maxOrNull()
+    }
+
+    @Volatile
+    private var categoryGivenIndex: Pair<org.example.project.scheduler.state.SchedulerHistories, Map<String, Map<String, Long>>>? = null
+
     fun changeTimesOf(state: SchedulerState, key: String): List<Long> {
         val cached = changeIndex
         val index =

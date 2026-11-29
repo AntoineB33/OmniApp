@@ -3170,7 +3170,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         fun withConfiguration(entry: SearchDomain.WindowEntry): SearchDomain.WindowEntry {
             if (lateralWindowOf(entry.id) != FloatingWindow.Search) return entry
             val config = searchConfigOf(entry.id)
-            return entry.copy(configuration = SearchDomain.windowConfigurationSummary(config), listedKinds = config.kinds)
+            return entry.copy(configuration = SearchDomain.windowConfigurationSummary(config), listedKinds = config.kinds, added = config.added)
         }
         // User rule 2026-11-22: a window that existed is never lost — the history still names it. The frame ids this
         // device's units were made in, read once per history (a list of windows is asked for at every recomposition).

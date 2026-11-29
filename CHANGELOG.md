@@ -11,6 +11,36 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### New-user walks: rows by category whatever their type; the added elements list is its own configuration — 2026-11-29
+
+- User: *"customize the display of every row that the user would have given a custom category, and get a list of all
+  those rows sorted by the time the user gave them this category"*. **Has a category** is about every type now
+  (`Filters.hasCategory`, was `taskHasCategory`, the tasks' alone; a stored one reads as it), under a new **Which
+  elements › By category** (with Children of and Category) and still under Tasks. New sort **when given its category**
+  (`SortKey.CategoryGiven`, `SearchDomain.categoryGivenAt` over `Delta.categoriesGiven`, units not undone). **Row
+  layout** also under Display. Walks in `docs/new-user-walks.md`, held by `NewUserWalksTest`.
+- User: *"since the list in the added elements list section is a list like any other, what is in the list only depends
+  on its search configurations"*. The list's rows are no longer given ("Listed from"): it opens with **Added in window ›
+  this window** (`Filters.addedIn`), **Sort by › when added to the window** (`SortKey.AddedOrder`) and the mode
+  **Added elements list** (`Config.addedListMode`), each in its ▾ and each can be turned off; any Search window may ask
+  "Added in window" of another (`WindowEntry.added`). A list stored before is healed on read (`healedAddedList`).
+  `CategoryRowsAndAddedInTest`. Needs an app rebuild (`scriptsccount3-deploy-windows.bat`).
+
+### New-user walks: rows by category whatever their type; the added elements list is its own configuration — 2026-11-29
+
+- User: *"customize the display of every row that the user would have given a custom category, and get a list of all
+  those rows sorted by the time the user gave them this category"*. **Has a category** is about every type now
+  (`Filters.hasCategory`, was `taskHasCategory`, the tasks' alone; a stored one reads as it), under a new **Which
+  elements › By category** (with Children of and Category) and still under Tasks. New sort **when given its category**
+  (`SortKey.CategoryGiven`, `SearchDomain.categoryGivenAt` over `Delta.categoriesGiven`, units not undone). **Row
+  layout** also under Display. Walks in `docs/new-user-walks.md`, held by `NewUserWalksTest`.
+- User: *"since the list in the added elements list section is a list like any other, what is in the list only depends
+  on its search configurations"*. The list's rows are no longer given ("Listed from"): it opens with **Added in window ›
+  this window** (`Filters.addedIn`), **Sort by › when added to the window** (`SortKey.AddedOrder`) and the mode
+  **Added elements list** (`Config.addedListMode`), each in its ▾ and each can be turned off; any Search window may ask
+  "Added in window" of another (`WindowEntry.added`). A list stored before is healed on read (`healedAddedList`).
+  `CategoryRowsAndAddedInTest`. Needs an app rebuild (`scriptsccount3-deploy-windows.bat`).
+
 ### A break is "no screen": the 20 s break taken on return ends the rest — 2026-11-28
 
 - User: *"any screen break -> 'no screen'"* and *("no computer unlocked" or "not on computer") and ("no phone

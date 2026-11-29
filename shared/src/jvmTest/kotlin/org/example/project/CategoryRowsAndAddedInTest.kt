@@ -1,0 +1,173 @@
+package org.example.project
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import org.example.project.scheduler.domain.ElementLink
+import org.example.project.scheduler.domain.ElementTree
+import org.example.project.scheduler.domain.SearchDomain
+import org.example.project.scheduler.domain.SearchDomain.Kind
+import org.example.project.scheduler.domain.SearchDomain.Setting
+import org.example.project.scheduler.domain.SearchDomain.SortKey
+import org.example.project.scheduler.domain.SearchDomain.SortMethod
+import org.example.project.scheduler.model.AlarmEntry
+import org.example.project.scheduler.model.Category
+import org.example.project.scheduler.model.CategoryId
+import org.example.project.scheduler.model.Task
+import org.example.project.scheduler.model.TaskId
+import org.example.project.scheduler.state.ElementLinksDelta
+import org.example.project.scheduler.state.EntryChanges
+import org.example.project.scheduler.state.HistoryCategory
+import org.example.project.scheduler.state.HistoryUnit
+import org.example.project.scheduler.state.SchedulerHistory
+import org.example.project.scheduler.state.SchedulerState
+import org.example.project.scheduler.state.TreeDiff
+import org.example.project.scheduler.state.TreeMutationDelta
+import org.example.project.ui.ADDED_LIST_SEARCH
+
+/**
+ * User 2026-11-29, a new user's request: *"customize the display of every row that the user would have given a custom
+ * category, and get a list of all those rows sorted by the time the user gave them this category"* — and *"since the
+ * list in the added elements list section is a list like any other, what is in the list only depends on its search
+ * configurations"*. `docs/new-user-walks.md` § *Categories, whatever the type* and § *The added elements list*.
+ */
+class CategoryRowsAndAddedInTest {
+    private val urgent = Category(CategoryId("urgent"), "Urgent")
+    private val dentist = Task(id = TaskId("dentist"), title = "Dentist")
+    private val gym = Task(id = TaskId("gym"), title = "Gym")
+    private val plain = Task(id = TaskId("plain"), title = "Plain")
+    private val wake = AlarmEntry(id = "wake", label = "Wake up")
+    private val tea = AlarmEntry(id = "tea", label = "Tea")
+    private val urgentKey = ElementTree.categoryKey(urgent.id)
+    private val wakeLink = ElementLink(ElementTree.linkId(urgentKey, "Alarm/wake"), urgentKey, "Alarm/wake")
+
+    private fun taskGiven(time: Long, task: Task): HistoryUnit {
+        val after = task.copy(categoryIds = listOf(urgent.id))
+        val diff = TreeDiff(EntryChanges(emptyMap(), emptyMap()), EntryChanges(emptyMap(), emptyMap()), EntryChanges(mapOf(task.id to task), mapOf(task.id to after)), 0, 0, 0, 0)
+        return HistoryUnit(timeMillis = time, delta = TreeMutationDelta(diff), deviceId = "desk", deviceSeq = time)
+    }
+
+    /** Gym given "Urgent" first (t=100), then the alarm Wake up (t=200), then Dentist (t=300); Plain and Tea none. */
+    private val state: SchedulerState by lazy {
+        val units = listOf(
+            taskGiven(100, gym),
+            HistoryUnit(timeMillis = 200, delta = ElementLinksDelta(emptyList(), listOf(wakeLink)), deviceId = "desk", deviceSeq = 200),
+            taskGiven(300, dentist),
+        )
+        val s = SchedulerState.empty()
+        s.copy(
+            categories = listOf(urgent),
+            tasks = s.tasks + listOf(dentist, gym, plain).associate { t -> t.id to if (t == plain) t else t.copy(categoryIds = listOf(urgent.id)) },
+            alarms = listOf(wake, tea),
+            elementLinks = listOf(wakeLink),
+            histories = s.histories.withCategory(HistoryCategory.Main, SchedulerHistory(pointer = units.size - 1, units = units)),
+        )
+    }
+
+    private fun listed(config: SearchDomain.Config, addedRowsOf: (String) -> List<SearchDomain.Result>? = { null }) =
+        SearchDomain.results(state, config.searchedKinds, config.query, { emptyMap() }, config.filters, config.sorts, addedRowsOf = addedRowsOf)
+            .map(SearchDomain::keyOf)
+
+    @Test
+    fun has_a_category_keeps_every_type_carrying_one() {
+        val config = SearchDomain.Config(kinds = setOf(Kind.Task, Kind.Alarm), filters = SearchDomain.Filters(hasCategory = SearchDomain.Tri.Yes))
+        val found = listed(config).toSet()
+        assertEquals(setOf("Task/dentist", "Task/gym", "Alarm/wake"), found)
+        val none = listed(config.copy(filters = SearchDomain.Filters(hasCategory = SearchDomain.Tri.No))).toSet()
+        assertTrue("Task/plain" in none && "Alarm/tea" in none && "Alarm/wake" !in none)
+        // A filter of every type: it lists no type alone.
+        assertEquals(null, Setting.HasCategory.section)
+    }
+
+    @Test
+    fun the_rows_sorted_by_when_they_were_given_their_category() {
+        val config = SearchDomain.Config(
+            kinds = setOf(Kind.Task, Kind.Alarm),
+            filters = SearchDomain.Filters(hasCategory = SearchDomain.Tri.Yes),
+            sorts = listOf(SortMethod(null, SortKey.CategoryGiven)),
+            sortFollowsDefault = false,
+        )
+        assertEquals(listOf("Task/gym", "Alarm/wake", "Task/dentist"), listed(config))
+        assertEquals(listOf("Task/dentist", "Alarm/wake", "Task/gym"), listed(config.copy(sorts = listOf(SortMethod(null, SortKey.CategoryGiven, descending = true)))))
+        // Offered where the whole list is sorted, and kept.
+        assertTrue(SearchDomain.sortMethodsOffered(null).any { it.key == SortKey.CategoryGiven })
+        assertEquals(config.sorts, SearchDomain.Config.decode(config.encode())!!.sorts)
+    }
+
+    @Test
+    fun an_undone_unit_gave_no_category() {
+        val undone = state.histories.forCategory(HistoryCategory.Main).let { h -> h.copy(units = h.units.map { if (it.timeMillis == 300L) it.copy(undone = true) else it }) }
+        val s = state.copy(histories = state.histories.withCategory(HistoryCategory.Main, undone))
+        assertEquals(null, SearchDomain.categoryGivenAt(s, "Task/dentist", setOf(urgentKey)))
+        assertEquals(100L, SearchDomain.categoryGivenAt(s, "Task/gym", setOf(urgentKey)))
+    }
+
+    /**
+     * *"what is in the list only depends on its search configurations, which here would be: filter to only the rows that got
+     * added in window [window id]; sort on the date the user added it in window [window id]; activate the mode 'added
+     * elements list' for those rows."*
+     */
+    @Test
+    fun the_added_elements_list_is_its_three_configurations() {
+        val opened = ADDED_LIST_SEARCH
+        assertEquals(SearchDomain.ADDED_IN_THIS_WINDOW, opened.filters.addedIn)
+        assertEquals(listOf(SortMethod(null, SortKey.AddedOrder)), opened.sorts)
+        assertTrue(opened.addedListMode)
+        // Each is a configuration of its own, said in "Currently on" and "Default for this".
+        val on = SearchDomain.activeSettings(opened)
+        assertTrue(Setting.AddedIn in on && Setting.SortResults in on && Setting.AddedListMode in on, "$on")
+        assertFalse(Setting.ListedFrom in on, "no row given beside the configuration")
+    }
+
+    @Test
+    fun added_in_window_lists_that_windows_added_elements_in_the_order_added() {
+        val added = SearchDomain.resolve(state, listOf("Alarm/tea", "Task/dentist", "Alarm/wake"), { emptyMap() })
+        val windows = mapOf(SearchDomain.ADDED_IN_THIS_WINDOW to added, "Search#2" to added.take(1))
+        val of = { id: String -> windows[id] }
+        assertEquals(listOf("Alarm/tea", "Task/dentist", "Alarm/wake"), listed(ADDED_LIST_SEARCH, of))
+        // Another window's, by its id.
+        assertEquals(listOf("Alarm/tea"), listed(ADDED_LIST_SEARCH.copy(filters = ADDED_LIST_SEARCH.filters.copy(addedIn = "Search#2")), of))
+        // Narrowed and sorted by the rest of its configuration, as any list.
+        assertEquals(
+            listOf("Task/dentist", "Alarm/wake"),
+            listed(ADDED_LIST_SEARCH.copy(filters = ADDED_LIST_SEARCH.filters.copy(hasCategory = SearchDomain.Tri.Yes)), of),
+        )
+        // Off, the list is the account's: it depends on its configuration alone.
+        val off = ADDED_LIST_SEARCH.copy(filters = ADDED_LIST_SEARCH.filters.copy(addedIn = null), sorts = SearchDomain.DEFAULT_SORTS)
+        assertTrue(listed(off, of).containsAll(listOf("Task/gym", "Task/plain")))
+        // Any Search window may ask it: a plain window's "Added in window".
+        val plainWindow = SearchDomain.Config(kinds = Kind.entries.toSet(), filters = SearchDomain.Filters(addedIn = "Search#2"))
+        assertEquals(listOf("Alarm/tea"), listed(plainWindow, of))
+        assertEquals("Search#2", SearchDomain.Config.decode(plainWindow.encode())!!.filters.addedIn)
+    }
+
+    /** Persisted-DB compatibility: an added elements list stored before 2026-11-29 said nothing of where its rows come from. */
+    @Test
+    fun a_list_stored_before_reads_its_added_elements() {
+        val legacy = SearchDomain.Config(kinds = Kind.entries.toSet(), query = "te", dropButtons = true).encode()
+            .replace(Regex(""","?addedListMode":(true|false|null)"""), "")
+        assertFalse("addedListMode" in legacy)
+        val healed = SearchDomain.healedAddedList(legacy, SearchDomain.Config.decode(legacy)!!, ADDED_LIST_SEARCH)
+        assertEquals(SearchDomain.ADDED_IN_THIS_WINDOW, healed.filters.addedIn)
+        assertTrue(healed.addedListMode)
+        assertEquals(ADDED_LIST_SEARCH.sorts, healed.sorts)
+        assertEquals("te", healed.query, "what the user set is kept")
+        // One written since is read as it is: the user may have turned them off.
+        val since = ADDED_LIST_SEARCH.copy(addedListMode = false, filters = ADDED_LIST_SEARCH.filters.copy(addedIn = null)).encode()
+        val read = SearchDomain.Config.decode(since)!!
+        assertEquals(read, SearchDomain.healedAddedList(since, read, ADDED_LIST_SEARCH))
+        // A default of the context the account saved before: its change takes none of the three away.
+        val saved = org.example.project.scheduler.domain.ContextDefault(SearchDomain.ADDED_LIST_CONTEXT, legacy)
+        val fromAccount = org.example.project.scheduler.domain.ContextDomain.configOf(listOf(saved), SearchDomain.ADDED_LIST_CONTEXT)
+        assertEquals(SearchDomain.ADDED_IN_THIS_WINDOW, fromAccount.filters.addedIn)
+        assertTrue(fromAccount.addedListMode)
+        val opened = org.example.project.scheduler.domain.ContextDomain.opened(listOf(saved), ADDED_LIST_SEARCH)
+        assertEquals(SearchDomain.ADDED_IN_THIS_WINDOW, opened.filters.addedIn)
+        assertEquals("te", opened.query)
+        // "Has a category" of before, the tasks' alone, reads as the one of every type.
+        val older = SearchDomain.Config(kinds = setOf(Kind.Task)).encode().replace(Regex(""","?hasCategory":("[^"]*"|null)"""), "")
+            .removeSuffix("}") + ""","taskHasCategory":"No"}"""
+        assertEquals(SearchDomain.Tri.No, SearchDomain.Config.decode(older)!!.filters.hasCategory)
+    }
+}

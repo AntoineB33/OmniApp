@@ -1495,7 +1495,17 @@ suggestions before it was ever entered.
     *"Sorting and filters from the ▾ of the added elements list do nothing"*; `SearchDomain.results`' `given`,
     `AddedListSearchTest`): the kinds checked, the bar, the filters and the sorting of its own ▾ are applied by the code
     that applies them to a searched list — the first copy filtered by the bar alone. As it opens it holds every kind and
-    no sorting, so it is in the order added; no row offers to make an element.
+    no sorting, so it is in the order added; no row offers to make an element. **Since 2026-11-29 nothing gives it its
+    rows: its configuration does** (user rule: *"what is in the list only depends on its search configurations, which
+    here would be: filter to only the rows that got added in window [window id]; sort on the date the user added it in
+    window [window id]; activate the mode 'added elements list'"*; `SearchDomain.ADDED_LIST_DEFAULT`,
+    `CategoryRowsAndAddedInTest`): **Added in window** (`Filters.addedIn`, "this window" = `ADDED_IN_THIS_WINDOW`, the
+    window it stands in; or another window's frame id, read off its `WindowEntry.added`), **Sort by › when added to the
+    window** (`SortKey.AddedOrder`, the default sort of any list asking "Added in window"), and **Added elements list**
+    (`Config.addedListMode`: its row menu's remove / remove the others / show only its actions in place of "add"). Each
+    can be turned off like any configuration: off, "Added in window" lets the list search the account. Any Search window
+    may ask "Added in window". A list stored before reads the three (`SearchDomain.healedAddedList`, on
+    `StoredConfig.addedListMode` absent).
   - **The actions section has its own added elements and its own actions over them** (user rule 2026-11-13, the use
     case *"right-click on the element with the 'list of parents' field and select 'add' … right-click on the background
     of the action section, select 'show the actions'"*; `AddedActionList`, `ACTIONS_SECTION_OWN`, `ActionSectionHost`,
@@ -2037,7 +2047,8 @@ suggestions before it was ever entered.
   'Currently on'"* — *"I don't want to do it again"*). **A Search window lists only what its configuration says.** Where
   its caller gives its rows — a drop-down's or right-click menu's entries, the left-side menu's items, the elements added
   to a window (its added elements list), the actions on them (the actions section), the tasks a picker may pick, a ▾'s
-  configurations — its configuration says so: "Listed from" (`Filters.listedFrom`, `SearchDomain.ListedFrom`), on in
+  configurations — its configuration says so: "Listed from" (`Filters.listedFrom`, `SearchDomain.ListedFrom`) — for the added elements
+  list since 2026-11-29 "Added in window" instead, a filter like any — on in
   "Currently on" and "Default for this", naming the source and the rows. Its rows are those, **narrowed by the rest of its
   configuration as a searched list is** (`SearchDomain.keptListed`, through `results(given = …)`): its types, filters,
   excluded elements; never a row beside them. A window searching the account says "the account, searched". ONE funnel:

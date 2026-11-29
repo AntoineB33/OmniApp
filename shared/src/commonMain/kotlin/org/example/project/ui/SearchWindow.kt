@@ -810,10 +810,15 @@ fun SearchWindow(
             config.filters.queryOptions,
             config.extraQueries,
             config.queryFormula,
-            // The added elements list: its rows are given, in the order added, and answer its configuration as a
-            // searched list does — the bar, the kinds, the filters and the sorting of its own ▾ (anomaly 2026-11-14).
+            // User rule 2026-11-29: "Added in window" reads the added elements of the window it names — this one's (the
+            // window the list stands in, for the added elements list), another's by its id — in the order added.
             addedList?.rows,
+            addedRows,
         ) {
+            val addedRowsOf = { id: String ->
+                if (id == SearchDomain.ADDED_IN_THIS_WINDOW) addedList?.rows ?: addedRows
+                else windows.firstOrNull { it.id == id }?.added?.let { keys -> SearchDomain.resolve(state, keys, { allPaths }, windows, schedulerRuns, claudeLogs) }
+            }
             val found =
                 SearchDomain.results(
                     state, kinds, query, { allPaths }, filters, sorts, windows, nowMillis = nowMillis(), layerKindsAt = calendarLayerKindsAt,
@@ -825,7 +830,8 @@ fun SearchWindow(
                     match = config.filters.queryOptions,
                     extraQueries = config.extraQueries,
                     queryFormula = config.queryFormula,
-                    given = addedList?.rows,
+                    // The added elements list's rows are its "Added in window"'s answer, never given beside its configuration.
+                    addedRowsOf = addedRowsOf,
                 )
             if (addedList != null) {
                 found
@@ -1311,6 +1317,8 @@ fun SearchWindow(
      */
     fun addedMenu(row: SearchDomain.Result): List<MenuAction>? {
         val given = addedList ?: return null
+        // User rule 2026-11-29: what a row offers is the configuration's word — "Added elements list" on, the added rows' own.
+        if (!config.addedListMode) return null
         val picked = menuRows().toSet().ifEmpty { setOf(resultKey(row)) }
         return listOfNotNull(
             MenuAction(if (picked.size == 1) "remove" else "remove ${picked.size}", id = "remove") { given.onRemove(picked) },
@@ -1342,8 +1350,8 @@ fun SearchWindow(
             // when it was not among them.
             // A picker's rows add once its added elements are shown (user rule 2026-11-11).
             // User rule 2026-11-25: in an Edit Mode's pop-up too — into ITS added elements (its background menu shows them).
-            onAdd = if (addedList == null) { { addSelected() } } else null,
-            onAddReplacing = if (addedList == null) { { addSelected(replacing = true) } } else null,
+            onAdd = if (addedList == null || !config.addedListMode) { { addSelected() } } else null,
+            onAddReplacing = if (addedList == null || !config.addedListMode) { { addSelected(replacing = true) } } else null,
             extra = addedMenu(result).orEmpty(),
             onCopyId = { copyIds(listOf(resultKey(result))) },
             // User rule 2026-11-25: the path includes the row clicked — its title, its id where it has none.
@@ -3206,7 +3214,8 @@ internal fun listedFromOf(
         options?.integers != null -> SearchDomain.ListedFrom("the integers this field takes")
         options != null -> options.options.map { it.second }.let { SearchDomain.ListedFrom("the entries of this menu", it.map(SearchDomain::optionKey), it) }
         menuList != null -> menuList.rows.map { it.title }.let { SearchDomain.ListedFrom("the items of the left-side menu", it.map(SearchDomain::optionKey), it) }
-        addedList != null -> SearchDomain.ListedFrom("the elements added to the window", addedList.rows.map(SearchDomain::keyOf), addedList.rows.map { it.name })
+        // User rule 2026-11-29: the added elements list's rows are said by its own "Added in window" filter, not given.
+        addedList != null -> null
         actionRows != null ->
             SearchDomain.ListedFrom(
                 "the actions on the elements added to the window",
