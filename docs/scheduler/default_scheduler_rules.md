@@ -1,23 +1,69 @@
-# optimization goals
+# Optimization goals
+1. Minimize "inactivity" as much as possible (absolute priority over goals 2 and 3).
+2. Reach the presence ratio targets as much as possible.
+3. Reach the minimum time targets as much as possible.
 
-- Minimize "inactivity" as much as possible. This optimization goal has absolute priority over the next ones.
-- Reach the presence ratio targets as much as possible.
-- Reach the minimum time targets as much as possible.
+# Percentage rules
+- "20s break" is always 100%
+- "5min break" is always 100%
+- "15min break" is always 100%
+- "no screen" is always 100%
+- "1h before bed" is always 100%
+- "sleep" is always 100%
+- "all computer shut" is always 100%
+- "all phone shut" is always 100%
+- (Task tree elements define their allowed percentages according to the user's task tree.)
 
-constraints:
-- screen break constraints, they must be true on the right of the “now line” chip.
-    - the three screen breaks induce “no screen”.
-    - a "20s break" lasts 20 seconds
-    - a "5min break" lasts 5 minutes
-    - a "15min break" lasts 15 minutes
-    - For ever  "20s break" intervals i, a "20s break" appears at t, if t is from the right as close as possible to i at least 20 minutes after it, and to the “now line” chip, verifies not ("all computer shut" and "all phone shut") and doesn’t contradict user edits.
-    - For every "5min break" and 15 minutes of continuous “no screen” intervals i, a "5min break" appears at t, if t is from the right as close as possible to i at least 1 hour after it, and to the “now line” chip, and doesn’t contradict user edits.
-    - For every 15 minutes of continuous “no screen” i, a "15min break" appears at t, if t is from the right as close as possible to i at least 2 hours after it, and to the “now line” chip, and doesn’t contradict user edits.
-    - a 5 or 15 minute break placed at t by those rules must check one thing. If at t there is a ("all computer shut" and "all phone shut") period, then the break is from the right as close as possible to the start of this period and to the “now line” chip.
-    - "sleep" -> "1h before bed" -1h at l where it doesn’t contradict user edits and is on the right of the “now line” chip.
-    - the three screen breaks, “1h before bed" and "sleep" can’t be placed by the scheduler outside of those rules.
-    - constraints of a task tree, for example:
-            - task A 100% -> no task B
-            - task A 80% -> no task B or task B 20%
+# Scheduler placement restrictions
+- scheduler-restricted: "20s break", "5min break", "15min break", "1h before bed", "sleep"
 
-All those optimization goals and constraints can be modified easily by the user.
+# Element rules
+
+## Screen breaks induce "no screen" (on the right of now)
+- "20s break" 100% → on [now, +∞): "no screen" 100% at p
+- "5min break" 100% → on [now, +∞): "no screen" 100% at p
+- "15min break" 100% → on [now, +∞): "no screen" 100% at p
+
+## Screen break durations (on the right of now)
+- "20s break" 100% → on [now, +∞): "20s break" 100% on [l, l + 20s) & "20s break" 0% at l + 20s
+- "5min break" 100% → on [now, +∞): "5min break" 100% on [l, l + 5min) & "5min break" 0% at l + 5min
+- "15min break" 100% → on [now, +∞): "15min break" 100% on [l, l + 15min) & "15min break" 0% at l + 15min
+
+## 20s break recurrence
+- "20s break" 100% → on [now, +∞), unless contradicted by user edits:
+    at earliest t >= max(r + 20min, now) where not ("all computer shut" 100% & "all phone shut" 100%) :
+      "20s break" 100% on [t, t + 20s)
+
+## 5min break recurrence (triggered by "5min break" and by >= 15min continuous "no screen")
+- "5min break" 100% → on [now, +∞), unless contradicted by user edits:
+    let t0 = earliest t >= max(r + 1h, now) : "5min break" 100% on [t, t + 5min)
+    if ("all computer shut" 100% & "all phone shut" 100%) at t0 then
+      at earliest t >= max(l("all computer shut" 100% & "all phone shut" 100%, t0), now) :
+        "5min break" 100% on [t, t + 5min)
+    else
+      "5min break" 100% on [t0, t0 + 5min)
+
+- "no screen" 100% [duration >= 15min] → on [now, +∞), unless contradicted by user edits:
+    let t0 = earliest t >= max(r + 1h, now) : "5min break" 100% on [t, t + 5min)
+    if ("all computer shut" 100% & "all phone shut" 100%) at t0 then
+      at earliest t >= max(l("all computer shut" 100% & "all phone shut" 100%, t0), now) :
+        "5min break" 100% on [t, t + 5min)
+    else
+      "5min break" 100% on [t0, t0 + 5min)
+
+## 15min break recurrence (triggered by >= 15min continuous "no screen")
+- "no screen" 100% [duration >= 15min] → on [now, +∞), unless contradicted by user edits:
+    let t0 = earliest t >= max(r + 2h, now) : "15min break" 100% on [t, t + 15min)
+    if ("all computer shut" 100% & "all phone shut" 100%) at t0 then
+      at earliest t >= max(l("all computer shut" 100% & "all phone shut" 100%, t0), now) :
+        "15min break" 100% on [t, t + 15min)
+    else
+      "15min break" 100% on [t0, t0 + 15min)
+
+## 1h before bed
+- "sleep" 100% → on [now, +∞), unless contradicted by user edits:
+    "1h before bed" 100% on [l - 1h, l)
+
+## Task tree constraints (examples)
+- "task A" 100% → "task B" 0%
+- "task A" 80% → "task B" 0% or "task B" 20%
