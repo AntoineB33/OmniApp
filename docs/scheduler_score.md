@@ -211,12 +211,19 @@ fulfils "watch videos explaining chemistry" at 80% and "listen to Spanish" at 80
   $j$ still asks for $j$ where something serving $j$ may run, and that run's credit fills a real need there instead of
   being lost (`ScoreModel.pieceNeed`). A pre-placed block is its owner's alone, as before. Measured on `UserJourneyTest`
   (Exercise refused on the commute, a podcast run serving it at 100 % allowed there): Exercise 1.27× → 1.17× its share.
+* **Where $j$ itself is refused ($\mu_j = 0$), the credit counts whole** *(2026-11-29)*: $j$ is served at $p_j$ there
+  whatever its lag, past its share too, so the time it got there is remembered and $j$'s own runs afterwards shrink
+  by all of it. Held at its share, a run of $X$ through a commute that refuses $j$ gave $j$ $p_j$ an hour while the
+  score saw only the local share $q_j$ read off $\nu_j$ of it ($0.83$ of an hour for Exercise in `UserJourneyTest`), and the rest was
+  lost: Exercise 1.22× → 1.19× its share. Where $j$ may run itself, the credit still only fills a deficit
+  (`ScoreModel.advance`).
 * **Transitive.** A set holding a task that holds a set serves that one's set too, at the product of the
   percentages; where two paths reach the same task, the larger product counts, and a cycle is cut
   (`SchedulerDomain.fulfilmentCredits`).
 * **Consequence (the user's rule).** A task whose set holds every schedulable task at 100% serves every task at
   rate 1 up to its share, so every lag stays at its best: a continuation filled by that task alone reaches $J = 0$,
-  the best possible score.
+  the best possible score — wherever every task of the set may run itself (where one is refused, its credit counts
+  whole, above).
 * **What the search must re-score.** A move of a run of $X$ changes the lag of every task in $X$'s set, not only
   $X$'s: the whole-continuation improvement re-scores those terms too (`ScheduleImprover.affectedBy`).
 

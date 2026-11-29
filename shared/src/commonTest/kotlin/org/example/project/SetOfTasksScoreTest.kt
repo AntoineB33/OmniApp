@@ -3,6 +3,7 @@ package org.example.project
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import org.example.project.scheduler.domain.PlanTask
+import org.example.project.scheduler.domain.PlanWindow
 import org.example.project.scheduler.domain.ScoreModel
 import org.example.project.scheduler.model.TaskId
 
@@ -85,5 +86,32 @@ class SetOfTasksScoreTest {
         m.settle(c)
         assertTrue(ahead > 0.0 && c.lag[ia] < ahead, "the credit pushed A further ahead: $ahead → ${c.lag[ia]}")
         assertTrue(c.lag[ia] >= -1.0, "and A is held at its share, not left behind: ${c.lag[ia]}")
+    }
+
+    @Test
+    fun where_the_task_itself_is_refused_the_credit_counts_whole() {
+        // § *Sets of tasks* (2026-11-29): A is refused for the first two hours, X (serving A at 100 %) may run there. A is
+        // wanted there through X (its need), but every minute of X there is A's time, so it counts whole, past A's share
+        // too: A's own runs afterwards must shrink by all of it (UserJourneyTest's commute and Exercise).
+        val m = ScoreModel(
+            tasks = listOf(
+                PlanTask(a, priority = 0.5, minimumMillis = 30 * MIN),
+                PlanTask(b, priority = 0.5, minimumMillis = 30 * MIN),
+                PlanTask(x, priority = 0.0, minimumMillis = 30 * MIN, credits = mapOf(a to 1.0)),
+            ),
+            blocks = emptyList(),
+            windows = listOf(PlanWindow(0L, 2 * HOUR, multipliers = mapOf(a to 0.0))),
+            fromMillis = 0L,
+            toMillis = 24 * HOUR,
+        )
+        val c = m.cursor()
+        m.serve(c, m.indexOf.getValue(x), 2.0 * HOUR)
+        m.settle(c)
+        assertTrue(c.lag[m.indexOf.getValue(a)] > 10.0 * MIN, "A's lag after 2 h of X where A is refused: ${c.lag[m.indexOf.getValue(a)] / MIN} min")
+        // Where A may run itself, the credit still never serves it past its share.
+        val d = m.cursor(u = 3.0 * HOUR)
+        m.serve(d, m.indexOf.getValue(x), 5.0 * HOUR)
+        m.settle(d)
+        assertTrue(d.lag[m.indexOf.getValue(a)] <= 1.0, "the credit over-served A where it may run: ${d.lag[m.indexOf.getValue(a)]}")
     }
 }

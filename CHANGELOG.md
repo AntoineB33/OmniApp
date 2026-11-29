@@ -11,6 +11,18 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### A set of tasks' credit counts whole where its task is refused — 2026-11-29
+
+- `docs/scheduler_score.md` § *Sets of tasks*: where task `j` itself is refused (`μ_j = 0`) and a run of `X` serves it
+  there through `X`'s set, the credit serves `j` at `p_j` whatever its lag, past its share too (`ScoreModel.advance`).
+  Held at its share, the commute's podcast run gave Exercise a whole hour while the score saw only the 0.83 h its local
+  share asked there, so Exercise's own runs afterwards never gave the rest back. Where `j` may run itself, the credit
+  still only fills a deficit (and the "a set holding every task at 100 % reaches J = 0" rule holds there).
+- `UserJourneyTest`'s week: Exercise 1.22× → 1.19× its share (cap 1.20×, red since before 2026-11-29); Applications
+  0.94×, Interview prep 0.93×, Spanish 1.00×. The rest of Exercise's surplus is the compensation repaying the tasks a
+  commute refuses only in part — not changed here. Test: `SetOfTasksScoreTest.where_the_task_itself_is_refused_…`.
+- No persisted shape, SQLite or Supabase change.
+
 ### The three screen breaks follow `default_scheduler_rules.md` word for word — 2026-11-29
 
 - A break comes after its intervals `i` and after nothing else: 20s after a 20s break (20 min); 5min after a 5min break or

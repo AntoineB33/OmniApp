@@ -701,9 +701,13 @@ class ScoreModel(
             return
         }
         val x = if (served) 1.0 else 0.0
-        fun step(f: Double, from: Double, h: Double) =
-            if (credit == NO_CREDIT) integrateOne(cursor, i, x, f, from, h) else integrateCredit(cursor, i, credit, f, from, h)
         var p = pieceAt(u)
+        fun step(f: Double, from: Double, h: Double) = when {
+            credit == NO_CREDIT -> integrateOne(cursor, i, x, f, from, h)
+            // Where [i] itself is refused, the credit is all it gets there: counted whole, past its share too.
+            p in 0 until pieceCount && pieceMult[p][i] <= 0.0 -> integrateOne(cursor, i, credit, f, from, h)
+            else -> integrateCredit(cursor, i, credit, f, from, h)
+        }
         while (u < toU - EPS && p >= 0 && p < pieceCount) {
             val pStart = pieceUStart[p]
             val stop = if (p == pieceCount - 1) toU else minOf(toU, pStart + pieceULen[p])
