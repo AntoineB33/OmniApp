@@ -5,3 +5,4 @@ This file compiles answers to questions about the requirements. Those answers do
 - A 20s screen break can happen as soon as the user unlocks the computer. It is because the user could have been reading a book close to its eyes the whole time the computer was locked.
 - In default_scheduler_rules.md, the and clauses must not be read as or clauses.
 - If a user edit forbids "20s break" on [now, +∞), then there is no 20s break in the future.
+- if the user is still on the computer but bed time is in 10 minutes, then with the default set of rules the next 10 minutes are scheduled with “1h before bed”
