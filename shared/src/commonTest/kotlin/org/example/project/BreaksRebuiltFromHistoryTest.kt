@@ -48,10 +48,14 @@ class BreaksRebuiltFromHistoryTest {
 
     @Test
     fun an_observed_stretch_of_no_screen_is_history() {
-        // A 10-min pause observed twenty minutes ago bars the 5-min break an hour past its end — the carried bar was lower.
+        // A 16-min pause observed twenty minutes ago bars the 5-min break an hour past its end — the carried bar was
+        // lower. (A 15 minute "no screen" bars it, default_scheduler_rules.md; a 10-min one barred it until 2026-11-28.)
         val carried = machine(mapOf(DynamicPeriods.LABEL_20S to T0 + 5 * MIN, DynamicPeriods.LABEL_5MIN to T0, DynamicPeriods.LABEL_15MIN to T0 + HOUR))
-        val rebuilt = BreakMachine.rebuildFromHistory(carried, emptyList(), specs, emptyList(), stretches = listOf(Span(T0 - 30 * MIN, T0 - 20 * MIN)))
+        val rebuilt = BreakMachine.rebuildFromHistory(carried, emptyList(), specs, emptyList(), stretches = listOf(Span(T0 - 36 * MIN, T0 - 20 * MIN)))
         assertEquals(T0 + 40 * MIN, rebuilt.bars[DynamicPeriods.LABEL_5MIN])
+        // A 10-min one says nothing about it: the carried bar stays.
+        val short = BreakMachine.rebuildFromHistory(carried, emptyList(), specs, emptyList(), stretches = listOf(Span(T0 - 30 * MIN, T0 - 20 * MIN)))
+        assertEquals(T0, short.bars[DynamicPeriods.LABEL_5MIN])
     }
 
     @Test

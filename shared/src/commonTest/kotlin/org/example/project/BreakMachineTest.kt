@@ -289,9 +289,13 @@ class BreakMachineTest {
     fun a_pause_learned_of_late_raises_the_bars_and_drops_a_pose_no_longer_owed() {
         val dragging = run(BreakMachine.initial(T0, specs), T0 + HOUR + 10 * MIN)
         assertEquals(LABEL_5MIN, dragging.drag?.label)
-        val pause = Span(T0 + HOUR + MIN, T0 + HOUR + 8 * MIN)
+        // A 7-minute pause is no rest (default_scheduler_rules.md: "a 5min break or a 15 minute 'no screen'"): the pose
+        // is still owed.
+        val short = Span(T0 + HOUR + MIN, T0 + HOUR + 8 * MIN)
+        assertEquals(LABEL_5MIN, BreakMachine.absorbHistory(dragging, emptyList(), specs, stretches = listOf(short)).drag?.label)
+        val pause = Span(T0 + HOUR - 7 * MIN, T0 + HOUR + 9 * MIN)
         val healed = BreakMachine.absorbHistory(dragging, emptyList(), specs, stretches = listOf(pause))
-        assertNull(healed.drag, "a 7-minute pause after the pose fell due is a rest: no 5 min break for an hour")
+        assertNull(healed.drag, "a 16-minute pause around where the pose fell due is a rest: no 5 min break for an hour")
         assertEquals(pause.endMillis + HOUR, healed.bars[LABEL_5MIN])
         // The look-away the drag had taken in is due again, and a line at a screen enters it.
         val events = ArrayList<Event>()

@@ -16,7 +16,7 @@ case that shows it; this asks them of whatever sequence the seeds reach.
 
 - **What it does not ask**, so a green run says nothing about it: the pull to the start of a known "no screen" period
   (the one rule the requirements let contradict the others — there is no such period on its timeline), a break a hand
-  placed, and the bars a STRETCH away from a screen sets (the machine reads *"after a ≥ 5-minute of 'no screen'"* as
+  placed, and the bars a STRETCH away from a screen sets (the machine reads *"after a 15 minute 'no screen'"* as
   after the stretch has ended, so a 5min break 45 minutes after a 15min one, the line still away, is taken there).
 - **What it found**: two breaks can TOUCH — a 20 s break starting at the very instant a pose ends — when the mode
   switches to 1 at that exact millisecond with a 20 s break owed since before the pose. In continuous time that has
@@ -63,8 +63,11 @@ persisted keys.
     (`ScreenBreak.intervalMillis`) are set when a break ENDS. **Only a 20 s break bars the next 20 s break**
     (requirements 2026-10-05; it was "a screen break", any of the three): the end of a pose bars none, unless a 20 s
     break was of its chain.
-  - *"After a ≥5-minute / ≥15-minute of 'no screen'"* is set when the line's stretch of "no screen" ENDS (a mode edge
-    back to 1, or a break the line entered at a screen ending). It bars the 5 min and the 15 min break, **never the
+  - *"After … a 15 minute 'no screen'"* (`docs/scheduler/default_scheduler_rules.md`) is set when the line's stretch of
+    "no screen" ENDS (a mode edge back to 1, or a break the line entered at a screen ending). **One threshold, 15
+    minutes, for both**: it bars the 5 min break an hour and the 15 min break two; a shorter absence bars nothing
+    (the 5 min break's other bar is a 5 min break, at its end) — until 2026-11-28 a 5-minute stretch barred the 5 min
+    break, which is not the user's rule. It bars **never the
     20 s break** (the ≥15-minute clause that did was dropped the same day). The consequence is the requirements' own
     example: the 20 s break mode 2 drags through an absence — a night included — is entered where the line comes back
     to a screen. The poses that stretch took are barred from the line there (`switchMode`, and `absorbHistory` for a

@@ -702,6 +702,8 @@ def layer5_eval(case):
             "breaks": lambda: Breaks("B3", "N", L, P),
             "screen": lambda: ScreenBreaks((("B1", L, P), ("B2", 2 * L, 3 * P), ("B3", 3 * L, 6 * P)), "N", ("B2", "B3")),
             "screen_own": lambda: ScreenBreaks((("B1", L, P), ("B2", 2 * L, 3 * P), ("B3", 3 * L, 6 * P)), "N", ("B2", "B3"), own=("B1",)),
+            "screen_after": lambda: ScreenBreaks((("B1", L, P), ("B2", 2 * L, 3 * P), ("B3", 3 * L, 6 * P)), "N", ("B2", "B3"), own=("B1",),
+                                                 after=(("B2", 3 * L),)),
             "keep": lambda: KeepOn(Op.put("B1", Region.of(Interval(F(1), F(1) + L, False, True)))),
         }
         ks = list(expand([cons[n]() for n in case["cons"]]))
@@ -841,6 +843,7 @@ def _script_texts():
                          MaximumGap("B1", F(4), length=F(2)), Breaks("B3", "N", F(2), F(9)),
                          ScreenBreaks((("B1", F(1), F(4)), ("B2", F(3), F(12))), "N", ("B1", "B2")),
                          ScreenBreaks((("B1", F(1), F(4)), ("B2", F(3), F(12))), "N", ("B2",), own=("B1",)),
+                         ScreenBreaks((("B1", F(1), F(4)), ("B2", F(3), F(12))), "N", ("B2",), own=("B1",), after=(("B2", F(5)),)),
                          KeepOn(Op.put("B1", Region.of(Interval(F(1), F(3), False, True))))], R.randint(0, 3))
         sc = Script.of(evs)
         sc = _replace(sc, constraints=tuple(cons), covered=[(Pos(F(R.randint(0, 5))), Pos(F(R.randint(6, 12))), R.choice([None, "1"]))],
@@ -874,8 +877,8 @@ def main_layer5():
                 continue
             out.append((R.choice(kinds), R.choice(["user", "user", "generated"]), region_json(g)))
         return out
-    for _ in range(80):
-        cons = R.sample(["min", "early", "max", "breaks", "screen", "screen_own", "keep"], R.randint(1, 3))
+    for _ in range(100):
+        cons = R.sample(["min", "early", "max", "breaks", "screen", "screen_own", "screen_after", "keep"], R.randint(1, 3))
         cases.append({"k": "constraints", "texts": BREAK_RULES, "claims": rclaims(["N", "B1", "B2"], R.randint(0, 4)),
                       "chip": str(R.randint(-2, 10)), "L": str(R.choice([1, 2, 3])), "P": str(R.choice([4, 6, 10])), "cons": cons,
                       "pull": R.random() < 0.5})

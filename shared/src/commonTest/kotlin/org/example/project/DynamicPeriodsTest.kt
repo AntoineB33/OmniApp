@@ -93,7 +93,8 @@ class DynamicPeriodsTest {
         assertTrue(fiveMinStarts.isNotEmpty(), "the 5 min period must appear at all")
         for (panel in panels) {
             val length = panel.endEpochMillis - panel.startEpochMillis
-            if (length < DynamicPeriods.STRETCH_SHORT_MILLIS) continue
+            // A 5 min break, or a 15 minute "no screen" (default_scheduler_rules.md) bars it.
+            if (length < DynamicPeriods.STRETCH_LONG_MILLIS && panel.title != pose5) continue
             for (start in fiveMinStarts.map { it + NOW }) {
                 if (start <= panel.endEpochMillis) continue
                 assertTrue(
@@ -305,15 +306,19 @@ class DynamicPeriodsTest {
 
     @Test
     fun a_pause_the_devices_observed_bars_the_5min_period_for_an_hour() {
-        // The reported anomaly (2026-08-29): both layers said "nobody unlocked" for 13 minutes and a 5-minute pose was
-        // owed twelve minutes later, inside the hour the requirements bar it in.
+        // The reported anomaly (2026-08-29): both layers said "nobody unlocked" and a 5-minute pose was owed twelve
+        // minutes later, inside the hour the rules bar it in. The pause was 13 minutes then, and a 5-minute one barred
+        // it; the rules (default_scheduler_rules.md, 2026-11-23) bar it after a 15 minute "no screen", so 16 here.
         val restEnd = NOW - 10 * MIN
-        val observed = SchedulerDomain.observedNoScreenPeriods(listOf(TaskTimeRange(restEnd - 13 * MIN, restEnd)))
+        val observed = SchedulerDomain.observedNoScreenPeriods(listOf(TaskTimeRange(restEnd - 16 * MIN, restEnd)))
         assertEquals(PeriodKinds.NO_SCREEN, observed.single().kind)
         val barred = place(periods = observed)
         val offending = starts(barred, pose5).filter { NOW + it < restEnd + HOUR }
-        assertTrue(offending.isEmpty(), "a 13-minute observed pause bars the 5 min period for an hour after it: $offending")
+        assertTrue(offending.isEmpty(), "a 16-minute observed pause bars the 5 min period for an hour after it: $offending")
         assertEquals(restEnd + HOUR - NOW, starts(barred, pose5).minOrNull())
+        // A 13-minute one is no rest: the line, rested, owes the pose an hour after it.
+        val short = SchedulerDomain.observedNoScreenPeriods(listOf(TaskTimeRange(restEnd - 13 * MIN, restEnd)))
+        assertEquals(HOUR, starts(place(periods = short), pose5).minOrNull())
     }
 
     @Test
@@ -326,7 +331,7 @@ class DynamicPeriodsTest {
                 .filter { it.title == pose5 }.map { it.startEpochMillis }
         assertEquals(NOW + HOUR, poses(emptyList()).minOrNull(), "rested at the line: the 5 min pose an hour on")
         val restEnd = NOW - 5 * MIN
-        val observed = listOf(TaskTimeRange(restEnd - 13 * MIN, restEnd))
+        val observed = listOf(TaskTimeRange(restEnd - 16 * MIN, restEnd))
         assertTrue(
             poses(observed).none { it < restEnd + HOUR },
             "the fill must bar the 5 min pose for an hour after a pause the devices observed",

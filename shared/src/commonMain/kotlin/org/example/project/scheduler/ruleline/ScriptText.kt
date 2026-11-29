@@ -139,7 +139,7 @@ private fun actionOf(text: String): Action {
 }
 
 private val SCREEN_RE = Regex("""keep (.+) with (\S+), as early as possible(?:; a chain of (.+) is its longest break)?""")
-private val SCREEN_KIND_RE = Regex("""(\S+) of (\S+) \(none within (\S+) after (?:as much (\S+)|a (\S+))\)""")
+private val SCREEN_KIND_RE = Regex("""(\S+) of (\S+) \(none within (\S+) after (?:as much (\S+)|a (\S+)(?: or (\S+) of (\S+))?)\)""")
 
 /**
  * keep K of L (none within P after as much NS | after a K), ... with NS, as early as possible[; a chain of K, ... is its
@@ -149,13 +149,21 @@ private fun screenBreaksOf(m: MatchResult, rules: RuleSet?): ScreenBreaks {
     val ns = m.groupValues[2]
     val breaks = ArrayList<Triple<String, Rational, Rational>>()
     val own = ArrayList<String>()
+    val after = LinkedHashMap<String, Rational>()
     for (part in m.groupValues[1].split("), ")) {
         val k = SCREEN_KIND_RE.matchEntire(if (part.endsWith(")")) part else "$part)")
             ?: throw IllegalArgumentException("a break like 'Break5 of 300 (none within 3600 after as much $ns)' is expected, not ${pyRepr(part)}")
         val ownOf = k.groups[5]?.value
         if (ownOf != null) {
             if (ownOf != k.groupValues[1]) throw IllegalArgumentException("a break's pause follows its own kind, not $ownOf")
-            own.add(k.groupValues[1])
+            val much = k.groups[6]?.value
+            if (much == null) {
+                own.add(k.groupValues[1])
+            } else if (k.groupValues[7] != ns) {
+                throw IllegalArgumentException("the same kind is expected, not ${k.groupValues[7]} and $ns")
+            } else {
+                after[k.groupValues[1]] = number(much)
+            }
         } else if (k.groupValues[4] != ns) {
             throw IllegalArgumentException("the same kind is expected, not ${k.groupValues[4]} and $ns")
         }
@@ -164,7 +172,7 @@ private fun screenBreaksOf(m: MatchResult, rules: RuleSet?): ScreenBreaks {
     val chain = m.groups[3]?.value?.split(",")?.map { it.trim() } ?: emptyList()
     for (k in breaks.map { it.first } + ns + chain) if (rules != null && k !in rules.order) throw IllegalArgumentException("$k is not in the rules")
     if (!breaks.map { it.first }.containsAll(chain)) throw IllegalArgumentException("a chain is of the breaks kept")
-    return ScreenBreaks(breaks, ns, chain, rules = rules, own = own)
+    return ScreenBreaks(breaks, ns, chain, rules = rules, own = own, after = after)
 }
 
 private const val PULL = """(?:, a gap ending inside (\S+) ending at its start)?"""

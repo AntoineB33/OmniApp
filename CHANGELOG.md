@@ -73,6 +73,17 @@ Check here before assuming the code matches the docs.
   "Added in window" of another (`WindowEntry.added`). A list stored before is healed on read (`healedAddedList`).
   `CategoryRowsAndAddedInTest`. Needs an app rebuild (`scripts\account3-deploy-windows.bat`).
 
+### The 5-min break follows `default_scheduler_rules.md`: an hour after a 5min break or 15 minutes of "no screen" — 2026-11-28
+
+- User: *"see docs\scheduler\default_scheduler_rules.md"* — *"a '5min break' appears … as close as possible to a '5min
+  break' or a 15 minute 'no screen' at least 1 hour after it"*. `BreakMachine.stretchBars`: one threshold, 15 minutes,
+  for both stretch bars (a 5–14 minute absence bars nothing; `STRETCH_SHORT_MILLIS` removed); the 5min break's own end
+  sets the rules' hour whatever its configured interval (`endActive`, `absorbHistory`), as the 20 s break's twenty
+  minutes. The reference's `ScreenBreaks` gains `after` (default `Break5`: 15 minutes), "none within P after a K or T
+  of NS", ported to `ruleline`; golden files regenerated with `screen_after` cases. Tests pinning the 5-minute
+  threshold now use 16-minute absences and also pin that a shorter one bars nothing. Needs an app rebuild
+  (`scripts\account3-deploy-windows.bat`).
+
 ### A break is "no screen": the 20 s break taken on return ends the rest — 2026-11-28
 
 - User: *"any screen break -> 'no screen'"* and *("no computer unlocked" or "not on computer") and ("no phone

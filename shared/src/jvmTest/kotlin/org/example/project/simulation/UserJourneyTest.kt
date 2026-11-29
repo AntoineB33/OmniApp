@@ -55,7 +55,7 @@ class UserJourneyTest {
 
     private class Account(val state: SchedulerState, val ids: Map<String, TaskId>)
 
-    private fun account(days: Int): Account {
+    private fun account(days: Int, credits: Boolean = true): Account {
         var s = SchedulerState.empty()
         fun free(list: CellListId) = s.lists[list]!!.cellIds.last()
         fun id(title: String): TaskId = s.tasks.values.first { it.title == title }.id
@@ -70,8 +70,10 @@ class UserJourneyTest {
         s = r(s, SchedulerIntent.SetTaskMinimumTime(id("Exercise"), 15))
         s = r(s, SchedulerIntent.SetTaskResilience(id("Exercise"), PeriodKinds.NO_SCREEN, 1.0))
         s = r(s, SchedulerIntent.CreatePathlessTask("Podcast run"))
-        s = r(s, SchedulerIntent.SetTaskFulfilment(id("Podcast run"), id("Exercise"), 1.0))
-        s = r(s, SchedulerIntent.SetTaskFulfilment(id("Podcast run"), id("Spanish"), 0.2))
+        if (credits) {
+            s = r(s, SchedulerIntent.SetTaskFulfilment(id("Podcast run"), id("Exercise"), 1.0))
+            s = r(s, SchedulerIntent.SetTaskFulfilment(id("Podcast run"), id("Spanish"), 0.2))
+        }
         s = r(s, SchedulerIntent.SetTaskMinimumTime(id("Podcast run"), 15))
         s = r(s, SchedulerIntent.SetTaskResilience(id("Podcast run"), PeriodKinds.NO_SCREEN, 1.0))
         // Nights nobody may run in.
@@ -109,17 +111,29 @@ class UserJourneyTest {
         SchedulerReducer.tpMode = { DynamicPeriods.MODE_AT_SCREEN }
         SchedulerReducer.noScreenEvidence = { away.filter { it.startEpochMillis < now }.toList() }
         SchedulerReducer.liveRestGap = { null }
-        SchedulerReducer.frozenScreenBreaks = { null }
         SchedulerReducer.planAbandoned = { false }
         CalendarHorizonFixture.show(DAY)
         var s = account.state
+        // The record of the breaks the line banked, stepped as the engine steps it (`SchedulerEngine.advanceBreaks`) and
+        // read by every re-plan: a pose the user took is on record, and bars the next one (default_scheduler_rules.md:
+        // an hour after a 5min break). Without it a re-plan sees only the 5 minutes away, which bars nothing.
+        var record: org.example.project.scheduler.domain.FrozenScreenBreaks? = null
+        var mode = DynamicPeriods.MODE_AT_SCREEN
+        SchedulerReducer.frozenScreenBreaks = { record }
+        fun stepBreaks() {
+            record = SchedulerDomain.stepScreenBreaks(s.screenBreaks, record, now, emptyList(), mode).record
+        }
         now = T0 + 7 * HOUR // wakes up
+        stepBreaks()
         s = r(s, SchedulerIntent.RefreshSchedule(now))
         val end = T0 + days * DAY
         var poses = 0
         var replans = 1
-        fun switchTo(mode: Int) {
-            SchedulerReducer.tpMode = { mode }
+        fun switchTo(to: Int) {
+            stepBreaks()
+            mode = to
+            SchedulerReducer.tpMode = { to }
+            stepBreaks()
             s = r(s, SchedulerIntent.SwitchTpMode(now))
         }
         while (now < end) {
@@ -131,6 +145,7 @@ class UserJourneyTest {
             val stop = minOf(now + HOUR, end, pose?.startEpochMillis ?: Long.MAX_VALUE, night?.startEpochMillis?.coerceAtLeast(now) ?: Long.MAX_VALUE)
             if (stop > now) {
                 now = stop
+                stepBreaks()
                 s = r(s, SchedulerIntent.AdvanceSchedule(now))
             }
             val leave = when {
@@ -144,6 +159,7 @@ class UserJourneyTest {
             if (leave != null) {
                 switchTo(DynamicPeriods.MODE_ON_BREAK)
                 now = minOf(leave, end)
+                stepBreaks()
                 s = r(s, SchedulerIntent.AdvanceSchedule(now))
                 switchTo(DynamicPeriods.MODE_AT_SCREEN)
             }
@@ -236,12 +252,17 @@ class UserJourneyTest {
         // The set of tasks is used where only it may run, and its credit there COUNTS (user rule 2026-11-22: "Task A can
         // have resilience 0 somewhere but a task that represents task A can have a not null resilience there";
         // `docs/scheduler_score.md` § *Sets of tasks*): Exercise is refused by the commute, but the podcast run that
-        // serves it may run there, so Exercise is still wanted there and its own runs elsewhere shrink by what the
-        // podcast gave it. Measured: Exercise 1.27x its nominal share before the rule, 1.17x with it.
-        assertTrue(
-            overlap(record("Exercise"), from, until) < 0.2 * total - 0.4 * podcast,
-            "Exercise's own runs ignore what the podcast run gave it\n$report",
-        )
+        // serves it may run there, so Exercise is still wanted there and its own runs shrink by what the podcast gave
+        // it — where the score remembers it: a lag forgets over the compensation length λ (4 h), so the shrink is in the
+        // hours after the commute, against the same week with no set of tasks. Measured 2026-11-28: 9-13 h 3.9 h -> 3.1 h,
+        // 13-23 h 10.3 h -> 10.4 h. (A weekly bound, Exercise < 0.2 total - 0.4 podcast, held by 0.09 of the podcast
+        // and broke when the journey began keeping the break record, as the engine does: the score never promised it.)
+        val off = live(account(days, credits = false), days)
+        fun offRecord(title: String) = merged(off.state.tasks.values.first { it.title == title }.record)
+        fun hours(rec: List<TaskTimeRange>, a: Int, b: Int) = (1 until days).sumOf { d -> overlap(rec, T0 + d * DAY + a * HOUR, T0 + d * DAY + b * HOUR) }
+        val after = hours(record("Exercise"), 9, 13)
+        val without = hours(offRecord("Exercise"), 9, 13)
+        assertTrue(after < 0.9 * without, "Exercise's own runs ignore what the podcast run gave it: ${after / MIN} vs ${without / MIN} min in the 4 h after the commutes\n$report")
         assertTrue(podcast >= (days - 1) * 45 * MIN, "the podcast run must fill the commutes, got ${podcast / MIN}min\n$report")
         // Off-screen time is forced on Exercise and the podcast run (they alone may fill a pose): how much of each.
         val posesTaken = lived.away.filter { it.endEpochMillis - it.startEpochMillis < HOUR }

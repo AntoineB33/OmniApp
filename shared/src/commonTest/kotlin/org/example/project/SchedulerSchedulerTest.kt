@@ -508,8 +508,9 @@ class SchedulerSchedulerTest {
     @Test
     fun a_rest_stretch_bars_the_break_that_follows_it_for_that_break_s_own_interval() {
         // What "overdue" became. There is no anchor to ask (`isScreenBreakOverdue` is gone with it): the
-        // README's bar is the rule — after a >=5-min rest stretch, no 5-min pose for an hour — so a stretch
-        // on the timeline pushes the next occurrence to at least `stretch end + 1 h`.
+        // rules' bar is the rule — after a 15 minute "no screen" (or a 5 min break), no 5-min pose for an hour
+        // (default_scheduler_rules.md) — so a stretch on the timeline pushes the next occurrence to at least
+        // `stretch end + 1 h`.
         //
         // All three breaks are configured because the bars are POSITIONAL: the shortest of the account's
         // breaks plays the README's "20s" role, the longest its "15min". One break alone is the 20 s one.
@@ -518,7 +519,7 @@ class SchedulerSchedulerTest {
         val now = 1_000_000_000_000L
 
         assertTrue(SchedulerDomain.nextScreenBreakStartMillis(breaks, pose5.title, now) != null)
-        val restEnd = now + 10 * MIN
+        val restEnd = now + 16 * MIN
         val afterRest = SchedulerDomain.nextScreenBreakStartMillis(
             breaks, pose5.title, now,
             basePeriods = listOf(

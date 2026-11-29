@@ -103,8 +103,12 @@ class ScreenBreakTakenWhileAwayTest {
     fun the_stretch_still_bars_what_comes_after_it() {
         // The pose alone, so the answer is the bar itself.
         val pose = listOf(DynamicPeriods.Spec(DynamicPeriods.LABEL_5MIN, 5 * MIN, 60 * MIN))
-        val s = live(60 * MIN, 66 * MIN, 67 * MIN, specs = pose)
-        assertEquals(66 * MIN + HOUR, BreakMachine.dueOf(s, DynamicPeriods.LABEL_5MIN, emptyList()), "one hour after the stretch ended")
+        // A 16-minute stretch is a rest (default_scheduler_rules.md: "a 15 minute 'no screen'"): the hour runs from its end.
+        val s = live(60 * MIN, 76 * MIN, 77 * MIN, specs = pose)
+        assertEquals(76 * MIN + HOUR, BreakMachine.dueOf(s, DynamicPeriods.LABEL_5MIN, emptyList()), "one hour after the stretch ended")
+        // A 6-minute one is not: the hour runs from the end of the pose taken in it.
+        val brief = live(60 * MIN, 66 * MIN, 67 * MIN, specs = pose)
+        assertEquals(65 * MIN + HOUR, BreakMachine.dueOf(brief, DynamicPeriods.LABEL_5MIN, emptyList()), "one hour after the pose ended")
     }
 
     @Test

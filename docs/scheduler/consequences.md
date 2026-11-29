@@ -1,4 +1,5 @@
 This file compiles answers to questions about the requirements. Those answers don’t bring any more information, as they directly derive from them.
 
 - Undefined optimization concepts: if the requirements don’t define the optimization concepts, then it doesn’t limit what the program must do about it.
+- When the requirements say “almost instantly” without giving a concrete time limit, it means the requirements don’t impose a concrete time limit.
 - a 20s screen break can happen as soon as the user unlocks the computer. It is because the user could have been reading a book close to its eyes the whole time the computer was locked.

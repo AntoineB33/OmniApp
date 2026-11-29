@@ -22,8 +22,9 @@ import org.example.project.scheduler.domain.DynamicPeriods.Spec
  * - *"After the end of a 20s break, no 20s break in the next 20 minutes"* and each break's own recurrence
  *   ([Spec.cadenceMillis]): applied when a break ENDS ([endActive]). The end of a 5min or a 15min break bars no 20s
  *   break (requirements, 2026-10-05).
- * - *"After a ≥5-minute of 'no screen', no 5min break in the next 1 hour; after a ≥15-minute … no 15min break in the
- *   next 2 hours"* — a stretch of "no screen" bars no 20s break either: applied when the line's stretch of "no screen" ENDS
+ * - *"A 5min break … at least 1 hour after a 5min break or a 15 minute 'no screen'; a 15min break … at least 2 hours
+ *   after a 15 minute 'no screen'"* (`docs/scheduler/default_scheduler_rules.md`; a break is "no screen") — a stretch of
+ *   "no screen" bars no 20s break either: applied when the line's stretch of "no screen" ENDS
  *   ([endStretch]). "After" is after the stretch: a break falling due INSIDE a stretch is taken there.
  * - *"Where the rules allow a continuous chain of breaks, the interval of the whole chain only contains one screen
  *   break, the longest of the chain brought to the start"*: a break falling due while another is in progress (or
@@ -453,7 +454,10 @@ object BreakMachine {
         return enter(state.copy(drag = null), spec, state.atMillis, members, emptyList(), events, conducted = false, policy = policy)
     }
 
-    /** The break the line was in ends: its labels' own bars — and, where a 20 s break was of it, the 20 s bar — are set from its end. */
+    /**
+     * The break the line was in ends: its labels' own bars — and, where a 20 s or a 5 min break was of it, the rules' own
+     * bar for it (20 minutes, an hour) — are set from its end.
+     */
     private fun endActive(
         state: State,
         byLabel: Map<String, Spec>,
@@ -469,6 +473,12 @@ object BreakMachine {
         }
         if (LABEL_20S in a.members && LABEL_20S in bars) {
             bars[LABEL_20S] = maxOf(bars.getValue(LABEL_20S), a.endMillis + DynamicPeriods.BAR_20S_AFTER_20S_MILLIS)
+        }
+        // *"A 5min break … at least 1 hour after a 5min break"* (default_scheduler_rules.md): the rules' own hour, whatever
+        // interval the break is configured with — as the 20 s break's twenty minutes. (A 5-minute stretch barred it
+        // until 2026-11-28; the rules' stretch is 15 minutes, so the 5min break's own end is what bars it now.)
+        if (DynamicPeriods.LABEL_5MIN in a.members && DynamicPeriods.LABEL_5MIN in bars) {
+            bars[DynamicPeriods.LABEL_5MIN] = maxOf(bars.getValue(DynamicPeriods.LABEL_5MIN), a.endMillis + DynamicPeriods.BAR_5MIN_AFTER_STRETCH_MILLIS)
         }
         var s = state.copy(active = null, bars = bars)
         if (effectiveMode(s) == MODE_AT_SCREEN) s = endStretch(s, chains)
@@ -492,17 +502,16 @@ object BreakMachine {
         )
     }
 
-    /** The requirements' two stretch bars for a stretch of "no screen" `[a, b)`. */
+    /**
+     * The requirements' two stretch bars for a stretch of "no screen" `[a, b)` (`docs/scheduler/default_scheduler_rules.md`):
+     * after a 15 minute "no screen", no 5min break for an hour and no 15min break for two. A shorter stretch bars
+     * nothing — the 5min break's other bar is a 5min break itself, set at its end ([endActive]).
+     */
     fun stretchBars(bars: Map<String, Long>, a: Long, b: Long): Map<String, Long> {
-        val length = b - a
-        if (length < DynamicPeriods.STRETCH_SHORT_MILLIS) return bars
+        if (b - a < DynamicPeriods.STRETCH_LONG_MILLIS) return bars
         val out = bars.toMutableMap()
         out[DynamicPeriods.LABEL_5MIN]?.let { out[DynamicPeriods.LABEL_5MIN] = maxOf(it, b + DynamicPeriods.BAR_5MIN_AFTER_STRETCH_MILLIS) }
-        if (length >= DynamicPeriods.STRETCH_LONG_MILLIS) {
-            out[DynamicPeriods.LABEL_15MIN]?.let {
-                out[DynamicPeriods.LABEL_15MIN] = maxOf(it, b + DynamicPeriods.BAR_15MIN_AFTER_LONG_MILLIS)
-            }
-        }
+        out[DynamicPeriods.LABEL_15MIN]?.let { out[DynamicPeriods.LABEL_15MIN] = maxOf(it, b + DynamicPeriods.BAR_15MIN_AFTER_LONG_MILLIS) }
         return out
     }
 
@@ -613,6 +622,10 @@ object BreakMachine {
             if (label != null && cadence != null) bars[label] = maxOf(bars[label] ?: Long.MIN_VALUE, end + cadence)
             if ((label == null || label == LABEL_20S) && LABEL_20S in bars) {
                 bars[LABEL_20S] = maxOf(bars.getValue(LABEL_20S), end + DynamicPeriods.BAR_20S_AFTER_20S_MILLIS)
+            }
+            // (the rules' hour after a 5min break, as [endActive] sets it)
+            if (label == DynamicPeriods.LABEL_5MIN && DynamicPeriods.LABEL_5MIN in bars) {
+                bars[DynamicPeriods.LABEL_5MIN] = maxOf(bars.getValue(DynamicPeriods.LABEL_5MIN), end + DynamicPeriods.BAR_5MIN_AFTER_STRETCH_MILLIS)
             }
         }
         for (b in banked) if (b.endMillis <= x && b.endMillis > b.startMillis) afterBreak(b.label, b.endMillis)

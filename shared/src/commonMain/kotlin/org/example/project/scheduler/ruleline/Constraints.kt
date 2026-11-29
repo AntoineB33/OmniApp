@@ -983,7 +983,9 @@ class Breaks(val brk: String = "Break15", val ns: String = "NoScreen", val lengt
  * as allowed, the longer of two that could start at the same position; none of a kind within its pause after as
  * much "no screen" — a kind in [own] only after a break of its own kind or one it fell due in (it joined it: OmniApp's
  * 20 s break, barred 20 minutes after a 20 s break or the 5min break it fell due during, and by nothing else, so one
- * comes on return from any absence); a break never overlaps nor
+ * comes on return from any absence) — a kind in [after], after a break of its own kind or that much "no screen"
+ * (OmniApp's 5min break: an hour after a 5min break or a 15 minute "no screen", so a 5-14 minute absence bars
+ * nothing); a break never overlaps nor
  * touches another or a ruled-out position; one that would start inside a "no screen" period with no break yet
  * starts at its start; [chain]: a chain of those kinds is its longest break.
  */
@@ -997,13 +999,16 @@ class ScreenBreaks(
     chain: Collection<String> = listOf("Break5", "Break15"),
     var rules: RuleSet? = null,
     own: Collection<String> = listOf("Break20s"),
+    after: Map<String, Rational> = mapOf("Break5" to Rational.of(15 * 60)),
 ) : Constraint {
     val kindsOf: List<Triple<String, Rational, Rational>> = breaks.toList()
     val chain: Set<String> = chain.toSet()
     val own: Set<String> = own.toSet() intersect kindsOf.map { it.first }.toSet()
+    val after: Map<String, Rational> = after.filterKeys { k -> kindsOf.any { it.first == k } && k !in this.own }
 
     init {
         require(kindsOf.isNotEmpty() && kindsOf.none { it.second.sign <= 0 || it.third.sign < 0 }) { "breaks: (kind, length > 0, pause >= 0), at least one" }
+        require(this.after.values.all { it.sign > 0 }) { "after: (kind, length of no screen > 0)" }
     }
 
     override val cycle: Rational get() = kindsOf.maxOf { it.second + it.third }
@@ -1013,7 +1018,12 @@ class ScreenBreaks(
     }
 
     override fun toString(): String {
-        val parts = kindsOf.joinToString(", ") { (k, l, p) -> "$k of ${fmtNum(l)} (none within ${fmtNum(p)} after " + (if (k in own) "a $k)" else "as much $ns)") }
+        fun bar(k: String) = when {
+            k in own -> "a $k)"
+            k in after -> "a $k or ${fmtNum(after.getValue(k))} of $ns)"
+            else -> "as much $ns)"
+        }
+        val parts = kindsOf.joinToString(", ") { (k, l, p) -> "$k of ${fmtNum(l)} (none within ${fmtNum(p)} after " + bar(k) }
         val ch = if (chain.isNotEmpty()) "; a chain of ${chain.sorted().joinToString(", ")} is its longest break" else ""
         return "keep $parts with $ns, as early as possible$ch"
     }
@@ -1079,11 +1089,11 @@ class ScreenBreaks(
             }
         }
         placed.sortBy { it.second }
-        // (an [own] kind: its breaks that ended before the chip, within its pause: what bars it there)
+        // (an [own] or [after] kind: its breaks that ended before the chip, within its pause: what bars it there)
         val past = ArrayList<Triple<Int, Pos, Pos>>()
         for ((i, kk) in kindsOf.withIndex()) {
             val (k, l, p) = kk
-            if (k !in own) continue
+            if (k !in own && k !in after) continue
             for (iv in state.line.presence(k).on(c - l - p - 1, c).intervals) if (!(iv.lo < c && c < iv.hi)) past.add(Triple(i, iv.lo, iv.hi))
         }
         val key = listOf(c, known, ruled, placed.toList(), past.toList())
@@ -1157,18 +1167,21 @@ class ScreenBreaks(
         fun allowed(i: Int, t0: Pos): Pos {
             val (kind, l, pp) = k[i]
             val mine = kind in own
+            val enough = after[kind] ?: l // (as much "no screen" as bars it)
             var t = t0
             var changed = true
             while (changed) {
                 checkpoint()
                 changed = false
-                if (mine) { // (its pause: after a break of its own kind, or one it fell due in, and nothing else)
+                if (mine || kind in after) { // (its pause after a break of its own kind)
                     for ((_, pa, pe) in past.filter { it.first == i } + recent(t - pp - 1).filter { it.first == i }) {
                         if (pe <= t && t < pe + pp) {
                             t = pe + pp
                             changed = true
                         }
                     }
+                }
+                if (mine) { // (an own kind: or after one it fell due in, and nothing else)
                     for ((j, pa, pe) in recent(t)) {
                         if (j != i && pa <= t && t <= pe) { // (due inside another break, or at its end: it joined it)
                             t = pe + pp
@@ -1177,7 +1190,7 @@ class ScreenBreaks(
                     }
                 }
                 for ((a, e) in periods(t - w, t + l + 1)) {
-                    val lng = (e - a).x >= l
+                    val lng = (e - a).x >= enough
                     if (lng && e < t && t < e + pp && !mine) {
                         t = e + pp
                         changed = true
