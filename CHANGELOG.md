@@ -11,6 +11,24 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### The hour before bed stands at a line still at a screen — 2026-11-29
+
+- `docs/scheduler/consequences.md`: *"if the user is still on the computer but bed time is in 10 minutes, then with
+  the default set of rules the next 10 minutes are scheduled with '1h before bed'"*. The rules file, now written as
+  element rules, has the hour as `"sleep" 100% → on [now, +∞): "1h before bed" 100% on [l - 1h, l)` (clipped at the
+  line) and no rule tying it to a screen. So `before bed` no longer gives way ahead of a mode-1 line
+  (`SchedulerDomain.givesWayToLineAtScreen`, read by `retractsAtLine` and the mode-1 branch's carriers): no run is
+  held at the line in the hour, a task resilient to it still works through it. Its no-screen companion and the night
+  still give way as before (user rules 2026-10-01, 2026-11-06); the record behind the line is still carved from the
+  devices' evidence (`retractOverAtScreenPast`). Replaces the 2026-10-01 rule for the hour.
+- The rest of the rewrite (`r`, `l(E, t)`, earliest-position placement, `unless contradicted by user edits`, the
+  percentage rules, the scheduler-restricted list) states what `BreakMachine` already applies: each gap measured from
+  the END of its interval, one break for all the past `i` (they all land at `max(…, now)`), the all-shut pull to the
+  period's start. No change there. The rule language itself (`ruleline`, off in the app) follows its reference
+  `line_manager`, which does not have these constructs yet.
+- Tests: `SleepWindowNoIdlingTest.the_wind_down_hour_stands_at_a_line_still_at_a_screen` (was `…_retracts_…`),
+  `a_line_reaching_bedtime_at_a_screen_…` from the night's start. No persisted shape, SQLite or Supabase change.
+
 ### A set of tasks' credit counts whole where its task is refused — 2026-11-29
 
 - `docs/scheduler_score.md` § *Sets of tasks*: where task `j` itself is refused (`μ_j = 0`) and a run of `X` serves it
