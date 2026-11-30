@@ -23,19 +23,26 @@ C can be:
 - 80% with only B
 
 There are "element rules". In an element rule, there are two sides:
-- The left side is a boolean expression manipulating element types and percentages, optionally constrained by the duration of the maximal continuous interval i that meets the expression (e.g., duration >= 15min).
-- The right side is an expression with "and", "or", and intervals of elements with percentages. The positions of those intervals are relative to p (a position where the left side is met), l (the left edge, bound or unbound, of the maximal continuous interval i containing p), or r (the right edge, bound or unbound, of i).
+- The left side is a boolean expression manipulating element types and percentages. Any sub-expression may be constrained by the duration of the maximal continuous interval that meets that sub-expression (e.g., `(A 100%, duration >= 15min)`). The left side may also include window predicates checking whether an (optionally duration-constrained) expression is present or absent in an interval relative to `p`, `l`, `r`, or `now` (the current position of the chip) — where an interval is "present" in a window if at least one of its points lies in that window. A window predicate may optionally exclude intervals placed by the same rule instance so that redirected placements inside the checked window remain justified rather than self-canceling.
+- The right side is an expression built from:
+  - `"and"`, `"or"`, and intervals of elements with percentages, positioned relative to `p` (a position where the left side is met), `l` (the left edge, bound or unbound, of the maximal continuous interval `i` containing `p`), `r` (the right edge, bound or unbound, of `i`), or `now`.
+  - Domain and non-contradiction clipping: a right-side interval (or rule) may be restricted to a domain such as `[now, +∞)` and/or marked `where non-contradicting user edits`. When clipped, the element is placed only on the points of the target interval inside the domain that do not contradict user edits, rather than altering the left-side elements or refusing the edit.
+  - Earliest-valid placement (`first t >= anchor where condition: ...`): places an element interval starting at the leftmost position `t` (closest from the right) at or after one or more lower bounds (e.g., `max(r + 20min, now)`), such that `t` and the placed interval (respecting its duration constraint) satisfy the stated condition and do not contradict user edits. If no such position `t` exists, nothing is placed.
+  - Conditional branching (`let t = ...; if expr at t then ... else ...`): evaluates a candidate position `t`, tests whether a boolean expression `expr` holds at `t`, and may reference `l(expr, t)` or `r(expr, t)` (the left or right edge of the maximal continuous interval of `expr` containing `t`) in the resulting placement.
 
-Element types may also have duration constraints specifying the exact or minimum length of every maximal continuous interval of that element.
+Element types may also have:
+- Duration constraints specifying the exact or minimum length of every maximal continuous interval of that element.
+- Placement restrictions specifying that the element cannot be placed by the generated script outside of a designated set of element rules (it may still be placed by user edits, mode rules, or those designated rules).
 
 Examples:
 - A → B 100%
 - A → B 0%
 - A & B → C 45% 3 units on the left
 - A or B → C 100% 2 units on the right of l or D 100% 3 units on the left
+- A 100% & no (A 100%) in (r, r + 10min) → first t >= max(r + 10min, now) where valid: A 100% on [t, t + 1min)
 
-The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness
-If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that choses first is the closest to 0, and the one to the right if two positions are equally close to 0. If the solver hits a repeating cycle OR exceeds $N$ consecutive $\varepsilon$-steps at the same real coordinate, switch to small interval lengths chosen from the context.
+The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness.
+If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, the leftmost operand (leftmost in the expression) that can be chosen is chosen. Earliest-valid placement (`first t >= ...`) is always deterministic and is not overridden by optimization goals. The position that chooses first is the closest to 0, and the one to the right if two positions are equally close to 0. If the solver hits a repeating cycle OR exceeds $N$ consecutive $\varepsilon$-steps at the same real coordinate, switch to small interval lengths chosen from the context.
 
 A position is a real number x or x + kε, with k a non-zero integer and ε an infinitely small positive distance: x + ε is after x and before every real number greater than x. When a rule needs the first position after x, it uses x + ε.
 Example: "A → B or C", "B → E", "B → no E on (0, 1] of l", A on [0, 2]: B is at 0 and at 1 + ε.
@@ -55,6 +62,7 @@ The "rules generator" takes the current state of the line and the chip's positio
 A generated script must never:
 - Change the left side of the chip.
 - Remove elements added by the user. It can however remove elements indirectly added by the user through the rules, without removing the user-added elements themselves.
+- Place elements with a placement restriction outside of the rules designated to place them.
 At the absolute start of the program, the generated script is only an instruction to run the rules generator once as soon as possible. The generated script is changed only when the generator finds a new one or the user or the generated script itself edits it. If the generator is called to run again while it is already running, the previous run is cancelled and the new one starts.
 
 The rules generator must be able to resume its run after a program sleep.
