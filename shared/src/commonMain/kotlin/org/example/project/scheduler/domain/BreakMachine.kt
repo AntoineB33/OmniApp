@@ -45,6 +45,9 @@ import org.example.project.scheduler.domain.DynamicPeriods.Spec
  *   `max(start, line)`. The known periods ahead ([chainsOf]) and a mode-2 stretch of the line are such periods. Every
  *   due of the label falling in one period is put at that one position, so the period has one break of the label
  *   ([State.taken]); a later due of it inside the same period is met by it.
+ * - (R5)/(R6)'s left side, `no ("no screen" 100%, duration >= 15min) in (r, r + gap)`: a pose due inside a period of
+ *   "no screen" lasting 15 minutes or more is not placed — that period is in its `i`'s window, and its own end anchors
+ *   the next due ([placeOf]). So the pull above only ever applies to a shorter all-shut period.
  * - The 5min and the 15min breaks carry no mode condition: a line at a screen ENTERS a break where it falls (no drag).
  *
  * ### What it is not
@@ -190,7 +193,11 @@ object BreakMachine {
     fun nextEventMillis(state: State, chains: List<Span>, specs: List<Spec>, policy: Policy = Policy.HOLD): Long? {
         var next: Long? = activesOf(state).minOfOrNull { it.endMillis }
         for (spec in specs) {
-            val due = dueOf(state, spec.label, chains) ?: continue
+            // A due that places nothing is still armed where it falls, so the line drops it there ([prune]) — not later,
+            // under a mode that would have placed it.
+            val due = dueOf(state, spec.label, chains)
+                ?: duesOf(state)[spec.label]?.firstOrNull()?.takeIf { it > state.atMillis && state.drag?.label != spec.label }
+                ?: continue
             if (next == null || due < next) next = due
         }
         return next
@@ -219,6 +226,14 @@ object BreakMachine {
         periodAt(state, d, chains)?.let { if (state.taken[label] == it.startMillis) return null }
         val period = periodAt(state, q, chains) ?: return q
         if (state.taken[label] == period.startMillis) return null // (the period's one break of this label meets it)
+        // (R5)/(R6)'s left side: `no ("no screen" 100%, duration >= 15min) in (r, r + gap)`. A due inside a period of
+        // "no screen" lasting 15 minutes has such a period in its window (it started after r, or r would be inside it):
+        // the `i` that made it places nothing, and the period's own end anchors the next one. Decided where the line
+        // gets there — a line still at a screen inside it has its "no screen" given way, and the break falls at the line.
+        if (period.endMillis - period.startMillis >= DynamicPeriods.STRETCH_LONG_MILLIS) {
+            if (period.startMillis > at) return q
+            if (state.baseMode == MODE_AWAY) return null
+        }
         return maxOf(at, period.startMillis)
     }
 
@@ -517,8 +532,13 @@ object BreakMachine {
             val p = chainAt(shut, d) ?: return false
             return banked.any { it.label == label && it.startMillis >= p.startMillis && it.startMillis < p.endMillis && it.startMillis <= x }
         }
+        // (R5)/(R6): a pose due inside 15 minutes of observed "no screen" had it in its window — it placed nothing ([placeOf]).
+        val observed = chainsOfSpans(stretches + listOfNotNull(ongoingFrom?.let { Span(it, x) }))
+        fun inLongRest(d: Long): Boolean = chainAt(observed, d)?.let { it.endMillis - it.startMillis >= DynamicPeriods.STRETCH_LONG_MILLIS } == true
         return dues.mapValues { (label, list) ->
-            listOfNotNull(list.maxOrNull()).filter { it > (last[label] ?: Long.MIN_VALUE) && (label == LABEL_20S || !metInPeriod(label, it)) }
+            listOfNotNull(list.maxOrNull()).filter {
+                it > (last[label] ?: Long.MIN_VALUE) && (label == LABEL_20S || (!metInPeriod(label, it) && !inLongRest(it)))
+            }
         }
     }
 

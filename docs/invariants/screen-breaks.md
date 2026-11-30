@@ -68,7 +68,13 @@ persisted keys.
     `]line; line + 20s]`) and takes it where the mode leaves 2. It is the ONE break ever held (`DynamicPeriods.dragsAt`).
   - **The 5 and 15 minute breaks carry no mode condition**: a line enters them where they fall, at a screen too, and a
     line at a screen inside one is covered (mode 3 by `BreakMachine.effectiveMode`). Nothing removes one.
-  - **The pull** (`BreakMachine.dueOf`): a 5 or 15 minute break due inside an all-shut period starts at `max(period
+  - **A long "no screen" in the window places nothing** (R5/R6's left side, `no ("no screen" 100%, duration >= 15min)
+    in (r, r + gap)`; `BreakMachine.placeOf`, 2026-11-30): a 5 or 15 minute break due inside a period of "no screen" of
+    15 minutes or more — a known one ahead (the night), or a mode-2 stretch of the line — is NOT placed: that period is
+    in its `i`'s window, and the period's own end anchors the next due. Decided where the line gets there (the due is
+    still armed, `nextEventMillis`): a line still at a screen inside a known period has its "no screen" given way, and
+    the break falls at the line. Until 2026-11-30 the pull below put both poses at the start of every night.
+  - **The pull** (`BreakMachine.dueOf`): a 5 or 15 minute break due inside a SHORTER all-shut period starts at `max(period
     start, line)`. The all-shut periods are the known no-screen periods ahead (`chainsOf`, a prediction expects every
     device shut there: `expectedModeAt` is mode 2 in them) and a mode-2 stretch of the line. Every due of a kind falling
     in one period is met by the period's one break of that kind (`State.taken`) — in history too
@@ -82,9 +88,8 @@ persisted keys.
   a break is dragged — the instant each other break's due comes within its reach. The runtime compares the line with
   that one instant and does nothing before it. A mode edge and a history rewrite are triggers of their own.
 - **Banked the moment the line enters it, and never moved** (`SchedulerDomain.stepScreenBreaks`, `FrozenScreenBreaks`,
-  requirements § *frozen past*). `Event.Started` banks the whole break from its start; `Event.Grew` re-banks it as the
-  longer one; the one removal is the requirements' own exception — a POSE a line switching to mode 1 is inside
-  (`Event.Removed`): it is un-banked and owed again. **The calendar draws the past from this record and nothing
+  requirements § *frozen past*). `Event.Started` banks the whole break from its start. Nothing un-banks one (the removal of a
+  pose a mode-1 line is inside, `Event.Removed`, went 2026-11-29 with the rules rewrite). **The calendar draws the past from this record and nothing
   else** (`takenScreenBreakPanels`, bisected to the visible window). A first banking invents no past: nothing is banked
   behind the line's first moment.
   - **The machine is persisted with the front** (`FrozenScreenBreaks.machine`, `screen_break_front.machine`, schema v17

@@ -11,6 +11,23 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### A pose due in a long "no screen" is not placed — 2026-11-30
+
+- `docs/scheduler/default_scheduler_rules.md` (R5)/(R6), left side: `no ("5min break" or ("no screen", duration >= 15min))
+  in (r, r + 1h)` / `no ("no screen", duration >= 15min) in (r, r + 2h)`. The machine pulled a 5min and a 15min break
+  due inside any known no-screen period to its start — both poses at the start of every night, and a pose entered
+  while every device was shut for hours. Such a period is in the due's window, so the `i` places nothing and the
+  period's end anchors the next one (`BreakMachine.placeOf`). The pull stays for an all-shut period shorter than 15
+  minutes. A cancelled due is still armed where it falls (`nextEventMillis`), so the line drops it there rather than
+  placing it later; a line still at a screen inside a known period gets its break at the line, as before.
+- Tests: `BreakMachineTest.a_pose_due_in_a_long_no_screen_period_ahead_is_not_placed` (was `…_starts_at_its_start…`),
+  `…_short_all_shut_period_ahead_starts_at_its_start`, `…_while_every_device_is_shut_for_15_minutes_is_not_placed`;
+  `ScreenBreakChainPullBackTest`, `FrozenScreenBreaksTest`, `PoseWindowRulesTest`, `TpModeTest` moved to the rules'
+  answer. A re-run's rebuild drops a pose due inside 15 minutes of observed "no screen" too (`historyDues`), or a wake
+  after a night away entered the night's 15min break at the landing (`WakeJourneyNoIdlingTest`).
+- Persisted: no shape change; a due a row carries inside such a period is dropped where the line passes it. No SQLite
+  or Supabase change.
+
 ### The hour before bed stands at a line still at a screen — 2026-11-29
 
 - `docs/scheduler/consequences.md`: *"if the user is still on the computer but bed time is in 10 minutes, then with

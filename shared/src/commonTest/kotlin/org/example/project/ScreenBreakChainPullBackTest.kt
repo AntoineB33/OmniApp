@@ -62,7 +62,8 @@ class ScreenBreakChainPullBackTest {
 
     @Test
     fun an_all_shut_period_ahead_pulls_a_pose_due_in_it_onto_its_start_but_not_a_20s_break() {
-        val period = Span(20 * MIN, 40 * MIN)
+        // Shorter than 15 minutes: a period of 15 minutes or more in (r, r + 1h) places no pose at all (R5's left side).
+        val period = Span(20 * MIN, 30 * MIN)
         val s = BreakMachine.initial(0L, specs).copy(dues = mapOf(DynamicPeriods.LABEL_5MIN to listOf(25 * MIN), DynamicPeriods.LABEL_20S to listOf(25 * MIN)))
         assertEquals(20 * MIN, BreakMachine.dueOf(s, DynamicPeriods.LABEL_5MIN, listOf(period)))
         assertEquals(25 * MIN, BreakMachine.dueOf(s, DynamicPeriods.LABEL_20S, listOf(period)), "the pull is the 5 and 15 minute breaks' rule")
@@ -120,7 +121,9 @@ class ScreenBreakChainPullBackTest {
             }
             return record!!.breaks.filter { it.label in poseLabels && it.startMillis >= t0 }
         }
-        for (mode in listOf(MODE_AT_SCREEN, MODE_AWAY, MODE_ON_BREAK)) {
+        // (Not mode 2 held for hours: every device shut that long is itself 15 minutes of "no screen" in each pose's
+        // window, so the rules place none — `a_pose_falling_due_while_every_device_is_shut_for_15_minutes_is_not_placed`.)
+        for (mode in listOf(MODE_AT_SCREEN, MODE_ON_BREAK)) {
             val elapsed = banked(mode)
             assertTrue(elapsed.isNotEmpty(), "mode $mode: the poses are banked where they happened")
             assertTrue(elapsed.all { it.endMillis - it.startMillis in setOf(5 * MIN, 15 * MIN) }, "each keeps its length")

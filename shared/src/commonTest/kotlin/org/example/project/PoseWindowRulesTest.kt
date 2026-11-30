@@ -102,9 +102,9 @@ class PoseWindowRulesTest {
 
     @Test
     fun the_environment_reaches_the_rules() {
-        // The set is a function of the same environment the fill and the cue sweep are handed. A no-screen period ahead
-        // takes every pose falling due in it at its own start — both kinds there, overlapping (default_scheduler_rules.md:
-        // no chain rule) — and is the i the next ones count from — so the server is told exactly that.
+        // The set is a function of the same environment the fill and the cue sweep are handed. A no-screen period ahead of
+        // 15 minutes or more is in the window of every pose falling due in it (R5/R6's left side): none is placed there,
+        // and it is the i the next ones count from — so the server is told exactly that.
         val night =
             listOf(
                 org.example.project.scheduler.domain.RestrictivePeriod(
@@ -115,8 +115,8 @@ class PoseWindowRulesTest {
             )
         val rules = SchedulerDomain.poseWindowsBetween(breaks, NOW, basePeriods = night, frozen = anchoredRecord(NOW, breaks))
         val inside = rules.filter { it.startMillis >= NOW + 90 * MIN && it.startMillis < NOW + 12 * HOUR }
-        assertEquals(listOf(NOW + 90 * MIN), inside.map { it.startMillis }.distinct(), "the poses, at the period's start: $rules")
-        assertEquals(setOf(SchedulerDomain.FIVE_MIN_BREAK_KEY, SchedulerDomain.FIFTEEN_MIN_BREAK_KEY), inside.map { it.key }.toSet())
+        assertEquals(emptyList(), inside, "no pose in the period: $rules")
+        assertTrue(rules.any { it.startMillis >= NOW + 13 * HOUR }, "the period's end anchors the next: $rules")
         assertTrue(rules.none { it.startMillis in NOW + 12 * HOUR until NOW + 13 * HOUR }, "and the stretch bars the next")
     }
 }

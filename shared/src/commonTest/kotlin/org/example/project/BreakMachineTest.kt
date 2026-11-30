@@ -161,23 +161,41 @@ class BreakMachineTest {
     }
 
     @Test
-    fun a_pose_due_in_an_all_shut_period_ahead_starts_at_its_start_and_is_its_one_break() {
+    fun a_pose_due_in_a_long_no_screen_period_ahead_is_not_placed() {
+        // (R5)/(R6): the night is "no screen" for 15 minutes and more inside (r, r + gap) — the `i` that made the due
+        // places nothing, and the night's own end anchors the next break.
         val night = Span(T0 + 90 * MIN, T0 + 9 * HOUR)
         val chains = listOf(night)
         val s = withDues(T0, LABEL_20S to T0 + 20 * MIN, LABEL_5MIN to T0 + 2 * HOUR, LABEL_15MIN to T0 + 2 * HOUR)
         val placed = BreakMachine.predictExpected(s, T0 + 12 * HOUR, chains, specs)
         val inNight = placed.filter { it.startMillis >= night.startMillis && it.startMillis < night.endMillis }
-        assertEquals(
-            setOf(BreakMachine.Placed(LABEL_15MIN, night.startMillis, night.startMillis + 15 * MIN), BreakMachine.Placed(LABEL_5MIN, night.startMillis, night.startMillis + 5 * MIN)),
-            inNight.toSet(),
-            "$placed",
-        )
+        assertEquals(emptyList(), inNight, "$placed")
         // The 20s break falling in the night waits for it to end, and ends the rest: the poses an hour after it.
         val after = placed.filter { it.startMillis >= night.endMillis }
         assertEquals(night.endMillis, after.first { it.label == LABEL_20S }.startMillis)
         val rested = night.endMillis + len(LABEL_20S)
         assertEquals(rested + HOUR, after.first { it.label == LABEL_5MIN }.startMillis)
         assertEquals(rested + 2 * HOUR, after.first { it.label == LABEL_15MIN }.startMillis)
+    }
+
+    @Test
+    fun a_pose_due_in_a_short_all_shut_period_ahead_starts_at_its_start() {
+        // (R5)'s else-less branch: all shut at t, shorter than 15 minutes — the break goes to the period's start.
+        val shut = Span(T0 + 115 * MIN, T0 + 125 * MIN)
+        val s = withDues(T0, LABEL_5MIN to T0 + 2 * HOUR)
+        val placed = BreakMachine.predictExpected(s, T0 + 3 * HOUR, listOf(shut), specs)
+        assertEquals(shut.startMillis, placed.first { it.label == LABEL_5MIN }.startMillis, "$placed")
+    }
+
+    @Test
+    fun a_pose_falling_due_while_every_device_is_shut_for_15_minutes_is_not_placed() {
+        // The line itself is the long "no screen": it is in (r, r + 1h), so the due places nothing; its end anchors.
+        val s = withDues(T0, LABEL_5MIN to T0 + 20 * MIN, mode = MODE_AWAY)
+        val events = ArrayList<Event>()
+        val away = run(s, T0 + 40 * MIN, events = events)
+        assertTrue(events.none { it is Event.Started }, "$events")
+        val back = run(BreakMachine.switchMode(away, MODE_AT_SCREEN, emptyList(), specs), T0 + 41 * MIN)
+        assertEquals(listOf(T0 + 40 * MIN + HOUR), BreakMachine.duesOf(back)[LABEL_5MIN])
     }
 
     @Test
