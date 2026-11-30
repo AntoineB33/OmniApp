@@ -2229,6 +2229,21 @@ object SchedulerDomain {
         return (FLIP_REPLAN_SCALE_MILLIS * (1.0 - share) / share).toLong().coerceIn(FLIP_REPLAN_MIN_MILLIS, FLIP_REPLAN_MAX_MILLIS)
     }
 
+    /**
+     * **When the run a flip at [flipAtMillis] armed starts**: [flipReplanDelayMillis] after the flip, and — so a line
+     * flapping between the mode classes never keeps the big scheduler busy more than `q` of the time — no sooner than the
+     * last run from scratch's own work ([lastRunWorkMillis], ended at [lastRunEndedAtMillis]) times `(1−q)/q` after it
+     * ended. Never later than [FLIP_REPLAN_MAX_MILLIS] after the flip: the script always asks again.
+     */
+    fun flipReplanDueMillis(flipAtMillis: Long, q: Double, lastRunEndedAtMillis: Long?, lastRunWorkMillis: Long): Long {
+        val byFlip = flipAtMillis + flipReplanDelayMillis(q)
+        if (lastRunEndedAtMillis == null || lastRunWorkMillis <= 0L) return byFlip
+        val share = if (q.isNaN()) 0.0 else q.coerceIn(0.0, 1.0)
+        val rest = if (share <= 0.0) FLIP_REPLAN_MAX_MILLIS else (lastRunWorkMillis * (1.0 - share) / share).toLong()
+        val byDuty = minOf(lastRunEndedAtMillis + rest, flipAtMillis + FLIP_REPLAN_MAX_MILLIS)
+        return maxOf(byFlip, byDuty)
+    }
+
     /** The scale of [flipReplanDelayMillis]: five minutes at `q = 0.5`. */
     const val FLIP_REPLAN_SCALE_MILLIS: Long = 5L * 60 * 1000
 
@@ -7033,11 +7048,13 @@ object SchedulerDomain {
      * launch keeps it and only extends it; false when no plan was made, when the rules moved after the last re-plan
      * (an edit the app closed inside the debounce of, a rule an older build or a pull changed). A task-tree
      * transition the line crossed while the app was closed is no reason: the plan was made under the rule state in
-     * force at every instant of it (`ScheduleFill.run`), so it holds.
+     * force at every instant of it (`ScheduleFill.run`), so it holds. A plan a flip LAID ([org.example.project.scheduler.state.PlanBasis.bigRunOwed]) is
+     * not kept either: the big scheduler still owes it a run, and the wait the flip armed did not outlive the process.
      */
     @Suppress("UNUSED_PARAMETER")
     fun planHoldsAtLaunch(state: SchedulerState, nowMillis: Long): Boolean {
         val basis = state.planBasis ?: return false
+        if (basis.bigRunOwed) return false
         return basis.signature == schedulingSignature(state)
     }
 

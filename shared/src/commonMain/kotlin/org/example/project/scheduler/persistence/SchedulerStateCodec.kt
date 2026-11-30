@@ -677,7 +677,7 @@ object SchedulerStateCodec {
             },
             showReminders = showReminders,
             calendarDayMode = calendarDayMode,
-            planBasis = planBasis?.let { PersistedPlanBasis(it.signature, it.madeAtMillis) },
+            planBasis = planBasis?.let { PersistedPlanBasis(it.signature, it.madeAtMillis, it.bigRunOwed) },
             // The persisted key keeps the name it was written under when the voice was the look-away cue's
             // alone; the field it decodes into now governs every notification's spoken half. Renaming the key
             // would make an older build on the same account read the payload as "voice on" and an older
@@ -1419,7 +1419,7 @@ object SchedulerStateCodec {
                 },
             showReminders = showReminders,
             calendarDayMode = calendarDayMode,
-            planBasis = planBasis?.let { PlanBasis(it.signature, it.madeAtMillis) },
+            planBasis = planBasis?.let { PlanBasis(it.signature, it.madeAtMillis, it.bigRunOwed) },
             notificationVoiceEnabled = lookAwayVoiceEnabled,
             notificationsEnabled = notificationsEnabled,
             // PRD §4: three generations, all readable. A payload written before the "Default sub-tree"
@@ -2060,6 +2060,8 @@ private data class PersistedNotificationEntry(
 private data class PersistedPlanBasis(
     val signature: Int,
     val madeAtMillis: Long,
+    // A plan laid at a mode flip, still owed a run of the big scheduler (2026-11-30). Absent before: a searched plan.
+    val bigRunOwed: Boolean = false,
 )
 
 @Serializable

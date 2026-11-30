@@ -159,6 +159,40 @@ class RestartKeepsPlanTest {
     }
 
     @Test
+    fun a_basis_written_before_the_owed_flag_decodes_as_a_searched_plan_and_the_flag_round_trips() {
+        val owed = SchedulerState.empty().copy(planBasis = PlanBasis(signature = 42, madeAtMillis = T0, bigRunOwed = true))
+        assertEquals(owed.planBasis, SchedulerStateCodec.decodeSnapshot(SchedulerStateCodec.encodeSnapshot(owed))!!.planBasis)
+        // The basis as a build before 2026-11-30 wrote it: no flag.
+        val snapshot = SchedulerStateCodec.encodeSnapshot(owed.copy(planBasis = PlanBasis(42, T0)))
+        val older = snapshot.copy(statePayload = snapshot.statePayload.replace(Regex(""","?bigRunOwed":(true|false)"""), ""))
+        assertFalse(older.statePayload.contains("bigRunOwed"))
+        assertEquals(PlanBasis(42, T0, bigRunOwed = false), SchedulerStateCodec.decodeSnapshot(older)!!.planBasis)
+    }
+
+    @Test
+    fun a_plan_a_mode_flip_laid_is_re_planned_at_launch() = runTest {
+        // The flip lays the instant schedule's policy and arms a wait for the big scheduler; a restart inside that wait
+        // lost it, and a launch that kept the laid plan left the big scheduler never running again.
+        val first = harness(withATask())
+        first.engine.start()
+        advanceTimeBy(DEBOUNCE_MILLIS + 1)
+        runCurrent()
+        first.vm.dispatch(SchedulerIntent.SwitchTpMode(T0 + testScheduler.currentTime))
+        val laid = assertNotNull(first.vm.state.value.planBasis)
+        assertTrue(laid.bigRunOwed, "a plan laid at a flip still owes the big scheduler a run")
+        val reloaded = closed(first)
+        assertFalse(SchedulerDomain.planHoldsAtLaunch(reloaded, T0 + testScheduler.currentTime))
+
+        val second = harness(reloaded)
+        second.engine.start()
+        advanceTimeBy(DEBOUNCE_MILLIS + 1)
+        runCurrent()
+        assertNotNull(second.engine.lastRescheduleMillis, "the launch ran the big scheduler the flip owed")
+        assertFalse(second.vm.state.value.planBasis!!.bigRunOwed)
+        second.scope.cancel()
+    }
+
+    @Test
     fun the_basis_never_reaches_the_wire() {
         val state = SchedulerState.empty()
         val based = state.copy(planBasis = PlanBasis(signature = 42, madeAtMillis = T0))

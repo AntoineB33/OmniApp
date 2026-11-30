@@ -71,10 +71,16 @@ class ScreenBreakChainPullBackTest {
 
     @Test
     fun a_line_already_in_the_period_takes_the_pose_at_the_line() {
-        // "… and to the 'now line' chip": never behind it.
-        val period = Span(10 * MIN, 40 * MIN)
-        val s = BreakMachine.initial(15 * MIN, specs).copy(dues = mapOf(DynamicPeriods.LABEL_15MIN to listOf(30 * MIN)))
+        // "… and to the 'now line' chip": never behind it. (A period shorter than 15 minutes: a longer one is in (r, r + gap).)
+        val period = Span(10 * MIN, 20 * MIN)
+        val s = BreakMachine.initial(15 * MIN, specs, MODE_AWAY).copy(dues = mapOf(DynamicPeriods.LABEL_15MIN to listOf(18 * MIN)))
         assertEquals(15 * MIN, BreakMachine.dueOf(s, DynamicPeriods.LABEL_15MIN, listOf(period)))
+        // In a period of 15 minutes or more, (R6)'s left side decides: shut there, no break; still at a screen, the period
+        // has given way behind the line and the break falls at its due — never pulled back to the line (2026-11-30).
+        val long = listOf(Span(10 * MIN, 40 * MIN))
+        val due = mapOf(DynamicPeriods.LABEL_15MIN to listOf(30 * MIN))
+        assertEquals(30 * MIN, BreakMachine.dueOf(BreakMachine.initial(15 * MIN, specs).copy(dues = due), DynamicPeriods.LABEL_15MIN, long))
+        assertEquals(null, BreakMachine.dueOf(BreakMachine.initial(15 * MIN, specs, MODE_AWAY).copy(dues = due), DynamicPeriods.LABEL_15MIN, long))
     }
 
     @Test

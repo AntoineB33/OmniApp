@@ -3706,7 +3706,7 @@ object SchedulerReducer {
                     score = cost
                 },
             )
-        val result = withPlan(advanced, filled, cycle, idle, nowMillis)
+        val result = withPlan(advanced, filled, cycle, idle, nowMillis, bigRunOwed = kind == SchedulerRunEntry.Kind.ModeSwitch)
         // A run on a HELD input (a negative generation, `SchedulerEngine.planHeld`) is nobody's set of rules yet.
         if (generation >= 0L) recordRun(kind, nowMillis, mode, horizon, result, rules, search, score)
         return result
@@ -3777,17 +3777,18 @@ object SchedulerReducer {
         cycle: ScheduleCycle?,
         idle: List<TaskTimeRange>,
         nowMillis: Long,
+        bigRunOwed: Boolean = false,
     ): SchedulerState {
         val signature = SchedulerDomain.schedulingSignature(state)
         val unchanged =
             filled == state.panels && cycle == state.scheduleCycle && idle == state.plannedIdle &&
-                state.planBasis?.signature == signature
+                state.planBasis?.signature == signature && state.planBasis.bigRunOwed == bigRunOwed
         return if (unchanged) state
         else state.copy(
             panels = filled,
             scheduleCycle = cycle,
             plannedIdle = idle,
-            planBasis = PlanBasis(signature, nowMillis),
+            planBasis = PlanBasis(signature, nowMillis, bigRunOwed),
         )
     }
 

@@ -930,6 +930,13 @@ class SchedulerEngine(
     @Volatile
     private var lastRunReachMillis: Long? = null
 
+    /** What the last run from scratch that ENDED here cost in wall time, and when it ended ([armFlipReplan]'s duty bound). */
+    @Volatile
+    private var lastRunWorkMillis: Long = 0L
+
+    @Volatile
+    private var lastRunEndedAtMillis: Long? = null
+
     private fun scheduleHorizonEndMillis(now: Long): Long =
         runReachMillis?.let { now + it }
             ?: if (planReachByWork) SchedulerDomain.scheduleHorizonEndMillis(
@@ -2881,6 +2888,10 @@ class SchedulerEngine(
             // rules the others take in — each one containing the last.
             val last = capOrNull == null || !target.state.automaticSchedule || budgetReached || reachDone
             if (last && target is StoredPlan) lastRunReachMillis = (reached - endedAt).coerceAtLeast(0L)
+            if (last && target is StoredPlan && replan) {
+                lastRunWorkMillis = workMillis
+                lastRunEndedAtMillis = endedAt
+            }
             publishStep(index, last)
             first = false
             index++
@@ -3706,7 +3717,7 @@ class SchedulerEngine(
      */
     private fun armFlipReplan() {
         if (flipReplan?.isActive == true) return
-        val due = clock.nowMillis() + SchedulerDomain.flipReplanDelayMillis(vm.state.value.planQ())
+        val due = SchedulerDomain.flipReplanDueMillis(clock.nowMillis(), vm.state.value.planQ(), lastRunEndedAtMillis, lastRunWorkMillis)
         flipReplan = scope.launch {
             while (clock.nowMillis() < due) sleepUntil(due)
             flipReplan = null

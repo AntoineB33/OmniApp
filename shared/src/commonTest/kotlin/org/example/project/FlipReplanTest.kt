@@ -15,6 +15,7 @@ import org.example.project.scheduler.state.SchedulerRunEntry
 import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -74,5 +75,20 @@ class FlipReplanTest {
         } finally {
             SchedulerReducer.recordSchedulerRun = {}
         }
+    }
+
+    @Test
+    fun a_flapping_line_keeps_the_big_scheduler_busy_at_most_q_of_the_time_and_never_waits_forever() {
+        val min = 60_000L
+        val flip = 100 * min
+        // No run measured yet: the flip's own wait.
+        assertEquals(flip + SchedulerDomain.flipReplanDelayMillis(0.35), SchedulerDomain.flipReplanDueMillis(flip, 0.35, null, 0L))
+        // A cheap last run: the flip's wait binds.
+        assertEquals(flip + SchedulerDomain.flipReplanDelayMillis(0.35), SchedulerDomain.flipReplanDueMillis(flip, 0.35, flip - min, 10_000L))
+        // A run that cost 20 min of work and ended at the flip, at q = 0.5: 20 more minutes of rest before the next.
+        assertEquals(flip + 20 * min, SchedulerDomain.flipReplanDueMillis(flip, 0.5, flip, 20 * min))
+        // However costly the last run and however low q, the script asks again within the ceiling.
+        assertEquals(flip + SchedulerDomain.FLIP_REPLAN_MAX_MILLIS, SchedulerDomain.flipReplanDueMillis(flip, 0.0, flip, 600 * min))
+        assertEquals(flip + SchedulerDomain.FLIP_REPLAN_MAX_MILLIS, SchedulerDomain.flipReplanDueMillis(flip, 0.01, flip, 600 * min))
     }
 }

@@ -11,6 +11,25 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### A pose is never pulled into a long "no screen" a line at a screen gave up; the big scheduler is never left owed — 2026-11-30
+
+- Anomaly (account 3): the now-line ran through a 15min break at 22:01, and another stood at 21:00, ~45 minutes after
+  the previous one ended at 20:18 — (R6) puts the next two hours after it. Cause: with the line still at a screen inside
+  a known period of 15+ minutes of "no screen" (the hour before bed, the night), `BreakMachine.placeOf` pulled a pose
+  due later in it to `max(period start, line)`, i.e. to whatever instant the machine stepped at next (the 20s breaks).
+  Now the period, given way behind the line, places the pose at its due; shut inside it, none (`BreakMachineTest`,
+  `ScreenBreakChainPullBackTest` restated).
+- The same pull hid a worse fault in the plan: predicted for a line held at a screen, the poses of the first night were
+  "taken" and nothing anchored another, so the plan met **no 5min or 15min break after the first night** (a week: 7 and
+  6, now 75 and 75). Planning around them costs what it should: a test engine's held week went 13 s → 180 s, so
+  `ScheduleStalenessRuleTest`'s record test now plans as the app does (a day at `q = 0`). In the app the work budget
+  bounds a run, so this shows as reach, not CPU.
+- A plan a mode flip LAID is marked owed (`PlanBasis.bigRunOwed`, new field defaulting to false, decode test in
+  `RestartKeepsPlanTest`): a launch re-plans it rather than keeping it, since the flip's wait did not outlive the process.
+- The flip's wait is also bounded by the last run's own cost (`flipReplanDueMillis`): the big scheduler busy at most
+  `q` of the time on a line flapping between lock and unlock, and asked again within 2 h of a flip whatever happens.
+- Deploy: the client apps (`scriptsccount3-deploy-windows.bat`). No SQLite or Supabase change.
+
 ### After a mode flip the big scheduler runs again; q is automatic per device — 2026-11-30
 
 - A flip of the mode class (a lock, an unlock) laid the instant schedule's policy over the whole stored plan and nothing

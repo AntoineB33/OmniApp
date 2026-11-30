@@ -229,18 +229,25 @@ object BreakMachine {
         }
         val q = handDue(state, label, maxOf(d, at))
         if (label == LABEL_20S) return q // (no pull: the 20s break's all-shut rule is the mode-2 hold)
-        // A due inside an all-shut period that has its break of this label is met by it — wherever the line now is.
-        periodAt(state, d, chains)?.let { if (state.taken[label] == it.startMillis) return null }
-        val period = periodAt(state, q, chains) ?: return q
-        if (state.taken[label] == period.startMillis) return null // (the period's one break of this label meets it)
+        val period = periodAt(state, q, chains)
         // (R5)/(R6)'s left side: `no ("no screen" 100%, duration >= 15min) in (r, r + gap)`. A due inside a period of
         // "no screen" lasting 15 minutes has such a period in its window (it started after r, or r would be inside it):
         // the `i` that made it places nothing, and the period's own end anchors the next one. Decided where the line
-        // gets there — a line still at a screen inside it has its "no screen" given way, and the break falls at the line.
-        if (period.endMillis - period.startMillis >= DynamicPeriods.STRETCH_LONG_MILLIS) {
-            if (period.startMillis > at) return q
-            if (state.baseMode == MODE_AWAY) return null
+        // gets there ([nextEventMillis] arms `q`): a line in it while no screen is used places nothing; a line still AT a
+        // screen has the period's "no screen" given way behind it (`]line; t2]`, `docs/invariants/scheduler.md` § *A
+        // period the user stated gives way*), so no such period is left in the window and the break falls at
+        // `max(due, line)` — never pulled back to the period's start, which the line left at a screen. Until 2026-11-30
+        // it was pulled to `max(start, line)` at whatever step the machine took next (account 3: a 15min break at the
+        // first 20s break inside the hour before bed, 42 minutes after the last one).
+        if (period != null && period.endMillis - period.startMillis >= DynamicPeriods.STRETCH_LONG_MILLIS) {
+            return if (period.startMillis <= at && state.baseMode != MODE_AT_SCREEN) null else q
         }
+        // A due inside an all-shut period that has its break of this label is met by it — wherever the line now is.
+        periodAt(state, d, chains)?.let {
+            if (it.endMillis - it.startMillis < DynamicPeriods.STRETCH_LONG_MILLIS && state.taken[label] == it.startMillis) return null
+        }
+        if (period == null) return q
+        if (state.taken[label] == period.startMillis) return null // (the period's one break of this label meets it)
         return maxOf(at, period.startMillis)
     }
 

@@ -180,6 +180,44 @@ class BreakMachineTest {
     }
 
     @Test
+    fun a_line_staying_at_a_screen_into_a_long_no_screen_period_takes_each_pose_at_its_due() {
+        // Account 3, 2026-11-30: the line at a screen walked into the hour before bed (a known "no screen" running into
+        // the night) and a 15min break started at the first 20s break inside it — 21:00, then 22:01, 42 minutes after
+        // the last 15min break ended. Behind a line at a screen that period has given way, so nothing of it is in
+        // (r, r + gap): each pose falls at its own due, wherever the machine happens to step.
+        val night = Span(T0 + 30 * MIN, T0 + 9 * HOUR)
+        val chains = listOf(night)
+        val s = withDues(T0, LABEL_20S to T0 + 31 * MIN, LABEL_5MIN to T0 + HOUR, LABEL_15MIN to T0 + 2 * HOUR)
+        val events = ArrayList<Event>()
+        val after = run(s, T0 + 2 * HOUR + MIN, chains, events)
+        val poses = started(events).filter { it.label != LABEL_20S }.map { it.label to it.startMillis }
+        assertEquals(listOf(LABEL_5MIN to T0 + HOUR, LABEL_15MIN to T0 + 2 * HOUR), poses, "$events")
+        // Stepped one minute at a time, the same breaks.
+        var stepped = s
+        val stepEvents = ArrayList<Event>()
+        var t = T0
+        while (t < T0 + 2 * HOUR + MIN) {
+            t += MIN
+            stepped = run(stepped, t, chains, stepEvents)
+        }
+        assertEquals(started(events), started(stepEvents))
+        assertEquals(BreakMachine.duesOf(after), BreakMachine.duesOf(stepped))
+        // Still at a screen two hours on, the next 15min break comes two hours after this one ended: nothing "took" it.
+        val later = ArrayList<Event>()
+        run(after, T0 + 4 * HOUR + 16 * MIN, chains, later)
+        assertTrue(started(later).any { it.label == LABEL_15MIN && it.startMillis == T0 + 4 * HOUR + 15 * MIN }, "$later")
+    }
+
+    @Test
+    fun a_line_shut_inside_a_long_no_screen_period_places_no_pose_there() {
+        val night = Span(T0 + 30 * MIN, T0 + 9 * HOUR)
+        val s = withDues(T0 + 40 * MIN, LABEL_5MIN to T0 + HOUR, LABEL_15MIN to T0 + 2 * HOUR, mode = MODE_AWAY)
+        val events = ArrayList<Event>()
+        run(s, T0 + 3 * HOUR, listOf(night), events)
+        assertTrue(started(events).none { it.label != LABEL_20S }, "$events")
+    }
+
+    @Test
     fun a_pose_due_in_a_short_all_shut_period_ahead_starts_at_its_start() {
         // (R5)'s else-less branch: all shut at t, shorter than 15 minutes — the break goes to the period's start.
         val shut = Span(T0 + 115 * MIN, T0 + 125 * MIN)

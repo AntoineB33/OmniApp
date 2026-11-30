@@ -518,6 +518,13 @@ data class SupabaseUsageEntry(
 data class PlanBasis(
     val signature: Int,
     val madeAtMillis: Long,
+    /**
+     * The plan was LAID at a flip of the mode class (the instant schedule's policy, `SwitchTpMode`), not found by the big
+     * scheduler: a run of it is still owed. A launch never keeps such a plan
+     * ([org.example.project.scheduler.domain.SchedulerDomain.planHoldsAtLaunch]) — the wait the flip armed lived in the
+     * process, and keeping the plan left the big scheduler never running again until the next rule change.
+     */
+    val bigRunOwed: Boolean = false,
 )
 
 /**

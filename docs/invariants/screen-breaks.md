@@ -73,7 +73,12 @@ persisted keys.
     15 minutes or more — a known one ahead (the night), or a mode-2 stretch of the line — is NOT placed: that period is
     in its `i`'s window, and the period's own end anchors the next due. Decided where the line gets there (the due is
     still armed, `nextEventMillis`): a line still at a screen inside a known period has its "no screen" given way, and
-    the break falls at the line. Until 2026-11-30 the pull below put both poses at the start of every night.
+    the break falls at `max(due, line)` — at its due, never pulled back to the period's start or to whatever instant
+    the machine stepped at next (`placeOf`; account 3, 2026-11-30: a 15min break at the first 20s break inside the hour
+    before bed, 42 minutes after the last one —
+    `BreakMachineTest.a_line_staying_at_a_screen_into_a_long_no_screen_period_takes_each_pose_at_its_due`). A long
+    period has no `taken` break: it never pulls one. Until 2026-11-30 the pull below put both poses at the start of
+    every night.
   - **Nor inside a running 15 minutes of breaks** (`placeOf`, 2026-11-30): a 5min break due while a 15min break runs
     (the line's stretch of breaks lasting 15 minutes) has that "no screen" in its window — none is placed; the
     stretch's end anchors the next. Two kinds still overlap where they fall due at ONE instant.

@@ -394,7 +394,12 @@ through the coordinator: $5\,	ext{min} \cdot (1-q)/q$ (`flipReplanDelayMillis`),
 0.25, 5 at 0.5, 1 s at 1, 2 h at 0 (*"the current generated script will trigger less frequently a new rules generator
 run"* at a lower `q`, and never never). The FIRST flip since the last run arms it and later flips do not push it back,
 so a line flapping between the classes still gets its run; any re-plan from scratch meanwhile answers it. The wait is
-in memory: an app closed during it keeps the policy until the next flip or rule change. `FlipReplanTest`.
+in memory, so the plan the flip laid says it is owed a run (`PlanBasis.bigRunOwed`, persisted, local-only): a launch
+never keeps such a plan (`planHoldsAtLaunch`) and runs the big scheduler at once — until 2026-11-30 an app closed during
+the wait kept the policy until the next rule change (`RestartKeepsPlanTest`). And so a line flapping between the classes
+cannot keep the big scheduler busy more than `q` of the time, the run starts no sooner than the last run from scratch's
+own wall-time work times $(1-q)/q$ after it ended, never later than 2 h after the flip (`flipReplanDueMillis`).
+`FlipReplanTest`.
 
 ## The rules repeat
 
