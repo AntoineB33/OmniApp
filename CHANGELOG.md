@@ -11,6 +11,18 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### A far day drew its breaks but no task — 2026-11-30
+
+- Anomaly (account 3): a day selected far ahead was empty for a while, then showed the screen breaks and no task. The
+  instant schedule itself was fine; the display fill (`SchedulerDomain.instantDisplayPlan`) also searched the mode-1
+  line branch (`lineBranchPanels`) for every break-cut piece of every night ahead, a fill each replaying the whole
+  lookback: ~140 fills, 16 s for a week five days out, 2.5 s for one planned on its own. A window within ~8.6 days of
+  the front is keyed on the front and the banked breaks, which move every ≤ 10 s and 20 s, so that fill was restarted
+  before it landed and the tasks never came, while the breaks (the break machine's, on the UI side) did.
+- The branch is held at the line (`atLine` draws nothing of it ahead), so a display fill now leaves it out
+  (`fillSchedule(lineBranches = false)`): the same panels drawn, one fill. Measured on a copy of account 3: 16.4 s →
+  0.85 s and 2.5 s → 0.35 s. `InstantDisplayPlanTest.a_window_past_the_front_runs_one_fill_and_draws_what_the_branch_would_have`.
+
 ### The default rules in the rule engine's own language — 2026-11-30
 
 - The requirements' element rules (rewritten 2026-11-30) define constructs `ruleline` did not have: duration-constrained

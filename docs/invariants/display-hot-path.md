@@ -189,6 +189,11 @@ Global rules that always apply: `CLAUDE.md`.
   target (`fillSchedule(noPast = true)`), nothing between walked. Walked from the front, a window two years out took
   140 s on account 3 (2026-11-12) and was drawn empty all along (`InstantDisplayPlanTest`). A window planned on its own
   is keyed on the span, the rules and the mode only — the front moving and the line's live inputs do not re-run it.
+- **A display fill carries no line branch** (`fillSchedule(lineBranches = false)`, anomaly 2026-11-30). The mode-1
+  branch over the nights ahead is held at the line, so nothing of it is drawn ahead of it, and it was a search per
+  break-cut piece of every night, each replaying the whole lookback: nine tenths of the fill (16 s for a week five
+  days out on account 3), restarted by every step before it landed, so the far week showed its breaks and no task.
+  `InstantDisplayPlanTest`.
 - **The window is never drawn empty while its plan computes**: the last plan's runs past the front stay drawn beside
   what the state holds now (a dragged block where it is dragged) until the next one lands.
 - Beyond the ceiling, the far fill runs off the UI thread and is **never stored in `state.panels`**. It is keyed on

@@ -5875,6 +5875,12 @@ object SchedulerDomain {
         // front ([instantDisplayPlan]) starts at [nowMillis] with every lag at its target — no frozen past replayed, no
         // forced switch or start — so what it costs is bounded by the stretch, not by its distance from the line.
         noPast: Boolean = false,
+        // The mode-1 branch over the no-screen carriers ahead ([lineBranchPanels]): the runs held in reserve for a line
+        // that reaches a night still at a screen. Wholly held at the line, so nothing of them is drawn ahead of it
+        // ([atLine]): a DISPLAY fill of a window past the definitive front ([instantDisplayPlan]) has no line in it and
+        // leaves them out — on a real account they were nine tenths of its cost (a search per break-cut piece of every
+        // night, each replaying the whole lookback: 16 s for a week five days out, 2026-11-30).
+        lineBranches: Boolean = true,
     ): List<TaskPanel> {
         var ruleState: List<String> = emptyList()
         fillObserver?.invoke()
@@ -5889,7 +5895,7 @@ object SchedulerDomain {
                     adoptedPlacements, adoptedCycle, searchBudget = searchBudget, extraSeeds = extraSeeds,
                     searchSink = searchSink, frozenBreaks = frozenBreaks,
                     idleSink = idleSink, unrollOnly = unrollOnly, instant = instant,
-                    noPast = noPast,
+                    noPast = noPast, lineBranches = lineBranches,
                 )
             }
         // The returned set of rules is read off what the fill RETURNED, here, rather than collected inside
@@ -5939,6 +5945,7 @@ object SchedulerDomain {
                 tpMode = tpMode,
                 frozenBreaks = frozenBreaks,
                 instant = true,
+                lineBranches = false,
             )
         }
         return fillSchedule(
@@ -5946,6 +5953,7 @@ object SchedulerDomain {
             tpMode = tpMode,
             instant = true,
             noPast = true,
+            lineBranches = false,
         )
     }
 
@@ -6235,6 +6243,7 @@ object SchedulerDomain {
         frozenBreaks: FrozenScreenBreaks? = null,
         idleSink: ((List<TaskTimeRange>) -> Unit)? = null,
         noPast: Boolean = false,
+        lineBranches: Boolean = true,
     ): List<TaskPanel> {
         val horizon = maxOf(horizonMillis, nowMillis)
         // `docs/scheduler/scheduler_requirements.md`: the pre-placed tasks and restrictive periods can be in infinite patterns.
@@ -6682,7 +6691,7 @@ object SchedulerDomain {
         // plan left nobody. Without it the line walked into the night at a screen with no run, nothing re-plans on time
         // passing, and the stretch stood empty behind it as Inactivity (account 3, 2026-11-06, 00:07 → 02:29).
         val branchPanels =
-            if (tpMode != DynamicPeriods.MODE_AT_SCREEN) {
+            if (tpMode != DynamicPeriods.MODE_AT_SCREEN || !lineBranches) {
                 emptyList()
             } else {
                 lineBranchPanels(

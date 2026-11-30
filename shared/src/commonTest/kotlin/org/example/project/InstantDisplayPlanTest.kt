@@ -94,10 +94,44 @@ class InstantDisplayPlanTest {
         assertEquals(
             SchedulerDomain.fillSchedule(
                 s, NOW, timeZone = tz, horizonMillis = maxOf(end, SchedulerDomain.scheduleGoalEndMillis(NOW, end, tz)),
-                keepExistingUntilMillis = NOW, instant = true,
+                keepExistingUntilMillis = NOW, instant = true, lineBranches = false,
             ).map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) },
             plan.map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) },
         )
         assertNothingObviouslyWrong("near", plan, ids, start, end)
+    }
+
+    /**
+     * Anomaly 2026-11-30 (account 3): *"I selected a day very far in the future. For some time, it was empty, then the
+     * screen breaks without the tasks."* The display fill searched the mode-1 line branch ([SchedulerDomain.isLineBranch])
+     * for every break-cut piece of every night ahead — a fill each, replaying the whole lookback: 16 s for a week five
+     * days out, restarted by every step of the run before it could land. The branch is held at the line, so nothing of
+     * it is drawn ahead of the line: the display plan leaves it out, draws the same, and runs ONE fill.
+     */
+    @Test
+    fun a_window_past_the_front_runs_one_fill_and_draws_what_the_branch_would_have() {
+        val (s0, _) = state()
+        val s = s0.copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS, sleep = SchedulerDomain.DEFAULT_SLEEP)
+        val start = NOW + 3 * DAY - (NOW + 3 * DAY) % DAY
+        val end = start + 3 * DAY
+        val horizon = maxOf(end, SchedulerDomain.scheduleGoalEndMillis(NOW, end, tz))
+        val withBranch = SchedulerDomain.fillSchedule(s, NOW, timeZone = tz, horizonMillis = horizon, keepExistingUntilMillis = NOW, instant = true)
+        assertTrue(withBranch.any(SchedulerDomain::isLineBranch), "the nights ahead carry a line branch here")
+        var fills = 0
+        org.example.project.scheduler.domain.ScheduleFill.observeInput = { fills++ }
+        val plan =
+            try {
+                SchedulerDomain.instantDisplayPlan(s, NOW, NOW, start, end, tz)
+            } finally {
+                org.example.project.scheduler.domain.ScheduleFill.observeInput = null
+            }
+        assertEquals(1, fills, "one fill for the window, none per night")
+        assertFalse(plan.any(SchedulerDomain::isLineBranch))
+        fun drawn(panels: List<TaskPanel>) =
+            SchedulerDomain.atLine(panels, NOW)
+                .filter { it.endEpochMillis > it.startEpochMillis }
+                .map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) }
+                .sortedWith(compareBy({ it.second }, { it.third }, { it.first?.value }))
+        assertEquals(drawn(withBranch), drawn(plan))
     }
 }
