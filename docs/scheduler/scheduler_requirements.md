@@ -23,40 +23,19 @@ C can be:
 - 80% with only B
 
 There are "element rules". In an element rule, there are two sides:
-- The left side is a boolean expression manipulating element types, percentages and the length of the interval.
-- The right side is an expression built from `and`, `or`, intervals of elements with percentages, earliest-position placements, and read-only conditional checks.
+- The left side is a boolean expression manipulating element types and percentages, optionally constrained by the duration of the maximal continuous interval i that meets the expression (e.g., duration >= 15min).
+- The right side is an expression with "and", "or", and intervals of elements with percentages. The positions of those intervals are relative to p (a position where the left side is met), l (the left edge, bound or unbound, of the maximal continuous interval i containing p), or r (the right edge, bound or unbound, of i).
 
-Positions of intervals and bounds on the right side can be relative to:
-- `p`: the position where the left side is met.
-- `l`: the left edge (bound or unbound) of the largest continuous interval that meets the left side and includes `p`.
-- `r`: the right edge (bound or unbound) of that same interval.
-- `now`: the current position of the chip.
-- `l(E, t)` or `r(E, t)`: the left or right edge (bound or unbound) of the largest continuous interval that meets boolean expression `E` and includes position `t`.
-
-The right side supports the following constructs:
-- **Interval placement:** `E P% on I` (or `at pos`), placing element `E` at percentage `P%` across interval `I` (or at position `pos`).
-- **Chip scoping:** Prefixing the right side with `on [now, +∞)` restricts all placements of the rule to positions >= `now`; any portion of a placed interval to the left of `now` is clipped rather than causing a contradiction.
-- **Earliest-position placement:** `at earliest t >= B [where G(t)] : R(t)` (or `let t0 = earliest t >= B [where G(t)] : ...`) selects the smallest position `t` >= `B` (approaching from the right, using `x + ε` when the first position after an excluded bound `x` is needed) such that the read-only guard `G(t)` holds at `t` and placing `R(t)` is valid. `B` may be a `max(...)` of multiple lower bounds, meaning `t` must satisfy all of them simultaneously.
-- **Read-only guards and conditionals:** `where G(t)` and `if G(t) then R1 else R2` evaluate boolean expression `G` at position `t` against the current state of the line without adding or removing elements to force `G` to be true or false.
-- **Defeasible placement (`unless contradicted by user edits`):** By default, element rules are hard constraints. A rule (or right-side clause) marked `unless contradicted by user edits` yields to user edits without invalidating the left side or causing a refusal:
-  - For an interval placement, it applies pointwise at every position of the target interval where it does not contradict user edits.
-  - For an earliest-position placement, `t` must be chosen so that `R(t)` (including any hard rules it triggers) does not contradict user edits; if no such `t` exists, nothing is placed.
-  - Unlike `or`, optimization goals cannot override a defeasible rule where no user edit contradicts it.
+Element types may also have duration constraints specifying the exact or minimum length of every maximal continuous interval of that element.
 
 Examples:
 - A → B 100%
 - A → B 0%
 - A & B → C 45% 3 units on the left
 - A or B → C 100% 2 units on the right of l or D 100% 3 units on the left
-- A [length >= 10] → on [now, +∞), unless contradicted by user edits: at earliest t >= max(r + 5, now) where not B : C 100% on [t, t + 1)
 
-There are also "scheduler placement restrictions", which list element types that the rules generator (and its generated scripts) cannot place on the line except where required by an element rule. User edits and mode rules may still place these elements freely.
-
-Example:
-- scheduler-restricted: X, Y
-
-The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness.
-If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that chooses first is the closest to 0, and the one to the right if two positions are equally close to 0. If the solver hits a repeating cycle OR exceeds $N$ consecutive $\varepsilon$-steps at the same real coordinate, switch to small interval lengths chosen from the context.
+The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness
+If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that choses first is the closest to 0, and the one to the right if two positions are equally close to 0. If the solver hits a repeating cycle OR exceeds $N$ consecutive $\varepsilon$-steps at the same real coordinate, switch to small interval lengths chosen from the context.
 
 A position is a real number x or x + kε, with k a non-zero integer and ε an infinitely small positive distance: x + ε is after x and before every real number greater than x. When a rule needs the first position after x, it uses x + ε.
 Example: "A → B or C", "B → E", "B → no E on (0, 1] of l", A on [0, 2]: B is at 0 and at 1 + ε.
