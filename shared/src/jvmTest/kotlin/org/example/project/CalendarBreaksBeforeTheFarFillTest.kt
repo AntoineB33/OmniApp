@@ -35,4 +35,17 @@ class CalendarBreaksBeforeTheFarFillTest {
         assertTrue("farDetached ->" in side, "the far-week fill's breaks are for a detached window only")
         assertFalse("visibleSpanBeyondNearHorizon ->" in side, "a span past the front is still the machine's to answer")
     }
+
+    /**
+     * 2026-11-30, *"make it instant"*: a far window's nights and the break walk are bounded by the window, never laid
+     * from the line on the UI thread — ten years out they were 3 600 nights and a 55–70 ms walk at each derivation.
+     */
+    @Test
+    fun a_far_window_lays_no_night_or_break_walk_from_the_line() {
+        val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").isFile }
+        val app = File(root, "shared/src/commonMain/kotlin/org/example/project/App.kt").readText()
+        assertTrue("SchedulerDomain.sleepPanels(displayState.sleep, displaySleepFromMillis," in app, "the nights start at the window")
+        assertTrue("val displayBreakEnv by lazy" in app, "the break walk is built only where it is read")
+        assertTrue("if (farDetached) null else displayBreakEnv" in app, "a detached window does not ask for it")
+    }
 }

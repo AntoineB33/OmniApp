@@ -1417,6 +1417,34 @@ object SchedulerDomain {
             .minOfOrNull { it.startEpochMillis }
 
     /** Merge [ranges] into sorted, disjoint occupied blocks; touching or overlapping ranges fuse. */
+    /**
+     * [ranges] cut to `[from, to)`, empty pieces dropped. With [sorted] (sorted and disjoint, as [mergeOccupied] returns
+     * them) only the overlapping slice is visited: a fill clips the stretches held at the line under every break ahead
+     * to each of its runs, and scanning them all was runs × breaks (2026-11-30).
+     */
+    fun clipSorted(ranges: List<TaskTimeRange>, from: Long, to: Long, sorted: Boolean): List<TaskTimeRange> {
+        if (ranges.isEmpty()) return emptyList()
+        val first =
+            if (!sorted) 0
+            else {
+                var lo = 0
+                var hi = ranges.size
+                while (lo < hi) {
+                    val mid = (lo + hi) ushr 1
+                    if (ranges[mid].endEpochMillis <= from) lo = mid + 1 else hi = mid
+                }
+                lo
+            }
+        val out = ArrayList<TaskTimeRange>()
+        for (k in first until ranges.size) {
+            val span = ranges[k]
+            if (sorted && span.startEpochMillis >= to) break
+            val piece = TaskTimeRange(maxOf(span.startEpochMillis, from), minOf(span.endEpochMillis, to))
+            if (piece.endEpochMillis > piece.startEpochMillis) out += piece
+        }
+        return out
+    }
+
     fun mergeOccupied(ranges: List<TaskTimeRange>): List<TaskTimeRange> {
         if (ranges.isEmpty()) return emptyList()
         val sorted = ranges.sortedBy { it.startEpochMillis }
@@ -6674,10 +6702,7 @@ object SchedulerDomain {
                     auto = true,
                     alternativeTaskId = p.alternative,
                     alternativeSpans = p.alternativeSpans,
-                    heldAtLine = heldAtTheLine(p.taskId).mapNotNull { span ->
-                        TaskTimeRange(maxOf(span.startEpochMillis, p.startMillis), minOf(span.endEpochMillis, p.endMillis))
-                            .takeIf { it.endEpochMillis > it.startEpochMillis }
-                    },
+                    heldAtLine = clipSorted(heldAtTheLine(p.taskId), p.startMillis, p.endMillis, sorted = breaksAhead.isNotEmpty()),
                 )
             }
         // User rule 2026-11-06 (*"when the now line reaches a Sleep period while in mode 1, it gets eaten by the now line

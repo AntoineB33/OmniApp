@@ -194,6 +194,12 @@ Global rules that always apply: `CLAUDE.md`.
   break-cut piece of every night, each replaying the whole lookback: nine tenths of the fill (16 s for a week five
   days out on account 3), restarted by every step before it landed, so the far week showed its breaks and no task.
   `InstantDisplayPlanTest`.
+- **Nor does the derivation walk from the line to a far window** (2026-11-30). The nights are laid from the night before
+  the displayed span (`displaySleepFromMillis`), and the break environment (`displayBreakEnv`, lazy) is built only for
+  the walk from the line, never for a window planned on its own: ten years out they were 3 600 nights and a 55–70 ms
+  walk on the UI thread at each derivation (`CalendarBreaksBeforeTheFarFillTest`). `InstantSchedule` settles its
+  cursor once per part, so its trials no longer re-integrate every lag from the fill's start (quadratic in the span,
+  the same plans to the bit). Measured on account 3: a far week ~40–90 ms, a week five days out ~150–250 ms.
 - **The window is never drawn empty while its plan computes**: the last plan's runs past the front stay drawn beside
   what the state holds now (a dragged block where it is dragged) until the next one lands.
 - Beyond the ceiling, the far fill runs off the UI thread and is **never stored in `state.panels`**. It is keyed on

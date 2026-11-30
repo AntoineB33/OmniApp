@@ -22,6 +22,12 @@ Check here before assuming the code matches the docs.
 - The branch is held at the line (`atLine` draws nothing of it ahead), so a display fill now leaves it out
   (`fillSchedule(lineBranches = false)`): the same panels drawn, one fill. Measured on a copy of account 3: 16.4 s →
   0.85 s and 2.5 s → 0.35 s. `InstantDisplayPlanTest.a_window_past_the_front_runs_one_fill_and_draws_what_the_branch_would_have`.
+- Then (user: *"make it instant"*): `InstantSchedule` settles its cursor once per part (each trial re-integrated every
+  lazy lag from the fill's start: quadratic; plans identical to the bit on account 3); the held-at-line stretches are
+  clipped to each run by binary search (`SchedulerDomain.clipSorted`, was runs × breaks); and the calendar's
+  derivation no longer lays nights from the line to the window nor builds the break walk for a detached window (55–70
+  ms and 3 600 nights on the UI thread ten years out). A far week now ~40–90 ms, a week five days out ~150–250 ms;
+  the first jump of a session ~0.3–0.4 s while the JIT warms.
 
 ### The default rules in the rule engine's own language — 2026-11-30
 

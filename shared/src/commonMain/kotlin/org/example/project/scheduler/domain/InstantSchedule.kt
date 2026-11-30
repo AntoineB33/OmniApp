@@ -44,6 +44,11 @@ class InstantSchedule(val model: ScoreModel) {
             val lookEnd = minOf(model.uEnd, partEnd + LOOK_MILLIS)
             var best: List<ScheduleOptimizer.Run>? = null
             var bestCost = Double.POSITIVE_INFINITY
+            // Every lag integrated to the part's start ONCE, here: each trial below rebases a copy, and a lag left lazy
+            // on [main] was integrated again, from where its task was last served, by every trial of every part —
+            // quadratic in the span (0.8 s for a week five days out on account 3, 2026-11-30). Cutting the integral
+            // here never changes it ([ScoreModel.serve]).
+            model.settle(main)
             for (offset in OFFSETS) {
                 val trial = model.rebase(main)
                 val runs = ruled(trial, maxOf(lookEnd, partEnd), offset, first, forcedFirst, refusedFirst, among)

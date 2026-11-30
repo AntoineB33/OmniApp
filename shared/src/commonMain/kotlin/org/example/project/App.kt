@@ -3822,8 +3822,13 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         )
                     }
                     ?: emptyList()
+            // From the line, or from the night before the displayed span when it lies further: a night is a function of
+            // its own day ([SchedulerDomain.sleepPanels]), and every reading below is of the displayed span — projected
+            // from the line, a window ten years out laid 3 600 nights on this thread at each derivation (2026-11-30,
+            // `display-hot-path.md`: bounded by the window, never by its distance).
+            val displaySleepFromMillis = maxOf(nowMillis, visibleSpanStartMillis - 24L * 60 * 60 * 1000)
             val displaySleepPanels =
-                SchedulerDomain.sleepPanels(displayState.sleep, nowMillis, screenBreakHorizonMillis, tz) +
+                SchedulerDomain.sleepPanels(displayState.sleep, displaySleepFromMillis, screenBreakHorizonMillis, tz) +
                     displayState.panels.filter { it.sleep && it.endEpochMillis <= nowMillis } +
                     liveSleepBand
             val displaySleepRegions =
@@ -3841,7 +3846,10 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             // was built around, however far ahead the calendar looks. It reaches to the end of the displayed span,
             // and continues from the breaks the line has banked ([frozenBreaks]).
             val breakEnvUntil = maxOf(nowMillis, visibleSpanEndMillis)
-            val displayBreakEnv =
+            // Read only by the walk from the line below: a window planned on its own ([farDetached]) takes its breaks
+            // from its own fill, and built anyway it was a walk from the line to the window — 55–70 ms on this thread
+            // for a window ten years out (2026-11-30).
+            val displayBreakEnv by lazy {
                 dynamicBaseMemo.get(
                     listOf(
                         nowMillis, breakEnvUntil, tz, baseTpMode,
@@ -3863,6 +3871,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         )
                     }
                 }
+            }
             // the elapsed part of the visible window — what the three
             // dynamic periods DID over a stretch the line has already crossed — is the banked record
             // ([SchedulerDomain.stepScreenBreaks]) and nothing else: never the placement re-run with the mode or the
@@ -3902,7 +3911,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 sidePanelsMemo.get(
                     listOf(
                         nowMillis, visibleSpanStartMillis, visibleSpanEndMillis, baseTpMode,
-                        displayState.screenBreaks, displayBreakEnv, displayPastSidePanels,
+                        displayState.screenBreaks, if (farDetached) null else displayBreakEnv, displayPastSidePanels,
                         farDetached, farWeekPlan,
                     ),
                 ) {
