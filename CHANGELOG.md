@@ -30,6 +30,16 @@ Check here before assuming the code matches the docs.
   are, the golden script keeps `timed-rules-golden.json` as it was (made from R1–R7).
 - No deploy needed (nothing the app runs changed). No SQLite or Supabase change.
 
+### The hour before bed gives way at a line still at a screen, like the night — 2026-11-30
+
+- User, asked whether the stretch of the hour spent at a screen keeps its label behind the chip: *"of course not"*.
+  With (R11) `"1h before bed" → "no screen"` (now in `default_scheduler_rules.md`) a mode-1 line gives the hour up at
+  the line exactly as the night: the 2026-11-29 exception (`givesWayToLineAtScreen`) is gone and `retractsAtLine` is
+  `isOrImpliesNoScreen` again, the mode-1 branch searches the hour with the night. `consequences.md`'s *"the next 10
+  minutes are scheduled with '1h before bed'"* still holds: the band ahead of the line stands whole.
+- Test: `SleepWindowNoIdlingTest.the_wind_down_hour_retracts_at_a_line_still_at_a_screen` (back, at bedtime − 10 min).
+  No persisted shape, SQLite or Supabase change.
+
 ### The default rules as the app ships them; no 5min break inside a 15min break — 2026-11-30
 
 - User: *"add them in the doc file"*. `docs/scheduler/default_scheduler_rules.md` gains (R10)–(R13), the "no screen"

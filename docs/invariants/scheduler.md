@@ -268,22 +268,22 @@ model exists to prevent.
   covering period that **is or carries `no screen`** (`PeriodKindConfig.isOrImpliesNoScreen`) gives up
   `[now, its end)`, and the plan may then put a task at the line: what is left covering it is a layer
   period, whose default resilience is `1` and which prevents nobody.
-  - **Every period that IS or CARRIES `no screen` retracts, except the hour before bed** (`SchedulerDomain.retractsAtLine`
-    → `givesWayToLineAtScreen` = `PeriodKindConfig.isOrImpliesNoScreen` less `before bed`, user rule 2026-10-01): a
-    drawn `no screen` period, its companions, and the period that carries one — a `sleep` window (`when sleep then no
-    screen`), `inactivity` or an account kind once a rule gives it the companion. **The `before bed` hour STANDS**
-    (`docs/scheduler/consequences.md`, 2026-11-29: *"bed time is in 10 minutes … the next 10 minutes are scheduled
-    with '1h before bed'"*; the rules file lays it from `sleep` clipped at the line and ties it to no screen): only its
-    no-screen companion gives way, no mode-1 branch is searched in it, and a task resilient to it works through it.
-    `SleepWindowNoIdlingTest.the_wind_down_hour_stands_at_a_line_still_at_a_screen`. A period that carries `no screen` cannot stand at the line
-    without its no-screen period standing there too, so a user still at a screen when sleep was scheduled retracts
-    the WINDOW at the line, not only its companion (the hour before bed excepted, above). **A carrier gives way only where the line is IN it**
+  - **Every period that IS or CARRIES `no screen` retracts** (`SchedulerDomain.retractsAtLine` →
+    `PeriodKindConfig.isOrImpliesNoScreen`, user rule 2026-10-01; `default_scheduler_rules.md` (R10)/(R11)): a drawn
+    `no screen` period, its companions, and the period that carries one — a `sleep` window, the `before bed` hour,
+    `inactivity` or an account kind once a rule gives it the companion. **No exception, the hour before bed included**
+    (user, 2026-11-30: the stretch of it spent at a screen does not keep its label; 2026-11-29 → 11-30 it stood at
+    the line). `docs/scheduler/consequences.md`'s *"bed time is in 10 minutes … the next 10 minutes are scheduled with
+    '1h before bed'"* is the band AHEAD of the line, which stands whole (]line; end]): a mode rule acts at the line
+    only. `SleepWindowNoIdlingTest.the_wind_down_hour_retracts_at_a_line_still_at_a_screen`. A period that carries `no
+    screen` cannot stand at the line without its no-screen period standing there too, so a user still at a screen when
+    sleep was scheduled retracts the WINDOW at the line, not only its companion. **A carrier gives way only where the line is IN it**
     (`startMillis <= now`): a night or a wind-down hour still ahead stays an obstacle in the plan, or every future
     night would be planned as working time (the morning plan, the shares and `scheduleCycle` all built as if nobody
     slept — `ScheduleCycleTest` caught it). **What a line reaching bedtime still at a
     screen is on there is in the rules already** (user rule 2026-11-06, `SchedulerDomain.isLineBranch`,
-    `lineBranchPanels`): the mode-1 fill searches each carrier ahead once more from its start (the night — not the
-    hour before bed, which stands), the carrier given up as
+    `lineBranchPanels`): the mode-1 fill searches each carrier ahead once more from its start (the hour before bed and
+    the night as one), the carrier given up as
     it is to a line inside it, the plan before it as its past — read back by `ScheduleFill.pastLookbackMillis` from the
     carrier's OWN start, never from the line's, or every night re-replays the whole plan before it and a fill costs
     O(nights × distance) (2026-11-12) — (the instant schedule's policy since 2026-11-18, the one a flip lays; the step-bounded passes before), and lays those runs held at

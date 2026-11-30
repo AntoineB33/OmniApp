@@ -271,12 +271,7 @@ class SleepWindowNoIdlingTest {
         val night = sleepBands(panels).single { it.startEpochMillis > evening }
         assertEquals(utc(17, 22, 15), windDown.startEpochMillis)
         assertEquals(windDown.endEpochMillis, night.startEpochMillis)
-        // The hour before bed stands at a line still at a screen (consequences.md, 2026-11-29): no run is held there.
-        assertTrue(
-            panels.none { SchedulerDomain.isLineBranch(it) && it.startEpochMillis < windDown.endEpochMillis && it.endEpochMillis > windDown.startEpochMillis },
-            "the wind-down hour is scheduled with \"1h before bed\", not with a run held at the line",
-        )
-        var t = night.startEpochMillis
+        var t = windDown.startEpochMillis
         while (t < night.endEpochMillis) {
             val work = workAt(panels, t)
             assertEquals(1, work.size, "at ${t - evening} ms past 20:00 the rules must name one task for a mode-1 line: $work")
@@ -292,7 +287,7 @@ class SleepWindowNoIdlingTest {
         val walked = SchedulerDomain.atLine(panels, inside)
         val uncovered = SchedulerDomain.derivedInactivityBands(
             walked.filterNot { it.screenBreak || it.isRestrictivePeriod }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) },
-            night.startEpochMillis,
+            windDown.startEpochMillis,
             inside,
         )
         assertEquals(emptyList(), uncovered, "the stretch a mode-1 line walked from bedtime on must carry its task")
@@ -350,30 +345,28 @@ class SleepWindowNoIdlingTest {
     }
 
     @Test
-    fun the_wind_down_hour_stands_at_a_line_still_at_a_screen() {
-        // docs/scheduler/consequences.md (2026-11-29): *"if the user is still on the computer but bed time is in 10
-        // minutes, then with the default set of rules the next 10 minutes are scheduled with '1h before bed'"*. The
-        // hour is `"sleep" → "1h before bed" on [l - 1h, l)` clipped at the line, and no default rule ties it to a
-        // screen: a mode-1 line does not take it away (until 2026-11-29 it did, user rule 2026-10-01).
-        val bedtime = utc(17, 23, 15)
-        val now = bedtime - 10 * MIN
-        val panels = fill(account(), now = now, horizon = now + 6 * HOUR)
-        val hour = panels.single { it.restrictiveKind == PeriodKinds.BEFORE_BED && it.startEpochMillis <= now && it.endEpochMillis > now }
+    fun the_wind_down_hour_retracts_at_a_line_still_at_a_screen() {
+        // default_scheduler_rules.md (R11) "1h before bed" → "no screen", and a mode-1 line is at a screen: the hour gives
+        // way AT the line exactly as the night does (user, 2026-11-30: the stretch spent at a screen does not keep the
+        // label). Ahead of the line it still stands, laid whole — consequences.md: *"bed time is in 10 minutes … the next
+        // 10 minutes are scheduled with '1h before bed'"* (the display reads it ]line; end]) — and nothing is DRAWN there.
+        val windDown = utc(17, 23, 5)
+        val panels = fill(account(), now = windDown, horizon = windDown + 6 * HOUR)
+        val hour = panels.single { it.restrictiveKind == PeriodKinds.BEFORE_BED && it.startEpochMillis <= windDown }
         assertEquals(utc(17, 22, 15), hour.startEpochMillis)
-        assertEquals(bedtime, hour.endEpochMillis, "the band keeps its whole hour")
-        var t = now
-        while (t < bedtime) {
-            assertEquals(emptyList(), workAt(panels, t), "at ${(t - now) / MIN} min the line at a screen is in the hour before bed")
-            t += MIN
-        }
-        val drawn = SchedulerDomain.atLine(panels, now)
-        assertTrue(drawn.none { it.auto && it.taskId != null && it.startEpochMillis < bedtime && it.endEpochMillis > now })
+        assertEquals(utc(17, 23, 15), hour.endEpochMillis, "the band keeps its whole hour")
+        assertEquals(1, workAt(panels, windDown).size, "the line at a screen is not covered by the hour")
+        val drawn = SchedulerDomain.atLine(panels, windDown)
+        assertTrue(
+            drawn.none { it.auto && it.taskId != null && it.startEpochMillis > windDown && it.startEpochMillis < hour.endEpochMillis },
+            "nothing may be drawn into the rest of the hour ahead of the line",
+        )
     }
 
     @Test
     fun a_task_resilient_to_before_bed_works_through_the_wind_down_at_the_line() {
-        // A task the user let through the hour is at the line too — the hour stands, its no-screen period gives way
-        // to a mode-1 line, so the one resilience the line meets there is the one the user gave.
+        // A task the user let through the hour is at the line too — the hour and its no-screen period both give
+        // way to a mode-1 line, so the one resilience the line still meets there is none.
         var s = account()
         val alpha = s.tasks.keys.first { s.tasks[it]!!.title == "Alpha" }
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetTaskResilience(alpha, PeriodKinds.BEFORE_BED, 1.0))

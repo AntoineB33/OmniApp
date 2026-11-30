@@ -2747,8 +2747,8 @@ object SchedulerDomain {
      * — the clause names the no-screen period (*"$now line$ must not be covered by the period 'no on-screen
      * task'"*), and a period whose kind brings one (`when sleep then no screen`) cannot stand at the line without
      * its no-screen period standing there too (user rule, 2026-10-01). So a user still at a screen when a §17
-     * sleep window was scheduled retracts the WINDOW at the line, not only its companion; the same for any kind the
-     * account's rules make carry `no screen` — but not `before bed` ([givesWayToLineAtScreen], 2026-11-29). A kind that carries none (`inactivity` by
+     * sleep window was scheduled retracts the WINDOW at the line, not only its companion; the same for `before
+     * bed` and any kind the account's rules make carry `no screen`. A kind that carries none (`inactivity` by
      * default, an account's own kind) never gives way.
      *
      * **A carrier gives way only where the line is IN it**: a night still ahead stays an obstacle in the plan (user
@@ -2767,22 +2767,7 @@ object SchedulerDomain {
      * 2026-10-01 only the companion lifted and the window stayed over the line.
      */
     private fun retractsAtLine(period: RestrictivePeriod, nowMillis: Long, config: PeriodKindConfig): Boolean =
-        givesWayToLineAtScreen(period.kind, config) && (period.kind == PeriodKinds.NO_SCREEN || period.startMillis <= nowMillis)
-
-    /**
-     * Whether a period of [kind] gives way ahead of a mode-1 line — [retractsAtLine] and the mode-1 branch's carriers
-     * ([lineBranchPanels]) both ask this: a kind that is or carries "no screen", **except the hour before bed**.
-     *
-     * `docs/scheduler/consequences.md` (2026-11-29): *"if the user is still on the computer but bed time is in 10
-     * minutes, then with the default set of rules the next 10 minutes are scheduled with '1h before bed'"*. In
-     * `default_scheduler_rules.md` the hour is `"sleep" 100% → "1h before bed" 100% on [l - 1h, l)`, scoped to
-     * `[now, +∞)` (clipped at the line, not given up), and no rule there ties it to a screen — so a line at a screen
-     * does not take it away. Its no-screen companion still gives way (a [PeriodKinds.NO_SCREEN] period), and a task
-     * resilient to the hour still works through it. What the line walked is carved behind it as before
-     * ([retractOverAtScreenPast]): that is the record, not the plan.
-     */
-    private fun givesWayToLineAtScreen(kind: String, config: PeriodKindConfig): Boolean =
-        kind != PeriodKinds.BEFORE_BED && config.isOrImpliesNoScreen(kind)
+        config.isOrImpliesNoScreen(period.kind) && (period.kind == PeriodKinds.NO_SCREEN || period.startMillis <= nowMillis)
 
     /**
      * Whether [panel] is a period the USER stated that **gives way to a mode-1 line**: placed by hand
@@ -2875,8 +2860,8 @@ object SchedulerDomain {
 
     /**
      * [retractedAtLineSpans] applied: the periods that **give their remainder up** ([retractsAtLine], where
-     * the whole rule and its reasons live) with those spans taken out of them — a `sleep` window the line is in as
-     * well as its companion (and the companion of a `before bed` hour, which itself stands). Every other period is returned untouched.
+     * the whole rule and its reasons live) with those spans taken out of them — a `sleep` window or a `before bed`
+     * hour the line is in as well as its companion. Every other period is returned untouched.
      */
     fun retractAtLine(
         periods: List<RestrictivePeriod>,
@@ -6729,9 +6714,9 @@ object SchedulerDomain {
     }
 
     /**
-     * The mode-1 branch's runs ([isLineBranch]) over every no-screen carrier starting after [nowMillis] that gives way
-     * to a line at a screen ([givesWayToLineAtScreen]: the night, not the hour before bed), from [fromMillis] to
-     * [horizon] — see the call in [fillScheduleUninstrumented]. Each carrier span (adjacent carriers as one) is searched from its start, the carrier given up there as it
+     * The mode-1 branch's runs ([isLineBranch]) over every no-screen carrier starting after [nowMillis], from
+     * [fromMillis] to [horizon] — see the call in [fillScheduleUninstrumented]. Each carrier span (adjacent carriers
+     * as one: the hour before bed runs into the night) is searched from its start, the carrier given up there as it
      * is to a mode-1 line inside it and the rest of the timeline as the plan has it, with [planBefore] (the frozen
      * past and the plan's own runs) as its past. Only the step-bounded passes: it is an answer held in reserve, and
      * a fill must not cost a search per night. Its runs are laid only where [taken] leaves the span to nobody — a
@@ -6759,7 +6744,7 @@ object SchedulerDomain {
             subtractRegions(
                 mergeOccupied(
                     standingRestrictions
-                        .filter { it.kind != PeriodKinds.NO_SCREEN && givesWayToLineAtScreen(it.kind, config) && it.startMillis > nowMillis }
+                        .filter { it.kind != PeriodKinds.NO_SCREEN && config.isOrImpliesNoScreen(it.kind) && it.startMillis > nowMillis }
                         .mapNotNull { period ->
                             TaskTimeRange(maxOf(period.startMillis, fromMillis), minOf(period.endMillis, horizon))
                                 .takeIf { it.endEpochMillis > it.startEpochMillis }
