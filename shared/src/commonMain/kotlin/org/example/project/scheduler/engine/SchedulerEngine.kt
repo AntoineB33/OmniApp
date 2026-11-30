@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -3470,6 +3471,30 @@ class SchedulerEngine(
         return mode
     }
 
+    /**
+     * **The mode the devices report, as it is now** — re-read on the clock at every change of what it is read from
+     * (a derive, a session opened or finalized, the "I'm away" buttons). The one reading the plan's flips
+     * ([launchTpModeReschedule]) and the calendar share: the calendar used to re-derive it at its own display instant,
+     * which is resampled only at the calendar's next boundary — minutes behind the clock — so a derive whose last pause
+     * ended at a session opened just after launch read as "every device locked" (mode 2) until the display caught up,
+     * and the calendar drew no screen break at all (anomaly 2026-11-30).
+     */
+    val devicesTpMode: Flow<Int> by lazy {
+        combine(_inactivityGaps, _inactiveSince, _activeSince, _userAway, _accountAway) { gaps, inactive, active, away, accountAway ->
+            SchedulerDomain.tpMode(
+                SchedulerDomain.anyDeviceUnlockedAt(gaps, inactive, active, clock.nowMillis()),
+                awayDeclared = away || accountAway,
+            )
+        }.distinctUntilChanged()
+    }
+
+    /** [devicesTpMode]'s current value, for a collector's first frame. */
+    fun devicesTpModeNow(): Int =
+        SchedulerDomain.tpMode(
+            SchedulerDomain.anyDeviceUnlockedAt(_inactivityGaps.value, _inactiveSince.value, _activeSince.value, clock.nowMillis()),
+            awayDeclared = _userAway.value || _accountAway.value,
+        )
+
     private class BaseModeCache(
         val gaps: List<TaskTimeRange>,
         val inactive: Long?,
@@ -3514,14 +3539,7 @@ class SchedulerEngine(
      * the devices, not about the account's data — which is also why it is not synced.
      */
     private fun launchTpModeReschedule() = scope.launch {
-        combine(
-            _inactivityGaps, _inactiveSince, _activeSince, _userAway, _accountAway,
-        ) { gaps, inactive, active, away, accountAway ->
-            SchedulerDomain.tpMode(
-                SchedulerDomain.anyDeviceUnlockedAt(gaps, inactive, active, clock.nowMillis()),
-                awayDeclared = away || accountAway,
-            )
-        }
+        devicesTpMode
             .distinctUntilChanged()
             // The first emission is the mode the app started in, which the start-up fill already used — but it
             // still has to be RECORDED, or an app that starts up already in mode 3 opens no span for it.

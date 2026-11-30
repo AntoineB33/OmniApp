@@ -1318,6 +1318,10 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // and whether any OTHER device of the account
         // has it on — the mode is a quantifier over the account, not a property of this install.
         val accountAway by engine.accountAway.collectAsState()
+        // `side-dev/README.md` § *$t_p$ 3 modes*, as the DEVICES report it — the engine's one reading, on the clock
+        // ([SchedulerEngine.devicesTpMode]). Never re-derived here at the display's `nowMillis`: that instant is
+        // resampled only at the calendar's next boundary, so it can sit inside a pause the clock has already left.
+        val devicesTpMode by remember(engine) { engine.devicesTpMode }.collectAsState(initial = remember(engine) { engine.devicesTpModeNow() })
         // PRD §8 + the same section: the stretches this device's button was ON for. The OS log cannot show
         // them (the machine stays unlocked while the user is away from it), so they are the only source there
         // is for the layer over a declared absence — and a stretch where every device of the account is either
@@ -3579,11 +3583,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // Re-derived when the RULES change (a far week showing the plan of rules the user has since edited is
         // not the scheduler's answer), when the mode flips and when the environment the breaks read moves — the
         // same inputs, with the same values, the engine's own fills get.
-        val farMode =
-            SchedulerDomain.tpMode(
-                SchedulerDomain.anyDeviceUnlockedAt(inactivityGaps, inactiveSince, activeSince, nowMillis),
-                awayDeclared = userAway || accountAway,
-            )
+        val farMode = devicesTpMode
         val farSignature = remember(schedulerState) { SchedulerDomain.schedulingSignature(schedulerState) }
         // § *Two paces*, Example 3: a window far past the front is planned on its own
         // ([SchedulerDomain.instantDisplayPlan]), so neither the front moving nor the live inputs of the line re-run it.
@@ -3787,14 +3787,9 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             // reading the reducer's fills use (`SchedulerReducer.tpMode`, injected by the engine over these same
             // flows) — the display and the plan must not answer it differently, or the calendar would draw the
             // three dynamic periods somewhere the schedule did not put them.
-            val baseTpMode =
-                SchedulerDomain.tpMode(
-                    SchedulerDomain.anyDeviceUnlockedAt(inactivityGaps, inactiveSince, activeSince, nowMillis),
-                    // This device's own flag OR the account's, exactly as the engine reads it: mode 3 is *at least
-                    // one device away and every other one locked*, so a peer holding the account away puts this
-                    // one in mode 3 too, with its own button off.
-                    awayDeclared = userAway || accountAway,
-                )
+            // (This device's own "I'm away" flag OR the account's: mode 3 is *at least one device away and every other
+            // one locked*, so a peer holding the account away puts this one in mode 3 too, with its own button off.)
+            val baseTpMode = devicesTpMode
             // …and held in mode 3 inside a 20 s break it entered at a screen, as the break machine the line carries
             // says, exactly as the engine reads it.
             val tpMode = SchedulerDomain.effectiveTpMode(displayFrozenBreaks, baseTpMode, nowMillis)
