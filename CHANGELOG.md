@@ -30,6 +30,22 @@ Check here before assuming the code matches the docs.
   are, the golden script keeps `timed-rules-golden.json` as it was (made from R1–R7).
 - No deploy needed (nothing the app runs changed). No SQLite or Supabase change.
 
+### The default rules as the app ships them; no 5min break inside a 15min break — 2026-11-30
+
+- User: *"add them in the doc file"*. `docs/scheduler/default_scheduler_rules.md` gains (R10)–(R13), the "no screen"
+  rules `PeriodKinds.DEFAULT_COMBINATIONS` ships (sleep and the hour before bed bring it; the computer and phone layers
+  make it; a "no screen" the user stated brings both layers — by the leftmost operands, every device shut, which is the
+  future "all computer shut" & "all phone shut" (R4)–(R6) test, `BreakMachine.expectedModeAt`). Percentage rules list
+  "not on a computer" and "not on a phone".
+- (R5) again: a 5min break due while a 15min break runs (the line's stretch of breaks lasting 15 minutes) is not placed
+  — that "no screen" is in its window; the stretch's end anchors the next (`BreakMachine.placeOf`). It used to start
+  overlapping the 15min break. `BreakMachineTest.a_5min_break_due_inside_a_running_15min_break_is_not_placed`;
+  `one_break_for_all_the_past_intervals_…` and `MovedPastBreakTest`'s fixture (mode 3 → 1) moved with it.
+- User: *"remove them"*: every citation of a `scheduler_requirements.md` section that no longer exists (§ *$now line$ 3
+  modes*, § *Progressive Calculation*, § *frozen past*, …) is gone from the invariants, the KDoc and the tests. The ADRs,
+  this log and the SQL migrations keep theirs as dated history.
+- No persisted shape, SQLite or Supabase change.
+
 ### A pose due in a long "no screen" is not placed — 2026-11-30
 
 - `docs/scheduler/default_scheduler_rules.md` (R5)/(R6), left side: `no ("5min break" or ("no screen", duration >= 15min))

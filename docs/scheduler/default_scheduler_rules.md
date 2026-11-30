@@ -4,7 +4,7 @@
 3. Reach the minimum time targets as much as possible.
 
 # Percentage rules
-- "20s break", "5min break", "15min break", "no screen", "1h before bed", "sleep", "all computer shut", and "all phone shut" are always 100% (when present).
+- "20s break", "5min break", "15min break", "no screen", "1h before bed", "sleep", "all computer shut", "all phone shut", "not on a computer", and "not on a phone" are always 100% (when present).
 - Task tree elements follow their task-tree percentage combinations, for example:
   - task A can be: 100% (with task B 0%), or 80% (with task B 0% or task B 20%).
   - task B can be: 100% (with task A 0%), or 20% (with task A 80%).
@@ -63,6 +63,21 @@
 (R7) "sleep" 100%
      → "1h before bed" 100% on [l - 1h, l) ∩ [now, +∞)
        where non-contradicting user edits
+
+## No screen
+(R10) "sleep" 100% → "no screen" 100% at p
+(R11) "1h before bed" 100% → "no screen" 100% at p
+(R12) ("all computer shut" 100% or "not on a computer" 100%)
+      & ("all phone shut" 100% or "not on a phone" 100%)
+      → "no screen" 100% at p
+(R13) "no screen" 100% placed by a user edit, by (R10) or by (R11)
+      → ("all computer shut" 100% or "not on a computer" 100%)
+        & ("all phone shut" 100% or "not on a phone" 100%) at p
+
+So a "no screen" the user stated ahead of the chip (a night, the hour before bed, a drawn period) is, by the leftmost
+operands of (R13), a period where every computer and every phone is shut: the "all computer shut" & "all phone shut" that
+(R4), (R5) and (R6) test ahead of the chip. A "no screen" a screen break induces ((R1)–(R3)) is not placed by a user edit,
+(R10) or (R11), so it brings nothing.
 
 ## Task tree constraints (examples)
 (R8) task A 100% → task B 0%

@@ -219,7 +219,7 @@ class ScheduleScoreTest {
 
     @Test
     fun a_longer_pre_placed_task_saturates_the_compensation_on_both_sides() {
-        // `docs/scheduler/scheduler_requirements.md` § *Priority, Granularity and Compensation*: a 48-hour pre-placed task
+        // a 48-hour pre-placed task
         // increases a deprived task's presence in the adjacent schedule, but not twice as much as a 24-hour one —
         // before the block as well as after it.
         val tasks = listOf(task("A", 0.5, 30), task("B", 0.5, 30))

@@ -64,7 +64,7 @@ class SchedulerRunLogTest {
 
     @Test
     fun a_re_plan_given_the_time_reaches_and_reports_the_certified_best() {
-        // `docs/scheduler/scheduler_requirements.md` § *Strict requirements*: "if the best possible score is reachable within
+        // "if the best possible score is reachable within
         // the required time and acceptable computer power, it must be reached" — on a case this small the
         // exhaustive search finishes inside the time a stage is given, and the run says the result is the best.
         collect()
@@ -102,7 +102,7 @@ class SchedulerRunLogTest {
 
     @Test
     fun a_rule_state_line_spells_the_share_the_minimum_and_the_resilience() {
-        // `docs/scheduler/scheduler_requirements.md` § *Rule State Definition*, and resilience is "the ONE thing that
+        // and resilience is "the ONE thing that
         // says where a task may run and at what share", so a line that omitted it would not be the rule
         // state the scheduler read.
         val plain =

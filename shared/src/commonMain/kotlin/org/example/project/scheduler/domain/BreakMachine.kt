@@ -220,6 +220,13 @@ object BreakMachine {
         // Met by a break of its label the line is in (the same element, at the same positions).
         if (activesOf(state).any { it.label == label && d <= it.endMillis }) return null
         val at = state.atMillis
+        // (R5)/(R6) again: a due inside the line's stretch of breaks once it lasts 15 minutes (a 15min break running) has
+        // that "no screen" in its window — nothing is placed, the stretch's end anchors the next due.
+        if (label != LABEL_20S) {
+            val ss = state.stretchStart
+            val end = activesOf(state).maxOfOrNull { it.endMillis }
+            if (ss != null && end != null && end - ss >= DynamicPeriods.STRETCH_LONG_MILLIS && d > ss && d <= end) return null
+        }
         val q = handDue(state, label, maxOf(d, at))
         if (label == LABEL_20S) return q // (no pull: the 20s break's all-shut rule is the mode-2 hold)
         // A due inside an all-shut period that has its break of this label is met by it — wherever the line now is.

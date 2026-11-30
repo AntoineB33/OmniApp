@@ -182,7 +182,7 @@ class TaskResilienceTest {
                 PeriodKinds.NO_PHONE_UNLOCKED,
                 PeriodKinds.NOT_ON_A_COMPUTER,
                 PeriodKinds.NOT_ON_A_PHONE,
-                // The two pose kinds (`docs/scheduler/scheduler_requirements.md` § *screen breaks*).
+                // The two pose kinds .
                 PeriodKinds.BREAK_5MIN,
                 PeriodKinds.BREAK_15MIN,
                 "deep focus",

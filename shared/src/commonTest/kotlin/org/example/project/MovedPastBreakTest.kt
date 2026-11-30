@@ -30,7 +30,7 @@ import org.example.project.time.AppClock
  * Anomaly 2026-10-06: *"I tried to drag a past 15min screen break but I couldn't."* — and the user's rule of
  * 2026-10-07: *"Any block can be dragged, it then gets a blue outline."* A screen break is no panel: behind the line
  * it is this device's banked record, ahead of it it is where the machine the line carries puts it. One rule moves it
- * on either side ([SchedulerDomain.placeBreakByHand]), `docs/scheduler/scheduler_requirements.md` § *frozen past*: *"The
+ * on either side ([SchedulerDomain.placeBreakByHand]), *"The
  * schedule at t < now line never changes … with only two exceptions: When the user or a program wants to rewrite
  * history"*.
  */
@@ -56,7 +56,7 @@ class MovedPastBreakTest {
     private val machine =
         BreakMachine.State(
             atMillis = T0,
-            baseMode = DynamicPeriods.MODE_ON_BREAK,
+            baseMode = DynamicPeriods.MODE_AT_SCREEN,
             bars = mapOf(L20 to T0 + 10 * MIN, DynamicPeriods.LABEL_5MIN to T0 + 3 * HOUR, L15 to T0 + 2 * HOUR),
         )
     private val record = FrozenScreenBreaks(listOf(lookAway, pose), T0, T0, machine = machine)

@@ -363,7 +363,7 @@ class SchedulerFillTest {
 
     @Test
     fun progressive_stages_never_rewrite_what_an_earlier_stage_made_definitive() {
-        // `docs/scheduler/scheduler_requirements.md` § *Progressive Calculation*: the engine re-plans to the first stage and
+        // the engine re-plans to the first stage and
         // then EXTENDS to twice as far each time. Once a stage is published its schedule is definitive: every later
         // stage must keep it verbatim, and reach further.
         val (s0, _) = stateWithTasks("A", "B", "C", minMinutes = 30)

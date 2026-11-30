@@ -127,8 +127,9 @@ class BreakMachineTest {
         assertEquals(listOf(T0 + 80 * MIN), BreakMachine.duesOf(s)[LABEL_5MIN])
         val events = ArrayList<Event>()
         val after = run(s, T0 + 3 * HOUR, events = events)
-        assertEquals(listOf(T0 + 80 * MIN, T0 + 145 * MIN), started(events).filter { it.label == LABEL_5MIN }.map { it.startMillis })
-        // (a 15min break started at 140 min: its 15 minutes of "no screen" end at 155, the latest i)
+        // The one due at 145 min falls inside the 15min break started at 140 min: its 15 minutes of "no screen" are in that
+        // due's window, so it places nothing (R5); they end at 155, the latest i.
+        assertEquals(listOf(T0 + 80 * MIN), started(events).filter { it.label == LABEL_5MIN }.map { it.startMillis })
         assertEquals(listOf(T0 + 215 * MIN), BreakMachine.duesOf(after)[LABEL_5MIN])
     }
 
@@ -196,6 +197,16 @@ class BreakMachineTest {
         assertTrue(events.none { it is Event.Started }, "$events")
         val back = run(BreakMachine.switchMode(away, MODE_AT_SCREEN, emptyList(), specs), T0 + 41 * MIN)
         assertEquals(listOf(T0 + 40 * MIN + HOUR), BreakMachine.duesOf(back)[LABEL_5MIN])
+    }
+
+    @Test
+    fun a_5min_break_due_inside_a_running_15min_break_is_not_placed() {
+        // (R5): the 15min break is 15 minutes of "no screen" in the 5min due's window. Its end anchors the next one.
+        val events = ArrayList<Event>()
+        val s = withDues(T0, LABEL_15MIN to T0, LABEL_5MIN to T0 + 5 * MIN)
+        val after = run(s, T0 + 16 * MIN, events = events)
+        assertEquals(listOf(LABEL_15MIN), events.filterIsInstance<Event.Started>().map { it.label }, "$events")
+        assertEquals(listOf(T0 + 15 * MIN + HOUR), BreakMachine.duesOf(after)[LABEL_5MIN])
     }
 
     @Test

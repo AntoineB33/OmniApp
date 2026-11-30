@@ -48,8 +48,7 @@ criteria are one score, defined in `docs/scheduler_score.md`. `SchedulerDomain.f
   - `Ctrl+Shift+Alt+T` names the task; its entry is EPSILON long (`SchedulerDomain.SWITCH_ENTRY_MILLIS` = 1 s) and
     states *which task and when*, **nothing about how long**: the length is the scheduler's answer (below).
   - `Ctrl+Shift+Alt+Z` (and PRD §7's "Switch task") lays the **alternative** the rules name at the line on
-    `[now line, now line + d]` with `d` fixed beforehand (`SchedulerDomain.ALTERNATIVE_SCHEDULE_MILLIS`, 10 min) —
-    `docs/scheduler/scheduler_requirements.md` § *Alternative Schedules*, word for word — and runs the scheduler again with it.
+    `[now line, now line + d]` with `d` fixed beforehand (`SchedulerDomain.ALTERNATIVE_SCHEDULE_MILLIS`, 10 min) — and runs the scheduler again with it.
     The engine hands the reducer the alternative its runtime cursor holds (`SchedulerIntent.ForceTaskSwitch.rules`,
     `RuleProgram.Cursor.alternative`) rather than letting it search the plan; a reducer with no engine reads the
     panels (`alternativeTaskAt`). Where the rules name nobody, the press falls back to the refusal below.
@@ -74,8 +73,7 @@ criteria are one score, defined in `docs/scheduler_score.md`. `SchedulerDomain.f
   the tree, `SchedulerDomain.isPlaceableTask`, which is the one predicate the reducer and every menu raising
   this intent ask; asking for a task clears an outstanding refusal *of that same task*.
 - **EVERY rule the fill makes also names WHO RUNS INSTEAD** (`TaskPanel.alternativeTaskId` +
-  `alternativeSpans`, `SchedulerDomain.alternativeTaskAt`). `docs/scheduler/scheduler_requirements.md` § *Alternative
-  Schedules*: *"The returned set of rules must also give for every $now line$ the task that must be scheduled if
+  `alternativeSpans`, `SchedulerDomain.alternativeTaskAt`). *"The returned set of rules must also give for every $now line$ the task that must be scheduled if
   the task scheduled by the scheduler can't be scheduled now."* The answer is the next-best first run of the
   decision asked where the run starts (`ScheduleOptimizer.Evaluation.alternativeTo`), and where it changes inside
   the run, the instant it changes (bisection to a second, `alternativeSpans`; the probes look one run deep — probes
@@ -98,7 +96,7 @@ criteria are one score, defined in `docs/scheduler_score.md`. `SchedulerDomain.f
 
 ### The rules are read by a forward cursor
 
-→ `docs/scheduler/scheduler_requirements.md` § *Rule Structure*, ADR 0017.
+→ ADR 0017.
 
 - **The runtime never scans, sorts or searches the timeline.** As the line moves, the one interpreter
   (`SchedulerEngine.interpretTo`, called by the advance tick, by the cue sweep at the instant it armed itself for,
@@ -646,7 +644,7 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
 
 ### The rules are parameterized by the mode
 
-→ `docs/scheduler/scheduler_requirements.md` § *$now line$ 3 modes* against § *Progressive Calculation*, 2026-09-28.
+→ against § *Progressive Calculation*, 2026-09-28.
 
 - **What is definitive is definitive for EVERY mode, and there are infinitely many paths of modes** (user rule
   2026-11-18: *"The schedule must take all the infinite branches (e.g.: if mode 1 at [t0, t1] then ... else ...)"*).
@@ -707,7 +705,7 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
 
 ### Progressive Calculation
 
-→ `docs/scheduler/scheduler_requirements.md` § *Progressive Calculation*.
+→ .
 
 - **A RUN GOES TO $t_{goal}$ = `now + 168 h`, PACED BY `q`** (user rule 2026-11-18: *"the 10 minute per 10 seconds
   minimum scheduler from now to now + 168h with a pace varying with the hyperparameter q"*;

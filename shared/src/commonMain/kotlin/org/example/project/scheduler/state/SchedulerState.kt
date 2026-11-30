@@ -57,7 +57,7 @@ fun minimumTimeWeightOf(value: Double): Double =
     if (value.isNaN()) DEFAULT_MINIMUM_TIME_WEIGHT else value.coerceIn(MIN_MINIMUM_TIME_WEIGHT, MAX_MINIMUM_TIME_WEIGHT)
 
 /**
- * `docs/scheduler/scheduler_requirements.md` § *$now line$ 3 modes* and its examples: **what a mode-1 line has crossed of ONE
+ * and its examples: **what a mode-1 line has crossed of ONE
  * period the user stated** — *"When the $now line$ is in mode 1 and reaches a 'no screen' period that extends to
  * [t1;t2], I want the 'no screen' period to become ]$now line$;t2] … When $now line$ >= t2, then this 'no screen'
  * period is removed."*
@@ -1041,8 +1041,7 @@ data class SchedulerState(
      * Null until one has run, and after a pull (which replaces the derived panels it describes).
      *
      * Read once, at launch: a restart is not a rule change, so when the rules loaded are the ones the persisted plan
-     * was made for, the engine keeps that plan and only extends it (`docs/scheduler/scheduler_requirements.md` § *Progressive
-     * Calculation*: a definitive schedule stays definitive). Before this existed every launch re-planned.
+     * was made for, the engine keeps that plan and only extends it (a definitive schedule stays definitive). Before this existed every launch re-planned.
      *
      * Derived bookkeeping about a derived plan: persisted locally, never on the wire (neutralized by
      * [withLocalViewStateNeutralized]), and NOT carried across a pull — the pulled state has no plan for it to

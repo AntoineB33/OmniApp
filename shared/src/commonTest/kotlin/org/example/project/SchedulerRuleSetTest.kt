@@ -94,7 +94,7 @@ class SchedulerRuleSetTest {
     }
 
     /**
-     * User rule 2026-10-06, `docs/scheduler/scheduler_requirements.md` § *Rule Structure*: the set of rules is a TEXT of
+     * User rule 2026-10-06, the set of rules is a TEXT of
      * `if … then … else …` clauses and their triggers, not a table of offsets to decode.
      */
     @Test

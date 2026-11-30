@@ -24,7 +24,7 @@ import kotlin.math.abs
  *    minimizes — so the best continuation as it stands is not always the best one improved: on the real account
  *    (2026-11-28) the plan on screen scored lower than the rollout's, and the rollout's, improved, scored 1.4 % lower
  *    than the plan on screen improved, in 40 % of the time.
- * 4. **While the [SearchBudget] lasts** (`docs/scheduler/scheduler_requirements.md` § *Strict requirements*: the best score
+ * 4. **While the [SearchBudget] lasts** (the best score
  *    must be reached when it is reachable in the time): the exhaustive search ([certify]) started from the best
  *    continuation so far — when it finishes, nothing over the candidate lengths scores better and [Plan.certified]
  *    says so — and, when it does not, the platform's [ExternalScheduleSolver] with the time that is left.

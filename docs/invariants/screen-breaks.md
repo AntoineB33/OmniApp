@@ -21,7 +21,7 @@ say what the state holds. `BreakMachineTest` pins each rule on the case that sho
 
 ## Screen breaks — the three dynamic restrictive periods
 
-→ ADR 0003, ADR 0017, `docs/scheduler/scheduler_requirements.md` § *Default restrictive periods*. The three are the 20-s
+→ ADR 0003, ADR 0017, . The three are the 20-s
 look-away, the 5-min pose, the 15-min pose. Terminology: **"screen breaks"** everywhere — UI, docs, code identifiers,
 persisted keys.
 
@@ -74,6 +74,9 @@ persisted keys.
     in its `i`'s window, and the period's own end anchors the next due. Decided where the line gets there (the due is
     still armed, `nextEventMillis`): a line still at a screen inside a known period has its "no screen" given way, and
     the break falls at the line. Until 2026-11-30 the pull below put both poses at the start of every night.
+  - **Nor inside a running 15 minutes of breaks** (`placeOf`, 2026-11-30): a 5min break due while a 15min break runs
+    (the line's stretch of breaks lasting 15 minutes) has that "no screen" in its window — none is placed; the
+    stretch's end anchors the next. Two kinds still overlap where they fall due at ONE instant.
   - **The pull** (`BreakMachine.dueOf`): a 5 or 15 minute break due inside a SHORTER all-shut period starts at `max(period
     start, line)`. The all-shut periods are the known no-screen periods ahead (`chainsOf`, a prediction expects every
     device shut there: `expectedModeAt` is mode 2 in them) and a mode-2 stretch of the line. Every due of a kind falling
