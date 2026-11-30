@@ -6,6 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import org.example.project.scheduler.domain.BankedBreak
 import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.FrozenScreenBreaks
@@ -37,8 +38,17 @@ class OverdueLookAwayLoopTest {
     private val HOUR = 60 * MIN
     private val T0 = 1_700_000_000_000L
 
+    /**
+     * The started engine's scope. [SchedulerEngine.start] installs the reducer's process-wide seams (its week-long
+     * horizon, its mode, its abandoned-plan test) and takes them down only when this scope completes
+     * ([SchedulerReducer.releaseEngineSeams]): left running, every reducer after this test in the same JVM planned a
+     * week ahead — `ManualLookAwayZonesTest`'s engine walked 1008 ten-minute steps and timed out (2026-11-30).
+     */
+    private val engineScope = CoroutineScope(Dispatchers.Unconfined)
+
     @AfterTest
     fun resetSeams() {
+        engineScope.cancel()
         SchedulerReducer.frozenScreenBreaks = { null }
         SchedulerReducer.tpMode = { DynamicPeriods.MODE_AT_SCREEN }
         SchedulerReducer.recordSchedulerRun = {}
@@ -80,7 +90,7 @@ class OverdueLookAwayLoopTest {
             SchedulerEngine(
                 vm = vm,
                 clock = object : AppClock { override fun nowMillis(): Long = now + drift++ },
-                scope = CoroutineScope(Dispatchers.Unconfined),
+                scope = engineScope,
                 screenActive = { true },
                 speak = {},
                 postNotification = { _, _, _ -> },
