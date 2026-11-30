@@ -17,7 +17,7 @@ import sys
 from fractions import Fraction as F
 from pathlib import Path
 
-_ARGS = sys.argv[2:3] if sys.argv[1:2] == ["--resolve-eval"] else sys.argv[1:]  # (an evaluator: --resolve-eval REF in out)
+_ARGS = sys.argv[2:3] if sys.argv[1:2] == ["--resolve-eval"] else [a for a in sys.argv[1:] if a != "--timed"]  # (an evaluator: --resolve-eval REF in out)
 REF = Path(_ARGS[0]) if len(_ARGS) > 0 else Path(r"C:\code\line_manager\scripts")
 CASES = int(_ARGS[1]) if len(_ARGS) > 1 else 300
 OUT = Path(__file__).resolve().parent.parent / "shared/src/jvmTest/resources/ruleline/positions-regions-golden.json"
@@ -176,7 +176,7 @@ def main():
     print(f"wrote {OUT} ({len(data['intervals'])} interval cases, {len(data['regions'])} region cases)")
 
 
-if __name__ == "__main__" and "--resolve-eval" not in sys.argv and "--layer6" not in sys.argv:
+if __name__ == "__main__" and "--resolve-eval" not in sys.argv and "--layer6" not in sys.argv and "--timed" not in sys.argv:
     main()
 
 
@@ -343,7 +343,7 @@ def main_rules():
     print(f"wrote {RULES_OUT} ({len(singles)} texts, {len(sets)} sets, {len(data['lhs'])} left sides)")
 
 
-if __name__ == "__main__" and "--resolve-eval" not in sys.argv and "--layer6" not in sys.argv:
+if __name__ == "__main__" and "--resolve-eval" not in sys.argv and "--layer6" not in sys.argv and "--timed" not in sys.argv:
     main_rules()
 
 
@@ -444,7 +444,7 @@ def main_solve():
     print(f"wrote {SOLVE_OUT} ({len(cases)} cases, {dropped} dropped as too slow): {kinds_out}")
 
 
-if __name__ == "__main__" and "--resolve-eval" not in sys.argv and "--layer6" not in sys.argv:
+if __name__ == "__main__" and "--resolve-eval" not in sys.argv and "--layer6" not in sys.argv and "--timed" not in sys.argv:
     main_solve()
 
 
@@ -493,7 +493,7 @@ def main_line_state():
     print(f"wrote {LINE_OUT} ({len(out)} cases)")
 
 
-if __name__ == "__main__" and "--resolve-eval" not in sys.argv and "--layer6" not in sys.argv:
+if __name__ == "__main__" and "--resolve-eval" not in sys.argv and "--layer6" not in sys.argv and "--timed" not in sys.argv:
     main_line_state()
 
 
@@ -1165,6 +1165,155 @@ def main_layer6():
     print(f"wrote {LAYER6_OUT} ({len(kept)} cases {by}; {unstable} unstable, {slow} slow; {errs} error answers)")
 
 
+# ---------------------------------------------------------------- timed.py (the default rules' constructs)
+
+TIMED_OUT = OUT.parent / "timed-rules-golden.json"
+DEFAULT_RULES = Path(__file__).resolve().parent.parent / "docs/scheduler/default_scheduler_rules.md"
+EXTRA_TIMED = [
+    "(Q1) A & (B) in [l - 10s, l) → C 50% on [r, r + 5s)",
+    "(Q2) (A, duration >= 20s) & no (D) in (r, r + 1min) → first t >= max(r + 1min, now) where not B at t and "
+    "non-contradicting user edits for [t, t + 10s): D on [t, t + 10s)",
+    "(Q3) D → E at p on [now, +∞)",
+    "(Q4) C 50% → let t = first x >= r where non-contradicting user edits for [x, x + 5s); if B at t then "
+    "F on [r(B, t), r(B, t) + 5s) else F on [t, t + 5s)",
+]
+EXTRA_DURATIONS = {"D": ("exact", F(10)), "F": ("minimum", F(5))}
+EXTRA_RESTRICTED = {"D": ("Q2",)}
+TIMED_TEXTS = [
+    "A → B at p",
+    "A → B 30% at l - 3s & C at r",
+    "A >= 50% & not C → first t >= r + 1min where not D at t: B on [t, t + 30s)",
+    "(A, duration > 1h) & no (A) in (r, r + 2h) → B at p + 5s",
+    "\"x y\" → B on [p, p + 10s) ∩ [now, +∞)",
+    "A or B 20% → C on [l - 1/2h, l) where non-contradicting user edits",
+    "(A, duration = 90) & (B < 50%) in [now, now + 1d] → C at p",
+    "A → B 0% at p",
+    "A & (no (B) in (r, r + 1h) or C) → D at p",
+    "A & no (B) in (p, p + 1h) → D at p",
+    "A → first t >= r where B at u: C on [t, t + 1s)",
+    "A → C on [x, x + 1s)",
+    "A B",
+    "A → B 120% at p",
+    "A → let t = first x >= r where B at x; C at t then D at p else D at r",
+    "no (A) in (r, r + 1h) → B at p",
+    "(A, length >= 1s) → B at p",
+    "\"\" → B at p",
+] + EXTRA_TIMED
+
+
+def _timed_text(t):
+    from timed import TimedError, parse_timed_rule
+    try:
+        return str(parse_timed_rule(t))
+    except TimedError as e:
+        return "error: " + str(e)
+
+
+def _spec_json(rules):
+    return {"rules": [str(r) for r in rules.rules],
+            "durations": [[k, kind, str(d)] for k, (kind, d) in rules.durations.items()],
+            "restricted": [[k, list(v)] for k, v in rules.restricted.items()],
+            "closure": [r.label for r in rules.closure], "scheduling": [r.label for r in rules.scheduling]}
+
+
+def _fx(x):
+    return "inf" if x == math.inf else "-inf" if x == -math.inf else str(x)
+
+
+def main_timed():
+    from timed import Claim, TimedError, TimedRules, evaluate, line_of, parse_document, parse_timed_rule, show_result
+    T = random.Random(20261130)
+    doc = DEFAULT_RULES.read_text(encoding="utf-8")
+    try:
+        default = parse_document(doc)
+    except TimedError as e:
+        print(f"NOT WRITTEN: {TIMED_OUT.name} kept as it was: {DEFAULT_RULES.name} has a rule timed.py does not read ({e})")
+        return
+    extra = TimedRules([parse_timed_rule(t) for t in EXTRA_TIMED], dict(EXTRA_DURATIONS), dict(EXTRA_RESTRICTED))
+    H = 3600
+
+    def rnum(lo, hi):
+        return F(T.randint(lo * 2, hi * 2), 2) if T.random() < 0.2 else F(T.randint(lo, hi))
+
+    def default_case():
+        now = T.choice([0, 0, 0, 600, 1234])
+        items, claims = [], []
+        for kind, n in (("20s break", 20), ("5min break", 300), ("15min break", 900)):
+            for _ in range(T.choice([0, 1, 1, 2])):
+                a = now - rnum(n, 3 * H)
+                items.append((kind, a, a + n, 100))
+                if kind != "20s break" or T.random() < 0.5:
+                    items.append(("no screen", a, a + n, 100))
+        if T.random() < 0.3:
+            a = now - rnum(900, 4 * H)
+            items.append(("no screen", a, a + rnum(600, 3600), 100))
+        for _ in range(T.choice([0, 0, 1, 2])):
+            a = now + rnum(-H, 3 * H)
+            b = a + rnum(60, 2 * H)
+            for k in T.choice([["all computer shut", "all phone shut"], ["all computer shut", "all phone shut"], ["all phone shut"]]):
+                items.append((k, a, b if T.random() < 0.9 else math.inf, 100))
+        if T.random() < 0.5:
+            a = now + rnum(0, 5 * H)
+            items.append(("sleep", a, a + rnum(H, 8 * H), 100))
+        if T.random() < 0.2:
+            a = now + rnum(0, 2 * H)
+            k, n = T.choice([("20s break", 20), ("5min break", 300)])
+            items.append((k, a, a + n, 100))
+            if T.random() < 0.5:  # "screen" where the user put a break: R1/R2 contradict it
+                claims.append(("no screen", a + n // 4, a + n // 2, None))
+        for _ in range(T.choice([0, 0, 1, 2, 3])):
+            a = now + rnum(0, 3 * H)
+            claims.append((T.choice(["5min break", "20s break", "15min break", "no screen", "1h before bed"]), a, a + rnum(5, 900), None))
+        return {"set": "default", "items": items, "claims": claims, "now": now, "horizon": now + T.choice([H, 2 * H, 4 * H])}
+
+    def extra_case():
+        now = T.choice([0, 0, 10, 25])
+        items, claims = [], []
+        for k in ("A", "A", "B", "B", "D"):
+            for _ in range(T.randint(0, 2)):
+                a = rnum(-60, 200)
+                items.append((k, a, a + rnum(1, 60), 100))
+        for _ in range(T.choice([0, 1, 2])):
+            a = rnum(0, 200)
+            claims.append((T.choice(["D", "E", "F", "C"]), a, a + rnum(1, 30), T.choice([None, None, F(50)])))
+        return {"set": "extra", "items": items, "claims": claims, "now": now, "horizon": now + T.choice([100, 300])}
+
+    cases = [default_case() for _ in range(CASES // 2)] + [extra_case() for _ in range(CASES // 3)]
+    out = []
+    for c in cases:
+        rules = default if c["set"] == "default" else extra
+        line = line_of(c["items"])
+        claims = []
+        for k, a, b, v in c["claims"]:
+            claims.append(Claim(k, IntervalSet.of(Interval(a, b, True, False)), v))
+        try:
+            expected = show_result(evaluate(rules, line, claims, F(c["now"]), F(c["horizon"])))
+        except TimedError as e:
+            expected = "error: " + str(e)
+        out.append({"set": c["set"], "now": str(c["now"]), "horizon": str(c["horizon"]),
+                    "items": [[k, _fx(a), _fx(b), str(v)] for k, a, b, v in c["items"]],
+                    "claims": [[k, _fx(a), _fx(b), None if v is None else str(v)] for k, a, b, v in c["claims"]],
+                    "expected": expected})
+    data = {"document": doc, "default": _spec_json(default),
+            "extra": {"texts": EXTRA_TIMED, "durations": [[k, kind, str(d)] for k, (kind, d) in EXTRA_DURATIONS.items()],
+                      "restricted": [[k, list(v)] for k, v in EXTRA_RESTRICTED.items()], **_spec_json(extra)},
+            "texts": [{"text": t, "result": _timed_text(t)} for t in TIMED_TEXTS],
+            "restriction_errors": [], "cases": out}
+    for t in ["(R9) A → \"20s break\" 100% at p", "(R9) A → sleep 100% at p", "(R4) A → B at p"]:
+        try:
+            TimedRules(default.rules + [parse_timed_rule(t)], default.durations, default.restricted)
+            data["restriction_errors"].append({"text": t, "result": "ok"})
+        except TimedError as e:
+            data["restriction_errors"].append({"text": t, "result": "error: " + str(e)})
+    TIMED_OUT.write_text(json.dumps(data, ensure_ascii=False, indent=0), encoding="utf-8")
+    errs = sum(1 for c in out if isinstance(c["expected"], str))
+    print(f"wrote {TIMED_OUT} ({len(data['texts'])} texts, {len(out)} cases, {errs} error answers)")
+
+
+if __name__ == "__main__" and "--resolve-eval" not in sys.argv and "--layer6" not in sys.argv:
+    main_timed()
+
+
 if __name__ == "__main__" and "--resolve-eval" in sys.argv:
     i = sys.argv.index("--resolve-eval")
     cases_in = json.loads(Path(sys.argv[i + 2]).read_text(encoding="utf-8"))
@@ -1172,7 +1321,7 @@ if __name__ == "__main__" and "--resolve-eval" in sys.argv:
     Path(sys.argv[i + 3]).write_text(json.dumps([ev(c) for c in cases_in], ensure_ascii=False), encoding="utf-8")
 elif __name__ == "__main__" and "--layer6" in sys.argv:
     main_layer6()
-elif __name__ == "__main__":
+elif __name__ == "__main__" and "--timed" not in sys.argv:
     main_resolve()
     main_layer5()
     main_layer6()

@@ -12,7 +12,7 @@ regions, the rule language, the solver and the sweep, the claims and line state,
 generator's inputs, the generator, the two schedulers and the simulation); the file mapping is in
 `scheduler/ruleline/CLAUDE.md`. Each layer is held to `scripts/ruleline-golden.py`'s files (`RuleLineGoldenTest`,
 `RuleLanguageGoldenTest`, `SolverGoldenTest`, `LineStateGoldenTest`, `ResolveGoldenTest`, `GeneratorInputsGoldenTest`,
-`LastLayerGoldenTest`). The first port (`scheduler/line/`, of `reverse_logic/`) is gone: `ruleline` covers it.
+`LastLayerGoldenTest`, `TimedRulesGoldenTest`). The first port (`scheduler/line/`, of `reverse_logic/`) is gone: `ruleline` covers it.
 
 - **A behaviour change starts in the reference**, then `python -I scripts/ruleline-golden.py` rewrites the golden
   files and the port is made to reproduce them; never "fix" a golden test by editing its file.
@@ -29,6 +29,21 @@ generator's inputs, the generator, the two schedulers and the simulation); the f
 - **Python's unbounded integers are `Long` here**: where the reference relies on growing past 2^63, the port must say
   how it stops instead (`ScreenBreaks.around`), or compute exactly another way (`limitDenominatorOf`: the closest
   fraction of a float whose exact denominator no `Long` holds, `LimitDenominatorTest` against CPython).
+
+### Timed rules: the default rules as written (`Timed.kt` = `timed.py`)
+
+- `docs/scheduler/default_scheduler_rules.md` is read by `parseDocument` (durations, placement restrictions, R1–R7;
+  an "(examples)" section is skipped). Editing that file means regenerating `timed-rules-golden.json`
+  (`python -I scripts/ruleline-golden.py --timed`), which keeps the old file and says "NOT WRITTEN" while the
+  document holds a rule `timed.py` does not read; `TimedRulesGoldenTest.theDocumentAsItIsNowReads` checks that the
+  current file's R1–R7 (`ruleTexts`) still read as the golden's.
+- A window predicate is a conjunct of the whole left side; the rest (the base) gives the instances i = [l, r).
+  Scheduling rules are decided once per instance by increasing decision time (the windows' end, else r) on the line
+  the earlier decisions left; the others are a closure. Of the instances whose decision time is before the chip,
+  only the last of its rule is still owed. `first` jumps to the next candidate (a region's next point, the end of a
+  contradicted user edit, past a touching interval of an exact-duration kind with a one-point gap): never a scan.
+- A rule placing a kind with a placement restriction it is not designated for is refused when the set is built.
+- Not wired into the generator, the line state or the app; `BreakMachine` stays the runtime placement.
 
 ### The line is a function of the ordered edits
 

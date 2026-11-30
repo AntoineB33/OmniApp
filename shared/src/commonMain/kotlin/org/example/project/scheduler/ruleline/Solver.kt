@@ -1020,6 +1020,8 @@ fun satisfiable(rs: RuleSet): String? {
                 is And -> todo.addAll(f.parts)
                 is Or -> todo.addAll(f.parts)
                 is Not -> todo.add(f.f)
+                is Dur -> todo.add(f.f)
+                is Window -> todo.add(f.f)
             }
         }
     }

@@ -11,6 +11,25 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### The default rules in the rule engine's own language — 2026-11-30
+
+- The requirements' element rules (rewritten 2026-11-30) define constructs `ruleline` did not have: duration-constrained
+  sub-expressions `(A 100%, duration >= 15min)`, window predicates `no (E) in (r, r + 1h) [excluding self-placed]`,
+  domains `on [now, +∞)`, `where non-contradicting user edits`, `first t >= max(...) where ...: P`, `let t = ...; if E
+  at t then ... else ...` with `l(E, t)` / `r(E, t)`, exact/minimum duration constraints and placement restrictions.
+  The reference got them first (`C:\code\line_manager\scripts\timed.py`, `tests/test_timed.py`, which reads
+  `default_scheduler_rules.md` and evaluates R1–R7 as written), then `ruleline/Timed.kt` (`TimedRulesGoldenTest`,
+  `resources/ruleline/timed-rules-golden.json`; `ruleline-golden.py --timed` rewrites only that file).
+- Evaluation: the scheduling rules (a window or a search) are decided one instance at a time by increasing decision
+  time and never revisited; the other rules are a closure. A placement restriction is checked against the rules (a
+  rule placing a restricted kind it is not designated for is refused). `Dur` and `Window` are `Formula`s read only by
+  timed rules; the solver's `when`s give them explicit branches.
+- Not wired: the app keeps `BreakMachine`; the generator, `LineState` and `Resolve` do not read timed rules yet. R8–R9
+  (an "(examples)" section) are not read: they are the existing language's percentage rules. R10–R13 (added the same
+  day: `placed by a user edit, by (R10)`, an `or` of groups on the right side) are not read yet either: until they
+  are, the golden script keeps `timed-rules-golden.json` as it was (made from R1–R7).
+- No deploy needed (nothing the app runs changed). No SQLite or Supabase change.
+
 ### A pose due in a long "no screen" is not placed — 2026-11-30
 
 - `docs/scheduler/default_scheduler_rules.md` (R5)/(R6), left side: `no ("5min break" or ("no screen", duration >= 15min))

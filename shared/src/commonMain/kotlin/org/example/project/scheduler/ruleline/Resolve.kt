@@ -914,7 +914,7 @@ private class Resolution(
                 if (t.isNotEmpty()) absent(ls, f.kind, t, removed, going, depth) else listOf(emptySet())
             }
         }
-        is Not -> emptyList()
+        is Not, is Dur, is Window -> emptyList() // (Dur, Window: timed rules only, Timed.kt)
         is Or -> combine(f.parts.map { falsify(ls, it, q, removed, going, depth) })
         is And -> {
             val out = ArrayList<Combo>()
