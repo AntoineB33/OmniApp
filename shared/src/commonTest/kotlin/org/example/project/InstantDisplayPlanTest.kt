@@ -93,7 +93,7 @@ class InstantDisplayPlanTest {
         val plan = SchedulerDomain.instantDisplayPlan(s, NOW, NOW, start, end, tz)
         assertEquals(
             SchedulerDomain.fillSchedule(
-                s, NOW, timeZone = tz, horizonMillis = maxOf(end, SchedulerDomain.scheduleGoalEndMillis(NOW, end, tz)),
+                s, NOW, timeZone = tz, horizonMillis = maxOf(end, NOW + SchedulerDomain.SCHEDULE_HORIZON_MILLIS),
                 keepExistingUntilMillis = NOW, instant = true, lineBranches = false,
             ).map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) },
             plan.map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) },
@@ -114,7 +114,7 @@ class InstantDisplayPlanTest {
         val s = s0.copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS, sleep = SchedulerDomain.DEFAULT_SLEEP)
         val start = NOW + 3 * DAY - (NOW + 3 * DAY) % DAY
         val end = start + 3 * DAY
-        val horizon = maxOf(end, SchedulerDomain.scheduleGoalEndMillis(NOW, end, tz))
+        val horizon = maxOf(end, NOW + SchedulerDomain.SCHEDULE_HORIZON_MILLIS)
         val withBranch = SchedulerDomain.fillSchedule(s, NOW, timeZone = tz, horizonMillis = horizon, keepExistingUntilMillis = NOW, instant = true)
         assertTrue(withBranch.any(SchedulerDomain::isLineBranch), "the nights ahead carry a line branch here")
         var fills = 0

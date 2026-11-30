@@ -171,6 +171,43 @@ internal fun pacedStepSearchMillis(spanMillis: Long, planHoursPerSecond: Double,
     return (paced * (if (q.isNaN()) 0.0 else q.coerceIn(0.0, 1.0))).toLong()
 }
 
+/**
+ * `docs/scheduler_score.md` § *How far a run goes*: **the time-granted search of a run pauses once it has bought
+ * nothing for `q`'s patience of steps in a row** ([SchedulerDomain.barrenSearchPatienceSteps]), and probes again after a
+ * gap of that many steps, doubling (up to [SchedulerDomain.BARREN_SEARCH_MAX_SKIP_STEPS]) while each probe finds
+ * nothing. A probe that lowers the score resumes it at once. At `q = 1` it never pauses. One per run.
+ *
+ * Measured 2026-11-30 on 12- and 30-task trees: at `q = 1` the search spent ~6 s a step for 37 steps and lowered the
+ * score at none of them; the cheap passes (the policy and the improver, ~10–45 ms a step) made every gain.
+ */
+internal class BarrenSearchPause {
+    private var barren = 0
+    private var gap = 0
+    private var skip = 0
+
+    /** Whether the step about to run is given its search time; a paused step is not, and counts down the gap. */
+    fun searchThisStep(): Boolean {
+        if (skip == 0) return true
+        skip--
+        return false
+    }
+
+    /** What the search of a step given time did ([gained]: it lowered the score), under the `q` in force. */
+    fun searched(gained: Boolean, q: Double) {
+        val patience = SchedulerDomain.barrenSearchPatienceSteps(q)
+        if (gained || patience == null) {
+            barren = 0
+            gap = 0
+            return
+        }
+        if (++barren < patience) return
+        gap = if (gap == 0) patience else minOf(2 * gap, SchedulerDomain.BARREN_SEARCH_MAX_SKIP_STEPS)
+        skip = gap
+        // The probe after the gap that finds nothing pauses it again, for twice as long.
+        barren = patience - 1
+    }
+}
+
 /** How far ahead of the line a re-plan's rules reach before they are sent to the peers a second time (one hour). */
 internal const val PEER_RULES_REACH_MILLIS: Long = 60L * 60 * 1000
 
@@ -467,6 +504,15 @@ class SchedulerEngine(
      * ([SchedulerDomain.scheduleGoalEndMillis]). A test bounds it, since a run walks ten-minute steps to its end.
      */
     private val runReachMillis: Long? = null,
+    /** The memory limit on the plan a run stores ([SchedulerDomain.PLAN_RUN_BUDGET]); a test lowers it. */
+    private val planRunBudget: Int = SchedulerDomain.PLAN_RUN_BUDGET,
+    /**
+     * `docs/scheduler_score.md` § *How far a run goes*: whether a run from scratch goes as far as `q`'s WORK budget
+     * takes it ([SchedulerDomain.runWorkBudgetMillis], wall time) rather than a week. Wall time, so the default is
+     * off, like [planSearch]: tests reduce on a virtual clock, and their runs keep the week. Both production hosts
+     * pass `true`.
+     */
+    private val planReachByWork: Boolean = false,
     private val tz: TimeZone = TimeZone.currentSystemDefault(),
     // PRD §15: what kind of device this is — only the phone speaks the "pause finished" cue. Injectable for tests.
     private val deviceKind: DeviceKind = currentDeviceKind(),
@@ -856,15 +902,34 @@ class SchedulerEngine(
         _calendarHorizonEndMillis.value = endMillis
     }
 
-    /** The §9 fill horizon in force at [now]: **$t_{goal}$**, `now + 168 h` ([SchedulerDomain.scheduleHorizonEndMillis]). */
-    private val runReach: Long get() = runReachMillis ?: SchedulerDomain.SCHEDULE_HORIZON_MILLIS
+    /**
+     * How far ahead of the line the plan is kept ([SchedulerDomain.horizonRefillDueMillis]): how far the last run of
+     * the big scheduler reached when it stopped ([lastRunReachMillis]) — `docs/scheduler_score.md` § *How far a run
+     * goes* — or, before any run ended here, the ceiling, so the first refill runs at once. A test bounds it.
+     */
+    private val runReach: Long
+        get() = runReachMillis ?: lastRunReachMillis ?: defaultReach
+
+    /** How far a run goes when nothing else bounds it: the ceiling where the work budget decides, else a week. */
+    private val defaultReach: Long
+        get() = if (planReachByWork) SchedulerDomain.PLAN_REACH_CEILING_MILLIS else SchedulerDomain.SCHEDULE_HORIZON_MILLIS
+
+    /**
+     * How far past the line the plan stored by the last run that ENDED here reached, measured where it ended — in
+     * memory only: a restart runs again and finds it again. A run stops at [SchedulerDomain.PLAN_RUN_BUDGET] runs
+     * ahead, so the line moving on is what brings the next extension, about an hour of it later.
+     */
+    @Volatile
+    private var lastRunReachMillis: Long? = null
 
     private fun scheduleHorizonEndMillis(now: Long): Long =
-        runReachMillis?.let { now + it } ?: SchedulerDomain.scheduleHorizonEndMillis(
-            now,
-            listOfNotNull(_calendarHorizonEndMillis.value, peerDisplayedEndMillis).maxOrNull(),
-            tz,
-        )
+        runReachMillis?.let { now + it }
+            ?: if (planReachByWork) SchedulerDomain.scheduleHorizonEndMillis(
+                now,
+                listOfNotNull(_calendarHorizonEndMillis.value, peerDisplayedEndMillis).maxOrNull(),
+                tz,
+            )
+            else now + SchedulerDomain.SCHEDULE_HORIZON_MILLIS
 
     // `docs/invariants/scheduler.md` § *One device plans*: while this device plans for the account, the furthest
     // calendar end any candidate of the election showed — the leader's plan has to cover THEIR screens too.
@@ -945,6 +1010,7 @@ class SchedulerEngine(
         // PRD §9 / every refill materializes the
         // plan out to $t_{goal}$ — the end of the timeline the calendar shows, or `now + 10 min` if further.
         SchedulerReducer.scheduleHorizonEndMillis = { now -> scheduleHorizonEndMillis(now) }
+        SchedulerReducer.repeatBeyondMillis = { now -> now + defaultReach }
         // `docs/invariants/scheduler.md` § *Progressive Calculation*: what the search of each stage did, so a stage
         // that could not reach the best score stops the next ones from paying for the same attempt.
         SchedulerReducer.planSearchSink = { report, _ -> lastPlanSearch = report }
@@ -2704,12 +2770,19 @@ class SchedulerEngine(
         val searchUseful = planSearch
         // The seeds compete in the first stage that searches a continuation, which the ten seconds are not.
         var seedsPending = true
-        // `docs/invariants/server-quota.md`: a step's rules reach the peers as one Realtime message, and a run is now about
-        // a thousand steps to `now + 168 h` (2026-11-18) — sent at every step, one rule change with a peer online cost a
+        // `docs/invariants/server-quota.md`: a step's rules reach the peers as one Realtime message, and a run is now
+        // thousands of steps (`docs/scheduler_score.md` § *How far a run goes*) — sent at every step, one rule change with a peer online cost a
         // thousand messages. Each message carries the whole plan, so a later one supersedes the earlier: a re-plan sends
         // its first set at once, one once it reaches [PEER_RULES_REACH_MILLIS] ahead of the line, one per
         // [PEER_RULES_INTERVAL_MILLIS] of wall time while it runs, and its last; an extension (the line moving on) its last
         // only. Three or four a run, whatever `q` and the reach are. A follower past what it was sent extends it itself.
+        val searchPause = BarrenSearchPause()
+        // `docs/scheduler_score.md` § *How far a run goes*: a run from scratch (or the first since this engine started)
+        // goes as far as `q`'s work budget takes it — what the steps cost in wall time, so a tree whose steps are cheap
+        // reaches further — never short of a day, never past the memory limit. An extension only restores the reach the
+        // last one found: the line has moved on, and an hour of it is an hour of plan to add, not another budget.
+        val restoreTo = if (replan) null else lastRunReachMillis?.takeIf { planReachByWork }
+        var workMillis = 0L
         var publishedReach = -1L
         var publishedMark = TimeSource.Monotonic.markNow()
         fun publishStep(index: Int, last: Boolean) {
@@ -2753,7 +2826,8 @@ class SchedulerEngine(
             val capOrNull = cap.takeIf { it < goal }
             val span = (capOrNull ?: goal) - if (first) now else reached
             // `q` read at every step: a value changed mid-run governs the steps after it.
-            val searchMillis = if (searchUseful) stageSearchMillis(span, target.state.planResources) else 0L
+            val searchMillis =
+                if (searchUseful && searchPause.searchThisStep()) stageSearchMillis(span, target.state.planResources) else 0L
             val intent =
                 if (first && replan) SchedulerIntent.RefreshSchedule(now, capOrNull, searchMillis, seeds, generation)
                 else SchedulerIntent.ExtendSchedule(now, capOrNull, searchMillis, generation, if (seedsPending) seeds else emptyList())
@@ -2763,16 +2837,29 @@ class SchedulerEngine(
             target.stage(capOrNull ?: goal)
             val search = lastPlanSearch
             // The device's speed is what its OWN passes cost: the search spends whatever it was granted.
-            notePlanRate(span, mark.elapsedNow().inWholeMilliseconds - (search?.searchMillis ?: 0L))
+            val stepMillis = mark.elapsedNow().inWholeMilliseconds
+            workMillis += stepMillis
+            notePlanRate(span, stepMillis - (search?.searchMillis ?: 0L))
             val placedAny = target.state.panels.any {
                 it.auto && it.taskId != null && !it.isRestrictivePeriod && it.endEpochMillis > reached && it.startEpochMillis < (capOrNull ?: goal)
             }
             emptySkip = if (placedAny) 0L else if (emptySkip == 0L) PROGRESSIVE_MIN_ADVANCE_MILLIS else 2 * emptySkip
             reached = capOrNull ?: goal
             seedsPending = false
+            if (searchMillis > 0L && search != null) searchPause.searched(search.searchGained, target.state.planResources)
+            // `docs/scheduler_score.md` § *How far a run goes*: the memory limit — the plan stored ahead of the line.
+            val endedAt = clock.nowMillis()
+            // (Counted only where the reach is not the week: a week is under the limit, and a test engine steps a thousand times.)
+            val budgetReached = planReachByWork && SchedulerDomain.planRunsAhead(target.state.panels, endedAt) >= planRunBudget
+            // …and what `q` pays for: the reach the last run found, or the work budget past the first day.
+            val reachDone =
+                if (restoreTo != null) reached >= endedAt + restoreTo
+                else planReachByWork && reached >= endedAt + SchedulerDomain.PLAN_REACH_FLOOR_MILLIS &&
+                    SchedulerDomain.runWorkBudgetMillis(target.state.planResources)?.let { workMillis >= it } == true
             // `docs/invariants/scheduler.md` § *One device plans*: the stages the elected device publishes are sets of
             // rules the others take in — each one containing the last.
-            val last = capOrNull == null || !target.state.automaticSchedule
+            val last = capOrNull == null || !target.state.automaticSchedule || budgetReached || reachDone
+            if (last && target is StoredPlan) lastRunReachMillis = (reached - endedAt).coerceAtLeast(0L)
             publishStep(index, last)
             first = false
             index++

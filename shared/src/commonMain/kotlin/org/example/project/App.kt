@@ -1163,6 +1163,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     // `docs/scheduler_score.md` § *Degradation*: spend what the progressive pace leaves on reaching
                     // the best score (SchedulerEngine.planSearch).
                     planSearch = true,
+                    planReachByWork = true,
                     tz = tz,
                     sleepGapStore = store as? DeviceSleepGapStore,
                     sleepScanCheckpoint = store as? SleepScanCheckpointStore,
@@ -3547,11 +3548,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         val visibleSpanEndMillis =
             visibleFirstDay.plus(visibleDayCount, DateTimeUnit.DAY).atStartOfDayIn(tz).toEpochMilliseconds()
 
-
-        // **$t_goal$**, the instant the
-        // scheduler may stop at — the end of the timeline the calendar shows, or `now + 10 min` if further. It
-        // follows the SCROLL: it is what the whole plan is computed out to.
-        val goalEndMillis = SchedulerDomain.scheduleGoalEndMillis(nowMillis, visibleSpanEndMillis, tz)
 
         // PRD §9: tell the ENGINE which days are on screen, so its §9 refills materialize the work plan out
         // to exactly that span (capped at 168h) instead of computing schedule the user is not looking at.

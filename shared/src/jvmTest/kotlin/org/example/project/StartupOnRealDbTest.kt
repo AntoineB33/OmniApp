@@ -114,6 +114,7 @@ class StartupOnRealDbTest {
                     scope = scope,
                     planDispatcher = Dispatchers.Default,
                     planSearch = true,
+                    planReachByWork = true,
                     speak = {},
                     postNotification = { _, _, _ -> },
                     clearNotifications = {},

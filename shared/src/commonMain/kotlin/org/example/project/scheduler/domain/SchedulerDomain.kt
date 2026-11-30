@@ -1983,13 +1983,10 @@ object SchedulerDomain {
     }
 
     /**
-     * **the ceiling on how far a CALENDAR-driven
-     * $t_{goal}$ may pull the materialized fill** (168 hours). It is not the goal, and it is not a target — the
-     * goal is [scheduleGoalEndMillis], and [scheduleHorizonEndMillis] is what the fill honours.
-     *
-     * A calendar scrolled further out than this is still computed to its goal, but asynchronously and for
-     * display only (see [fillSchedule]'s `horizonMillis` and `App.kt`'s far-week `LaunchedEffect`), never
-     * materialized into `state.panels`.
+     * **A week** (168 hours): the default span of a fill that names none, how far a display fill past the front reaches
+     * at least ([instantDisplayPlan]), and the reach of a run on an engine not told to spend `q`'s work budget (a test
+     * engine). It is NOT how far a run of the big scheduler goes since 2026-11-30 — that is `q`'s work budget and the
+     * memory limit ([runWorkBudgetMillis], [PLAN_RUN_BUDGET]; `docs/scheduler_score.md` § *How far a run goes*).
      */
     const val SCHEDULE_HORIZON_MILLIS: Long = 168L * 60 * 60 * 1000
 
@@ -2159,20 +2156,70 @@ object SchedulerDomain {
             .toEpochMilliseconds()
 
     /**
-     * **$t_{goal}$ — how far a run of the scheduler goes:
-     * `now + 168 h`** ([SCHEDULE_HORIZON_MILLIS]; user rule 2026-11-18: *"the 10 minute per 10 seconds minimum
-     * scheduler from now to now + 168h with a pace varying with the hyperparameter q"*). Until then it was the latest of
-     * the week's end, the calendar's end and ten minutes ahead, and a run stopped at a calculation time limit; the
-     * requirements' run ends once it has published its last script, and its pace and its cost are `q`'s
-     * ([org.example.project.scheduler.state.SchedulerState.planResources]). Past it the calendar shows the instant
-     * schedule. [displayedEndMillis] and [timeZone] are kept for the callers' shape.
+     * **$t_{goal}$ — how far a run of the big scheduler may go: `now` + [PLAN_REACH_CEILING_MILLIS]** (requirements
+     * § *Two schedulers*, 2026-11-30: *"It works on the schedule from now to infinity, depending on q"*). It is a
+     * ceiling, not where a run stops: a run stops once the plan holds [PLAN_RUN_BUDGET] runs ahead of the line — the
+     * memory limit (requirements: *"the most useless information gets deteriorated or removed"*) — and `q` decides how
+     * long its paid search goes on finding nothing (`docs/scheduler_score.md` § *How far a run goes*). Past what a run
+     * stored the calendar shows the instant schedule. Until 2026-11-30 a run went to `now + 168 h` whatever the rules
+     * and `q` were. [displayedEndMillis] and [timeZone] are kept for the callers' shape.
      */
     @Suppress("UNUSED_PARAMETER")
     fun scheduleGoalEndMillis(
         nowMillis: Long,
         displayedEndMillis: Long?,
         timeZone: TimeZone = TimeZone.currentSystemDefault(),
-    ): Long = nowMillis + SCHEDULE_HORIZON_MILLIS
+    ): Long = nowMillis + PLAN_REACH_CEILING_MILLIS
+
+    /**
+     * How far past the line a run of the big scheduler may go at the most (a year). Never reached by a plan with
+     * tasks to run — [PLAN_RUN_BUDGET] stops it first — it bounds the empty steps' doubling and the line's
+     * arithmetic.
+     */
+    const val PLAN_REACH_CEILING_MILLIS: Long = 365L * 24 * 60 * 60 * 1000
+
+    /**
+     * **The memory limit on the plan a run stores**: the runs it holds ahead of the line ([planRunsAhead]). The same
+     * number as what one set of rules sent to the other devices may carry, so a whole stored plan still fits one
+     * message. About four weeks of 15-minute runs; a plan of longer runs reaches further.
+     */
+    const val PLAN_RUN_BUDGET: Int = 2_000
+
+    /** The plan's own runs ([isPlanRun]) ending after [nowMillis] — what [PLAN_RUN_BUDGET] counts. Once per step, never per tick. */
+    fun planRunsAhead(panels: List<TaskPanel>, nowMillis: Long): Int =
+        panels.count { isPlanRun(it) && it.endEpochMillis > nowMillis }
+
+    /**
+     * `docs/scheduler_score.md` § *How far a run goes*: **how many steps in a row the time-granted search may find
+     * nothing before the run stops paying for it** — `6q/(1−q)` rounded up, at least 1 (2 at the default 0.25, 6 at
+     * 0.5, 54 at 0.9); null at `q = 1`, which never stops (*"At 1, the generator uses all the time the pace allows"*).
+     */
+    fun barrenSearchPatienceSteps(q: Double): Int? {
+        val share = if (q.isNaN()) 0.0 else q.coerceIn(0.0, 1.0)
+        if (share >= 1.0) return null
+        return kotlin.math.ceil(6.0 * share / (1.0 - share) - 1e-9).toInt().coerceAtLeast(1)
+    }
+
+    /**
+     * `docs/scheduler_score.md` § *How far a run goes*: **the wall time a run from scratch may spend stepping on** once
+     * it is a day ahead ([PLAN_REACH_FLOOR_MILLIS]) — `3 min · q/(1−q)`: 1 min at the default 0.25 (what a week cost
+     * a 12-task tree until 2026-11-30), 3 at 0.5, 27 at 0.9; null at `q = 1`, where only the memory limit stops it.
+     * Cheap steps go further on it: measured 2026-11-30, a step cost 5–20 ms on 2 tasks and 60–120 ms on 12.
+     */
+    fun runWorkBudgetMillis(q: Double): Long? {
+        val share = if (q.isNaN()) 0.0 else q.coerceIn(0.0, 1.0)
+        if (share >= 1.0) return null
+        return (RUN_WORK_SCALE_MILLIS * share / (1.0 - share)).toLong()
+    }
+
+    /** The scale of [runWorkBudgetMillis]: three minutes at `q = 0.5`. */
+    const val RUN_WORK_SCALE_MILLIS: Long = 3L * 60 * 1000
+
+    /** How far ahead every run reaches whatever its work budget: a day — the line is never left a plan shorter than that. */
+    const val PLAN_REACH_FLOOR_MILLIS: Long = 24L * 60 * 60 * 1000
+
+    /** The most steps a paused search skips between two probes: a day of plan, so every day is looked at once. */
+    const val BARREN_SEARCH_MAX_SKIP_STEPS: Int = 144
 
     /** The instant a fill materializes the work plan out to: [scheduleGoalEndMillis]. */
     fun scheduleHorizonEndMillis(
@@ -5896,6 +5943,10 @@ object SchedulerDomain {
         extraSeeds: List<List<org.example.project.scheduler.model.RulePlacement>> = emptyList(),
         // What the extra passes did, and the score of the searched continuation (null: nothing was searched).
         searchSink: ((SearchReport, Double?) -> Unit)? = null,
+        // How far the rules may be searched before they settle into a repetition (`docs/scheduler_score.md` § *The rules
+        // repeat*, *The limit*): a week, unless the fill is a step of a run that goes further (§ *How far a run goes*:
+        // the engine's run steps pass the year's ceiling through `SchedulerReducer.repeatBeyondMillis`).
+        repeatBeyondMillis: Long = nowMillis + SCHEDULE_HORIZON_MILLIS,
         // the screen breaks the line has already banked
         // ([FrozenScreenBreaks]); the three are placed continuing from them. Null re-derives the past.
         frozenBreaks: FrozenScreenBreaks? = null,
@@ -5921,7 +5972,7 @@ object SchedulerDomain {
                     state, nowMillis, timeZone, liveRest, noScreenEvidence, horizonMillis,
                     keepExistingUntilMillis, tpMode, if (rulesSink == null) null else ({ ruleState = it }), cycleSink,
                     adoptedPlacements, adoptedCycle, searchBudget = searchBudget, extraSeeds = extraSeeds,
-                    searchSink = searchSink, frozenBreaks = frozenBreaks,
+                    searchSink = searchSink, repeatBeyondMillis = repeatBeyondMillis, frozenBreaks = frozenBreaks,
                     idleSink = idleSink, unrollOnly = unrollOnly, instant = instant,
                     noPast = noPast, lineBranches = lineBranches,
                 )
@@ -5963,7 +6014,7 @@ object SchedulerDomain {
         tpMode: Int = DynamicPeriods.MODE_AT_SCREEN,
         frozenBreaks: FrozenScreenBreaks? = null,
     ): List<TaskPanel> {
-        val horizon = maxOf(windowEndMillis, scheduleGoalEndMillis(nowMillis, windowEndMillis, timeZone))
+        val horizon = maxOf(windowEndMillis, nowMillis + SCHEDULE_HORIZON_MILLIS)
         if (!instantDisplayDetached(frontMillis, windowStartMillis)) {
             return fillSchedule(
                 state, nowMillis, timeZone = timeZone, horizonMillis = horizon,
@@ -6268,6 +6319,7 @@ object SchedulerDomain {
         searchBudget: SearchBudget = SearchBudget.NONE,
         extraSeeds: List<List<org.example.project.scheduler.model.RulePlacement>> = emptyList(),
         searchSink: ((SearchReport, Double?) -> Unit)? = null,
+        repeatBeyondMillis: Long = nowMillis + SCHEDULE_HORIZON_MILLIS,
         frozenBreaks: FrozenScreenBreaks? = null,
         idleSink: ((List<TaskTimeRange>) -> Unit)? = null,
         noPast: Boolean = false,
@@ -6634,7 +6686,7 @@ object SchedulerDomain {
                     cycle = adoptedCycle ?: state.scheduleCycle.takeIf { keepExistingUntilMillis != null },
                     adopted = adoptedPlacements,
                     // The limit on how far the rules are searched is the materialization ceiling: past it they repeat.
-                    repeatBeyondMillis = nowMillis + SCHEDULE_HORIZON_MILLIS,
+                    repeatBeyondMillis = repeatBeyondMillis,
                     searchUntilMillis = searchEnd,
                     seeds = seeds,
                     budget = searchBudget,

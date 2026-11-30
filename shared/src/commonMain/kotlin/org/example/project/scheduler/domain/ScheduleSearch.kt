@@ -149,7 +149,18 @@ data class SearchReport(
     val exhausted: Boolean = false,
     /** Wall time the extra passes spent, millis — kept apart from what the fill's own passes cost. */
     val searchMillis: Long = 0,
-)
+    /**
+     * The score before the time-granted search (after the step-bounded passes) and after it; NaN when no time was
+     * granted. Their difference is what the search bought — read by the run to stop paying for a search that buys
+     * nothing (`docs/scheduler_score.md` § *How far a run goes*).
+     */
+    val preSearchCost: Double = Double.NaN,
+    val cost: Double = Double.NaN,
+) {
+    /** Did the time-granted search lower the score at all? False when it found nothing, or was not granted time. */
+    val searchGained: Boolean
+        get() = !preSearchCost.isNaN() && !cost.isNaN() && cost < preSearchCost
+}
 
 /**
  * `docs/invariants/scheduler.md` § *The best score*: **a platform's own solver**, asked to lower the score of a

@@ -355,6 +355,8 @@ class ScheduleOptimizer(
         var solverImproved = false
         // The deadline alone: the patience starts below, at the search, not at the passes above ([SearchBudget.granted]).
         val extraGranted = budget.granted()
+        // What the step-bounded passes reached: the time-granted search's gain is measured from here.
+        val preSearchCost = cost
         val searchStart = kotlin.time.TimeSource.Monotonic.markNow()
         if (extraGranted && runs.isNotEmpty()) {
             // The search's patience ([SearchBudget.paced]) counts from here, not from the passes before it.
@@ -389,6 +391,8 @@ class ScheduleOptimizer(
             solverImproved = solverImproved,
             exhausted = extraGranted && !certified,
             searchMillis = if (extraGranted) searchStart.elapsedNow().inWholeMilliseconds else 0L,
+            preSearchCost = if (extraGranted) preSearchCost else Double.NaN,
+            cost = if (extraGranted) cost else Double.NaN,
         )
         return Plan(coalesce(named), cost, certified, report)
     }

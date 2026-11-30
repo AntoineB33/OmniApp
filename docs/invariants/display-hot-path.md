@@ -165,13 +165,12 @@ Global rules that always apply: `CLAUDE.md`.
   hit-testing, the contextual menu and the drag snap set all still see the whole day — a partner scrolled out
   of view must still narrow the block on screen. A block mid-gesture is exempt: its slices hold the gesture.
 - **Test against a large, realistic DB**, not just an emptied one — an empty account hides the cost entirely.
-- **The schedule horizon is $t_{goal}$ = `now + 168 h`** (`SchedulerDomain.scheduleGoalEndMillis`, user rule
-  2026-11-18) — It does not follow the scroll or the week:
-  the calendar past the definitive front shows the instant schedule (below). Until then (2026-09-18) it was the latest
-  of the week's end, the calendar's end and `now + 10 min`, a far calendar was capped at 168 h, and a calculation time
-  limit could leave `panels` short of it (`scheduler.md` § *Progressive Calculation*).
-- **The goal ROLLS, so a fill never re-fires at once.** `horizonRefillDueMillis` comes due when the plan covers an
-  `HORIZON_REFILL_MARGIN_MILLIS` (1 h) less than the goal, so about one extension per hour of the line, never one per
+- **The stored plan ends where the last run stopped** (`docs/invariants/scheduler.md` § *Progressive Calculation*,
+  2026-11-30): at `PLAN_RUN_BUDGET` runs ahead of the line, not at a time. It does not follow the scroll or the week:
+  the calendar past the definitive front shows the instant schedule (below). From 2026-11-18 it was `now + 168 h`;
+  until then the latest of the week's end, the calendar's end and `now + 10 min`.
+- **The reach ROLLS, so a fill never re-fires at once.** `horizonRefillDueMillis` comes due when the plan covers an
+  `HORIZON_REFILL_MARGIN_MILLIS` (1 h) less than the last run reached, so about one extension per hour of the line, never one per
   tick. A fill aimed at the rolling instant itself is the 2026-07-28 self-retrigger (`HorizonRefillRuleTest`).
 - **A fill cuts the previous plan's auto panels past its own horizon too.** With the ten-minute floor a fill
   that stops short of an older, longer plan is routine; the old panels answer rules the fill may have replaced,

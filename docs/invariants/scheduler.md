@@ -707,11 +707,21 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
 
 → .
 
-- **A RUN GOES TO $t_{goal}$ = `now + 168 h`, PACED BY `q`** (user rule 2026-11-18: *"the 10 minute per 10 seconds
-  minimum scheduler from now to now + 168h with a pace varying with the hyperparameter q"*;
-  `SchedulerDomain.scheduleGoalEndMillis`, `SCHEDULE_HORIZON_MILLIS`). The goal no longer depends on the calendar or
-  the week, and rolls with the line: `horizonRefillDueMillis` extends the plan once its coverage falls
-  `HORIZON_REFILL_MARGIN_MILLIS` (1 h) short, so about one extension per hour of the line (`HorizonRefillRuleTest`).
+- **A RUN HAS NO FIXED END: IT STOPS AT THE STORED-RUN BUDGET, AND `q` PRICES ITS SEARCH** (requirements § *Two
+  schedulers*, 2026-11-30: *"It works on the schedule from now to infinity, depending on q"*; `docs/scheduler_score.md`
+  § *How far a run goes*; `RunReachTest`). $t_{goal}$ is a ceiling a year out (`scheduleGoalEndMillis`,
+  `PLAN_REACH_CEILING_MILLIS`) that only an empty plan's doubling steps reach. A run from scratch stops once its
+  steps have spent `q`'s work budget (`runWorkBudgetMillis`, `3 min · q/(1−q)` of wall time, counted from a day ahead,
+  `PLAN_REACH_FLOOR_MILLIS`) — so cheap rules reach further — or once the plan holds
+  `PLAN_RUN_BUDGET` (2 000) of its own runs ahead of the line (`planRunsAhead`) — the memory limit, the same number a
+  set of rules sent to the peers may carry. The engine keeps how far that run reached (`lastRunReachMillis`, in memory)
+  and `horizonRefillDueMillis` extends the plan once the line has eaten `HORIZON_REFILL_MARGIN_MILLIS` (1 h) of it
+  (`HorizonRefillRuleTest`); that extension only restores the reach (`restoreTo`), it spends no budget. The work
+  budget is wall time, so an engine applies it only when told (`planReachByWork`, both hosts and `startupCheck`); a
+  test engine keeps the week. The time-granted search pauses after `⌈6q/(1−q)⌉` steps in a row that bought nothing
+  and probes at doubling gaps (`BarrenSearchPause`; never at `q = 1`): measured 2026-11-30, at `q = 1` it spent ~6 s
+  a step on 12- and 30-task trees and lowered the score at none of 37 steps. From 2026-11-18 a run went to
+  `now + 168 h` whatever the rules and `q` were.
   Each step searches **`q` of what the ten-second pace leaves it** (`pacedStepSearchMillis`;
   `SchedulerState.planResources`, local-only, persisted, never synced, in [0, 1], 0.25 until the user sets another in
   the calendar's configuration section; read at every step): 0 searches nothing (the fastest run, the least CPU), 1
@@ -731,7 +741,7 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   `SchedulerEngine.runProgressiveStages`, `progressiveStageCapMillis`): after the first 10 s (below), each step extends
   the definitive front by exactly `PROGRESSIVE_MIN_ADVANCE_MILLIS` (10 min), searching one decision window past it (the
   big picture, `ScheduleOptimizer.searchMarginMillis`, hours) with the whole pace, and emitting its ten minutes, up to
-  $t_{goal}$ — about a thousand steps, under three hours at the full pace, much less at small `q`. An extension keeps
+  the work budget or the stored-run limit (above) — on account 3 at the default `q`, 169 steps and 60 s (2026-11-30). An extension keeps
   everything materialized, so every published step is **definitive** until a rule change
   (`SchedulerFillTest.progressive_stages_never_rewrite_what_an_earlier_stage_made_definitive`).
   - **An extension steps on from the materialized front**, never from the line: from the line it walked the whole plan

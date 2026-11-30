@@ -50,15 +50,16 @@ class ProvisionalPanelTest {
     )
 
     @Test
-    fun theGoalIsAWeekFromTheLineAndTheFrontIsHowFarTheFillMaterializes() {
-        // User rule 2026-11-18: $t_{goal}$ is `now + 168 h`, whatever the calendar shows (or whether one is open).
+    fun theGoalIsTheCeilingFromTheLineAndTheFrontIsHowFarTheFillMaterializes() {
+        // 2026-11-30 (requirements § *Two schedulers*: "from now to infinity"): $t_{goal}$ is a ceiling a year out,
+        // whatever the calendar shows (or whether one is open); a run stops before it (`RunReachTest`).
         for (displayed in listOf(null, now + 5 * 24 * hour, now + 14 * 24 * hour)) {
-            assertEquals(now + 168 * hour, SchedulerDomain.scheduleGoalEndMillis(now, displayed, tz))
+            assertEquals(now + SchedulerDomain.PLAN_REACH_CEILING_MILLIS, SchedulerDomain.scheduleGoalEndMillis(now, displayed, tz))
         }
         // The front is the end of the contiguous chain of panels covering the line — what the fill materialized.
         val panels = listOf(panel("a", now - hour, now + 2 * hour), panel("b", now + 2 * hour, now + 5 * hour))
         assertEquals(now + 5 * hour, SchedulerDomain.firstFreeMoment(panels, now))
-        // The refill is due once that front falls an hour short of the goal.
+        // The refill is due once that front falls an hour short of the reach (a week by default).
         assertEquals(
             now + 5 * hour - (168 - 1) * hour,
             SchedulerDomain.horizonRefillDueMillis(panels, now, null, tz),

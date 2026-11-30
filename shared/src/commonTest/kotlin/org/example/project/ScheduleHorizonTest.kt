@@ -16,10 +16,10 @@ import org.example.project.scheduler.state.SchedulerState
  * **$t_goal$**: *"The scheduler can have a time
  * $t goal$ such as when definitive schedule is found for any t < $t goal$ the scheduler can stop."*
  *
- * It is **`now + 168 h`** ([SchedulerDomain.scheduleGoalEndMillis], user rule 2026-11-18: *"the 10 minute per 10
- * seconds minimum scheduler from now to now + 168h"*), whatever the calendar shows, and the fill is computed out to
- * it ([SchedulerDomain.scheduleHorizonEndMillis]). Until then it was the latest of the end of the current week, the
- * last displayed time in the calendar and `now + 10 min` (2026-09-18).
+ Since 2026-11-30 it is a **ceiling, `now` + [SchedulerDomain.PLAN_REACH_CEILING_MILLIS]** (requirements § *Two
+ * schedulers*: *"from now to infinity, depending on q"*), whatever the calendar shows; a run stops before it, at the
+ * stored-run budget (`RunReachTest`). From 2026-11-18 it was `now + 168 h`; until then the latest of the end of the
+ * current week, the last displayed time in the calendar and `now + 10 min` (2026-09-18).
  *
  * The complementary async/never-freeze half lives in `App.kt` (the far-week `LaunchedEffect` on
  * `Dispatchers.Default`); what is testable as pure logic is where the goal falls, that everything the fill
@@ -55,13 +55,14 @@ class ScheduleHorizonTest {
     // ----- $t_goal$ itself -------------------------------------------------------------------------
 
     @Test
-    fun the_goal_is_a_week_from_the_line_whatever_the_calendar_shows() {
+    fun the_goal_is_the_ceiling_from_the_line_whatever_the_calendar_shows() {
+        val ceiling = SchedulerDomain.PLAN_REACH_CEILING_MILLIS
         for (displayed in listOf(null, NOW - 3 * DAY, NOW + 15 * MINUTE, NOW + 6 * DAY, NOW + 40 * DAY)) {
-            assertEquals(NOW + WEEK, SchedulerDomain.scheduleGoalEndMillis(NOW, displayed, UTC))
-            assertEquals(NOW + WEEK, SchedulerDomain.scheduleHorizonEndMillis(NOW, displayed, UTC))
+            assertEquals(NOW + ceiling, SchedulerDomain.scheduleGoalEndMillis(NOW, displayed, UTC))
+            assertEquals(NOW + ceiling, SchedulerDomain.scheduleHorizonEndMillis(NOW, displayed, UTC))
         }
         // It rolls with the line.
-        assertEquals(NOW + HOUR + WEEK, SchedulerDomain.scheduleGoalEndMillis(NOW + HOUR, null, UTC))
+        assertEquals(NOW + HOUR + ceiling, SchedulerDomain.scheduleGoalEndMillis(NOW + HOUR, null, UTC))
     }
 
     // ----- what the fill computes is bounded by it ------------------------------------------------
@@ -69,8 +70,7 @@ class ScheduleHorizonTest {
     @Test
     fun the_fill_stops_at_the_horizon() {
         val (s, _) = stateWithOneTask()
-        for (displayed in listOf(null, NOW + DAY)) {
-            val horizon = SchedulerDomain.scheduleHorizonEndMillis(NOW, displayed, UTC)
+        for (horizon in listOf(NOW + DAY, NOW + WEEK)) {
             val near = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = horizon, frozenBreaks = anchoredRecord(NOW))
             assertTrue(near.isNotEmpty(), "the goal must still be scheduled")
             assertTrue(
@@ -78,7 +78,7 @@ class ScheduleHorizonTest {
                 "no panel may start after the horizon: ${near.filter { it.startEpochMillis >= horizon }.size} did",
             )
             assertTrue(
-                SchedulerDomain.firstFreeMoment(near, NOW) >= SchedulerDomain.scheduleGoalEndMillis(NOW, displayed, UTC),
+                SchedulerDomain.firstFreeMoment(near, NOW) >= horizon,
                 "the plan must cover the goal",
             )
         }

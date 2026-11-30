@@ -321,6 +321,46 @@ A quantity $k$ of task $i$ asks for $Q_k$ minutes of presence within $[a_k, b_k]
   up to that instant. The runs at the end of a progressive stage are therefore decided with the same view ahead as
   any other, and the extension that keeps them as definitive keeps runs the stage's end did not bend.
 
+## How far a run goes *(2026-11-30)*
+
+Requirements § *Two schedulers*: the big scheduler *"works on the schedule from now to infinity, depending on q"*. My
+reading, from a measurement rather than a guess (2026-11-30, 37 ten-minute steps on 4-, 12- and 30-task trees):
+
+| | 4 tasks | 12 tasks | 30 tasks |
+|---|---|---|---|
+| passes 1–3 over the policy alone, per step | +0.03–3 % | +0.01–2.4 % | 0–1.3 % |
+| steps whose pass 4 lowered the score, $q = 0.25$ | 9 / 37 | 0 / 37 | 0 / 37 |
+| steps whose pass 4 lowered the score, $q = 1$ (~6 s a step) | 13 / 37 | 0 / 37 | 0 / 37 |
+| a repeating cycle found | no | no | no |
+
+Passes 1–3 buy a little at almost every step and cost 10–45 ms of it; pass 4 is what costs, and on most trees it buys
+nothing. A step's cost also grows with how far the plan already reaches (measured: 5–20 ms on 2 tasks and 60–120 ms
+on 12, about twice as much four weeks out as one), so a fixed reach of weeks would cost a 12-task tree 6–13 min of CPU
+at every rule change. So `q` prices the run's WORK, and the reach is whatever that work buys:
+
+* **No fixed end.** A run steps on from the line, ten minutes at a time, towards a ceiling a year out
+  (`SchedulerDomain.PLAN_REACH_CEILING_MILLIS`, which only an empty plan's doubling steps ever reach).
+* **A run from scratch goes as far as `q`'s work budget takes it** (`runWorkBudgetMillis`): $3\,\text{min} \cdot
+  q/(1-q)$ of wall time once it is a day ahead (`PLAN_REACH_FLOOR_MILLIS`) — 1 min at the default 0.25, what a week
+  cost a 12-task tree until now; 3 min at 0.5; 27 at 0.9; no limit at 1. A tree whose steps are cheap goes further on
+  the same budget: this is how simple rules reach months at a low `q`. Every run reaches at least a day.
+* **An extension restores the reach, it does not spend a budget**: the line moving on by an hour adds an hour at the
+  far end, up to how far the last run reached (`lastRunReachMillis`).
+* **On the real account** (account 3, 141 tasks, $q = 0.25$, 2026-11-30, the steps replayed on a copy): the old run to
+  `now + 168 h` had spent 685 s of CPU by 66 h ahead and slowed to ~2.8 s a step, and had not reached 168 h after 30
+  min; the new one stops at 60 s with 28 h stored (92 runs), its search having run at 8 of 169 steps. Past those 28 h
+  the calendar shows the instant schedule. Raising `q` stores further.
+* **It stops at the memory limit** (requirements: *"the most useless information gets deteriorated or removed"*):
+  once the plan holds `PLAN_RUN_BUDGET` = 2 000 of its own runs ahead of the line — what one set of rules sent to the
+  other devices may carry, about four weeks of 15-minute runs. Past it the calendar shows the instant schedule, and
+  where the rules repeat, the cycle stands for the rest (§ *The rules repeat*). The plan is extended again when the
+  line has eaten into it (`horizonRefillDueMillis`, read against how far the last run reached), about an hour later.
+* **Pass 4 pauses when it buys nothing** (`BarrenSearchPause`). After $\lceil 6q/(1-q) \rceil$ steps in a row (at
+  least 1: 2 at the default 0.25, 6 at 0.5, 54 at 0.9) whose pass 4 left the score where passes 1–3 put it, the run
+  stops granting it time; it probes again after a gap of that many steps, doubling while each probe finds nothing,
+  up to a day of steps (144), and a probe that lowers the score resumes it at once. At $q = 1$ it never pauses —
+  *"At 1, the generator uses all the time the pace allows"*. Passes 1–3 always run.
+
 ## The rules repeat
 
 § *Core Constraints*: *"The timeline is infinite forward"*. The set of rules is finite because the continuation
@@ -353,8 +393,8 @@ repeats.
 * **Where it stops holding.** A cycle belongs to the rule state it was found under and to the uniform environment it
   repeated over. Unrolling it past a pre-placed task, a period that treats the tasks differently, or under another
   rule state is refused, and the search runs again from there.
-* **The limit, and its approximation (§ *Degradation*).** The search never plans more than 168 hours past the
-  $now line$: the set of rules may not grow heavier than that. A continuation that reaches the limit without an
+* **The limit, and its approximation (§ *Degradation*).** The search never plans further past the $now line$ than
+  the ceiling of § *How far a run goes* (168 hours until 2026-11-30): the set of rules may not grow heavier than that. A continuation that reaches the limit without an
   exact repetition (tasks whose minimum times share no small common scale can take longer than that to repeat, or
   never do) returns the **closest approximate repetition** instead: among the windows of its last task runs between
   $\Theta$ and $2\Theta$ of schedulable time long, the one where $\sum_i (\text{share}_i - f_i)^2$ is smallest —

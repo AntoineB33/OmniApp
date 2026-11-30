@@ -11,6 +11,23 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### The big scheduler goes "from now to infinity, depending on q" — 2026-11-30
+
+- Requirements § *Two schedulers* now say the big scheduler *"works on the schedule from now to infinity, depending on
+  q"*; until now every run went to `now + 168 h` whatever the rules and `q` were (user rule 2026-11-18, replaced).
+- Measured before choosing (37 ten-minute steps on 4-, 12- and 30-task trees): the cheap passes (policy, improver)
+  buy 0–3 % over the instant schedule at almost every step for 10–45 ms; the time-granted search lowered the score at
+  0 of 37 steps on 12 and 30 tasks, even at `q = 1` (~6 s a step); a step costs ~2× more four weeks out than one.
+- Now (`docs/scheduler_score.md` § *How far a run goes*): a run from scratch spends `q`'s work budget
+  (`runWorkBudgetMillis`, `3 min · q/(1−q)` of wall time past a first day; none at `q = 1`), so cheap rules reach
+  further; it stops at the memory limit (`PLAN_RUN_BUDGET`, 2 000 runs ahead) at the latest; an extension only
+  restores the reach the last run found (`lastRunReachMillis`). The search pauses after `⌈6q/(1−q)⌉` barren steps and
+  probes at doubling gaps (`BarrenSearchPause`). `SearchReport` carries the score before and after the search.
+  The rules' approximate-repetition limit moved from 168 h to the year ceiling. Engines apply the work budget only when
+  told (`planReachByWork`: both hosts and `startupCheck`); test engines keep the week. `RunReachTest`.
+- On a copy of account 3 (141 tasks, `q = 0.25`): a run from scratch went from > 30 min of CPU (not at 168 h when
+  stopped) to 60 s, storing 28 h ahead instead of a week; past that the calendar shows the instant schedule.
+
 ### A far day drew its breaks but no task — 2026-11-30
 
 - Anomaly (account 3): a day selected far ahead was empty for a while, then showed the screen breaks and no task. The

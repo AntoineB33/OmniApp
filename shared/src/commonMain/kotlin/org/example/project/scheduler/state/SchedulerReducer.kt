@@ -212,6 +212,13 @@ object SchedulerReducer {
     var scheduleHorizonEndMillis: (Long) -> Long = { it + 2 * SchedulerDomain.SCHEDULE_GOAL_FLOOR_MILLIS }
 
     /**
+     * How far a run's fills may search the rules before they settle into a repetition, given `now`
+     * ([SchedulerDomain.fillSchedule] `repeatBeyondMillis`): a week, unless the engine's runs go further
+     * (`docs/scheduler_score.md` § *How far a run goes*), in which case the engine injects its ceiling.
+     */
+    var repeatBeyondMillis: (Long) -> Long = { it + SchedulerDomain.SCHEDULE_HORIZON_MILLIS }
+
+    /**
      * Who installed the input seams above, or null: the [org.example.project.scheduler.engine.SchedulerEngine]
      * whose `start` set them last. They are process-wide, so a seam that outlived its engine is read by whoever
      * reduces next — a dead engine's mode, live pause or horizon planted into a plan nobody asked it about (a test
@@ -238,6 +245,7 @@ object SchedulerReducer {
         tpMode = { DynamicPeriods.MODE_AT_SCREEN }
         frozenScreenBreaks = { null }
         scheduleHorizonEndMillis = { it + 2 * SchedulerDomain.SCHEDULE_GOAL_FLOOR_MILLIS }
+        repeatBeyondMillis = { it + SchedulerDomain.SCHEDULE_HORIZON_MILLIS }
         planSearchSink = { _, _ -> }
         planAbandoned = { false }
     }
@@ -3690,6 +3698,7 @@ object SchedulerReducer {
                 cycleSink = { cycle = it },
                 idleSink = { idle = it },
                 searchBudget = SearchBudget.paced(searchMillis, advanced.planResources) { abandoned(generation) },
+                repeatBeyondMillis = repeatBeyondMillis(nowMillis),
                 extraSeeds = seeds,
                 instant = instant,
                 searchSink = { report, cost ->
@@ -4043,6 +4052,7 @@ object SchedulerReducer {
                 extraSeeds = seeds,
                 unrollOnly = unrollOnly,
                 searchBudget = SearchBudget.paced(searchMillis, advanced.planResources) { abandoned(generation) },
+                repeatBeyondMillis = repeatBeyondMillis(nowMillis),
                 searchSink = { report, cost ->
                     search = report
                     score = cost

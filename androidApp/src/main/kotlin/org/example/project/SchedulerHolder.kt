@@ -90,6 +90,7 @@ object SchedulerHolder {
                 planDispatcher = Dispatchers.Default,
                 // Spend what the progressive pace leaves on reaching the best score (SchedulerEngine.planSearch).
                 planSearch = true,
+                planReachByWork = true,
                 sleepGapStore = store as? DeviceSleepGapStore,
                 sleepScanCheckpoint = store as? SleepScanCheckpointStore,
                 declaredAwayStore = store as? DeclaredAwayStore,
