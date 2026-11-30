@@ -2797,6 +2797,12 @@ class SchedulerEngine(
         // reaches further — never short of a day, never past the memory limit. An extension only restores the reach the
         // last one found: the line has moved on, and an hour of it is an hour of plan to add, not another budget.
         val restoreTo = if (replan) null else lastRunReachMillis?.takeIf { planReachByWork }
+        // `docs/scheduler_score.md` § *Automatic q* (user rule 2026-11-30: *"The q-value of a device matters only when the
+        // network decides this device must be the one to run the schedulers"*): a device extending a plan ANOTHER device
+        // made spends none of its own — `q = 0`, no search and the shortest reach (the last run's, else a day). The
+        // elected device's own extension supersedes it when it arrives.
+        val followerExtension = !replan && target is StoredPlan && coordinator?.following == true
+        fun q(): Double = if (followerExtension) 0.0 else target.state.planQ()
         var workMillis = 0L
         var publishedReach = -1L
         var publishedMark = TimeSource.Monotonic.markNow()
@@ -2842,7 +2848,7 @@ class SchedulerEngine(
             val span = (capOrNull ?: goal) - if (first) now else reached
             // `q` read at every step: a value changed mid-run governs the steps after it.
             val searchMillis =
-                if (searchUseful && searchPause.searchThisStep()) stageSearchMillis(span, target.state.planQ()) else 0L
+                if (searchUseful && searchPause.searchThisStep()) stageSearchMillis(span, q()) else 0L
             val intent =
                 if (first && replan) SchedulerIntent.RefreshSchedule(now, capOrNull, searchMillis, seeds, generation)
                 else SchedulerIntent.ExtendSchedule(now, capOrNull, searchMillis, generation, if (seedsPending) seeds else emptyList())
@@ -2861,7 +2867,7 @@ class SchedulerEngine(
             emptySkip = if (placedAny) 0L else if (emptySkip == 0L) PROGRESSIVE_MIN_ADVANCE_MILLIS else 2 * emptySkip
             reached = capOrNull ?: goal
             seedsPending = false
-            if (searchMillis > 0L && search != null) searchPause.searched(search.searchGained, target.state.planQ())
+            if (searchMillis > 0L && search != null) searchPause.searched(search.searchGained, q())
             // `docs/scheduler_score.md` § *How far a run goes*: the memory limit — the plan stored ahead of the line.
             val endedAt = clock.nowMillis()
             // (Counted only where the reach is not the week: a week is under the limit, and a test engine steps a thousand times.)
@@ -2870,7 +2876,7 @@ class SchedulerEngine(
             val reachDone =
                 if (restoreTo != null) reached >= endedAt + restoreTo
                 else planReachByWork && reached >= endedAt + SchedulerDomain.PLAN_REACH_FLOOR_MILLIS &&
-                    SchedulerDomain.runWorkBudgetMillis(target.state.planQ())?.let { workMillis >= it } == true
+                    SchedulerDomain.runWorkBudgetMillis(q())?.let { workMillis >= it } == true
             // `docs/invariants/scheduler.md` § *One device plans*: the stages the elected device publishes are sets of
             // rules the others take in — each one containing the last.
             val last = capOrNull == null || !target.state.automaticSchedule || budgetReached || reachDone

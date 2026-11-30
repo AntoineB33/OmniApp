@@ -22,6 +22,8 @@ Check here before assuming the code matches the docs.
   `autoPlanResources` on both hosts and `startupCheck`). A payload with no `planResources` field (the old default 0.25
   was never written) now follows the device; a value the user set is kept. Emptying the settings field gives it back
   to the device. `docs/scheduler_score.md` § *Automatic q*.
+- A follower (the rules in force made by another device, `ScheduleCoordinator.following`) extends the plan it was
+  sent at `q = 0`: its own `q` is spent only when the account elects it.
 
 ### The big scheduler goes "from now to infinity, depending on q" — 2026-11-30
 

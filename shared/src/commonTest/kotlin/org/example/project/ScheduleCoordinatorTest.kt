@@ -131,6 +131,9 @@ class ScheduleCoordinatorTest {
         assertNotNull(d.plans.single())
         assertTrue(p.plans.isEmpty(), "the phone does not search")
         assertEquals("desktop", p.adopted.single().from)
+        // `docs/scheduler_score.md` § *Automatic q*: the phone extends the desktop's plan without spending its own q.
+        assertTrue(p.coordinator.following, "the phone follows the desktop's plan")
+        assertTrue(!d.coordinator.following, "the desktop's plan is its own")
 
         // The desktop's own watcher asks for the same rules once the edit reaches it: no second plan, no second
         // election.
@@ -141,6 +144,10 @@ class ScheduleCoordinatorTest {
         assertEquals(1, d.plans.size)
         assertTrue(p.plans.isEmpty(), "rules arrived, so the deadline never fires")
         assertEquals(1, bus.sent.count { it is PeerMessage.Probe })
+        // Rules that move end it: the phone's plan no longer answers them.
+        p.signature.value = 2
+        runCurrent()
+        assertTrue(!p.coordinator.following, "a plan for older rules is followed by nobody")
     }
 
     @Test

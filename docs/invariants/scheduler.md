@@ -641,7 +641,8 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   `now + 168 h`, and each message carries the whole plan, so a later one supersedes the earlier. A re-plan sends its
   first set at once, one once it reaches `PEER_RULES_REACH_MILLIS` (1 h) ahead of the line, one per
   `PEER_RULES_INTERVAL_MILLIS` (30 min) of wall time while it runs, and its last; an extension its last only
-  (`SchedulerEngine.runProgressiveStages`, `publishStep`). A follower past what it was sent extends it itself.
+  (`SchedulerEngine.runProgressiveStages`, `publishStep`). A follower past what it was sent extends it itself, **at
+  `q = 0`** (2026-11-30, `ScheduleCoordinator.following`: a device's `q` is spent only where the account elects it).
 - **The in-reducer presses stay local** (§7 switch, §13 start, sleep-schedule edit, record removal).
 
 ### The rules are parameterized by the mode

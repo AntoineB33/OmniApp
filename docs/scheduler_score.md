@@ -376,8 +376,10 @@ calendar's configuration section, and an emptied field gives it back to the devi
   on purpose: the measurements above show `q` past the cheap passes buys little, and the user does not want fans
   running for nothing. Test engines keep 0.25, so a test does not depend on the machine.
 * **Only the elected device's `q` is spent on a re-plan**: a rule re-plan, and the re-run after a flip below, go through
-  `ScheduleCoordinator`, which runs them on the device the account elects. (A follower still extends a plan past what it
-  was sent with its own `q` — see `docs/invariants/scheduler.md` § *One device plans*.)
+  `ScheduleCoordinator`, which runs them on the device the account elects. **A follower extending the plan it was
+  sent spends none of its own** (`ScheduleCoordinator.following`, the rules in force made by another device): its
+  extension runs at `q = 0` — no search, and only as far as its last run reached, else a day — until the elected
+  device's own extension arrives and supersedes it.
 
 ## After a mode flip *(2026-11-30)*
 

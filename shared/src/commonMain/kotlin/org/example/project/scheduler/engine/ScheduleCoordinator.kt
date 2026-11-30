@@ -176,6 +176,14 @@ class ScheduleCoordinator(
         if (sent) channel.send(rules)
     }
 
+    /**
+     * Whether the plan this device holds for the rules in force was made by ANOTHER device (rules taken in from the
+     * elected one) — `docs/scheduler_score.md` § *Automatic q*: such a device extends that plan without spending its own
+     * `q`, which matters only on the device the account elects.
+     */
+    val following: Boolean
+        get() = lastTaken?.let { it.from != deviceId && it.signature == signature.value } == true
+
     /** The rules this device's plan answers were just made HERE (a local plan): later rules must be newer. */
     fun notePlannedLocally(signature: Int, nowMillis: Long) {
         lastTaken = PeerMessage.Rules(deviceId, "", signature, nowMillis, nowMillis, Int.MAX_VALUE, emptyList())
