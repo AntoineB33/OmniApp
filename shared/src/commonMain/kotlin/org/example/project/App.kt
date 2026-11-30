@@ -1164,6 +1164,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     // the best score (SchedulerEngine.planSearch).
                     planSearch = true,
                     planReachByWork = true,
+                    autoPlanResources = true,
                     tz = tz,
                     sleepGapStore = store as? DeviceSleepGapStore,
                     sleepScanCheckpoint = store as? SleepScanCheckpointStore,

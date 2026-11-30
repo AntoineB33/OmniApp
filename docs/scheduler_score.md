@@ -361,6 +361,39 @@ at every rule change. So `q` prices the run's WORK, and the reach is whatever th
   up to a day of steps (144), and a probe that lowers the score resumes it at once. At $q = 1$ it never pauses —
   *"At 1, the generator uses all the time the pace allows"*. Passes 1–3 always run.
 
+## Automatic q *(2026-11-30)*
+
+User rule 2026-11-30: *"q can be different for each device, and is by default automatically adjusted with the device's
+resources. The q-value of a device matters only when the network decides this device must be the one to run the
+schedulers."* So `SchedulerState.planResources` (local-only, never synced) is null until the user types a value in the
+calendar's configuration section, and an emptied field gives it back to the device. The `q` in force is read through
+`SchedulerState.planQ()`, never the field.
+
+* **The automatic value** (`DevicePlanResources.of`, set once at engine start by the hosts and `startupCheck`,
+  `autoPlanResources`): $0.25\sqrt{	ext{cores}/4}$ within $[0.1, 0.35]$, halved on a phone (its battery pays), to the
+  hundredth. 4 cores give 0.25, the old fixed default; 8 or more give 0.35 (a 2 min work budget); a phone of 8 gives 0.18.
+  The search is one thread, so the more cores, the smaller the share of the machine a step takes. The ceiling stays low
+  on purpose: the measurements above show `q` past the cheap passes buys little, and the user does not want fans
+  running for nothing. Test engines keep 0.25, so a test does not depend on the machine.
+* **Only the elected device's `q` is spent on a re-plan**: a rule re-plan, and the re-run after a flip below, go through
+  `ScheduleCoordinator`, which runs them on the device the account elects. (A follower still extends a plan past what it
+  was sent with its own `q` — see `docs/invariants/scheduler.md` § *One device plans*.)
+
+## After a mode flip *(2026-11-30)*
+
+The generated script exists so the schedule adapts at once to a foreseen change (staying at the screen a little longer,
+leaving for a while): a flip of the mode class LAYS the instant schedule's policy from the line, out to where the plan
+reached (`SchedulerIntent.SwitchTpMode`). That is the instant scheduler's answer, not the big one's. Until 2026-11-30
+nothing ran the big scheduler again until the next rule change, so after the first lock of the day the whole stored
+plan was the policy, every day.
+
+Now the flip also arms a wait (`SchedulerEngine.armFlipReplan`), after which the big scheduler runs again from the line
+through the coordinator: $5\,	ext{min} \cdot (1-q)/q$ (`flipReplanDelayMillis`), between 1 s and 2 h — 15 min at
+0.25, 5 at 0.5, 1 s at 1, 2 h at 0 (*"the current generated script will trigger less frequently a new rules generator
+run"* at a lower `q`, and never never). The FIRST flip since the last run arms it and later flips do not push it back,
+so a line flapping between the classes still gets its run; any re-plan from scratch meanwhile answers it. The wait is
+in memory: an app closed during it keeps the policy until the next flip or rule change. `FlipReplanTest`.
+
 ## The rules repeat
 
 § *Core Constraints*: *"The timeline is infinite forward"*. The set of rules is finite because the continuation

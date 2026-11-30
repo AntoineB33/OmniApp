@@ -140,3 +140,5 @@ internal object DesktopSessionTracker {
         }
     }
 }
+
+actual fun deviceCpuCores(): Int = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)

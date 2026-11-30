@@ -35,7 +35,6 @@ import org.example.project.scheduler.model.QuotaLoop
 import org.example.project.scheduler.state.instanceOfWindowColumn
 import org.example.project.scheduler.state.windowColumn
 import org.example.project.scheduler.state.QuotasDelta
-import org.example.project.scheduler.state.DEFAULT_PLAN_RESOURCES
 import org.example.project.scheduler.state.ChronosDelta
 import org.example.project.scheduler.state.ExternalDelta
 import org.example.project.scheduler.state.EntryChanges
@@ -1405,7 +1404,9 @@ object SchedulerStateCodec {
                     .map { org.example.project.scheduler.model.TaskLink(TaskId(it.id), TaskId(it.linkedTo)) },
             showScreenBreaks = showScreenBreaks,
             // Healed into [0, 1]: an older payload has none (its time limit is ignored), a hand-edited one may hold anything.
-            planResources = if (planResources.isNaN()) DEFAULT_PLAN_RESOURCES else planResources.coerceIn(0.0, 1.0),
+            // None, or not a number, is the device's automatic `q` (2026-11-30) — so a payload that held the old fixed
+            // default (written as no field) now follows the device.
+            planResources = planResources?.takeIf { !it.isNaN() }?.coerceIn(0.0, 1.0),
             soundMuted = soundMuted,
             // Healed on the way in: a crossing of a panel the state no longer holds is dropped, and an empty stretch too.
             periodCrossings = periodCrossings
@@ -1901,9 +1902,10 @@ private data class PersistedState(
     // field while new writes use `showScreenBreaks`.
     @JsonNames("showSideTasks")
     val showScreenBreaks: Boolean = false,
-    // New 2026-11-18: q, the allocated resources quantity; absent = the default. The time limit it replaced
+    // New 2026-11-18: q, the allocated resources quantity; absent = the device's automatic one (2026-11-30; until then
+    // absent was the fixed default 0.25, which was never written). The time limit it replaced
     // (`planCalculationLimitSeconds`, 2026-10-04) is ignored.
-    val planResources: Double = DEFAULT_PLAN_RESOURCES,
+    val planResources: Double? = null,
     /** New 2026-10-18: every sound of the app off on this device; missing = sound on. Local-only (neutralized for the wire). */
     val soundMuted: Boolean = false,
     // New 2026-10-06: what a mode-1 line crossed of the user's "no screen" periods; absent = nothing crossed.
@@ -3612,7 +3614,7 @@ internal object SettingEntries {
             put("serverDatabaseLimitBytes", s.serverDatabaseLimitBytes.toString())
             put("deviceDatabaseLimitBytes", s.deviceDatabaseLimitBytes.toString())
             put("soundMuted", s.soundMuted.toString())
-            put("planResources", s.planResources.toString())
+            put("planResources", s.planResources?.toString() ?: "auto")
             put("showScreenBreaks", s.showScreenBreaks.toString())
             put("showReminders", s.showReminders.toString())
             put("calendarDayMode", s.calendarDayMode.toString())
@@ -3694,7 +3696,7 @@ internal object SettingEntries {
             "deviceDatabaseLimitBytes" ->
                 s.copy(deviceDatabaseLimitBytes = org.example.project.scheduler.domain.ServerBudget.deviceLimitOf(value.toLong()))
             "soundMuted" -> s.copy(soundMuted = value.toBoolean())
-            "planResources" -> s.copy(planResources = value.toDoubleOrNull()?.coerceIn(0.0, 1.0) ?: DEFAULT_PLAN_RESOURCES)
+            "planResources" -> s.copy(planResources = value?.toDoubleOrNull()?.takeIf { !it.isNaN() }?.coerceIn(0.0, 1.0))
             "showScreenBreaks" -> s.copy(showScreenBreaks = value.toBoolean())
             "showReminders" -> s.copy(showReminders = value.toBoolean())
             "calendarDayMode" -> s.copy(calendarDayMode = value.toBoolean())

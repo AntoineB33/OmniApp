@@ -11,3 +11,5 @@ actual fun isScreenActive(): Boolean = false
 // No-op: iOS has no desktop-style session lock signal here, and the pause-end cue is an OS-scheduled local
 // notification regardless of this device's active-peer state.
 actual fun installPlatformActivityListener(onChanged: () -> Unit) {}
+
+actual fun deviceCpuCores(): Int = platform.Foundation.NSProcessInfo.processInfo.activeProcessorCount.toInt().coerceAtLeast(1)

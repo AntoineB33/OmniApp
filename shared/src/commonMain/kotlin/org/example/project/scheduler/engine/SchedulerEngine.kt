@@ -89,7 +89,9 @@ import org.example.project.scheduler.sync.NextBreakState
 import org.example.project.scheduler.sync.PauseCueGateway
 import org.example.project.scheduler.sync.PresenceState
 import org.example.project.scheduler.sync.RealtimePresence
+import org.example.project.scheduler.state.DevicePlanResources
 import org.example.project.scheduler.state.SchedulerIntent
+import org.example.project.scheduler.state.planQ
 import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 import org.example.project.scheduler.ui.TaskSchedulerViewModel
@@ -513,6 +515,12 @@ class SchedulerEngine(
      * pass `true`.
      */
     private val planReachByWork: Boolean = false,
+    /**
+     * `docs/scheduler_score.md` § *Automatic q*: read this device's processors at start and set the `q` it uses while
+     * its user has set none ([DevicePlanResources]). The hosts turn it on; a test keeps the fixed default, so its runs
+     * do not depend on the machine.
+     */
+    private val autoPlanResources: Boolean = false,
     private val tz: TimeZone = TimeZone.currentSystemDefault(),
     // PRD §15: what kind of device this is — only the phone speaks the "pause finished" cue. Injectable for tests.
     private val deviceKind: DeviceKind = currentDeviceKind(),
@@ -1014,6 +1022,11 @@ class SchedulerEngine(
         // `docs/invariants/scheduler.md` § *Progressive Calculation*: what the search of each stage did, so a stage
         // that could not reach the best score stops the next ones from paying for the same attempt.
         SchedulerReducer.planSearchSink = { report, _ -> lastPlanSearch = report }
+        if (autoPlanResources) {
+            DevicePlanResources.auto =
+                DevicePlanResources.of(org.example.project.scheduler.platform.deviceCpuCores(), deviceKind == DeviceKind.Phone)
+            Diagnostics.log("automatic q of this device: ${DevicePlanResources.auto}")
+        }
         // …and whether the fill running right now is still the one this engine wants (see [planGeneration]).
         // Generation 0 is the in-reducer re-plans answering a press: never abandoned.
         // A NEGATIVE generation is a plan of a held state ([planHeld]): superseded by the next one of its own kind.
@@ -2699,6 +2712,8 @@ class SchedulerEngine(
         // A newer request supersedes the one in flight: the stages it has not reached are cancelled, and the
         // fill it is INSIDE stops at its next checkpoint instead of running to the end for nobody.
         abandonRunningPlan()
+        // A run from scratch answers a flip's pending wait too ([armFlipReplan]).
+        if (replan) flipReplan?.cancel()?.also { flipReplan = null }
         val generation = planGeneration
         runLead = lead
         progressivePlan = scope.launch { runProgressiveStages(StoredPlan(generation), replan, seeds) }
@@ -2827,7 +2842,7 @@ class SchedulerEngine(
             val span = (capOrNull ?: goal) - if (first) now else reached
             // `q` read at every step: a value changed mid-run governs the steps after it.
             val searchMillis =
-                if (searchUseful && searchPause.searchThisStep()) stageSearchMillis(span, target.state.planResources) else 0L
+                if (searchUseful && searchPause.searchThisStep()) stageSearchMillis(span, target.state.planQ()) else 0L
             val intent =
                 if (first && replan) SchedulerIntent.RefreshSchedule(now, capOrNull, searchMillis, seeds, generation)
                 else SchedulerIntent.ExtendSchedule(now, capOrNull, searchMillis, generation, if (seedsPending) seeds else emptyList())
@@ -2846,7 +2861,7 @@ class SchedulerEngine(
             emptySkip = if (placedAny) 0L else if (emptySkip == 0L) PROGRESSIVE_MIN_ADVANCE_MILLIS else 2 * emptySkip
             reached = capOrNull ?: goal
             seedsPending = false
-            if (searchMillis > 0L && search != null) searchPause.searched(search.searchGained, target.state.planResources)
+            if (searchMillis > 0L && search != null) searchPause.searched(search.searchGained, target.state.planQ())
             // `docs/scheduler_score.md` § *How far a run goes*: the memory limit — the plan stored ahead of the line.
             val endedAt = clock.nowMillis()
             // (Counted only where the reach is not the week: a week is under the limit, and a test engine steps a thousand times.)
@@ -2855,7 +2870,7 @@ class SchedulerEngine(
             val reachDone =
                 if (restoreTo != null) reached >= endedAt + restoreTo
                 else planReachByWork && reached >= endedAt + SchedulerDomain.PLAN_REACH_FLOOR_MILLIS &&
-                    SchedulerDomain.runWorkBudgetMillis(target.state.planResources)?.let { workMillis >= it } == true
+                    SchedulerDomain.runWorkBudgetMillis(target.state.planQ())?.let { workMillis >= it } == true
             // `docs/invariants/scheduler.md` § *One device plans*: the stages the elected device publishes are sets of
             // rules the others take in — each one containing the last.
             val last = capOrNull == null || !target.state.automaticSchedule || budgetReached || reachDone
@@ -3670,6 +3685,28 @@ class SchedulerEngine(
         }
         lastRescheduleMillis = now
         scope.launch { runPlan(SchedulerIntent.SwitchTpMode(now)) }
+        armFlipReplan()
+    }
+
+    /** The wait after a flip before the big scheduler runs again ([armFlipReplan]); null when none is armed. */
+    private var flipReplan: Job? = null
+
+    /**
+     * `docs/scheduler_score.md` § *After a mode flip*: the policy a flip laid is the instant scheduler's answer, so the
+     * generated script asks the big scheduler for a searched plan again after [SchedulerDomain.flipReplanDelayMillis]
+     * — a re-plan through the coordinator, so only the device the account elects spends its `q` on it. The FIRST flip
+     * since the last run arms the wait and later flips do not push it back: a line flapping between the classes still
+     * gets its run. Any re-plan from scratch that starts meanwhile answers it ([dispatchProgressivePlan] disarms it).
+     */
+    private fun armFlipReplan() {
+        if (flipReplan?.isActive == true) return
+        val due = clock.nowMillis() + SchedulerDomain.flipReplanDelayMillis(vm.state.value.planQ())
+        flipReplan = scope.launch {
+            while (clock.nowMillis() < due) sleepUntil(due)
+            flipReplan = null
+            Diagnostics.log("big scheduler runs again after a mode flip")
+            requestReschedule()
+        }
     }
 
     private fun tpModeReason(mode: Int): String =

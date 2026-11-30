@@ -585,7 +585,9 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   an unroll. **So do the re-plans that are the rules EVALUATED, not changed** (2026-09-27): a `t_p` mode flip (the
   rules are parameterized by the mode, and the plan for the new one applies from the flip — an election's deadline
   left the old mode's plan standing for seconds; since 2026-09-28 the flip LAYS that plan rather than re-planning,
-  § *The rules are parameterized by the mode* below). A journey plans nothing at all: it lays the rules held for its
+  § *The rules are parameterized by the mode* below) — **and the big scheduler runs again
+  `flipReplanDelayMillis(q)` after the first flip since the last run, through the coordinator** (2026-11-30,
+  `docs/scheduler_score.md` § *After a mode flip*; until then the policy stood until the next rule change). A journey plans nothing at all: it lays the rules held for its
   mode and unrolls their repetition (`screen-breaks.md`, 2026-09-30). (The idle check at the line re-planned too
   until 2026-09-29; it now only reports, `screen-breaks.md`.)
 - **"Who is present" is asked when a re-plan is due, and at no other time.** No presence timer, no poll: the probe,
@@ -723,9 +725,11 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   a step on 12- and 30-task trees and lowered the score at none of 37 steps. From 2026-11-18 a run went to
   `now + 168 h` whatever the rules and `q` were.
   Each step searches **`q` of what the ten-second pace leaves it** (`pacedStepSearchMillis`;
-  `SchedulerState.planResources`, local-only, persisted, never synced, in [0, 1], 0.25 until the user sets another in
+  `SchedulerState.planResources`, local-only, persisted, never synced, in [0, 1], automatic until the user sets one in
   the calendar's configuration section; read at every step): 0 searches nothing (the fastest run, the least CPU), 1
-  every millisecond the pace leaves. The pace itself is never given up (`PlanResourcesTest`).
+  every millisecond the pace leaves. The pace itself is never given up (`PlanResourcesTest`). **Since 2026-11-30 the
+  field is null until the user sets one, and the `q` in force is `planQ()`: the device's automatic one**
+  (`DevicePlanResources`, from its cores and kind; `docs/scheduler_score.md` § *Automatic q*). Never read the field.
   - **Below `q = 1` a step gives back the grant it is not using** (user request 2026-11-21, *"I don't want my fans to make
     a noise for hours with the default q value"*; `SearchBudget.paced`): the search stops once it has gone `q²` of its
     grant without lowering the score (`progressed`, called by every pass that does), so `pace · q³` at the least. Every

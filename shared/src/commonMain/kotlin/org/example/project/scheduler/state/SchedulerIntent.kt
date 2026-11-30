@@ -1207,9 +1207,10 @@ sealed interface SchedulerIntent {
 
     /**
      * User rule 2026-11-18: `q`, the allocated resources quantity ([SchedulerState.planResources]), kept in [0, 1] — this
-     * device's own setting: persisted, never synced, one History Unit.
+     * device's own setting: persisted, never synced, one History Unit. Null (or NaN) gives it back to the device's
+     * automatic one (`DevicePlanResources`, user rule 2026-11-30).
      */
-    data class SetPlanResources(val q: Double) : SchedulerIntent
+    data class SetPlanResources(val q: Double?) : SchedulerIntent
 
     /** User rule 2026-10-18: every sound of the app off on this device ([SchedulerState.soundMuted]) — never synced, one History Unit. */
     data class SetSoundMuted(val muted: Boolean) : SchedulerIntent

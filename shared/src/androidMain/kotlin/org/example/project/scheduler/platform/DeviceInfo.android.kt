@@ -119,3 +119,5 @@ object AndroidForegroundTracker : Application.ActivityLifecycleCallbacks {
 
     override fun onActivityDestroyed(activity: Activity) {}
 }
+
+actual fun deviceCpuCores(): Int = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)

@@ -772,7 +772,7 @@ object SchedulerReducer {
                     if (it.soundMuted == intent.muted) it else it.copy(soundMuted = intent.muted)
                 }
             is SchedulerIntent.SetPlanResources ->
-                (if (intent.q.isNaN()) DEFAULT_PLAN_RESOURCES else intent.q.coerceIn(0.0, 1.0)).let { q ->
+                (intent.q?.takeIf { !it.isNaN() }?.coerceIn(0.0, 1.0)).let { q ->
                     settingsUnit(state, "Allocated resources", coalesceKey = "setting/plan-resources") {
                         if (q == it.planResources) it else it.copy(planResources = q)
                     }
@@ -3697,7 +3697,7 @@ object SchedulerReducer {
                 rulesSink = { rules = it },
                 cycleSink = { cycle = it },
                 idleSink = { idle = it },
-                searchBudget = SearchBudget.paced(searchMillis, advanced.planResources) { abandoned(generation) },
+                searchBudget = SearchBudget.paced(searchMillis, advanced.planQ()) { abandoned(generation) },
                 repeatBeyondMillis = repeatBeyondMillis(nowMillis),
                 extraSeeds = seeds,
                 instant = instant,
@@ -4051,7 +4051,7 @@ object SchedulerReducer {
                 idleSink = { idle = it },
                 extraSeeds = seeds,
                 unrollOnly = unrollOnly,
-                searchBudget = SearchBudget.paced(searchMillis, advanced.planResources) { abandoned(generation) },
+                searchBudget = SearchBudget.paced(searchMillis, advanced.planQ()) { abandoned(generation) },
                 repeatBeyondMillis = repeatBeyondMillis(nowMillis),
                 searchSink = { report, cost ->
                     search = report

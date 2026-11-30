@@ -10,6 +10,7 @@ import org.example.project.scheduler.domain.SearchBudget
 import org.example.project.scheduler.domain.SearchReport
 import org.example.project.scheduler.engine.pacedStepSearchMillis
 import org.example.project.scheduler.state.DEFAULT_PLAN_RESOURCES
+import org.example.project.scheduler.state.planQ
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
 
@@ -56,11 +57,11 @@ class DefaultQCostTest {
 
         val scenario = ScheduleSimulation.Scenario(seed = 7, tasks = 12, kinds = 2, days = 9, periodsPerWeek = 4, prePlacedPerWeek = 2)
         var s = ScheduleSimulation.build(scenario)
-        kotlin.test.assertEquals(DEFAULT_PLAN_RESOURCES, s.planResources)
+        kotlin.test.assertEquals(DEFAULT_PLAN_RESOURCES, s.planQ())
         val now = ScheduleSimulation.T0 + 9 * ScheduleSimulation.HOUR
         val step = 10 * ScheduleSimulation.MIN
         // A device whose own passes cost ~20 ms a step (this one's, measured): the grant is ~1.75 s.
-        val grant = pacedStepSearchMillis(step, 8.0, s.planResources)
+        val grant = pacedStepSearchMillis(step, 8.0, s.planQ())
         assertTrue(grant > 1_500L, "the grant itself is unchanged: $grant ms")
         // The first step re-plans, and pays OR-Tools' first window — which teaches the solver what a window costs here.
         s = SchedulerReducer.reduce(s, SchedulerIntent.RefreshSchedule(now, now + step, grant))

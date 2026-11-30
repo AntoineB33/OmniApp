@@ -115,6 +115,7 @@ class StartupOnRealDbTest {
                     planDispatcher = Dispatchers.Default,
                     planSearch = true,
                     planReachByWork = true,
+                    autoPlanResources = true,
                     speak = {},
                     postNotification = { _, _, _ -> },
                     clearNotifications = {},

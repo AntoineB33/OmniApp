@@ -1899,7 +1899,7 @@ class MenuControlHost(
     val onSetReminders: (Boolean) -> Unit,
     val onSetScreenBreaks: (Boolean) -> Unit,
     val onSetDisplayMode: (CalendarDisplayMode) -> Unit,
-    val onSetPlanTimeLimit: (Double) -> Unit,
+    val onSetPlanTimeLimit: (Double?) -> Unit,
     val onSetMinimumTimeWeight: (Double) -> Unit,
     val onSetSleepSchedule: (org.example.project.scheduler.model.SleepSchedule) -> Unit,
     val onSetSoundVolume: (Double) -> Unit,
@@ -4483,18 +4483,22 @@ fun CalendarElementLocks(
  * the error state and writes nothing. It governs the NEXT step, never one already running.
  */
 @Composable
-private fun PlanResourcesField(q: Double, onChange: (Double) -> Unit, label: String = "Allocated resources (q)") {
-    var draft by remember(q) { mutableStateOf(q.toString()) }
+private fun PlanResourcesField(q: Double?, onChange: (Double?) -> Unit, label: String = "Allocated resources (q)") {
+    // Empty is the device's automatic q (user rule 2026-11-30), shown as the placeholder.
+    var draft by remember(q) { mutableStateOf(q?.toString() ?: "") }
+    val blank = draft.isBlank()
     val parsed = draft.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 0.0..1.0 }
     OutlinedTextField(
         value = draft,
         onValueChange = { typed ->
             draft = typed
-            typed.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 0.0..1.0 }?.let(onChange)
+            if (typed.isBlank()) onChange(null)
+            else typed.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 0.0..1.0 }?.let(onChange)
         },
         singleLine = true,
-        isError = parsed == null,
+        isError = !blank && parsed == null,
         label = { Text(label) },
+        placeholder = { Text("automatic: " + org.example.project.scheduler.state.DevicePlanResources.auto.toString()) },
         // A text field has to take the focus to be typed in (unlike the switches above, which must not); a press
         // anywhere else gives the keyboard back to the calendar.
         modifier = Modifier.fillMaxWidth().leaveFocusOnOutsidePress(),

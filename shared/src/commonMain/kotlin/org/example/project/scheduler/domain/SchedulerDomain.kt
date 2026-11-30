@@ -2215,6 +2215,29 @@ object SchedulerDomain {
     /** The scale of [runWorkBudgetMillis]: three minutes at `q = 0.5`. */
     const val RUN_WORK_SCALE_MILLIS: Long = 3L * 60 * 1000
 
+    /**
+     * `docs/scheduler_score.md` § *After a mode flip*: **how long after a flip of the mode class the big scheduler runs
+     * again** — `5 min · (1−q)/q`, within [[FLIP_REPLAN_MIN_MILLIS], [FLIP_REPLAN_MAX_MILLIS]] (15 min at 0.25, 5 at
+     * 0.5, the floor at 1, the two-hour ceiling at 0). The flip lays the instant schedule's policy at once (the
+     * generated script adapting to a foreseen change); this is the script asking the generator for a searched plan
+     * again — less often the lower `q` is (*"the current generated script will trigger less frequently a new rules
+     * generator run"*), and never never.
+     */
+    fun flipReplanDelayMillis(q: Double): Long {
+        val share = if (q.isNaN()) 0.0 else q.coerceIn(0.0, 1.0)
+        if (share <= 0.0) return FLIP_REPLAN_MAX_MILLIS
+        return (FLIP_REPLAN_SCALE_MILLIS * (1.0 - share) / share).toLong().coerceIn(FLIP_REPLAN_MIN_MILLIS, FLIP_REPLAN_MAX_MILLIS)
+    }
+
+    /** The scale of [flipReplanDelayMillis]: five minutes at `q = 0.5`. */
+    const val FLIP_REPLAN_SCALE_MILLIS: Long = 5L * 60 * 1000
+
+    /** The shortest wait after a flip before the big scheduler runs again: the rule-change debounce. */
+    const val FLIP_REPLAN_MIN_MILLIS: Long = 1_000L
+
+    /** The longest: two hours, whatever `q` is — a flip never leaves the policy standing for good. */
+    const val FLIP_REPLAN_MAX_MILLIS: Long = 2L * 60 * 60 * 1000
+
     /** How far ahead every run reaches whatever its work budget: a day — the line is never left a plan shorter than that. */
     const val PLAN_REACH_FLOOR_MILLIS: Long = 24L * 60 * 60 * 1000
 

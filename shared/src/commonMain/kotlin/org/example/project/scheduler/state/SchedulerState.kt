@@ -83,6 +83,32 @@ data class PeriodCrossing(
  */
 const val DEFAULT_PLAN_RESOURCES: Double = 0.25
 
+/**
+ * `docs/scheduler_score.md` § *Automatic q* (user rule 2026-11-30: *"q can be different for each device, and is by default
+ * automatically adjusted with the device's resources"*): **the `q` this device uses while its user has set none**
+ * ([SchedulerState.planResources] null). [auto] is set once by the engine from what the device offers ([of]); before that,
+ * and in a test, it is [DEFAULT_PLAN_RESOURCES].
+ */
+object DevicePlanResources {
+    @kotlin.concurrent.Volatile
+    var auto: Double = DEFAULT_PLAN_RESOURCES
+
+    /**
+     * The automatic `q` of a device with [cores] processors: `0.25·√(cores/4)` within [[MIN_AUTO], [MAX_AUTO]] — the
+     * search is one thread, so the more cores, the smaller the share of the machine a step takes — halved on a phone,
+     * whose battery pays for it; to the hundredth. 4 cores: 0.25 (the old fixed default); 8 or more: 0.35; a phone of 8: 0.18.
+     */
+    fun of(cores: Int, phone: Boolean): Double {
+        val base = (0.25 * kotlin.math.sqrt(cores.coerceAtLeast(1) / 4.0)).coerceIn(MIN_AUTO, MAX_AUTO)
+        val q = if (phone) (base / 2).coerceAtLeast(MIN_AUTO) else base
+        // To the hundredth, so the settings field shows a number one can read.
+        return kotlin.math.round(q * 100) / 100
+    }
+
+    const val MIN_AUTO: Double = 0.1
+    const val MAX_AUTO: Double = 0.35
+}
+
 data class SchedulerHistory(
     val pointer: Int = -1,
     val units: List<HistoryUnit> = emptyList(),
@@ -207,6 +233,9 @@ data class ExternalRestore(val seq: Long, val key: String, val from: String?, va
 const val MAX_EXTERNAL_RESTORES: Int = 32
 
 /** [this] with a restore of [key] from [from] to [to] queued for `App`. */
+/** The `q` in force on this device: the one its user set ([SchedulerState.planResources]), else the automatic one. */
+fun SchedulerState.planQ(): Double = planResources ?: DevicePlanResources.auto
+
 fun SchedulerState.withExternalRestore(key: String, from: String?, to: String?): SchedulerState {
     val seq = (externalRestores.lastOrNull()?.seq ?: 0L) + 1
     return copy(externalRestores = (externalRestores + ExternalRestore(seq, key, from, to)).takeLast(MAX_EXTERNAL_RESTORES))
@@ -1005,9 +1034,10 @@ data class SchedulerState(
      * pace allows finding the best arrangement."* Each ten-minute step of a run searches `q` of what the ten-second pace
      * leaves it (`SchedulerEngine.stageSearchMillis`). It replaces the time limit after a change (2026-10-04), which
      * stopped a run wherever it had reached. A resource of THIS device: local-only like the view state, persisted, never
-     * synced.
+     * synced. **Null — the default — is the device's automatic one** ([DevicePlanResources], user rule 2026-11-30); read
+     * the `q` in force through [planQ], never this field.
      */
-    val planResources: Double = DEFAULT_PLAN_RESOURCES,
+    val planResources: Double? = null,
     /**
      * User rule 2026-10-18: **every sound of the app off on this device** — no voice, no notification sound, no alarm,
      * timer or reminder ringing, no cue (`AlertSettings.heard`, the engine's one gate; the notifiers post silently).
@@ -1450,7 +1480,7 @@ data class SchedulerState(
             windowSelections = emptyMap(),
             selection = SchedulerSelection(),
             showScreenBreaks = false,
-            planResources = DEFAULT_PLAN_RESOURCES,
+            planResources = null,
             deviceDatabaseLimitBytes = org.example.project.scheduler.domain.ServerBudget.DEFAULT_DEVICE_LIMIT_BYTES,
             soundMuted = false,
             periodCrossings = emptyMap(),

@@ -11,6 +11,18 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### After a mode flip the big scheduler runs again; q is automatic per device — 2026-11-30
+
+- A flip of the mode class (a lock, an unlock) laid the instant schedule's policy over the whole stored plan and nothing
+  ran the big scheduler again until the next rule change. Now the first flip since the last run arms a wait of
+  `5 min · (1−q)/q` (1 s to 2 h; 15 min at 0.25) and then re-plans through the coordinator (`flipReplanDelayMillis`,
+  `armFlipReplan`, `FlipReplanTest`). `docs/scheduler_score.md` § *After a mode flip*.
+- `q` is null until the user sets it, and the `q` in force (`planQ()`) is then the device's automatic one:
+  `0.25·√(cores/4)` in [0.1, 0.35], halved on a phone (`DevicePlanResources`, `deviceCpuCores`, engine flag
+  `autoPlanResources` on both hosts and `startupCheck`). A payload with no `planResources` field (the old default 0.25
+  was never written) now follows the device; a value the user set is kept. Emptying the settings field gives it back
+  to the device. `docs/scheduler_score.md` § *Automatic q*.
+
 ### The big scheduler goes "from now to infinity, depending on q" — 2026-11-30
 
 - Requirements § *Two schedulers* now say the big scheduler *"works on the schedule from now to infinity, depending on

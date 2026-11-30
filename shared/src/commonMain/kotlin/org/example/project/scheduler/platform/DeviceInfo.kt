@@ -26,3 +26,9 @@ expect fun isScreenActive(): Boolean
  * Idempotent: the listener is installed at most once; later calls only replace [onChanged].
  */
 expect fun installPlatformActivityListener(onChanged: () -> Unit)
+
+/**
+ * How many processors this device offers the app — what the automatic `q` is read from (`docs/scheduler_score.md`
+ * § *Automatic q*). Best-effort: a platform that cannot tell answers 4, the count the old fixed default was sized on.
+ */
+expect fun deviceCpuCores(): Int
