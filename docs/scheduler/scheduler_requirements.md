@@ -63,14 +63,14 @@ A generated script must never:
 - Change the left side of the chip.
 - Remove elements added by the user. It can however remove elements indirectly added by the user through the rules, without removing the user-added elements themselves.
 - Place elements with a placement restriction outside the rules designated to place them.
-At the absolute start of the program, the generated script is only an instruction to run the rules generator once as soon as possible. The generated script is changed only when the generator finds a new one or the user or the generated script itself edits it. If the generator is called to run again while it is already running, the previous run is cancelled and the new one starts.
+At the absolute start of the program, the generated script is only an instruction to run the rules generator once as soon as possible. The generated script is changed only when the generator finds a new one or the user edits it. If the generator is called to run again while it is already running, the previous run is cancelled and the new one starts.
 
 The rules generator must be able to resume its run after a program sleep.
 
 The "allocated resources quantity" hyperparameter q in [0, 1] balances between resource usage economy (0) and optimization problem-solving (1). When q is lower, then a rules generator run will be faster and use less CPU resources to solve the optimization problems, and the current generated script will trigger less frequently a new rules generator run. At 1, the generator uses all the time the pace allows finding the best arrangement.
 
 There are two schedulers.
-- Instantaneous scheduler. When it runs, it almost instantly gives a schedule for [now, now + 10s] and all the currently displayed parts of the timeline. The schedule must satisfy all the constraints, and must not appear obviously wrong regarding the optimization goals. It runs whenever [now, now + 10s] or a part of the scheduler is shown but hasn't a schedule that is not obvious wrong.
+- Instantaneous scheduler. When it runs, it almost instantly publishes a generated script, so that [now, now + 10s] and all the currently displayed parts of the timeline have a schedule that satisfy all the constraints, and doesn't appear obviously wrong regarding the optimization goals. It runs whenever [now, now + 10s] or a displayed part of the scheduler hasn't a schedule that is not obvious wrong. The instantaneous scheduler isn't triggered by the generated script.
 - Big scheduler. When it runs, it has a minimum pace to schedule the future. It works on the schedule from now to infinity, depending on q.
 
 A run of the big scheduler is progressive: it publishes a series of generated scripts, each replacing the previous one, and ends after publishing the last one (or never ends if there is no last one). It has a minimum progressive pace. $t_{def}$ is initialized to $t_{start}$ + 10s, where $t_{start}$ is the moment the big scheduler starts, and when $t_{def}$ gets a value $t_{val}$ at $t_{real}$ in the wall-clock time, then at $t_{real}$ + 10s, $t_{def}$ is >= $t_{val}$ + 10min. If the program gets interrupted, this pace can be adjusted. The big scheduler doesn’t change the schedule in [now; $t_{def}$].
