@@ -3890,21 +3890,27 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             // The three ahead of the line are ONE walk from the line to the end of the displayed span, whatever
             // the span: a week the calendar has navigated to is where the walk that starts at the line puts them
             // — never a grid restarted at the week's own edge, which is a different grid (it put breaks where the
-            // plan had not cut its holes). Past the 168 h ceiling the far-week fill below makes that walk off the
-            // UI thread and its breaks are taken from it, so the plan and the breaks drawn come out of one call.
+            // plan had not cut its holes). Only a window planned on its own, far past the front ([farDetached]), takes
+            // its breaks from the far-week fill, which makes that walk off the UI thread.
+            //
+            // Anomaly 2026-11-30 (account 3): this used to switch to the far-week fill as soon as the span ran past the
+            // definitive FRONT — today's own evening, while the plan is still being made definitive. Until that fill
+            // landed (a minute after launch, each new front restarting it) the calendar had NO break ahead at all, and
+            // the holes the plan had cut for them were drawn as Inactivity. A window the line's walk reaches is the
+            // break machine's to answer, whatever the plan's front.
             val displaySidePanels =
                 sidePanelsMemo.get(
                     listOf(
                         nowMillis, visibleSpanStartMillis, visibleSpanEndMillis, baseTpMode,
                         displayState.screenBreaks, displayBreakEnv, displayPastSidePanels,
-                        visibleSpanBeyondNearHorizon, farWeekPlan,
+                        farDetached, farWeekPlan,
                     ),
                 ) {
                     Perf.measure("display.sidePanels") {
                         val ahead =
                             when {
                                 visibleSpanEndMillis <= nowMillis -> emptyList()
-                                visibleSpanBeyondNearHorizon ->
+                                farDetached ->
                                     farWeekPlan.orEmpty().filter {
                                         it.screenBreak && it.startEpochMillis >= nowMillis &&
                                             it.endEpochMillis > visibleSpanStartMillis &&
@@ -4436,7 +4442,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         // the far-week fill, and below it `shownState.panels` — which is one of the two
                         // held apart below, so naming the list here would defeat the re-label (a rename
                         // rewrites it, and the key would miss before the shortcut was ever asked).
-                        visibleSpanBeyondNearHorizon, farWeekPlan,
+                        visibleSpanBeyondNearHorizon, farDetached, farWeekPlan,
                         shownState.screenBreaks,
                         shownState.periodKindStyles, shownState.timers, shownState.alarms,
                         shownState.chores, shownState.sleep, shownState.sleepingSinceMillis,
