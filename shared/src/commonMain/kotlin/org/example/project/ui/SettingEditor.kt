@@ -186,6 +186,9 @@ internal fun SettingEditor(
         // User rule 2026-11-22: what a task row shows, and in which order.
         SearchDomain.Setting.RowLayout ->
             RowLayoutEditor(config.rowLayout) { onChange(config.copy(rowLayout = it)) }
+        // User 2026-12-01: a text at the left of one row, by its place.
+        SearchDomain.Setting.RowText ->
+            RowTextEditor(config.rowText) { onChange(config.copy(rowText = it)) }
         // The Search window's Reset, the same button with the same rule; this window's own Reset (top section)
         // clears this window's search instead.
         SearchDomain.Setting.ResetSearch -> {
@@ -404,6 +407,21 @@ internal fun SettingEditor(
             BoxBoundField(f.datedUntil, { filters(f.copy(datedUntil = it)) }, onPick = null)
         SearchDomain.Setting.LettersAt ->
             LettersAtEditor(setting.name, f) { filters(it) }
+        // User 2026-12-01: how many rows a context's list holds now, its own or its opener's.
+        SearchDomain.Setting.RowsListed ->
+            RowsListedEditor(setting.name, f) { filters(it) }
+        SearchDomain.Setting.ArrowCategory -> {
+            val categories = state.categories.sortedBy { it.title.lowercase() }
+                .map { org.example.project.scheduler.domain.ElementTree.categoryKey(it.id) to it.title }
+            val names = categories.toMap()
+            CheckBoxDropDown(setting.name,
+                options = categories.map { it.first },
+                checked = f.arrowCategories,
+                face = if (f.arrowCategories.isEmpty()) "any" else f.arrowCategories.map { names[it] ?: it }.sorted().joinToString(", "),
+                label = { names[it] ?: it },
+                onChange = { filters(f.copy(arrowCategories = it)) },
+            )
+        }
         SearchDomain.Setting.TimerStateSetting ->
             Choices(SearchDomain.TimerState.entries, f.timerState, { it.label }) { filters(f.copy(timerState = it)) }
         SearchDomain.Setting.ChronoStateSetting ->
@@ -1099,6 +1117,60 @@ private fun LettersAtEditor(name: String, f: SearchDomain.Filters, onChange: (Se
         if (f.letters.isNotEmpty()) ClearMark { onChange(f.copy(letters = emptyMap())) }
     }
 }
+
+/**
+ * User 2026-12-01 (*"A would show between 3 and 54 rows if it was open right now"*): **"Rows it lists"** — whose list is
+ * counted (its own, or the one its ▾ opens from), then "from" and "to" numbers; an empty box bounds nothing.
+ */
+@Composable
+private fun RowsListedEditor(name: String, f: SearchDomain.Filters, onChange: (SearchDomain.Filters) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("from", style = MaterialTheme.typography.labelSmall)
+        NumberBox(f.rowsListedFrom) { onChange(f.copy(rowsListedFrom = it)) }
+        Text("to", style = MaterialTheme.typography.labelSmall)
+        NumberBox(f.rowsListedUntil) { onChange(f.copy(rowsListedUntil = it)) }
+        ChoiceDropDown(name,
+            options = SearchDomain.ROWS_LISTED_OPTIONS,
+            selected = f.rowsListedOf,
+            label = SearchDomain::rowsListedOfLabel,
+            onSelect = { onChange(f.copy(rowsListedOf = it)) },
+        )
+        if (f.rowsListedFrom != null || f.rowsListedUntil != null) ClearMark { onChange(f.copy(rowsListedFrom = null, rowsListedUntil = null)) }
+    }
+}
+
+/** User 2026-12-01: **"Text at the left of a row"** — the row's place, then its text; an empty text is none. */
+@Composable
+private fun RowTextEditor(rowText: SearchDomain.RowText?, onChange: (SearchDomain.RowText?) -> Unit) {
+    var row by remember(rowText) { mutableStateOf(rowText?.row ?: 1) }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("row", style = MaterialTheme.typography.labelSmall)
+        NumberBox(row) { typed -> row = typed?.coerceAtLeast(1) ?: 1; rowText?.let { onChange(it.copy(row = row)) } }
+        OutlinedTextField(
+            value = rowText?.text.orEmpty(),
+            onValueChange = { typed -> onChange(typed.takeIf { it.isNotEmpty() }?.let { SearchDomain.RowText(row, it) }) },
+            singleLine = true,
+            placeholder = { Text("text") },
+            modifier = Modifier.width(ROW_TEXT_BOX_WIDTH),
+        )
+        if (rowText != null) ClearMark { onChange(null) }
+    }
+}
+
+/** A box for a whole number, empty for none. */
+@Composable
+private fun NumberBox(value: Int?, onChange: (Int?) -> Unit) {
+    OutlinedTextField(
+        value = value?.toString().orEmpty(),
+        onValueChange = { typed -> onChange(typed.filter { it.isDigit() }.take(5).toIntOrNull()) },
+        singleLine = true,
+        modifier = Modifier.width(NUMBER_BOX_WIDTH),
+    )
+}
+
+private val NUMBER_BOX_WIDTH = 46.dp
+
+private val ROW_TEXT_BOX_WIDTH = 180.dp
 
 /** How wide one box of [LettersAtEditor] is: one letter. */
 private val LETTER_BOX_WIDTH = 34.dp

@@ -723,7 +723,8 @@ class TaskSchedulerViewModel(
                 } else {
                     seeded
                 }
-            return withDefaultTaskTree(settled)
+            // User 2026-12-01: the categories the app ships ("check box list"), put in an account once.
+            return withDefaultTaskTree(org.example.project.scheduler.domain.ContextDomain.withAppCategories(settled))
         }
 
         /**

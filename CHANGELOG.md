@@ -11,6 +11,28 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### New-user walk "pizza": a ▾ context per list, categories that set configurations, rows counted — 2026-12-01
+
+- User: *"Create a category 'pizza', associate it to every context … associated to window B, which opens from the down
+  arrow of window A, and A would show between 3 and 54 rows if it was open right now. Then, the second row of the list
+  that has a 'pizza' context as the down arrow must have a text on the left side saying 'hello world'."* Walked in
+  `docs/new-user-walks.md` § *Pizza*; `PizzaWalkTest`, `NewUserWalksTest`.
+- **Every ▾ had one context**, whatever list it was of. Now the ▾ of a list in context X opens in `arrow:X` (and its own
+  ▾ in `arrow:arrow:X`, three deep), each inheriting the configurations tree's default; X is its parent in the element
+  tree ("opens from"). ~240 contexts more in the catalog.
+- New search configurations: **Rows it lists** (from / to, in its own list or in the list it opens from; Which elements,
+  App & history › Contexts), **Its ▾ has the category** (Which elements › By category, Contexts), **Text at the left of
+  a row** (Display). New ▾ node **App & history › Contexts (where lists open)**.
+- **"Add a category" makes one**: a name no category has offers "create “…”" (`AddedCommand.NewCategory`).
+- **A category sets configurations in the contexts it is given** (its action **Settings in its contexts**; a
+  `contextDefaults` row `category:<id>`), read through `ContextDomain.effectiveDefaults`. A context's action **Their
+  search configurations** changes the added contexts' own. The app ships the category **check box list**, given to the
+  drop-downs whose options have check boxes, turning **Right-click checks it alone** on there; put in an account once
+  at load.
+- Persisted shape: optional stored-configuration fields (`rowsListedFrom/Until/Of`, `arrowCategories`, `rowTextAt`,
+  `rowText`; absent = none); new `contextDefaults` rows and category links (synced as before). No SQLite or Supabase change.
+- Deploy: the client apps (`scriptsccount3-deploy-windows.bat`).
+
 ### The big scheduler plans the probable path — 2026-12-01
 
 - User: *"use the scenarios that are probable to happen to stay efficient"*. The plan is built around the breaks the

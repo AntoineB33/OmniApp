@@ -1228,6 +1228,20 @@ suggestions before it was ever entered.
   (a field's window), the ▾ and the Edit Mode picker. Each drop-down named in the code is a context of its own
   (`DROP_DOWNS`, `ContextCatalogTest`) inheriting "default of a drop-down" as the account has it (`parentOf`), what it
   changes laid over that. Known limit: a named drop-down set back to the code's value of a field follows its parent's.
+- **A ▾ has a context per list it opens from; a category sets configurations in its contexts** (user 2026-12-01: *"A
+  context element is associated to the context of apparition of a window"*, *"there is a category called something like
+  check box list … defines that every context associated to it set to on [Right-click checks it alone]"*). The ▾ of a list
+  in the context X opens in `arrow:X` (`ContextDomain.arrowContextId`, `SearchDomain.arrowSearchOf`; three ▾ deep, deeper
+  the configurations tree's own), inheriting the configurations tree's default as the account has it (`parentOf`). X is
+  `arrow:X`'s parent in the element tree ("opens from", `openerOf`, derived in `ElementTree`), so Children of / Parents
+  of read it. A link from a category to a context gives the category's configuration (`ContextDefault` row
+  `category:<id>`, set by the category's action **"Settings in its contexts"**) to that context, laid between its
+  inherited default and its own change (`ContextDomain.configOf` with categories). Every place READS
+  `ContextDomain.effectiveDefaults(state)` (`LocalContextDefaults`, `configOf(state, …)`, "State in each context"); every
+  write goes to the account's own rows (`state.contextDefaults`). A context's own **"Their search configurations"**
+  changes the added contexts' defaults field by field. The app ships **check box list** (`APP_CATEGORIES`), put in at
+  load (`TaskSchedulerViewModel.prepareLoadedState`). What a context's list would show now is `SearchDomain.contextRows`,
+  the one funnel of its "Row N" facts and of **"Rows it lists"**. `PizzaWalkTest`.
 - **Every element says what each press on its row does, in each context** (user rule 2026-11-26, *"each element has in
   the action section the behavior of when [it] is clicked, when it is double-clicked etc…"*): the action **"Clicks and
   keys"** (`AddedAction.ElementPresses`, offered for any added row) groups the contexts by what click, click on the

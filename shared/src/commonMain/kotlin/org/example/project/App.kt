@@ -1384,7 +1384,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             walkPositions(undoRedoIntentFor(key, keyDown = true, ctrlOrMeta = ctrl, shift = shift, alt = alt))
         }
         val cellEditPopups = remember { org.example.project.ui.CellEditPopupHost() }
-        androidx.compose.runtime.SideEffect { cellEditPopups.contextDefaults = schedulerState.contextDefaults }
+        androidx.compose.runtime.SideEffect { cellEditPopups.contextDefaults = org.example.project.scheduler.domain.ContextDomain.effectiveDefaults(schedulerState) }
         val fieldSearchPopups = remember { org.example.project.ui.FieldSearchPopupHost() }
         // The window bar's tab names (user rule 2026-10-01): loaded once, keeping only the windows that come back —
         // a row the user closed since is not visible — and written whenever a button names a tab.
@@ -2457,7 +2457,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             val config =
                 if (kind != FloatingWindow.Search || asked == null) asked
                 else SearchDomain.Config.decode(asked)
-                    ?.let { org.example.project.scheduler.domain.ContextDomain.opened(vm.state.value.contextDefaults, it) }
+                    ?.let { org.example.project.scheduler.domain.ContextDomain.opened(org.example.project.scheduler.domain.ContextDomain.effectiveDefaults(vm.state.value), it) }
                     ?.encode() ?: asked
             // User rule 2026-11-25 (*"the search window is the only window of the app"*): these windows are Search windows
             // set for what they showed ([lateralAsSearch]) — the one open is brought back, else one opens.
@@ -2762,7 +2762,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 // The window already gathering (held, or left open across a restart) is brought back in front; else a
                 // new one opens on what fired since the focus was lost. One the user CHANGED since (its search
                 // configuration or its added elements) is theirs now: it stays as it is and a new one opens beside it.
-                fun gathering(id: String) = SearchDomain.isUntouchedNotificationsWindow(searchConfigOf(id), vm.state.value.contextDefaults)
+                fun gathering(id: String) = SearchDomain.isUntouchedNotificationsWindow(searchConfigOf(id), org.example.project.scheduler.domain.ContextDomain.effectiveDefaults(vm.state.value))
                 val standing = notificationsWindowId?.takeIf { it in open && gathering(it) }
                     ?: open.firstOrNull { gathering(it) }
                 // User rule 2026-11-12: the notifications are in its result list, and its calendar shows them as chips.
@@ -4668,7 +4668,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             org.example.project.ui.LocalWorkplaceRuns provides workplaceRuns,
             LocalTaskIdentityRow provides taskIdentityRow,
             // User rule 2026-11-25: what each menu and drop-down opens with ([org.example.project.scheduler.domain.ContextDomain]).
-            org.example.project.ui.LocalContextDefaults provides schedulerState.contextDefaults,
+            org.example.project.ui.LocalContextDefaults provides org.example.project.scheduler.domain.ContextDomain.effectiveDefaults(schedulerState),
             // User rule 2026-11-27: a window's head writes its size as its context's.
             org.example.project.ui.LocalContextSizeWriter provides contextSizeWriter,
             LocalPeriodRefusal provides periodRefusal,
@@ -4827,7 +4827,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 val menuSearchConfig =
                     searchConfigs[org.example.project.ui.LATERAL_MENU_ID]
                         ?: (SearchDomain.Config.decode(placements[org.example.project.ui.LATERAL_MENU_ID]?.config)
-                            ?: org.example.project.scheduler.domain.ContextDomain.opened(schedulerState.contextDefaults, org.example.project.ui.LATERAL_MENU_SEARCH))
+                            ?: org.example.project.scheduler.domain.ContextDomain.opened(org.example.project.scheduler.domain.ContextDomain.effectiveDefaults(schedulerState), org.example.project.ui.LATERAL_MENU_SEARCH))
                             // Healed: a build of 2026-11-21 kept it on no type, which narrows its items to none.
                             .let { if (it.kinds.isEmpty()) it.copy(kinds = setOf(SearchDomain.Kind.Option)) else it }
                             .also { searchConfigs[org.example.project.ui.LATERAL_MENU_ID] = it }

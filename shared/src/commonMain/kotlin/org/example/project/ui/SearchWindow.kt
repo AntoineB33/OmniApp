@@ -2253,7 +2253,8 @@ fun SearchWindow(
                             }
                             // User rule 2026-11-12: with the drop buttons on, each element has one at its right.
                             // User rule 2026-11-29: the button the element's own "Clicks and keys" put on its row.
-                            RowPressButton(state, result, openers, onIntent, shown = !arranging) {
+                            // User 2026-12-01: "Text at the left of a row" stands at the left of the row at its place.
+                            RowPressButton(state, result, openers, onIntent, shown = !arranging, leftText = config.rowText?.takeIf { it.row == index + 1 }?.text) {
                             DropButtonRow(drop = dropOf(result)) {
                             when (result) {
                                 is SearchDomain.TaskResult -> taskRow(index, result, false)
@@ -3409,8 +3410,17 @@ internal fun RowPressButton(
     openers: SearchRowOpeners,
     onIntent: (SchedulerIntent) -> Unit,
     shown: Boolean,
+    /** User 2026-12-01: a text drawn at the row's left ([SearchDomain.Config.rowText]); null, none. */
+    leftText: String? = null,
     content: @Composable () -> Unit,
 ) {
+    if (leftText != null) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(leftText, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 6.dp))
+            Box(Modifier.weight(1f)) { RowPressButton(state, row, openers, onIntent, shown, null, content) }
+        }
+        return
+    }
     val presses = org.example.project.scheduler.domain.PressDomain
     val key = SearchDomain.keyOf(row)
     val does = if (shown && row.kind != SearchDomain.Kind.Creation) presses.buttonOf(state.pressBindings, key) else org.example.project.scheduler.domain.PressDomain.ButtonDoes.None

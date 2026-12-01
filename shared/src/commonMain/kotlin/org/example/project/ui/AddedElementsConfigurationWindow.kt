@@ -1339,7 +1339,35 @@ private fun AddedActionBlocks(
                 "search/element-add-category",
                 state.categories.filter { it.kind == org.example.project.scheduler.model.CategoryKind.TaskId }.sortedBy { it.title.lowercase() }
                     .map { org.example.project.scheduler.domain.ElementTree.categoryKey(it.id) to it.title },
+                // User 2026-12-01: a name no category has makes it, given at once.
+                onCreate = { run(SearchDomain.AddedCommand.NewCategory(it)) },
             ) { run(SearchDomain.AddedCommand.ElementParent(it, on = true)) }
+        // User 2026-12-01: what the category sets in every context it is given, in a configurations tree of its own.
+        SearchDomain.AddedAction.CategoryContextSettings -> {
+            val contexts = org.example.project.scheduler.domain.ContextDomain
+            val ids = idsOf(SearchDomain.Kind.Category).toList()
+            val shown = ids.firstOrNull()?.let { contexts.categorySettingsOf(state.contextDefaults, it) } ?: SearchDomain.Config()
+            ConfigurationTreeOf(state, shown, { next ->
+                val defaults = ids.fold(state.contextDefaults) { acc, id ->
+                    val own = contexts.categorySettingsOf(acc, id) ?: SearchDomain.Config()
+                    contexts.withCategorySettings(acc, id, contexts.withChange(own, shown, next))
+                }
+                if (defaults != state.contextDefaults) run(SearchDomain.AddedCommand.Raw(SchedulerIntent.SetContextDefaults(defaults)))
+            }, nowMillis)
+        }
+        // User 2026-12-01: the added contexts' own configurations, a change made in each of them field by field.
+        SearchDomain.AddedAction.ContextSettings -> {
+            val contexts = org.example.project.scheduler.domain.ContextDomain
+            val ids = idsOf(SearchDomain.Kind.Context).toList()
+            val effective = contexts.effectiveDefaults(state)
+            val shown = ids.firstOrNull()?.let { contexts.configOf(effective, it) } ?: SearchDomain.Config()
+            ConfigurationTreeOf(state, shown, { next ->
+                val defaults = ids.fold(state.contextDefaults) { acc, id ->
+                    contexts.written(acc, id, contexts.withChange(contexts.configOf(acc, id), shown, next))
+                }
+                if (defaults != state.contextDefaults) run(SearchDomain.AddedCommand.Raw(SchedulerIntent.SetContextDefaults(defaults)))
+            }, nowMillis)
+        }
         SearchDomain.AddedAction.ElementRemoveCategory -> {
             val carried = added.flatMapTo(HashSet()) { org.example.project.scheduler.domain.ElementTree.parentsOf(state, SearchDomain.keyOf(it)) }
             ElementChooser(
@@ -2983,20 +3011,58 @@ private fun CategoryChooser(cellId: String, options: List<Pair<CategoryId, Strin
 
 /** Picks one of [options] (key to name), as [CategoryChooser] does a category. */
 @Composable
-private fun ElementChooser(cellId: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
-    if (options.isEmpty()) {
+private fun ElementChooser(
+    cellId: String,
+    options: List<Pair<String, String>>,
+    /**
+     * User 2026-12-01 (walked: *"Create a category 'pizza'"*): a name no option has makes one — a first row
+     * "create “pizza”" while the field holds it. Null: only the options.
+     */
+    onCreate: ((String) -> Unit)? = null,
+    onPick: (String) -> Unit,
+) {
+    if (options.isEmpty() && onCreate == null) {
         NoteText("None.")
         return
     }
     fun matching(draft: String) = options.filter { (_, title) -> draft.isBlank() || title.contains(draft.trim(), ignoreCase = true) }.take(MAX_CHOOSER_ROWS)
+    fun creating(draft: String): List<NamingRow> {
+        val title = draft.trim()
+        if (onCreate == null || title.isEmpty() || options.any { it.second.equals(title, ignoreCase = true) }) return emptyList()
+        return listOf(NamingRow(CHOOSER_CREATE_PREFIX + title, "create “$title”"))
+    }
     NamingCell(
         cellId = org.example.project.scheduler.model.CellId(cellId),
         shown = "",
         identityLabel = "Elements",
-        identity = { draft -> matching(draft).map { (key, title) -> NamingRow(key, title) } },
+        identity = { draft -> creating(draft) + matching(draft).map { (key, title) -> NamingRow(key, title) } },
         suggestions = { draft -> matching(draft).map { it.second }.filter { !it.equals(draft.trim(), ignoreCase = true) } },
-        onPick = { key -> if (options.any { it.first == key }) onPick(key) },
+        onPick = { key ->
+            when {
+                key.startsWith(CHOOSER_CREATE_PREFIX) -> onCreate?.invoke(key.removePrefix(CHOOSER_CREATE_PREFIX))
+                options.any { it.first == key } -> onPick(key)
+            }
+        },
     )
+}
+
+/** What the key of [ElementChooser]'s creation row starts with, before the name typed. */
+private const val CHOOSER_CREATE_PREFIX = "create:"
+
+/**
+ * User 2026-12-01: **a configurations tree over a configuration the action holds** — a category's settings in its
+ * contexts, or the added contexts' own — the ▾ every Search window has, its changes written by [onChange]. Its own ▾
+ * state is kept by the composition ([LocalArrowOwner] none), not the window's.
+ */
+@Composable
+private fun ConfigurationTreeOf(state: SchedulerState, config: SearchDomain.Config, onChange: (SearchDomain.Config) -> Unit, nowMillis: () -> Long) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val on = SearchDomain.activeSettings(config)
+        NoteText(if (on.isEmpty()) "nothing set" else on.joinToString(", ") { it.label })
+        androidx.compose.runtime.CompositionLocalProvider(LocalArrowOwner provides null) {
+            ConfigurationTreeArrow(state, config, null, onChange, nowMillis, emptyList(), org.example.project.claudelogs.ClaudeLogCatalog.EMPTY)
+        }
+    }
 }
 
 /**
@@ -3061,7 +3127,7 @@ private fun configurationContextStateRows(
     val contexts = org.example.project.scheduler.domain.ContextDomain
     val settings = added.mapNotNull(SearchDomain::settingOf)
     return settings.flatMap { setting ->
-        val groups = remember(state.contextDefaults, setting) { contexts.groups(state.contextDefaults, setting) }
+        val groups = remember(state.contextDefaults, state.elementLinks, setting) { contexts.groups(org.example.project.scheduler.domain.ContextDomain.effectiveDefaults(state), setting) }
         headed(setting.label, settings.size, groups.mapIndexed { index, group ->
             val ids = group.contexts.map { it.id }
             SubRowSpec(
@@ -3072,7 +3138,7 @@ private fun configurationContextStateRows(
                 listOf(
                     SubRowSpec("context", "context", content = { ContextsLink(ids, onOpenSearch) }),
                     SubRowSpec("state", "state", copyDetail = if (group.on) listOfNotNull("on", group.value).joinToString(": ") else "off", content = {
-                        val shown = contexts.configOf(state.contextDefaults, group.contexts.first().id)
+                        val shown = contexts.configOf(org.example.project.scheduler.domain.ContextDomain.effectiveDefaults(state), group.contexts.first().id)
                         SettingEditor(state, setting, shown, null, { next ->
                             var defaults = state.contextDefaults
                             for (context in group.contexts) {
@@ -3135,7 +3201,7 @@ private fun elementPressRows(
         )
     }
     return own + kinds.flatMap { kind ->
-        val groups = remember(state.contextDefaults, kind) { presses.groups(state.contextDefaults, kind) }
+        val groups = remember(state.contextDefaults, state.elementLinks, kind) { presses.groups(org.example.project.scheduler.domain.ContextDomain.effectiveDefaults(state), kind) }
         headed(kind.label, kinds.size, groups.mapIndexed { index, group ->
             val ids = group.contexts.map { it.id }
             SubRowSpec(
@@ -3165,7 +3231,7 @@ private fun optionPresenceRows(
     val contexts = org.example.project.scheduler.domain.ContextDomain
     val entries = added.filter { it.kind == SearchDomain.Kind.Option }.mapNotNull { (it as? SearchDomain.ItemResult)?.id }
     return entries.flatMap { entry ->
-        val presences = remember(state.contextDefaults, entry) { contexts.presences(state.contextDefaults, entry) }
+        val presences = remember(state.contextDefaults, state.elementLinks, entry) { contexts.presences(org.example.project.scheduler.domain.ContextDomain.effectiveDefaults(state), entry) }
         val groups = listOf(
             Triple(presences.listed, "listed", true),
             Triple(presences.unlisted, "not listed", false),

@@ -78,6 +78,8 @@ object ElementTree {
             val md = state.mdElements.firstOrNull { it.id == idOf(key) } ?: return links
             return (MdDomain.childIdsOf(state.mdElements, md).map(MdDomain::keyOf) + links).distinct()
         }
+        // User 2026-12-01: a context's children are the ▾ contexts opening from its lists ([ContextDomain.arrowsOf]), derived.
+        if (kindOf(key) == Kind.Context) return (ContextDomain.arrowsOf(idOf(key)).map(ContextDomain::keyOf) + links).distinct()
         val derived = claudeChildren(key, claudeLogs)
         val own = if (derived.isEmpty()) links else (derived + links).distinct()
         val taskId = taskIdOf(key)
@@ -110,6 +112,8 @@ object ElementTree {
         val links = state.elementLinks.filter { it.child == key }.map { it.parent }
         // User rule 2026-11-21: the md elements whose text makes it their child ([MdDomain.childIdsOf]).
         if (kindOf(key) == Kind.Md) return (MdDomain.parentIdsOf(state.mdElements, idOf(key)).map(MdDomain::keyOf) + links).distinct()
+        // User 2026-12-01: a ▾ context's parent is the context of the list it opens from ([ContextDomain.openerOf]).
+        if (kindOf(key) == Kind.Context) return (listOfNotNull(ContextDomain.openerOf(idOf(key))?.let(ContextDomain::keyOf)) + links).distinct()
         val taskId = taskIdOf(key) ?: return links
         val parents = TaskPathsDomain.places(state, taskId).map { SearchDomain.taskKey(it.second) }.distinct()
         val categories = state.tasks[taskId]?.categoryIds.orEmpty().map(::categoryKey)
@@ -127,6 +131,7 @@ object ElementTree {
         for (task in state.tasks.values) task.categoryIds.forEach { add(SearchDomain.taskKey(task.id), categoryKey(it)) }
         for (link in state.elementLinks) add(link.child, link.parent)
         for ((child, parents) in MdDomain.parentIndex(state.mdElements)) parents.forEach { add(child, it) }
+        for (context in ContextDomain.CONTEXTS) ContextDomain.openerOf(context.id)?.let { add(ContextDomain.keyOf(context.id), ContextDomain.keyOf(it)) }
         return out
     }
 

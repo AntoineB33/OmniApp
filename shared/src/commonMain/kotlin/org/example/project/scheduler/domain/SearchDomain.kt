@@ -1335,6 +1335,12 @@ object SearchDomain {
          */
         val rightClickChecksAlone: Boolean = false,
         /**
+         * User 2026-12-01 (*"the second row of the list … must have a text on the left side saying 'hello world'"*), a
+         * search configuration ([Setting.RowText]): **a text drawn at the left of one row of the list**, by its place.
+         * Null: none.
+         */
+        val rowText: RowText? = null,
+        /**
          * User rule 2026-11-27, a search configuration ([Setting.Size]): **the size a window of this context opens at**
          * ([WindowSize]) — read from the context's default alone ([ContextDomain.sizeOf]), never from a window's own
          * configuration, whose size is the one the user gave it on this device (`WindowPlacement`). Null: the code's.
@@ -1498,6 +1504,10 @@ object SearchDomain {
                     checkedOnDays = filters.checkedOnDays.sortedBy { it.isoDayNumber }.map { it.isoDayNumber },
                     lettersIn = filters.lettersIn.takeIf { it != LETTERS_IN_NAME },
                     letters = filters.letters.entries.sortedBy { it.key }.associate { it.key to it.value.toString() },
+                    rowsListedFrom = filters.rowsListedFrom,
+                    rowsListedUntil = filters.rowsListedUntil,
+                    rowsListedOf = filters.rowsListedOf.takeIf { it != ROWS_LISTED_ITSELF },
+                    arrowCategories = filters.arrowCategories.sorted(),
                     timerState = filters.timerState.name,
                     chronoState = filters.chronoState.name,
                     quotaRepeats = filters.quotaRepeats.name,
@@ -1540,6 +1550,8 @@ object SearchDomain {
                     buttonFollowsExpansion = buttonFollowsExpansion,
                     separators = separators,
                     rightClickChecksAlone = rightClickChecksAlone,
+                    rowTextAt = rowText?.row,
+                    rowText = rowText?.text,
                     sizeWidthDp = size?.widthDp,
                     sizeHeightDp = size?.heightDp,
                     sizeMaxWidthPercent = size?.maxWidthPercent,
@@ -1644,6 +1656,11 @@ object SearchDomain {
                             .toSet(),
                         lettersIn = stored.lettersIn?.takeIf { it in LETTERS_IN_OPTIONS } ?: LETTERS_IN_NAME,
                         letters = stored.letters.mapNotNull { (at, letter) -> letter.firstOrNull()?.takeIf { at in 1..LETTER_PLACES }?.let { at to it } }.toMap(),
+                        // New 2026-12-01: absent from an older build's = any number of rows, any ▾ category.
+                        rowsListedFrom = stored.rowsListedFrom?.coerceAtLeast(0),
+                        rowsListedUntil = stored.rowsListedUntil?.coerceAtLeast(0),
+                        rowsListedOf = stored.rowsListedOf?.takeIf { it in ROWS_LISTED_OPTIONS } ?: ROWS_LISTED_ITSELF,
+                        arrowCategories = stored.arrowCategories.filterTo(LinkedHashSet()) { it.isNotBlank() },
                         timerState = enumNamed(stored.timerState, TimerState.Any),
                         chronoState = enumNamed(stored.chronoState, TimerState.Any),
                         quotaRepeats = enumNamed(stored.quotaRepeats, Tri.Any),
@@ -1722,6 +1739,8 @@ object SearchDomain {
                     buttonFollowsExpansion = stored.buttonFollowsExpansion,
                     separators = stored.separators,
                     rightClickChecksAlone = stored.rightClickChecksAlone,
+                    // New 2026-12-01: absent from an older build's = no text; a place under 1 or a blank text is none.
+                    rowText = stored.rowText?.takeIf { it.isNotBlank() }?.let { text -> stored.rowTextAt?.takeIf { it >= 1 }?.let { RowText(it, text) } },
                     size = WindowSize.of(stored.sizeWidthDp, stored.sizeHeightDp, stored.sizeMaxWidthPercent, stored.sizeMaxHeightPercent),
                     entries = healedEntries(stored.entries),
                     rowLayout = RowPart.decode(stored.rowLayout),
@@ -1964,6 +1983,19 @@ object SearchDomain {
         val lettersIn: String = LETTERS_IN_NAME,
         /** User request 2026-11-28: empty = any; else only the rows whose [lettersIn] text has each letter at its place (1 = first), any case. */
         val letters: Map<Int, Char> = emptyMap(),
+        /**
+         * User 2026-12-01 (*"A would show between 3 and 54 rows if it was open right now"*), "Rows it lists": only the
+         * contexts whose list ([rowsListedOf]: its own, or the one its ▾ opens from) holds from [rowsListedFrom] to
+         * [rowsListedUntil] rows now ([contextRows]). Both null: any.
+         */
+        val rowsListedFrom: Int? = null,
+        val rowsListedUntil: Int? = null,
+        val rowsListedOf: String = ROWS_LISTED_ITSELF,
+        /**
+         * User 2026-12-01 (*"the list that has a 'pizza' context as the down arrow"*): only the contexts whose ▾ is given one
+         * of these categories (their keys); empty = any.
+         */
+        val arrowCategories: Set<String> = emptySet(),
         val timerState: TimerState = TimerState.Any,
         /** A chrono is idle, running or paused like a timer — the same filter, over its own rows. */
         val chronoState: TimerState = TimerState.Any,
@@ -2294,6 +2326,8 @@ object SearchDomain {
                 Setting.DatedUntil -> datedUntil
                 Setting.CheckedOnDays -> checkedOnDays
                 Setting.LettersAt -> lettersIn to letters
+                Setting.RowsListed -> Triple(rowsListedOf, rowsListedFrom, rowsListedUntil)
+                Setting.ArrowCategory -> arrowCategories
                 Setting.TimerStateSetting -> timerState
                 Setting.ChronoStateSetting -> chronoState
                 Setting.QuotaRepeatsSetting -> quotaRepeats
@@ -2358,6 +2392,8 @@ object SearchDomain {
                 Setting.DatedUntil -> datedUntil != null
                 Setting.CheckedOnDays -> checkedOnDays.isNotEmpty()
                 Setting.LettersAt -> letters.isNotEmpty()
+                Setting.RowsListed -> rowsListedFrom != null || rowsListedUntil != null
+                Setting.ArrowCategory -> arrowCategories.isNotEmpty()
                 Setting.TimerStateSetting -> timerState != TimerState.Any
                 Setting.ChronoStateSetting -> chronoState != TimerState.Any
                 Setting.QuotaRepeatsSetting -> quotaRepeats != Tri.Any
@@ -2818,6 +2854,15 @@ object SearchDomain {
          * their places ([Filters.letters], [lettersAnswer]) - no regular expression to know.
          */
         LettersAt(null, "Letters at places"),
+        /**
+         * User 2026-12-01 (*"A would show between 3 and 54 rows if it was open right now"*): only the contexts whose list -
+         * their own, or the one their ▾ opens from - holds so many rows now ([Filters.rowsListedFrom], [contextRows]).
+         */
+        RowsListed(null, "Rows it lists"),
+        /** User 2026-12-01: only the contexts whose ▾ is given one of the categories checked ([Filters.arrowCategories]). */
+        ArrowCategory(null, "Its ▾ has the category"),
+        /** User 2026-12-01: a text at the left of one row of the list, by its place ([Config.rowText]). */
+        RowText(null, "Text at the left of a row"),
         /** The elements kept out of the list ([Filters.excludedElements]) and those always in it ([Filters.includedElements]). */
         ExcludedElements(null, "Excluded elements"),
         /** User rule 2026-11-21: where the rows a caller gives come from ([Filters.listedFrom]). */
@@ -2994,7 +3039,8 @@ object SearchDomain {
             setting == Setting.GroupByAddedElements || setting == Setting.ExpandResults || setting == Setting.NavigationTree -> SettingRole.Children
             setting == Setting.DropButtons || setting == Setting.CompletionList || setting == Setting.MenuCustomizing ||
                 setting == Setting.ButtonFollowsExpansion || setting == Setting.RowLayout || setting == Setting.Separators || setting == Setting.Entries ||
-                setting == Setting.RightClickChecksAlone || setting == Setting.Size || setting == Setting.AddedListMode -> SettingRole.Display
+                setting == Setting.RightClickChecksAlone || setting == Setting.Size || setting == Setting.AddedListMode ||
+                setting == Setting.RowText -> SettingRole.Display
             setting == Setting.ResetSearch -> null
             else -> SettingRole.Filter
         }
@@ -3040,6 +3086,7 @@ object SearchDomain {
             Setting.Entries -> config.entries
             Setting.Size -> config.size
             Setting.RowLayout -> config.rowLayout
+            Setting.RowText -> config.rowText
             else ->
                 if (setting.sorts && setting.section != null) config.sorts.filter { it.kind == setting.section }
                 else config.filters.valueOf(setting)
@@ -3081,6 +3128,7 @@ object SearchDomain {
             Setting.Size.takeIf { config.size != null },
             Setting.Entries.takeIf { config.entries.isNotEmpty() },
             Setting.RowLayout.takeIf { config.rowLayout.isNotEmpty() },
+            Setting.RowText.takeIf { config.rowText != null },
         )
 
     /**
@@ -3426,7 +3474,7 @@ object SearchDomain {
             ),
             node(
                 "which", "Which elements", "Which elements the window lists: their types, the ones taken in or left out, when, and under whom.",
-                Setting.Types, Setting.PageTypes, Setting.LettersAt,
+                Setting.Types, Setting.PageTypes, Setting.LettersAt, Setting.RowsListed,
                 node(
                     "which/include", "Include & exclude", "The elements listed whatever else is set, those never listed, and those added in a window.",
                     Setting.ListedFrom, Setting.AddedIn, Setting.IncludedElements, Setting.ExcludedElements,
@@ -3434,7 +3482,7 @@ object SearchDomain {
                 // Walked 2026-11-29 (*"every row the user gave a custom category"*): a new user thinks "category", never "child of".
                 node(
                     "which/categories", "By category", "The elements carrying a category, or none, or one category's elements, whatever their type.",
-                    Setting.HasCategory, Setting.ChildrenOf, Setting.TaskCategory,
+                    Setting.HasCategory, Setting.ChildrenOf, Setting.TaskCategory, Setting.ArrowCategory,
                 ),
                 node(
                     "which/dates", "Date & calendar", "The elements of a day (dated on it, or checked on it), or of a moment of the calendar.",
@@ -3453,7 +3501,7 @@ object SearchDomain {
             node(
                 "display", "Display", "How the window and its rows are drawn, and what pressing them does.",
                 // Walked 2026-11-29 (*"customize the display of every row"*): what a row shows is display first, not "Tasks".
-                Setting.Size, Setting.RowLayout, Setting.ExpandResults, Setting.NavigationTree, Setting.GroupByAddedElements, Setting.Separators,
+                Setting.Size, Setting.RowLayout, Setting.RowText, Setting.ExpandResults, Setting.NavigationTree, Setting.GroupByAddedElements, Setting.Separators,
                 node(
                     "display/interaction", "Interaction & menus", "What a press, a right-click or a drag does on a row, and what a menu lists.",
                     Setting.AddedListMode, Setting.MenuCustomizing, Setting.DropButtons, Setting.RightClickChecksAlone, Setting.ButtonFollowsExpansion, Setting.Entries, Setting.CompletionList,
@@ -3514,6 +3562,12 @@ object SearchDomain {
                 type(Kind.Creation, "Creations", Setting.CreationSort),
                 type(Kind.Option, "Options", Setting.OptionSort),
                 type(Kind.Integer, "Integers", Setting.IntegerSort),
+                // Walked 2026-12-01 (*"every context … associated to window B, which opens from the down arrow of window A"*):
+                // what a context is found by - its rows, where it opens from, its ▾ - stands under its type.
+                type(
+                    Kind.Context, "Contexts (where lists open)",
+                    Setting.RowsListed, Setting.ArrowCategory, Setting.ChildrenOf, Setting.ParentsOf, Setting.LettersAt, Setting.HasCategory,
+                ),
             ),
             node(
                 OTHER_PAGES_NODE, "Other pages", null,
@@ -3829,6 +3883,12 @@ object SearchDomain {
                     "\"Dated until\" with a span: today, yesterday, the last 7 or 30 days."
             Setting.DatedUntil -> "Only the rows dated until this instant: a history unit, a notification, a log entry."
             Setting.CheckedOnDays -> "Only the rows with a check box checked on one of the days checked: a type, a notification source, any box of a list."
+            Setting.RowsListed ->
+                "Only the contexts whose list holds from this many rows to that many, were it opened now: the context's own list, or " +
+                    "the list its down arrow (▾) opens from. A ▾'s context is a child of the context of the list it opens from."
+            Setting.ArrowCategory ->
+                "Only the contexts whose down arrow (▾) is given one of the categories checked: the lists whose ▾ is of that category."
+            Setting.RowText -> "A text drawn at the left of one row of the list: the row's place (1, the first) and the text."
             Setting.LettersAt ->
                 "Only the rows whose text has the letters typed in the numbered boxes at those places: box 1, the first letter (starts with); " +
                     "box 5, the fifth. Upper or lower case alike. The text: the row's name, its id, or for a context the title of row 1, 2, 3... of the list it shows."
@@ -4030,6 +4090,16 @@ object SearchDomain {
      */
     val CONFIGURATION_SEARCH: Config by lazy { contextDefault(CONFIGURATION_TREE_CONTEXT) }
 
+    /**
+     * User 2026-12-01 (*"A context element is associated to the context of apparition of a window"*): **what the ▾ of a
+     * list in the context [opener] opens with** - [CONFIGURATION_SEARCH] in that ▾'s own context
+     * ([ContextDomain.arrowContextId]), the configurations tree's where the catalog keeps none.
+     */
+    fun arrowSearchOf(opener: String?): Config {
+        val id = ContextDomain.arrowContextId(opener)
+        return if (id == CONFIGURATION_TREE_CONTEXT) CONFIGURATION_SEARCH else CONFIGURATION_SEARCH.copy(context = id)
+    }
+
     /** [next], what [previous] became by a change of [settings] at [nowMillis]: their change times written ([Config.settingsChangedAt]). */
     fun withChanged(previous: Config, next: Config, settings: Collection<Setting>, nowMillis: Long): Config =
         if (next == previous) next else next.copy(settingsChangedAt = previous.settingsChangedAt + settings.associateWith { nowMillis })
@@ -4087,6 +4157,12 @@ object SearchDomain {
         val lettersIn: String? = null,
         /** New 2026-11-28: absent from an older build's = any letters. Place (1 = first) to its letter. */
         val letters: Map<Int, String> = emptyMap(),
+        /** New 2026-12-01: absent from an older build's = any number of rows, read of the context itself. */
+        val rowsListedFrom: Int? = null,
+        val rowsListedUntil: Int? = null,
+        val rowsListedOf: String? = null,
+        /** New 2026-12-01: absent from an older build's = any category of a context's ▾. */
+        val arrowCategories: List<String> = emptyList(),
         val timerState: String? = null,
         /** New 2026-09-26: absent from what an older build stored, which reads as any. */
         val chronoState: String? = null,
@@ -4165,6 +4241,9 @@ object SearchDomain {
         val separators: Boolean = false,
         /** New 2026-11-27: absent = the right-click opens the row menu ([Config.rightClickChecksAlone]). */
         val rightClickChecksAlone: Boolean = false,
+        /** New 2026-12-01: absent from an older build's = no text at the left of a row ([Config.rowText]). */
+        val rowTextAt: Int? = null,
+        val rowText: String? = null,
         /** New 2026-11-27: absent = the code's size ([Config.size]); one side missing, none is read. */
         val sizeWidthDp: Int? = null,
         val sizeHeightDp: Int? = null,
@@ -5179,6 +5258,26 @@ object SearchDomain {
                     rows.filter { row -> lettersAnswer(filters.letters, lettersTextOf(state, row, filters.lettersIn, nowMillis, timeZone)) }
                 }
                 .let { rows ->
+                    // "Rows it lists": a context's list, or its opener's, counted through the one [contextRows].
+                    if (!filters.isOn(Setting.RowsListed)) return@let rows
+                    rows.filter { row ->
+                        val id = (row as? ItemResult)?.id?.takeIf { row.kind == Kind.Context } ?: return@filter false
+                        val counted = (if (filters.rowsListedOf == ROWS_LISTED_OPENER) ContextDomain.openerOf(id) else id) ?: return@filter false
+                        val n = contextRows(state, counted, nowMillis, timeZone).size
+                        (filters.rowsListedFrom == null || n >= filters.rowsListedFrom) && (filters.rowsListedUntil == null || n <= filters.rowsListedUntil)
+                    }
+                }
+                .let { rows ->
+                    // "Its ▾ has the category": the categories linked to the context its ▾ opens in.
+                    if (!filters.isOn(Setting.ArrowCategory)) return@let rows
+                    val byContext = ContextDomain.categoriesByContext(state.elementLinks)
+                    val wanted = filters.arrowCategories.map { it.substringAfter('/') }.toSet()
+                    rows.filter { row ->
+                        val id = (row as? ItemResult)?.id?.takeIf { row.kind == Kind.Context } ?: return@filter false
+                        ContextDomain.arrowsOf(id).any { arrow -> byContext[arrow].orEmpty().any { it in wanted } }
+                    }
+                }
+                .let { rows ->
                     // The blocks of the given elements: each block's element read once, not once per row.
                     if (filters.blocksOf.isEmpty() || rows.none { it.kind == Kind.CalendarBlock }) return@let rows
                     val owners = calendarBlocks(state, timeZone).associate { it.id to it.owner }
@@ -5991,6 +6090,9 @@ object SearchDomain {
             Setting.DatedFrom, Setting.ChangedFrom -> DatedRange.entries.map { it.label }
             Setting.CalendarAdd, Setting.CalendarAt -> listOf("Now")
             // The text's choices as drawn, then each box by its place ("5th letter"), so a bar finds it by the request's words.
+            Setting.RowsListed -> ROWS_LISTED_OPTIONS.map(::rowsListedOfLabel) + listOf("from", "to", "how many rows", "number of rows", "down arrow", "▾")
+            Setting.ArrowCategory -> listOf("down arrow", "▾", "category")
+            Setting.RowText -> listOf("row", "text", "left", "label")
             Setting.LettersAt -> LETTERS_IN_OPTIONS.map(::lettersInLabel) + (1..LETTER_PLACES).map { "${ordinal(it)} letter" } + "starts with"
             // Each box of the drop-down, so a bar finds it by the request's words ("window opened", "closed").
             Setting.HistoryWindowChangeSetting -> labels(WindowChange.entries) { it.label }
@@ -6400,6 +6502,14 @@ object SearchDomain {
         ElementRemoveParent(null, "Remove a parent"),
         ElementAddCategory(null, "Add a category"),
         ElementRemoveCategory(null, "Remove a category"),
+        /**
+         * User 2026-12-01 (*"This category defines that every context associated to it set to on the search configuration
+         * element…"*): what the category sets in every context it is given ([ContextDomain.categorySettingsOf]), set in its
+         * own configurations tree.
+         */
+        CategoryContextSettings(Kind.Category, "Settings in its contexts"),
+        /** User 2026-12-01: the added contexts' own search configurations, set in a configurations tree for them all. */
+        ContextSettings(Kind.Context, "Their search configurations"),
         /** The calendar's "add…" (user rule 2026-10-01): every added element that can go there, at the filter's instant. */
         PlaceOnCalendar(null, "Add to the calendar"),
         /**
@@ -7528,15 +7638,37 @@ object SearchDomain {
      * account's rows (a list whose rows its caller gives - a menu, a drop-down - is searched here as a window of the
      * account would be: the caller is not known).
      */
-    private fun contextRowFacts(state: SchedulerState, id: String, nowMillis: Long, timeZone: TimeZone): List<Pair<String, String>> {
+    private fun contextRowFacts(state: SchedulerState, id: String, nowMillis: Long, timeZone: TimeZone): List<Pair<String, String>> =
+        contextRows(state, id, nowMillis, timeZone).take(CONTEXT_FACT_ROWS).mapIndexed { i, row -> "Row ${i + 1}" to row.name }
+
+    /**
+     * **The rows the context [id]'s list would show if it were opened now** - the account's default of it
+     * ([ContextDomain.configOf], its categories laid in) run through the one [results] over the account's rows: what a
+     * context's facts ("Row 3: …") and "Rows it lists" both read (user 2026-12-01). A list whose rows its caller gives
+     * (a menu, a drop-down) is searched as a window of the account would be: the caller is not known.
+     */
+    fun contextRows(state: SchedulerState, id: String, nowMillis: Long, timeZone: TimeZone): List<Result> {
         val config = ContextDomain.configOf(state, id)
-        val rows = results(
+        return results(
             state, config.searchedKinds, config.query, filters = config.filters, sorts = config.sorts, timeZone = timeZone,
             nowMillis = nowMillis, match = config.filters.queryOptions, extraQueries = config.extraQueries,
             queryFormula = config.queryFormula, factsDepth = 1,
         )
-        return rows.take(CONTEXT_FACT_ROWS).mapIndexed { i, row -> "Row ${i + 1}" to row.name }
     }
+
+    /** "Rows it lists" counts the context's own list ([Filters.rowsListedOf]). */
+    const val ROWS_LISTED_ITSELF: String = "itself"
+
+    /** "Rows it lists" counts the list a ▾ context opens from ([ContextDomain.openerOf]). */
+    const val ROWS_LISTED_OPENER: String = "opener"
+
+    val ROWS_LISTED_OPTIONS: List<String> = listOf(ROWS_LISTED_ITSELF, ROWS_LISTED_OPENER)
+
+    /** How a [Filters.rowsListedOf] reads in its drop-down. */
+    fun rowsListedOfLabel(of: String): String = if (of == ROWS_LISTED_OPENER) "in the list it opens from" else "in its own list"
+
+    /** User 2026-12-01: a text at the left of the row at place [row] (1 = first) of a list ([Config.rowText]). */
+    data class RowText(val row: Int, val text: String)
 
     /** How many of a context's rows its facts say ([contextRowFacts]). */
     const val CONTEXT_FACT_ROWS: Int = 10
@@ -8863,6 +8995,12 @@ object SearchDomain {
 
         /** User rule 2026-11-02: the element [parent] made a parent of every added element ([on]), or no longer one. */
         data class ElementParent(val parent: String, val on: Boolean) : AddedCommand
+
+        /**
+         * User 2026-12-01 (walked: *"Create a category 'pizza', associate it to every context that matches…"*): a category
+         * named [title] given to every added element - made first where the account has none of that name.
+         */
+        data class NewCategory(val title: String) : AddedCommand
 
         /**
          * Anomaly 2026-11-19 (*"in 'add a parent', there must be the creation task element in the first place"*): a new task
@@ -10276,6 +10414,20 @@ object SearchDomain {
                 if (taskIds.isEmpty()) emptyList()
                 else listOf(SchedulerIntent.SetTasksCategory(taskIds, command.categoryId, command.carried))
             is AddedCommand.ElementParent -> ElementTree.parentIntents(state, added.map(::keyOf), command.parent, command.on)
+            is AddedCommand.NewCategory -> {
+                val title = command.title.trim()
+                val existing = state.categories.firstOrNull { it.title.equals(title, ignoreCase = true) }
+                when {
+                    title.isEmpty() -> emptyList()
+                    existing != null -> ElementTree.parentIntents(state, added.map(::keyOf), ElementTree.categoryKey(existing.id), on = true)
+                    else -> {
+                        // The id the reducer will mint ([SchedulerState.allocateCategoryId]): the links are asked of the state holding it.
+                        val (id, allocated) = state.allocateCategoryId()
+                        val made = allocated.copy(categories = allocated.categories + org.example.project.scheduler.model.Category(id = id, title = title))
+                        listOf(SchedulerIntent.CreateCategory(title)) + ElementTree.parentIntents(made, added.map(::keyOf), ElementTree.categoryKey(id), on = true)
+                    }
+                }
+            }
             is AddedCommand.NewParentTask -> {
                 // The id the reducer will mint ([SchedulerState.allocateTaskId]): the links are asked of the state holding it.
                 val title =

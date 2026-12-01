@@ -97,6 +97,12 @@ class NewUserWalksTest {
         Walk("yesterday's history", listOf("App & history", "History"), Setting.DatedFrom),
         Walk("the windows minimized now", listOf("App & history", "Windows"), Setting.WindowStatusSetting),
         Walk("the keyboard shortcuts I changed", listOf("App & history", "Keyboard shortcuts"), Setting.ShortcutReboundSetting),
+        // 2026-12-01: "pizza" - the ▾ contexts of the lists holding 3 to 54 rows; the lists whose ▾ is pizza; row 2's text.
+        Walk("the down arrows of the lists holding 3 to 54 rows", listOf("App & history", "Contexts (where lists open)"), Setting.RowsListed),
+        Walk("the same, looked for under Which elements", listOf("Which elements"), Setting.RowsListed),
+        Walk("the lists whose down arrow is a pizza context", listOf("App & history", "Contexts (where lists open)"), Setting.ArrowCategory),
+        Walk("the same, looked for by category", listOf("Which elements", "By category"), Setting.ArrowCategory),
+        Walk("a text at the left of the second row", listOf("Display"), Setting.RowText),
         // Other pages
         Walk("my Claude prompts in one project", listOf("Other pages", "Claude Code logs", "Prompts"), Setting.PromptProject),
     )

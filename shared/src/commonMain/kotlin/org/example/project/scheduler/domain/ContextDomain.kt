@@ -133,7 +133,7 @@ object ContextDomain {
         SearchDomain.Setting.HistoryCategorySetting, SearchDomain.Setting.HistoryWindowSetting,
         SearchDomain.Setting.HistoryChangedKindsSetting, SearchDomain.Setting.NotificationSourceSetting,
         SearchDomain.Setting.RelationSectionSetting, SearchDomain.Setting.WindowListedKindsSetting,
-        SearchDomain.Setting.WindowStatusSetting,
+        SearchDomain.Setting.WindowStatusSetting, SearchDomain.Setting.RowsListed, SearchDomain.Setting.ArrowCategory,
     )
 
     /** The head menu's entry writing the window's size as its context's ([withSize]). */
@@ -228,7 +228,7 @@ object ContextDomain {
 
     /** Every context, in the order the action lists them. */
     val CONTEXTS: List<SearchContext> by lazy {
-        listOf(SearchContext(SEARCH_WINDOW, "default of a Search window", SearchDomain.Config())) +
+        val listed = listOf(SearchContext(SEARCH_WINDOW, "default of a Search window", SearchDomain.Config())) +
             RIGHT_CLICK_MENUS.map { (name, what) ->
                 SearchContext(MENU_PREFIX + name, "default of the right-click menu of $what", SearchDomain.OPTION_SEARCH.copy(entries = MENU_ENTRIES[name].orEmpty()))
             } +
@@ -239,7 +239,42 @@ object ContextDomain {
             DROP_DOWNS.map { (name, what) -> SearchContext(DROP_DOWN_PREFIX + name, "default of the drop-down of $what", SearchDomain.OPTION_SEARCH) } +
             SearchDomain.WINDOW_CONTEXTS.map { (id, title, config) -> SearchContext(id, title, config) } +
             FRAMES.map { (name, what, size) -> SearchContext(frameContextId(name), "default of $what", SearchDomain.Config(size = size)) }
+        // User 2026-12-01 (*"A context element is associated to the context of apparition of a window"*): the ▾ of each
+        // list is a context of its own, and the ▾ of that ▾ too, as deep as the arrows go ([ARROW_DEPTH]).
+        val openers = listed.filter { it.id.startsWith(FRAME_PREFIX).not() && it.id.startsWith(MENU_PREFIX).not() }
+        val arrows = generateSequence(openers.map(::arrowOf)) { level -> level.map(::arrowOf) }.take(ARROW_DEPTH).flatten().toList()
+        listed + arrows
     }
+
+    /** What a context id of a ▾ starts with, before the id of the context of the list it opens from ([arrowContextId]). */
+    const val ARROW_PREFIX: String = "arrow:"
+
+    /** How many ▾ deep a context is kept: a ▾ in a ▾ window opens one more level, as far as the tree's arrows go. */
+    const val ARROW_DEPTH: Int = 3
+
+    private fun arrowOf(opener: SearchContext) = SearchContext(
+        ARROW_PREFIX + opener.id,
+        "default of the down arrow (▾) of " + opener.title.removePrefix("default of "),
+        SearchDomain.CONFIGURATION_SEARCH.copy(context = ARROW_PREFIX + opener.id),
+    )
+
+    /**
+     * User 2026-12-01: **the context of the ▾ of a list in the context [opener]** — its own, so what the ▾ of one list opens
+     * with is set apart from another's; one the catalog does not keep (deeper than [ARROW_DEPTH], a list in no context)
+     * opens in the configurations tree's own.
+     */
+    fun arrowContextId(opener: String?): String =
+        opener?.let { ARROW_PREFIX + it }?.takeIf { it in byId } ?: SearchDomain.CONFIGURATION_TREE_CONTEXT
+
+    /**
+     * User 2026-12-01 (*"the context is associated to window B, which opens from the down arrow of window A"*): **the
+     * context of the list a ▾ context opens from** — its parent in the element tree ([ElementTree.parentsOf]); null for
+     * any other context.
+     */
+    fun openerOf(id: String): String? = id.takeIf { it.startsWith(ARROW_PREFIX) }?.removePrefix(ARROW_PREFIX)?.takeIf { it in byId }
+
+    /** The ▾ contexts opening from [id] ([openerOf]'s reverse): one, or none where the catalog keeps none. */
+    fun arrowsOf(id: String): List<String> = listOfNotNull((ARROW_PREFIX + id).takeIf { it in byId })
 
     private val byId: Map<String, SearchContext> by lazy { CONTEXTS.associateBy { it.id } }
 
@@ -251,15 +286,24 @@ object ContextDomain {
         else (DROP_DOWN_PREFIX + name).takeIf { it in byId } ?: DROP_DOWN
 
     /** The context whose default [id]'s is, as the account has it: a named drop-down's is [DROP_DOWN]'s. */
-    fun parentOf(id: String): String? = DROP_DOWN.takeIf { id.startsWith(DROP_DOWN_PREFIX) }
+    fun parentOf(id: String): String? = when {
+        id.startsWith(DROP_DOWN_PREFIX) -> DROP_DOWN
+        // User 2026-12-01: every ▾'s context opens with the configurations tree's as the account has it, its own laid over.
+        id.startsWith(ARROW_PREFIX) -> SearchDomain.CONFIGURATION_TREE_CONTEXT
+        else -> null
+    }
 
     /** The key of a context's element ([SearchDomain.Kind.Context]). */
     fun keyOf(id: String): String = SearchDomain.Kind.Context.name + "/" + id
 
-    /** **What a context opens with** — the user's default where they changed it ([ContextDefault]), else the code's. */
-    fun configOf(defaults: List<ContextDefault>, id: String): SearchDomain.Config {
+    /**
+     * **What a context opens with** — the user's default where they changed it ([ContextDefault]), else the code's; in
+     * between, what each category it is given sets ([categories]: the context's id to its categories' ids, user
+     * 2026-12-01). The app reads it through [effectiveDefaults], which has the categories laid in.
+     */
+    fun configOf(defaults: List<ContextDefault>, id: String, categories: Map<String, List<String>> = emptyMap()): SearchDomain.Config {
         val code = context(id)?.default ?: SearchDomain.Config()
-        val base = inheritedOf(defaults, id)
+        val base = categoryLayered(defaults, inheritedOf(defaults, id, categories), categories[id].orEmpty())
         // Healed (2026-11-29): an added elements list's default the account saved before its rows came from "Added in
         // window" takes the code's three (`SearchDomain.healedAddedList`), or its change would take them away.
         val stored = defaults.firstOrNull { it.id == id }?.let { d -> SearchDomain.Config.decode(d.config)?.let { SearchDomain.healedAddedList(d.config, it, code) } }
@@ -268,12 +312,136 @@ object ContextDomain {
     }
 
     /** What [id] opens with before its own change: its parent's as the account has it ([parentOf]), else the code's. */
-    private fun inheritedOf(defaults: List<ContextDefault>, id: String): SearchDomain.Config {
+    private fun inheritedOf(defaults: List<ContextDefault>, id: String, categories: Map<String, List<String>> = emptyMap()): SearchDomain.Config {
         val code = context(id)?.default ?: SearchDomain.Config()
         val parent = parentOf(id) ?: return code
-        val inherited = configOf(defaults, parent)
+        val inherited = configOf(defaults, parent, categories)
         // Nothing changed above it: the code's own, the same object.
         return if (inherited.encode() == (context(parent)?.default ?: SearchDomain.Config()).encode()) code else inherited
+    }
+
+    /** What a category's configuration row is kept under among the [ContextDefault]s ([categorySettingsOf]). */
+    const val CATEGORY_PREFIX: String = "category:"
+
+    /** The [ContextDefault] id of the category [categoryId]'s own configuration. */
+    fun categoryDefaultId(categoryId: String): String = CATEGORY_PREFIX + categoryId
+
+    /**
+     * User 2026-12-01 (*"This category defines that every context associated to it set to on the search configuration
+     * element…"*): **what the category [categoryId] sets in every context it is given** — a configuration whose fields
+     * that differ from a blank one ([SearchDomain.Config]'s defaults) are laid over each of its contexts' defaults, under
+     * the context's own change. Kept as a [ContextDefault] row ([categoryDefaultId]): authoritative, synced; none, nothing.
+     */
+    fun categorySettingsOf(defaults: List<ContextDefault>, categoryId: String): SearchDomain.Config? =
+        defaults.firstOrNull { it.id == categoryDefaultId(categoryId) }?.let { SearchDomain.Config.decode(it.config) }
+
+    /** [base] with what each of [categoryIds] sets laid over it, in their order. */
+    private fun categoryLayered(defaults: List<ContextDefault>, base: SearchDomain.Config, categoryIds: List<String>): SearchDomain.Config =
+        categoryIds.fold(base) { acc, category ->
+            categorySettingsOf(defaults, category)?.takeIf { it.encode() != BLANK.encode() }?.let { withChange(acc, BLANK, it) } ?: acc
+        }
+
+    private val BLANK = SearchDomain.Config()
+
+    /** The defaults once the category [categoryId] sets [config] in its contexts; a blank one keeps its row, saying "nothing". */
+    fun withCategorySettings(defaults: List<ContextDefault>, categoryId: String, config: SearchDomain.Config): List<ContextDefault> {
+        val id = categoryDefaultId(categoryId)
+        val row = ContextDefault(id, config.copy(context = null).encode())
+        val at = defaults.indexOfFirst { it.id == id }
+        return if (at < 0) defaults + row else defaults.toMutableList().apply { set(at, row) }
+    }
+
+    /**
+     * **The categories each context is given**, by context id: a link from a category to a context
+     * ([SchedulerState.elementLinks]), in the links' order.
+     */
+    fun categoriesByContext(links: List<ElementLink>): Map<String, List<String>> {
+        val categoryPrefix = SearchDomain.Kind.Category.name + "/"
+        val contextPrefix = SearchDomain.Kind.Context.name + "/"
+        val out = LinkedHashMap<String, MutableList<String>>()
+        for (link in links) {
+            if (!link.parent.startsWith(categoryPrefix) || !link.child.startsWith(contextPrefix)) continue
+            out.getOrPut(link.child.removePrefix(contextPrefix), ::ArrayList).add(link.parent.removePrefix(categoryPrefix))
+        }
+        return out
+    }
+
+    /**
+     * User 2026-12-01: **the account's defaults with what the categories set laid in** — the list every place of the app
+     * reads a context's default from ([configOf], `LocalContextDefaults`): a context a category of which sets something
+     * gets a row holding the whole of what it opens with. What is WRITTEN is always the account's own rows
+     * ([SchedulerState.contextDefaults]), never this. Kept for the last lists it was asked of.
+     */
+    fun effectiveDefaults(defaults: List<ContextDefault>, links: List<ElementLink>): List<ContextDefault> {
+        effectiveMemo?.let { (d, l, out) -> if (d === defaults && l === links) return out }
+        val categories = categoriesByContext(links).filterValues { ids ->
+            ids.any { id -> categorySettingsOf(defaults, id)?.let { it.encode() != BLANK.encode() } == true }
+        }
+        val out = if (categories.isEmpty()) {
+            defaults
+        } else {
+            // The contexts the categories reach: their own, and those inheriting from them ([parentOf]).
+            val reached = CONTEXTS.map { it.id }.filter { id -> id in categories || parentOf(id) in categories }
+            val rows = reached.map { id -> ContextDefault(id, configOf(defaults, id, categories).encode()) }
+            val ids = rows.mapTo(HashSet()) { it.id }
+            defaults.filterNot { it.id in ids } + rows
+        }
+        effectiveMemo = Triple(defaults, links, out)
+        return out
+    }
+
+    fun effectiveDefaults(state: SchedulerState): List<ContextDefault> = effectiveDefaults(state.contextDefaults, state.elementLinks)
+
+    @kotlin.concurrent.Volatile
+    private var effectiveMemo: Triple<List<ContextDefault>, List<ElementLink>, List<ContextDefault>>? = null
+
+    /**
+     * User 2026-12-01 (*"By default, there is a category called something like check box list, associated with several
+     * contexts in the app. This category defines that every context associated to it set to on the search configuration
+     * element that makes the right-click select the check box and deselect every other"*): **the categories the app ships**,
+     * each with its fixed id, title, what it sets and the contexts it is given. Put in an account once ([withAppCategories]).
+     */
+    data class AppCategory(val id: String, val title: String, val settings: SearchDomain.Config, val contexts: List<String>)
+
+    /** The id of the app's "check box list" category. */
+    const val CHECK_BOX_LIST_CATEGORY: String = "category/app/check-box-list"
+
+    val APP_CATEGORIES: List<AppCategory> by lazy {
+        listOf(
+            AppCategory(
+                CHECK_BOX_LIST_CATEGORY, "check box list",
+                SearchDomain.Config(rightClickChecksAlone = true),
+                // The drop-downs whose options have check boxes: the check-box configurations' own and the named lists of boxes.
+                ((SearchDomain.CHECK_BOX_OPTIONS.keys + SearchDomain.Setting.ArrowCategory).map { DROP_DOWN_PREFIX + it.name } +
+                    listOf("picked timers", "picked chronos", "calendar blocks", "CalendarElementDisplay", "row parts").map { DROP_DOWN_PREFIX + it })
+                    .filter { it in byId },
+            ),
+        )
+    }
+
+    /**
+     * [state] with every [APP_CATEGORIES] category it never had: the category, what it sets, and its links to its
+     * contexts. The row of what it sets says it was put in: a category the user deleted keeps it and is not put back.
+     */
+    fun withAppCategories(state: SchedulerState): SchedulerState {
+        val missing = APP_CATEGORIES.filter { c -> state.contextDefaults.none { it.id == categoryDefaultId(c.id) } }
+        if (missing.isEmpty()) return state
+        var links = state.elementLinks
+        val categories = state.categories.toMutableList()
+        var defaults = state.contextDefaults
+        for (c in missing) {
+            val id = org.example.project.scheduler.model.CategoryId(c.id)
+            if (categories.none { it.id == id }) categories += org.example.project.scheduler.model.Category(id = id, title = c.title)
+            defaults = withCategorySettings(defaults, c.id, c.settings)
+            val parent = ElementTree.categoryKey(id)
+            for ((rank, context) in c.contexts.withIndex()) {
+                val child = keyOf(context)
+                if (links.none { it.parent == parent && it.child == child }) {
+                    links = links + ElementLink(ElementTree.linkId(parent, child), parent, child, rank.toDouble())
+                }
+            }
+        }
+        return state.copy(categories = categories, contextDefaults = defaults, elementLinks = links)
     }
 
     /**
@@ -292,7 +460,8 @@ object ContextDomain {
         return withChange(account, code, built)
     }
 
-    fun configOf(state: SchedulerState, id: String): SearchDomain.Config = configOf(state.contextDefaults, id)
+    /** What [id] opens with in [state], its categories' settings laid in ([effectiveDefaults]). */
+    fun configOf(state: SchedulerState, id: String): SearchDomain.Config = configOf(effectiveDefaults(state), id)
 
     /**
      * User rule 2026-11-27: **the size a window of the context [id] opens at** - the one funnel every window and sized

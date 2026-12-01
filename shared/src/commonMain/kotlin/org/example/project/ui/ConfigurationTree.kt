@@ -80,7 +80,8 @@ internal fun ConfigurationTreeArrow(
     // User rule 2026-11-13: a ▾ window has an id — its owner's and "▾" — and its configuration is kept under it
     // ([ArrowSearches]), where a window with an id owns it; one without (a drop-down's list) keeps it itself.
     val arrowId = LocalArrowOwner.current?.let { it + ArrowSearches.ARROW }
-    var own by rememberArrowSearch(arrowId, open)
+    // User 2026-12-01: the ▾ of a list opens in a context of its own, the one of the list's context ([ContextDomain.arrowContextId]).
+    var own by rememberArrowSearch(arrowId, open, config.context)
     // The category revealing its children at each depth, by id.
     var path by remember { mutableStateOf(listOf<String>()) }
     // User rule 2026-11-11: the pop-up IS a Search window, its header and its two right sections hidden as it opens;
@@ -348,7 +349,7 @@ internal fun ConfigurationTreeWindow(
 ) {
     // The ▾ of the Search window this tree is of: its search is the pop-up's.
     val arrowId = LocalArrowOwner.current?.let { it + ArrowSearches.ARROW }
-    var own by rememberArrowSearch(arrowId, true)
+    var own by rememberArrowSearch(arrowId, true, config.context)
     var path by remember { mutableStateOf(listOf<String>()) }
     // What it shows of itself: as the pop-up showed it, its head the frame's.
     val popupParts = arrowId?.let { LocalSearchPartsStore.current?.read(it) } ?: CellEditPopupHost.PICKER_SPLITS
@@ -683,7 +684,8 @@ private fun TreeColumn(
                                     // Anomaly 2026-11-11: this field wrote into the parent pop-up's too — both
                                     // were the root's one query. Each pop-up is a search of its own over its
                                     // category's children ([SearchDomain.CONFIGURATION_SEARCH]), which goes with it.
-                                    var own by rememberArrowSearch(branchId, true)
+                                    // A category's pop-up is of the same ▾: its context opens from the window's list, as the root's.
+                                    var own by rememberArrowSearch(branchId, true, config.context)
                                     // Anomaly 2026-11-11 (*"the right-click menu doesn't appear on the background of the
                                     // 2nd headless search window"*): it is a Search window too, as the root's pop-up is.
                                     var parts by rememberKeptParts(branchId, CellEditPopupHost.PICKER_SPLITS)
@@ -1176,12 +1178,17 @@ internal fun rememberInsideConfig(id: String?, built: SearchDomain.Config): andr
  * above it ([LocalArrowRoot]) — and said open while [open] — else by the composition, as before 2026-11-13.
  */
 @Composable
-private fun rememberArrowSearch(id: String?, open: Boolean): androidx.compose.runtime.MutableState<SearchDomain.Config> {
+private fun rememberArrowSearch(
+    id: String?,
+    open: Boolean,
+    /** The context of the list the ▾ is of: the ▾ opens in that list's ▾ context ([SearchDomain.arrowSearchOf]). */
+    opener: String?,
+): androidx.compose.runtime.MutableState<SearchDomain.Config> {
     val registry = LocalArrowSearches.current
     val root = LocalArrowRoot.current
     // User rule 2026-11-27: the ▾ opens with its context's default as the account has it.
     val defaults = LocalContextDefaults.current
-    val opened = remember(defaults) { org.example.project.scheduler.domain.ContextDomain.opened(defaults, SearchDomain.CONFIGURATION_SEARCH) }
+    val opened = remember(defaults, opener) { org.example.project.scheduler.domain.ContextDomain.opened(defaults, SearchDomain.arrowSearchOf(opener)) }
     val local = remember(opened) { mutableStateOf(opened) }
     if (registry == null || id == null || root == null || !id.startsWith(root)) return local
     val relative = id.removePrefix(root)

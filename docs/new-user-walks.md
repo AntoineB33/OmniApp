@@ -346,6 +346,68 @@ arrow; *by default* is the list as its configuration opens, the rows only select
 | why the rows keep that order | "Order." | Order › **Sort by** › *the order dragged into* |
 | a row yo with a button opening an empty pop-up | "What a click does: its own behaviour." | yo's actions › **Clicks and keys** › these elements' own › **click on its button** › opens a pop-up window |
 
+## Pizza: the ▾ contexts of lists holding 3–54 rows; "hello world" on row 2 of the lists they open from
+
+User 2026-12-01: *"Create a category 'pizza', associate it to every context that matches this: the context is associated
+to window B, which opens from the down arrow of window A, and A would show between 3 and 54 rows if it was open right
+now. Then, the second row of the list that has a 'pizza' context as the down arrow must have a text on the left side
+saying 'hello world'."* The words, as the app has them: a **context** is the place a window appears from and holds the
+defaults of its search configurations; **the ▾ of a list has a context of its own per list** (`arrow:<the list's
+context>`, as deep as three ▾), whose parent in the element tree is the list's context ("opens from"); *would show if
+open right now* is the list its context's default lists over the account now (`SearchDomain.contextRows`, what a
+context's "Row 3: …" facts read). `PizzaWalkTest`, `NewUserWalksTest`.
+
+**Step 1: the ▾ contexts, and "pizza" given to them.**
+
+1. *"Contexts are things of the app; a list of them is made in Search."* Left-side menu › **Search**. *"The options are
+   behind the arrow."* Click the **▾** beside the bar.
+2. *"I want contexts, not tasks."* Hover **Which elements**, open **Types**, check **context** alone (or type "context" in
+   the ▾'s bar). The list holds every context, by name: "default of a Search window", "default of the down arrow (▾) of
+   a Search window"…
+3. *"Something about how many rows a list shows."* Still in **Which elements**: **Rows it lists** stands right under
+   Types. (Typed "rows" or "down arrow" in the ▾'s bar finds it too; so does **App & history › Contexts (where lists
+   open)**, where a user who went looking for "contexts" lands.) Type **3** in "from", **54** in "to".
+4. *"Not B's own rows: A's, the list B opens from."* Its drop-down reads **in its own list**; choose **in the list it
+   opens from**. The list now holds the ▾ contexts whose list holds 3 to 54 rows now — only a ▾ has a list it opens
+   from, so nothing else is left. Each row's arrow shows the ▾ of that ▾ (window C), its own context.
+5. *"Give them all a category."* Click the first row, **Ctrl+A** (every row selected is added; the actions section acts
+   on them all). In the actions section, open **Categories, parents & notes › Add a category**, type **pizza**: the
+   field's first row reads **create “pizza”**. Choose it: the category is made and given to every added context
+   (one History Unit for the category, one for the links; Ctrl+Z takes each back).
+
+**Step 2: "hello world" at the left of row 2 of the lists whose ▾ is pizza.**
+
+6. *"Now the lists A whose down arrow is a pizza context."* Back in the ▾: **Which elements › By category** holds **Its ▾
+   has the category** (also under App & history › Contexts). Check **pizza**; turn **Rows it lists** off (its ✕). The
+   list holds the contexts A — the parents of the pizza contexts.
+7. *"Change what these lists show."* **Ctrl+A**. In the actions section, **Their search configurations** (a context's
+   own action) shows what is on in the first one and a **▾**: the same tree as any Search window's, writing into every
+   added context at once, field by field.
+8. *"A text on a row: how a row is drawn."* In that ▾, hover **Display**: **Text at the left of a row**. Type **2** in
+   "row", **hello world** in the text. Every list opened in one of those contexts draws "hello world" at the left of its
+   second row; "Currently on" of their ▾ says it.
+
+*Or, the category way:* the same text can be put on the contexts through a category of theirs — give the A contexts a
+category ("pizza lists") at step 7, then that category's **Settings in its contexts** ▾ sets it in every context the
+category is given, now and later. This is how the app's own **check box list** category works: given to the
+drop-downs whose options have check boxes, it turns **Right-click checks it alone** on in each of them.
+
+| Request | Thinking | Hovers › set |
+| --- | --- | --- |
+| the ▾ contexts of the lists showing 3 to 54 rows | "How many rows: which elements." | Which elements › **Rows it lists** › 3 to 54, *in the list it opens from* |
+| the same, looking for contexts first | "Contexts are the app's." | App & history › Contexts (where lists open) › **Rows it lists** |
+| give them a new category pizza | "A category." | Ctrl+A, actions › Categories, parents & notes › **Add a category** › create “pizza” |
+| the lists whose ▾ is a pizza context | "By category." | Which elements › By category › **Its ▾ has the category** › pizza |
+| hello world at the left of their second row | "How a row looks." | Ctrl+A, actions › **Their search configurations** › ▾ › Display › **Text at the left of a row** |
+| what a category sets in its contexts | "The category's own." | the category's actions › **Settings in its contexts** |
+
+*Fixed 2026-12-01:* every ▾ opened in one context, whatever list it was of, so "the context of B, opened from A" could not
+be told apart (`ContextDomain.arrowContextId`, `openerOf`; the ▾ contexts inherit the configurations tree's default as
+the account has it). Nothing counted a context's rows (**Rows it lists**), nothing found a list by its ▾
+(**Its ▾ has the category**), "Add a category" could not make one, a context's configurations could only be changed from
+each configuration's "State in each context", nothing put a text on one row (**Text at the left of a row**), and a
+category could set nothing in the contexts it is given (**Settings in its contexts**, the app's **check box list**).
+
 ## Known gaps, not fixed yet
 
 - **Only a row's button is set by the user so far**: the other presses of "Clicks and keys" (click, double-click,
@@ -363,5 +425,7 @@ arrow; *by default* is the list as its configuration opens, the rows only select
   found by its category instead.
 - **A task's colour** is the app's (every task its own, `TaskColorSpace`): a request to "make it red" has no action.
 - **"Clicks and keys"** stays a top row of a task's actions, a category of one; a new user rarely needs it first.
+- **"Rows it lists" counts the account's rows**: a list whose rows its caller gives (a menu, a drop-down) counts as a
+  window of the account would — the caller is not known from its context. "Text at the left of a row" holds one row.
 - **The Search window's task rows** keep their own menu (add, add and remove the others…): rename, add a sub-task and
   delete are the tree's rows' alone.
