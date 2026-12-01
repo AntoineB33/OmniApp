@@ -122,6 +122,7 @@ object ContextDomain {
             "constrained in" to "where a task is constrained",
             "task of the blocks" to "the task of the blocks",
             "md links" to "an md element's links",
+            "AddedIn windows" to "the windows \"Added in window\" reads",
         ) + DROP_DOWN_SETTINGS.map { it.name to "the \"${it.label}\" field (${it.section?.label ?: "every type"})" }
     }
 
@@ -134,7 +135,30 @@ object ContextDomain {
         SearchDomain.Setting.HistoryChangedKindsSetting, SearchDomain.Setting.NotificationSourceSetting,
         SearchDomain.Setting.RelationSectionSetting, SearchDomain.Setting.WindowListedKindsSetting,
         SearchDomain.Setting.WindowStatusSetting, SearchDomain.Setting.RowsListed, SearchDomain.Setting.ArrowCategory,
+        SearchDomain.Setting.ChildrenOf, SearchDomain.Setting.HistoryWindowChangeSetting,
     )
+
+    /**
+     * User 2026-12-01 (*"there is a category called something like check box list, associated with several contexts"*, then,
+     * the page selector left out: *"From my last prompt"*): **every drop-down of the code whose options have check boxes**,
+     * by the name it is drawn under - a `CheckBoxDropDown` (and what draws one: `KindsDropDown`, `ElementsDropDown`) or an
+     * `OptionSearchMenu` given `checked`, the one picked ticked included (the page selector). A list of choices with no box
+     * (`ChoiceDropDown`, `EnumPicker`, `choiceOptions`) is none. What the app's "check box list" is given
+     * ([APP_CATEGORIES]); `CheckBoxListTest` reads the code for one missing.
+     */
+    val CHECK_BOX_DROP_DOWNS: List<String> by lazy {
+        listOf(
+            "PeriodSelectorField", "AddedElementsConfigurationWindow", "picked timers", "picked chronos", "ShortcutWindowEditor",
+            "calendar blocks", "dragged blocks", "PageNavButton", "CalendarElementDisplay", "sort by", "TaskCategoryCell",
+            "AddedIn windows",
+        ) + listOf(
+            SearchDomain.Setting.Types, SearchDomain.Setting.ExcludedElements, SearchDomain.Setting.IncludedElements,
+            SearchDomain.Setting.ParentsOf, SearchDomain.Setting.ChildrenOf, SearchDomain.Setting.InvolvementOf,
+            SearchDomain.Setting.NoParentOfKinds, SearchDomain.Setting.HistoryChangedKindsSetting,
+            SearchDomain.Setting.HistoryWindowChangeSetting, SearchDomain.Setting.NotificationSourceSetting,
+            SearchDomain.Setting.WindowListedKindsSetting, SearchDomain.Setting.ArrowCategory,
+        ).map { it.name }
+    }
 
     /** The head menu's entry writing the window's size as its context's ([withSize]). */
     const val USE_SIZE_ENTRY: String = "Use this size as the default here"
@@ -411,36 +435,55 @@ object ContextDomain {
             AppCategory(
                 CHECK_BOX_LIST_CATEGORY, "check box list",
                 SearchDomain.Config(rightClickChecksAlone = true),
-                // The drop-downs whose options have check boxes: the check-box configurations' own and the named lists of boxes.
-                ((SearchDomain.CHECK_BOX_OPTIONS.keys + SearchDomain.Setting.ArrowCategory).map { DROP_DOWN_PREFIX + it.name } +
-                    listOf("picked timers", "picked chronos", "calendar blocks", "CalendarElementDisplay", "row parts").map { DROP_DOWN_PREFIX + it })
-                    .filter { it in byId },
+                CHECK_BOX_DROP_DOWNS.map { DROP_DOWN_PREFIX + it },
             ),
         )
     }
 
+    /** The [ContextDefault] id of the contexts the app has given its category [categoryId] so far ([withAppCategories]). */
+    fun appGivenId(categoryId: String): String = "app-given:$categoryId"
+
     /**
-     * [state] with every [APP_CATEGORIES] category it never had: the category, what it sets, and its links to its
-     * contexts. The row of what it sets says it was put in: a category the user deleted keeps it and is not put back.
+     * [state] with every [APP_CATEGORIES] category put in once, and given each context the app names for it that it was
+     * never given (a later build naming more: the page selector, 2026-12-01). The row of what it sets says the category
+     * was put in, and a row [appGivenId] keeps the contexts given (its `added`): a category the user deleted is not put
+     * back, nor a context the user took off it given again.
      */
     fun withAppCategories(state: SchedulerState): SchedulerState {
-        val missing = APP_CATEGORIES.filter { c -> state.contextDefaults.none { it.id == categoryDefaultId(c.id) } }
-        if (missing.isEmpty()) return state
         var links = state.elementLinks
         val categories = state.categories.toMutableList()
         var defaults = state.contextDefaults
-        for (c in missing) {
+        for (c in APP_CATEGORIES) {
             val id = org.example.project.scheduler.model.CategoryId(c.id)
-            if (categories.none { it.id == id }) categories += org.example.project.scheduler.model.Category(id = id, title = c.title)
-            defaults = withCategorySettings(defaults, c.id, c.settings)
             val parent = ElementTree.categoryKey(id)
-            for ((rank, context) in c.contexts.withIndex()) {
-                val child = keyOf(context)
+            val putIn = defaults.any { it.id == categoryDefaultId(c.id) }
+            if (putIn && categories.none { it.id == id }) continue
+            if (!putIn) {
+                if (categories.none { it.id == id }) categories += org.example.project.scheduler.model.Category(id = id, title = c.title)
+                defaults = withCategorySettings(defaults, c.id, c.settings)
+            }
+            val givenRow = defaults.firstOrNull { it.id == appGivenId(c.id) }
+            val wanted = c.contexts.map(::keyOf)
+            // A category put in before the row was kept (the first build of 2026-12-01, an hour old): what it holds was
+            // given, and a context that build gave it by mistake ("a row's parts", no check box) is taken off.
+            if (putIn && givenRow == null) {
+                links = links.filterNot { it.parent == parent && it.child !in wanted && it.child.startsWith(keyOf(DROP_DOWN_PREFIX)) }
+            }
+            val given = givenRow?.let { SearchDomain.Config.decode(it.config)?.added?.toSet() }
+                ?: links.filter { it.parent == parent }.map { it.child }.toSet().takeIf { putIn }
+                ?: emptySet()
+            val giving = wanted.filter { it !in given }
+            if (giving.isEmpty() && givenRow != null) continue
+            for (child in giving) {
                 if (links.none { it.parent == parent && it.child == child }) {
-                    links = links + ElementLink(ElementTree.linkId(parent, child), parent, child, rank.toDouble())
+                    val rank = (links.filter { it.parent == parent }.maxOfOrNull { it.rank } ?: -1.0) + 1.0
+                    links = links + ElementLink(ElementTree.linkId(parent, child), parent, child, rank)
                 }
             }
+            val row = ContextDefault(appGivenId(c.id), SearchDomain.Config(added = (given + giving).sorted()).encode())
+            defaults = defaults.filterNot { it.id == row.id } + row
         }
+        if (links === state.elementLinks && defaults === state.contextDefaults && categories == state.categories) return state
         return state.copy(categories = categories, contextDefaults = defaults, elementLinks = links)
     }
 

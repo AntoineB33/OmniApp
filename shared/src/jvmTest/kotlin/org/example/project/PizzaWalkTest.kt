@@ -165,7 +165,7 @@ class PizzaWalkTest {
         assertTrue(ContextDomain.configOf(seeded, types).rightClickChecksAlone)
         assertTrue(SearchDomain.activeSettings(ContextDomain.configOf(seeded, types)).contains(Setting.RightClickChecksAlone))
         // A drop-down it is not given stays off; "State in each context" reads it on where the category is given.
-        assertTrue(!ContextDomain.configOf(seeded, "drop-down:sort by").rightClickChecksAlone)
+        assertTrue(!ContextDomain.configOf(seeded, "drop-down:AlertSoundDropdown").rightClickChecksAlone)
         val on = ContextDomain.groups(ContextDomain.effectiveDefaults(seeded), Setting.RightClickChecksAlone).filter { it.on }.flatMap { it.contexts }.map { it.id }
         assertTrue(types in on)
         // Put in once: a second load changes nothing; the user's deletion is kept.

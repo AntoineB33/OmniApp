@@ -1240,7 +1240,9 @@ suggestions before it was ever entered.
   `ContextDomain.effectiveDefaults(state)` (`LocalContextDefaults`, `configOf(state, …)`, "State in each context"); every
   write goes to the account's own rows (`state.contextDefaults`). A context's own **"Their search configurations"**
   changes the added contexts' defaults field by field. The app ships **check box list** (`APP_CATEGORIES`), put in at
-  load (`TaskSchedulerViewModel.prepareLoadedState`). What a context's list would show now is `SearchDomain.contextRows`,
+  load (`TaskSchedulerViewModel.prepareLoadedState`), given **every drop-down drawn with check boxes**
+  (`CHECK_BOX_DROP_DOWNS`; `CheckBoxListTest` reads the code: a new one is added there or the test fails); one a later
+  build names is given once (`app-given:<category>` row), never again once the user takes it off. What a context's list would show now is `SearchDomain.contextRows`,
   the one funnel of its "Row N" facts and of **"Rows it lists"**. `PizzaWalkTest`.
 - **Every element says what each press on its row does, in each context** (user rule 2026-11-26, *"each element has in
   the action section the behavior of when [it] is clicked, when it is double-clicked etc…"*): the action **"Clicks and

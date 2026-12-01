@@ -11,6 +11,22 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### "check box list" is given every drop-down with check boxes — 2026-12-01
+
+- User, after a right-click on "Claude Code logs" in the page selector opened its row menu: *"From my last prompt: By
+  default, there is a category called something like check box list, associated with several contexts … right-click
+  select the check box and deselect every other, instead of opening the right-click menu."* The first build gave it 11
+  drop-downs, read off the check-box configurations; the page selector (a box per page, the current one ticked), the
+  sort methods, a task's categories, a shortcut's window, the elements pickers (Excluded, Included, Parents of, Children
+  of, Involvement of), the added elements window's types, the period selector, the dragged blocks and "Added in
+  window"'s windows were missed, and "a row's parts" (no box) was given it by mistake.
+- Now `ContextDomain.CHECK_BOX_DROP_DOWNS` names every drop-down drawn with check boxes (24), and `CheckBoxListTest`
+  reads the code for one missing (a `CheckBoxDropDown` and what draws one, an `OptionSearchMenu` given `checked`). New
+  contexts: "Children of"'s, "What was done to a window"'s and "Added in window"'s windows drop-downs.
+- An account the first build gave it gets the ones it lacks once, "a row's parts" taken off; a `contextDefaults` row
+  `app-given:<category>` keeps what the app gave, so a drop-down the user takes off is not given again.
+- Deploy: the client apps (`scripts\account3-deploy-windows.bat`).
+
 ### New-user walk "pizza": a ▾ context per list, categories that set configurations, rows counted — 2026-12-01
 
 - User: *"Create a category 'pizza', associate it to every context … associated to window B, which opens from the down
