@@ -194,11 +194,17 @@ persisted keys.
 - **A period the line DRAGS obstructs nothing** (`SchedulerDomain.isDraggedScreenBreak`, the ONE reading; the mark rides
   the panel id, `DRAGGED_BREAK_ID_SUFFIX`). No instant of the timeline is ever inside it. Both answers about **what
   restricts the timeline** — `fillSchedule`'s `restrictions` and `SchedulerDomain.restrictiveKindsAt` — ask the predicate.
-- **The plan is built around the breaks the line WILL MEET** (`SchedulerDomain.breaksTheLineWillMeet` —
-  `BreakMachine.predict` with the mode held): every break, the poses included, obstructs the plan where it falls.
+- **The plan is built around the breaks of the PROBABLE path, the ones the calendar draws** (user rule 2026-12-01:
+  *"use the scenarios that are probable to happen to stay efficient"*; `SchedulerDomain.breaksTheLineWillMeet` =
+  `screenBreakPanels` less the 20s break mode 2 holds at the line): every break, the poses included, obstructs the plan
+  where it falls. Until 2026-12-01 it was the machine with the mode HELD — a line at a screen through every night
+  ahead — so the big scheduler spent its work on a path the first lock threw away, and split each night's mode-1
+  branch at every pose: on account 3 (q = 0.35) one run of the same ~130 s CPU now reaches 101 h ahead instead of
+  36 h. The at-screen answer inside a night stays where it was: the mode-1 branch and the machine at the line.
 - **What is DRAWN ahead is the machine for a line that follows the app** (`SchedulerDomain.screenBreakPanels` —
-  `BreakMachine.predictExpected`): at a screen, it takes each break where it falls and is away in every known no-screen
-  period; away, it goes on away (the plan's own breaks). No task is laid under a break ahead of the line: the runs the rules name there hold at the line
+  `BreakMachine.predictExpected`): a line at a screen stays there to the next edge of a known no-screen period (strictly
+  inside one, it is at a screen now — not away), then takes each break where it falls and is away in every known
+  no-screen period; away, it goes on away. No task is laid under a break ahead of the line: the runs the rules name there hold at the line
   (`TaskPanel.heldAtLine`), and `SchedulerDomain.atLine` reads the breaks drawn ahead with the rules, so a pose ahead
   reads as the period it is (`scheduler.md` § *Across a retracted span…*).
 - **A break is never STRETCHED to keep covering the line; the gap behind it is covered instead** — the derived

@@ -711,7 +711,10 @@ object BreakMachine {
             advance(s, untilMillis, chains, specs, events)
             collect()
         } else {
-            val cuts = (listOf(s.atMillis) + modeBoundaries.filter { it > s.atMillis && it < untilMillis }).distinct().sorted()
+            // The line keeps the mode it is in up to the first boundary at or ahead of it: it is where it is NOW (a line at
+            // a screen strictly inside a known no-screen period is at a screen, not away, until that period's next edge;
+            // a period starting at the line's own instant is ahead of it).
+            val cuts = modeBoundaries.filter { it >= s.atMillis && it < untilMillis }.distinct().sorted()
             for (cut in cuts) {
                 s = advance(s, cut, chains, specs, events)
                 s = switchMode(s, modeAhead(cut), chains, specs, events)
@@ -734,8 +737,9 @@ object BreakMachine {
     fun expectedModeBoundaries(chains: List<Span>): List<Long> = chains.flatMap { listOf(it.startMillis, it.endMillis) }
 
     /**
-     * [predict] as the calendar and the server read it. A line AWAY goes on away; a line at a screen is expected away in
-     * every known no-screen period.
+     * [predict] along the PROBABLE path — what the calendar draws, what the server is told and what the plan is built
+     * around (`SchedulerDomain.breaksTheLineWillMeet`). A line AWAY goes on away; a line at a screen stays there to the
+     * next edge of a known no-screen period, then is expected away in every one of them and at a screen elsewhere.
      */
     fun predictExpected(state: State, untilMillis: Long, chains: List<Span>, specs: List<Spec>): List<Placed> =
         if (state.baseMode != MODE_AT_SCREEN) predict(state, untilMillis, chains, specs)

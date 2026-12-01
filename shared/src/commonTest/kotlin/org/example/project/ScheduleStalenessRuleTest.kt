@@ -122,15 +122,8 @@ class ScheduleStalenessRuleTest {
         val clock = object : AppClock {
             override fun nowMillis(): Long = T0 + scheduler.currentTime
         }
-        // q = 0 and the app's reach (a day): the run a test engine makes by default is a week, held at a screen through
-        // every night, and since 2026-11-30 that week meets every pose the rules place there — minutes of CPU for a test
-        // about WHO plans, not how far.
-        seeded = seeded.copy(planResources = 0.0)
         val vm = TaskSchedulerViewModel(initial = seeded, store = null, saveDispatcher = Dispatchers.Default)
-        val h = Harness(
-            SchedulerEngine(vm = vm, clock = clock, scope = backgroundScope, deviceKind = DeviceKind.Desktop, screenActive = { true }, planReachByWork = true),
-            vm,
-        )
+        val h = Harness(SchedulerEngine(vm = vm, clock = clock, scope = backgroundScope, deviceKind = DeviceKind.Desktop, screenActive = { true }), vm)
         h.engine.start()
         advanceTimeBy(HOUR)
         runCurrent()

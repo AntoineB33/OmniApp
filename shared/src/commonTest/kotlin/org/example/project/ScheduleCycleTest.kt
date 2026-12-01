@@ -211,11 +211,11 @@ class ScheduleCycleTest {
             val share = millis / total
             assertTrue(kotlin.math.abs(share - 1.0 / 6) < 0.05, "$task runs ${share} of the far weeks, target 1/6")
         }
-        // The nights, and the breaks the line will meet ([SchedulerDomain.breaksTheLineWillMeet]): at the screen a pose
-        // the line reaches is dragged and never happens, so the plan is built straight through it.
+        // The nights, and the breaks the line will meet ([SchedulerDomain.breaksTheLineWillMeet]) — on the probable path,
+        // so they follow the nights: asked in the fill's own time zone.
         val periods =
             far.panels.filter { it.sleep } +
-                metBy(s, NOW, far.panels.maxOf { it.endEpochMillis })
+                metBy(s, NOW, far.panels.maxOf { it.endEpochMillis }, timeZone = UTC)
         assertTrue(
             far.panels.none { a ->
                 a.auto && !SchedulerDomain.isLineBranch(a) && a.startEpochMillis > NOW + HOUR &&

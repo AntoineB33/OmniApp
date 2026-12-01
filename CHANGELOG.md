@@ -11,6 +11,20 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### The big scheduler plans the probable path — 2026-12-01
+
+- User: *"use the scenarios that are probable to happen to stay efficient"*. The plan is built around the breaks the
+  calendar draws (`breaksTheLineWillMeet` → `BreakMachine.predictExpected`): a line at a screen is expected away in
+  every known no-screen period ahead, not held at a screen through every night. The at-screen answer inside a night is
+  unchanged (the mode-1 branch, the machine at the line); any other path is a flip (instant policy, then a run).
+- `predictExpected`: a line at a screen strictly inside a known no-screen period stays at a screen to its next edge
+  (it was switched away at its own instant).
+- Measured on a copy of account 3 (q = 0.35, one run from scratch, `StartupOnRealDbTest` probe): ~130 s CPU either
+  way (q's budget), reach **36 h → 101 h**. A test engine's held week, 180 s after 2026-11-30's break fix, is 14 s again
+  (`ScheduleStalenessRuleTest` back as it was). `ScheduleCycleTest` asked the breaks in the system time zone, its fill
+  in UTC: now UTC.
+- Deploy: the client apps (`scriptsccount3-deploy-windows.bat`). No SQLite or Supabase change.
+
 ### A pose is never pulled into a long "no screen" a line at a screen gave up; the big scheduler is never left owed — 2026-11-30
 
 - Anomaly (account 3): the now-line ran through a 15min break at 22:01, and another stood at 21:00, ~45 minutes after
@@ -21,9 +35,7 @@ Check here before assuming the code matches the docs.
   `ScreenBreakChainPullBackTest` restated).
 - The same pull hid a worse fault in the plan: predicted for a line held at a screen, the poses of the first night were
   "taken" and nothing anchored another, so the plan met **no 5min or 15min break after the first night** (a week: 7 and
-  6, now 75 and 75). Planning around them costs what it should: a test engine's held week went 13 s → 180 s, so
-  `ScheduleStalenessRuleTest`'s record test now plans as the app does (a day at `q = 0`). In the app the work budget
-  bounds a run, so this shows as reach, not CPU.
+  6, now 75 and 75).
 - A plan a mode flip LAID is marked owed (`PlanBasis.bigRunOwed`, new field defaulting to false, decode test in
   `RestartKeepsPlanTest`): a launch re-plans it rather than keeping it, since the flip's wait did not outlive the process.
 - The flip's wait is also bounded by the last run's own cost (`flipReplanDueMillis`): the big scheduler busy at most

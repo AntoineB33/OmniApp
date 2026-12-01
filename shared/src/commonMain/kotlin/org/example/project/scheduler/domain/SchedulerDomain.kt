@@ -4288,16 +4288,17 @@ object SchedulerDomain {
     }
 
     /**
-     * **the breaks the line will actually meet if the mode it is
-     * in holds** — what a plan may be built around ([BreakMachine.predict], [BreakMachine.Policy.HOLD]).
+     * **The breaks the line will meet on its PROBABLE path** — what a plan is built around: the breaks the calendar draws
+     * ([screenBreakPanels], [BreakMachine.predictExpected]), less a 20s break mode 2 holds at the line (it obstructs
+     * nothing). A line at a screen stays there to the next edge of a known no-screen period and is then expected away in
+     * each (the night, the hour before bed) and at a screen elsewhere; an away line goes on away.
      *
-     * - **Mode 1**: a pose the line reaches is dragged and never happens, and every break falling due within its reach
-     *   joins it; so only the look-aways before the first pose happen.
-     * - **Modes 2 & 3**: the line is covered from now on, one stretch of "no screen": each break is taken once, where it
-     *   falls, and mode 2 drags the look-away, which never happens.
-     *
-     * A break the line drags is never returned: it obstructs nothing. A flip is an edge the engine lays the rules'
-     * answer for the new path at (the instant policy, `SchedulerReducer.reduceSwitchTpMode`).
+     * User rule 2026-12-01 (*"use the scenarios that are probable to happen to stay efficient"*): until then a line at a
+     * screen was held there through every night ahead ([BreakMachine.predict]), so the big scheduler spent its work on a
+     * path the first lock threw away — and, since every pose of it falls in the nights, on splitting each night's
+     * mode-1 branch at every pose. The at-screen answer inside a night is still there: the mode-1 branch
+     * ([lineBranchPanels]), and the machine at the line. Any other path is a flip, where the engine lays the instant
+     * policy (`SchedulerReducer.reduceSwitchTpMode`) and the big scheduler runs again.
      */
     fun breaksTheLineWillMeet(
         screenBreaks: List<ScreenBreak>,
@@ -4311,7 +4312,7 @@ object SchedulerDomain {
         if (specs.isEmpty() || horizonMillis < nowMillis) return emptyList()
         val machine = breakMachineAt(screenBreaks, frozen, nowMillis, basePeriods, mode)
         val placed =
-            BreakMachine.predict(machine, horizonMillis + 1, BreakMachine.chainsOf(basePeriods), specs)
+            BreakMachine.predictExpected(machine, horizonMillis + 1, BreakMachine.chainsOf(basePeriods), specs)
                 .filterNot { it.openStart }
         return placedPanels(screenBreaks, placed, nowMillis, horizonMillis)
     }
@@ -6548,12 +6549,9 @@ object SchedulerDomain {
         // line and really happens. The filter is written as a mode-1 test rather than as "drop the dragged
         // ones" so it stays true if a later mode ever drags again.
         //
-        // **And in mode 1 a pose the line has not reached yet obstructs nothing either, nor does anything after it**
-        // ([breaksTheLineWillMeet]). The plan answers the line going on in the mode it is in: at the screen, a pose
-        // the line reaches is dragged, so it never happens, and while one is owed the pose riding the line bars every
-        // look-away (*"after any dynamic restrictive period, no 20s period in the next 20 minutes"*). Planned around
-        // at its due, a pose left a hole the line then swept with no task at all, which no score chose: the pose had gone
-        // on ahead, and nothing re-plans on time passing.
+        // **The plan is built around the breaks of the PROBABLE path** ([breaksTheLineWillMeet], user rule 2026-12-01):
+        // the breaks the calendar draws — a line at a screen expected away in every known no-screen period — so the big
+        // scheduler's work goes to the path that is likely, not to a line held at a screen through every night.
         val obstructingSidePanels =
             breaksTheLineWillMeet(state.screenBreaks, nowMillis, searchEnd, dynamicBase, tpMode, frozenBreaks)
         // **modes 2 & 3**: *"$now line$ must be covered by

@@ -90,9 +90,8 @@ criteria are one score, defined in `docs/scheduler_score.md`. `SchedulerDomain.f
   (`SchedulerDomain.atLine`, its overload taking the breaks ahead of the line): a run does not hold where a break
   ahead **refuses** its task — not where one merely covers it. The break is a rule parameterized by the line
   (`]line, line + d]`), so it is read with the rules, wherever it stands when asked; the stretches the fill itself
-  placed under a break are `heldAtLine` on the run (below). The plan itself is built around the breaks the line WILL MEET (`breaksTheLineWillMeet` — the break
-  machine run forward with the mode held, `screen-breaks.md`), so it runs through a pose the line will drag rather
-  than leaving it a hole.
+  placed under a break are `heldAtLine` on the run (below). The plan itself is built around the breaks of the line's PROBABLE path (`breaksTheLineWillMeet` —
+  the breaks the calendar draws, `screen-breaks.md`, user rule 2026-12-01).
 
 ### The rules are read by a forward cursor
 

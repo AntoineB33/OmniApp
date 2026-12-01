@@ -209,6 +209,23 @@ class BreakMachineTest {
     }
 
     @Test
+    fun the_probable_path_keeps_a_line_at_a_screen_to_the_next_edge_then_away_in_each_night() {
+        // User rule 2026-12-01: the plan is built on the probable path. A line at a screen INSIDE tonight is at a screen
+        // until tonight ends (it meets tonight's poses); every later night it is expected away (none placed there).
+        val night = { d: Int -> Span(T0 + d * 24 * HOUR - HOUR, T0 + d * 24 * HOUR + 7 * HOUR) }
+        val chains = (0..2).map(night)
+        val s = withDues(T0, LABEL_5MIN to T0 + HOUR, LABEL_15MIN to T0 + 2 * HOUR)
+        val placed = BreakMachine.predictExpected(s, T0 + 3 * 24 * HOUR, chains, specs).filter { it.label != LABEL_20S }
+        val tonight = placed.filter { it.startMillis < night(0).endMillis }.map { it.label to it.startMillis }
+        assertEquals(listOf(LABEL_5MIN to T0 + HOUR, LABEL_15MIN to T0 + 2 * HOUR), tonight.take(2), "$placed")
+        for (d in 1..2) {
+            assertTrue(placed.none { it.startMillis >= night(d).startMillis && it.startMillis < night(d).endMillis }, "night $d: $placed")
+        }
+        // And what the plan is built around is what the calendar draws.
+        assertTrue(placed.any { it.startMillis >= night(0).endMillis && it.startMillis < night(1).startMillis }, "the days have poses")
+    }
+
+    @Test
     fun a_line_shut_inside_a_long_no_screen_period_places_no_pose_there() {
         val night = Span(T0 + 30 * MIN, T0 + 9 * HOUR)
         val s = withDues(T0 + 40 * MIN, LABEL_5MIN to T0 + HOUR, LABEL_15MIN to T0 + 2 * HOUR, mode = MODE_AWAY)
