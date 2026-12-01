@@ -11,6 +11,15 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### The calendar's "add…" is a tree to navigate — 2026-12-01
+
+- User: *"Add anything in the timeline. What do you think should appear in the 'add' window? The global root, then a
+  parent for the periods etc…?"* "Tree to navigate" (until now the ▾'s alone) lays a list of elements out as the global
+  root then a node per type (`Kind.Type`, derived, never stored), each holding its "New …" row first; typed into, flat
+  as before. On in "add…": 168 flat rows → 6 on a real account. Tasks no tree reaches get their own node. No persisted
+  shape changed (`Config.navigationTree` already stored, absent = the context's default). `AddWindowTreeTest`;
+  walks in `docs/new-user-walks.md` § *Add anything to the timeline*.
+
 ### A New task button, a task's Name and its chain of default names; the token limits — 2026-12-01
 
 - User: a left-side menu button making a new task in a window of its actions alone, its name changed and given back,

@@ -96,7 +96,7 @@ object PressDomain {
      * User rule 2026-10-01: **the kinds a double-click on a result row opens** — commands, not elements to add. Every
      * other kind is added (an added one, opened).
      */
-    fun doubleClickOpens(kind: Kind): Boolean = kind == Kind.Creation || kind == Kind.WorkplaceSetup
+    fun doubleClickOpens(kind: Kind): Boolean = kind == Kind.Creation || kind == Kind.WorkplaceSetup || kind == Kind.Type
 
     /**
      * **What opening a row of [kind] does** (Enter, a double-click on an added one) — `SearchRowOpeners.open`'s own
@@ -116,9 +116,12 @@ object PressDomain {
         Kind.Calendar -> "opens a Search window showing the calendar"
         Kind.Creation -> "makes a new one of its kind and opens its window"
         Kind.Notification, Kind.ClaudePrompt, Kind.ClaudeAnswer, Kind.ClaudeReasoning, Kind.SearchConfiguration,
-        Kind.Option, Kind.Integer, Kind.Action, Kind.Context, Kind.Md, Kind.PresenceEvolution, Kind.MinimumEvolution,
+        Kind.Option, Kind.Integer, Kind.Action, Kind.Context, Kind.Type, Kind.Md, Kind.PresenceEvolution, Kind.MinimumEvolution,
         -> null
     }
+
+    /** What opening a type node of a tree to navigate does: its list does it, no opener. */
+    const val TYPE_NODE_OPENS: String = "shows or hides the rows of the type"
 
     /** Why opening a row of [kind] does nothing — where it is seen instead. */
     private fun notOpened(kind: Kind): String = when (kind) {
@@ -203,7 +206,8 @@ object PressDomain {
 
     /** A row that stands for an element (or a creation row), as a Search window lists it. */
     private fun elementRow(kind: Kind, arranging: Boolean): List<Behaviour> {
-        val opened = opening(kind) ?: notOpened(kind)
+        // User rule 2026-12-01: a node of a tree to navigate ([SearchDomain.navigationTreeOf]) opens and closes in its list.
+        val opened = if (kind == Kind.Type) TYPE_NODE_OPENS else opening(kind) ?: notOpened(kind)
         val arrow = when (kind) {
             Kind.Creation -> null
             Kind.Task -> "shows or hides its sub-tree"

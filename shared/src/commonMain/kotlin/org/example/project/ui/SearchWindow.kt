@@ -446,6 +446,8 @@ data class SearchRowOpeners(
             SearchDomain.Kind.Notification, SearchDomain.Kind.ClaudePrompt, SearchDomain.Kind.ClaudeAnswer,
             SearchDomain.Kind.ClaudeReasoning, SearchDomain.Kind.SearchConfiguration, SearchDomain.Kind.Option, SearchDomain.Kind.Integer,
             SearchDomain.Kind.Action -> Unit
+            // A type node of a tree to navigate opens and closes in its list (user rule 2026-12-01).
+            SearchDomain.Kind.Type -> Unit
             // A context is seen and changed in the actions of its search configurations (user rule 2026-11-25).
             SearchDomain.Kind.Context -> Unit
             // An md element is read and edited in its actions (user rule 2026-11-19).
@@ -884,8 +886,17 @@ fun SearchWindow(
         val keptKeys = SearchDomain.keptListed(state, config, rows.map { SearchDomain.ItemResult(SearchDomain.Kind.Option, it.title, it.title, "") })
         rows.filter { SearchDomain.optionKey(it.title) in keptKeys }.map { SearchDomain.ItemResult(SearchDomain.Kind.Option, it.key, it.title, "") }
     }
+    // User rule 2026-12-01: a list of elements laid out as a tree to navigate while no bar holds text - the task trees,
+    // then a node per type ([SearchDomain.navigationTreeOf]). Typed into, every row flat: a name typed finds its row.
+    val navigation: SearchDomain.NavigationTree? =
+        remember(listed, config.navigationTree, query, config.extraQueries, arranging) {
+            val layable = config.navigationTree && query.isBlank() && config.extraQueries.all { it.isBlank() } && !arranging &&
+                treeList == null && options == null && actionRows == null && addedList == null && picker == null && menuList == null
+            if (layable) SearchDomain.navigationTreeOf(state, listed) else null
+        }
+    val typeRows = navigation?.rowsOf.orEmpty()
     val results: List<SearchDomain.Result> =
-        menuItemRows + if (arranging) remember(listed, config.arranged) { SearchDomain.arrangedResults(listed, config.arranged) } else listed
+        navigation?.roots ?: (menuItemRows + if (arranging) remember(listed, config.arranged) { SearchDomain.arrangedResults(listed, config.arranged) } else listed)
     val count = results.size
     // PRD §5: the selected row lives in the state, by its result key, so `Alt+←` can put it back. A key no longer
     // among the results (the question changed, the thing was deleted) reads as the first row.
@@ -1059,7 +1070,8 @@ fun SearchWindow(
             (row as? SearchDomain.ItemResult)?.let { actionRows.byKey[it.id] }?.let { actionRows.onToggle(it.id) }
             return
         }
-        if (picker == null) openers.open(state, row)
+        if (row.kind == SearchDomain.Kind.Type) toggleElement(RESULT_SURFACE + resultKey(row))
+        else if (picker == null) openers.open(state, row)
         else if (picker.canPick && row is SearchDomain.TaskResult) picker.onPick(row.taskId)
         else if (row.kind == SearchDomain.Kind.Creation) picker.onNewTask?.invoke()
     }
@@ -1111,7 +1123,7 @@ fun SearchWindow(
             selectRow(index)
             return
         }
-        val order = shownRowOrder(state, results, expandedElements, windows, schedulerRuns, claudeLogs)
+        val order = shownRowOrder(state, results, expandedElements, windows, schedulerRuns, claudeLogs, typeRows)
         val at = order.indexOfFirst { it.child == null && it.index == index }
         val target = order.getOrNull(at + 1)
         when {
@@ -1192,7 +1204,8 @@ fun SearchWindow(
         else state.searchSelection.let { sel -> (listOfNotNull(sel.main) + sel.selected).distinct() }
             .mapNotNull { state.cells[it]?.taskId }.map(SearchDomain::taskKey)
     val childSelected = childSelection.selected.mapNotNull { childSelection.elements[it] }
-    fun shownAsAdded(key: String) = key !in config.added && key !in menuItemKeys && !key.startsWith(SearchDomain.Kind.Creation.name + "/")
+    fun shownAsAdded(key: String) = key !in config.added && key !in menuItemKeys && !key.startsWith(SearchDomain.Kind.Creation.name + "/") &&
+        !key.startsWith(SearchDomain.Kind.Type.name + "/")
     val selectedOnly =
         if (!selectionShowsAdded) emptyList()
         else ((if (userSelected) selectedShown else emptyList()) + subtreeSelected + childSelected).distinct().filter(::shownAsAdded)
@@ -2038,7 +2051,7 @@ fun SearchWindow(
                                         event.key == Key.DirectionRight || event.key == Key.DirectionLeft -> {
                                         val down = event.key == Key.DirectionDown || event.key == Key.DirectionRight
                                         if (count == 0) return@onPreviewKeyEvent true
-                                        val order = shownRowOrder(state, results, expandedElements, windows, schedulerRuns, claudeLogs)
+                                        val order = shownRowOrder(state, results, expandedElements, windows, schedulerRuns, claudeLogs, typeRows)
                                         val at = childSelection.main?.let { main -> order.indexOfFirst { it.child?.rowKey == main } }?.takeIf { it >= 0 }
                                             ?: order.indexOfFirst { it.child == null && it.index == selected }
                                         // User rule 2026-11-24: ← on a row an expansion shows goes to its direct parent — the
@@ -2093,7 +2106,7 @@ fun SearchWindow(
                                     }
                                     event.key == Key.Enter || event.key == Key.NumPadEnter -> {
                                         val child = childSelection.main?.let { main ->
-                                            shownRowOrder(state, results, expandedElements, windows, schedulerRuns, claudeLogs)
+                                            shownRowOrder(state, results, expandedElements, windows, schedulerRuns, claudeLogs, typeRows)
                                                 .firstOrNull { it.child?.rowKey == main }?.child
                                         }
                                         val childRow = child?.row
@@ -2305,12 +2318,16 @@ fun SearchWindow(
                                         onSecondaryRelease = option?.takeIf {
                                             config.rightClickChecksAlone && it.checked != null && !selectAll && result.id != SearchDomain.CREATE_OPTION
                                         }?.let { o -> { o.onSolo(result.id) } },
-                                        onOpen = { openers.open(state, result) },
+                                        onOpen = {
+                                            if (result.kind == SearchDomain.Kind.Type) toggleElement(elementKey) else openers.open(state, result)
+                                        },
                                         // User rule 2026-10-01: a double-click ADDS the element (a task row's enters
                                         // Edit Mode, the tree's rule) — never opens another window on it. A "creation"
                                         // row and a workplace setup are the exceptions: commands, not elements to add.
                                         onDoubleClick = {
                                             if (option != null) Unit
+                                            // User rule 2026-12-01: a type node of a tree to navigate opens and closes.
+                                            else if (result.kind == SearchDomain.Kind.Type) toggleElement(elementKey)
                                             // An added element is added already: its double-click opens it.
                                             else if (addedList != null || SearchRowOpeners.doubleClickOpens(result.kind)) openers.open(state, result)
                                             else addKeys(listOf(resultKey(result)))
@@ -2353,7 +2370,7 @@ fun SearchWindow(
                                     if (elementKey in expandedElements) {
                                         ElementChildren(
                                             resultKey(result), RESULT_SURFACE, 1, setOf(resultKey(result)), state, windows, schedulerRuns, claudeLogs,
-                                            expandedElements, toggleElement, openers, onIntent, resultKindWidth, childSelection,
+                                            expandedElements, toggleElement, openers, onIntent, resultKindWidth, childSelection, typeRows,
                                         )
                                     }
                                 } }
@@ -5292,8 +5309,10 @@ private fun ElementChildren(
     onIntent: (SchedulerIntent) -> Unit,
     kindWidth: Dp,
     selection: ElementChildSelection,
+    /** What each type node of a tree to navigate holds ([SearchDomain.NavigationTree.rowsOf]). */
+    typeRows: Map<String, List<SearchDomain.Result>> = emptyMap(),
 ) {
-    val children = elementChildRows(state, parent, surface, path, windows, schedulerRuns, claudeLogs)
+    val children = elementChildRows(state, parent, surface, path, windows, schedulerRuns, claudeLogs, typeRows)
     val categories = remember(state.elementLinks, state.categories) { ElementTree.categoryTitles(state) }
     // Anomaly 2026-11-19: the guide-lines under the arrows of the rows these hang from, as under a tree cell's
     // ([nestingGuideLines]); a row's own indent after them, so they span the row.
@@ -5342,14 +5361,15 @@ private fun ElementChildren(
                     rowMenu = selection.menuOf(key, rowKey, path.toList()),
                     depth = depth,
                     // A child's ✕ takes it out of this parent, never off the account.
-                    trailing = if (ElementTree.canUnlink(state, parent, key, claudeLogs)) {
+                    // A type node's rows are its by their type: no cross takes one out.
+                    trailing = if (parent !in typeRows && ElementTree.canUnlink(state, parent, key, claudeLogs)) {
                         { CrossButton { ElementTree.parentIntents(state, listOf(key), parent, on = false).forEach(onIntent) } }
                     } else null,
                     trailingFills = false,
                 )
             }
             if (rowKey in expanded) {
-                ElementChildren(key, childSurface(rowKey), depth + 1, path + key, state, windows, schedulerRuns, claudeLogs, expanded, onToggle, openers, onIntent, kindWidth, selection)
+                ElementChildren(key, childSurface(rowKey), depth + 1, path + key, state, windows, schedulerRuns, claudeLogs, expanded, onToggle, openers, onIntent, kindWidth, selection, typeRows)
             }
         }
     }
@@ -5365,7 +5385,8 @@ private fun ElementChildren(
     // (*"remove the arrow in the empty rows at the end of children list. The pop-up window must appear only when the row is
     // clicked."*): a click, a double-click or Enter shows it — never a hover — and the row wears no arrow.
     val blankKey = blankChildRowKey(surface, parent)
-    run {
+    // A type node's rows are said by their type, never linked under it: no blank field to link one (user rule 2026-12-01).
+    if (parent !in typeRows) run {
         var menuOpen by remember(blankKey) { mutableStateOf(false) }
         val isMain = blankKey == selection.main
         HoverPopupRow(popup = { ChildSearchPopup(parent) }, ask = selection.popupAsks[blankKey] ?: 0, opensOnHover = false) {
@@ -5508,7 +5529,12 @@ internal fun elementChildRows(
     windows: List<SearchDomain.WindowEntry>,
     schedulerRuns: List<org.example.project.scheduler.state.SchedulerRunEntry>,
     claudeLogs: org.example.project.claudelogs.ClaudeLogCatalog,
+    /** What each type node of a tree to navigate holds ([SearchDomain.NavigationTree.rowsOf]): its rows, not the account's links. */
+    typeRows: Map<String, List<SearchDomain.Result>> = emptyMap(),
 ): List<ElementChildRow> {
+    typeRows[parent]?.let { rows ->
+        return rows.map { row -> resultKey(row).let { key -> ElementChildRow(surface + path.joinToString(">") + ">" + key, key, row) } }
+    }
     val keys = ElementTree.childrenOf(state, parent, claudeLogs).filterNot { it in path }
     if (keys.isEmpty()) return emptyList()
     return SearchDomain.resolve(state, keys, { emptyMap() }, windows, schedulerRuns, claudeLogs).map { row ->
@@ -5536,12 +5562,14 @@ internal fun shownRowOrder(
     windows: List<SearchDomain.WindowEntry> = emptyList(),
     schedulerRuns: List<org.example.project.scheduler.state.SchedulerRunEntry> = emptyList(),
     claudeLogs: org.example.project.claudelogs.ClaudeLogCatalog = org.example.project.claudelogs.ClaudeLogCatalog.EMPTY,
+    /** What each type node of a tree to navigate holds ([SearchDomain.NavigationTree.rowsOf]). */
+    typeRows: Map<String, List<SearchDomain.Result>> = emptyMap(),
 ): List<ShownRow> {
     fun under(parent: String, surface: String, path: Set<String>, index: Int, parentChild: ElementChildRow?): List<ShownRow> =
-        elementChildRows(state, parent, surface, path, windows, schedulerRuns, claudeLogs).flatMap { child ->
+        elementChildRows(state, parent, surface, path, windows, schedulerRuns, claudeLogs, typeRows).flatMap { child ->
             listOf(ShownRow(index, child, parentChild)) +
                 if (child.rowKey in expanded) under(child.key, childSurface(child.rowKey), path + child.key, index, child) else emptyList()
-        } + ShownRow(index, ElementChildRow(blankChildRowKey(surface, parent), parent, null), parentChild)
+        } + if (parent in typeRows) emptyList() else listOf(ShownRow(index, ElementChildRow(blankChildRowKey(surface, parent), parent, null), parentChild))
     return results.flatMapIndexed { index, result ->
         val key = resultKey(result)
         val open = result is SearchDomain.ItemResult && RESULT_SURFACE + key in expanded

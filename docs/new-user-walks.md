@@ -479,7 +479,53 @@ every new task is given it by its default configuration.
 | count a limit only on my coding tasks | "What the category does to its quotas." | the category's actions › **Its quotas progress only on tasks of** › coding |
 | the percentage on any quota row | "How a row looks." | ▾ › Display › Row layout › **target progression (quota rows)** |
 
+## Add anything to the timeline: the calendar's "add…"
+
+User 2026-12-01: *"Add anything in the timeline. What do you think should appear in the 'add' window? The global root,
+then a parent for the periods etc…?"* Every walk starts with a right-click on the calendar where the thing goes, then
+a hover on **add…**: its Search window hangs from the menu.
+
+**Before**, measured on a real account: 168 rows, flat — 141 tasks first by name (the first "Affichage de timelines…",
+30 of them "planning"), then 11 periods, 3 alarms, 9 reminders, the four "New …" rows last. A new user after "sleep"
+scrolled past every task; one after "an alarm" had no idea the alarms were below them.
+
+**Now** ("Tree to navigate", on in this context; `SearchDomain.navigationTreeOf`, `AddWindowTreeTest`): while the bar is
+empty, the root holds one row per kind of thing, in plain sight without scrolling —
+
+| Row | What is under it |
+| --- | --- |
+| **Task trees** (the global root) | the user's own trees, as the task tree draws them |
+| **New task** | — (a command: a task named as typed) |
+| **Tasks in no task tree (deleted)** · 10 | only when "add…" offers some: tasks whose parents were cut from every tree |
+| **Restrictive periods** · 11 | "New restrictive period", then sleep, before bed, the screen breaks, no screen… |
+| **Alarms** · 3 | "New alarm", then each alarm |
+| **Reminders** · 9 | "New reminder", then each reminder |
+
+A type with no element but its "New …" row keeps that row at the root (a node of one row is a click for nothing); a
+list of one type stays flat. **Typing in the bar lists every row flat**, each task with its path, so a user who knows a
+name never walks.
+
+| Request | Thinking | Clicks |
+| --- | --- | --- |
+| my sleep, tonight | "Sleep is no task. Periods?" | right-click tonight › add… › **Restrictive periods** ▸ › sleep (selected, it is in the added elements) › **Add to the calendar** |
+| an alarm at 7 | "Alarms." | right-click at 7:00 › add… › **Alarms** ▸ › New alarm (first row) |
+| a new alarm I already made, "eat" | "Alarms, again." | add… › Alarms ▸ › eat › Add to the calendar |
+| remind me to take the towel | "A reminder." | add… › **Reminders** ▸ › towel › Add to the calendar |
+| work on "find a job" | "It's one of my tasks; they're in my trees." | add… › **Task trees** ▸ › tree-2026-10-20 ▸ › Medium Term ▸ › find a job › Add to the calendar |
+| the same, knowing its name | "Just type it." | add… › type "job" in the bar: the rows go flat, "find a job" with its path › Add to the calendar |
+| something I have no task for yet | "A new one." | add… › **New task** (at the root, under Task trees) |
+
 ## Known gaps, not fixed yet
+
+- **"add…" offers deleted tasks** (measured 2026-12-01: ten "planning" tasks whose parents no tree reaches): "can be
+  added" lists every schedulable task, in a tree or not. They now stand apart, under "Tasks in no task tree (deleted)";
+  whether "add…" should offer them at all is a decision of the filter, not made here.
+- **A new user who thinks "period" reads "Restrictive periods"**: the kind's own name, said everywhere; sleep and the
+  screen breaks are restrictive periods to the app, maybe not to the user.
+- **No "New timer" in "add…"**: a timer is not laid at a right-click (`CALENDAR_CREATABLE`), so a new user after a
+  timer there finds no row unless one already exists.
+- **Double-clicking a task cell in "Task trees" renames it** (the tree's Edit Mode), where a user may expect it added:
+  a click selects it, and a selected row is in the added elements.
 
 - **Only a row's button is set by the user so far**: the other presses of "Clicks and keys" (click, double-click,
   Enter…) and a field's window are still said, not set.

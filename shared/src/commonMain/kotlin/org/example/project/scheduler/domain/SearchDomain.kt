@@ -226,6 +226,14 @@ object SearchDomain {
         Action("action"),
 
         /**
+         * User rule 2026-12-01 (*"proper tree architectures … for a new user to easily and rapidly get to the element they
+         * want"*): **a type, as a node of a tree to navigate** ([navigationTreeOf]) — "Alarms", holding the "New alarm"
+         * row and the alarms the list keeps. No element of the account: only a list laid out as a tree gives them, and a
+         * search of the kind elsewhere lists none. Its id is the name of the kind it holds.
+         */
+        Type("type"),
+
+        /**
          * One CREATION row per kind of element the user can make ([CREATABLE]): opening it makes a new one, as that
          * kind's own "+ New …" does, and opens its window (user spec 2026-09-26). History units and task relations
          * are not made by the user, so they have none. A new keyboard shortcut is a chord for a window (user rule
@@ -535,6 +543,9 @@ object SearchDomain {
                 filters = Filters(calendarAddOn = true),
                 // User rule 2026-10-11: what "add…" is for comes first among the actions.
                 actionSearch = CALENDAR_ADD_ACTION_SEARCH,
+                // User rule 2026-12-01: a new user walks to what they add — the task trees, then a node per type
+                // ([navigationTreeOf]); typing lists every row flat.
+                navigationTree = true,
             )),
             c(CALENDAR_AT_CONTEXT, "default of the calendar's \"edit…\"", Config(
                 kinds = CALENDAR_AT_KINDS,
@@ -3933,7 +3944,8 @@ object SearchDomain {
             Setting.ExpandResults -> "The top rows open, showing their children, from the start."
             Setting.NavigationTree ->
                 "The rows laid out as a tree to navigate: recent, on, default, by group and by type, no node holding more " +
-                    "than $MAX_TREE_NODE_ROWS rows, then every row flat to find it by its name. Off: every row flat."
+                    "than $MAX_TREE_NODE_ROWS rows, then every row flat to find it by its name. In a list of elements: the task " +
+                    "trees, then a node per type, while the bar is empty. Off: every row flat."
             Setting.SearchSortsOnly -> "The actions section's bar sorts the actions and hides none."
             Setting.MenuCustomizing -> "A press selects a row and activates nothing; a held press drags the selected rows into the order kept."
             Setting.DropButtons -> "A button on every element to drop it from the list."
@@ -5008,6 +5020,8 @@ object SearchDomain {
                 Kind.Integer -> emptyList()
                 // Only what the actions section gives its Search window ([actionListRows]).
                 Kind.Action -> emptyList()
+                // Only what a list laid out as a tree gives ([navigationTreeOf]).
+                Kind.Type -> emptyList()
                 Kind.SearchConfiguration -> configurationCategories().map { node ->
                     // Navigable configuration entries come first: hovering one opens its derived children.
                     ItemResult(kind, CONFIGURATION_NODE_PREFIX + node.id, node.label, SettingRole.Group.label)
@@ -5526,7 +5540,7 @@ object SearchDomain {
                         ))
             }
             is ItemResult -> when (result.kind) {
-                Kind.Task, Kind.WorkplaceSetup, Kind.Md, Kind.PresenceEvolution, Kind.MinimumEvolution, Kind.SearchConfiguration, Kind.Context, Kind.Option, Kind.Integer, Kind.Action -> true
+                Kind.Task, Kind.WorkplaceSetup, Kind.Md, Kind.PresenceEvolution, Kind.MinimumEvolution, Kind.SearchConfiguration, Kind.Context, Kind.Option, Kind.Integer, Kind.Action, Kind.Type -> true
                 Kind.Category ->
                     tri(filters.categoryHasRules, state.categoryById(CategoryId(result.id))?.rules?.isNotEmpty() == true)
                 Kind.RestrictivePeriod -> when (filters.periodOrigin) {
@@ -9254,6 +9268,64 @@ object SearchDomain {
         contextDefault(CALENDAR_ADD_CONTEXT).let {
             it.copy(filters = it.filters.copy(calendarAddAtMillis = atMillis), calendarClickMillis = atMillis)
         }
+
+    /**
+     * User rule 2026-12-01: **a list of elements laid out as a tree to navigate** ([Config.navigationTree], while no bar
+     * holds text): what is at its root ([roots]) and what each type node holds ([rowsOf], by the node's key).
+     */
+    data class NavigationTree(val roots: List<Result>, val rowsOf: Map<String, List<Result>>)
+
+    /** The node of a tree to navigate holding the tasks no tree reaches ([navigationTreeOf]). */
+    const val OUT_OF_TREE_TASKS: String = "Tasks in no task tree (deleted)"
+
+    /** The key of the type node holding the rows of [kind] ([Kind.Type]). */
+    fun typeNodeKey(kind: Kind): String = Kind.Type.name + "/" + kind.name
+
+    /**
+     * User rule 2026-12-01 (*"Add anything in the timeline … The global root, then a parent for the periods etc…?"*):
+     * **[rows] — what the list's configuration keeps, in its order — as a tree a new user walks without knowing where to
+     * look.** One root row per type, in the types' order: the tasks are the global root itself ("Task trees", its sub-tree
+     * the live tree, where the user's own grouping is), every other type a node named by its plural ("Restrictive
+     * periods") holding that type's creation row first, then its rows. A type with no row but its creation row keeps that
+     * row at the root: a node of one row is a click for nothing. Null — the list stays flat — when that would leave one
+     * root row or fewer (one type: the tree adds a click and says nothing). Tasks the global root does not reach (deleted
+     * ones: "can be added" offers them, measured 2026-12-01 on a real account) stand under a node of their own,
+     * [OUT_OF_TREE_TASKS].
+     */
+    fun navigationTreeOf(state: SchedulerState, rows: List<Result>): NavigationTree? {
+        val creationOf = rows.filterIsInstance<ItemResult>().filter { it.kind == Kind.Creation }.associateBy { it.id }
+        val byKind = rows.filter { it.kind != Kind.Creation && it.kind != Kind.Type }.groupBy { it.kind }
+        val kinds = Kind.entries.filter { it in byKind || it.name in creationOf }
+        if (kinds.size < 2) return null
+        val roots = ArrayList<Result>()
+        val rowsOf = LinkedHashMap<String, List<Result>>()
+        for (kind in kinds) {
+            val creation = creationOf[kind.name]
+            val own = byKind[kind].orEmpty()
+            when {
+                own.isEmpty() -> roots += creation!!
+                kind == Kind.Task -> {
+                    val (inTree, outOfTree) = own.partition { it is TaskResult && it.inTaskTree }
+                    if (inTree.isNotEmpty()) {
+                        roots += resolve(state, listOf(taskKey(org.example.project.scheduler.model.WellKnownIds.ROOT_TASK)), { emptyMap() })
+                            .ifEmpty { return null }
+                    }
+                    creation?.let { roots += it }
+                    // What the global root does not reach still is a row the list keeps: under a node saying why, in the
+                    // words of the "In a task tree" filter's answer.
+                    if (outOfTree.isNotEmpty()) {
+                        roots += ItemResult(Kind.Type, kind.name, OUT_OF_TREE_TASKS, outOfTree.size.toString())
+                        rowsOf[typeNodeKey(kind)] = outOfTree
+                    }
+                }
+                else -> {
+                    roots += ItemResult(Kind.Type, kind.name, kind.plural.replaceFirstChar { it.uppercase() }, own.size.toString())
+                    rowsOf[typeNodeKey(kind)] = listOfNotNull(creation) + own
+                }
+            }
+        }
+        return NavigationTree(roots, rowsOf)
+    }
 
     /** The kinds of what can be on the calendar at an instant — what the calendar's "edit…" lists. */
     val CALENDAR_AT_KINDS: Set<Kind> = setOf(Kind.Task, Kind.RestrictivePeriod, Kind.Reminder, Kind.Alarm, Kind.Timer)

@@ -2062,6 +2062,20 @@ suggestions before it was ever entered.
   Before it, the answer was the regular expression `^Row 3: d...h` over Facts. Numbered boxes, not a pattern: a slow
   reader sees the places. Its "row N" reads the one `contextRowFacts`; the ▾'s bar finds it by "5th letter" or "starts
   with" (its buttons). `RandomRequestsTest`.
+- **A LIST OF ELEMENTS CAN BE A TREE TO NAVIGATE TOO: THE GLOBAL ROOT, THEN A NODE PER TYPE** (user rule 2026-12-01:
+  *"Add anything in the timeline. What do you think should appear in the 'add' window? The global root, then a parent
+  for the periods etc…?"*; `SearchDomain.navigationTreeOf`, `NavigationTree`, `Kind.Type`, `AddWindowTreeTest`,
+  `docs/new-user-walks.md` § *Add anything to the timeline*). "Tree to navigate" on in a Search window of elements, while
+  no bar holds text, lays **the rows its configuration keeps** out as: the global root ("Task trees", its sub-tree the
+  live tree) where task rows are kept, then each other type a **type node** named by its plural, holding its creation
+  row first and then its rows in the list's order. Typed into, every row flat. A type with its creation row alone keeps
+  it at the root; one type stays flat; tasks no tree reaches stand under "Tasks in no task tree (deleted)" — a row the
+  configuration keeps is never dropped. A type node is no element: no search lists one, it never joins the added
+  elements, its rows carry no ✕ and end on no blank field, and its click on the arrow, double-click and Enter show or
+  hide its rows (`PressDomain.TYPE_NODE_OPENS`). What a node holds reaches the rows through the one reading of children
+  (`elementChildRows`' `typeRows`, which `ElementChildren` and `shownRowOrder` both read). On in the calendar's "add…"
+  (168 flat rows → 6 on a real account); not in the task tree's sub-trees, a picker, a drop-down, the actions section
+  or the added list.
 - **THE ▾'S TREE IS A SEARCH CONFIGURATION, AND NO NODE OF IT IS LONG** (user rule 2026-11-27: *"set to on (and add if
   didn't exist) search configurations for some contexts, so that in some contexts the elements are organized in an
   intuitive tree structure … Make sure there are not lots of elements in one node"*; `Config.navigationTree`,
