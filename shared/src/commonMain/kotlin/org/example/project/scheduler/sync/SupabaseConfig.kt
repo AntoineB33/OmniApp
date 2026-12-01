@@ -49,8 +49,17 @@ data class SupabaseConfig(
             return SupabaseConfig(url, key)
         }
 
-        /** The OmniApp Supabase project. */
-        val DEFAULT =
+        /**
+         * **The server built into the app**: the one `scripts/accounts.env` named when this build was made
+         * (`SUPABASE_URL`, `SUPABASE_ANON_KEY`; `docs/SERVER_SETUP.md` step 6), else [OMNIAPP_PROJECT].
+         */
+        val DEFAULT: SupabaseConfig get() = builtIn(BuiltInServer.BASE_URL, BuiltInServer.ANON_KEY)
+
+        /** The project a build names ([typed]), or [OMNIAPP_PROJECT] when it names none. */
+        fun builtIn(baseUrl: String, anonKey: String): SupabaseConfig = typed(baseUrl, anonKey) ?: OMNIAPP_PROJECT
+
+        /** The OmniApp Supabase project, its author's: built in when the build names no server of its own. */
+        val OMNIAPP_PROJECT =
             SupabaseConfig(
                 baseUrl = "https://itoaqbftjemovkzswiyu.supabase.co",
                 anonKey =

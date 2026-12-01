@@ -195,6 +195,10 @@ one case where it matters is a debug break shorter than a minute (see the caveat
 
 ## Step 2 — Deploy the server half (this is the whole server; there is no worker to host)
 
+**Android, on Windows: put `FCM_SERVICE_ACCOUNT_FILE=<the service-account JSON>` in `scripts\accounts.env` and run
+`scripts\deploy-supabase.bat`: its step [4] (`internal\set-fcm-secret.ps1`) sets the secret the way below that works,
+and refuses a file that is not a service-account key.** By hand:
+
 ```bash
 # Edge Function secrets (one line each; keep the .p8 newlines or use \n):
 supabase secrets set FCM_SERVICE_ACCOUNT="$(cat firebase-service-account.json)"

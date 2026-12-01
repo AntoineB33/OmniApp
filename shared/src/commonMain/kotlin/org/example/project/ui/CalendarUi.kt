@@ -2113,7 +2113,11 @@ private fun ServerChoiceFields(title: String, host: MenuControlHost) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, style = MaterialTheme.typography.labelMedium)
         Text(
-            if (chosen == null) "The server built into the app" else "Your server: " + chosen.baseUrl,
+            if (chosen == null) {
+                "The server built into the app: " + org.example.project.scheduler.sync.SupabaseConfig.DEFAULT.baseUrl
+            } else {
+                "Your server: " + chosen.baseUrl
+            },
             style = small,
         )
         // User rule 2026-11-04: an update that brings a migration needs it deployed on the server.

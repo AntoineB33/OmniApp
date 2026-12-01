@@ -155,6 +155,12 @@ User rule 2026-11-04: OmniApp is shared with a few technical people, **each on a
 public key, `server_choice`, 19.sqm, local-only and device-level), else with the one built into the app
 (`SupabaseConfig.chosen`, read once when the client is built — `App`, and the phone's `SchedulerHolder`).
 
+- **The one built into the app is the one `scripts/accounts.env` names** (`SUPABASE_URL` + `SUPABASE_ANON_KEY`, the
+  two lines the scripts read), generated at build time (`:shared:generateBuiltInServer` → `BuiltInServer`); neither
+  set, the OmniApp project (`SupabaseConfig.OMNIAPP_PROJECT`); one set alone fails the build. So the desktop and the
+  phone built from one checkout start on its owner's server — its first guest account is made there, nothing typed
+  on either Settings page (user 2026-12-01, `docs/GETTING_STARTED.md`). `BuiltInServerTest`.
+
 - **A choice takes effect at the next start.** An account lives on the server it was made on: choosing another drops
   this one's session (`SchedulerSyncEngine.serverChosen`, the local data stays) and cuts the client off
   (`RemoteSnapshotClient.offline`) — no sync, no guest account, no sign-in, no Refresh reaches the old server until the

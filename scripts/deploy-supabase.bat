@@ -26,8 +26,8 @@ REM  SUPABASE_DB_PASSWORD / SUPABASE_PROJECT_REF in scripts/accounts.env to
 REM  let it link/push without prompting.
 REM
 REM  Step [3] needs SUPABASE_SERVICE_ROLE_KEY in accounts.env (secret; never
-REM  committed). Only the Edge Function's FCM_/APNS_ secrets (supabase secrets
-REM  set ...) and native push-token registration remain manual follow-ups.
+REM  committed); step [4] FCM_SERVICE_ACCOUNT_FILE. Only the iOS APNS_ secrets
+REM  remain a manual `supabase secrets set`.
 REM  Location: <project-root>\scripts\deploy-supabase.bat
 REM =====================================================================
 
@@ -114,10 +114,21 @@ if defined SUPABASE_SERVICE_ROLE_KEY (
   echo       set it - docs\SERVER_SETUP.md step 6.^)
 )
 
+REM ---- [4] The phone's push credential (optional) --------------------
+REM  FCM_SERVICE_ACCOUNT_FILE in accounts.env names the Firebase service-account JSON; the secret is set
+REM  from it the one way that works on Windows (internal\set-fcm-secret.ps1). Unset: left as it is.
+if defined FCM_SERVICE_ACCOUNT_FILE (
+  echo [4] Setting the phone's push credential ^(FCM_SERVICE_ACCOUNT^)...
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%internal\set-fcm-secret.ps1"
+  if errorlevel 1 (echo [x] setting FCM_SERVICE_ACCOUNT failed.& goto :fail)
+) else (
+  echo [4] Skipping the phone's push credential - FCM_SERVICE_ACCOUNT_FILE not set in accounts.env.
+  echo     ^(Without it the phone does not speak at the end of a break taken away from every screen:
+  echo     docs\GETTING_STARTED.md step 5.^)
+)
+
 echo.
-echo [OK] Supabase schema + Edge Function deployed.
-echo      Still native-only follow-ups: the Edge Function's FCM_/APNS_ secrets
-echo      ^(supabase secrets set ...^) and each phone registering its push token.
+echo [OK] Supabase schema + Edge Functions deployed.
 
 endlocal
 exit /b 0

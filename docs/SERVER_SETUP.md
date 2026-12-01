@@ -72,16 +72,22 @@ A browser page asks you to authorize the CLI.
 
 ## 6. Fill `scripts\accounts.env`
 
-Copy `scripts\accounts.env.example` to `scripts\accounts.env`, open it, and set these four lines (remove their `#`):
+Copy `scripts\accounts.env.example` to `scripts\accounts.env`, open it, and set these six lines (remove their `#`):
 
 | Line | Where to find it |
 | --- | --- |
+| `SUPABASE_URL=` | `https://<ref>.supabase.co` (**Project Settings → API** or **Data API**: "Project URL"). |
+| `SUPABASE_ANON_KEY=` | The `anon` / `public` key, on the same page as the `service_role` key. Public: it is built into the app. |
 | `SUPABASE_PROJECT_REF=` | Your project's URL is `https://<ref>.supabase.co`: the `<ref>` part. Also under **Project Settings → General**. |
 | `SUPABASE_DB_PASSWORD=` | The database password from step 2. |
 | `SUPABASE_SERVICE_ROLE_KEY=` | **Project Settings → API Keys** → the `service_role` key. If the page has a **Legacy API keys** tab, use the long `eyJ…` key there, not a new `sb_secret_…` one. |
 | `EDGE_BASE_URL=` | `https://<ref>.functions.supabase.co` |
 
 The `ACC1_…` to `ACC3_…` lines are for the developer's test accounts: you can leave them as they are.
+
+**`SUPABASE_URL` and `SUPABASE_ANON_KEY` are built into the app**: every app you build from this folder — the desktop,
+the phone — starts on your server, with nothing to type on its Settings page (step 9 is then only a check). Set both
+or neither: one alone stops the build with a message saying so.
 
 The `service_role` key is **not** optional any more: the deploy uses it to schedule the server's daily clean-up jobs
 (old tombstones, the job log, and forgetting the oldest history near the limit). Without it, the database grows
@@ -114,6 +120,11 @@ gradlew :desktopApp:run
 The first build downloads its tools and takes several minutes.
 
 ## 9. Point the app at your server
+
+**Built from this folder after step 6: nothing to do.** The **Server** section of the Settings page reads *"The server
+built into the app: https://<ref>.supabase.co"*: check it is yours, and go to step 10.
+
+Only an app built elsewhere (without your `accounts.env`) is pointed at your server by hand:
 
 1. In the app, open the **Settings** page (the page button at the top of the left-side menu).
 2. In **Server**, enter:
@@ -154,11 +165,13 @@ app needs.
 
 ## 12. The phone (optional)
 
-Build the Android app (`gradlew :androidApp:assembleDebug`, which needs the Android SDK: see the README), install it,
-and set **Server** on the phone's Settings page the same way.
+Plug the phone in with USB debugging on and run `gradlew tryAndroid` (it needs the Android SDK: see the README). The
+app it installs is already on your server (step 6); sign in there with the same account.
 
-The phone's pause-end voice cue also needs Firebase (Android) or APNs (iOS) credentials set as Edge Function secrets:
-see [`PAUSE_CUE_DELIVERY.md`](PAUSE_CUE_DELIVERY.md). Everything else works without them.
+The phone's pause-end voice cue also needs Firebase: your own `androidApp\google-services.json`, and
+`FCM_SERVICE_ACCOUNT_FILE` in `accounts.env`, which `deploy-supabase.bat` sets on the server (step [4]). Step by step:
+[`GETTING_STARTED.md`](GETTING_STARTED.md) § *6. The phone*. iOS (APNs): [`PAUSE_CUE_DELIVERY.md`](PAUSE_CUE_DELIVERY.md).
+Everything else works without them.
 
 ## When something goes wrong
 

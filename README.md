@@ -164,6 +164,9 @@ The `scripts/` folder holds the maintainer's Windows tools for testing several a
 
 ## Usage
 
+**New here?** [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md) walks from the git URL to an account, two tasks, the
+calendar planned on the desktop and the phone saying when a break is over — what to think and where to click.
+
 Launch the desktop app. It opens on the **Task Scheduler** page with an empty tree and a guest account already created — there is no sign-up step and no signed-out mode. The button in the **top-left corner** is the page selector (Task Scheduler, Claude Code logs, Settings). The lateral menu starts with **Search**, the sound switches (**Mute all sound**, **Voice**, **Notifications**), **Task trees** (the tree itself), **History units**, **Life context**, **Calendar**, then **Look away now**, **Switch task**, **Sleep / Work** and **I'm away**; right-click it to customize it. Every action, with real-life examples and the ways back from a mistake: [`docs/USER_ACTIONS.md`](docs/USER_ACTIONS.md).
 
 ### Build your task tree
@@ -199,7 +202,7 @@ Everything else is an element of the **Search** window, made from its kind's "Ne
 
 Sign in with the same account on another device and both stay current automatically — pushes are debounced, pulls arrive over a live subscription, and simultaneous edits on two devices are merged rather than one clobbering the other. Pressing **Sync** is only a force-now fallback.
 
-The server half is your own free Supabase project, set up once and chosen on the Settings page (**Server**): follow [`docs/SERVER_SETUP.md`](docs/SERVER_SETUP.md). The app says on that page when an update needs `scripts/deploy-supabase.bat` run against it. [`docs/PAUSE_CUE_DELIVERY.md`](docs/PAUSE_CUE_DELIVERY.md) covers the Firebase/APNs setup for the phone push cue.
+The server half is your own free Supabase project, set up once and named in `scripts/accounts.env`, which builds it into the apps (or chosen on the Settings page, **Server**): follow [`docs/SERVER_SETUP.md`](docs/SERVER_SETUP.md). The app says on that page when an update needs `scripts/deploy-supabase.bat` run against it. [`docs/PAUSE_CUE_DELIVERY.md`](docs/PAUSE_CUE_DELIVERY.md) covers the Firebase/APNs setup for the phone push cue.
 
 ---
 
@@ -273,6 +276,7 @@ Helpers in `scripts/internal/` are **not run by hand**: `account_db_admin.py` (c
 | [`CLAUDE.md`](CLAUDE.md) | The active invariants — what you must not break. Read before changing the scheduler, the sync engine or anything persisted. |
 | [`docs/adr/`](docs/adr/README.md) | Architecture decision records: *why* each invariant exists, what was tried first, and the post-mortems behind it. |
 | [`CHANGELOG.md`](CHANGELOG.md) | Dated log of what changed when, including every Supabase and SQLite migration. |
+| [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md) | A new user's first hour: server, account, two tasks, the calendar, the phone's break-end voice. |
 | [`docs/SERVER_SETUP.md`](docs/SERVER_SETUP.md) | Your own free Supabase server, step by step, and how to point the app at it. |
 | [`docs/SCRIPTS.md`](docs/SCRIPTS.md) | The `scripts/` entry points: state dirs, fast-break variants, deploy gotchas. |
 | [`docs/PAUSE_CUE_DELIVERY.md`](docs/PAUSE_CUE_DELIVERY.md) | Runbook for the cross-device break-cue push chain. |

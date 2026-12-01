@@ -522,14 +522,15 @@ class TaskSchedulerViewModel(
      * its remote data; nothing is deleted. Errors surface via [syncState].
      */
     fun signIn(email: String, password: String) =
-        saveScope.launch { runCatching { syncEngine?.signIn(email, password) } }
+        saveScope.launch { runCatching { syncEngine?.signIn(usernameToEmail(email), password) } }
 
     /**
      * "Create an account" (PRD §5). On the guest account this device is normally on, this gives THAT account
      * the email + password: same account, same data, now reachable from other devices. Errors via [syncState].
+     * Like [signIn], it takes a user name as well as an email: [usernameToEmail], the mapping the scripts use too.
      */
     fun createAccount(email: String, password: String) =
-        saveScope.launch { runCatching { syncEngine?.createAccount(email, password) } }
+        saveScope.launch { runCatching { syncEngine?.createAccount(usernameToEmail(email), password) } }
 
     /**
      * Signs out and lands on a fresh **guest** account (PRD §5: the app is always connected to one). Any
