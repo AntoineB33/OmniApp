@@ -24,7 +24,8 @@ Check here before assuming the code matches the docs.
   to default"), task colour, optional-row renaming and chart are rows too; a percentage's click opens the Search window
   with its actions section alone. Then (*"… a pop-up window is a window with the header hidden, is stuck to the caller
   and doesn't appear in the system tray"*): that click opens a pop-up window (`WeightsPopup`), and `popups.md` §
-  *Vocabulary* defines the word.
+  *Vocabulary* defines the word. Then (*"do both"*): a relative-priority chain cell's percentage opens the same pop-up,
+  and the default sub-tree's percentages open the template's table in a pop-up window (`PriorityWeightWindow(popup)`).
 
 ### Taken out of a tree is not deleted; a task's actions wipe it out — 2026-12-01
 

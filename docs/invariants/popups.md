@@ -28,8 +28,11 @@ a task row's percentage (`WeightsPopup`, below).
   the priority weights table in a pop-up window that only shows the actions section"*; `WeightsPopup`,
   `LocalWeightsPopup`, `WEIGHTS_POPUP_PARTS`, `PriorityWeightRowsTest`): the task of the row added, its "Priority weights"
   row pinned, the header, the search and the added elements removed; the percentage menu's "priority weights" opens the
-  same. Provided to the trees drawn in a Search window; elsewhere (the default sub-tree's tree, a relative-priority
-  chain) the click opens the window it did.
+  same. Everywhere a task cell's percentage is drawn (user 2026-12-01, *"do both"*; `LocalWeightsPopup`): the trees
+  drawn in a Search window and a relative-priority chain over the account (`rememberAccountWeightsPopups`), and the
+  default sub-tree's tree and its relative-priority chains (`rememberTemplateWeightsPopups`) — the template's tables,
+  which no Search window lists, drawn by `PriorityWeightWindow(popup = true)`: the table, its chart and Cancel, no
+  frame.
 
 ## There is ONE sort of window
 

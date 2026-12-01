@@ -36,11 +36,12 @@ Global rules that always apply: `CLAUDE.md`.
   - **A click on a task row's percentage opens it in a POP-UP WINDOW showing its actions section alone** (user
     2026-12-01: *"it opens the priority weights table in a pop-up window that only shows the actions section"*, and *"a
     pop-up window is a window with the header hidden, is stuck to the caller and doesn't appear in the system tray"*;
-    `WeightsPopup`, `popups.md` § *Vocabulary*). Where no pop-up can be given (the default sub-tree's tree, a
-    relative-priority chain) the click opens the Search window with the row pinned, its actions section alone
-    (`openWeightSearch`).
-  - The floating `PriorityWeightWindow` (table, chart, task-cell rows, below) stays only for the **default sub-tree's**
-    tables, which no Search window lists; the bullets below describe it.
+    `WeightsPopup`, `popups.md` § *Vocabulary*) — a relative-priority chain's cell too; the default sub-tree's rows and
+    chains open the template's table in a pop-up window (`PriorityWeightWindow(popup = true)`). Only a percentage drawn
+    where no `LocalWeightsPopup` is given falls back to the Search window with the row pinned (`openWeightSearch`).
+  - `PriorityWeightWindow` (table, chart, task-cell rows, below) stays only for the **default sub-tree's** tables,
+    which no Search window lists — a pop-up window from a template row's percentage, a window from a ☆ button kept
+    from before; the bullets below describe it.
 - Editing scales **percentages** by one common factor, solved by bisection on the measured tree — not by a
   closed form.
 - **A factor first, an added term only where no factor lands.** `setChainsShare` is two stages. A factor

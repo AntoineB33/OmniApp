@@ -1579,8 +1579,6 @@ internal fun priorityWeightTableValue(
  * PRD §5: everything the priority-weight window can edit about one sub-list — the column headers and each
  * listed cell's weight row. Captured when the window opens so **Cancel** can put it all back.
  */
-    // User rule 2026-12-01: an account's table is the "Priority weights" action's rows ([priorityWeightSubRows]); this
-    // window is the default sub-tree's alone.
 private data class WeightTableSnapshot(
     val weightColumns: List<Double>,
     val cellWeights: Map<CellId, List<Double>>,
@@ -1617,7 +1615,14 @@ internal fun PriorityWeightWindow(
     onIntent: (SchedulerIntent) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * User 2026-12-01: drawn as a POP-UP WINDOW (`popups.md` § *Vocabulary*) — no frame and so no header, stuck to the
+     * percentage it hangs from ([org.example.project.ui.WithWeightsPopup]), no tab in the window bar.
+     */
+    popup: Boolean = false,
 ) {
+    // User rule 2026-12-01: an account's table is the "Priority weights" action's rows ([priorityWeightSubRows]); this
+    // window is the default sub-tree's alone.
     val list = state.lists[listId] ?: return
     val taskHues = rememberTaskHues(state, TaskHueMemo.account)
     val taskColors = remember(taskHues) { TaskPalette.sheetColors(taskHues) }
@@ -1968,6 +1973,49 @@ internal fun PriorityWeightWindow(
                     },
                     modifier = Modifier.width(220.dp).verticalScrollWithBar(rememberScrollState()),
                 )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                // PRD §5 Cancel: back to the table this window opened on, as one undoable content delta.
+                TextButton(
+                    onClick = {
+                        onIntent(
+                            SchedulerIntent.RestorePriorityWeights(
+                                listId = listId,
+                                weightColumns = openedTable.weightColumns,
+                                cellWeights = openedTable.cellWeights,
+                                defaultWeights = openedTable.defaultWeights,
+                            )
+                        )
+                    },
+                    enabled = tableEdited,
+                ) {
+                    Text("Cancel")
+                }
+            }
+        }
+    }
+    if (popup) {
+        val size = org.example.project.ui.contextSize("Priority weights pop-up")
+        Box(keyed.width(size.widthDp.dp).heightIn(max = size.heightDp.dp)) { content() }
+        return
+    }
+    AppWindowFrame(
+        title = "Priority weights",
+        state = rememberWindowFrameState(PRIORITY_WEIGHTS_FRAME_ID),
+        onClose = onDismiss,
+        sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Priority weights"),
+        // Its rows ARE task cells (PRD §4), so it answers keystrokes itself and takes the keyboard off the
+        // tree while it is the focused window.
+        claimsKeyboard = true,
+        modifier = keyed,
+        content = { content() },
+    )
+}
+
+/** User rule 2026-11-20: how tall the relative priority stands inside a task's actions. */
+internal val EMBEDDED_PRIORITY_MAX_HEIGHT = 480.dp
+
 /**
  * User rule 2026-12-01 (*"when it can be rows it must be rows"*, asked of the weight table): **the "Priority weights" action
  * lists each table as rows under it** — of each sub-list an added task stands in ("Under …" a row of its own where there

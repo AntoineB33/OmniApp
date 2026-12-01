@@ -1630,6 +1630,8 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.TaskRelativePriority -> {
             val cells = SearchDomain.addedTaskCells(state, added)
             if (cells.isEmpty()) NoteText("No added task stands in the tree")
+            // User 2026-12-01: a chain cell's percentage opens its sub-list's weights in a pop-up window ([WeightsPopup]).
+            androidx.compose.runtime.CompositionLocalProvider(LocalWeightsPopup provides rememberAccountWeightsPopups(state)) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (cellId in cells) androidx.compose.runtime.key(cellId) {
                     if (cells.size > 1) NoteText(SchedulerDomain.taskTitleLabel(state, state.cells[cellId]?.taskId))
@@ -1643,6 +1645,7 @@ private fun AddedActionBlocks(
                         embedded = true,
                     )
                 }
+            }
             }
         }
         // User rule 2026-11-16: the evolution of a task's presence ratio target and minimum length, formulas of the instant.

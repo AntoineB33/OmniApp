@@ -106,6 +106,38 @@ class PriorityWeightRowsTest {
         assertEquals(SearchDomain.actionRowId(added, AddedAction.TaskPriorityWeights), request.config.pinnedActionRow)
     }
 
+    /**
+     * User 2026-12-01: the default sub-tree's rows open their table in a pop-up window too — no Search window lists the
+     * template, so the pop-up draws the table itself, without the window's frame and so without its header.
+     */
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.ui.InternalComposeUiApi::class)
+    @Test
+    fun the_templates_percentage_opens_its_table_in_a_pop_up_window_with_no_header() {
+        val cell = account.cells.values.first { it.taskId == alpha }.id
+        var has = false
+        val scene = onEdt {
+            ImageComposeScene(900, 600, density = Density(1f)) {
+                androidx.compose.material3.MaterialTheme {
+                    val popups = org.example.project.ui.rememberTemplateWeightsPopups(account) {}
+                    has = popups.has(cell)
+                    popups.draw(cell)
+                }
+            }
+        }
+        val texts = try {
+            repeat(3) { onEdt { scene.render() } }
+            onEdt {
+                scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                    .mapNotNull { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString { it.text } }
+            }
+        } finally {
+            onEdt { scene.close() }
+        }
+        assertTrue(has, "the cell's table is known")
+        assertTrue("Cancel" in texts && "default" in texts, "the table drawn: $texts")
+        assertTrue("Priority weights" !in texts, "no header: $texts")
+    }
+
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.ui.InternalComposeUiApi::class)
     private fun drawnTexts(initial: SearchDomain.Config, width: Int = 1300, height: Int = 800): List<Pair<String, androidx.compose.ui.geometry.Rect>> {
         val scene = onEdt {

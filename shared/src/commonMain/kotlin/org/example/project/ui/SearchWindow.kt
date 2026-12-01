@@ -3553,6 +3553,42 @@ internal fun WeightsPopup(state: SchedulerState, cellId: CellId) {
     )
 }
 
+/** The account's weights pop-ups ([WeightsPopup]) over [state], kept across its changes. */
+@Composable
+internal fun rememberAccountWeightsPopups(state: SchedulerState): WeightsPopups {
+    val latest by rememberUpdatedState(state)
+    return remember { WeightsPopups(has = { latest.cells[it]?.taskId != null }, draw = { WeightsPopup(latest, it) }) }
+}
+
+/**
+ * User 2026-12-01: **the default sub-tree's weights pop-ups** — its tables are the template's, which no Search window
+ * lists, so the pop-up window draws the table itself ([PriorityWeightWindow]'s `popup`) over [state], the template's, its
+ * edits sent by [onIntent].
+ */
+@Composable
+internal fun rememberTemplateWeightsPopups(state: SchedulerState, onIntent: (SchedulerIntent) -> Unit): WeightsPopups {
+    val latest by rememberUpdatedState(state)
+    val latestIntent by rememberUpdatedState(onIntent)
+    return remember {
+        WeightsPopups(
+            has = { cellId -> latest.cells[cellId]?.parentListId?.let { latest.lists[it] } != null },
+            draw = { cellId ->
+                val listId = latest.cells[cellId]?.parentListId
+                if (listId != null) {
+                    org.example.project.scheduler.ui.PriorityWeightWindow(
+                        state = latest,
+                        listId = listId,
+                        priorities = remember(latest.tasks, latest.cells, latest.lists) { SchedulerDomain.absoluteTaskPriorities(latest) },
+                        onIntent = { latestIntent(it) },
+                        onDismiss = {},
+                        popup = true,
+                    )
+                }
+            },
+        )
+    }
+}
+
 /** [row] hanging [popups]' pop-up for [cellId], opened by a click on it or by raising [ask]; [row] alone where [popups] is null. */
 @Composable
 internal fun WithWeightsPopup(popups: WeightsPopups?, cellId: CellId, ask: Int, row: @Composable () -> Unit) {
@@ -4721,8 +4757,7 @@ private fun SearchSubtree(
         }
     }
     // User 2026-12-01: a row's percentage opens its sub-list's weights in a pop-up stuck to it ([WeightsPopup]).
-    val weightsState by rememberUpdatedState(state)
-    val weightsPopups = remember { WeightsPopups(has = { weightsState.cells[it]?.taskId != null }, draw = { WeightsPopup(weightsState, it) }) }
+    val weightsPopups = rememberAccountWeightsPopups(state)
     androidx.compose.runtime.CompositionLocalProvider(LocalWeightsPopup provides weightsPopups) {
         TaskTreeView(
             state = projected,

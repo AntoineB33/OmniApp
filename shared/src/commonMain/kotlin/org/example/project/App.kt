@@ -5002,6 +5002,9 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     // User rule 2026-11-25: what the Default sub-tree window showed, the Default sub-tree setting's action now.
                     org.example.project.ui.LocalDefaultSubtreeContent provides {
                         var treeFocused by remember { mutableStateOf(false) }
+                        // User 2026-12-01: a template row's percentage opens its table in a pop-up window stuck to it.
+                        val templateWeights = org.example.project.ui.rememberTemplateWeightsPopups(popupStateOf(true), popupDispatchOf(true))
+                        CompositionLocalProvider(org.example.project.ui.LocalWeightsPopup provides templateWeights) {
                         org.example.project.ui.DefaultSubtreeTree(
                             state = schedulerState,
                             onIntent = { vm.dispatch(it) },
@@ -5017,6 +5020,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                             onSetEditCategory = { categoryWindows.setFrom(template = true, it) },
                             onSetDeepCopyCell = { deepCopyWindows.setFrom(template = true, it) },
                         )
+                        }
                     },
                     // User rule 2026-11-25: what the Online window showed, the Online app setting's action now.
                     org.example.project.ui.LocalOnlineContent provides {
@@ -5086,6 +5090,11 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         if (popupState.cells[cellId]?.taskId == null) {
                             close()
                         } else {
+                            // User 2026-12-01: a chain cell's percentage opens its sub-list's weights in a pop-up window.
+                            val chainWeights =
+                                if (template) org.example.project.ui.rememberTemplateWeightsPopups(popupState, popupDispatch)
+                                else org.example.project.ui.rememberAccountWeightsPopups(popupState)
+                            CompositionLocalProvider(org.example.project.ui.LocalWeightsPopup provides chainWeights) {
                             RelativePriorityWindow(
                                 state = popupState,
                                 cellId = cellId,
@@ -5099,6 +5108,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                 onOpenRelativePriority = { if (template) relativeWindows.open(TreeObject(it, true)) else openRelativeSearch(it) },
                                 modifier = Modifier.align(Alignment.Center),
                             )
+                            }
                         }
                     }
 
