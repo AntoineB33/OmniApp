@@ -3391,7 +3391,12 @@ internal fun TaskRow(
                 // priority-weight window (the editable table plus a chart of the sub-list's priorities),
                 // and RIGHT-clicking it opens the percentage's own two-option menu instead of the cell's
                 // "edit / copy / deep copy" one — the press is consumed here so the row never sees it.
+                // User 2026-12-01: in a tree drawn in a Search window, the click opens the weights in a pop-up stuck to the
+                // percentage ([org.example.project.ui.WeightsPopup]), as does the menu's "priority weights" ([weightsAsk]).
+                val weightsPopups = org.example.project.ui.LocalWeightsPopup.current?.takeIf { priorityLabel != null && it.has(cellId) }
+                var weightsAsk by remember { mutableStateOf(0) }
                 val percentPart: @Composable () -> Unit = {
+                org.example.project.ui.WithWeightsPopup(weightsPopups, cellId, weightsAsk) {
                 Box(
                     modifier = Modifier
                         .width(if (org.example.project.ui.LocalTightRowColumns.current) org.example.project.ui.TIGHT_PERCENT_WIDTH else PERCENT_COLUMN_WIDTH)
@@ -3401,7 +3406,8 @@ internal fun TaskRow(
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
-                                        onClick = onTogglePriorityWeights,
+                                        // The pop-up opens on the release ([org.example.project.ui.HoverPopupRow]).
+                                        onClick = if (weightsPopups != null) ({}) else onTogglePriorityWeights,
                                     )
                                     // The press stops here, so this column has to select the cell on its
                                     // own — the row's handler never sees it.
@@ -3432,10 +3438,13 @@ internal fun TaskRow(
                             onDismiss = { priorityMenuOpen = false },
                             actions = listOf(
                                 org.example.project.ui.MenuAction("relative priority") { onOpenRelativePriority() },
-                                org.example.project.ui.MenuAction("priority weights") { onTogglePriorityWeights() },
+                                org.example.project.ui.MenuAction("priority weights") {
+                                    if (weightsPopups != null) weightsAsk++ else onTogglePriorityWeights()
+                                },
                             ),
                         )
                     }
+                }
                 }
                 }
                 // PRD §10: the task's minimum-time field sits just to the right of the percentage. It

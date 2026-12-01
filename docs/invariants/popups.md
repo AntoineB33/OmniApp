@@ -5,6 +5,32 @@ Global rules that always apply: `CLAUDE.md`.
 
 ---
 
+## Vocabulary: a pop-up window
+
+User rule 2026-12-01 (*"Make sure that in the vocabulary of the project, a pop-up window is a window with the header
+hidden, is stuck to the caller and doesn't appear in the system tray."*). In this project's words — code, docs, commit
+messages — **a pop-up window** is a window that:
+
+1. **has its header hidden** (no title, no head buttons: `SearchSplits.headerRemoved`; its background menu's "Show
+   header" turns it into a window, below);
+2. **is stuck to its caller** — the row, button, field or percentage it was opened from (§ *…and it is STUCK TO ITS
+   ROW*; `HoverPopupRow`, `AppDropdownMenu`'s anchor);
+3. **has no tab in the system tray**, the window bar (`WindowBar`): it is drawn inside the window of its caller
+   (`RegisterEmbeddedSearch`, "a window drawn inside another has no tab in the window bar").
+
+A window missing any of the three is **a window**, not a pop-up window — a Search window opened in the window bar with
+its search and added elements hidden (`SearchSplits.actionsOnly`) is a window showing its actions section alone. A
+request for a pop-up window is met by all three. The pop-up windows: the blank row ending a list of children
+(`ChildSearchPopup`), a row's button's (`ButtonSearchPopup`), a field's (`PopupSearchField`), the ▾ configurations, and
+a task row's percentage (`WeightsPopup`, below).
+
+- **A click on a task row's percentage opens its "Priority weights" in a pop-up window** (user 2026-12-01: *"it opens
+  the priority weights table in a pop-up window that only shows the actions section"*; `WeightsPopup`,
+  `LocalWeightsPopup`, `WEIGHTS_POPUP_PARTS`, `PriorityWeightRowsTest`): the task of the row added, its "Priority weights"
+  row pinned, the header, the search and the added elements removed; the percentage menu's "priority weights" opens the
+  same. Provided to the trees drawn in a Search window; elsewhere (the default sub-tree's tree, a relative-priority
+  chain) the click opens the window it did.
+
 ## There is ONE sort of window
 
 `ui/WindowFrame.kt`, `ui/PopupWindows.kt`. Every window of the app — a lateral-menu window, a task's edit

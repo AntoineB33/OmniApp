@@ -22,7 +22,9 @@ Check here before assuming the code matches the docs.
   any advantages … When the user clicks on the absolute priority … a pop-up window that only shows the actions
   section"*): a row's controls scroll sideways at their own width; the window's column menu ("add to the right", "reset
   to default"), task colour, optional-row renaming and chart are rows too; a percentage's click opens the Search window
-  with its actions section alone.
+  with its actions section alone. Then (*"… a pop-up window is a window with the header hidden, is stuck to the caller
+  and doesn't appear in the system tray"*): that click opens a pop-up window (`WeightsPopup`), and `popups.md` §
+  *Vocabulary* defines the word.
 
 ### Taken out of a tree is not deleted; a task's actions wipe it out — 2026-12-01
 

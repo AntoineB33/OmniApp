@@ -3512,6 +3512,57 @@ internal fun ButtonSearchPopup(key: String, state: SchedulerState, onIntent: (Sc
 }
 
 /**
+ * User 2026-12-01: *"When the user clicks on the absolute priority on the task row, it opens the priority weights table in a
+ * pop-up window that only shows the actions section"* — what a tree drawn in a Search window hands its rows' percentage
+ * ([LocalWeightsPopup]): whether the cell's task is known here ([has]) and the pop-up itself ([WeightsPopup]).
+ */
+internal class WeightsPopups(val has: (CellId) -> Boolean, val draw: @Composable (CellId) -> Unit)
+
+/** The pop-up a task row's percentage opens ([WeightsPopups]); null where none can be: the row opens its window instead. */
+internal val LocalWeightsPopup = androidx.compose.runtime.compositionLocalOf<WeightsPopups?> { null }
+
+/**
+ * User 2026-12-01: **the "Priority weights" of the task of [cellId] in a pop-up window** — a Search window with its header,
+ * its search and its added elements removed, its actions section alone, the task added and its "Priority weights" row
+ * pinned. A pop-up window (`popups.md` § *Vocabulary*): no header, stuck to its caller (the percentage, [HoverPopupRow]),
+ * no tab in the window bar (drawn inside another, [RegisterEmbeddedSearch]).
+ */
+@Composable
+internal fun WeightsPopup(state: SchedulerState, cellId: CellId) {
+    val search = LocalEmbeddedSearch.current ?: return
+    val task = state.cells[cellId]?.taskId ?: return
+    val opened = remember(cellId, task) {
+        val keys = listOf(SearchDomain.Kind.Task.name + "/" + task.value)
+        val rows = SearchDomain.resolve(state, keys, { emptyMap() })
+        SearchDomain.pinnedElementConfig(keys, setOf(SearchDomain.Kind.Task), SearchDomain.actionRowId(rows, SearchDomain.AddedAction.TaskPriorityWeights))
+    }
+    var config by remember(opened) { mutableStateOf(opened) }
+    val id = embeddedSearchId("priority weights of:" + cellId.value)
+    var parts by rememberKeptParts(id, WEIGHTS_POPUP_PARTS)
+    RegisterEmbeddedSearch(id, "Priority weights", config, open = true, saved = false, set = { config = it }, parts = parts)
+    search(
+        EmbeddedSearchRequest(
+            config = config,
+            onConfigChange = { config = it },
+            onDrop = null,
+            splits = parts,
+            onSplitsChange = { parts = it },
+            openedConfig = opened,
+        ),
+        contextSize("Priority weights pop-up").let { Modifier.width(it.widthDp.dp).height(it.heightDp.dp) },
+    )
+}
+
+/** [row] hanging [popups]' pop-up for [cellId], opened by a click on it or by raising [ask]; [row] alone where [popups] is null. */
+@Composable
+internal fun WithWeightsPopup(popups: WeightsPopups?, cellId: CellId, ask: Int, row: @Composable () -> Unit) {
+    if (popups == null) row() else HoverPopupRow(popup = { popups.draw(cellId) }, ask = ask, opensOnHover = false, row = row)
+}
+
+/** What the weights pop-up shows of itself as it opens: no header, its actions section alone. */
+internal val WEIGHTS_POPUP_PARTS: SearchSplits = SearchSplits.actionsOnly(SearchSplits(headerRemoved = true))
+
+/**
  * User rule 2026-11-12: **a row of a Search window's list with its drop button** at its right ([drop]; none drawn while it
  * is null), the app's cross ([CrossButton]) — the row keeps the rest of the width.
  */
@@ -4669,55 +4720,60 @@ private fun SearchSubtree(
             runCatching { treeFocus.requestFocus() }
         }
     }
-    TaskTreeView(
-        state = projected,
-        focusRequester = treeFocus,
-        priorities = priorities,
-        onIntent = { intent ->
-            when (intent) {
-                // App-wide: the history stacks and the window focus are no tree's.
-                is SchedulerIntent.Undo, is SchedulerIntent.Redo,
-                is SchedulerIntent.UndoAll, is SchedulerIntent.RedoAll,
-                is SchedulerIntent.UndoSelection, is SchedulerIntent.RedoSelection,
-                is SchedulerIntent.UndoPosition, is SchedulerIntent.RedoPosition,
-                is SchedulerIntent.UndoFocus, is SchedulerIntent.RedoFocus,
-                is SchedulerIntent.FocusWindow,
-                -> onIntent(intent)
-                else -> {
-                    // By the gesture, not by the focus: a sub-tree that already holds the keyboard gains none.
-                    onTakeSelection()
-                    onIntent(SchedulerIntent.InSearchSubtree(intent, listId, readOnly, window))
+    // User 2026-12-01: a row's percentage opens its sub-list's weights in a pop-up stuck to it ([WeightsPopup]).
+    val weightsState by rememberUpdatedState(state)
+    val weightsPopups = remember { WeightsPopups(has = { weightsState.cells[it]?.taskId != null }, draw = { WeightsPopup(weightsState, it) }) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalWeightsPopup provides weightsPopups) {
+        TaskTreeView(
+            state = projected,
+            focusRequester = treeFocus,
+            priorities = priorities,
+            onIntent = { intent ->
+                when (intent) {
+                    // App-wide: the history stacks and the window focus are no tree's.
+                    is SchedulerIntent.Undo, is SchedulerIntent.Redo,
+                    is SchedulerIntent.UndoAll, is SchedulerIntent.RedoAll,
+                    is SchedulerIntent.UndoSelection, is SchedulerIntent.RedoSelection,
+                    is SchedulerIntent.UndoPosition, is SchedulerIntent.RedoPosition,
+                    is SchedulerIntent.UndoFocus, is SchedulerIntent.RedoFocus,
+                    is SchedulerIntent.FocusWindow,
+                    -> onIntent(intent)
+                    else -> {
+                        // By the gesture, not by the focus: a sub-tree that already holds the keyboard gains none.
+                        onTakeSelection()
+                        onIntent(SchedulerIntent.InSearchSubtree(intent, listId, readOnly, window))
+                    }
                 }
-            }
-        },
-        keyboardActive = focused,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = SUBTREE_MAX_HEIGHT)
-            // Under no row of its own, just right of the line the content box draws under the action's arrow, as a cell's
-            // children stand right of theirs.
-            .padding(start = if (underRow) 0.dp else 2.dp)
-            .onFocusChanged { onFocus(it.hasFocus) },
-        onSetWeightWindow = onSetWeightWindow,
-        onSetRelativeWindow = onSetRelativeWindow,
-        onSetEditTask = { it?.let(onOpenTaskEdit) },
-        onSetEditCategory = { it?.let(onOpenCategory) },
-        onSetDeepCopyCell = { it?.let(onDeepCopyCell) },
-        onGoToTaskTree = onGoToTaskTree,
-        onAddTasks = onAddTasks,
-        clipTopWindowY = clipTop,
-        onPinnedParent = onNestedPin,
-        scrollOuterBy = scrollListBy,
-        outerBandPx = with(LocalDensity.current) { RESULT_ROW_HEIGHT.toPx() },
-        refocusWindow = null,
-        // A task is the same colour here, in the tree and on the calendar, and a Change Task row is named from
-        // the tree — both read off the LIVE state, not off the sub-tree this row re-roots it at.
-        colorSource = state,
-        namingSource = state,
-        baseDepth = if (underRow) 1 else 0,
-        onWalkPastEdge = onWalkPastEdge,
-        onWalkToHolder = onWalkToHolder,
-    )
+            },
+            keyboardActive = focused,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = SUBTREE_MAX_HEIGHT)
+                // Under no row of its own, just right of the line the content box draws under the action's arrow, as a cell's
+                // children stand right of theirs.
+                .padding(start = if (underRow) 0.dp else 2.dp)
+                .onFocusChanged { onFocus(it.hasFocus) },
+            onSetWeightWindow = onSetWeightWindow,
+            onSetRelativeWindow = onSetRelativeWindow,
+            onSetEditTask = { it?.let(onOpenTaskEdit) },
+            onSetEditCategory = { it?.let(onOpenCategory) },
+            onSetDeepCopyCell = { it?.let(onDeepCopyCell) },
+            onGoToTaskTree = onGoToTaskTree,
+            onAddTasks = onAddTasks,
+            clipTopWindowY = clipTop,
+            onPinnedParent = onNestedPin,
+            scrollOuterBy = scrollListBy,
+            outerBandPx = with(LocalDensity.current) { RESULT_ROW_HEIGHT.toPx() },
+            refocusWindow = null,
+            // A task is the same colour here, in the tree and on the calendar, and a Change Task row is named from
+            // the tree — both read off the LIVE state, not off the sub-tree this row re-roots it at.
+            colorSource = state,
+            namingSource = state,
+            baseDepth = if (underRow) 1 else 0,
+            onWalkPastEdge = onWalkPastEdge,
+            onWalkToHolder = onWalkToHolder,
+        )
+    }
 }
 
 /**

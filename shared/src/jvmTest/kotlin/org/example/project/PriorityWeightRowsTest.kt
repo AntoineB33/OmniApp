@@ -77,6 +77,35 @@ class PriorityWeightRowsTest {
         for ((label, at) in shown) assertTrue(at.width > at.height, "\"$label\" squished: $at")
     }
 
+    /**
+     * User 2026-12-01: a task row's percentage opens its weights in a POP-UP WINDOW (`popups.md` § *Vocabulary*): no header,
+     * the actions section alone, the task added and its "Priority weights" row pinned.
+     */
+    @Test
+    fun the_percentage_opens_the_weights_in_a_pop_up_window_of_the_actions_alone() {
+        val parts = org.example.project.ui.WEIGHTS_POPUP_PARTS
+        assertTrue(parts.headerRemoved && parts.searchRemoved && parts.addedRemoved && !parts.actionsRemoved && !parts.actionsHidden, "$parts")
+        val cell = account.cells.values.first { it.taskId == alpha }.id
+        var asked: org.example.project.ui.EmbeddedSearchRequest? = null
+        val scene = onEdt {
+            ImageComposeScene(400, 300, density = Density(1f)) {
+                CompositionLocalProvider(org.example.project.ui.LocalEmbeddedSearch provides { request, _ -> asked = request }) {
+                    org.example.project.ui.WeightsPopup(account, cell)
+                }
+            }
+        }
+        try {
+            onEdt { scene.render() }
+        } finally {
+            onEdt { scene.close() }
+        }
+        val request = asked ?: error("no Search window asked")
+        assertEquals(parts, request.splits)
+        assertEquals(listOf(Kind.Task.name + "/" + alpha.value), request.config.added)
+        val added = SearchDomain.resolve(account, request.config.added, { emptyMap() })
+        assertEquals(SearchDomain.actionRowId(added, AddedAction.TaskPriorityWeights), request.config.pinnedActionRow)
+    }
+
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.ui.InternalComposeUiApi::class)
     private fun drawnTexts(initial: SearchDomain.Config, width: Int = 1300, height: Int = 800): List<Pair<String, androidx.compose.ui.geometry.Rect>> {
         val scene = onEdt {

@@ -33,9 +33,12 @@ Global rules that always apply: `CLAUDE.md`.
   - **What a row carries on it is never squeezed** (user 2026-12-01: *"Texts in the priority weights table are
     horizontally squished"*): `WeightRowControls` lays it out at its own width and scrolls it sideways where the row is
     narrower; its labels keep one line.
-  - **A click on a task's percentage opens it in a Search window showing its actions section alone** (user 2026-12-01:
-    *"it opens the priority weights table in a pop-up window that only shows the actions section"*; `openWeightSearch`,
-    `SearchSplits.actionsOnly`, the row pinned) — as the default Calendar button's window.
+  - **A click on a task row's percentage opens it in a POP-UP WINDOW showing its actions section alone** (user
+    2026-12-01: *"it opens the priority weights table in a pop-up window that only shows the actions section"*, and *"a
+    pop-up window is a window with the header hidden, is stuck to the caller and doesn't appear in the system tray"*;
+    `WeightsPopup`, `popups.md` § *Vocabulary*). Where no pop-up can be given (the default sub-tree's tree, a
+    relative-priority chain) the click opens the Search window with the row pinned, its actions section alone
+    (`openWeightSearch`).
   - The floating `PriorityWeightWindow` (table, chart, task-cell rows, below) stays only for the **default sub-tree's**
     tables, which no Search window lists; the bullets below describe it.
 - Editing scales **percentages** by one common factor, solved by bisection on the measured tree — not by a

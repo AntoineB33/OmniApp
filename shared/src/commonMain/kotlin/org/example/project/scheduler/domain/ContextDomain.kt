@@ -239,6 +239,7 @@ object ContextDomain {
         Triple("Cell edit", "a task cell's edit pop-up", SearchDomain.WindowSize(480, 440)),
         Triple("Field", "a field's pop-up window", SearchDomain.WindowSize(480, 440)),
         Triple("Children search", "the pop-up of an element's children", SearchDomain.WindowSize(760, 480)),
+        Triple("Priority weights pop-up", "a task row's priority weights pop-up", SearchDomain.WindowSize(760, 480)),
     )
 
     /** A Search window's size where its own context sets none: the code's ([SEARCH_WINDOW]'s default). */
