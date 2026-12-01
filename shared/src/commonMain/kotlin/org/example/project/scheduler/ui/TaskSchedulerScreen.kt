@@ -1579,6 +1579,8 @@ internal fun priorityWeightTableValue(
  * PRD §5: everything the priority-weight window can edit about one sub-list — the column headers and each
  * listed cell's weight row. Captured when the window opens so **Cancel** can put it all back.
  */
+    // User rule 2026-12-01: an account's table is the "Priority weights" action's rows ([priorityWeightSubRows]); this
+    // window is the default sub-tree's alone.
 private data class WeightTableSnapshot(
     val weightColumns: List<Double>,
     val cellWeights: Map<CellId, List<Double>>,
@@ -1615,11 +1617,6 @@ internal fun PriorityWeightWindow(
     onIntent: (SchedulerIntent) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    /**
-     * User rule 2026-11-20: the table is also found in a task element's actions ("Priority weights"), drawn there
-     * without a window frame, at most [EMBEDDED_PRIORITY_MAX_HEIGHT] tall, and without taking the keyboard on opening.
-     */
-    embedded: Boolean = false,
 ) {
     val list = state.lists[listId] ?: return
     val taskHues = rememberTaskHues(state, TaskHueMemo.account)
@@ -1648,7 +1645,7 @@ internal fun PriorityWeightWindow(
     // Focus is taken when it opens, taken back on every press on a row, and handed to the row's own field
     // while one is being edited.
     val keyboardFocus = remember(listId) { FocusRequester() }
-    LaunchedEffect(listId) { if (!embedded) keyboardFocus.requestFocus() }
+    LaunchedEffect(listId) { keyboardFocus.requestFocus() }
     val tableRows = priorityWeightTableRows(state, listId, optionalTaskIds)
     var draggedColumn by remember(listId) { mutableStateOf<Int?>(null) }
     var columnDropIndex by remember(listId) { mutableStateOf<Int?>(null) }
@@ -1971,6 +1968,157 @@ internal fun PriorityWeightWindow(
                     },
                     modifier = Modifier.width(220.dp).verticalScrollWithBar(rememberScrollState()),
                 )
+/**
+ * User rule 2026-12-01 (*"when it can be rows it must be rows"*, asked of the weight table): **the "Priority weights" action
+ * lists each table as rows under it** — of each sub-list an added task stands in ("Under …" a row of its own where there
+ * are several): a "columns" row whose rows are each column (its header weight, its pin, its moves, reset and delete) and
+ * "add a column"; a row per task of the table, its share of the sub-list beside it (what the window's chart read) and its
+ * weight per column on the row; "add a task", the table's add row ([SchedulerDomain.eligibleWeightTableTaskIds], one
+ * [SchedulerIntent.SetPriorityWeightTableRow]); "default" ([SchedulerDomain.defaultWeightRow]); and "Cancel", the table back
+ * to what it was when the action was opened. The intents are the window's own; the floating [PriorityWeightWindow] stays
+ * only for the default sub-tree's tables, which no Search window lists.
+ */
+@Composable
+internal fun priorityWeightSubRows(
+    state: SchedulerState,
+    taskIds: List<TaskId>,
+    onIntent: (SchedulerIntent) -> Unit,
+): List<org.example.project.ui.SubRowSpec> {
+    val wanted = taskIds.toHashSet()
+    val lists = remember(state.cells, state.lists, taskIds) {
+        state.cells.values
+            .filter { it.taskId in wanted && SchedulerDomain.isPopulatedCell(state, it.id) && state.lists[it.parentListId] != null }
+            .map { it.parentListId }
+            .distinct()
+    }
+    if (lists.isEmpty()) return listOf(org.example.project.ui.SubRowSpec("none", "No added task stands in the tree"))
+    return lists.flatMap { listId ->
+        key(listId.value) {
+            val specs = weightTableSubRows(state, listId, onIntent)
+            if (lists.size == 1) specs
+            else {
+                val parent = SchedulerDomain.parentTaskIdOfList(state, listId)
+                listOf(org.example.project.ui.SubRowSpec("list/" + listId.value, "Under " + (parent?.let { SchedulerDomain.taskTitleLabel(state, it) } ?: "?"), children = specs))
+            }
+        }
+    }
+}
+
+/** The rows of one sub-list's weight table ([priorityWeightSubRows]). */
+@Composable
+private fun weightTableSubRows(
+    state: SchedulerState,
+    listId: CellListId,
+    onIntent: (SchedulerIntent) -> Unit,
+): List<org.example.project.ui.SubRowSpec> {
+    val list = state.lists[listId] ?: return emptyList()
+    // The table as the action found it when opened: "Cancel" goes back to it, never one step.
+    val opened = remember(listId) { weightTableSnapshot(state, listId) }
+    val edited = weightTableSnapshot(state, listId) != opened
+    val pins = state.priorityWeightPins[listId].orEmpty()
+    val pinnedColumns = pins.filter { it.cellId == null }.map { it.column }.toSet()
+    val columns = list.weightColumns
+    val columnRows = columns.mapIndexed { column, weight ->
+        org.example.project.ui.SubRowSpec(
+            "column$column", "column ${column + 1}", copyDetail = formatWeight(weight),
+            content = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // PRD §5: a column header weight spans 0..1 and steps by 0.1.
+                    WeightInputCell(
+                        value = weight,
+                        onSet = { onIntent(SchedulerIntent.SetPriorityColumnWeight(listId, column, it)) },
+                        pinned = column in pinnedColumns,
+                        onTogglePinned = { onIntent(SchedulerIntent.TogglePriorityWeightPin(listId, cellId = null, column = column)) },
+                        maxValue = 1.0,
+                        step = 0.1,
+                    )
+                    TextButton(onClick = { onIntent(SchedulerIntent.MovePriorityColumn(listId, column, column - 1)) }, enabled = column > 0) { Text("move left") }
+                    TextButton(onClick = { onIntent(SchedulerIntent.MovePriorityColumn(listId, column, column + 2)) }, enabled = column < columns.size - 1) { Text("move right") }
+                    TextButton(onClick = { onIntent(SchedulerIntent.ResetPriorityColumn(listId, column)) }) { Text("reset") }
+                    TextButton(onClick = { onIntent(SchedulerIntent.DeletePriorityColumn(listId, column)) }, enabled = columns.size > 1) { Text("delete") }
+                }
+            },
+        )
+    } + org.example.project.ui.SubRowSpec("add-column", "add a column", content = {
+        TextButton(onClick = { onIntent(SchedulerIntent.AddPriorityColumn(listId, columns.size)) }) { Text("add") }
+    })
+    val tableRows = priorityWeightTableRows(state, listId, list.optionalTaskIds)
+    val taskRows = tableRows.filter { !it.isAddRow }.mapNotNull { row ->
+        val taskId = row.taskId ?: return@mapNotNull null
+        val cellId = row.cellId
+        // An optional row's pin is on the cell its path ends at, as in the window.
+        val representative = if (row.isOptional) RelativePriorityDomain.optionalTaskPath(state, listId, taskId).lastOrNull() else null
+        val pinnedCellId = representative ?: cellId
+        val values = columns.indices.map { priorityWeightTableValue(state, listId, row, it, list.optionalTaskIds) }
+        val said = if (row.isOptional) "optional" else cellId?.let { percentFieldText(RelativePriorityDomain.cellShare(state, it)) + " % of the sub-list" }.orEmpty()
+        org.example.project.ui.SubRowSpec(
+            "task/" + taskId.value, SchedulerDomain.taskTitleLabel(state, taskId), said,
+            ids = listOf(org.example.project.scheduler.domain.SearchDomain.Kind.Task.name + "/" + taskId.value),
+            copyDetail = listOf(said, values.joinToString(" | ") { formatWeight(it) }).filter { it.isNotEmpty() }.joinToString(" — "),
+            content = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    values.forEachIndexed { column, value ->
+                        WeightInputCell(
+                            value = value,
+                            pinned = PriorityWeightPin(pinnedCellId, column) in pins,
+                            onTogglePinned = { onIntent(SchedulerIntent.TogglePriorityWeightPin(listId, cellId = pinnedCellId, column = column)) },
+                            onSet = {
+                                if (row.isOptional) {
+                                    val factor = if (value > 0.0) it / value else it
+                                    val pinnedCells = pins.filter { p -> p.column == column }.mapNotNull { p -> p.cellId }.toSet()
+                                    onIntent(SchedulerIntent.SetOptionalTaskPathWeight(listId, taskId, column, factor, pinnedCells = pinnedCells))
+                                } else if (cellId != null) {
+                                    onIntent(SchedulerIntent.SetPriorityWeight(cellId, column, it))
+                                }
+                            },
+                        )
+                    }
+                    // PRD §4: emptying an optional row is what removes it — here, its ✕. A member row is a cell of the tree.
+                    if (row.isOptional) org.example.project.ui.CrossButton { onIntent(SchedulerIntent.SetPriorityWeightTableRow(listId, replacing = taskId)) }
+                }
+            },
+        )
+    }
+    // The table's add row: a field naming an existing task with a chain under the parent; the pick is the commit.
+    val addRow = if (tableRows.none { it.isAddRow }) emptyList() else listOf(
+        org.example.project.ui.SubRowSpec("add-task", "add a task", content = {
+            org.example.project.ui.NamingCell(
+                cellId = CellId("priority-weight/${listId.value}/add-row"),
+                shown = "",
+                identityLabel = "Tasks",
+                identity = { draft ->
+                    SchedulerDomain.eligibleWeightTableTaskIds(state, listId, draft)
+                        .map { org.example.project.ui.NamingRow(it.value, SchedulerDomain.taskTitleLabel(state, it), taskId = it) }
+                },
+                suggestions = { emptyList() },
+                onPick = { picked -> onIntent(SchedulerIntent.SetPriorityWeightTableRow(listId, replacing = null, taskId = TaskId(picked))) },
+            )
+        }),
+    )
+    val defaults = SchedulerDomain.defaultWeightRow(list)
+    val defaultRow = org.example.project.ui.SubRowSpec(
+        "default", "default", "what a task arriving in the table is given",
+        copyDetail = defaults.joinToString(" | ") { formatWeight(it) },
+        content = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                defaults.forEachIndexed { column, weight ->
+                    WeightInputCell(value = weight, onSet = { onIntent(SchedulerIntent.SetPriorityDefaultWeight(listId, column, it)) })
+                }
+            }
+        },
+    )
+    val cancelRow = org.example.project.ui.SubRowSpec("cancel", "Cancel", "the table as it was when opened", content = {
+        TextButton(
+            onClick = {
+                onIntent(SchedulerIntent.RestorePriorityWeights(listId, opened.weightColumns, opened.cellWeights, opened.defaultWeights))
+            },
+            enabled = edited,
+        ) { Text("Cancel") }
+    })
+    return listOf(org.example.project.ui.SubRowSpec("columns", "columns", columns.size.toString(), children = columnRows)) +
+        taskRows + addRow + defaultRow + cancelRow
+}
+
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -1993,24 +2141,20 @@ internal fun PriorityWeightWindow(
             }
         }
     }
-    if (embedded) {
-        Box(keyed.fillMaxWidth().heightIn(max = EMBEDDED_PRIORITY_MAX_HEIGHT)) { content() }
-    } else {
-        AppWindowFrame(
-            title = "Priority weights",
-            state = rememberWindowFrameState(PRIORITY_WEIGHTS_FRAME_ID),
-            onClose = onDismiss,
-            sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Priority weights"),
-            // Its rows ARE task cells (PRD §4), so it answers keystrokes itself and takes the keyboard off the
-            // tree while it is the focused window.
-            claimsKeyboard = true,
-            modifier = keyed,
-            content = { content() },
-        )
-    }
+    AppWindowFrame(
+        title = "Priority weights",
+        state = rememberWindowFrameState(PRIORITY_WEIGHTS_FRAME_ID),
+        onClose = onDismiss,
+        sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Priority weights"),
+        // Its rows ARE task cells (PRD §4), so it answers keystrokes itself and takes the keyboard off the
+        // tree while it is the focused window.
+        claimsKeyboard = true,
+        modifier = keyed,
+        content = { content() },
+    )
 }
 
-/** User rule 2026-11-20: how tall the weight table and the relative priority stand inside a task's actions. */
+/** User rule 2026-11-20: how tall the relative priority stands inside a task's actions. */
 internal val EMBEDDED_PRIORITY_MAX_HEIGHT = 480.dp
 
 /** Distinct slice color for the [index]-th task in a priority pie chart, spread around the hue wheel. */

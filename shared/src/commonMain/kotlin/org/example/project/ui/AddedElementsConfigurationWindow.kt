@@ -462,6 +462,9 @@ private fun AddedActionList(
                     configurationContextStateRows(state, members, rawIntent(members), handlers.onOpenSearch, handlers.claudeLogs())
                 SearchDomain.AddedAction.ElementPresses -> elementPressRows(state, members, handlers.onOpenSearch, onIntent)
                 SearchDomain.AddedAction.OptionPresences -> optionPresenceRows(state, members, rawIntent(members), handlers.onOpenSearch)
+                // User rule 2026-12-01 (*"when it can be rows it must be rows"*): the weight table of each sub-list, as rows.
+                SearchDomain.AddedAction.TaskPriorityWeights ->
+                    org.example.project.scheduler.ui.priorityWeightSubRows(state, SearchDomain.addedTaskIds(state, members), rawIntent(members))
                 else -> emptyList()
             }
         }
@@ -798,6 +801,7 @@ internal val SUB_ROW_ACTIONS: Set<SearchDomain.AddedAction> = setOf(
     SearchDomain.AddedAction.ConfigurationContextStates,
     SearchDomain.AddedAction.ElementPresses,
     SearchDomain.AddedAction.OptionPresences,
+    SearchDomain.AddedAction.TaskPriorityWeights,
 )
 
 /**
@@ -1609,31 +1613,8 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.TaskScheduleUnit -> ScheduleUnitActionEditor(state, added, run)
         // User rule 2026-11-20: the weight table of each sub-list an added task stands in, and each added task's relative
         // priority — their windows' own drawings, unframed: what the default presence ratio target evolutions read.
-        SearchDomain.AddedAction.TaskPriorityWeights -> {
-            val wanted = taskIds.toHashSet()
-            val lists = remember(state.cells, state.lists, taskIds) {
-                state.cells.values
-                    .filter { it.taskId in wanted && SchedulerDomain.isPopulatedCell(state, it.id) && state.lists[it.parentListId] != null }
-                    .map { it.parentListId }
-                    .distinct()
-            }
-            if (lists.isEmpty()) NoteText("No added task stands in the tree")
-            val priorities = remember(state) { SchedulerDomain.absoluteTaskPriorities(state) }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (listId in lists) androidx.compose.runtime.key(listId) {
-                    val parent = SchedulerDomain.parentTaskIdOfList(state, listId)
-                    NoteText("Under " + (parent?.let { SchedulerDomain.taskTitleLabel(state, it) } ?: "?"))
-                    org.example.project.scheduler.ui.PriorityWeightWindow(
-                        state = state,
-                        listId = listId,
-                        priorities = priorities,
-                        onIntent = { run(SearchDomain.AddedCommand.Raw(it)) },
-                        onDismiss = {},
-                        embedded = true,
-                    )
-                }
-            }
-        }
+        // User rule 2026-12-01: rows under the action ([SUB_ROW_ACTIONS], [org.example.project.scheduler.ui.priorityWeightSubRows]).
+        SearchDomain.AddedAction.TaskPriorityWeights -> Unit
         SearchDomain.AddedAction.TaskRelativePriority -> {
             val cells = SearchDomain.addedTaskCells(state, added)
             if (cells.isEmpty()) NoteText("No added task stands in the tree")

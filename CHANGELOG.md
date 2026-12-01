@@ -11,6 +11,16 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### The weight table is rows — 2026-12-01
+
+- User: *"Yes, weights table"* (turning the non-row blocks of the actions section into rows, *"when it can be rows it
+  must be rows"*). An open "Priority weights" lists its table as rows of the actions section (`priorityWeightSubRows`):
+  columns (each a row with its header weight, pin, moves, reset, delete; "add a column"), a row per task with its share
+  beside it and its weights on it, "add a task", "default", "Cancel". It replaced the embedded `PriorityWeightWindow`
+  (and its pie chart) inside the action; the window's `embedded` mode is gone, the window kept for the default
+  sub-tree. Not done: task-cell gestures on those rows (colour, Edit Mode re-pointing an optional row — remove and
+  add instead).
+
 ### Taken out of a tree is not deleted; a task's actions wipe it out — 2026-12-01
 
 - User: *"deleted would mean the user removed the id of the task from anywhere in the db. The user can remove a task

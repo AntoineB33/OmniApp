@@ -13,11 +13,19 @@ Global rules that always apply: `CLAUDE.md`.
   menu. It consumes the press; the row's handler skips consumed presses.
 - Relative priority with `t_r == MAIN` is **exactly** `absoluteTaskPriorities`. Keep that identity.
 - **Both windows are also a task's actions** (user rule 2026-11-20: *"The priority weights table and the relative
-  priority manager must actually be found in the action section."*): "Priority weights" draws the table of each
-  sub-list an added task stands in, "Relative priority" each added task's manager — `PriorityWeightWindow` and
-  `RelativePriorityWindow` themselves with `embedded = true` (no frame, at most `EMBEDDED_PRIORITY_MAX_HEIGHT` tall, no
-  keyboard taken on opening), never a second drawing. Embedded, the relative priority reaches the task-relations list
-  once its number moves, not by being looked at.
+  priority manager must actually be found in the action section."*). "Relative priority" draws each added task's
+  manager — `RelativePriorityWindow` itself with `embedded = true` (no frame, at most `EMBEDDED_PRIORITY_MAX_HEIGHT`
+  tall, no keyboard taken on opening), never a second drawing; embedded, it reaches the task-relations list once its
+  number moves, not by being looked at.
+- **"Priority weights" is ROWS** (user rule 2026-12-01, *"when it can be rows it must be rows"*, asked of the weight
+  table; `priorityWeightSubRows`, `SUB_ROW_ACTIONS`, `PriorityWeightRowsTest`): open, it lists of each sub-list an added
+  task stands in ("Under …" a row of its own where there are several) a **"columns"** row — a row per column, its header
+  weight, pin, move left / right, reset and delete on it, then "add a column" — a **row per task** of the table, its
+  share of the sub-list beside it (what the chart read; there is no chart here) and a weight field per column on it, an
+  optional row's ✕ removing it, **"add a task"** (a `NamingCell` over `eligibleWeightTableTaskIds`, the pick the commit),
+  **"default"** and **"Cancel"** (back to the table as the action was opened). Same intents as the window, one each. The
+  floating `PriorityWeightWindow` (table, chart, task-cell rows, below) stays only for the **default sub-tree's** tables,
+  which no Search window lists; the bullets below describe it.
 - Editing scales **percentages** by one common factor, solved by bisection on the measured tree — not by a
   closed form.
 - **A factor first, an added term only where no factor lands.** `setChainsShare` is two stages. A factor
