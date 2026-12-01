@@ -232,10 +232,15 @@ class CategoryRowsAndAddedInTest {
         )
         assertEquals(10L, SearchDomain.categoryGivenAt(full, "Alarm/wake", setOf(urgentKey)), "the history still says it")
         val next = at(9_000) { SchedulerReducer.reduce(full, SchedulerIntent.SetElementLinks(full.elementLinks)) }
-        val after = at(9_001) { SchedulerReducer.reduce(full, SchedulerIntent.SetElementLinks(emptyList())) }
+        // Any commit: one that keeps "wake" in "urgent" (2026-12-01: a time whose element no longer carries its category goes).
+        val other = ElementLink(ElementTree.linkId("Alarm/tea", "Alarm/other"), "Alarm/tea", "Alarm/other")
+        val after = at(9_001) { SchedulerReducer.reduce(full, SchedulerIntent.SetElementLinks(full.elementLinks + other)) }
         assertTrue(after.histories.forCategory(HistoryCategory.Main).units.none { it.timeMillis == 10L }, "the cap took the first unit")
         assertEquals(listOf(CategoryTime(wakeLink.id, 10)), after.categoryTimes)
         assertEquals(full, next, "nothing changed: no unit, no time")
+        // ...and once "wake" is taken out of "urgent", its time goes with it: the rows are bounded by what is carried.
+        val taken = at(9_002) { SchedulerReducer.reduce(after, SchedulerIntent.SetElementLinks(after.elementLinks.filterNot { it.id == wakeLink.id })) }
+        assertTrue(taken.categoryTimes.none { it.id == wakeLink.id })
     }
 
     /** A category no time dates is older than every one: first in ascending order, said "before" the oldest unit. */

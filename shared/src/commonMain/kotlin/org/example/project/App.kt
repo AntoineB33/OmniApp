@@ -2383,6 +2383,8 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         }
         // The button's "Update" is offered while the window it opened is open and is no longer what the button holds.
         fun menuButtonCanUpdate(pressed: CustomMenuButton): Boolean {
+            // A button making an element at each press keeps no added element: its window is never what it should become.
+            if (pressed.creates != null) return false
             val frameId = menuButtonWindowOf(pressed) ?: return false
             val kind = lateralWindowOf(frameId)
             // A global button's Search window is held against what it opened with on this page, its page included.
@@ -3053,11 +3055,27 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // The window it CREATES has the button's name on its tab (user rule 2026-10-01; [WindowFrameHost.tabTitles]):
         // whichever window registers in the frames after the click and was not there before — a window only brought
         // back keeps its tab as it was.
+        // User 2026-12-01: **a new task**, named by the account's naming system ([TaskNaming.newTaskName]) and given the
+        // categories of its default configuration - the one way the Search window's "New" and the menu's New task make one.
+        // Returns its key, null when none was made.
+        fun createTaskElement(): String? {
+            val st = vm.state.value
+            vm.dispatch(SchedulerIntent.CreatePathlessTask(org.example.project.scheduler.domain.TaskNaming.newTaskName(st)))
+            return SearchDomain.newElementKeys(st, vm.state.value, SearchDomain.Kind.Task).firstOrNull()
+        }
         fun onMenuButtonClicked(pressed: CustomMenuButton) {
+            // User 2026-12-01: a button that makes an element at each press opens a new window on it alone.
+            val made = when (pressed.creates) {
+                SearchDomain.Kind.Task.name -> createTaskElement() ?: return
+                else -> null
+            }
             // A global button's Search window opens on the page it is pressed on (user rule 2026-10-18, anomaly
             // 2026-11-04): the global Search button's, that page's own where it keeps none of it.
             val button =
-                if (!pressed.global || lateralWindowOf(pressed.windowId) != FloatingWindow.Search) pressed
+                if (made != null) {
+                    val config = SearchDomain.Config.decode(pressed.config) ?: SearchDomain.Config()
+                    pressed.copy(config = config.copy(added = listOf(made)).encode())
+                } else if (!pressed.global || lateralWindowOf(pressed.windowId) != FloatingWindow.Search) pressed
                 else pressed.copy(config = CustomMenuButtons.globalSearchConfig(pressed, page.searchPage))
             // User rule 2026-11-20: the Life context md element its button shows is made at the press that finds it missing.
             if (SearchDomain.soleMdOf(SearchDomain.Config.decode(button.config)) == org.example.project.scheduler.domain.MdDomain.LIFE_CONTEXT_ID) {
@@ -3073,7 +3091,9 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 // User rule 2026-11-05: a "match the whole state" button brings back only a window that is all it keeps
                 // (its added elements, its actions, where it stands, its sections, its scrolls); otherwise it opens one.
                 val whole: ((String) -> Boolean)? =
-                    if (!CustomMenuButtons.wholeStateOn(pressed)) null
+                    // A new element is in no window yet: never one brought back.
+                    if (made != null) { _ -> false }
+                    else if (!CustomMenuButtons.wholeStateOn(pressed)) null
                     else { frameId ->
                         CustomMenuButtons.isSameWindow(
                             button,
@@ -3127,6 +3147,15 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     searchSplits[id] = org.example.project.ui.SearchSplits.actionsOnly(searchSplits[id] ?: org.example.project.ui.SearchSplits())
                     saveWindowSections()
                     SearchDomain.calendarActionRowId()?.let { searchActionReveals[id] = it }
+                }
+                // User 2026-12-01: a button saying which sections its new window shows, while it keeps no layout of its own.
+                if (kind == FloatingWindow.Search && saved == null && id !in before && button.sections != null) {
+                    val splits = searchSplits[id] ?: org.example.project.ui.SearchSplits()
+                    searchSplits[id] = when (button.sections) {
+                        org.example.project.ui.SECTIONS_RESULTS -> org.example.project.ui.SearchSplits.resultsOnly(splits)
+                        else -> org.example.project.ui.SearchSplits.actionsOnly(splits)
+                    }
+                    saveWindowSections()
                 }
             }
             engineScope.launch {
@@ -3295,8 +3324,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             when (kind) {
                 // PRD §9 (user rule 2026-10-03): a new task has NO path — it is made to be given a set of tasks.
                 SearchDomain.Kind.Task -> {
-                    vm.dispatch(SchedulerIntent.CreatePathlessTask(unique("New task", st.tasks.values.map { it.title })))
-                    SearchDomain.newElementKeys(st, vm.state.value, SearchDomain.Kind.Task).firstOrNull()?.let { key ->
+                    createTaskElement()?.let { key ->
                         showCreated(SearchDomain.Kind.Task, key.removePrefix(SearchDomain.Kind.Task.name + "/"))
                     }
                 }

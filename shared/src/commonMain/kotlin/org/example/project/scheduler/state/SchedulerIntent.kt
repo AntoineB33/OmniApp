@@ -1506,6 +1506,18 @@ sealed interface SchedulerIntent {
 
     data class SetNewReminderTimes(val times: org.example.project.scheduler.domain.NewElementTimes) : SchedulerIntent
 
+    /** User 2026-12-01: what a new task starts with ([SchedulerState.newTaskDefaults]) — its naming chain, its categories. */
+    data class SetNewTaskDefaults(val defaults: org.example.project.scheduler.domain.NewTaskDefaults) : SchedulerIntent
+
+    /**
+     * User 2026-12-01: the categories of tasks the quotas carrying [categoryIds] progress on
+     * ([org.example.project.scheduler.model.Category.quotasProgressOn]); empty: they gate none. A settings unit.
+     */
+    data class SetCategoryQuotasProgressOn(
+        val categoryIds: List<org.example.project.scheduler.model.CategoryId>,
+        val progressOn: List<org.example.project.scheduler.model.CategoryId>,
+    ) : SchedulerIntent
+
     /**
      * PRD §13 deep copy: the account's three **what does a copy carry** switches (see
      * [org.example.project.scheduler.domain.SchedulerDomain.CopyOptions]), set from the deep-copy window

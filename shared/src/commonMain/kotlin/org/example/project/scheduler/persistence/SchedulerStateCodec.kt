@@ -718,6 +718,9 @@ object SchedulerStateCodec {
             // Written only once the account changed them: an untouched rule is no field at all.
             newAlarmTimes = newAlarmTimes.takeIf { it != NewElementDefaults.ALARM_TIMES }?.toPersisted(),
             newReminderTimes = newReminderTimes.takeIf { it != NewElementDefaults.REMINDER_TIMES }?.toPersisted(),
+            // User 2026-12-01: written only once the account changed it, as the times above.
+            newTaskDefaults = newTaskDefaults.takeIf { it != org.example.project.scheduler.domain.NewTaskDefaults.DEFAULT }?.toPersisted(),
+            appSeeded = appSeeded.sorted(),
             // PRD §7 Keyboard shortcuts: the account's system-wide chord OVERRIDES, sorted by shortcut so
             // one binding table has exactly one encoding (the fingerprint is this payload, byte for byte).
             shortcutBindings = shortcutBindings.toPersistedRows(),
@@ -768,6 +771,7 @@ object SchedulerStateCodec {
                                     )
                                 },
                         kind = category.kind.takeIf { it != CategoryKind.TaskId }?.name,
+                        quotasOn = category.quotasProgressOn.map { it.value },
                     )
                 },
             nextCategoryCounter = nextCategoryCounter,
@@ -1454,6 +1458,8 @@ object SchedulerStateCodec {
                     ?: NewElementDefaults.REMINDER,
             newAlarmTimes = newAlarmTimes?.toNewElementTimes() ?: NewElementDefaults.ALARM_TIMES,
             newReminderTimes = newReminderTimes?.toNewElementTimes() ?: NewElementDefaults.REMINDER_TIMES,
+            newTaskDefaults = newTaskDefaults?.toNewTaskDefaults() ?: org.example.project.scheduler.domain.NewTaskDefaults.DEFAULT,
+            appSeeded = appSeeded.filter { it.isNotBlank() }.toSet(),
             // PRD §7 Keyboard shortcuts: a payload written before the window could rebind anything has no
             // entries at all, which is exactly "every chord is the one it ships with". A row naming a
             // shortcut or a key this build does not have is DROPPED rather than surfaced (that shortcut
@@ -1968,6 +1974,10 @@ private data class PersistedState(
     /** New 2026-10-18: when a new alarm / reminder is set; missing = the kind's own (`NewElementDefaults.ALARM_TIMES`…). */
     val newAlarmTimes: PersistedNewElementTimes? = null,
     val newReminderTimes: PersistedNewElementTimes? = null,
+    /** New 2026-12-01: what a new task starts with; missing = the app's ("New task", the category "can use token"). */
+    val newTaskDefaults: PersistedNewTaskDefaults? = null,
+    /** New 2026-12-01: the app's defaults put in this account once; missing = none yet. */
+    val appSeeded: List<String> = emptyList(),
     // PRD §7 Keyboard shortcuts: the account's system-wide chord overrides. A missing value decodes to none,
     // i.e. every chord is the one it ships with — which is what every payload written before the window could
     // rebind anything behaved as.
@@ -2987,6 +2997,7 @@ private fun Category.toPersistedCategory(): PersistedCategory =
         title = title,
         rules = rules.map { PersistedCategoryRule(scopeCellId = it.relativeToCellId?.value, share = it.share, distance = it.distance) },
         kind = kind.takeIf { it != CategoryKind.TaskId }?.name,
+        quotasOn = quotasProgressOn.map { it.value },
     )
 
 private fun PersistedCategory.toCategoryAsWritten(): Category =
@@ -2995,6 +3006,7 @@ private fun PersistedCategory.toCategoryAsWritten(): Category =
         title = title,
         rules = rules.map { r -> CategoryRule(r.scopeCellId?.let(::CellId), r.distance, r.share) },
         kind = categoryKindNamed(kind),
+        quotasProgressOn = quotasOn.map(::CategoryId),
     )
 
 @Serializable
@@ -3265,7 +3277,10 @@ private fun List<PersistedCategory>.toCategories(scopeSource: SchedulerState): L
             if (!keys.add(CategoryRules.ruleKey(scopeSource, scope, distance))) continue
             rules += CategoryRule(scope, distance, r.share.coerceIn(0.0, 1.0))
         }
-        out += Category(id = CategoryId(p.id), title = p.title, rules = rules, kind = categoryKindNamed(p.kind))
+        out += Category(
+            id = CategoryId(p.id), title = p.title, rules = rules, kind = categoryKindNamed(p.kind),
+            quotasProgressOn = p.quotasOn.filter { it.isNotBlank() && it != p.id }.distinct().map(::CategoryId),
+        )
     }
     return out
 }
@@ -3471,7 +3486,25 @@ private data class PersistedCategory(
     val rules: List<PersistedCategoryRule> = emptyList(),
     /** User rule 2026-10-03: `TaskCell` for a task cell category; absent (a task id category) before the switch. */
     val kind: String? = null,
+    /** New 2026-12-01 ([Category.quotasProgressOn]): absent = it gates no quota. */
+    val quotasOn: List<String> = emptyList(),
 )
+
+/** User 2026-12-01: [org.example.project.scheduler.domain.NewTaskDefaults] as stored. */
+@Serializable
+private data class PersistedNewTaskDefaults(
+    val naming: List<String?> = emptyList(),
+    /** Absent: the app's ([org.example.project.scheduler.domain.NewTaskDefaults.DEFAULT_CATEGORY_IDS]). */
+    val categoryIds: List<String>? = null,
+)
+
+private fun org.example.project.scheduler.domain.NewTaskDefaults.toPersisted(): PersistedNewTaskDefaults =
+    PersistedNewTaskDefaults(naming, categoryIds.takeIf { it != org.example.project.scheduler.domain.NewTaskDefaults.DEFAULT_CATEGORY_IDS })
+
+private fun PersistedNewTaskDefaults.toNewTaskDefaults(): org.example.project.scheduler.domain.NewTaskDefaults =
+    org.example.project.scheduler.domain.NewTaskDefaults(
+        naming, categoryIds ?: org.example.project.scheduler.domain.NewTaskDefaults.DEFAULT_CATEGORY_IDS,
+    ).healed()
 
 /** A stored category kind, a task id category for an absent or unknown one. */
 private fun categoryKindNamed(name: String?): CategoryKind =
@@ -3639,6 +3672,8 @@ internal object SettingEntries {
             put("newReminderDefaults", json.encodeToString(PersistedChoreEntry.serializer(), s.newReminderDefaults.toPersisted()))
             put("newAlarmTimes", json.encodeToString(PersistedNewElementTimes.serializer(), s.newAlarmTimes.toPersisted()))
             put("newReminderTimes", json.encodeToString(PersistedNewElementTimes.serializer(), s.newReminderTimes.toPersisted()))
+            put("newTaskDefaults", json.encodeToString(PersistedNewTaskDefaults.serializer(), s.newTaskDefaults.toPersisted()))
+            put("appSeeded", s.appSeeded.sorted().joinToString(","))
             for ((key, cells) in s.relativePriorityPins) {
                 put(pair("rpin", key.taskId.value, key.relativeTo.value), cells.map { it.value }.sorted().joinToString(","))
             }
@@ -3719,6 +3754,8 @@ internal object SettingEntries {
             "newReminderDefaults" -> s.copy(newReminderDefaults = json.decodeFromString(PersistedChoreEntry.serializer(), value).toChoreEntry())
             "newAlarmTimes" -> s.copy(newAlarmTimes = json.decodeFromString(PersistedNewElementTimes.serializer(), value).toNewElementTimes())
             "newReminderTimes" -> s.copy(newReminderTimes = json.decodeFromString(PersistedNewElementTimes.serializer(), value).toNewElementTimes())
+            "newTaskDefaults" -> s.copy(newTaskDefaults = json.decodeFromString(PersistedNewTaskDefaults.serializer(), value).toNewTaskDefaults())
+            "appSeeded" -> s.copy(appSeeded = value.split(',').filter { it.isNotBlank() }.toSet())
             else -> s
         }
 }

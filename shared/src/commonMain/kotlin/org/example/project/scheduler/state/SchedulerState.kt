@@ -1233,6 +1233,18 @@ data class SchedulerState(
     val newAlarmTimes: org.example.project.scheduler.domain.NewElementTimes = org.example.project.scheduler.domain.NewElementDefaults.ALARM_TIMES,
     val newReminderTimes: org.example.project.scheduler.domain.NewElementTimes = org.example.project.scheduler.domain.NewElementDefaults.REMINDER_TIMES,
     /**
+     * User 2026-12-01: **what a new task starts with** — its naming chain and its categories
+     * ([org.example.project.scheduler.domain.NewTaskDefaults]). Authoritative, persisted + synced, a settings unit. A
+     * payload written before it decodes to the app's ("New task", the category "can use token").
+     */
+    val newTaskDefaults: org.example.project.scheduler.domain.NewTaskDefaults = org.example.project.scheduler.domain.NewTaskDefaults.DEFAULT,
+    /**
+     * User 2026-12-01: **what the app has put in this account once** — a mark per default it ships after the account was
+     * made ([org.example.project.scheduler.domain.TokenLimits.SEEDED]), so a default the user deleted is not put back.
+     * Authoritative, persisted + synced, merged as a union; never removed.
+     */
+    val appSeeded: Set<String> = emptySet(),
+    /**
      * PRD §13 deep copy: **what** a copy carries, beside how deep it goes — the three switches in the
      * deep-copy window (see [org.example.project.scheduler.domain.SchedulerDomain.CopyOptions]). Like
      * [deepCopyMaxDepth] these are **one answer for the whole account**, so §4's Ctrl+C / Ctrl+X and the

@@ -912,6 +912,19 @@ object SchedulerReducer {
                         if (times == it.newAlarmTimes) it else it.copy(newAlarmTimes = times)
                     }
                 }
+            is SchedulerIntent.SetNewTaskDefaults ->
+                intent.defaults.healed().let { defaults ->
+                    settingsUnit(state, "Default task", coalesceKey = "setting/default-task") {
+                        if (defaults == it.newTaskDefaults) it else it.copy(newTaskDefaults = defaults)
+                    }
+                }
+            is SchedulerIntent.SetCategoryQuotasProgressOn ->
+                settingsUnit(state, "Category quotas") { s ->
+                    val on = intent.progressOn.distinct().filter { id -> s.categories.any { it.id == id } }
+                    val ids = intent.categoryIds.toSet()
+                    val next = s.categories.map { c -> if (c.id in ids && c.quotasProgressOn != on - c.id) c.copy(quotasProgressOn = on - c.id) else c }
+                    if (next == s.categories) s else s.copy(categories = next)
+                }
             is SchedulerIntent.SetNewReminderTimes ->
                 intent.times.healed().let { times ->
                     settingsUnit(state, "Default reminder times", coalesceKey = "setting/reminder-times") {
@@ -4735,7 +4748,7 @@ object SchedulerReducer {
      * account no longer holds go with it, so the rows are bounded by what is carried. The same instance when nothing changes.
      */
     private fun withCategoryTimes(state: SchedulerState, given: List<Pair<String, String>>, atMillis: Long, overwrite: Boolean): SchedulerState {
-        if (given.isEmpty()) return state
+        if (given.isEmpty() && state.categoryTimes.isEmpty()) return state
         val byId = LinkedHashMap<String, org.example.project.scheduler.domain.CategoryTime>()
         for (t in state.categoryTimes) byId[t.id] = t
         var changed = false
@@ -4746,8 +4759,21 @@ object SchedulerReducer {
             byId[id] = org.example.project.scheduler.domain.CategoryTime(id, atMillis)
             changed = true
         }
-        val live = state.categories.mapTo(HashSet()) { org.example.project.scheduler.domain.ElementTree.categoryKey(it.id) + ">" }
-        val pruned = byId.values.filter { t -> live.any { t.id.startsWith(it) } }
+        // Anomaly 2026-12-01 (ServerQuotaTest, once every new task carried "can use token"): a time was dropped with its
+        // category only, so every task made and deleted left its row for good. A time is kept while its element still
+        // carries its category - a task's own ids, any other element's link - so the rows are bounded by what is carried.
+        val links = state.elementLinks.mapTo(HashSet()) { it.id }
+        val taskPrefix = org.example.project.scheduler.domain.SearchDomain.Kind.Task.name + "/"
+        val categoryPrefix = org.example.project.scheduler.domain.SearchDomain.Kind.Category.name + "/"
+        fun carried(id: String): Boolean {
+            if (id in links) return true
+            val category = id.substringBefore('>')
+            val child = id.substringAfter('>', "")
+            if (!child.startsWith(taskPrefix) || !category.startsWith(categoryPrefix)) return false
+            val task = state.tasks[org.example.project.scheduler.model.TaskId(child.removePrefix(taskPrefix))] ?: return false
+            return task.categoryIds.any { it.value == category.removePrefix(categoryPrefix) }
+        }
+        val pruned = byId.values.filter { carried(it.id) }
         if (!changed && pruned.size == state.categoryTimes.size) return state
         return state.copy(categoryTimes = pruned)
     }
@@ -5415,7 +5441,8 @@ private fun removeTaskPathDelta(state: SchedulerState, cellId: CellId): Delta? {
 /** [SchedulerIntent.CreatePathlessTask]: a task under a fresh id, in no list — no cell, no path, no parent. */
 private fun applyCreatePathlessTask(state: SchedulerState, title: String): SchedulerState {
     val (id, allocated) = state.allocateTaskId()
-    val tasks = allocated.tasks + (id to Task(id = id, title = title))
+    // User 2026-12-01: a new task is given the categories of its default configuration ([TaskNaming.newTaskCategories]).
+    val tasks = allocated.tasks + (id to Task(id = id, title = title, categoryIds = org.example.project.scheduler.domain.TaskNaming.newTaskCategories(state)))
     return allocated.copy(tasks = tasks, titleToTaskIds = SchedulerDomain.addTitleMapping(allocated.titleToTaskIds, title, id))
 }
 
@@ -7067,7 +7094,7 @@ private fun applySetCellTitle(
                 occurrences = SchedulerDomain.sortOccurrences(working, previousTask.occurrences - cellId),
             )
         } else {
-            (previousTask ?: Task(id = taskId, title = title)).let { existing ->
+            (previousTask ?: Task(id = taskId, title = title, categoryIds = org.example.project.scheduler.domain.TaskNaming.newTaskCategories(working))).let { existing ->
                 existing.copy(
                     title = title,
                     occurrences = SchedulerDomain.sortOccurrences(

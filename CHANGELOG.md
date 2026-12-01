@@ -11,6 +11,27 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### A New task button, a task's Name and its chain of default names; the token limits — 2026-12-01
+
+- User: a left-side menu button making a new task in a window of its actions alone, its name changed and given back,
+  the naming system of a new task changed, set back, its default changed, etc. (`docs/new-user-walks.md` § *A new task
+  from the left-side menu*). A task's actions gain **Name** (with "back to the default name"); "Copy & create" holds
+  **Default configuration of a new task**: **Name of a new task** (a chain of defaults, each level a field and its way
+  back) and **Categories of a new task**. One funnel names every new task (`TaskNaming`); `SchedulerState.newTaskDefaults`.
+- User: the token limits (§ *The token limits*): the categories "token limits" and "can use token", the quotas Claude and
+  Gemini, put in once (`TokenLimits.withTokenLimits`, `SchedulerState.appSeeded`); every task given "can use token"
+  once, every new task by its default configuration. `Category.quotasProgressOn` gates a quota's progression
+  (`QuotaDomain.profile`'s `onlyDuring`, `TokenLimits.progressSpans`); a category's action "Its quotas progress only on
+  tasks of". A **Token limits** menu button lists the category's quotas, each "Claude: 43 %" (row part "target
+  progression", redrawn as it moves).
+- Menu buttons: `CustomMenuButton.creates` (a new element at each press, in a new window) and `sections` (a new window's
+  actions or results alone); an older menu gets both buttons once (`newTaskTokenSeeded`).
+- Anomaly found by `ServerQuotaTest`: `categoryTimes` dropped a time only with its category, so a task made and deleted
+  left its row for good (825 rows an hour once every new task carried a category). A time now goes once its element no
+  longer carries its category.
+- Persisted shapes: `newTaskDefaults`, `appSeeded`, a category's `quotasOn`, each absent from an older payload and
+  decoded to the app's (`NewTaskNamingWalkTest`). Deploy: the client apps (`scripts\account3-deploy-windows.bat`).
+
 ### A 5 or 15 minute break due in an all-shut period longer than itself is cancelled — 2026-12-01
 
 - User: *"If at t there is a ('all computer shut' and 'all phone shut') period, then if this period is longer than the

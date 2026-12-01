@@ -724,7 +724,13 @@ class TaskSchedulerViewModel(
                     seeded
                 }
             // User 2026-12-01: the categories the app ships ("check box list"), put in an account once.
-            return withDefaultTaskTree(org.example.project.scheduler.domain.ContextDomain.withAppCategories(settled))
+            // User 2026-12-01: the token limits (two categories, Claude and Gemini), put in once — after the default tree,
+            // whose tasks carry "can use token" as every task does.
+            return org.example.project.scheduler.domain.TokenLimits.withTokenLimits(
+                withDefaultTaskTree(org.example.project.scheduler.domain.ContextDomain.withAppCategories(settled)),
+                SchedulerReducer.clock.nowMillis(),
+                kotlinx.datetime.TimeZone.currentSystemDefault(),
+            )
         }
 
         /**

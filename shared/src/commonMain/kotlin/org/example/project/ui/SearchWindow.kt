@@ -232,6 +232,16 @@ data class SearchSplits(
                 searchRemoved = true, actionsRemoved = false, addedRemoved = true,
             )
 
+        /**
+         * User 2026-12-01: [from] showing its search results alone - the actions and the added elements REMOVED, as
+         * [actionsOnly] removes the others (the default Token limits menu button's window: "two rows").
+         */
+        fun resultsOnly(from: SearchSplits): SearchSplits =
+            from.copy(
+                searchHidden = false, actionsHidden = false, addedHidden = false,
+                searchRemoved = false, actionsRemoved = true, addedRemoved = true,
+            )
+
         /** Read back from [hiddenFlags]; a flag an older build did not write is off. */
         fun of(left: Float, topRight: Float, hidden: List<Boolean>): SearchSplits =
             SearchSplits(
@@ -2711,6 +2721,13 @@ fun SearchWindow(
     val categoryParents =
         if (rowLayoutParts?.contains(SearchDomain.RowPart.CategoryGiven) != true) emptyMap()
         else remember(state.tasks, state.elementLinks, state.cells, state.lists, state.mdElements) { ElementTree.parentIndex(state) }
+    val quotaProgress: (@Composable (String) -> Unit)? =
+        if (rowLayoutParts?.contains(SearchDomain.RowPart.Progression) != true) null
+        else { id ->
+            state.quotas.firstOrNull { it.id == id }?.let {
+                QuotaPercentText(state, it, nowMillis, MaterialTheme.typography.bodyMedium)
+            }
+        }
     val rowPartText: ((String, SearchDomain.RowPart) -> String?)? =
         if (rowLayoutParts == null) null
         else { key, part ->
@@ -2728,6 +2745,7 @@ fun SearchWindow(
         LocalSearchMatch provides filters.queryOptions,
         LocalRowLayout provides rowLayoutParts,
         LocalRowPartText provides rowPartText,
+        LocalQuotaProgress provides quotaProgress,
     ) {
     // User rule 2026-11-25: what this window draws outlines the added elements' rows — its sub-trees' cells included. A
     // section that is a Search window of its own (the actions, the added elements) provides its own, empty.
@@ -4297,6 +4315,12 @@ internal val LocalRowLayout = androidx.compose.runtime.compositionLocalOf<List<S
 /** What a row part that is a text says of the row of a key ([SearchDomain.RowPart.Id], when given its category...). */
 internal val LocalRowPartText = androidx.compose.runtime.compositionLocalOf<((String, SearchDomain.RowPart) -> String?)?> { null }
 
+/**
+ * User 2026-12-01: what draws a quota row's [SearchDomain.RowPart.Progression], by the quota's id - live, so not a text
+ * ([LocalRowPartText] is read once per list); null where the layout has no such part.
+ */
+internal val LocalQuotaProgress = androidx.compose.runtime.compositionLocalOf<(@Composable (String) -> Unit)?> { null }
+
 internal class RowLayout(
     val parts: List<SearchDomain.RowPart>,
     val scroll: androidx.compose.foundation.ScrollState,
@@ -5118,12 +5142,20 @@ internal fun ItemResultRow(
                                 if (timerRun != null) {
                                     timerRun()
                                 } else {
+                                    // "Claude: 43 %" (user 2026-12-01): a quota's title says what the progression after it is of.
+                                    val ofProgression =
+                                        item.kind == SearchDomain.Kind.Quota &&
+                                            layout.getOrNull(layout.indexOf(SearchDomain.RowPart.Title) + 1) == SearchDomain.RowPart.Progression
                                     Text(
-                                        text = searchHighlighted(item.name, query),
+                                        text = searchHighlighted(item.name + if (ofProgression) ":" else "", query),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = logEntryColor(item.kind) ?: Color.Unspecified,
                                     )
                                 }
+                                null
+                            }
+                            SearchDomain.RowPart.Progression -> {
+                                if (item.kind == SearchDomain.Kind.Quota) LocalQuotaProgress.current?.invoke(item.id)
                                 null
                             }
                             SearchDomain.RowPart.Detail -> SearchDomain.shownDetail(item) { workplaceRuns?.isRunning(it) == true }

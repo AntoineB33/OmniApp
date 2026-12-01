@@ -1375,6 +1375,127 @@ private fun AddedActionBlocks(
                 state.categories.map { org.example.project.scheduler.domain.ElementTree.categoryKey(it.id) to it.title }.filter { it.first in carried }.sortedBy { it.second.lowercase() },
             ) { run(SearchDomain.AddedCommand.ElementParent(it, on = false)) }
         }
+        // User 2026-12-01: the added tasks' name, and "back to the default name" ([TaskNaming.defaultNameOf]).
+        SearchDomain.AddedAction.TaskName -> {
+            val shared = tasks.map { it.title }.distinct().singleOrNull()
+            val system = org.example.project.scheduler.domain.TaskNaming.system(state.newTaskDefaults.naming, 0)
+            // Each its own default name, given one after the other: two tasks given it are "New task" and "New task 2".
+            val defaults = kotlin.run {
+                val ids = tasks.mapTo(HashSet()) { it.id }
+                val taken = state.tasks.values.filter { it.id !in ids }.mapTo(ArrayList()) { it.title }
+                tasks.associate { task ->
+                    val name = org.example.project.scheduler.domain.TaskNaming.name(system, taken)
+                    taken += name
+                    task.id to name
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        CommitTextField(
+                            value = shared.orEmpty(),
+                            placeholder = if (tasks.size > 1 && shared == null) "several names" else "",
+                            enabled = tasks.isNotEmpty(),
+                        ) { text ->
+                            val title = text.trim()
+                            // A blank name is how a tree's cell deletes; here it is no name: nothing is written.
+                            if (title.isNotEmpty()) {
+                                tasks.filter { it.title != title }.forEach { run(SearchDomain.AddedCommand.Raw(SchedulerIntent.RenameTask(it.id, title))) }
+                            }
+                        }
+                    }
+                    FrameButton("back to the default name", enabled = tasks.any { defaults[it.id] != it.title }) {
+                        tasks.forEach { task ->
+                            defaults[task.id]?.takeIf { it != task.title }?.let { run(SearchDomain.AddedCommand.Raw(SchedulerIntent.RenameTask(task.id, it))) }
+                        }
+                    }
+                }
+                Text(
+                    "The default name is the one the naming system of a new task gives (\u201c" + system + "\u201d): " +
+                        "Default configuration of a new task \u203a Name of a new task.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        // User 2026-12-01: the naming system of a new task and its chain of defaults, each level a field and its way back.
+        SearchDomain.AddedAction.TaskNewName -> {
+            val naming = state.newTaskDefaults.naming
+            fun write(next: List<String?>) =
+                run(SearchDomain.AddedCommand.Raw(SchedulerIntent.SetNewTaskDefaults(state.newTaskDefaults.copy(naming = next))))
+            // Every level the user gave a system of its own, and the one after the last: there is always a default to change.
+            val shown = maxOf(2, naming.indexOfLast { it != null } + 2).coerceAtMost(org.example.project.scheduler.domain.TaskNaming.MAX_LEVELS)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (level in 0 until shown) {
+                    val own = org.example.project.scheduler.domain.TaskNaming.isOwn(naming, level)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(org.example.project.scheduler.domain.TaskNaming.levelLabel(level), style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(150.dp))
+                        Box(Modifier.weight(1f)) {
+                            CommitTextField(value = org.example.project.scheduler.domain.TaskNaming.system(naming, level), placeholder = "", enabled = true) { text ->
+                                write(org.example.project.scheduler.domain.TaskNaming.withLevel(naming, level, text))
+                            }
+                        }
+                        FrameButton("back to its default", enabled = own) { write(org.example.project.scheduler.domain.TaskNaming.withLevel(naming, level, null)) }
+                    }
+                    Text(
+                        if (own) "its own" else "follows its default, the row below",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 158.dp),
+                    )
+                }
+                Text(
+                    "Below the last row: the app\u2019s, \u201c" + org.example.project.scheduler.domain.TaskNaming.APP_NAMING + "\u201d. " +
+                        "{n} in a name is a number: \u201cTask {n}\u201d names Task 1, Task 2\u2026; without it, a second one ends in \u201c 2\u201d.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        // User 2026-12-01: the categories a new task is given ("can use token" by default).
+        SearchDomain.AddedAction.TaskNewCategories -> {
+            val chosen = state.newTaskDefaults.categoryIds
+            fun write(next: List<String>) =
+                run(SearchDomain.AddedCommand.Raw(SchedulerIntent.SetNewTaskDefaults(state.newTaskDefaults.copy(categoryIds = next))))
+            CategoryList(
+                cellId = "search/task-new-categories",
+                chosen = chosen.mapNotNull { id -> state.categoryById(CategoryId(id)) }.map { it.id to it.title },
+                options = state.categories.filter { it.kind == org.example.project.scheduler.model.CategoryKind.TaskId && it.id.value !in chosen }
+                    .sortedBy { it.title.lowercase() }.map { it.id to it.title },
+                onAdd = { write(chosen + it.value) },
+                onRemove = { write(chosen - it.value) },
+            )
+        }
+        // User 2026-12-01: the categories of tasks the quotas carrying the added categories progress on.
+        SearchDomain.AddedAction.CategoryQuotasProgressOn -> {
+            val categories = SearchDomain.addedIds(added, SearchDomain.Kind.Category).mapNotNull { state.categoryById(CategoryId(it)) }
+            val shared = categories.map { it.quotasProgressOn }.distinct().singleOrNull()
+            fun write(next: List<CategoryId>) =
+                run(SearchDomain.AddedCommand.Raw(SchedulerIntent.SetCategoryQuotasProgressOn(categories.map { it.id }, next)))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (categories.size > 1 && shared == null) {
+                    Text(
+                        "They differ: what is chosen here is given to them all.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                val on = shared.orEmpty()
+                CategoryList(
+                    cellId = "search/category-quotas-on",
+                    chosen = on.mapNotNull { state.categoryById(it) }.map { it.id to it.title },
+                    options = state.categories.filter { c -> c.id !in on && categories.none { it.id == c.id } }
+                        .sortedBy { it.title.lowercase() }.map { it.id to it.title },
+                    onAdd = { write(on + it) },
+                    onRemove = { write(on - it) },
+                )
+                Text(
+                    if (on.isEmpty()) "Its quotas progress whatever is done." else "Its quotas move only while a task of these is on the line.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         SearchDomain.AddedAction.TaskAddCategory ->
             CategoryChooser(
                 cellId = "search/task-add-category",
@@ -3572,3 +3693,57 @@ private fun WorkplaceApplyButton(setups: List<org.example.project.scheduler.doma
  */
 internal val LocalTaskChildren =
     androidx.compose.runtime.compositionLocalOf<(@Composable (TaskId, org.example.project.scheduler.model.CellListId) -> Unit)?> { null }
+
+/**
+ * User 2026-12-01: **a text field written once, when the typing ends** - Enter or the focus leaving - so one rename is one
+ * History Unit; Escape gives back [value]. It follows [value] while it is not being typed in.
+ */
+@Composable
+internal fun CommitTextField(value: String, placeholder: String, enabled: Boolean, onCommit: (String) -> Unit) {
+    var draft by remember(value) { mutableStateOf(value) }
+    var typing by remember { mutableStateOf(false) }
+    fun commit() {
+        if (typing && draft != value) onCommit(draft)
+        typing = false
+    }
+    OutlinedTextField(
+        value = if (typing) draft else value,
+        onValueChange = { typing = true; draft = it },
+        enabled = enabled,
+        singleLine = true,
+        placeholder = if (placeholder.isEmpty()) null else { { Text(placeholder) } },
+        modifier = Modifier
+            .fillMaxWidth()
+            .leaveFocusOnOutsidePress()
+            .onFocusChanged { if (!it.isFocused) commit() }
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.Enter, Key.NumPadEnter -> { commit(); true }
+                    Key.Escape -> if (typing) { draft = value; typing = false; true } else false
+                    else -> false
+                }
+            },
+    )
+}
+
+/** User 2026-12-01: the categories [chosen], each with its \u2715 ([onRemove]), and the field adding one of [options]. */
+@Composable
+private fun CategoryList(
+    cellId: String,
+    chosen: List<Pair<CategoryId, String>>,
+    options: List<Pair<CategoryId, String>>,
+    onAdd: (CategoryId) -> Unit,
+    onRemove: (CategoryId) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (chosen.isEmpty()) Text("None.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        for ((id, title) in chosen) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = false))
+                FrameButton("\u2715") { onRemove(id) }
+            }
+        }
+        CategoryChooser(cellId = cellId, options = options, enabled = true, onPick = onAdd)
+    }
+}

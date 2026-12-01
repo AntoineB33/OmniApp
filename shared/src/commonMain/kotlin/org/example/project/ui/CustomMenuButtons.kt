@@ -132,7 +132,26 @@ data class CustomMenuButton(
      * ([org.example.project.scheduler.domain.SearchDomain.Config.buttonFollowsExpansion]). Null: none, as before.
      */
     val expandedRows: ButtonExpandedRows? = null,
+    /**
+     * User 2026-12-01 (*"a button in the left-side menu of the Task scheduler page that creates a new task, and opens a
+     * window showing only the action section, and has only the new task element in the added elements list section"*):
+     * set, **each press makes a new element of this kind** (a `SearchDomain.Kind` by name, made as that kind's "New"
+     * makes it) and opens a NEW window of [config] with it alone added. Null: the button only opens its window.
+     */
+    val creates: String? = null,
+    /**
+     * User 2026-12-01: **the sections a new Search window this button opens shows, while it keeps no layout of its own**
+     * ([layout]) - [SECTIONS_ACTIONS] (its actions alone) or [SECTIONS_RESULTS] (its results alone); null: all three.
+     */
+    val sections: String? = null,
 )
+
+/** [CustomMenuButton.sections]: the actions section alone (`SearchSplits.actionsOnly`). */
+const val SECTIONS_ACTIONS: String = "actions"
+
+/** [CustomMenuButton.sections]: the search results alone (`SearchSplits.resultsOnly`). */
+const val SECTIONS_RESULTS: String = "results"
+
 
 /** User rule 2026-11-19: a Search window's open rows as a menu button keeps them ([CustomMenuButton.expandedRows]). */
 @Serializable
@@ -383,6 +402,8 @@ object CustomMenuButtons {
         val rootSeeded: Boolean = false,
         /** Whether a list of the scheduler's menu was already given the history units' and Life context's buttons, ONCE. */
         val historyMdSeeded: Boolean = false,
+        /** Whether a list of the scheduler's menu was already given the New task and Token limits buttons, ONCE (2026-12-01). */
+        val newTaskTokenSeeded: Boolean = false,
     )
 
     /**
@@ -420,6 +441,28 @@ object CustomMenuButtons {
         )
     }
 
+    /**
+     * User 2026-12-01: *"Add a button in the left-side menu of the Task scheduler page that creates a new task, and opens a
+     * window showing only the action section, and has only the new task element in the added elements list section."*
+     */
+    val NEW_TASK: CustomMenuButton by lazy {
+        CustomMenuButton(
+            "d-new-task", "Search", "New task",
+            config = SearchDomain.pinnedElementConfig(emptyList(), setOf(SearchDomain.Kind.Task), null).encode(),
+            creates = SearchDomain.Kind.Task.name,
+            sections = SECTIONS_ACTIONS,
+        )
+    }
+
+    /**
+     * User 2026-12-01: *"By default there must be a button in the left-side menu of the task scheduler that opens a window
+     * showing two rows. The first says 'Claude: [percentage]' and the second says 'Gemini: [percentage]'. Both have the
+     * category 'token limits'."* - the quotas of that category, each row its title and its target progression.
+     */
+    val TOKEN_LIMITS_SEARCH: CustomMenuButton by lazy {
+        CustomMenuButton("d-token-limits", "Search", "Token limits", config = SearchDomain.tokenLimitsConfig().encode(), sections = SECTIONS_RESULTS)
+    }
+
     /** User rule 2026-10-18: *"add by default the switch button to remove all sound"* — in every page's menu. */
     val GLOBAL_MUTE: CustomMenuButton = CustomMenuButton("g-mute", "", "", control = MenuControl.MuteAll.name, global = true)
 
@@ -448,6 +491,9 @@ object CustomMenuButtons {
             // Every history unit, and the Life context md element (user rule 2026-11-20).
             HISTORY_SEARCH,
             LIFE_CONTEXT_SEARCH,
+            // A new task in a window of its actions, and the token limits (user 2026-12-01).
+            NEW_TASK,
+            TOKEN_LIMITS_SEARCH,
             CustomMenuButton("d-calendar", "Calendar", "Calendar"),
         ) + listOf(
             // The online button moved to the settings page's menu (user rule 2026-11-04, [SETTINGS_ONLINE]).
@@ -531,7 +577,7 @@ object CustomMenuButtons {
     private val json = Json { ignoreUnknownKeys = true }
 
     fun encode(buttons: List<CustomMenuButton>): String =
-        json.encodeToString(Stored.serializer(), Stored(buttons, seeded = true, globalSeeded = true, muteSeeded = true, claudeSoundsSeeded = true, soundsTogether = true, usageSeeded = true, onlineSeeded = true, serverSeeded = true, rootSeeded = true, historyMdSeeded = true))
+        json.encodeToString(Stored.serializer(), Stored(buttons, seeded = true, globalSeeded = true, muteSeeded = true, claudeSoundsSeeded = true, soundsTogether = true, usageSeeded = true, onlineSeeded = true, serverSeeded = true, rootSeeded = true, historyMdSeeded = true, newTaskTokenSeeded = true))
 
     /**
      * User rule 2026-10-18: **every page's menu once the menu of [page] became [list]** — its global items written to
@@ -701,7 +747,10 @@ object CustomMenuButtons {
         val together4 = aboveCalendar(together3, listOf(ROOT_SEARCH).takeUnless { stored.rootSeeded || ROOT_SEARCH !in defaults }.orEmpty())
         // ...and, on the scheduler's page, the history units' and the Life context's buttons, ONCE, the same way (2026-11-20).
         val historyMd = listOf(HISTORY_SEARCH, LIFE_CONTEXT_SEARCH).filter { it in defaults }
-        return aboveCalendar(together4, if (stored.historyMdSeeded) emptyList() else historyMd)
+        val together5 = aboveCalendar(together4, if (stored.historyMdSeeded) emptyList() else historyMd)
+        // ...and, on the scheduler's page, the New task and Token limits buttons, ONCE, the same way (2026-12-01).
+        val newTaskToken = listOf(NEW_TASK, TOKEN_LIMITS_SEARCH).filter { it in defaults }
+        return aboveCalendar(together5, if (stored.newTaskTokenSeeded) emptyList() else newTaskToken)
     }
 
     /** [buttons] with those of [given] it lacks just above the calendar's button where it stands, else at the bottom. */

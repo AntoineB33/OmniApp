@@ -408,6 +408,77 @@ the account has it). Nothing counted a context's rows (**Rows it lists**), nothi
 each configuration's "State in each context", nothing put a text on one row (**Text at the left of a row**), and a
 category could set nothing in the contexts it is given (**Settings in its contexts**, the app's **check box list**).
 
+## A new task from the left-side menu, and its name
+
+User 2026-12-01: *"Add a button in the left-side menu of the Task scheduler page that creates a new task, and opens a
+window showing only the action section, and has only the new task element in the added elements list section. Then,
+click the button, modify the name of the task, then make it back to the default name, then change what is the default
+naming system of a task element, then set back the default default naming system, then change the default default
+naming system, etc…"* `NewTaskNamingWalkTest`, `TaskActionsTreeTest`.
+
+The model under it: a new task's name comes from **a chain of defaults** (`NewTaskDefaults.naming`, `TaskNaming`). Level 0
+is the naming system a new task is named by; level 1 is its default (what "back to its default" gives level 0); level 2 the
+default's default; and so on, as deep as the user goes. A level with no name of its own **follows its default**, so it
+changes when its default changes. Below the last level is the app's, "New task". `{n}` in a name is a number.
+
+1. *"I want a new task. The menu on the left lists what I can do."* The left-side menu reads **New task**. Click it.
+   A window opens beside the others (a new one at each click): only its actions, about one task called **New task**.
+   (The added elements list holds that task alone; it is taken off like the search section, by the background menu.)
+2. *"Change its name: the first thing I see."* The top reads: Open or remove from the list, **Name**, then Open & go to,
+   Calendar, How long it takes… Type **Dentist** in Name's field, Enter (or click away). One History Unit.
+3. *"Back to how it was: there's a button right beside it."* **back to the default name**: it reads "New task" again.
+   (The line under the field says where that default comes from: *Default configuration of a new task › Name of a new
+   task*, and what it is now.)
+4. *"Change how new tasks are named. That's about making a new one."* Open **Copy & create** (New, Duplicate, Copy ids
+   stand there): inside, **Default configuration of a new task**. Its first row, **Name of a new task**, reads "New task"
+   and "follows its default, the row below". Type **Task {n}**, Enter: it reads "its own". Step 3's button would now give
+   "Task 1".
+5. *"Back to the default naming system."* The same row's **back to its default**: "New task", "follows its default".
+6. *"Change the default of that default."* The row under it, **Its default**: type **Chore**. The row above follows it:
+   both read "Chore", and a third row has appeared, **The default of its default**, reading "New task" (the app's).
+7. *"Etc."* Each row has its way back; there is always one more row than the deepest one set; the last line names the
+   app's. Back on the first row, **back to its default** gives whatever the rows below say now.
+
+| Request | Thinking | Clicks |
+| --- | --- | --- |
+| a new task, alone in a window | "The menu on the left." | left-side menu › **New task** |
+| rename it | "Its name, at the top." | its actions › **Name** |
+| its default name back | "Beside the name." | Name › **back to the default name** |
+| every new task named Todo 1, Todo 2… | "Making new ones." | Copy & create › Default configuration of a new task › **Name of a new task** › `Todo {n}` |
+| that back as it was | "Same row." | Name of a new task › **back to its default** |
+| change what "back to its default" gives | "The default's default." | the row below, **Its default** (and **The default of its default** below it…) |
+| typed "naming" in the actions' bar | "I'll type it." | the actions' bar finds Name of a new task (also "default name", "back") |
+| a new task without "can use token" | "What a new one starts with." | Copy & create › Default configuration of a new task › **Categories of a new task** › ✕ |
+
+*Fixed 2026-12-01:* a task had **no name of its own among its actions** (an alarm, a timer, a quota had "Title"): it was
+renamed only in a tree cell, which a task made by "New" does not have. A new task's name was "New task" written twice in
+the code (the Search window's "New", "add a parent › create"), with no setting: now one funnel, `TaskNaming.newTaskName`.
+The left-side menu had no button making an element; a menu button can now (`CustomMenuButton.creates`), and say which
+sections its window shows (`sections`: the Calendar button's "actions alone", now any button's).
+
+## The token limits
+
+User 2026-12-01: *"By default there must be a button in the left-side menu of the task scheduler that opens a window
+showing two rows. The first says 'Claude: [percentage]' and the second says 'Gemini: [percentage]'. Both have the category
+'token limits'. By default, there is a category 'token limits'. A quota associated with this category progresses only on
+tasks associated with the category 'can use token'. By default, a task is associated to the category 'can use token'."*
+
+Said in the model, nothing beside it: two ordinary categories the app puts in once (`TokenLimits`), two quotas, Claude
+and Gemini, children of "token limits"; "progresses only on tasks of" is a setting of a category
+(`Category.quotasProgressOn`): a quota carrying it moves only while a task carrying one of those categories is on the
+line (its record behind the now-line, its blocks ahead). Every task the account held was given "can use token" once;
+every new task is given it by its default configuration.
+
+| Request | Thinking | Clicks |
+| --- | --- | --- |
+| where are my Claude and Gemini limits at? | "The menu on the left." | left-side menu › **Token limits**: "Claude: 43 %", "Gemini: 12 %" |
+| more on Claude: what is due, its loop | "Open it." | double-click Claude › **Target progression** (it says what it moves on) |
+| this task does not use tokens | "A label of the task." | the task's actions › Categories › **Remove a category** › can use token |
+| a new limit, Mistral, counted the same way | "A quota, filed under token limits." | Search › ▾ Which elements › Types › quota; New; its actions › Categories, parents & notes › **Add a category** › token limits |
+| why does Claude not move? | "The quota says." | Claude › Target progression: *moves only while a task of "can use token" is on the line* |
+| count a limit only on my coding tasks | "What the category does to its quotas." | the category's actions › **Its quotas progress only on tasks of** › coding |
+| the percentage on any quota row | "How a row looks." | ▾ › Display › Row layout › **target progression (quota rows)** |
+
 ## Known gaps, not fixed yet
 
 - **Only a row's button is set by the user so far**: the other presses of "Clicks and keys" (click, double-click,
@@ -424,6 +495,9 @@ category could set nothing in the contexts it is given (**Settings in its contex
 - **The ▾'s bar reads no info bubble** (measured: too many answers); a request worded only like a description is
   found by its category instead.
 - **A task's colour** is the app's (every task its own, `TaskColorSpace`): a request to "make it red" has no action.
+- **The Token limits window has no "New"**: it shows its rows alone, so a third limit is made from a Search window
+  (above), or by bringing its added elements and actions back with the background menu.
+- **A quota is gated by a task's own categories**, not by a task cell category one occurrence carries.
 - **"Clicks and keys"** stays a top row of a task's actions, a category of one; a new user rarely needs it first.
 - **"Rows it lists" counts the account's rows**: a list whose rows its caller gives (a menu, a drop-down) counts as a
   window of the account would — the caller is not known from its context. "Text at the left of a row" holds one row.

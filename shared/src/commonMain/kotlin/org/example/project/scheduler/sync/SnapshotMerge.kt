@@ -202,6 +202,9 @@ object SnapshotMerge {
                     pick(base.newReminderDefaults, local.newReminderDefaults, remote.newReminderDefaults),
                 newAlarmTimes = pick(base.newAlarmTimes, local.newAlarmTimes, remote.newAlarmTimes),
                 newReminderTimes = pick(base.newReminderTimes, local.newReminderTimes, remote.newReminderTimes),
+                newTaskDefaults = pick(base.newTaskDefaults, local.newTaskDefaults, remote.newTaskDefaults),
+                // A mark is never taken back: a default put in on either side stays put in.
+                appSeeded = local.appSeeded + remote.appSeeded,
                 // PRD §7 Keyboard shortcuts: the chord overrides merge PER SHORTCUT — rebinding "I'm away" on
                 // the desktop while the laptop rebinds "Switch task" keeps both — but one shortcut's chord is
                 // a whole value, never a key from one device wearing the other's modifiers. Resetting is a

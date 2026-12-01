@@ -178,3 +178,102 @@ object NewElementDefaults {
 
     fun reminderDefaults(entry: ChoreEntry): ChoreEntry = newReminder(entry, id = "", timeOfDayMinutes = 0)
 }
+
+/**
+ * User 2026-12-01 (*"modify the name of the task, then make it back to the default name, then change what is the default
+ * naming system of a task element, then set back the default default naming system, then change the default default
+ * naming system, etc…"*): **what a new task starts with** — its name and its categories. Authoritative, persisted +
+ * synced as one field ([org.example.project.scheduler.state.SchedulerState.newTaskDefaults]), a settings unit.
+ *
+ * [naming] is **a chain of defaults**: level 0 is the naming system a new task is named by, level 1 is that system's
+ * default (what "back to its default" gives level 0), level 2 the default's default, and so on, as deep as the user
+ * goes. A null level **follows its default** (it reads the next level's name, and changes with it); a level past the
+ * list reads [TaskNaming.APP_NAMING], the app's. So "back to its default" on a level is that level made null, and
+ * changing a level that others follow changes them too.
+ *
+ * [categoryIds]: the categories a new task is given (user 2026-12-01: *"By default, a task is associated to the
+ * category 'can use token'"*) — only those the account holds when the task is made.
+ */
+data class NewTaskDefaults(
+    val naming: List<String?> = emptyList(),
+    val categoryIds: List<String> = DEFAULT_CATEGORY_IDS,
+) {
+    /** The chain as stored: blank levels are null (a blank name is none), no trailing null. */
+    fun healed(): NewTaskDefaults {
+        val levels = naming.map { it?.trim()?.takeIf(String::isNotEmpty) }.take(TaskNaming.MAX_LEVELS).dropLastWhile { it == null }
+        val categories = categoryIds.filter { it.isNotBlank() }.distinct()
+        return if (levels == naming && categories == categoryIds) this else copy(naming = levels, categoryIds = categories)
+    }
+
+    companion object {
+        val DEFAULT_CATEGORY_IDS: List<String> = listOf(TokenLimits.CAN_USE_TOKEN_ID)
+        val DEFAULT: NewTaskDefaults = NewTaskDefaults()
+    }
+}
+
+/**
+ * User 2026-12-01: **the one funnel a task's default name goes through** — a new task's, wherever it is made (the
+ * Search window's "New", the left-side menu's New task, a new parent), and the name "back to the default name" gives an
+ * existing one. A naming system is a text; `{n}` in it is a number, the smallest that makes the name unique; without
+ * one, the name itself, then "name 2", "name 3"… (what every new task was named before: "New task", "New task 2").
+ */
+object TaskNaming {
+    /** The app's naming system: the end of every chain ([NewTaskDefaults.naming]). */
+    const val APP_NAMING: String = "New task"
+
+    /** How deep a chain of defaults goes: far past what a user walks, short enough that no edit makes it a large row. */
+    const val MAX_LEVELS: Int = 32
+
+    /** The naming system at [level] of [naming]: its own, else the next level's, down to the app's. */
+    fun system(naming: List<String?>, level: Int): String {
+        for (i in level.coerceAtLeast(0) until naming.size) naming[i]?.let { return it }
+        return APP_NAMING
+    }
+
+    /** Whether [level] has a naming system of its own (it does not follow its default). */
+    fun isOwn(naming: List<String?>, level: Int): Boolean = naming.getOrNull(level) != null
+
+    /** [naming] with [level] set to [text] — blank: back to following its default ([NewTaskDefaults.healed]). */
+    fun withLevel(naming: List<String?>, level: Int, text: String?): List<String?> {
+        if (level !in 0 until MAX_LEVELS) return naming
+        val out = naming.toMutableList()
+        while (out.size <= level) out += null
+        out[level] = text?.trim()?.takeIf(String::isNotEmpty)
+        return out.dropLastWhile { it == null }
+    }
+
+    /** The name [system] gives a task among the titles [taken] (compared ignoring case). */
+    fun name(system: String, taken: Collection<String>): String {
+        val used = taken.mapTo(HashSet()) { it.lowercase() }
+        return if ("{n}" in system) {
+            generateSequence(1) { it + 1 }.map { system.replace("{n}", it.toString()) }.first { it.lowercase() !in used }
+        } else {
+            generateSequence(1) { it + 1 }.map { if (it == 1) system else "$system $it" }.first { it.lowercase() !in used }
+        }
+    }
+
+    /** **A new task's name** in [state]: level 0 of its naming chain, unique among every task's title. */
+    fun newTaskName(state: org.example.project.scheduler.state.SchedulerState): String =
+        name(system(state.newTaskDefaults.naming, 0), state.tasks.values.map { it.title })
+
+    /** **The default name of the task [taskId]**: the name a new task would get, its own title left out of the taken ones. */
+    fun defaultNameOf(state: org.example.project.scheduler.state.SchedulerState, taskId: org.example.project.scheduler.model.TaskId): String =
+        name(system(state.newTaskDefaults.naming, 0), state.tasks.values.filter { it.id != taskId }.map { it.title })
+
+    /** The category ids a task made in [state] is given: [NewTaskDefaults.categoryIds] the account holds. */
+    fun newTaskCategories(state: org.example.project.scheduler.state.SchedulerState): List<org.example.project.scheduler.model.CategoryId> {
+        val ids = state.newTaskDefaults.categoryIds
+        if (ids.isEmpty()) return emptyList()
+        val held = state.categories.mapTo(HashSet()) { it.id.value }
+        return ids.filter { it in held }.map { org.example.project.scheduler.model.CategoryId(it) }
+    }
+
+    /** What level [level] of a chain is called where it is edited. */
+    fun levelLabel(level: Int): String =
+        when (level) {
+            0 -> "Name of a new task"
+            1 -> "Its default"
+            2 -> "The default of its default"
+            else -> "Default, level " + (level + 1)
+        }
+}

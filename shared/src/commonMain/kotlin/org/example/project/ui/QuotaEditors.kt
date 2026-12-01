@@ -117,6 +117,42 @@ private fun InstantField(millis: Long?, blank: String, onChange: (Long?) -> Unit
  * periods change; the instant alone moves it after that, re-read each time the percentage shown can have changed (a
  * thousandth of a renewal — never more often than a second, never a request: a display resample).
  */
+/**
+ * **The one funnel a quota's progression is drawn through**: the periods of the WHOLE loop, the nights already slept
+ * included ([SchedulerDomain.quotaPeriods]), and (user 2026-12-01) the stretches its categories let it move in
+ * ([org.example.project.scheduler.domain.TokenLimits.progressSpans]) — both asked when the state or the loop changes.
+ */
+@Composable
+internal fun rememberQuotaProfile(state: SchedulerState, quota: QuotaEntry, loop: QuotaDomain.Loop, tz: TimeZone): QuotaDomain.Profile {
+    val periods = remember(state.panels, state.sleep, loop.startMillis, loop.endMillis) {
+        SchedulerDomain.quotaPeriods(state, loop.startMillis, loop.endMillis, tz)
+    }
+    val spans = remember(state.tasks, state.panels, state.categories, state.elementLinks, quota.id, loop.startMillis, loop.endMillis) {
+        org.example.project.scheduler.domain.TokenLimits.progressSpans(state, quota.id, loop.startMillis, loop.endMillis, tz)
+    }
+    return remember(quota, loop, periods, spans) { QuotaDomain.profile(quota, loop, periods, spans) }
+}
+
+/**
+ * User 2026-12-01: **a quota's target progression as a row says it** ("43 %"), redrawn at the pace it moves — the row
+ * layout's [org.example.project.scheduler.domain.SearchDomain.RowPart.Progression]. Drawn only for the rows on screen.
+ */
+@Composable
+internal fun QuotaPercentText(state: SchedulerState, quota: QuotaEntry, nowMillis: () -> Long, style: androidx.compose.ui.text.TextStyle) {
+    val tz = remember { TimeZone.currentSystemDefault() }
+    var now by remember { mutableStateOf(nowMillis()) }
+    val step = QuotaDomain.loopAt(quota, now).let { it.lengthMillis / (1000L * it.renewals) }.coerceIn(1_000L, 60_000L)
+    LaunchedEffect(step) {
+        while (true) {
+            delay(step)
+            now = nowMillis()
+        }
+    }
+    val loop = QuotaDomain.loopAt(quota, now)
+    val profile = rememberQuotaProfile(state, quota, loop, tz)
+    Text(percent(QuotaDomain.progress(quota, profile, now).fraction), style = style)
+}
+
 @Composable
 internal fun QuotaProgressEditor(state: SchedulerState, quotas: List<QuotaEntry>, nowMillis: () -> Long) {
     if (quotas.isEmpty()) {
@@ -141,11 +177,7 @@ internal fun QuotaProgressEditor(state: SchedulerState, quotas: List<QuotaEntry>
                 continue
             }
             val loop = QuotaDomain.loopAt(quota, now)
-            // The periods of the WHOLE loop, the nights already slept included ([SchedulerDomain.quotaPeriods]).
-            val periods = remember(state.panels, state.sleep, loop.startMillis, loop.endMillis) {
-                SchedulerDomain.quotaPeriods(state, loop.startMillis, loop.endMillis, tz)
-            }
-            val profile = remember(quota, loop, periods) { QuotaDomain.profile(quota, loop, periods) }
+            val profile = rememberQuotaProfile(state, quota, loop, tz)
             val progress = QuotaDomain.progress(quota, profile, now)
             Column {
                 Text(
@@ -163,6 +195,17 @@ internal fun QuotaProgressEditor(state: SchedulerState, quotas: List<QuotaEntry>
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // User 2026-12-01: a quota gated by its category says so where its progression is read - a new user
+                // asking "why does it not move?" is looking at the quota, not at its category.
+                val on = org.example.project.scheduler.domain.TokenLimits.progressesOn(state, quota.id)
+                if (on.isNotEmpty()) {
+                    Text(
+                        "moves only while a task of " + state.categories.filter { it.id in on }.joinToString(", ") { "“" + it.title + "”" } +
+                            " is on the line (set by its categories: Categories, parents & notes)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -236,10 +279,7 @@ private fun LookTimeRow(
 ) {
     val instant = QuotaDomain.lookInstant(look, now, tz)
     val loop = QuotaDomain.loopAt(quota, instant)
-    val periods = remember(state.panels, state.sleep, loop.startMillis, loop.endMillis) {
-        SchedulerDomain.quotaPeriods(state, loop.startMillis, loop.endMillis, tz)
-    }
-    val profile = remember(quota, loop, periods) { QuotaDomain.profile(quota, loop, periods) }
+    val profile = rememberQuotaProfile(state, quota, loop, tz)
     val progress = QuotaDomain.progress(quota, profile, instant)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

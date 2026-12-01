@@ -2929,6 +2929,8 @@ internal fun TaskRow(
                         when (part) {
                             SearchDomain.RowPart.Kind -> rowLeading?.invoke(this)
                             SearchDomain.RowPart.Arrow -> arrowPart()
+                            // A quota's, not a task's.
+                            SearchDomain.RowPart.Progression -> Unit
                             SearchDomain.RowPart.RelativePriority ->
                                 if (relativePriorityLabel != null) {
                                     Text(

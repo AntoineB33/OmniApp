@@ -33,8 +33,8 @@ class RootMenuButtonTest {
         assertEquals(defaults.indexOf(CustomMenuButtons.HISTORY_SEARCH.id) - 1, defaults.indexOf(CustomMenuButtons.ROOT_SEARCH.id), "with the windows' buttons, above the history units'")
         assertTrue(CustomMenuButtons.CLAUDE_LOGS_DEFAULTS.none { it.id == CustomMenuButtons.ROOT_SEARCH.id }, "the scheduler's page alone")
         // A menu written before (no rootSeeded): given it once, above the calendar's button.
-        val older = CustomMenuButtons.encode(CustomMenuButtons.DEFAULTS - CustomMenuButtons.ROOT_SEARCH - CustomMenuButtons.HISTORY_SEARCH - CustomMenuButtons.LIFE_CONTEXT_SEARCH)
-            .replace(",\"rootSeeded\":true", "").replace(",\"historyMdSeeded\":true", "")
+        val older = CustomMenuButtons.encode(CustomMenuButtons.DEFAULTS - CustomMenuButtons.ROOT_SEARCH - CustomMenuButtons.HISTORY_SEARCH - CustomMenuButtons.LIFE_CONTEXT_SEARCH - CustomMenuButtons.NEW_TASK - CustomMenuButtons.TOKEN_LIMITS_SEARCH)
+            .replace(",\"rootSeeded\":true", "").replace(",\"historyMdSeeded\":true", "").replace(",\"newTaskTokenSeeded\":true", "")
         val given = CustomMenuButtons.decode(older)
         assertEquals(CustomMenuButtons.DEFAULTS.map { it.id }, given.map { it.id })
         // Removed by the user since: it stays removed.

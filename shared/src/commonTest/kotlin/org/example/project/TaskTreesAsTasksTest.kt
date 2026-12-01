@@ -57,7 +57,11 @@ class TaskTreesAsTasksTest {
             val title = SchedulerDomain.defaultTaskTreeTitle(DAY_2026_08_09)
             assertEquals(listOf(title), rootChildren(loaded))
             val tree = task(loaded, title)
-            assertEquals(listOf(SearchDomain.taskKey(WellKnownIds.ROOT_TASK)), ElementTree.parentsOf(loaded, SearchDomain.taskKey(tree.id)))
+            // Its parent task is the root; it also carries "can use token", as every task does by default (user 2026-12-01).
+            assertEquals(
+                listOf(SearchDomain.taskKey(WellKnownIds.ROOT_TASK), ElementTree.categoryKey(org.example.project.scheduler.model.CategoryId(org.example.project.scheduler.domain.TokenLimits.CAN_USE_TOKEN_ID))),
+                ElementTree.parentsOf(loaded, SearchDomain.taskKey(tree.id)),
+            )
             // Its sub-list is where the user types the first task.
             val withFirst = withTask(loaded, tree.childListId!!, "Alpha")
             assertEquals(listOf(listOf(SchedulerDomain.ROOT_TASK_TITLE, title)), SearchDomain.allPathsInAnyTree(withFirst).getValue(task(withFirst, "Alpha").id))

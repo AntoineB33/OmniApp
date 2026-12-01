@@ -1241,6 +1241,14 @@ data class Category(
      * [Cell.categoryIds]). Every category written before the switch existed is a task id one.
      */
     val kind: CategoryKind = CategoryKind.TaskId,
+    /**
+     * User 2026-12-01 (*"A quota associated with this category progresses only on tasks associated with the category
+     * 'can use token'"*): **the categories of tasks a quota carrying this category progresses on** — its target
+     * progression moves only while a task carrying one of them is on the line
+     * ([org.example.project.scheduler.domain.TokenLimits.progressSpans]). Empty (the default, and every category written
+     * before): this category gates no quota.
+     */
+    val quotasProgressOn: List<CategoryId> = emptyList(),
 ) {
     /** This category's rule of that shape — relative to [relativeToCellId] when [distance] is null — or null. */
     fun ruleAt(relativeToCellId: CellId?, distance: Int?): CategoryRule? =

@@ -58,6 +58,10 @@ class TaskActionsTreeTest {
         Walk("copy it with its sub-tree as text", listOf("Copy & create", "Deep copy"), AddedAction.TaskDeepCopy),
         Walk("change its blocks already on the calendar", listOf("Calendar", "Checked blocks"), AddedAction.CalendarBlocks),
         Walk("write a note about it", emptyList(), AddedAction.ElementMd),
+        // User 2026-12-01: its name is what it is, at the top; what a NEW task is named stands with making one.
+        Walk("give it another name, or its default name back", emptyList(), AddedAction.TaskName),
+        Walk("every new task named Todo 1, Todo 2…", listOf("Copy & create", "Default configuration of a new task"), AddedAction.TaskNewName),
+        Walk("a new task without the category can use token", listOf("Copy & create", "Default configuration of a new task"), AddedAction.TaskNewCategories),
     )
 
     @Test
@@ -74,8 +78,8 @@ class TaskActionsTreeTest {
             g.inner.forEach(::check)
         }
         check(group)
-        // The top reads a handful of names, where it read 32 rows.
-        assertTrue(group.actions.size + group.inner.size <= 10, "top: ${group.actions.size + group.inner.size}")
+        // The top reads a handful of names, where it read 32 rows: 10, and its Name since 2026-12-01.
+        assertTrue(group.actions.size + group.inner.size <= 11, "top: ${group.actions.size + group.inner.size}")
         assertEquals(AddedAction.OpenEach, group.actions.first(), "open or remove stays first")
     }
 

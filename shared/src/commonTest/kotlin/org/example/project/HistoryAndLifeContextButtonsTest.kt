@@ -20,7 +20,8 @@ class HistoryAndLifeContextButtonsTest {
     fun the_scheduler_menu_holds_both_above_the_calendar_and_no_other_page_does() {
         val ids = CustomMenuButtons.DEFAULTS.map { it.id }
         val calendar = ids.indexOf("d-calendar")
-        assertEquals(listOf(CustomMenuButtons.HISTORY_SEARCH.id, CustomMenuButtons.LIFE_CONTEXT_SEARCH.id), ids.subList(calendar - 2, calendar))
+        // Above the calendar's, the New task and Token limits buttons between them since 2026-12-01.
+        assertEquals(listOf(CustomMenuButtons.HISTORY_SEARCH.id, CustomMenuButtons.LIFE_CONTEXT_SEARCH.id), ids.subList(calendar - 4, calendar - 2))
         for (page in listOf(CustomMenuButtons.CLAUDE_LOGS_DEFAULTS, CustomMenuButtons.SETTINGS_DEFAULTS)) {
             assertTrue(page.none { it.id == CustomMenuButtons.HISTORY_SEARCH.id || it.id == CustomMenuButtons.LIFE_CONTEXT_SEARCH.id })
         }
@@ -28,8 +29,8 @@ class HistoryAndLifeContextButtonsTest {
 
     @Test
     fun an_older_menu_is_given_them_once_and_a_removal_stays() {
-        val older = CustomMenuButtons.encode(CustomMenuButtons.DEFAULTS - CustomMenuButtons.HISTORY_SEARCH - CustomMenuButtons.LIFE_CONTEXT_SEARCH)
-            .replace(",\"historyMdSeeded\":true", "")
+        val older = CustomMenuButtons.encode(CustomMenuButtons.DEFAULTS - CustomMenuButtons.HISTORY_SEARCH - CustomMenuButtons.LIFE_CONTEXT_SEARCH - CustomMenuButtons.NEW_TASK - CustomMenuButtons.TOKEN_LIMITS_SEARCH)
+            .replace(",\"historyMdSeeded\":true", "").replace(",\"newTaskTokenSeeded\":true", "")
         val given = CustomMenuButtons.decode(older)
         assertEquals(CustomMenuButtons.DEFAULTS.map { it.id }, given.map { it.id })
         val removed = CustomMenuButtons.removed(given, CustomMenuButtons.HISTORY_SEARCH.id)

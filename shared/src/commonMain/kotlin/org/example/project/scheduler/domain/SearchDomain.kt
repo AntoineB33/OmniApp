@@ -854,6 +854,18 @@ object SearchDomain {
     fun kindSearchConfig(kind: Kind): Config = contextDefault(KIND_CONTEXT).copy(kinds = setOf(kind))
 
     /**
+     * User 2026-12-01: **the Token limits window** - the quotas carrying the category "token limits" (its children,
+     * [TokenLimits.TOKEN_LIMITS_KEY]), each row its title and its target progression: "Claude: 43 %".
+     */
+    fun tokenLimitsConfig(): Config {
+        val base = kindSearchConfig(Kind.Quota)
+        return base.copy(
+            filters = base.filters.copy(childrenOf = setOf(TokenLimits.TOKEN_LIMITS_KEY)),
+            rowLayout = listOf(RowPart.Title, RowPart.Progression),
+        )
+    }
+
+    /**
      * **The notifications window** (user rule 2026-10-04): the Search window the app opens when a notification —
      * written, spoken or both — fires while the app is not in focus. It lists the notifications posted from
      * [sinceMillis] on: the instant the app LOST the focus, so what the user was there to see is not in it. The window
@@ -2750,6 +2762,11 @@ object SearchDomain {
         CategoryGiven("when given its category"),
         /** The windows whose added elements hold it ([addedHolders]). */
         AddedIn("in the added elements of"),
+        /**
+         * User 2026-12-01 (*"a window showing two rows … 'Claude: [percentage]'"*): a quota's target progression now, redrawn
+         * at the pace it moves (`QuotaPercentText`); after the title, the title reads "Claude:".
+         */
+        Progression("target progression (quota rows)"),
         ;
 
         companion object {
@@ -6539,6 +6556,12 @@ object SearchDomain {
          * "New quota" leads to all the quotas ([kindSearchConfig]). One button per kind among the added creation rows.
          */
         CreationSearchAll(Kind.Creation, "Search every element of the kind"),
+        /**
+         * User 2026-12-01 (*"modify the name of the task, then make it back to the default name"*): **the added tasks' name**
+         * — one field over them all (empty unless they share one), and the button giving each its default name
+         * ([TaskNaming.defaultNameOf]). A task had no name of its own among its actions: it was renamed in a tree's cell.
+         */
+        TaskName(Kind.Task, "Name"),
         TaskAddCategory(Kind.Task, "Add a category"),
         TaskRemoveCategory(Kind.Task, "Remove a category"),
         TaskMinimumTime(Kind.Task, "Minimum time"),
@@ -6562,6 +6585,14 @@ object SearchDomain {
         ReminderTitle(Kind.Reminder, "Title"),
         // A new element of the section's kind, and a copy of each added one (user rule 2026-10-01).
         TaskNew(Kind.Task, "New"),
+        /**
+         * User 2026-12-01: **the naming system a new task is named by, and its chain of defaults**
+         * ([NewTaskDefaults.naming]) — each level a field and its "back to its default". The default configuration's alone
+         * ([DEFAULT_ONLY_ACTIONS]), in "Default configuration of a new task".
+         */
+        TaskNewName(Kind.Task, "Name of a new task"),
+        /** User 2026-12-01: the categories a new task is given ([NewTaskDefaults.categoryIds]) — "can use token" by default. */
+        TaskNewCategories(Kind.Task, "Categories of a new task"),
         TaskDuplicate(Kind.Task, "Duplicate"),
         CategoryNew(Kind.Category, "New"),
         CategoryDuplicate(Kind.Category, "Duplicate"),
@@ -6672,6 +6703,12 @@ object SearchDomain {
          * at distance 1 now says and holds.
          */
         CategoryKind(Kind.Category, "Task cell category"),
+        /**
+         * User 2026-12-01 (*"A quota associated with this category progresses only on tasks associated with the category
+         * 'can use token'"*): the categories of tasks the quotas carrying the added categories progress on
+         * ([org.example.project.scheduler.model.Category.quotasProgressOn]).
+         */
+        CategoryQuotasProgressOn(Kind.Category, "Its quotas progress only on tasks of"),
         AlarmOnOff(Kind.Alarm, "State"),
         // An alarm's settings, each ONE field over every added alarm (user rule 2026-10-02: no editor per alarm).
         /**
@@ -7294,7 +7331,16 @@ object SearchDomain {
             // default configuration to edit, as a "New keyboard shortcut" row.
             AddedAction.TimerNew, AddedAction.TaskNew, AddedAction.CategoryNew, AddedAction.PeriodNew, AddedAction.ChronoNew,
             AddedAction.MdNew,
+            // User 2026-12-01: what a new task is named and given.
+            AddedAction.TaskNewName, AddedAction.TaskNewCategories,
         )
+
+    /**
+     * User 2026-12-01: **the actions of a kind's default configuration alone** — about what a new one starts with, never
+     * about an element that exists: in "Default configuration of a new …" and on its creation row, not among an
+     * element's own rows ([groupedActions]).
+     */
+    val DEFAULT_ONLY_ACTIONS: Set<AddedAction> = setOf(AddedAction.TaskNewName, AddedAction.TaskNewCategories)
 
     /**
      * [sections] as the top right section lists them for [added] (anomaly 2026-10-04: a "New quota" creation row
@@ -7950,6 +7996,16 @@ object SearchDomain {
         return best.map { names[it] ?: it.substringAfter('/') }
     }
 
+    /**
+     * What an [ActionCategory] names in its groups to hold the kind's "Default configuration of a new …" group
+     * ([isDefaultsGroup]): a task's "Copy & create" (user 2026-12-01).
+     */
+    const val DEFAULTS_GROUP: String = "defaults"
+
+    /** Whether [group] is a kind's "Default configuration of a new …" inside a group of its elements: its creation row's. */
+    private fun isDefaultsGroup(group: ActionGroup): Boolean =
+        group.heading != null && group.members.isNotEmpty() && group.members.all { it.kind == Kind.Creation }
+
     /** The tag of the group of [DEEP_COPY_ACTIONS] inside a group of elements ([ActionGroup.tag]), and its title. */
     const val DEEP_COPY_GROUP: String = "deepcopy"
     const val DEEP_COPY_TITLE: String = "Deep copy"
@@ -7959,7 +8015,7 @@ object SearchDomain {
      * groups inside it. A group without them is as it was.
      */
     private fun withDeepCopyGroup(group: ActionGroup): ActionGroup {
-        val inner = group.inner.map(::withDeepCopyGroup)
+        var inner = group.inner.map(::withDeepCopyGroup)
         var actions = group.actions
         val made = ArrayList<ActionGroup>()
         for ((tag, title, bundle) in TAGGED_GROUPS) {
@@ -7975,12 +8031,15 @@ object SearchDomain {
         if (group.kind != null && group.heading == null && group.tag == null && !group.contents && !creation) {
             for (category in actionCategoriesOf(group.kind)) {
                 val taken = category.actions.filter { it in actions }
-                val groups = made.filter { it.tag in category.groups }
+                // ...and the default configuration where the category names it (a task's "Copy & create", user 2026-12-01).
+                val held = if (DEFAULTS_GROUP in category.groups) inner.filter(::isDefaultsGroup) else emptyList()
+                val groups = made.filter { it.tag in category.groups } + held
                 // A category of one row is a click for nothing: the row stays where it was.
                 if (taken.size + groups.size < 2) continue
                 categories += ActionGroup(group.kind, group.members, taken, inner = groups, heading = category.title, tag = category.tag)
                 actions = actions.filterNot { it in taken }
                 made.removeAll(groups)
+                inner = inner - held.toSet()
             }
         }
         if (made.isEmpty() && categories.isEmpty()) return if (inner == group.inner) group else group.copy(inner = inner)
@@ -8085,10 +8144,11 @@ object SearchDomain {
             "task-categories", "Categories",
             listOf(AddedAction.TaskCellCategories, AddedAction.TaskAddCategory, AddedAction.TaskRemoveCategory),
         ),
+        // User 2026-12-01: what a NEW task starts with (its name's system, its categories) stands with making one.
         ActionCategory(
             "task-copy", "Copy & create",
             listOf(AddedAction.TaskNew, AddedAction.TaskDuplicate, AddedAction.TaskCopyIds),
-            groups = setOf(DEEP_COPY_GROUP),
+            groups = setOf(DEEP_COPY_GROUP, DEFAULTS_GROUP),
         ),
     )
 
@@ -8393,6 +8453,11 @@ object SearchDomain {
             AddedAction.TaskPresenceFormula -> "presence ratio target evolutions tasks relative to parent distance time periods formula categories new"
             AddedAction.TaskMinimumFormula -> "minimum length target time periods formula evolution ramp date"
             AddedAction.TaskTreeName -> "rename tree name apply"
+            // User 2026-12-01: what a new user types for the name, the naming system and the token gate.
+            AddedAction.TaskName -> "rename title default name back to the default name"
+            AddedAction.TaskNewName -> "default naming system new task name default of its default level template number {n} back to its default"
+            AddedAction.TaskNewCategories -> "default categories of a new task can use token"
+            AddedAction.CategoryQuotasProgressOn -> "quota quotas token limits progress progression only on tasks gate can use token claude gemini"
             AddedAction.AlarmOnOff, AddedAction.AlarmRepeat, AddedAction.TimerBelowZero -> "on off"
             AddedAction.AlarmTimeNow, AddedAction.ReminderTimeNow -> "now"
             AddedAction.AlarmTime -> "time date day once one-off right-click"
@@ -8692,12 +8757,15 @@ object SearchDomain {
         fun of(element: Result, kind: Kind?, actions: List<AddedAction>) =
             if (element.kind == Kind.Creation && kind != Kind.Creation) actions.filter { it in DEFAULT_CONFIGURATION_ACTIONS }
             // The Sleep schedule is the Sleep period's own, and no other period's.
-            else actions.filter { (it != AddedAction.PeriodSleepSchedule || isSleepPeriod(element)) && (it != AddedAction.TaskTreeName || belongsToTree(element)) }
+            else actions.filter {
+                (it != AddedAction.PeriodSleepSchedule || isSleepPeriod(element)) && (it != AddedAction.TaskTreeName || belongsToTree(element)) &&
+                    it !in DEFAULT_ONLY_ACTIONS
+            }
         fun own(actions: List<AddedAction>) =
             actions.filterNot(::isSetAction).let { mine -> LEADING_ACTIONS.filter { it in mine } + mine.filterNot { it in LEADING_ACTIONS } }
         fun set(actions: List<AddedAction>) = actions.filter(::isSetAction)
         // The fields that write to every element of the group at once.
-        fun bulk(actions: List<AddedAction>) = actions.filter { !isSetAction(it) && it !in PER_ELEMENT_ACTIONS }
+        fun bulk(actions: List<AddedAction>) = actions.filter { !isSetAction(it) && it !in PER_ELEMENT_ACTIONS && it !in DEFAULT_ONLY_ACTIONS }
         // The default configuration of [kind], as a group inside the group of several of its elements.
         fun defaults(kind: Kind?, actions: List<AddedAction>): List<ActionGroup> {
             // Not where the kind's creation row is added and acted on as the kind: it then has its own group.
@@ -10430,13 +10498,11 @@ object SearchDomain {
             }
             is AddedCommand.NewParentTask -> {
                 // The id the reducer will mint ([SchedulerState.allocateTaskId]): the links are asked of the state holding it.
-                val title =
-                    command.title.trim().ifEmpty {
-                        generateSequence(1) { it + 1 }.map { if (it == 1) "New task" else "New task $it" }
-                            .first { name -> state.tasks.values.none { it.title.equals(name, ignoreCase = true) } }
-                    }
+                val title = command.title.trim().ifEmpty { TaskNaming.newTaskName(state) }
                 val (id, allocated) = state.allocateTaskId()
-                val made = allocated.copy(tasks = allocated.tasks + (id to org.example.project.scheduler.model.Task(id = id, title = title)))
+                val made = allocated.copy(
+                    tasks = allocated.tasks + (id to org.example.project.scheduler.model.Task(id = id, title = title, categoryIds = TaskNaming.newTaskCategories(state))),
+                )
                 listOf(SchedulerIntent.CreatePathlessTask(title)) + ElementTree.parentIntents(made, added.map(::keyOf), taskKey(id), on = true)
             }
             is AddedCommand.MinimumTime ->
