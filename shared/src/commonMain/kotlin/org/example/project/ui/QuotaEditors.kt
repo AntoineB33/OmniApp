@@ -88,28 +88,7 @@ private fun formatInstant(millis: Long, tz: TimeZone): String {
     return t.date.toString() + " " + t.hour.toString().padStart(2, '0') + ":" + t.minute.toString().padStart(2, '0')
 }
 
-private fun parseInstant(text: String, tz: TimeZone): Long? =
-    runCatching { LocalDateTime.parse(text.trim().replace(' ', 'T')).toInstant(tz).toEpochMilliseconds() }.getOrNull()
-
 private fun percent(fraction: Double): String = SearchDomain.formatQuotaNumber(kotlin.math.round(fraction * 1000.0) / 10.0) + " %"
-
-/** A day and a time of day, `YYYY-MM-DD HH:MM` on this device's clock; [blank] is what an empty field reads. */
-@Composable
-private fun InstantField(millis: Long?, blank: String, onChange: (Long?) -> Unit) {
-    val tz = TimeZone.currentSystemDefault()
-    var draft by remember(millis) { mutableStateOf(millis?.let { formatInstant(it, tz) }.orEmpty()) }
-    OutlinedTextField(
-        value = draft,
-        onValueChange = { typed ->
-            draft = typed
-            if (typed.isBlank()) onChange(null) else parseInstant(typed, tz)?.let(onChange)
-        },
-        singleLine = true,
-        isError = draft.isNotBlank() && parseInstant(draft, tz) == null,
-        placeholder = { Text(blank) },
-        modifier = Modifier.width(190.dp),
-    )
-}
 
 /**
  * **Where each added quota stands now**: the target progression (a percentage), the amount due by now of the amount

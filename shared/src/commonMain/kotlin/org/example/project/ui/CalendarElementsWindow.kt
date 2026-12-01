@@ -676,24 +676,3 @@ private fun selectionSuggestions(
     }
 }
 
-/**
- * PRD §18: **an alarm as the window's model of it** — the ring on the local day containing [onDayMillis],
- * so the `Begins` the user sees is the occurrence they right-clicked near and `Ends` is where that ring
- * stops.
- *
- * The date is the DAY's, never the alarm's: an alarm has no date (see
- * [CalendarElements.alarmTimeOfDayMinutes]), and this is the one place the window borrows one to show.
- */
-fun alarmDraft(entry: AlarmEntry, onDayMillis: Long, tz: TimeZone): CalendarElements.Draft {
-    val start = AlarmDomain.nextOccurrenceMillis(entry, onDayMillis - 24 * 3_600_000L, tz) ?: onDayMillis
-    return CalendarElements.Draft(
-        kind = CalendarElements.Kind.Alarm,
-        existingId = entry.id,
-        name = entry.label.ifBlank { entry.id },
-        startMillis = start,
-        endMillis = start + entry.soundSeconds * 1000L,
-        alarmDays = entry.days,
-        alert = entry.alert,
-        alarmArmed = entry.enabled,
-    )
-}

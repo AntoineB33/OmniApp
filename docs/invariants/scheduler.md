@@ -142,7 +142,7 @@ kept head on an extension) and **restrictive periods**. Nothing else, by any oth
   horizon, keeping in its answer only the occurrences around the line), the break funnel (over the walk), the
   calendar (over the visible span). Occurrences (`repeat/{base}/{k}`) are `isRegeneratedPanel`: never synced, never in
   the signature — the pattern is, on its panel. **An occurrence dragged or edited by hand LEAVES the pattern**
-  (`docs/scheduler_input_requirements.md`: the configuration *"gets an exception"*; `PanelRepeat.skipped`,
+  (the input requirements, removed 2026-10-17: the configuration *"gets an exception"*; `PanelRepeat.skipped`,
   2026-10-10): the pattern skips that occurrence and keeps every other where it was, and the occurrence is a panel
   of its own, the user's — an alarm's `skippedEpochDays`, for a repeating panel. Only another cadence said in the
   edit window is a statement about the pattern (it moves by as much, and its exceptions are dropped: they numbered
@@ -172,7 +172,7 @@ kept head on an extension) and **restrictive periods**. Nothing else, by any oth
 
 ### The frozen past includes the block the line is STANDING IN
 
-→ `side-dev/README.md` § *frozen past*: *"the schedule at `t < now line` never changes as `now line`
+→ `docs/scheduler_score.md` (the rule the removed `side-dev/README.md` § *frozen past* stated): *"the schedule at `t < now line` never changes as `now line`
 increases."*
 
 - **A re-plan cuts the TAIL of the straddling task panel and keeps its ELAPSED HEAD**, truncated at the line
@@ -198,7 +198,7 @@ increases."*
 
 ### Resilience is the whole of "where may this task run"
 
-→ `side-dev/README.md` § *Restrictive Period*, `PeriodKinds`.
+→ `docs/scheduler_score.md` (the environment and its multipliers), `PeriodKinds`.
 
 **A restrictive period is a start, an end and a KIND, and each task has a resilience to each kind: a
 multiplier in `[0, 1]` on its priority percentage for as long as a period of that kind lasts.** `0` forbids

@@ -196,9 +196,6 @@ class RuleProgram private constructor(
                 program.notices.getOrNull(notice)?.atMillis,
             ).minOrNull()
 
-        /** The next instant a plan panel ends at — the only instants what ran has to be banked at. */
-        fun nextElapseMillis(): Long? = program.elapseInstants.getOrNull(elapse)
-
         private fun firstIndex(size: Int, pred: (Int) -> Boolean): Int {
             var lo = 0
             var hi = size

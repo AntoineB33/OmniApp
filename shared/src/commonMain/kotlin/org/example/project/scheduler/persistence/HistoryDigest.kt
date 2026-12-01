@@ -21,9 +21,6 @@ internal object HistoryDigest {
     /** 0 means "not computed / not known" — every caller recomputes rather than trusting it. */
     const val UNKNOWN_HASH: Long = 0
 
-    /** -1 means "not known", which is what a row carried up from a pre-v11 DB holds. */
-    const val UNKNOWN_LENGTH: Long = -1
-
     private const val FNV_OFFSET_BASIS: Long = -3750763034362895579L // 14695981039346656037 unsigned
     private const val FNV_PRIME: Long = 1099511628211L
 

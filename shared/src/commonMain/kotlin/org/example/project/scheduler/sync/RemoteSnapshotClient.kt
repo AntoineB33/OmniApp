@@ -715,13 +715,6 @@ class RemoteSnapshotClient(
     }
 
     /**
-     * Every active-session row of this account ending at/after [sinceMillis], oldest first: every device's, or every
-     * device's but [excludeDeviceId]'s.
-     */
-    suspend fun fetchActiveSessions(session: SupabaseSession, sinceMillis: Long, excludeDeviceId: String? = null): List<ActiveSessionRecord> =
-        fetchActiveSessionRows(session, sinceMillis, null, excludeDeviceId).first
-
-    /**
      * The account's session rows ending at/after [sinceMillis] — or, given [sinceRevision], only those written after it
      * (migration 20261122000000: the server's revision, never a device's clock) — with the highest revision read.
      */

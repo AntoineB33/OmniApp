@@ -3,7 +3,7 @@ package org.example.project.scheduler.domain
 /**
  * **the vocabulary of the three screen breaks**:
  * the three roles ([LABEL_20S], [LABEL_5MIN], [LABEL_15MIN]), the requirements' bars and stretch thresholds, the
- * `t_p` modes and the two questions each mode answers ([lineIsCoveredAt], [dragsAt]), and the kind each break is.
+ * `t_p` modes and the questions each mode answers ([lineIsCoveredAt]; which break is held at the line is [BreakMachine.State.drag]), and the kind each break is.
  *
  * WHERE the breaks fall is the break machine's alone ([BreakMachine]): a forward state machine driven by the line.
  * The walk that used to live here re-derived the breaks from a day-quantized origin at every reading, and every rule
@@ -52,7 +52,7 @@ object DynamicPeriods {
      * `t_p` mode 1: *"$t_p$ must not be covered by the period 'no on-screen task'"* — the user is at the
      * screen, so a POSE the line reaches is pushed ahead of it and never happens until it is taken.
      *
-     * The 20 s look-away is not dragged here ([dragsAt]): the line enters it and is in [MODE_ON_BREAK] for its
+     * The 20 s look-away is not dragged here ([BreakMachine.State.drag] holds it only in mode 2): the line enters it and is in [MODE_ON_BREAK] for its
      * twenty seconds ([BreakMachine.effectiveMode]), and it stays on the timeline behind the line.
      */
     const val MODE_AT_SCREEN: Int = 1
@@ -162,14 +162,6 @@ object DynamicPeriods {
         fun kindsAt(millis: Long): Set<String> =
             periods.filter { it.covers(millis) }.mapTo(HashSet()) { it.kind }
 
-        /**
-         * `Environment.no_screen_at`: is the instant COVERED BY "no on-screen task"? Asked at an exact
-         * instant rather than at a midpoint, because it is the question the half-open dragged 20 seconds
-         * exists to answer.
-         */
-        fun noScreenAt(millis: Long): Boolean =
-            periods.any { it.covers(millis) && PeriodKinds.coversNoScreen(it.kind) }
-
         /** May ANYBODY run at [millis]? An account with no schedulable task is answered with one default task. */
         fun anybodyAt(millis: Long): Boolean {
             val kindsHere = kindsAt(millis)
@@ -202,18 +194,6 @@ object DynamicPeriods {
 
     /** *"The 5min break is accompanied by two periods: the first minute that allow no tasks and the 4 next minutes."* */
     const val BREAK_5MIN_NO_TASK_MILLIS: Long = 60_000L
-
-    /**
-     * **Does a line in [mode] DRAG this one when it reaches it?** — pushes it onto itself as `(t_p, t_p + d]`, and
-     * goes on pushing it, because the line may not be inside it in that mode. `docs/scheduler/default_scheduler_rules.md`:
-     * only **the 20 s look-away, in mode 2** — it *"verifies not ('all computer shut' and 'all phone shut')"*, and mode 2
-     * is every device locked. The 5 and 15 minute breaks carry no mode condition (2026-11-29; a line at a screen dragged
-     * them until then): a line enters them where they fall.
-     *
-     * Keyed on the label, like every other bar rule here: [LABEL_20S] is the role of the shortest of the three,
-     * not a title, so a retitled or debug-retimed account still answers this the same way.
-     */
-    internal fun dragsAt(label: String, mode: Int): Boolean = label == LABEL_20S && mode == MODE_AWAY
 }
 
 /**

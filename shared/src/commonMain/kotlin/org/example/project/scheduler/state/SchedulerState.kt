@@ -1441,8 +1441,6 @@ data class SchedulerState(
      */
     val isDefaultSubtreeProjection: Boolean = false,
 ) {
-    /** PRD §8: the calendar catches letter typing / routes Ctrl+Z/Y only while it is the focused window. */
-    val calendarFocused: Boolean get() = focusedWindow == HistoryWindow.Calendar
 
     /**
      * Sleep/Work toggle: true when the user has pressed **Sleep** and the scheduled wake instant

@@ -15,7 +15,7 @@ import kotlin.math.min
  * The sound is **synthesized in common code**, not a bundled asset — see [AlarmTone] for why — so the desktop
  * and the phone ring with the identical waveform, and nothing here can fail to load in a packaged app image.
  *
- * Its own single daemon thread — deliberately NOT the [playVoiceCue] worker: that one plays each cue to
+ * Its own single daemon thread — deliberately NOT the [speak] worker: that one plays each cue to
  * completion before the next, so a 10-minute alarm queued there would mute every look-away cue for ten
  * minutes. A ring supersedes the previous one via [alarmGeneration] (two alarms due in the same minute must
  * not play over each other), and the audio line is held in [alarmLine] so the superseding ring can cut it.

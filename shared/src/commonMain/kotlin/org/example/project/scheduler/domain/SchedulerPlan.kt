@@ -60,9 +60,8 @@ data class PlanWindow(
     val kinds: Set<String> = emptySet(),
     /**
      * What a task the map says nothing about gets. `1.0` for a window built from kinds ([of]) — the
-     * resilience model's own default, "a kind this task was never told about leaves it alone". `0.0` for the
-     * binary form ([accepting]), which names the accepted set and refuses everybody else, so it needs no
-     * roster of who "everybody else" is.
+     * resilience model's own default, "a kind this task was never told about leaves it alone". `0.0` names an
+     * accepted set and refuses everybody else, so it needs no roster of who "everybody else" is.
      */
     val defaultMultiplier: Double = 1.0,
 ) {
@@ -100,13 +99,6 @@ data class PlanWindow(
             }
             return PlanWindow(startMillis, endMillis, mult, kinds.toSet())
         }
-
-        /**
-         * The binary form, for a caller that has already worked out who is accepted (the tests). Everybody else is refused outright — stated
-         * by the DEFAULT rather than by listing them, so the caller needs no roster of who exists.
-         */
-        fun accepting(startMillis: Long, endMillis: Long?, allowed: Set<TaskId>): PlanWindow =
-            PlanWindow(startMillis, endMillis, allowed.associateWith { 1.0 }, defaultMultiplier = 0.0)
     }
 }
 

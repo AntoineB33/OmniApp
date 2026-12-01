@@ -14,7 +14,7 @@ import javax.sound.sampled.SourceDataLine
 import kotlinx.coroutines.runBlocking
 
 /**
- * Single daemon worker that plays voice cues one at a time. Each [playVoiceCue] enqueues onto it and returns
+ * Single daemon worker that plays voice cues one at a time. Each [speak] enqueues onto it and returns
  * immediately (non-blocking to the UI), while the worker speaks each utterance to completion before the
  * next — so cues that come due together (e.g. a 20s look-away's "look away" and "resume" lines arriving in
  * the same tick under heavy time-acceleration) play back-to-back in FIFO order instead of talking over

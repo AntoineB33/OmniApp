@@ -40,3 +40,8 @@ scripts/firebase-service-account.json
 supabase/.temp/
 
 desktopApp/bin/
+# Stray build output and JVM crash dumps at the repo root (never committed).
+/*.log
+/build_output.txt
+/gradle_copytest_out.txt
+/tasklist.txt

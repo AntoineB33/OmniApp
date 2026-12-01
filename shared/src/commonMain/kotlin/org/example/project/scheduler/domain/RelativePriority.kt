@@ -537,11 +537,4 @@ object RelativePriorityDomain {
         }
         return (low + high) / 2.0
     }
-
-    /** `base^exponent` for a small non-negative integer exponent (`0^0 == 1`: a fully pinned chain is fixed). */
-    private fun powInt(base: Double, exponent: Int): Double {
-        var result = 1.0
-        repeat(exponent) { result *= base }
-        return result
-    }
 }

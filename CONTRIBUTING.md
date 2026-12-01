@@ -56,7 +56,7 @@ When you describe a change as done, name the surface it needs, or say "no deploy
 
 ## The scheduler
 
-The scheduling model has a Python reference implementation in [`side-dev/`](side-dev/), and the Kotlin scheduler is a port of it. If you change scheduling behaviour, change the reference first, run `uv run tests_displayer.py --verify` (and `uv run scheduler.py --check`) and keep the two implementations in step. The Kotlin tests replay the reference's own cases slot for slot.
+The scheduler minimizes the score defined in [`docs/scheduler_score.md`](docs/scheduler_score.md); its rules are in [`docs/invariants/scheduler.md`](docs/invariants/scheduler.md) and its history in [`docs/adr/0001-scheduler-model.md`](docs/adr/0001-scheduler-model.md). A change to what the scheduler answers must also pass `./gradlew :shared:longTest` (the long simulations; `-PlongScale=0.25` to shrink them). The line engine in `scheduler/ruleline/` is a port of `line_manager`: a behaviour change there starts in that reference, then `python -I scripts/ruleline-golden.py` rewrites the golden files (`docs/invariants/line.md`).
 
 ## Reporting bugs
 

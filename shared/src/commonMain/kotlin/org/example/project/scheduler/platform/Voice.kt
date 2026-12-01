@@ -114,9 +114,6 @@ suspend fun voiceCueBytes(cue: VoiceCue): ByteArray? =
  */
 expect fun speak(utterance: VoiceUtterance)
 
-/** PRD §15: say the fixed phrase [cue] records. */
-fun playVoiceCue(cue: VoiceCue) = speak(VoiceUtterance.of(cue))
-
 /**
  * PRD §15: cut the utterance currently being spoken (if any) and drop every one still queued behind it. Used
  * by the manual "look away now" trigger to supersede a look-away cue that is still sounding or pending.

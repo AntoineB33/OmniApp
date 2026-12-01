@@ -407,14 +407,6 @@ class PeriodKindConfig(
     }
 
     /**
-     * PRD §8: which calendar layers a period of [kind] asserts were FAKED ([PeriodKinds.fakeLayerKind] among [kindsOf]).
-     */
-    fun assertedFakeLayers(kind: String): Set<SchedulerDomain.ActivityLayer> {
-        val kinds = kindsOf(kind)
-        return SchedulerDomain.ActivityLayer.entries.filterTo(LinkedHashSet()) { PeriodKinds.fakeLayerKind(it) in kinds }
-    }
-
-    /**
      * **Every kind in force over the timeline, given where some kinds are** — the one closure of both settings the
      * period edit window holds: each kind brings what it carries alone ([kindsOf]), and wherever the formula of a
      * [PeriodCombination] holds, its implied kinds (with what THEY carry) are present over that stretch. Repeated

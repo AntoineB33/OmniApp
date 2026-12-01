@@ -377,9 +377,9 @@ desktop runs a loopback TCP server on port **47615** and keeps `adb reverse tcp:
 the debuggable Android app dials `127.0.0.1:47615` and re-anchors its `SimAppClock` from each
 `"<virtualNow> <speed> <inactive01>"` frame. The trailing flag is the **"simulate pause + leap"**
 forced-inactivity marker; its `1→0` transition (leap end) is sequenced so neither side derives against the
-other's stale *open* session row: the desktop first pushes its own sessions
-(`pushOwnActiveSessionsAndWait`), then clears the flag; the phone pushes + re-derives and acks
-(`"pushed"`); the desktop waits (`awaitPhoneLeapAcks`, 5 s bound) before its own post-leap derive.
+other's stale *open* session row: the phone pushes + re-derives and acks (`"pushed"`). **Gap:** the desktop half
+of that sequence (`TimeLink.awaitPhoneLeapAcks`, 5 s bound) has had no caller since 2026-07-14, so today the
+desktop does not wait for the acks before its own post-leap derive.
 Transport is adb-only and debuggable-only — nothing runs in a release build.
 
 **Steps:**

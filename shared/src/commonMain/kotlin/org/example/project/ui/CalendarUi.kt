@@ -4590,9 +4590,6 @@ private fun Modifier.leavesKeyboardToCalendar(): Modifier = focusProperties { ca
 /** How wide the calendar window's configuration section is — room for the month grid's seven columns. */
 private val CALENDAR_CONFIGURATION_WIDTH = 220.dp
 
-/** The least width the week grid is LAID OUT at: narrower (the line dragged over it, or retracted), it is cut. */
-private val CALENDAR_GRID_MIN_WIDTH = 240.dp
-
 /** One switch of the calendar's configuration section: the label, then the switch; a press on the row flips it. */
 @Composable
 private fun CalendarConfigurationSwitch(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {

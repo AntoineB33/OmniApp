@@ -135,15 +135,21 @@ object PerfReport {
 
     private fun fmt2(v: Double): String = fixed(v, 2)
 
-    private fun fixed(v: Double, decimals: Int): String {
-        if (v.isNaN() || v.isInfinite()) return "n/a"
-        var scale = 1L
-        repeat(decimals) { scale *= 10 }
-        val scaled = kotlin.math.round(v * scale).toLong()
-        val negative = scaled < 0
-        val abs = if (negative) -scaled else scaled
-        val whole = abs / scale
-        val frac = (abs % scale).toString().padStart(decimals, '0')
-        return (if (negative) "-" else "") + whole + "." + frac
-    }
+}
+
+/**
+ * [v] with exactly [decimals] digits after the point, without `String.format` (not in common Kotlin); "n/a" for a
+ * NaN or an infinity. The one formatter of the perf report and the in-app perf overlay.
+ */
+internal fun fixed(v: Double, decimals: Int): String {
+    if (v.isNaN() || v.isInfinite()) return "n/a"
+    var scale = 1L
+    repeat(decimals) { scale *= 10 }
+    val scaled = kotlin.math.round(v * scale).toLong()
+    val negative = scaled < 0
+    val abs = if (negative) -scaled else scaled
+    val whole = abs / scale
+    if (decimals == 0) return (if (negative) "-" else "") + whole
+    val frac = (abs % scale).toString().padStart(decimals, '0')
+    return (if (negative) "-" else "") + whole + "." + frac
 }

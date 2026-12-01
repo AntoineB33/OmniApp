@@ -2181,9 +2181,6 @@ class SchedulerEngine(
         }
     }
 
-    private fun loadStoredGaps(): List<TaskTimeRange> =
-        sleepGapStore?.loadSleepGaps()?.map { TaskTimeRange(it.startMillis, it.endMillis) } ?: emptyList()
-
     // ---- PRD §15 LOCAL active-session tracking + local derived-pause refresh (never synced) ----
 
     private val activeSessionDeviceId: String get() = pauseCue?.deviceId ?: LOCAL_DEVICE_ID

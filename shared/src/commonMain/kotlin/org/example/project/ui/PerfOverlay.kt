@@ -45,6 +45,7 @@ import org.example.project.perf.Perf
 import org.example.project.perf.PerfLeakWatch
 import org.example.project.perf.PerfReport
 import org.example.project.perf.PerfSnapshot
+import org.example.project.perf.fixed
 import org.example.project.scheduler.platform.Diagnostics
 import kotlin.coroutines.coroutineContext
 
@@ -296,15 +297,3 @@ private fun line(name: String, width: Int): String {
 
 private fun pad(s: String, width: Int) = if (s.length >= width) s + " " else s + " ".repeat(width - s.length)
 
-private fun fixed(v: Double, decimals: Int): String {
-    if (v.isNaN() || v.isInfinite()) return "n/a"
-    var scale = 1L
-    repeat(decimals) { scale *= 10 }
-    val scaled = kotlin.math.round(v * scale).toLong()
-    val negative = scaled < 0
-    val abs = if (negative) -scaled else scaled
-    val whole = abs / scale
-    if (decimals == 0) return (if (negative) "-" else "") + whole
-    val frac = (abs % scale).toString().padStart(decimals, '0')
-    return (if (negative) "-" else "") + whole + "." + frac
-}
