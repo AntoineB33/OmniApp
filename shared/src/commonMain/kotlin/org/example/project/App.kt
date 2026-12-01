@@ -2916,7 +2916,18 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             val st = vm.state.value
             val task = st.lists[listId]?.cellIds?.firstNotNullOfOrNull { st.cells[it]?.taskId }
             if (task == null) appMessage = "This sub-list holds no task yet."
-            else openPinnedTaskSearch(listOf(task)) { SearchDomain.actionRowId(it, SearchDomain.AddedAction.TaskPriorityWeights) }
+            else {
+                val keys = listOf(SearchDomain.Kind.Task.name + "/" + task.value)
+                val rows = SearchDomain.resolve(vm.state.value, keys, { emptyMap() })
+                val id = openPinnedSearch(
+                    SearchDomain.pinnedElementConfig(keys, setOf(SearchDomain.Kind.Task), SearchDomain.actionRowId(rows, SearchDomain.AddedAction.TaskPriorityWeights)),
+                )
+                // User 2026-12-01: *"When the user clicks on the absolute priority on the task row, it opens the priority weights
+                // table in a pop-up window that only shows the actions section"* — the search and the added elements removed,
+                // as the default Calendar button's window ([org.example.project.ui.SearchSplits.actionsOnly]).
+                searchSplits[id] = org.example.project.ui.SearchSplits.actionsOnly(searchSplits[id] ?: org.example.project.ui.SearchSplits())
+                saveWindowSections()
+            }
         }
         openBlocksSearch = { owner, blockIds ->
             val kind = SearchDomain.Kind.entries.firstOrNull { owner.startsWith(it.name + "/") }

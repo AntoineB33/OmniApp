@@ -60,13 +60,25 @@ class PriorityWeightRowsTest {
         val all = SearchDomain.actionListRows(SearchDomain.shownActionGroups(sections, added, window, ClaudeLogCatalog.EMPTY), window, expandAll = true)
         val weights = all.first { it.action == AddedAction.TaskPriorityWeights }
         val path = all.filter { it.action == null }.map { it.id } + weights.id
-        val texts = drawnTexts(window.copy(toggledActionRows = window.toggledActionRows + path), height = 3000)
-        for (said in listOf("columns", "Alpha", "Beta", "add a task", "default", "Cancel")) assertTrue(said in texts, "$said: $texts")
+        val opened = window.copy(toggledActionRows = window.toggledActionRows + path)
+        val texts = drawnTexts(opened, height = 3000).map { it.first }
+        for (said in listOf("columns", "Alpha", "Beta", "add a task", "default", "Cancel", "chart", "add to the right", "move right", "reset to default")) {
+            assertTrue(said in texts, "$said: $texts")
+        }
         assertTrue(texts.any { it.endsWith("% of the sub-list") }, "a task's share beside it: $texts")
+        // User 2026-12-01: *"Texts in the priority weights table are horizontally squished"* — in a narrow window, every label
+        // of the rows keeps its one line: wider than tall.
+        val narrow = drawnTexts(opened, width = 700, height = 3000)
+        // A label scrolled out of the row's view is clipped to nothing: it is reached by scrolling the row, not squeezed.
+        val shown = narrow.filter { (label, at) ->
+            label in setOf("add to the right", "move left", "move right", "reset to default", "delete", "add", "Cancel") && !at.isEmpty
+        }
+        assertTrue(shown.isNotEmpty(), "some label shown: $narrow")
+        for ((label, at) in shown) assertTrue(at.width > at.height, "\"$label\" squished: $at")
     }
 
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.ui.InternalComposeUiApi::class)
-    private fun drawnTexts(initial: SearchDomain.Config, width: Int = 1300, height: Int = 800): List<String> {
+    private fun drawnTexts(initial: SearchDomain.Config, width: Int = 1300, height: Int = 800): List<Pair<String, androidx.compose.ui.geometry.Rect>> {
         val scene = onEdt {
             ImageComposeScene(width, height, density = Density(1f)) {
                 var config by remember { mutableStateOf(initial) }
@@ -102,7 +114,7 @@ class PriorityWeightRowsTest {
             repeat(8) { onEdt { time += 16L; scene.render(time * 1_000_000L) } }
             return onEdt {
                 scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
-                    .mapNotNull { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString { it.text } }
+                    .mapNotNull { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString { it.text }?.let { it to n.boundsInRoot } }
             }
         } finally {
             onEdt { scene.close() }

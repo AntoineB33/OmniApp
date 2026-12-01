@@ -18,8 +18,11 @@ Check here before assuming the code matches the docs.
   columns (each a row with its header weight, pin, moves, reset, delete; "add a column"), a row per task with its share
   beside it and its weights on it, "add a task", "default", "Cancel". It replaced the embedded `PriorityWeightWindow`
   (and its pie chart) inside the action; the window's `embedded` mode is gone, the window kept for the default
-  sub-tree. Not done: task-cell gestures on those rows (colour, Edit Mode re-pointing an optional row — remove and
-  add instead).
+  sub-tree. Then (user, same day: *"Texts … are horizontally squished. Make sure the version not in rows doesn't have
+  any advantages … When the user clicks on the absolute priority … a pop-up window that only shows the actions
+  section"*): a row's controls scroll sideways at their own width; the window's column menu ("add to the right", "reset
+  to default"), task colour, optional-row renaming and chart are rows too; a percentage's click opens the Search window
+  with its actions section alone.
 
 ### Taken out of a tree is not deleted; a task's actions wipe it out — 2026-12-01
 

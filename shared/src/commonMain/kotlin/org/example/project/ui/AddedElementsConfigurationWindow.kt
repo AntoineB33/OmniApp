@@ -426,6 +426,8 @@ private fun AddedActionList(
     val outerHost = LocalActionSectionHost.current
     var closedParts by remember { mutableStateOf(emptySet<String>()) }
     val subContents = HashMap<String, @Composable () -> Unit>()
+    // User 2026-12-01: what a row under an action draws before its name — a weight-table row's task colour.
+    val subLeadings = HashMap<String, @Composable () -> Unit>()
     val subSpecs = HashMap<String, List<SubRowSpec>>()
     // User rule 2026-11-26: a "Contexts and states" with elements in no pair is drawn red, saying so.
     val warnings = HashMap<String, String>()
@@ -469,7 +471,7 @@ private fun AddedActionList(
             }
         }
     }
-    val rows = baseRows.flatMap { row -> listOf(warnings[row.id]?.let { row.copy(warning = it) } ?: row) + subSpecs[row.id]?.let { subRowsOf(row, it, closedParts, subContents) }.orEmpty() }
+    val rows = baseRows.flatMap { row -> listOf(warnings[row.id]?.let { row.copy(warning = it) } ?: row) + subSpecs[row.id]?.let { subRowsOf(row, it, closedParts, subContents, subLeadings) }.orEmpty() }
     // Anomaly 2026-11-27 (*"right-clicking … 'Contexts and states' doesn't show available deep copy"*): a row with rows under
     // it copies its sub-tree, closed rows included ([subRowsCopyText]). Then (*"Shouldn't the deep copy open a window to select
     // what kind of deep copy I want?"*): its "deep copy" shows the "Deep copy" group's rows first ([SubRowDeepCopy]).
@@ -618,6 +620,7 @@ private fun AddedActionList(
                 copyOf = { latestConfig },
                 onClose = close,
                 menuOf = { row -> rowMenus[row.id].orEmpty() },
+                leadingOf = { row -> if (row.sub != null) subLeadings[row.id] else null },
                 // User 2026-11-27 (*"'deep copy' must work on any row in the app"*): every row — one with rows an open action
                 // lists under it, those; any other, the rows under it however open, read when its pop-up shows.
                 deepCopyOf = { row ->
@@ -790,9 +793,16 @@ internal class SubRowSpec(
      * controls show its value, that value as text, which the row does not draw twice.
      */
     val copyDetail: String = detail,
+    /**
+     * User 2026-12-01 (*"Make sure the version not in rows doesn't have any advantages over the version in rows"*): drawn
+     * before its name — the colour of the task a weight-table row names, as the window's task cell wore it. Null: nothing.
+     */
+    val leading: (@Composable () -> Unit)? = null,
+    /** True: [content] is drawn under the row while open, never on it — what no row can be (a chart). */
+    val under: Boolean = false,
 ) {
     /** User 2026-11-26: its controls on the row itself, after its title ([SearchDomain.SubRow.inline]) — none under it. */
-    val inline: Boolean get() = content != null && children.isEmpty()
+    val inline: Boolean get() = content != null && children.isEmpty() && !under
 }
 
 /** The actions whose open row lists rows under it ([SubRowSpec]) and draws nothing of its own. */
@@ -814,6 +824,7 @@ internal fun subRowsOf(
     specs: List<SubRowSpec>,
     closed: Set<String>,
     contents: MutableMap<String, @Composable () -> Unit>,
+    leadings: MutableMap<String, @Composable () -> Unit> = HashMap(),
 ): List<SearchDomain.ActionListRow> {
     val out = ArrayList<SearchDomain.ActionListRow>()
     fun walk(prefix: String, list: List<SubRowSpec>, depth: Int) {
@@ -824,6 +835,7 @@ internal fun subRowsOf(
                 id, id, spec.title, spec.detail, depth, open, parent.group, null, SearchDomain.SubRow(hasContent = spec.content != null, inline = spec.inline),
             )
             spec.content?.let { contents[id] = it }
+            spec.leading?.let { leadings[id] = it }
             if (open) walk(id, spec.children, depth + 1)
         }
     }

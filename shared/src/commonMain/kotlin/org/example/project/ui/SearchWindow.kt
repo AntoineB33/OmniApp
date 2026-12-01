@@ -2241,6 +2241,7 @@ fun SearchWindow(
                                             // User 2026-11-26: a row that is its field ("context", "states") draws it on itself.
                                             trailing = if (inlineRow) { { actionRows.content(actionRow) } } else null,
                                             showArrow = !inlineRow,
+                                            leading = actionRows.leadingOf(actionRow),
                                         )
                                         // An open action's controls — and a row's under an action that draws some (user rule 2026-11-26).
                                         val hasContent = actionRow.action != null || actionRow.sub?.hasContent == true
@@ -3112,6 +3113,8 @@ class ActionSearchRows(
     val menuOf: (SearchDomain.ActionListRow) -> List<MenuAction> = { emptyList() },
     /** Anomaly 2026-11-27: that row's "deep copy" — of a row with rows under it; null: greyed. */
     val deepCopyOf: (SearchDomain.ActionListRow) -> (@Composable () -> Unit)? = { null },
+    /** User 2026-12-01: what that row draws before its name ([SubRowSpec.leading]); null: nothing. */
+    val leadingOf: (SearchDomain.ActionListRow) -> (@Composable () -> Unit)? = { null },
 ) {
     val byKey: Map<String, SearchDomain.ActionListRow> = rows.associateBy { it.key }
     private val indexById: Map<String, Int> = rows.withIndex().associate { (i, row) -> row.id to i }

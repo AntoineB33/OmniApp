@@ -2004,7 +2004,13 @@ internal fun priorityWeightSubRows(
     }
 }
 
-/** The rows of one sub-list's weight table ([priorityWeightSubRows]). */
+/**
+ * The rows of one sub-list's weight table ([priorityWeightSubRows]). User 2026-12-01 (*"Texts in the priority weights table
+ * are horizontally squished. Make sure the version not in rows doesn't have any advantages over the version in rows"*):
+ * what a row carries on it scrolls sideways at its own width ([WeightRowControls]) rather than share the row's — and every
+ * thing the window offers is offered here: each column's menu (add to the right, reset, delete) and its drag (move left /
+ * right), a task's colour, an optional row re-pointed by naming another task and removed by emptying it, the chart.
+ */
 @Composable
 private fun weightTableSubRows(
     state: SchedulerState,
@@ -2012,6 +2018,8 @@ private fun weightTableSubRows(
     onIntent: (SchedulerIntent) -> Unit,
 ): List<org.example.project.ui.SubRowSpec> {
     val list = state.lists[listId] ?: return emptyList()
+    val taskHues = rememberTaskHues(state, TaskHueMemo.account)
+    val taskColors = remember(taskHues) { TaskPalette.sheetColors(taskHues) }
     // The table as the action found it when opened: "Cancel" goes back to it, never one step.
     val opened = remember(listId) { weightTableSnapshot(state, listId) }
     val edited = weightTableSnapshot(state, listId) != opened
@@ -2022,7 +2030,7 @@ private fun weightTableSubRows(
         org.example.project.ui.SubRowSpec(
             "column$column", "column ${column + 1}", copyDetail = formatWeight(weight),
             content = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                WeightRowControls {
                     // PRD §5: a column header weight spans 0..1 and steps by 0.1.
                     WeightInputCell(
                         value = weight,
@@ -2032,15 +2040,17 @@ private fun weightTableSubRows(
                         maxValue = 1.0,
                         step = 0.1,
                     )
-                    TextButton(onClick = { onIntent(SchedulerIntent.MovePriorityColumn(listId, column, column - 1)) }, enabled = column > 0) { Text("move left") }
-                    TextButton(onClick = { onIntent(SchedulerIntent.MovePriorityColumn(listId, column, column + 2)) }, enabled = column < columns.size - 1) { Text("move right") }
-                    TextButton(onClick = { onIntent(SchedulerIntent.ResetPriorityColumn(listId, column)) }) { Text("reset") }
-                    TextButton(onClick = { onIntent(SchedulerIntent.DeletePriorityColumn(listId, column)) }, enabled = columns.size > 1) { Text("delete") }
+                    // The window's column menu and its drag, as buttons of the column's row.
+                    WeightRowButton("add to the right") { onIntent(SchedulerIntent.AddPriorityColumn(listId, column + 1)) }
+                    WeightRowButton("move left", enabled = column > 0) { onIntent(SchedulerIntent.MovePriorityColumn(listId, column, column - 1)) }
+                    WeightRowButton("move right", enabled = column < columns.size - 1) { onIntent(SchedulerIntent.MovePriorityColumn(listId, column, column + 2)) }
+                    WeightRowButton("reset to default") { onIntent(SchedulerIntent.ResetPriorityColumn(listId, column)) }
+                    WeightRowButton("delete", enabled = columns.size > 1) { onIntent(SchedulerIntent.DeletePriorityColumn(listId, column)) }
                 }
             },
         )
     } + org.example.project.ui.SubRowSpec("add-column", "add a column", content = {
-        TextButton(onClick = { onIntent(SchedulerIntent.AddPriorityColumn(listId, columns.size)) }) { Text("add") }
+        WeightRowControls { WeightRowButton("add") { onIntent(SchedulerIntent.AddPriorityColumn(listId, columns.size)) } }
     })
     val tableRows = priorityWeightTableRows(state, listId, list.optionalTaskIds)
     val taskRows = tableRows.filter { !it.isAddRow }.mapNotNull { row ->
@@ -2051,12 +2061,14 @@ private fun weightTableSubRows(
         val pinnedCellId = representative ?: cellId
         val values = columns.indices.map { priorityWeightTableValue(state, listId, row, it, list.optionalTaskIds) }
         val said = if (row.isOptional) "optional" else cellId?.let { percentFieldText(RelativePriorityDomain.cellShare(state, it)) + " % of the sub-list" }.orEmpty()
+        val color = taskColors[taskId]
         org.example.project.ui.SubRowSpec(
             "task/" + taskId.value, SchedulerDomain.taskTitleLabel(state, taskId), said,
             ids = listOf(org.example.project.scheduler.domain.SearchDomain.Kind.Task.name + "/" + taskId.value),
             copyDetail = listOf(said, values.joinToString(" | ") { formatWeight(it) }).filter { it.isNotEmpty() }.joinToString(" — "),
+            leading = color?.let { { TaskColorSwatch(it) } },
             content = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                WeightRowControls {
                     values.forEachIndexed { column, value ->
                         WeightInputCell(
                             value = value,
@@ -2073,8 +2085,23 @@ private fun weightTableSubRows(
                             },
                         )
                     }
-                    // PRD §4: emptying an optional row is what removes it — here, its ✕. A member row is a cell of the tree.
-                    if (row.isOptional) org.example.project.ui.CrossButton { onIntent(SchedulerIntent.SetPriorityWeightTableRow(listId, replacing = taskId)) }
+                    if (row.isOptional) {
+                        // PRD §4 read here, as the window's row: naming another task re-points the row, emptying it removes it.
+                        org.example.project.ui.NamingCell(
+                            cellId = priorityWeightRowId(listId, row),
+                            shown = SchedulerDomain.taskTitleLabel(state, taskId),
+                            identityLabel = "Tasks",
+                            identity = { draft -> weightTableTaskRows(state, listId, draft, taskId, taskColors) },
+                            suggestions = { emptyList() },
+                            onPick = { picked ->
+                                onIntent(SchedulerIntent.SetPriorityWeightTableRow(listId, replacing = taskId, taskId = TaskId(picked)))
+                            },
+                            onCleared = { onIntent(SchedulerIntent.SetPriorityWeightTableRow(listId, replacing = taskId)) },
+                            taskColor = color,
+                            width = WEIGHT_WINDOW_TITLE_WIDTH,
+                        )
+                        org.example.project.ui.CrossButton { onIntent(SchedulerIntent.SetPriorityWeightTableRow(listId, replacing = taskId)) }
+                    }
                 }
             },
         )
@@ -2082,17 +2109,17 @@ private fun weightTableSubRows(
     // The table's add row: a field naming an existing task with a chain under the parent; the pick is the commit.
     val addRow = if (tableRows.none { it.isAddRow }) emptyList() else listOf(
         org.example.project.ui.SubRowSpec("add-task", "add a task", content = {
-            org.example.project.ui.NamingCell(
-                cellId = CellId("priority-weight/${listId.value}/add-row"),
-                shown = "",
-                identityLabel = "Tasks",
-                identity = { draft ->
-                    SchedulerDomain.eligibleWeightTableTaskIds(state, listId, draft)
-                        .map { org.example.project.ui.NamingRow(it.value, SchedulerDomain.taskTitleLabel(state, it), taskId = it) }
-                },
-                suggestions = { emptyList() },
-                onPick = { picked -> onIntent(SchedulerIntent.SetPriorityWeightTableRow(listId, replacing = null, taskId = TaskId(picked))) },
-            )
+            WeightRowControls {
+                org.example.project.ui.NamingCell(
+                    cellId = CellId("priority-weight/${listId.value}/add-row"),
+                    shown = "",
+                    identityLabel = "Tasks",
+                    identity = { draft -> weightTableTaskRows(state, listId, draft, null, taskColors) },
+                    suggestions = { emptyList() },
+                    onPick = { picked -> onIntent(SchedulerIntent.SetPriorityWeightTableRow(listId, replacing = null, taskId = TaskId(picked))) },
+                    width = WEIGHT_WINDOW_TITLE_WIDTH,
+                )
+            }
         }),
     )
     val defaults = SchedulerDomain.defaultWeightRow(list)
@@ -2100,62 +2127,74 @@ private fun weightTableSubRows(
         "default", "default", "what a task arriving in the table is given",
         copyDetail = defaults.joinToString(" | ") { formatWeight(it) },
         content = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            WeightRowControls {
                 defaults.forEachIndexed { column, weight ->
                     WeightInputCell(value = weight, onSet = { onIntent(SchedulerIntent.SetPriorityDefaultWeight(listId, column, it)) })
                 }
             }
         },
     )
-    val cancelRow = org.example.project.ui.SubRowSpec("cancel", "Cancel", "the table as it was when opened", content = {
-        TextButton(
-            onClick = {
-                onIntent(SchedulerIntent.RestorePriorityWeights(listId, opened.weightColumns, opened.cellWeights, opened.defaultWeights))
-            },
-            enabled = edited,
-        ) { Text("Cancel") }
+    // The window's chart: each task's share of THIS sub-list, the table's own readout. A drawing, so under its row.
+    val chartRows = tableRows.filter { it.taskId != null }
+    val chartRow = org.example.project.ui.SubRowSpec("chart", "chart", "each task's share of the sub-list", under = true, content = {
+        PriorityChart(
+            titles = chartRows.map { it.title },
+            taskColors = chartRows.map { row -> row.taskId?.let { taskColors[it] } },
+            fractions = chartRows.map { row -> row.cellId?.let { RelativePriorityDomain.cellShare(state, it) } ?: 0.0 },
+            modifier = Modifier.width(220.dp),
+        )
     })
-    return listOf(org.example.project.ui.SubRowSpec("columns", "columns", columns.size.toString(), children = columnRows)) +
-        taskRows + addRow + defaultRow + cancelRow
-}
-
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                // PRD §5 Cancel: back to the table this window opened on, as one undoable content delta.
-                TextButton(
-                    onClick = {
-                        onIntent(
-                            SchedulerIntent.RestorePriorityWeights(
-                                listId = listId,
-                                weightColumns = openedTable.weightColumns,
-                                cellWeights = openedTable.cellWeights,
-                                defaultWeights = openedTable.defaultWeights,
-                            )
-                        )
-                    },
-                    enabled = tableEdited,
-                ) {
-                    Text("Cancel")
-                }
+    val cancelRow = org.example.project.ui.SubRowSpec("cancel", "Cancel", "the table as it was when opened", content = {
+        WeightRowControls {
+            WeightRowButton("Cancel", enabled = edited) {
+                onIntent(SchedulerIntent.RestorePriorityWeights(listId, opened.weightColumns, opened.cellWeights, opened.defaultWeights))
             }
         }
-    }
-    AppWindowFrame(
-        title = "Priority weights",
-        state = rememberWindowFrameState(PRIORITY_WEIGHTS_FRAME_ID),
-        onClose = onDismiss,
-        sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Priority weights"),
-        // Its rows ARE task cells (PRD §4), so it answers keystrokes itself and takes the keyboard off the
-        // tree while it is the focused window.
-        claimsKeyboard = true,
-        modifier = keyed,
-        content = { content() },
+    })
+    return listOf(org.example.project.ui.SubRowSpec("columns", "columns", columns.size.toString(), children = columnRows)) +
+        taskRows + addRow + defaultRow + chartRow + cancelRow
+}
+
+/** The tasks a weight-table row can name for [draft] ([SchedulerDomain.eligibleWeightTableTaskIds]), as a field's rows. */
+private fun weightTableTaskRows(
+    state: SchedulerState,
+    listId: CellListId,
+    draft: String,
+    replacing: TaskId?,
+    taskColors: Map<TaskId, Color>,
+): List<org.example.project.ui.NamingRow> =
+    SchedulerDomain.eligibleWeightTableTaskIds(state, listId, draft, replacing = replacing)
+        .map { org.example.project.ui.NamingRow(it.value, SchedulerDomain.taskTitleLabel(state, it), taskColor = taskColors[it], taskId = it) }
+
+/**
+ * What a weight-table row carries on it, at its own width: scrolled sideways where the row is narrower, never squeezed
+ * (user 2026-12-01: *"Texts in the priority weights table are horizontally squished"* — the buttons shared the row's
+ * width with its name and wrapped letter by letter).
+ */
+@Composable
+private fun WeightRowControls(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
     )
 }
 
-/** User rule 2026-11-20: how tall the relative priority stands inside a task's actions. */
-internal val EMBEDDED_PRIORITY_MAX_HEIGHT = 480.dp
+/** A button of a weight-table row: its label on one line, at its own width. */
+@Composable
+private fun WeightRowButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled) { Text(label, maxLines = 1, softWrap = false) }
+}
+
+/** The colour of the task a weight-table row names, before its name — the window's task cell wore it whole. */
+@Composable
+private fun TaskColorSwatch(color: Color) {
+    Box(
+        Modifier.size(12.dp)
+            .background(color, androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.RoundedCornerShape(2.dp)),
+    )
+}
 
 /** Distinct slice color for the [index]-th task in a priority pie chart, spread around the hue wheel. */
 /**

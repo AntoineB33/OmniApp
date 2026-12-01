@@ -20,12 +20,24 @@ Global rules that always apply: `CLAUDE.md`.
 - **"Priority weights" is ROWS** (user rule 2026-12-01, *"when it can be rows it must be rows"*, asked of the weight
   table; `priorityWeightSubRows`, `SUB_ROW_ACTIONS`, `PriorityWeightRowsTest`): open, it lists of each sub-list an added
   task stands in ("Under …" a row of its own where there are several) a **"columns"** row — a row per column, its header
-  weight, pin, move left / right, reset and delete on it, then "add a column" — a **row per task** of the table, its
-  share of the sub-list beside it (what the chart read; there is no chart here) and a weight field per column on it, an
-  optional row's ✕ removing it, **"add a task"** (a `NamingCell` over `eligibleWeightTableTaskIds`, the pick the commit),
-  **"default"** and **"Cancel"** (back to the table as the action was opened). Same intents as the window, one each. The
-  floating `PriorityWeightWindow` (table, chart, task-cell rows, below) stays only for the **default sub-tree's** tables,
-  which no Search window lists; the bullets below describe it.
+  weight, pin, "add to the right", move left / right, "reset to default" and delete on it, then "add a column" — a **row
+  per task** of the table, its colour before its name, its share of the sub-list beside it and a weight field per column
+  on it, an optional row's field naming its task (another task re-points it, emptied it is removed) and its ✕,
+  **"add a task"** (a `NamingCell` over `eligibleWeightTableTaskIds`, the pick the commit), **"default"**, **"chart"**
+  (the window's pie, drawn UNDER its row: `SubRowSpec.under`) and **"Cancel"** (back to the table as the action was
+  opened). Same intents as the window, one each.
+  - **The window has no advantage over the rows** (user 2026-12-01: *"Make sure the version not in rows doesn't have
+    any advantages over the version in rows"*): its column menu and drag are the column row's buttons, its task cell's
+    colour the row's swatch, its Edit Mode the optional row's field, its chart the chart row. A feature given to one is
+    given to the other.
+  - **What a row carries on it is never squeezed** (user 2026-12-01: *"Texts in the priority weights table are
+    horizontally squished"*): `WeightRowControls` lays it out at its own width and scrolls it sideways where the row is
+    narrower; its labels keep one line.
+  - **A click on a task's percentage opens it in a Search window showing its actions section alone** (user 2026-12-01:
+    *"it opens the priority weights table in a pop-up window that only shows the actions section"*; `openWeightSearch`,
+    `SearchSplits.actionsOnly`, the row pinned) — as the default Calendar button's window.
+  - The floating `PriorityWeightWindow` (table, chart, task-cell rows, below) stays only for the **default sub-tree's**
+    tables, which no Search window lists; the bullets below describe it.
 - Editing scales **percentages** by one common factor, solved by bisection on the measured tree — not by a
   closed form.
 - **A factor first, an added term only where no factor lands.** `setChainsShare` is two stages. A factor
