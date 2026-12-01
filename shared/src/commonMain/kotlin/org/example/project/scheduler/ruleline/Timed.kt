@@ -9,7 +9,8 @@ package org.example.project.scheduler.ruleline
  * each maximal interval i = [l, r) of the rest of the left side (its base). Right side: placements `"K" 100% at p`,
  * `on [a, b)`, clipped by `∩ [now, +∞)` domains and `where non-contradicting user edits`; `first t >= max(...) where
  * C and C: P` (the leftmost t, nothing if none); `let t = first x ...; if E at t then P else P` with `l(E, t)` /
- * `r(E, t)`. Element types: exact or minimum durations, and placement restrictions checked against the rules.
+ * `r(E, t)`; `if E at t then P else P` on a variable already bound, `let t' = <position>; P` and `nothing` (a branch
+ * that cancels), so `(E, duration > 5min) at t` tests the length of E's interval containing t. Element types: exact or minimum durations, and placement restrictions checked against the rules.
  *
  * [evaluate] decides the scheduling rules (a window or a search) one instance at a time by increasing decision
  * time, each on the line as the ones before it left it; the other rules are a closure applied after each decision.
@@ -29,7 +30,7 @@ private val WORD = Regex("[A-Za-z_][A-Za-z0-9_]*")
 private val NAME = Regex("[A-Za-z_][A-Za-z0-9_']*")
 val TIMED_KEYWORDS = setOf(
     "no", "not", "and", "or", "in", "at", "on", "of", "if", "then", "else", "let", "first", "where", "for",
-    "duration", "max", "excluding", "self-placed", "non-contradicting", "user", "edits", "mode",
+    "duration", "max", "excluding", "self-placed", "non-contradicting", "user", "edits", "mode", "nothing",
 )
 private val ANCHORS = listOf("p", "l", "r", "now")
 private val OPS = mapOf(">=" to ">=", "<=" to "<=", ">" to ">", "<" to "<", "=" to "=", "≥" to ">=", "≤" to "<=")
@@ -205,11 +206,29 @@ data class Let(val v: String, val first: First, val test: Formula, val then: Rhs
     override fun toString() = "let $v = $first; if ${show(test)} at $v then $then else $other"
 }
 
+/** if test at v then P else P, v bound before. */
+data class If(val v: String, val test: Formula, val then: Rhs, val other: Rhs) : Rhs() {
+    override fun toString() = "if ${show(test)} at $v then $then else $other"
+}
+
+/** let v = a position written; body. */
+data class Bind(val v: String, val at: PosExpr, val body: Rhs) : Rhs() {
+    override fun toString() = "let $v = ${showPos(at)}; $body"
+}
+
+/** Places nothing. */
+data object NoPlacement : Rhs() {
+    override fun toString() = "nothing"
+}
+
 fun placedKinds(node: Rhs?): List<Pair<String, Rational>> = when (node) {
     null -> emptyList()
     is Places -> node.items.map { it.kind to it.value }
     is First -> placedKinds(node.body)
     is Let -> (placedKinds(node.then) + placedKinds(node.other)).distinct()
+    is If -> (placedKinds(node.then) + placedKinds(node.other)).distinct()
+    is Bind -> placedKinds(node.body)
+    NoPlacement -> emptyList()
 }
 
 data class TimedRule(val label: String, val base: Formula, val windows: List<Window>, val rhs: Rhs, val text: String = "") {
@@ -370,10 +389,29 @@ private class TimedParser(text: String) {
     }
 
     fun rhs(): Rhs {
+        if (peek() == "nothing") {
+            next()
+            return NoPlacement
+        }
+        if (peek() == "if") {
+            next()
+            val test = expr()
+            expect("at")
+            val v = name()
+            expect("then")
+            val then = rhs()
+            expect("else")
+            return If(v, test, then, rhs())
+        }
         if (peek() == "let") {
             next()
             val v = name()
             expect("=")
+            if (peek() != "first") {
+                val at = pos()
+                expect(";")
+                return Bind(v, at, rhs())
+            }
             val first = first(false)
             expect(";")
             expect("if")
@@ -528,6 +566,16 @@ private fun checkNames(node: Rhs?, known: Set<String>) {
             checkNames(node.then, inner)
             checkNames(node.other, inner)
         }
+        is If -> {
+            pos(Ref(node.v), known)
+            checkNames(node.then, known)
+            checkNames(node.other, known)
+        }
+        is Bind -> {
+            pos(node.at, known)
+            checkNames(node.body, known + node.v)
+        }
+        NoPlacement -> {}
     }
 }
 
@@ -775,6 +823,12 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
                 execute(branch, env + (node.v to t), vals, comp, rule)
             }
         }
+        is If -> execute(if (regionOf(node.test, vals).contains(env.getValue(node.v))) node.then else node.other, env, vals, comp, rule)
+        is Bind -> {
+            val t = pos(node.at, env, vals)
+            if (t.isInfinite) emptyList() else execute(node.body, env + (node.v to t), vals, comp, rule)
+        }
+        NoPlacement -> emptyList()
     }
 
     fun where(p: TimedPlace, env: Map<String, Pos>, vals: TimedLine, comp: Interval): IntervalSet {

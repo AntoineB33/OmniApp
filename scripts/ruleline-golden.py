@@ -11,6 +11,7 @@ must print the same text: the canonical forms make equal sets print equal.
 from __future__ import annotations
 
 import json
+import re
 import math
 import random
 import sys
@@ -1176,8 +1177,11 @@ EXTRA_TIMED = [
     "(Q3) D → E at p on [now, +∞)",
     "(Q4) C 50% → let t = first x >= r where non-contradicting user edits for [x, x + 5s); if B at t then "
     "F on [r(B, t), r(B, t) + 5s) else F on [t, t + 5s)",
+    "(Q5) E → let t = first x >= max(r + 20s, now) where non-contradicting user edits for [x, x + 10s); if B at t then "
+    "if (B, duration > 10s) at t then nothing else let u = max(l(B, t), now); G on [u, u + 10s) "
+    "else G on [t, t + 10s)",
 ]
-EXTRA_DURATIONS = {"D": ("exact", F(10)), "F": ("minimum", F(5))}
+EXTRA_DURATIONS = {"D": ("exact", F(10)), "F": ("minimum", F(5)), "G": ("exact", F(10))}
 EXTRA_RESTRICTED = {"D": ("Q2",)}
 TIMED_TEXTS = [
     "A → B at p",
@@ -1198,7 +1202,30 @@ TIMED_TEXTS = [
     "no (A) in (r, r + 1h) → B at p",
     "(A, length >= 1s) → B at p",
     "\"\" → B at p",
+    "A → if B at u then C at p else nothing",
+    "A → if B at p then C at p else nothing",
+    "A → let u = r + 1s; nothing",
+    "A → let u = max(l(B, p), now); C on [u, u + 1s)",
+    "A → if (B, duration > 5s) at r then nothing",
+    "A → nothing & C at p",
+    "A → let t = first x >= r where B at x; if C at t then if (C, duration <= 1min) at t then D at t else nothing else D at r",
 ] + EXTRA_TIMED
+
+
+def _first_rules(doc, last=7):
+    """The document with the rule blocks after R{last} left out: those may use constructs timed.py does not read
+    yet (TimedRulesGoldenTest.theDocumentAsItIsNowReads checks R1-R{last} only)."""
+    out, dropping = [], False
+    for line in doc.splitlines():
+        s = line.strip()
+        m = re.match(r"\(R(\d+)\)\s", s)
+        if m:
+            dropping = int(m.group(1)) > last
+        elif not s or s.startswith("#"):
+            dropping = False
+        if not dropping:
+            out.append(line)
+    return chr(10).join(out)
 
 
 def _timed_text(t):
@@ -1223,7 +1250,7 @@ def _fx(x):
 def main_timed():
     from timed import Claim, TimedError, TimedRules, evaluate, line_of, parse_document, parse_timed_rule, show_result
     T = random.Random(20261130)
-    doc = DEFAULT_RULES.read_text(encoding="utf-8")
+    doc = _first_rules(DEFAULT_RULES.read_text(encoding="utf-8"))
     try:
         default = parse_document(doc)
     except TimedError as e:

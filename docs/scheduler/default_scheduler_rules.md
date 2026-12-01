@@ -41,8 +41,10 @@
      → let t = first x >= max(r + 1h, now)
                where non-contradicting user edits for [x, x + 5min);
        if ("all computer shut" 100% & "all phone shut" 100%) at t then
-         first t' >= max(l("all computer shut" 100% & "all phone shut" 100%, t), now)
-         where non-contradicting user edits for [t', t' + 5min):
+         if (("all computer shut" 100% & "all phone shut" 100%), duration > 5min) at t then
+           nothing
+         else
+           let t' = max(l("all computer shut" 100% & "all phone shut" 100%, t), now);
            "5min break" 100% on [t', t' + 5min)
        else
          "5min break" 100% on [t, t + 5min)
@@ -53,17 +55,17 @@
      → let t = first x >= max(r + 2h, now)
                where non-contradicting user edits for [x, x + 15min);
        if ("all computer shut" 100% & "all phone shut" 100%) at t then
-         first t' >= max(l("all computer shut" 100% & "all phone shut" 100%, t), now)
-         where non-contradicting user edits for [t', t' + 15min):
+         if (("all computer shut" 100% & "all phone shut" 100%), duration > 15min) at t then
+           nothing
+         else
+           let t' = max(l("all computer shut" 100% & "all phone shut" 100%, t), now);
            "15min break" 100% on [t', t' + 15min)
        else
          "15min break" 100% on [t, t + 15min)
 
-The all-shut branch of (R5) and (R6), as the user wrote it on 2026-12-01 (the rule language does not read it yet, so the
-formulas above keep their older form): a 5 or 15 minute break placed at t must check one thing. If at t there is an
-"all computer shut" & "all phone shut" period, then if this period is longer than the break, the break is cancelled;
-otherwise the break is from the right as close as possible to the start of this period and to the "now line" chip
-(t' = max(l, now)), and the checks of (R5) and (R6) (the window, the user edits) are not done again at t'.
+In (R5) and (R6), a break placed at t where every computer and every phone is shut checks one thing: if that period
+is longer than the break, the break is cancelled; otherwise it is from the right as close as possible to the start of
+the period and to the chip, and neither the window nor the user edits are checked again at t'.
 
 ## Bedtime preparation (on [now, +∞))
 (R7) "sleep" 100%

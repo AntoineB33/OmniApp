@@ -16,9 +16,10 @@ Check here before assuming the code matches the docs.
 - User: *"If at t there is a ('all computer shut' and 'all phone shut') period, then if this period is longer than the
   break the break is cancelled, otherwise the break is from the right as close as possible to the start of this period
   and to the 'now line' chip. The check from the two previous rules must not be done again there."*
-- `default_scheduler_rules.md`: the rule is written in prose under (R5)/(R6). Their formulas keep the older all-shut
-  branch: the timed-rule language (`timed.py` → `Timed.kt`, pinned by `TimedRulesGoldenTest`) has no "cancelled" and no
-  period-length test yet, so that change starts in `line_manager`'s reference.
+- `default_scheduler_rules.md` (R5)/(R6): the all-shut branch is `if ((all shut), duration > 5min) at t then nothing
+  else let t' = max(l(all shut, t), now); "5min break" 100% on [t', t' + 5min)` — no user-edit check at t'. The
+  timed-rule language gained `if … at t` on a bound variable, `let t' = <position>; P` and `nothing`: first in
+  `line_manager/scripts/timed.py`, then `Timed.kt`; `timed-rules-golden.json` regenerated (its document keeps R1–R7).
 - `BreakMachine.placeOf` reads the label's length (`Spec.durationMillis`) through `cancels`: until now only 15 minutes
   or more cancelled, so a 5min break due in 5–15 minutes all shut was pulled to the period's start. History
   (`historyDues`) drops such a due the same way. `ScreenBreakChainPullBackTest`.

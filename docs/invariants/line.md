@@ -36,7 +36,11 @@ generator's inputs, the generator, the two schedulers and the simulation); the f
   an "(examples)" section is skipped). Editing that file means regenerating `timed-rules-golden.json`
   (`python -I scripts/ruleline-golden.py --timed`), which keeps the old file and says "NOT WRITTEN" while the
   document holds a rule `timed.py` does not read; `TimedRulesGoldenTest.theDocumentAsItIsNowReads` checks that the
-  current file's R1–R7 (`ruleTexts`) still read as the golden's.
+  current file's R1–R7 (`ruleTexts`) still read as the golden's. The generator stores the document with the rule
+  blocks after R7 left out (`_first_rules`): (R10)–(R13) use constructs `timed.py` does not read yet.
+- A right side may branch on a variable already bound (`if E at t then P else P`, nesting as `else if`), bind one to a
+  position written (`let t' = max(l(E, t), now); P`) and place `nothing` (`NoPlacement` in the port: `Nothing` is
+  Kotlin's). `(E, duration > 5min) at t` tests the length of E's interval containing t: (R5)/(R6)'s cancelled branch.
 - A window predicate is a conjunct of the whole left side; the rest (the base) gives the instances i = [l, r).
   Scheduling rules are decided once per instance by increasing decision time (the windows' end, else r) on the line
   the earlier decisions left; the others are a closure. Of the instances whose decision time is before the chip,
