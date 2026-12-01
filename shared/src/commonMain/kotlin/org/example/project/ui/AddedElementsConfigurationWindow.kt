@@ -2043,6 +2043,22 @@ private fun AddedActionBlocks(
                 emptyLabel = if (alarms.isEmpty()) "" else "no day in common",
             )
         }
+        // User rule 2026-12-01: a task's bin wipes it out of the account — the one way it leaves; the tree's Delete takes a
+        // row away. Said beside it, since nothing else of the app does as much.
+        SearchDomain.AddedAction.TaskDelete -> {
+            val keys = added.filterIsInstance<SearchDomain.TaskResult>().map(SearchDomain::keyOf)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Wipes it out of the account: every row of every tree holding it, its blocks and recorded time on the " +
+                        "calendar, its links. What is under it stays, out of the tree. Ctrl+Z brings it all back.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                FrameButton(if (keys.size == 1) "🗑 Delete for good" else "🗑 Delete ${keys.size} for good", enabled = keys.isNotEmpty()) {
+                    run(SearchDomain.AddedCommand.Delete(SearchDomain.Kind.Task))
+                    onConfigChange(config.copy(added = config.added - keys.toSet()))
+                }
+            }
+        }
         // The bin, over every added element of the kind; what it deleted leaves the added list too.
         SearchDomain.AddedAction.AlarmDelete, SearchDomain.AddedAction.TimerDelete, SearchDomain.AddedAction.ChronoDelete,
         SearchDomain.AddedAction.QuotaDelete, SearchDomain.AddedAction.WorkplaceDelete, SearchDomain.AddedAction.MdDelete,

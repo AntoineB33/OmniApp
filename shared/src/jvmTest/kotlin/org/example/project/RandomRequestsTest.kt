@@ -270,7 +270,7 @@ class RandomRequestsTest {
         assertEquals(emptySet(), SearchDomain.Config.decode(SearchDomain.Config(kinds = setOf(Kind.Task)).encode().replace(Regex(""","?windowChanges":\[[^\]]*\]"""), ""))!!.filters.windowChanges)
     }
 
-    /** The ▾'s bar finds the same rows by the request's own words: "window opened", "sort by date", "deleted". */
+    /** The ▾'s bar finds the same rows by the request's own words: "window opened", "sort by date", "out of every tree". */
     @Test
     fun the_arrow_bar_finds_the_window_history_and_the_date_sorts_by_the_words_of_the_request() {
         val tree = SearchDomain.configurationTree(SearchDomain.Config(kinds = Kind.entries.toSet()))
@@ -282,6 +282,7 @@ class RandomRequestsTest {
         val byDate = typed("sort by date")
         assertEquals(true, byDate.containsAll(setOf(SearchDomain.Setting.SortResults, SearchDomain.Setting.HistorySort, SearchDomain.Setting.NotificationSort)), byDate.toString())
         assertEquals(false, SearchDomain.Setting.AlarmSort in byDate)
-        assertEquals(true, SearchDomain.Setting.TaskInTree in typed("deleted"), typed("deleted").toString())
+        // User rule 2026-12-01: a task out of every tree is not deleted; the ▾ finds the filter by what it is.
+        assertEquals(true, SearchDomain.Setting.TaskInTree in typed("out of every tree"), typed("out of every tree").toString())
     }
 }

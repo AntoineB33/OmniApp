@@ -54,14 +54,14 @@ class TaskActionsTreeTest {
         Walk("every place it stands in the tree", listOf("Sub-tasks & place in the tree"), AddedAction.TaskPaths),
         Walk("give it my usual sub-steps", listOf("Sub-tasks & place in the tree"), AddedAction.TaskAddDefaultSubtree),
         Walk("label it urgent", listOf("Categories"), AddedAction.TaskAddCategory),
-        Walk("make a copy of it", listOf("Copy & create"), AddedAction.TaskDuplicate),
-        Walk("copy it with its sub-tree as text", listOf("Copy & create", "Deep copy"), AddedAction.TaskDeepCopy),
+        Walk("make a copy of it", listOf("Copy, create & delete"), AddedAction.TaskDuplicate),
+        Walk("copy it with its sub-tree as text", listOf("Copy, create & delete", "Deep copy"), AddedAction.TaskDeepCopy),
         Walk("change its blocks already on the calendar", listOf("Calendar", "Checked blocks"), AddedAction.CalendarBlocks),
         Walk("write a note about it", emptyList(), AddedAction.ElementMd),
         // User 2026-12-01: its name is what it is, at the top; what a NEW task is named stands with making one.
         Walk("give it another name, or its default name back", emptyList(), AddedAction.TaskName),
-        Walk("every new task named Todo 1, Todo 2…", listOf("Copy & create", "Default configuration of a new task"), AddedAction.TaskNewName),
-        Walk("a new task without the category can use token", listOf("Copy & create", "Default configuration of a new task"), AddedAction.TaskNewCategories),
+        Walk("every new task named Todo 1, Todo 2…", listOf("Copy, create & delete", "Default configuration of a new task"), AddedAction.TaskNewName),
+        Walk("a new task without the category can use token", listOf("Copy, create & delete", "Default configuration of a new task"), AddedAction.TaskNewCategories),
     )
 
     @Test
@@ -200,11 +200,11 @@ class TaskActionsTreeTest {
 
     @Test
     fun the_tree_row_menu_names_its_own_edits_by_default() {
-        for (label in listOf("rename (enter)", "add a sub-task", "delete (del)")) {
+        for (label in listOf("rename (enter)", "add a sub-task", "remove from this list (del)")) {
             assertTrue(label in ContextDomain.ROW_MENU_ENTRIES, label)
         }
         assertTrue(
-            ContextDomain.ROW_MENU_ENTRIES.indexOf("delete (del)") < ContextDomain.ROW_MENU_ENTRIES.indexOf("edit task"),
+            ContextDomain.ROW_MENU_ENTRIES.indexOf("remove from this list (del)") < ContextDomain.ROW_MENU_ENTRIES.indexOf("edit task"),
             "the row's own edits come before the windows it opens",
         )
     }

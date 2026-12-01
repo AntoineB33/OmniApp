@@ -570,9 +570,10 @@ class TaskCellCopyTest {
 
         // The clipboard holds the same deep copy Ctrl+C takes...
         assertEquals(SchedulerDomain.copyTreeText(s, s.selection).split('\n'), cut.clipboard)
-        // ...and the cells are gone, ids and all (a blank title is what deletes, PRD §4).
+        // ...and the cells are gone; the task stays, out of the tree (user rule 2026-12-01).
         assertTrue(cA !in cut.cells)
-        assertTrue(aTask !in cut.tasks)
+        assertTrue(cut.cells.values.none { it.taskId == aTask })
+        assertTrue(aTask in cut.tasks)
         assertEquals(listOf("X"), rootTitles(cut))
 
         // One Ctrl+Z puts the whole sub-tree back.

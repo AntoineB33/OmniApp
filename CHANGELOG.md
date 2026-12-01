@@ -11,6 +11,19 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### Taken out of a tree is not deleted; a task's actions wipe it out — 2026-12-01
+
+- User: *"deleted would mean the user removed the id of the task from anywhere in the db. The user can remove a task
+  from a task tree easily and still add it to the calendar, but completely wiping it out should need some navigations
+  in a tree of rows."* Delete / Backspace / Ctrl+X / an erased Edit Mode take ROWS away and keep the task (it was:
+  blank its title, which wiped it from every mirror and the account). `purgeOrphanTasks` keeps every titled task but an
+  open edit's drafts. A task out of every tree is still "add…"-able by hand (`isAddableTask`), not planned. Wiping:
+  the task's actions › Copy, create & delete › **Delete** (`WipeTasks`, one `CompositeDelta` unit, a new persisted
+  delta kind an older build skips). "Copy & create" renamed "Copy, create & delete"; the row menu's "delete (del)"
+  renamed "remove from this list (del)" (healed in stored menus); "In a task tree › no (deleted)" reads "no (taken out
+  of every tree)". The 10 "planning" tasks "add…" offered on account 3 were never deleted: their parents had been cut.
+  No Supabase change.
+
 ### The calendar's "add…" is a tree to navigate — 2026-12-01
 
 - User: *"Add anything in the timeline. What do you think should appear in the 'add' window? The global root, then a

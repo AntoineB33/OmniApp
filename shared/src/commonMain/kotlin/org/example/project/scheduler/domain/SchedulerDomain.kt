@@ -7916,6 +7916,14 @@ object SchedulerDomain {
      * `SchedulerReducer.reduceForceTaskStart` enforces, so neither menu can offer a task the intent behind
      * it would then refuse.
      */
+    /**
+     * User rule 2026-12-01 (*"The user can remove a task from a task tree easily and still add it to the calendar"*):
+     * **what the user can lay on the calendar by hand** — a titled leaf, the global root aside, in a tree or not. What the
+     * planner hands time to is narrower ([isPlaceableTask]): a task taken out of every tree has no share to be planned by.
+     */
+    fun isAddableTask(state: SchedulerState, taskId: TaskId): Boolean =
+        !isRootTask(taskId) && state.tasks[taskId]?.title?.isNotBlank() == true && isLeafTask(state, taskId)
+
     fun isPlaceableTask(state: SchedulerState, taskId: TaskId): Boolean =
         // Never the global root (anomaly 2026-11-19: with an empty tree it was a leaf, and placeable here alone — the
         // schedulable leaves and the manual add each said "not the root" on their own; they ask this now).
@@ -8321,9 +8329,17 @@ object SchedulerDomain {
         // A **detached parent** ([isDetachedParentTask]) is kept too: its sub-tree is real user data that
         // belongs to the task id, so re-assigning that id restores it.
         val withCells = taskIdsWithCells(state)
+        // User rule 2026-12-01 (*"deleted would mean the user removed the id of the task from anywhere in the db. The user
+        // can remove a task from a task tree easily and still add it to the calendar, but completely wiping it out should
+        // need some navigations in a tree of rows"*): **a titled task the user made is kept** when its last cell goes —
+        // it is in no tree, no more. Only what an open Edit Mode typed through and left (A, then AB: [SchedulerEditSession.
+        // draftTaskIds]) and a blank-titled task are collected here; the rest leaves by "Delete" in its own actions
+        // ([org.example.project.scheduler.state.SchedulerIntent.WipeTasks]).
+        val drafts = (state.editSession?.draftTaskIds.orEmpty() + state.searchEditSession?.draftTaskIds.orEmpty()).toSet()
+        val made = state.tasks.values.filter { it.title.isNotBlank() && it.id !in drafts }.map { it.id }
         val referenced =
             (
-                withCells +
+                withCells + made +
                     setOf(WellKnownIds.ROOT_TASK) +
                     state.tasks.filterValues { it.record.isNotEmpty() }.keys +
                     state.panels.mapNotNull { it.taskId } +

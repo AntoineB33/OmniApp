@@ -285,10 +285,10 @@ root of a task tree, child of the first task element."* — and, of the trees an
   `pruneDetachedTree`'s walk. Assigning that id back restores its sub-tree. Near its limit the server forgets it with
   its sub-tree, as history (`server-quota.md` § *Near the limit, the server forgets*): a device that holds them keeps
   them, so the restore works there; a device that never held them gets the title back alone.
-- **The blank title is what deletes.** Emptying a cell (PRD §4 *Deletion*) blanks its task's title, and a
-  blank-titled task is never a detached parent — that single rule is what still collects an emptied parent's
-  sub-tree, and what keeps a peer's deletion sticking through `SnapshotMerge.repair`. Do not make the retention
-  key on anything else.
+- **The blank title is what collects.** A blank-titled task is never a detached parent — that single rule is what
+  collects a blanked parent's sub-tree, and what keeps a peer's blanking sticking through `SnapshotMerge.repair`. Do not
+  make the retention key on anything else. Since 2026-12-01 emptying a cell no longer blanks its task: it takes the
+  row away and the task keeps its title (§ *Taken out of a tree is not deleted*).
 - **A sub-list's id is derived from the task id; its placeholder CELL is not.** `<task>/children` names one
   list for the life of the account, but every cell — the placeholder a freshly minted sub-list carries
   included — comes off `SchedulerState.allocateCellId`, because **a cell id is minted once, ever**. A cell
@@ -698,10 +698,35 @@ drawings have it.
 User 2026-11-28: a new user right-clicks a task to rename it, add under it or delete it, and the keys alone did those.
 The tree row's menu (`taskCellMenuActions`) has **"rename (enter)"** (Edit Mode in Rename), **"add a sub-task"**
 (`SchedulerIntent.AddSubTask`: the row opened through `reduceToggleExpand` — so the default sub-tree it owes is paid —
-then its sub-list's trailing empty row in Edit Mode through `reduceBeginEdit`) and **"delete (del)"** (Delete's own
-`EmptySelectedCells`: a blank title is what deletes). Not on the root row; a read-only Search sub-tree refuses
+then its sub-list's trailing empty row in Edit Mode through `reduceBeginEdit`) and **"remove from this list (del)"**
+(Delete's own `EmptySelectedCells`; "delete (del)" until 2026-12-01, healed in a stored menu by `healedEntries`). Not on the root row; a read-only Search sub-tree refuses
 AddSubTask as it refuses BeginEdit. In `ContextDomain.ROW_MENU_ENTRIES` before "edit task": a menu whose "Entries, in
 order" the user changed lists them only once added there.
+
+### Taken out of a tree is not deleted
+
+User rule 2026-12-01: *"make sure that deleted would mean the user removed the id of the task from anywhere in the db.
+The user can remove a task from a task tree easily and still add it to the calendar, but completely wiping it out should
+need some navigations in a tree of rows."* (`TakenOutVsWipedTest`.)
+
+- **Delete, Backspace, Ctrl+X and the row menu's "remove from this list (del)" take ROWS away** (`applySetCellTitle`'s
+  `keepTask`, the tombstone's branch): the task keeps its title, its id, its other cells, its sub-tree (a detached
+  parent, out of the tree with it). **An Edit Mode ending on an erased text does the same** (`rowTakenAwayOnBlank`:
+  Rename typed through a blank title live; the title comes back and the row goes). Re-pointing a cell (Change Task, a
+  pick) leaves the task it held in the account too.
+- **`purgeOrphanTasks` keeps every titled task the user made.** It collects a blank-titled task and what an open Edit
+  Mode typed through and left (`SchedulerEditSession.draftTaskIds`: A, then AB — the keystrokes' tasks, `server-quota.md`),
+  nothing else. Tasks grow by a press, never by typing or by time.
+- **A task out of every tree is still laid on the calendar by hand** (`SchedulerDomain.isAddableTask`: a titled leaf,
+  the root aside — the calendar's "add…" lists it, under "Tasks taken out of every tree"), and **the planner hands it no
+  time** (`isPlaceableTask` is unchanged: a cell or a set). Search lists it ("In a task tree › no (taken out of every
+  tree)"), by its last path.
+- **The one way a task leaves the account: its actions › Copy, create & delete › Delete** (`AddedAction.TaskDelete`,
+  `SchedulerIntent.WipeTasks`): every cell holding it, its blocks and recorded time, the links and presses naming it, its
+  md associations, other tasks' references (children ids, sets). What is under it stays, out of the tree. **One History
+  Unit** (`CompositeDelta`, persisted as `composite`; an older build skips it): blocks and time first, then the tree, then
+  links and presses; undone in reverse, so Ctrl+Z brings it all back. "Deleted" in the app means this, and a deleted
+  task is listed nowhere.
 
 ### Find & replace (Ctrl+F)
 
@@ -914,7 +939,8 @@ suggestions before it was ever entered.
 - **A task is kept while something keeps it** — a cell, a last path, a task tree, … — **or while its set holds a
   task that is kept** (`SchedulerDomain.keptWithTheirSets`, a fixpoint inside `purgeOrphanTasks`). That is how a
   task with no path lives: "watch videos explaining chemistry in Spanish" is in no tree, but it fulfils "listen to
-  Spanish", which is. A task with no path and no set is purged at the next purge, like any orphan.
+  Spanish", which is. Since 2026-12-01 every titled task the user made is kept anyway (§ *Taken out of a tree is not
+  deleted*); the set still decides what the planner hands time to.
 - **A task in no tree that holds a set is schedulable** (`SchedulerDomain.isInTreeOrFulfils` — the one predicate for
   `schedulableLeaves`, `isPlaceableTask`, the calendar's manual add and the reducer's `advanceSchedule`).
 - **A task that gets children hands its set to them**: a child linked under a parent with a set takes it when it has
@@ -966,8 +992,9 @@ suggestions before it was ever entered.
   the reduction that closes one is measured from the session's `treeBefore`. Renaming a parent passes through
   a blank title between keystrokes; read mid-session, its whole sub-tree would leave and come back, and every
   task in it would be rewritten — and pushed — twice.
-- **Forgetting is the ordinary purge.** No rule of its own: a task nothing references is removed by
-  `purgeOrphanTasks`, and its path with it. Do not add a second retention rule for the path.
+- **Forgetting is the ordinary purge.** No rule of its own: a task leaves by the one way a task leaves (§ *Taken out
+  of a tree is not deleted*: its actions' Delete, or an edit's abandoned draft), and its path with it. Do not add a
+  second retention rule for the path.
 - **Cheap when nothing structural moved**: the tree fields are compared by identity, the tasks by title and
   sub-list only, and the membership walk is memoized on the identity of what it reads (each boundary's
   "after" is the next one's "before"). It runs on every reduction, the off-thread re-plans included.
@@ -1489,7 +1516,7 @@ suggestions before it was ever entered.
     advance where to look, and they don't necessarily read fast"*; `SearchDomain.actionCategoriesOf`, `withDeepCopyGroup`,
     `TaskActionsTreeTest`): in a group about one kind (one element's, or the kind's of several), its actions stand under
     categories — tagged groups like "Deep copy". A task's are its own (`TASK_ACTION_CATEGORIES`: Open & go to, Calendar,
-    How long it takes, Priority, Sub-tasks & place in the tree, Categories, Copy & create). Any other kind's are its own
+    How long it takes, Priority, Sub-tasks & place in the tree, Categories, Copy, create & delete). Any other kind's are its own
     few where its settings are many (`KIND_ACTION_CATEGORIES`: When it rings, How it rings, When it reminds, Its loop,
     Notifications), then the three every element shares (`SHARED_ACTION_CATEGORIES`: Calendar, holding Checked blocks;
     Copy, create & delete, holding Deep copy; Categories, parents & notes). What says what the element is stays at the
@@ -2042,7 +2069,7 @@ suggestions before it was ever entered.
   Windows) › **What was done to a window** › opened, closed; History › Sort by › date. What a window's layout change was
   is said once (`WindowChange` in `persistence/WindowLayoutText.kt`), read by the unit's label and by the filter. A
   choice that only resembles the request ("window navigation", the focus moves) says what it holds; a choice the user
-  thinks of by another word says it ("no (deleted)"). The ▾'s bar reads a "Sort by" by its methods. A filter of one type
+  thinks of by another word says it ("no (taken out of every tree)", user rule 2026-12-01). The ▾'s bar reads a "Sort by" by its methods. A filter of one type
   keeps the creation rows of that type alone. `RandomRequestsTest`.
 - **A QUESTION A NEW USER ASKS IS ANSWERED BY TICKS ALONG THE TREE, NOT BY A TYPED RECIPE** (user rule 2026-11-28:
   *"very intuitive navigation for a new user … They don't know in advance where to look, and they don't necessarily read
@@ -2069,7 +2096,7 @@ suggestions before it was ever entered.
   no bar holds text, lays **the rows its configuration keeps** out as: the global root ("Task trees", its sub-tree the
   live tree) where task rows are kept, then each other type a **type node** named by its plural, holding its creation
   row first and then its rows in the list's order. Typed into, every row flat. A type with its creation row alone keeps
-  it at the root; one type stays flat; tasks no tree reaches stand under "Tasks in no task tree (deleted)" — a row the
+  it at the root; one type stays flat; tasks no tree reaches stand under "Tasks taken out of every tree" — a row the
   configuration keeps is never dropped. A type node is no element: no search lists one, it never joins the added
   elements, its rows carry no ✕ and end on no blank field, and its click on the arrow, double-click and Enter show or
   hide its rows (`PressDomain.TYPE_NODE_OPENS`). What a node holds reaches the rows through the one reading of children

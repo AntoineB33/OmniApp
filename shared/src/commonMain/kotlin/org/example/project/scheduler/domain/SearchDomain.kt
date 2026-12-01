@@ -1895,9 +1895,11 @@ object SearchDomain {
 
     /**
      * User request 2026-11-28 (walked: *"the tasks I deleted"*): "In a task tree"'s choices as drawn — its "no" says
-     * what such a task is, so a new user who thinks "deleted" recognizes it, and the ▾'s bar finds it by that word.
+     * what such a task is, so a new user recognizes it, and the ▾'s bar finds it by those words. User rule 2026-12-01:
+     * such a task is NOT deleted ("deleted would mean the user removed the id of the task from anywhere in the db") — it
+     * was taken out of every tree, and is still laid on the calendar; a deleted one is listed nowhere.
      */
-    fun taskInTreeLabel(choice: Tri): String = if (choice == Tri.No) "no (deleted)" else choice.label
+    fun taskInTreeLabel(choice: Tri): String = if (choice == Tri.No) "no (taken out of every tree)" else choice.label
 
     /** User request 2026-11-28: the spans "Dated from"'s drop-down fills both bounds with ([datedRangeOf]). */
     enum class DatedRange(val label: String, val days: Int, val endsDaysAgo: Int) {
@@ -6634,6 +6636,12 @@ object SearchDomain {
         TaskGoToCalendar(Kind.Task, "Go to calendar"),
         TaskCopyIds(Kind.Task, "Copy task ids"),
         /**
+         * User rule 2026-12-01 (*"completely wiping it out should need some navigations in a tree of rows"*): **the added
+         * tasks wiped out of the account** ([SchedulerIntent.WipeTasks]) — the one way a task leaves it. Delete in the tree
+         * takes a row away and keeps the task. Reached: the task's actions › Copy, create & delete › Delete.
+         */
+        TaskDelete(Kind.Task, "Delete"),
+        /**
          * User rule 2026-11-25 (*"Transform the deep copy window into a search window where every action is a row"*): the
          * deep copy window's controls are rows of a "Deep copy" group inside the group of the added tasks
          * ([DEEP_COPY_ACTIONS], [ActionGroup.tag]): this one copies the added tasks' first live cells down to the depth and
@@ -7597,6 +7605,8 @@ object SearchDomain {
         entries.mapNotNull { id ->
             when (id) {
                 "collapse sub-trees" -> "collapse"
+                // User rule 2026-12-01: Delete takes the row out of its list; "delete" is wiping out, in the task's actions.
+                "delete (del)" -> "remove from this list (del)"
                 "retract with every sub-child" -> null
                 else -> id
             }
@@ -8012,7 +8022,7 @@ object SearchDomain {
 
     /**
      * What an [ActionCategory] names in its groups to hold the kind's "Default configuration of a new …" group
-     * ([isDefaultsGroup]): a task's "Copy & create" (user 2026-12-01).
+     * ([isDefaultsGroup]): a task's "Copy, create & delete" (user 2026-12-01).
      */
     const val DEFAULTS_GROUP: String = "defaults"
 
@@ -8045,7 +8055,7 @@ object SearchDomain {
         if (group.kind != null && group.heading == null && group.tag == null && !group.contents && !creation) {
             for (category in actionCategoriesOf(group.kind)) {
                 val taken = category.actions.filter { it in actions }
-                // ...and the default configuration where the category names it (a task's "Copy & create", user 2026-12-01).
+                // ...and the default configuration where the category names it (a task's "Copy, create & delete", user 2026-12-01).
                 val held = if (DEFAULTS_GROUP in category.groups) inner.filter(::isDefaultsGroup) else emptyList()
                 val groups = made.filter { it.tag in category.groups } + held
                 // A category of one row is a click for nothing: the row stays where it was.
@@ -8160,8 +8170,8 @@ object SearchDomain {
         ),
         // User 2026-12-01: what a NEW task starts with (its name's system, its categories) stands with making one.
         ActionCategory(
-            "task-copy", "Copy & create",
-            listOf(AddedAction.TaskNew, AddedAction.TaskDuplicate, AddedAction.TaskCopyIds),
+            "task-copy", "Copy, create & delete",
+            listOf(AddedAction.TaskNew, AddedAction.TaskDuplicate, AddedAction.TaskCopyIds, AddedAction.TaskDelete),
             groups = setOf(DEEP_COPY_GROUP, DEFAULTS_GROUP),
         ),
     )
@@ -8511,7 +8521,8 @@ object SearchDomain {
             AddedAction.CategoryRules, AddedAction.CategoryAddRule -> "rule label"
             AddedAction.AlarmDelete, AddedAction.TimerDelete, AddedAction.ChronoDelete, AddedAction.QuotaDelete,
             AddedAction.WorkplaceDelete, AddedAction.MdDelete, AddedAction.PresenceEvolutionDelete, AddedAction.MinimumEvolutionDelete,
-            AddedAction.ReminderDelete, AddedAction.CategoryDelete, AddedAction.PeriodDelete, AddedAction.ShortcutDelete -> "delete remove bin"
+            AddedAction.ReminderDelete, AddedAction.CategoryDelete, AddedAction.PeriodDelete, AddedAction.ShortcutDelete,
+            AddedAction.TaskDelete -> "delete remove bin wipe erase for good"
             AddedAction.TimerAlert, AddedAction.ReminderAlert, AddedAction.AlarmAlert -> "alert sound voice notify vibrate"
             AddedAction.ReminderConstraint -> "choose none"
             AddedAction.PeriodDrawing -> "period"
@@ -9276,7 +9287,7 @@ object SearchDomain {
     data class NavigationTree(val roots: List<Result>, val rowsOf: Map<String, List<Result>>)
 
     /** The node of a tree to navigate holding the tasks no tree reaches ([navigationTreeOf]). */
-    const val OUT_OF_TREE_TASKS: String = "Tasks in no task tree (deleted)"
+    const val OUT_OF_TREE_TASKS: String = "Tasks taken out of every tree"
 
     /** The key of the type node holding the rows of [kind] ([Kind.Type]). */
     fun typeNodeKey(kind: Kind): String = Kind.Type.name + "/" + kind.name
@@ -9288,9 +9299,9 @@ object SearchDomain {
      * the live tree, where the user's own grouping is), every other type a node named by its plural ("Restrictive
      * periods") holding that type's creation row first, then its rows. A type with no row but its creation row keeps that
      * row at the root: a node of one row is a click for nothing. Null — the list stays flat — when that would leave one
-     * root row or fewer (one type: the tree adds a click and says nothing). Tasks the global root does not reach (deleted
-     * ones: "can be added" offers them, measured 2026-12-01 on a real account) stand under a node of their own,
-     * [OUT_OF_TREE_TASKS].
+     * root row or fewer (one type: the tree adds a click and says nothing). Tasks the global root does not reach — taken
+     * out of every tree, still in the account and still laid by hand (user rule 2026-12-01) — stand under a node of their
+     * own, [OUT_OF_TREE_TASKS].
      */
     fun navigationTreeOf(state: SchedulerState, rows: List<Result>): NavigationTree? {
         val creationOf = rows.filterIsInstance<ItemResult>().filter { it.kind == Kind.Creation }.associateBy { it.id }
@@ -9488,7 +9499,8 @@ object SearchDomain {
      */
     fun calendarAddable(state: SchedulerState, result: Result, atMillis: Long, nowMillis: Long): Boolean =
         when (result) {
-            is TaskResult -> state.tasks[result.taskId] != null && SchedulerDomain.isPlaceableTask(state, result.taskId)
+            // User rule 2026-12-01: a task taken out of every tree is still laid by hand ([SchedulerDomain.isAddableTask]).
+            is TaskResult -> state.tasks[result.taskId] != null && SchedulerDomain.isAddableTask(state, result.taskId)
             is ItemResult -> when (result.kind) {
                 Kind.RestrictivePeriod -> result.id in state.allPeriodKinds
                 Kind.Reminder -> true
@@ -10451,6 +10463,8 @@ object SearchDomain {
                     Kind.Reminder -> remindersIntent(state, state.chores.filterNot { it.id.ifEmpty { it.title } in ids }, nowMillis, timeZone)
                     Kind.Category ->
                         state.categories.filter { it.id.value in ids }.map { SchedulerIntent.DeleteCategory(it.id) }
+                    // User rule 2026-12-01: wiped out of the account, ONE unit for them all.
+                    Kind.Task -> taskIds.takeIf { it.isNotEmpty() }?.let { listOf(SchedulerIntent.WipeTasks(it)) }.orEmpty()
                     else -> emptyList()
                 }
             }

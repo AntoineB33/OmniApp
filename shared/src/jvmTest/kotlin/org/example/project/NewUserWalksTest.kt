@@ -55,7 +55,7 @@ class NewUserWalksTest {
         Walk("this window bigger when it opens", listOf("Display"), Setting.Size),
         Walk("the results opened on their children", listOf("Display"), Setting.ExpandResults),
         // Tasks & targets
-        Walk("the tasks I deleted", listOf("Tasks & targets", "Tasks"), Setting.TaskInTree),
+        Walk("the tasks I took out of every tree", listOf("Tasks & targets", "Tasks"), Setting.TaskInTree),
         Walk("the tasks the scheduler can place", listOf("Tasks & targets", "Tasks"), Setting.TaskSchedulable),
         Walk("the tasks of one category", listOf("Tasks & targets", "Tasks"), Setting.TaskCategory),
         Walk("the tasks with no category", listOf("Tasks & targets", "Tasks"), Setting.HasCategory),

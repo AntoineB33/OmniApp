@@ -43,6 +43,7 @@ import org.example.project.scheduler.state.ElementLinksDelta
 import org.example.project.scheduler.state.PressBindingsDelta
 import org.example.project.scheduler.state.MdElementsDelta
 import org.example.project.scheduler.state.TreeAndMdDelta
+import org.example.project.scheduler.state.CompositeDelta
 import org.example.project.scheduler.state.WorkplaceSetupsDelta
 import org.example.project.scheduler.state.ContextDefaultsDelta
 import org.example.project.scheduler.state.PresenceEvolutionsDelta
@@ -994,6 +995,7 @@ object SchedulerStateCodec {
             is PressBindingsDelta ->
                 PersistedDelta.PressBindings(changes.before.values.map { it.toPersisted() }, changes.after.values.map { it.toPersisted() })
             is TreeAndMdDelta -> PersistedDelta.TreeAndMd(tree.toPersisted() as PersistedDelta.TreeMutation, md.toPersisted() as PersistedDelta.MdElements)
+            is CompositeDelta -> PersistedDelta.Composite(parts.map { it.toPersisted() }, label)
             is MdElementsDelta ->
                 PersistedDelta.MdElements(changes.before.values.map { PersistedMdElement(it.id, it.text, it.of) }, changes.after.values.map { PersistedMdElement(it.id, it.text, it.of) })
             is PresenceEvolutionsDelta ->
@@ -1657,6 +1659,7 @@ object SchedulerStateCodec {
             is PersistedDelta.ElementLinks -> ElementLinksDelta(before.map { it.toElementLink() }, after.map { it.toElementLink() })
             is PersistedDelta.PressBindings -> PressBindingsDelta(before.map { it.toPressBinding() }, after.map { it.toPressBinding() })
             is PersistedDelta.TreeAndMd -> TreeAndMdDelta(tree.toDelta() as TreeMutationDelta, md.toDelta() as MdElementsDelta)
+            is PersistedDelta.Composite -> CompositeDelta(parts.map { it.toDelta() }, label)
             is PersistedDelta.MdElements -> MdElementsDelta(before.map { it.toMdElement() }, after.map { it.toMdElement() })
             is PersistedDelta.PresenceEvolutions ->
                 PresenceEvolutionsDelta(before.map { it.toPresenceEvolution() }, after.map { it.toPresenceEvolution() })
@@ -2849,6 +2852,11 @@ private sealed interface PersistedDelta {
         val after: List<PersistedElementLink>,
     ) : PersistedDelta
 
+
+    /** New 2026-12-01: one gesture over several parts — a task wiped out ([CompositeDelta]); an older build skips the unit. */
+    @Serializable
+    @SerialName("composite")
+    data class Composite(val parts: List<PersistedDelta>, val label: String) : PersistedDelta
 
     /** New 2026-11-19: a tree change that made md elements too ([TreeAndMdDelta]); an older build skips the unit. */
     @Serializable

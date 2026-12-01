@@ -85,8 +85,8 @@ class NewTaskNamingWalkTest {
         val group = actionGroup(state, id)
         assertTrue(AddedAction.TaskName in group.actions, "Name is a row of the task itself")
         assertFalse(AddedAction.TaskNewName in group.actions, "the naming system is no row of the task")
-        // Thought: "a NEW task… making one": Copy & create › Default configuration of a new task.
-        val defaults = group.inner.single { it.title == "Copy & create" }.inner.single { it.title == "Default configuration of a new task" }
+        // Thought: "a NEW task… making one": Copy, create & delete › Default configuration of a new task.
+        val defaults = group.inner.single { it.title == "Copy, create & delete" }.inner.single { it.title == "Default configuration of a new task" }
         assertTrue(AddedAction.TaskNewName in defaults.actions && AddedAction.TaskNewCategories in defaults.actions)
 
         // 1. Modify the name.

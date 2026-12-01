@@ -63,7 +63,7 @@ class SearchWindowEverywhereTest {
         val copy = assertNotNull(SearchDomain.actionRowId(added, AddedAction.TaskDeepCopy))
         val config = SearchDomain.withActionRowPinned(SearchDomain.Config(), copy)
         val path = assertNotNull(SearchDomain.actionRowPath(groups, config, copy))
-        // The element's group, its category (Copy & create), the Deep copy group, the row.
+        // The element's group, its category (Copy, create & delete), the Deep copy group, the row.
         assertEquals(4, path.size)
         assertEquals(copy, path.last().first)
         val opened = assertNotNull(SearchDomain.withPinnedActionRowOpen(config, groups))
@@ -87,7 +87,7 @@ class SearchWindowEverywhereTest {
         val groups = groupsOf(added, config)
         val copy = assertNotNull(SearchDomain.actionRowId(added, AddedAction.TaskDeepCopy))
         val path = assertNotNull(SearchDomain.actionRowPath(groups, config, copy))
-        // Copy & create, the Deep copy group, the row.
+        // Copy, create & delete, the Deep copy group, the row.
         assertEquals(3, path.size)
         assertTrue(path.first().second)
     }

@@ -1397,7 +1397,8 @@ class SchedulerReducerTest {
     }
 
     @Test
-    fun assign_task_id_purges_task_when_last_cell_reassigned() {
+    fun assign_task_id_keeps_the_task_it_took_the_last_cell_from() {
+        // User rule 2026-12-01: Delete takes the ROW away; the task stays in the account until its own actions' Delete wipes it.
         var s = SchedulerState.empty()
         val parentCell = s.lists[s.rootListId]!!.cellIds.first()
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(parentCell, "Parent"))
@@ -1414,7 +1415,8 @@ class SchedulerReducerTest {
         s = SchedulerReducer.reduce(s, SchedulerIntent.AssignTaskId(child, keeperId))
 
         assertEquals(keeperId, s.cells[child]!!.taskId)
-        assertFalse(s.tasks.containsKey(tempId))
+        assertEquals("Temp", s.tasks[tempId]?.title, "taken out of the tree, not out of the account")
+        assertTrue(s.cells.values.none { it.taskId == tempId })
     }
 
     @Test
@@ -1455,9 +1457,9 @@ class SchedulerReducerTest {
     }
 
     @Test
-    fun emptying_a_parent_cell_still_deletes_its_subtree() {
-        // The other half of the rule above: emptying a cell is PRD §4 *Deletion*, and it blanks the task's
-        // title — which is exactly what keeps it out of [isDetachedParentTask], so the sub-tree still goes.
+    fun emptying_a_parent_cell_keeps_its_subtree_out_of_the_tree() {
+        // User rule 2026-12-01: Delete takes the ROW away; the task stays in the account until its own actions' Delete wipes it.
+        // The parent keeps its title, so it is a detached parent and its sub-tree stays with it.
         var s = SchedulerState.empty()
         val parentCell = s.lists[s.rootListId]!!.cellIds.first()
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(parentCell, "abilities"))
@@ -1473,9 +1475,9 @@ class SchedulerReducerTest {
         )
         s = SchedulerReducer.reduce(s, SchedulerIntent.EmptySelectedCells)
 
-        assertFalse(s.tasks.containsKey(drawing))
-        assertFalse(SchedulerDomain.isDetachedParentTask(s, abilities))
-        assertFalse(s.lists.containsKey(subListId))
+        assertEquals("drawing", s.tasks[drawing]?.title)
+        assertTrue(SchedulerDomain.isDetachedParentTask(s, abilities))
+        assertTrue(s.lists.containsKey(subListId))
     }
 
     @Test
@@ -1567,19 +1569,17 @@ class SchedulerReducerTest {
         )
         assertEquals(s.rootListId, s.cells[childCell]!!.parentListId)
 
-        // Mirror the parent under the child, so emptying its root row leaves the task itself alive.
-        s = SchedulerReducer.reduce(s, SchedulerIntent.ToggleExpand(childCell))
-        val mirrorCell = s.lists[s.tasks[childTask]!!.childListId!!]!!.cellIds.first()
-        s = SchedulerReducer.reduce(s, SchedulerIntent.AssignTaskId(mirrorCell, parentTask))
-
-        // Empty the parent's root row: a blank title is what deletes, so its sub-list is pruned and the
-        // task goes back to holding none (`childListId == null`).
+        // Take the parent's row away (user rule 2026-12-01: the task stays). No cell holds it and its sub-list
+        // holds placeholders alone, so the sub-list goes and the task holds none (`childListId == null`).
         click(parentCell)
         s = SchedulerReducer.reduce(s, SchedulerIntent.EmptySelectedCells)
         assertEquals(null, s.tasks[parentTask]!!.childListId)
 
-        // Naming that task again mints it a fresh sub-list — which must not land on the cell that walked away.
-        s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(mirrorCell, "parent again"))
+        // Put that task back in a row and name it again: it mints a fresh sub-list — which must not land on the
+        // cell that walked away.
+        val againCell = s.lists[s.rootListId]!!.cellIds.last()
+        s = SchedulerReducer.reduce(s, SchedulerIntent.AssignTaskId(againCell, parentTask))
+        s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(againCell, "parent again"))
         assertEquals(childTask, s.cells[childCell]!!.taskId, "the dragged cell must keep its task")
         assertEquals(s.rootListId, s.cells[childCell]!!.parentListId, "and stay in the list it was dropped in")
         assertTrue(childCell in s.lists[s.rootListId]!!.cellIds)
@@ -1937,9 +1937,8 @@ class SchedulerReducerTest {
     @Test
     fun changing_text_in_edit_mode_discards_the_previous_task_and_its_auto_panel() {
         // PRD §4: editing a cell and changing its text to a new task spins up a fresh draft and leaves the
-        // cell's previous task behind. That previous task, kept alive only by an ephemeral auto panel (a
-        // scheduling tick) with no cell, is an editing leftover — it must be purged along with its auto
-        // panel, not linger as a ghost task/calendar block. The panel is AHEAD of the line here: what is behind it
+        // cell's previous task behind. User rule 2026-12-01: that task was the user's, so it stays in the account,
+        // out of the tree; its auto panel ahead of the line goes: the planner hands it no time any more. The panel is AHEAD of the line here: what is behind it
         // stays (user rule 2026-11-03, `EditKeystrokeTasksTest`).
         val clock = SchedulerReducer.clock
         SchedulerReducer.clock = object : org.example.project.time.AppClock { override fun nowMillis() = 0L }
@@ -1957,7 +1956,7 @@ class SchedulerReducerTest {
 
         val newTaskId = s.cells[cellId]!!.taskId!!
         assertNotEquals(originalTaskId, newTaskId, "the cell points at a fresh task, not the old one")
-        assertNull(s.tasks[originalTaskId], "the abandoned previous task must be purged from memory")
+        assertEquals("Alpha", s.tasks[originalTaskId]?.title, "the previous task is taken out of the tree, not wiped out")
         assertFalse(
             s.panels.any { it.taskId == originalTaskId },
             "the abandoned previous task's auto panel must be dropped",

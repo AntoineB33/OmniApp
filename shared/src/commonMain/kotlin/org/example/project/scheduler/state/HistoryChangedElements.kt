@@ -138,6 +138,7 @@ val Delta.changedElements: Set<ChangedElement>
             is ContextDefaultsDelta -> delta.changes.touched.forEach { add(ChangedElement(SearchDomain.Kind.Context, it)) }
             is MdElementsDelta -> delta.changes.touched.forEach { add(ChangedElement(SearchDomain.Kind.Md, it)) }
             is TreeAndMdDelta -> addAll(delta.tree.changedElements + delta.md.changedElements)
+            is CompositeDelta -> delta.parts.forEach { addAll(it.changedElements) }
             is ElementLinksDelta ->
                 (delta.changes.before.values + delta.changes.after.values).flatMap { listOf(it.parent, it.child) }.forEach { key ->
                     org.example.project.scheduler.domain.ElementTree.kindOf(key)?.let { add(ChangedElement(it, key.substringAfter('/'))) }
@@ -309,6 +310,7 @@ val Delta.categoriesGiven: List<Pair<String, String>>
             is DefaultSubtreeDelta -> ofTree(delta.live)
             is TaskTreeDelta -> ofTree(delta.diff.live)
             is TreeAndMdDelta -> addAll(delta.tree.categoriesGiven)
+            is CompositeDelta -> delta.parts.forEach { addAll(it.categoriesGiven) }
             is SettingsDelta -> delta.tree?.let(::ofTree)
             is ElementLinksDelta ->
                 for ((id, link) in delta.changes.after) {

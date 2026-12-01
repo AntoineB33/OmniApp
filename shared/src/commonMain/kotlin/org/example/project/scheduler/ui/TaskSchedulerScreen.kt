@@ -3498,7 +3498,7 @@ const val COLLAPSE_LABEL: String = "collapse"
 /** User 2026-11-28: the tree row's own edits, where its keys alone did them (Enter, the arrow, Delete). */
 const val RENAME_LABEL: String = "rename (enter)"
 const val ADD_SUB_TASK_LABEL: String = "add a sub-task"
-const val DELETE_LABEL: String = "delete (del)"
+const val DELETE_LABEL: String = "remove from this list (del)"
 
 /**
  * PRD §13 the actions of a row's right-click contextual menu ([taskCellMenuActions]). Bundled so a row either has the
@@ -3551,7 +3551,7 @@ internal class TaskCellMenuActions(
     val onRename: (() -> Unit)? = null,
     /** User 2026-11-28 **"add a sub-task"** ([SchedulerIntent.AddSubTask]). Null (absent) where the row has none. */
     val onAddSubTask: (() -> Unit)? = null,
-    /** User 2026-11-28 **"delete (del)"**: what Delete does to the selection ([SchedulerIntent.EmptySelectedCells]). */
+    /** User 2026-11-28 **"remove from this list (del)"** (was "delete", user rule 2026-12-01): what Delete does to the selection ([SchedulerIntent.EmptySelectedCells]) — the rows go, their tasks stay. */
     val onDelete: (() -> Unit)? = null,
 )
 

@@ -55,12 +55,13 @@ class SetOfTasksTest {
     }
 
     @Test
-    fun a_pathless_task_with_no_set_is_dropped_by_the_next_purge() {
+    fun a_pathless_task_with_no_set_is_kept_until_wiped_out() {
+        // User rule 2026-12-01: Delete takes the ROW away; the task stays in the account until its own actions' Delete wipes it.
         var s = r(tree(), SchedulerIntent.CreatePathlessTask("New task"))
         val x = taskWithTitle(s, "New task")
         assertFalse(SchedulerDomain.taskHasCells(s, x), "it has no path")
         s = treeEdit(s)
-        assertNull(s.tasks[x], "nothing keeps a pathless task with no set")
+        assertNotNull(s.tasks[x], "a task the user made stays, path or not")
     }
 
     @Test
@@ -75,7 +76,8 @@ class SetOfTasksTest {
     }
 
     @Test
-    fun a_chain_of_sets_keeps_every_task_on_it_and_breaking_it_drops_them() {
+    fun a_chain_of_sets_keeps_every_task_on_it_and_breaking_it_keeps_them_too() {
+        // User rule 2026-12-01: Delete takes the ROW away; the task stays in the account until its own actions' Delete wipes it.
         var (s, x) = withSpanishVideos()
         s = r(s, SchedulerIntent.CreatePathlessTask("review"))
         val y = taskWithTitle(s, "review")
@@ -83,11 +85,11 @@ class SetOfTasksTest {
         s = r(s, SchedulerIntent.SetTaskFulfilment(y, x, 0.5))
         s = treeEdit(s)
         assertNotNull(s.tasks[y])
-        // x's set emptied: nothing keeps x, so nothing keeps y either.
+        // x's set emptied: the user made x and y, so they stay all the same.
         s = r(s, SchedulerIntent.SetTaskFulfilment(x, taskWithTitle(s, "watch videos explaining chemistry"), null))
         s = r(s, SchedulerIntent.SetTaskFulfilment(x, taskWithTitle(s, "listen to Spanish"), null))
-        assertNull(s.tasks[x])
-        assertNull(s.tasks[y])
+        assertNotNull(s.tasks[x])
+        assertNotNull(s.tasks[y])
     }
 
     @Test

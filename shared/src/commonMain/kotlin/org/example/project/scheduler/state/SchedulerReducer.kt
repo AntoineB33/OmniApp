@@ -330,6 +330,7 @@ object SchedulerReducer {
             is SchedulerIntent.DragSelectCells -> reduceDragSelect(state, intent)
             is SchedulerIntent.MoveSelectedCells -> reduceMoveSelected(state, intent)
             SchedulerIntent.EmptySelectedCells -> reduceEmptySelected(state)
+            is SchedulerIntent.WipeTasks -> reduceWipeTasks(state, intent.taskIds)
             is SchedulerIntent.ExitEdit -> reduceExitEdit(state, intent.navigation)
             is SchedulerIntent.ToggleExpand -> reduceToggleExpand(state, intent.cellId)
             is SchedulerIntent.AddSubTask -> reduceAddSubTask(state, intent.cellId)
@@ -2252,7 +2253,7 @@ object SchedulerReducer {
     // edit as one step, and the ephemeral Edit Mode stack is discarded.
     private fun endEditSession(state: SchedulerState): SchedulerState {
         val session = state.editSession
-        val cleaned = evaluatePostEditCleanup(state)
+        val cleaned = evaluatePostEditCleanup(session?.let { rowTakenAwayOnBlank(state, it) } ?: state)
         // PRD §4 Default sub-tree: a session that CREATED a task seeds it, once, at the end — not on every
         // keystroke (each one re-runs the naming) and after the cleanup, so a cell abandoned empty is gone
         // before anything could be grafted under it. It rides the session's single "Edit" unit, so one
@@ -2299,6 +2300,25 @@ object SchedulerReducer {
      * toggle is applied wherever the forced exit did not already leave the cell in the state the click asked
      * for, and never on a cell the post-edit cleanup has just removed.
      */
+    /**
+     * User rule 2026-12-01 (*"completely wiping it out should need some navigations in a tree of rows"*): an Edit Mode that
+     * ends with its text erased takes the ROW away, as Delete does — the task it renamed gets its title back and keeps its
+     * other cells. Renaming typed through a blank title live (the mirrors followed), which, kept, wiped the task out.
+     * A task the session made, or one that had no title, is left to the ordinary purge.
+     */
+    private fun rowTakenAwayOnBlank(state: SchedulerState, session: SchedulerEditSession): SchedulerState {
+        val cell = state.cells[session.cellId] ?: return state
+        val taskId = cell.taskId ?: return state
+        val task = state.tasks[taskId] ?: return state
+        if (task.title.isNotBlank()) return state
+        val title = session.treeBefore.tasks[taskId]?.title?.takeIf { it.isNotBlank() } ?: return state
+        return state.copy(
+            tasks = state.tasks + (taskId to task.copy(title = title, occurrences = task.occurrences - cell.id)),
+            titleToTaskIds = SchedulerDomain.addTitleMapping(state.titleToTaskIds, title, taskId),
+            cells = state.cells + (cell.id to cell.copy(taskId = null)),
+        )
+    }
+
     /** [SchedulerIntent.AddSubTask]: the two gestures it stands for, each through its own reduction. */
     private fun reduceAddSubTask(state: SchedulerState, cellId: CellId): SchedulerState {
         val opened = if (cellId !in state.expanded) reduceToggleExpand(state, cellId) else if (state.editSession != null) endEditSession(state) else state
@@ -2622,8 +2642,10 @@ object SchedulerReducer {
         if (targets.isEmpty()) return state
         val before = state.captureTree()
         var next = state
+        // User rule 2026-12-01: Delete takes the selected ROWS out of their lists; their tasks stay in the account, in
+        // their other cells, and can still be laid on the calendar. Wiping one out is its own actions' "Delete".
         for (cellId in targets) {
-            next = applySetCellTitle(next, cellId, "")
+            next = applySetCellTitle(next, cellId, "", keepTask = true)
         }
         // PRD §4 Empty cells management: remove emptied cells except the absolute bottom
         // cell of each sublist (same cleanup as exiting Edit Mode).
@@ -2646,6 +2668,54 @@ object SchedulerReducer {
                 label = label,
             ),
         )
+    }
+
+    /**
+     * User rule 2026-12-01: [ids] wiped out of the account ([SchedulerIntent.WipeTasks]) — ONE History Unit
+     * ([CompositeDelta]): the blocks and recorded time first (taken off the tasks while they stand), then the tree, then
+     * the links and presses. Undone in reverse: the tree puts the tasks back, then their time comes back onto them.
+     */
+    private fun reduceWipeTasks(state: SchedulerState, ids: List<TaskId>): SchedulerState {
+        if (state.editSession != null || state.searchEditSession != null) return state
+        val gone = ids.filterTo(LinkedHashSet()) { it in state.tasks && !SchedulerDomain.isRootTask(it) }
+        if (gone.isEmpty()) return state
+        val keys = gone.mapTo(HashSet(), org.example.project.scheduler.domain.SearchDomain::taskKey)
+        val label = if (gone.size == 1) "Delete \"${state.tasks.getValue(gone.first()).title}\"" else "Delete ${gone.size} tasks"
+        // 1. Their blocks and their recorded time.
+        val panels = state.panels.filterNot { it.taskId in gone }
+        val records = RecordChanges.of(gone.associateWith { state.tasks.getValue(it).record }, emptyMap())
+        val timeless = state.copy(
+            panels = panels,
+            tasks = state.tasks.mapValues { (id, task) -> if (id in gone) task.copy(record = emptyList()) else task },
+        )
+        // 2. The tree: every row holding them taken away, then the tasks and what names them.
+        var tree = timeless
+        for (cell in timeless.cells.values.filter { it.taskId in gone }) {
+            tree = applySetCellTitle(tree, cell.id, "", keepTask = true)
+        }
+        tree = evaluatePostEditCleanup(tree)
+        val kept = (tree.tasks - gone).mapValues { (_, task) ->
+            task.copy(childTaskIds = task.childTaskIds.filterNot { it in gone }, fulfilment = task.fulfilment.filterKeys { it !in gone })
+        }
+        tree = tree.copy(
+            tasks = kept,
+            titleToTaskIds = gone.fold(tree.titleToTaskIds) { index, id ->
+                SchedulerDomain.removeTitleMapping(index, state.tasks.getValue(id).title, id)
+            },
+            mdElements = tree.mdElements.map { md -> if (md.of.any { it in keys }) md.copy(of = md.of.filterNot { it in keys }) else md },
+        )
+        tree = SchedulerDomain.pruneDetachedTree(tree)
+        // 3. Its links and the presses set on its rows.
+        val links = tree.elementLinks.filterNot { it.parent in keys || it.child in keys }
+        val bindings = tree.pressBindings.filterNot { it.element in keys }
+        val after = tree.copy(elementLinks = links, pressBindings = bindings)
+        val parts = listOfNotNull(
+            PanelDelta(state.panels, panels, label, records = records).takeIf { panels != state.panels || records.tasks.isNotEmpty() },
+            treeChangeDelta(timeless, tree, label),
+            ElementLinksDelta(state.elementLinks, links).takeIf { links != state.elementLinks },
+            PressBindingsDelta(state.pressBindings, bindings).takeIf { bindings != state.pressBindings },
+        )
+        return commitDelta(state, CompositeDelta(parts, label), committed = after)
     }
 
     /**
@@ -7043,6 +7113,11 @@ private fun applySetCellTitle(
     cellId: CellId,
     title: String,
     forceTaskId: TaskId? = null,
+    /**
+     * User rule 2026-12-01: emptying the cell takes the ROW away and leaves the task as it is — its title, its other
+     * cells, its id in the account ([SchedulerDomain.purgeOrphanTasks] keeps it). What "Delete" in the tree does.
+     */
+    keepTask: Boolean = false,
 ): SchedulerState {
     if (!SchedulerDomain.isSelectableCell(state, cellId)) return state
     val cell = state.cells[cellId] ?: return state
@@ -7083,7 +7158,7 @@ private fun applySetCellTitle(
     val keepAsTombstone =
         title.isEmpty() && previousTask != null &&
             (
-                previousTask.record.isNotEmpty() || working.panels.any { it.taskId == taskId } ||
+                keepTask || previousTask.record.isNotEmpty() || working.panels.any { it.taskId == taskId } ||
                     working.mirrorsLiveTaskInDefaultSubtree(cellId, taskId)
                 )
 
@@ -7884,6 +7959,20 @@ internal data class ElementLinksDelta(
  * task's text, which is an md element now ([org.example.project.scheduler.domain.MdDomain.liftTaskTexts]). ONE History Unit,
  * so one Ctrl+Z takes both back: the tree's diff carries no md element.
  */
+/**
+ * User rule 2026-12-01: **one gesture that changed several parts of the account** ([SchedulerReducer]'s wipe of a task:
+ * its blocks and time, the tree, its links) — ONE History Unit. Done in order, undone in reverse.
+ */
+internal data class CompositeDelta(val parts: List<Delta>, override val label: String) : Delta {
+    override val details: List<String> get() = parts.flatMap { it.details }
+
+    override fun undo(state: SchedulerState): SchedulerState = parts.asReversed().fold(state) { s, part -> part.undo(s) }
+
+    override fun redo(state: SchedulerState): SchedulerState = parts.fold(state) { s, part -> part.redo(s) }
+
+    override fun commit(state: SchedulerState): SchedulerState = parts.fold(state) { s, part -> part.commit(s) }
+}
+
 internal data class TreeAndMdDelta(val tree: TreeMutationDelta, val md: MdElementsDelta) : Delta {
     override val label: String get() = tree.label
 

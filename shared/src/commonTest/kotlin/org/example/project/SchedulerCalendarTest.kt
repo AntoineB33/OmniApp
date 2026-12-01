@@ -91,10 +91,9 @@ class SchedulerCalendarTest {
     }
 
     @Test
-    fun emptying_a_parent_cell_removes_its_detached_child_subtree() {
-        // Repro: a child task left under an emptied parent used to linger (its cell still sat in the
-        // parent's now-detached sublist), so the "removed" task id kept showing up in the calendar's
-        // title / id suggestion menus. Emptying a cell must collect its whole subtree.
+    fun emptying_a_parent_cell_takes_its_subtree_out_of_the_tree() {
+        // User rule 2026-12-01: Delete takes the ROW away; the task stays in the account until its own actions' Delete wipes it.
+        // What stood under the row goes out of the tree with it, kept: no tree reaches it any more.
         var s = SchedulerState.empty()
         val c0 = s.lists[s.rootListId]!!.cellIds[0]
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(c0, "A"))
@@ -109,13 +108,12 @@ class SchedulerCalendarTest {
             SchedulerIntent.EmptySelectedCells,
         )
 
-        // The detached child is gone from the tasks, the title index, and the calendar suggestion menus.
-        assertNull(emptied.tasks[a1Id])
-        assertFalse(emptied.titleToTaskIds.containsKey("A1"))
-        assertTrue(SchedulerDomain.calendarTaskMenuEntries(emptied, "A1").none { it.taskId == a1Id })
-        assertTrue(SchedulerDomain.placeableTaskTitleSuggestions(emptied, "A1").isEmpty())
-        // Its detached cell/sublist are collected too (no dangling cell keeps it alive).
-        assertTrue(emptied.cells.values.none { it.taskId == a1Id })
+        assertEquals("A", emptied.tasks[aId]?.title, "the parent task stays")
+        assertEquals("A1", emptied.tasks[a1Id]?.title, "so does what is under it")
+        val paths = org.example.project.scheduler.domain.SearchDomain.allPathsInAnyTree(emptied)
+        assertFalse(org.example.project.scheduler.domain.SearchDomain.isInTaskTree(aId, paths), "A is in no tree")
+        assertFalse(org.example.project.scheduler.domain.SearchDomain.isInTaskTree(a1Id, paths), "nor is A1")
+        assertTrue(emptied.cells.values.none { it.taskId == aId }, "A's row is gone")
     }
 
     @Test

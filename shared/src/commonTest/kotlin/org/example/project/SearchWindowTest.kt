@@ -195,7 +195,8 @@ class SearchWindowTest {
      * being no second place it was kept.
      */
     @Test
-    fun a_task_nothing_references_any_more_is_forgotten_path_and_all() {
+    fun a_task_taken_out_of_every_tree_is_kept_with_its_path() {
+        // User rule 2026-12-01: Delete takes the ROW away; the task stays in the account until its own actions' Delete wipes it.
         var s = tree()
         val pie = taskWithTitle(s, "Pie")
         s = r(s, SchedulerIntent.SetCellTitle(cellWithTitle(s, "Pie"), ""))
@@ -204,8 +205,8 @@ class SearchWindowTest {
         val capped = s.copy(tasks = s.tasks + (pie to s.tasks.getValue(pie).copy(record = emptyList())))
         s = SchedulerDomain.purgeOrphanTasks(capped)
 
-        assertNull(s.tasks[pie])
-        assertTrue(SearchDomain.taskResults(s, "Pie").isEmpty())
+        assertEquals("Pie", s.tasks[pie]?.title, "the purge keeps a titled task the user made")
+        assertTrue(SearchDomain.taskResults(s, "Pie").isNotEmpty(), "Search still finds it, by its last path")
     }
 
     /**

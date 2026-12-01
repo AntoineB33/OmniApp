@@ -65,7 +65,7 @@ date") stood only under that type. Both now write the one list of methods. The �
 
 | Request | Thinking | Hovers › set |
 | --- | --- | --- |
-| the tasks I deleted | "Tasks." | Tasks & targets › Tasks › **In a task tree** › *no (deleted)* |
+| the tasks I took out of every tree | "Tasks." | Tasks & targets › Tasks › **In a task tree** › *no (taken out of every tree)* |
 | the tasks the scheduler can place | "Tasks." | Tasks & targets › Tasks › **Schedulable** › yes |
 | the tasks of one category | "Tasks." | Tasks & targets › Tasks › **Category** |
 | the tasks with no category | "Tasks." | Tasks & targets › Tasks › **Has a category** › no |
@@ -75,6 +75,8 @@ date") stood only under that type. Both now write the one list of methods. The �
 
 *Fixed 2026-11-28:* "In a task tree › no" never said *deleted*; it reads "no (deleted)", and the ▾'s bar finds it by
 "deleted".
+*Changed 2026-12-01:* a task out of every tree is not deleted (user rule: deleted is "removed from anywhere in the
+db"); the choice reads "no (taken out of every tree)". A deleted task is listed nowhere.
 
 ## Calendar
 
@@ -126,7 +128,7 @@ this?"*). The menu reads, from the top: start this task now, **rename (enter)**,
 edit task, copy id, copy path, deep copy, collapse. **edit task** opens the task's own window, whose actions read as a
 handful of categories, each a click to open: Open or remove from the list, Notes (md elements), Clicks and keys,
 **Open & go to**, **Calendar**, **How long it takes**, **Priority**, **Sub-tasks & place in the tree**, **Categories**,
-**Copy & create**. `TaskActionsTreeTest` holds every walk below.
+**Copy, create & delete**. `TaskActionsTreeTest` holds every walk below.
 
 | Situation and request | Thinking | Clicks |
 | --- | --- | --- |
@@ -149,15 +151,15 @@ handful of categories, each a click to open: Open or remove from the list, Notes
 | give it my usual sub-steps | "Its sub-tasks." | edit task › Sub-tasks & place in the tree › **Add default sub-tree** |
 | a tree 6 levels deep, everything opened: tidy up | "Close what's under it." | right-click › **collapse** (level 0 closes all, 1 keeps its children) |
 | label it urgent | "A label is a category." | edit task › **Categories** › Add a category |
-| a second gym task like this one | "A copy." | edit task › **Copy & create** › Duplicate |
-| send the branch as text | "Copy, with what's under it." | right-click › **deep copy** (or edit task › Copy & create › Deep copy) |
+| a second gym task like this one | "A copy." | edit task › **Copy, create & delete** › Duplicate |
+| send the branch as text | "Copy, with what's under it." | right-click › **deep copy** (or edit task › Copy, create & delete › Deep copy) |
 | write why I do it | "A note." | edit task › **Notes (md elements)** |
 | 300 tasks: where is "dentist"? | "Lists are made in Search." | left-side menu **Search**, type "dentist": each row says its path (or Ctrl+F in the tree) |
 | a word typed anywhere in the actions | "I'll type what I want." | edit task, type "minimum" in the actions' bar: its category opens on it |
 
 *Fixed 2026-11-28:* a task's window listed its 32 actions in one column, past the 15 rows a node may hold: they are
 under the categories above (`SearchDomain.TASK_ACTION_CATEGORIES`, the same funnel as "Deep copy" and "Checked
-blocks", which now stand inside Copy & create and Calendar). Renaming, adding a sub-task and deleting were keys alone
+blocks", which now stand inside Copy, create & delete and Calendar). Renaming, adding a sub-task and deleting were keys alone
 (Enter, the arrow then a click, Delete): the right-click names them. "Md elements" reads "Notes (md elements)".
 
 ## Every other element's actions
@@ -429,7 +431,7 @@ changes when its default changes. Below the last level is the app's, "New task".
 3. *"Back to how it was: there's a button right beside it."* **back to the default name**: it reads "New task" again.
    (The line under the field says where that default comes from: *Default configuration of a new task › Name of a new
    task*, and what it is now.)
-4. *"Change how new tasks are named. That's about making a new one."* Open **Copy & create** (New, Duplicate, Copy ids
+4. *"Change how new tasks are named. That's about making a new one."* Open **Copy, create & delete** (New, Duplicate, Copy ids
    stand there): inside, **Default configuration of a new task**. Its first row, **Name of a new task**, reads "New task"
    and "follows its default, the row below". Type **Task {n}**, Enter: it reads "its own". Step 3's button would now give
    "Task 1".
@@ -444,11 +446,11 @@ changes when its default changes. Below the last level is the app's, "New task".
 | a new task, alone in a window | "The menu on the left." | left-side menu › **New task** |
 | rename it | "Its name, at the top." | its actions › **Name** |
 | its default name back | "Beside the name." | Name › **back to the default name** |
-| every new task named Todo 1, Todo 2… | "Making new ones." | Copy & create › Default configuration of a new task › **Name of a new task** › `Todo {n}` |
+| every new task named Todo 1, Todo 2… | "Making new ones." | Copy, create & delete › Default configuration of a new task › **Name of a new task** › `Todo {n}` |
 | that back as it was | "Same row." | Name of a new task › **back to its default** |
 | change what "back to its default" gives | "The default's default." | the row below, **Its default** (and **The default of its default** below it…) |
 | typed "naming" in the actions' bar | "I'll type it." | the actions' bar finds Name of a new task (also "default name", "back") |
-| a new task without "can use token" | "What a new one starts with." | Copy & create › Default configuration of a new task › **Categories of a new task** › ✕ |
+| a new task without "can use token" | "What a new one starts with." | Copy, create & delete › Default configuration of a new task › **Categories of a new task** › ✕ |
 
 *Fixed 2026-12-01:* a task had **no name of its own among its actions** (an alarm, a timer, a quota had "Title"): it was
 renamed only in a tree cell, which a task made by "New" does not have. A new task's name was "New task" written twice in
@@ -496,7 +498,7 @@ empty, the root holds one row per kind of thing, in plain sight without scrollin
 | --- | --- |
 | **Task trees** (the global root) | the user's own trees, as the task tree draws them |
 | **New task** | — (a command: a task named as typed) |
-| **Tasks in no task tree (deleted)** · 10 | only when "add…" offers some: tasks whose parents were cut from every tree |
+| **Tasks taken out of every tree** · 10 | only when there are some: still in the account, laid by hand, not planned |
 | **Restrictive periods** · 11 | "New restrictive period", then sleep, before bed, the screen breaks, no screen… |
 | **Alarms** · 3 | "New alarm", then each alarm |
 | **Reminders** · 9 | "New reminder", then each reminder |
@@ -515,11 +517,20 @@ name never walks.
 | the same, knowing its name | "Just type it." | add… › type "job" in the bar: the rows go flat, "find a job" with its path › Add to the calendar |
 | something I have no task for yet | "A new one." | add… › **New task** (at the root, under Task trees) |
 
+## Take a task out of a tree, or wipe it out
+
+User 2026-12-01: *"The user can remove a task from a task tree easily and still add it to the calendar, but completely
+wiping it out should need some navigations in a tree of rows."*
+
+| Request | Thinking | Clicks |
+| --- | --- | --- |
+| this row should not be in my tree | "Remove it, like any list." | select the row › **Delete** (or right-click › **remove from this list (del)**) — the task stays in the account |
+| put it on Tuesday anyway | "It's still mine." | right-click Tuesday › add… › **Tasks taken out of every tree** ▸ › it › Add to the calendar |
+| find the tasks I took out | "Tasks, not in a tree." | Search › ▾ › Tasks & targets › Tasks › **In a task tree** › no (taken out of every tree) |
+| get rid of it for good | "It's the task itself I'm done with: its own options." | Search › type its name › select it › actions: **Copy, create & delete** ▸ › **Delete** ▸ › 🗑 Delete for good (it says what goes; Ctrl+Z brings it back) |
+
 ## Known gaps, not fixed yet
 
-- **"add…" offers deleted tasks** (measured 2026-12-01: ten "planning" tasks whose parents no tree reaches): "can be
-  added" lists every schedulable task, in a tree or not. They now stand apart, under "Tasks in no task tree (deleted)";
-  whether "add…" should offer them at all is a decision of the filter, not made here.
 - **A new user who thinks "period" reads "Restrictive periods"**: the kind's own name, said everywhere; sleep and the
   screen breaks are restrictive periods to the app, maybe not to the user.
 - **No "New timer" in "add…"**: a timer is not laid at a right-click (`CALENDAR_CREATABLE`), so a new user after a

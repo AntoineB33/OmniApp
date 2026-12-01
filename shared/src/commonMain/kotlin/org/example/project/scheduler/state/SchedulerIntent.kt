@@ -59,6 +59,15 @@ sealed interface SchedulerIntent {
 
     data object EmptySelectedCells : SchedulerIntent
 
+    /**
+     * User rule 2026-12-01 (*"deleted would mean the user removed the id of the task from anywhere in the db … completely
+     * wiping it out should need some navigations in a tree of rows"*): **[taskIds] wiped out of the account** — every
+     * cell holding them, their blocks and recorded time, their links, presses and md associations, and the references
+     * other tasks hold to them. What stood under them stays, taken out of the tree with them. One History Unit: Ctrl+Z
+     * brings everything back. Reached from a task's actions alone (Copy, create & delete › Delete).
+     */
+    data class WipeTasks(val taskIds: List<org.example.project.scheduler.model.TaskId>) : SchedulerIntent
+
     data class ExitEdit(val navigation: EditExitNavigation) : SchedulerIntent
 
     data class ToggleExpand(val cellId: CellId) : SchedulerIntent
