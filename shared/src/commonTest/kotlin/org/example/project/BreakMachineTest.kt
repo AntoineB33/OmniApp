@@ -58,7 +58,7 @@ class BreakMachineTest {
         // "The three screen breaks … can't be placed by the scheduler outside of those rules": no 20s break, no 5min
         // break, no 15 minutes of "no screen" behind the line — nothing to place one after.
         val s = BreakMachine.initial(T0, specs)
-        for (label in listOf(LABEL_20S, LABEL_5MIN, LABEL_15MIN)) assertNull(BreakMachine.dueOf(s, label, emptyList()), label)
+        for (label in listOf(LABEL_20S, LABEL_5MIN, LABEL_15MIN)) assertNull(BreakMachine.dueOf(s, label, emptyList(), specs), label)
         assertNull(BreakMachine.nextEventMillis(s, emptyList(), specs))
         val events = ArrayList<Event>()
         run(s, T0 + 10 * HOUR, events = events)
@@ -73,8 +73,8 @@ class BreakMachineTest {
         assertEquals(MODE_ON_BREAK, BreakMachine.effectiveMode(inside), "the three screen breaks induce 'no screen'")
         val after = run(inside, T0 + 21 * MIN)
         assertEquals(MODE_AT_SCREEN, BreakMachine.effectiveMode(after))
-        assertEquals(T0 + 40 * MIN + 20 * SEC, BreakMachine.dueOf(after, LABEL_20S, emptyList()))
-        assertNull(BreakMachine.dueOf(after, LABEL_5MIN, emptyList()), "a 20s break anchors no 5min break")
+        assertEquals(T0 + 40 * MIN + 20 * SEC, BreakMachine.dueOf(after, LABEL_20S, emptyList(), specs))
+        assertNull(BreakMachine.dueOf(after, LABEL_5MIN, emptyList(), specs), "a 20s break anchors no 5min break")
     }
 
     @Test
@@ -86,8 +86,8 @@ class BreakMachineTest {
         assertNull(s.drag)
         assertEquals(MODE_ON_BREAK, BreakMachine.effectiveMode(s))
         val after = run(s, T0 + HOUR + 6 * MIN)
-        assertEquals(T0 + HOUR + 5 * MIN + HOUR, BreakMachine.dueOf(after, LABEL_5MIN, emptyList()), "every 5min break: one an hour after it")
-        assertNull(BreakMachine.dueOf(after, LABEL_15MIN, emptyList()), "five minutes of 'no screen' anchor no 15min break")
+        assertEquals(T0 + HOUR + 5 * MIN + HOUR, BreakMachine.dueOf(after, LABEL_5MIN, emptyList(), specs), "every 5min break: one an hour after it")
+        assertNull(BreakMachine.dueOf(after, LABEL_15MIN, emptyList(), specs), "five minutes of 'no screen' anchor no 15min break")
     }
 
     @Test
@@ -236,11 +236,15 @@ class BreakMachineTest {
 
     @Test
     fun a_pose_due_in_a_short_all_shut_period_ahead_starts_at_its_start() {
-        // (R5)'s else-less branch: all shut at t, shorter than 15 minutes — the break goes to the period's start.
-        val shut = Span(T0 + 115 * MIN, T0 + 125 * MIN)
+        // (R5): all shut at t, no longer than the break — the break goes to the period's start.
+        val shut = Span(T0 + 117 * MIN, T0 + 122 * MIN)
         val s = withDues(T0, LABEL_5MIN to T0 + 2 * HOUR)
         val placed = BreakMachine.predictExpected(s, T0 + 3 * HOUR, listOf(shut), specs)
         assertEquals(shut.startMillis, placed.first { it.label == LABEL_5MIN }.startMillis, "$placed")
+        // Longer than the break (2026-12-01): cancelled.
+        val longer = Span(T0 + 115 * MIN, T0 + 125 * MIN)
+        val none = BreakMachine.predictExpected(s, T0 + 3 * HOUR, listOf(longer), specs)
+        assertTrue(none.none { it.label == LABEL_5MIN }, "$none")
     }
 
     @Test

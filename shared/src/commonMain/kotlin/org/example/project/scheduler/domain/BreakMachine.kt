@@ -40,14 +40,15 @@ import org.example.project.scheduler.domain.DynamicPeriods.Spec
  *   positions, it cannot appear there twice.
  * - The 20s break *"verifies not ('all computer shut' and 'all phone shut')"*: mode 2 is every device locked, so a 20s
  *   break due there is held at the line ([State.drag], `]line; line + 20s]`) and taken where the mode leaves 2.
- * - *"A 5 or 15 minute break placed at t … If at t there is a ('all computer shut' and 'all phone shut') period, then the
- *   break is from the right as close as possible to the start of this period and to the 'now line' chip"* ([dueOf]):
- *   `max(start, line)`. The known periods ahead ([chainsOf]) and a mode-2 stretch of the line are such periods. Every
+ * - *"A 5 or 15 minute break placed at t … If at t there is a ('all computer shut' and 'all phone shut') period, then if
+ *   this period is longer than the break the break is cancelled, otherwise the break is from the right as close as
+ *   possible to the start of this period and to the 'now line' chip"* ([dueOf], user 2026-12-01): `max(start, line)`, with
+ *   nothing checked again there; a period longer than the break's [Spec.durationMillis] places nothing ([cancels]). The known periods ahead ([chainsOf]) and a mode-2 stretch of the line are such periods. Every
  *   due of the label falling in one period is put at that one position, so the period has one break of the label
  *   ([State.taken]); a later due of it inside the same period is met by it.
  * - (R5)/(R6)'s left side, `no ("no screen" 100%, duration >= 15min) in (r, r + gap)`: a pose due inside a period of
  *   "no screen" lasting 15 minutes or more is not placed — that period is in its `i`'s window, and its own end anchors
- *   the next due ([placeOf]). So the pull above only ever applies to a shorter all-shut period.
+ *   the next due ([placeOf]). So the pull above only ever applies to an all-shut period no longer than the break.
  * - The 5min and the 15min breaks carry no mode condition: a line at a screen ENTERS a break where it falls (no drag).
  *
  * ### What it is not
@@ -195,7 +196,7 @@ object BreakMachine {
         for (spec in specs) {
             // A due that places nothing is still armed where it falls, so the line drops it there ([prune]) — not later,
             // under a mode that would have placed it.
-            val due = dueOf(state, spec.label, chains)
+            val due = dueOf(state, spec.label, chains, specs)
                 ?: duesOf(state)[spec.label]?.firstOrNull()?.takeIf { it > state.atMillis && state.drag?.label != spec.label }
                 ?: continue
             if (next == null || due < next) next = due
@@ -207,16 +208,20 @@ object BreakMachine {
      * Where [label]'s next break starts at this state of the line, or null while none is pending (or the 20s one is held
      * at the line, [State.drag]).
      */
-    fun dueOf(state: State, label: String, chains: List<Span>): Long? {
+    fun dueOf(state: State, label: String, chains: List<Span>, specs: List<Spec>): Long? {
         if (state.drag?.label == label) return null
+        val length = specs.firstOrNull { it.label == label }?.durationMillis
         for (d in duesOf(state)[label].orEmpty()) {
-            placeOf(state, label, d, chains)?.let { return it }
+            placeOf(state, label, d, chains, length)?.let { return it }
         }
         return null
     }
 
-    /** Where the due [d] of [label] starts, or null where a break already meets it. */
-    private fun placeOf(state: State, label: String, d: Long, chains: List<Span>): Long? {
+    /**
+     * Where the due [d] of [label] starts, or null where a break already meets it or the rules cancel it. [length] is the
+     * label's break length ([Spec.durationMillis]): an all-shut period longer than it cancels the break.
+     */
+    private fun placeOf(state: State, label: String, d: Long, chains: List<Span>, length: Long?): Long? {
         // Met by a break of its label the line is in (the same element, at the same positions).
         if (activesOf(state).any { it.label == label && d <= it.endMillis }) return null
         val at = state.atMillis
@@ -239,16 +244,29 @@ object BreakMachine {
         // `max(due, line)` — never pulled back to the period's start, which the line left at a screen. Until 2026-11-30
         // it was pulled to `max(start, line)` at whatever step the machine took next (account 3: a 15min break at the
         // first 20s break inside the hour before bed, 42 minutes after the last one).
-        if (period != null && period.endMillis - period.startMillis >= DynamicPeriods.STRETCH_LONG_MILLIS) {
+        // And (R5)/(R6)'s right side (user, 2026-12-01): an all-shut period at t LONGER than the break cancels it — the
+        // same decision, read where the line gets there.
+        if (period != null && cancels(period, length)) {
             return if (period.startMillis <= at && state.baseMode != MODE_AT_SCREEN) null else q
         }
         // A due inside an all-shut period that has its break of this label is met by it — wherever the line now is.
         periodAt(state, d, chains)?.let {
-            if (it.endMillis - it.startMillis < DynamicPeriods.STRETCH_LONG_MILLIS && state.taken[label] == it.startMillis) return null
+            if (!cancels(it, length) && state.taken[label] == it.startMillis) return null
         }
         if (period == null) return q
         if (state.taken[label] == period.startMillis) return null // (the period's one break of this label meets it)
+        // A period no longer than the break: from the right, as close as possible to its start and to the line — and
+        // nothing is checked again there (*"The check from the two previous rules must not be done again there"*).
         return maxOf(at, period.startMillis)
+    }
+
+    /**
+     * A 5 or 15 minute break due in [period] (all shut, or "no screen") is cancelled: the period lasts 15 minutes or more
+     * ((R5)/(R6)'s left side), or longer than the break itself ([length], (R5)/(R6)'s right side).
+     */
+    private fun cancels(period: Span, length: Long?): Boolean {
+        val len = period.endMillis - period.startMillis
+        return len >= DynamicPeriods.STRETCH_LONG_MILLIS || (length != null && len > length)
     }
 
     /**
@@ -344,30 +362,30 @@ object BreakMachine {
     /** Everything due at the line's own instant, applied until nothing more is. */
     private fun fire(state: State, chains: List<Span>, specs: List<Spec>, events: MutableList<Event>?): State {
         val byLabel = specs.associateBy { it.label }
-        var s = prune(state, chains)
+        var s = prune(state, chains, specs)
         var steps = 0
         while (++steps < MAX_STEPS) {
             val x = s.atMillis
             val ending = activesOf(s).filter { it.endMillis <= x }.minWithOrNull(compareBy({ it.endMillis }, { it.label }))
             if (ending != null) {
-                s = prune(endOne(s, ending, byLabel, chains, events), chains)
+                s = prune(endOne(s, ending, byLabel, chains, events), chains, specs)
                 continue
             }
             // Due now, longest first (each starts here; the order only decides which is banked first).
             val first =
-                specs.filter { spec -> dueOf(s, spec.label, chains)?.let { it <= x } == true }
+                specs.filter { spec -> dueOf(s, spec.label, chains, specs)?.let { it <= x } == true }
                     .maxByOrNull { it.durationMillis } ?: break
-            s = prune(fallDue(s, first, chains, events, byLabel), chains)
+            s = prune(fallDue(s, first, chains, events, byLabel), chains, specs)
         }
         return s
     }
 
     /** The dues at or behind the line that a break already meets ([placeOf] null) leave the state. */
-    private fun prune(state: State, chains: List<Span>): State {
+    private fun prune(state: State, chains: List<Span>, specs: List<Spec>): State {
         val all = duesOf(state)
         var changed = false
         val out = all.mapValues { (label, list) ->
-            list.filter { d -> d > state.atMillis || placeOf(state, label, d, chains) != null }.also { if (it.size != list.size) changed = true }
+            list.filter { d -> d > state.atMillis || placeOf(state, label, d, chains, specs.firstOrNull { it.label == label }?.durationMillis) != null }.also { if (it.size != list.size) changed = true }
         }
         return if (changed || state.dues == null) state.withDues(out) else state
     }
@@ -548,10 +566,11 @@ object BreakMachine {
         }
         // (R5)/(R6): a pose due inside 15 minutes of observed "no screen" had it in its window — it placed nothing ([placeOf]).
         val observed = chainsOfSpans(stretches + listOfNotNull(ongoingFrom?.let { Span(it, x) }))
-        fun inLongRest(d: Long): Boolean = chainAt(observed, d)?.let { it.endMillis - it.startMillis >= DynamicPeriods.STRETCH_LONG_MILLIS } == true
+        // And one due inside observed "no screen" longer than its break was cancelled by (R5)/(R6)'s right side ([cancels]).
+        fun inLongRest(label: String, d: Long): Boolean = chainAt(observed, d)?.let { cancels(it, byLabel[label]?.durationMillis) } == true
         return dues.mapValues { (label, list) ->
             listOfNotNull(list.maxOrNull()).filter {
-                it > (last[label] ?: Long.MIN_VALUE) && (label == LABEL_20S || (!metInPeriod(label, it) && !inLongRest(it)))
+                it > (last[label] ?: Long.MIN_VALUE) && (label == LABEL_20S || (!metInPeriod(label, it) && !inLongRest(label, it)))
             }
         }
     }
@@ -606,7 +625,7 @@ object BreakMachine {
     /** The 20s break mode 2 holds stays held while it is still due at the line. */
     private fun keepDrag(state: State, chains: List<Span>): State {
         val d = state.drag ?: return state
-        val due = dueOf(state.copy(drag = null), d.label, chains)
+        val due = dueOf(state.copy(drag = null), d.label, chains, emptyList()) // (the 20s break: no pull, no length read)
         return if (due != null && due <= state.atMillis && effectiveMode(state) == MODE_AWAY) state else state.copy(drag = null)
     }
 

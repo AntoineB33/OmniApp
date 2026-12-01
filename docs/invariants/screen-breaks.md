@@ -82,8 +82,13 @@ persisted keys.
   - **Nor inside a running 15 minutes of breaks** (`placeOf`, 2026-11-30): a 5min break due while a 15min break runs
     (the line's stretch of breaks lasting 15 minutes) has that "no screen" in its window — none is placed; the
     stretch's end anchors the next. Two kinds still overlap where they fall due at ONE instant.
-  - **The pull** (`BreakMachine.dueOf`): a 5 or 15 minute break due inside a SHORTER all-shut period starts at `max(period
-    start, line)`. The all-shut periods are the known no-screen periods ahead (`chainsOf`, a prediction expects every
+  - **An all-shut period longer than the break cancels it** ((R5)/(R6)'s right side, user 2026-12-01,
+    `BreakMachine.cancels`): a 5min break due inside 5–15 minutes all shut is not placed — the same decision as the
+    long "no screen" above (a line still at a screen there has the period given way, the break falls at its due). The
+    length read is the label's `Spec.durationMillis`, so a debug break length moves the threshold with it. History
+    drops such a due too (`historyDues`, observed stretches).
+  - **The pull** (`BreakMachine.dueOf`): a 5 or 15 minute break due inside an all-shut period NO LONGER than the break
+    starts at `max(period start, line)`, and nothing is checked again there (no window, no user edit). The all-shut periods are the known no-screen periods ahead (`chainsOf`, a prediction expects every
     device shut there: `expectedModeAt` is mode 2 in them) and a mode-2 stretch of the line. Every due of a kind falling
     in one period is met by the period's one break of that kind (`State.taken`) — in history too
     (`BreakMachine.historyDues`), or a re-run would bring a met due back at the wake.

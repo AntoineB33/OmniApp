@@ -11,6 +11,19 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### A 5 or 15 minute break due in an all-shut period longer than itself is cancelled — 2026-12-01
+
+- User: *"If at t there is a ('all computer shut' and 'all phone shut') period, then if this period is longer than the
+  break the break is cancelled, otherwise the break is from the right as close as possible to the start of this period
+  and to the 'now line' chip. The check from the two previous rules must not be done again there."*
+- `default_scheduler_rules.md`: the rule is written in prose under (R5)/(R6). Their formulas keep the older all-shut
+  branch: the timed-rule language (`timed.py` → `Timed.kt`, pinned by `TimedRulesGoldenTest`) has no "cancelled" and no
+  period-length test yet, so that change starts in `line_manager`'s reference.
+- `BreakMachine.placeOf` reads the label's length (`Spec.durationMillis`) through `cancels`: until now only 15 minutes
+  or more cancelled, so a 5min break due in 5–15 minutes all shut was pulled to the period's start. History
+  (`historyDues`) drops such a due the same way. `ScreenBreakChainPullBackTest`.
+- Deploy: the client apps (`scriptsccount3-deploy-windows.bat`).
+
 ### "check box list" is given every drop-down with check boxes — 2026-12-01
 
 - User, after a right-click on "Claude Code logs" in the page selector opened its row menu: *"From my last prompt: By

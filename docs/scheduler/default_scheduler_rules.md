@@ -59,6 +59,12 @@
        else
          "15min break" 100% on [t, t + 15min)
 
+The all-shut branch of (R5) and (R6), as the user wrote it on 2026-12-01 (the rule language does not read it yet, so the
+formulas above keep their older form): a 5 or 15 minute break placed at t must check one thing. If at t there is an
+"all computer shut" & "all phone shut" period, then if this period is longer than the break, the break is cancelled;
+otherwise the break is from the right as close as possible to the start of this period and to the "now line" chip
+(t' = max(l, now)), and the checks of (R5) and (R6) (the window, the user edits) are not done again at t'.
+
 ## Bedtime preparation (on [now, +∞))
 (R7) "sleep" 100%
      → "1h before bed" 100% on [l - 1h, l) ∩ [now, +∞)

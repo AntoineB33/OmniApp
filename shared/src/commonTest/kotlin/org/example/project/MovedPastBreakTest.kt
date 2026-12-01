@@ -107,7 +107,7 @@ class MovedPastBreakTest {
 
     // ---- Ahead of the line -----------------------------------------------------------------------------------------
 
-    private fun next(state: BreakMachine.State, label: String) = BreakMachine.dueOf(state, label, emptyList())
+    private fun next(state: BreakMachine.State, label: String) = BreakMachine.dueOf(state, label, emptyList(), specs)
 
     @Test
     fun a_break_ahead_put_later_is_not_laid_where_it_was_and_falls_due_where_it_was_put() {

@@ -62,11 +62,44 @@ class ScreenBreakChainPullBackTest {
 
     @Test
     fun an_all_shut_period_ahead_pulls_a_pose_due_in_it_onto_its_start_but_not_a_20s_break() {
-        // Shorter than 15 minutes: a period of 15 minutes or more in (r, r + 1h) places no pose at all (R5's left side).
-        val period = Span(20 * MIN, 30 * MIN)
-        val s = BreakMachine.initial(0L, specs).copy(dues = mapOf(DynamicPeriods.LABEL_5MIN to listOf(25 * MIN), DynamicPeriods.LABEL_20S to listOf(25 * MIN)))
-        assertEquals(20 * MIN, BreakMachine.dueOf(s, DynamicPeriods.LABEL_5MIN, listOf(period)))
-        assertEquals(25 * MIN, BreakMachine.dueOf(s, DynamicPeriods.LABEL_20S, listOf(period)), "the pull is the 5 and 15 minute breaks' rule")
+        // No longer than the break: a longer all-shut period cancels it (R5/R6's right side, 2026-12-01).
+        val period = Span(20 * MIN, 24 * MIN)
+        val s = BreakMachine.initial(0L, specs).copy(dues = mapOf(DynamicPeriods.LABEL_5MIN to listOf(22 * MIN), DynamicPeriods.LABEL_20S to listOf(22 * MIN)))
+        assertEquals(20 * MIN, BreakMachine.dueOf(s, DynamicPeriods.LABEL_5MIN, listOf(period), specs))
+        assertEquals(22 * MIN, BreakMachine.dueOf(s, DynamicPeriods.LABEL_20S, listOf(period), specs), "the pull is the 5 and 15 minute breaks' rule")
+        // Exactly the break's length is not longer than it: pulled.
+        val exact = Span(20 * MIN, 25 * MIN)
+        assertEquals(20 * MIN, BreakMachine.dueOf(s, DynamicPeriods.LABEL_5MIN, listOf(exact), specs))
+    }
+
+    @Test
+    fun an_all_shut_period_longer_than_the_break_cancels_it() {
+        // `default_scheduler_rules.md` (R5): *"if this period is longer than the break the break is cancelled"*. Ten
+        // minutes all shut cancel a 5min break due in it (shorter than the 15 minutes (R5)'s left side reads).
+        val period = listOf(Span(20 * MIN, 30 * MIN))
+        val due = mapOf(DynamicPeriods.LABEL_5MIN to listOf(25 * MIN))
+        // Every device shut when the line gets there: no break.
+        val events = ArrayList<Event>()
+        walkAway(due, 20 * MIN, MODE_AWAY, 31 * MIN, chains = period, events = events)
+        assertTrue(events.filterIsInstance<Event.Started>().none { it.label == DynamicPeriods.LABEL_5MIN }, "$events")
+        assertEquals(null, BreakMachine.dueOf(BreakMachine.initial(22 * MIN, specs, MODE_AWAY).copy(dues = due), DynamicPeriods.LABEL_5MIN, period, specs))
+        // Still at a screen there, the period gave way behind the line: the break falls at its due, never pulled back.
+        assertEquals(25 * MIN, BreakMachine.dueOf(BreakMachine.initial(22 * MIN, specs).copy(dues = due), DynamicPeriods.LABEL_5MIN, period, specs))
+        // The 15min break is not longer than ten minutes: the same period pulls it to its start.
+        val fifteen = mapOf(DynamicPeriods.LABEL_15MIN to listOf(25 * MIN))
+        assertEquals(20 * MIN, BreakMachine.dueOf(BreakMachine.initial(0L, specs).copy(dues = fifteen), DynamicPeriods.LABEL_15MIN, period, specs))
+    }
+
+    @Test
+    fun a_line_shut_longer_than_the_break_before_its_due_places_none() {
+        // The line's own all-shut stretch is such a period: seven minutes shut by the 5min due cancel it.
+        val events = ArrayList<Event>()
+        walkAway(mapOf(DynamicPeriods.LABEL_5MIN to listOf(27 * MIN)), 20 * MIN, MODE_AWAY, 28 * MIN, events = events)
+        assertTrue(events.filterIsInstance<Event.Started>().none { it.label == DynamicPeriods.LABEL_5MIN }, "$events")
+        // Three minutes shut: the break starts at the line.
+        val short = ArrayList<Event>()
+        walkAway(mapOf(DynamicPeriods.LABEL_5MIN to listOf(23 * MIN)), 20 * MIN, MODE_AWAY, 24 * MIN, events = short)
+        assertEquals(listOf(23 * MIN), short.filterIsInstance<Event.Started>().filter { it.label == DynamicPeriods.LABEL_5MIN }.map { it.startMillis })
     }
 
     @Test
@@ -74,13 +107,13 @@ class ScreenBreakChainPullBackTest {
         // "… and to the 'now line' chip": never behind it. (A period shorter than 15 minutes: a longer one is in (r, r + gap).)
         val period = Span(10 * MIN, 20 * MIN)
         val s = BreakMachine.initial(15 * MIN, specs, MODE_AWAY).copy(dues = mapOf(DynamicPeriods.LABEL_15MIN to listOf(18 * MIN)))
-        assertEquals(15 * MIN, BreakMachine.dueOf(s, DynamicPeriods.LABEL_15MIN, listOf(period)))
+        assertEquals(15 * MIN, BreakMachine.dueOf(s, DynamicPeriods.LABEL_15MIN, listOf(period), specs))
         // In a period of 15 minutes or more, (R6)'s left side decides: shut there, no break; still at a screen, the period
         // has given way behind the line and the break falls at its due — never pulled back to the line (2026-11-30).
         val long = listOf(Span(10 * MIN, 40 * MIN))
         val due = mapOf(DynamicPeriods.LABEL_15MIN to listOf(30 * MIN))
-        assertEquals(30 * MIN, BreakMachine.dueOf(BreakMachine.initial(15 * MIN, specs).copy(dues = due), DynamicPeriods.LABEL_15MIN, long))
-        assertEquals(null, BreakMachine.dueOf(BreakMachine.initial(15 * MIN, specs, MODE_AWAY).copy(dues = due), DynamicPeriods.LABEL_15MIN, long))
+        assertEquals(30 * MIN, BreakMachine.dueOf(BreakMachine.initial(15 * MIN, specs).copy(dues = due), DynamicPeriods.LABEL_15MIN, long, specs))
+        assertEquals(null, BreakMachine.dueOf(BreakMachine.initial(15 * MIN, specs, MODE_AWAY).copy(dues = due), DynamicPeriods.LABEL_15MIN, long, specs))
     }
 
     @Test
