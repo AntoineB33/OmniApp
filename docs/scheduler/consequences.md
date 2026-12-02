@@ -6,3 +6,7 @@ This file compiles answers to questions about the requirements. Those answers do
 - In default_scheduler_rules.md, the and clauses must not be read as or clauses.
 - If a user edit forbids "20s break" on [now, +∞), then there is no 20s break in the future.
 - if the user is still on the computer but bed time is in 10 minutes, then with the default set of rules the next 10 minutes are scheduled with “1h before bed”
+- In default_scheduler_rules.md, "all computer shut" and "all phone shut" are "no computer unlocked" and "no phone unlocked": the requirements define no other element for a device that is locked.
+- In default_scheduler_rules.md, a "5min break" whose t (one hour after i) is already left of the "now line" chip is placed at the chip: a generated script cannot change the left side of the chip, and "as close as possible to i" is then the chip.
+- In default_scheduler_rules.md, "the check from the two previous rules must not be done again there" means that a 5 or 15 minute break moved to the start of an all-shut period neither cancels its own rule (the window check excludes the intervals placed by the same rule instance) nor re-checks the user edits at its new position.
+- In default_scheduler_rules.md, the screen elements ("20s break", "5min break", "15min break", "no screen", "1h before bed", "sleep", "no computer unlocked", "no phone unlocked", "not on computer", "not on phone") are always 100%: the rules use them as present or absent, and an element with 0% is absent.

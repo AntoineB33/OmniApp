@@ -63,7 +63,7 @@ class TimedRulesGoldenTest {
     fun theDefaultRulesAreReadAsTheReferenceReadsThem() {
         assertEquals(expectedSpec(data["default"]!!.jsonObject), spec(default))
         assertEquals(expectedSpec(data["extra"]!!.jsonObject), spec(extra))
-        assertEquals((3..7).map { "R$it" }, default.rules.map { it.label })
+        assertEquals((1..7).map { "R$it" }, default.rules.map { it.label })
     }
 
     @Test
@@ -119,14 +119,14 @@ class TimedRulesGoldenTest {
     }
 
     /**
-     * The file as it is now (the golden holds the text it was made from): its R3–R7 still read, as the golden's do.
+     * The file as it is now (the golden holds the text it was made from): its R1–R7 still read, as the golden's do.
      * The rules after them may use constructs the language does not read yet.
      */
     @Test
     fun theDocumentAsItIsNowReads() {
         val f = listOf("../docs/scheduler/default_scheduler_rules.md", "docs/scheduler/default_scheduler_rules.md").map { File(it) }.firstOrNull { it.exists() }
             ?: return
-        val first = (3..7).map { "R$it" }
+        val first = (1..7).map { "R$it" }
         val texts = ruleTexts(f.readText()).filter { it.first in first }
         assertEquals(first, texts.map { it.first })
         val now = texts.map { parseTimedRule(it.second).toString() }

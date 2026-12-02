@@ -22,6 +22,10 @@
 # Element rules
 
 ## No screen
+(R1) "sleep" 100% → "no screen" 100% at p
+
+(R2) "1h before bed" 100% → "no screen" 100% at p
+
 (R3) ("no computer unlocked" 100% or "not on computer" 100%) & ("no phone unlocked" 100% or "not on phone" 100%) → "no screen" 100% at p
 
 ## Screen break scheduling (on [now, +∞))

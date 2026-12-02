@@ -1,7 +1,9 @@
 {
-"document": "# Optimization goals\n1. Minimize \"inactivity\" as much as possible. (Absolute priority over goals 2 and 3.)\n2. Reach the presence ratio targets as much as possible.\n3. Reach the minimum time targets as much as possible.\n\n# Percentage rules\n- \"20s break\", \"5min break\", \"15min break\", \"no screen\", \"1h before bed\", \"sleep\", \"no computer unlocked\", \"no phone unlocked\", \"not on computer\", and \"not on phone\" are always 100% (when present).\n- Task tree elements follow their task-tree percentage combinations (see the examples at the end).\n\n# Duration constraints\n- \"20s break\": exact duration = 20s\n- \"5min break\": exact duration = 5min\n- \"15min break\": exact duration = 15min\n\n# Placement restrictions\n- \"20s break\": generated script may place only via rule (R4).\n- \"5min break\": generated script may place only via rule (R5).\n- \"15min break\": generated script may place only via rule (R6).\n- \"1h before bed\": generated script may place only via rule (R7).\n- \"sleep\": generated script may never place (user edits / mode rules only).\n\n# Element rules\n\n## No screen\n(R3) (\"no computer unlocked\" 100% or \"not on computer\" 100%) & (\"no phone unlocked\" 100% or \"not on phone\" 100%) → \"no screen\" 100% at p\n\n## Screen break scheduling (on [now, +∞))\n(R4) \"20s break\" 100% & no (\"20s break\" 100%) in (r, r + 20min)\n     → first t >= max(r + 20min, now)\n       where not (\"no computer unlocked\" 100% & \"no phone unlocked\" 100%) at t\n         and non-contradicting user edits for [t, t + 20s):\n         \"20s break\" 100% on [t, t + 20s)\n\n(R5) (\"5min break\" 100% or (\"no screen\" 100%, duration >= 15min))\n     & no (\"5min break\" 100% or (\"no screen\" 100%, duration >= 15min))\n       in (r, r + 1h) [excluding self-placed]\n     → let t = max(r + 1h, now);\n       if (\"no computer unlocked\" 100% & \"no phone unlocked\" 100%) at t then\n         if ((\"no computer unlocked\" 100% & \"no phone unlocked\" 100%), duration > 5min) at t then\n           nothing\n         else\n           let t' = max(l(\"no computer unlocked\" 100% & \"no phone unlocked\" 100%, t), now);\n           \"5min break\" 100% on [t', t' + 5min)\n       else\n         \"5min break\" 100% on [t, t + 5min)\n\n(R6) (\"15min break\" 100% or (\"no screen\" 100%, duration >= 15min))\n     & no (\"no screen\" 100%, duration >= 15min)\n       in (r, r + 2h) [excluding self-placed]\n     → let t = first x >= max(r + 2h, now)\n               where non-contradicting user edits for [x, x + 15min);\n       if (\"no computer unlocked\" 100% & \"no phone unlocked\" 100%) at t then\n         if ((\"no computer unlocked\" 100% & \"no phone unlocked\" 100%), duration > 15min) at t then\n           nothing\n         else\n           let t' = max(l(\"no computer unlocked\" 100% & \"no phone unlocked\" 100%, t), now);\n           \"15min break\" 100% on [t', t' + 15min)\n       else\n         \"15min break\" 100% on [t, t + 15min)\n\nIn (R5) and (R6), the check at t is done once: at t' neither the window nor the user edits are checked again.\n\n## Bedtime preparation (on [now, +∞))\n(R7) \"sleep\" 100%\n     → \"1h before bed\" 100% on [l - 1h, l) ∩ [now, +∞)\n       where non-contradicting user edits\n\n## Task tree constraints (examples)",
+"document": "# Optimization goals\n1. Minimize \"inactivity\" as much as possible. (Absolute priority over goals 2 and 3.)\n2. Reach the presence ratio targets as much as possible.\n3. Reach the minimum time targets as much as possible.\n\n# Percentage rules\n- \"20s break\", \"5min break\", \"15min break\", \"no screen\", \"1h before bed\", \"sleep\", \"no computer unlocked\", \"no phone unlocked\", \"not on computer\", and \"not on phone\" are always 100% (when present).\n- Task tree elements follow their task-tree percentage combinations (see the examples at the end).\n\n# Duration constraints\n- \"20s break\": exact duration = 20s\n- \"5min break\": exact duration = 5min\n- \"15min break\": exact duration = 15min\n\n# Placement restrictions\n- \"20s break\": generated script may place only via rule (R4).\n- \"5min break\": generated script may place only via rule (R5).\n- \"15min break\": generated script may place only via rule (R6).\n- \"1h before bed\": generated script may place only via rule (R7).\n- \"sleep\": generated script may never place (user edits / mode rules only).\n\n# Element rules\n\n## No screen\n(R1) \"sleep\" 100% → \"no screen\" 100% at p\n\n(R2) \"1h before bed\" 100% → \"no screen\" 100% at p\n\n(R3) (\"no computer unlocked\" 100% or \"not on computer\" 100%) & (\"no phone unlocked\" 100% or \"not on phone\" 100%) → \"no screen\" 100% at p\n\n## Screen break scheduling (on [now, +∞))\n(R4) \"20s break\" 100% & no (\"20s break\" 100%) in (r, r + 20min)\n     → first t >= max(r + 20min, now)\n       where not (\"no computer unlocked\" 100% & \"no phone unlocked\" 100%) at t\n         and non-contradicting user edits for [t, t + 20s):\n         \"20s break\" 100% on [t, t + 20s)\n\n(R5) (\"5min break\" 100% or (\"no screen\" 100%, duration >= 15min))\n     & no (\"5min break\" 100% or (\"no screen\" 100%, duration >= 15min))\n       in (r, r + 1h) [excluding self-placed]\n     → let t = max(r + 1h, now);\n       if (\"no computer unlocked\" 100% & \"no phone unlocked\" 100%) at t then\n         if ((\"no computer unlocked\" 100% & \"no phone unlocked\" 100%), duration > 5min) at t then\n           nothing\n         else\n           let t' = max(l(\"no computer unlocked\" 100% & \"no phone unlocked\" 100%, t), now);\n           \"5min break\" 100% on [t', t' + 5min)\n       else\n         \"5min break\" 100% on [t, t + 5min)\n\n(R6) (\"15min break\" 100% or (\"no screen\" 100%, duration >= 15min))\n     & no (\"no screen\" 100%, duration >= 15min)\n       in (r, r + 2h) [excluding self-placed]\n     → let t = first x >= max(r + 2h, now)\n               where non-contradicting user edits for [x, x + 15min);\n       if (\"no computer unlocked\" 100% & \"no phone unlocked\" 100%) at t then\n         if ((\"no computer unlocked\" 100% & \"no phone unlocked\" 100%), duration > 15min) at t then\n           nothing\n         else\n           let t' = max(l(\"no computer unlocked\" 100% & \"no phone unlocked\" 100%, t), now);\n           \"15min break\" 100% on [t', t' + 15min)\n       else\n         \"15min break\" 100% on [t, t + 15min)\n\nIn (R5) and (R6), the check at t is done once: at t' neither the window nor the user edits are checked again.\n\n## Bedtime preparation (on [now, +∞))\n(R7) \"sleep\" 100%\n     → \"1h before bed\" 100% on [l - 1h, l) ∩ [now, +∞)\n       where non-contradicting user edits\n\n## Task tree constraints (examples)",
 "default": {
 "rules": [
+"(R1) sleep 100% → \"no screen\" 100% at p",
+"(R2) \"1h before bed\" 100% → \"no screen\" 100% at p",
 "(R3) (\"no computer unlocked\" 100% or \"not on computer\" 100%) & (\"no phone unlocked\" 100% or \"not on phone\" 100%) → \"no screen\" 100% at p",
 "(R4) \"20s break\" 100% & no (\"20s break\" 100%) in (r, r + 20min) → first t >= max(r + 20min, now) where not (\"no computer unlocked\" 100% & \"no phone unlocked\" 100%) at t and non-contradicting user edits for [t, t + 20s): \"20s break\" 100% on [t, t + 20s)",
 "(R5) (\"5min break\" 100% or (\"no screen\" 100%, duration >= 15min)) & no (\"5min break\" 100% or (\"no screen\" 100%, duration >= 15min)) in (r, r + 1h) [excluding self-placed] → let t = max(r + 1h, now); if \"no computer unlocked\" 100% & \"no phone unlocked\" 100% at t then if (\"no computer unlocked\" 100% & \"no phone unlocked\" 100%, duration > 5min) at t then nothing else let t' = max(l(\"no computer unlocked\" 100% & \"no phone unlocked\" 100%, t), now); \"5min break\" 100% on [t', t' + 5min) else \"5min break\" 100% on [t, t + 5min)",
@@ -56,6 +58,8 @@
 ]
 ],
 "closure": [
+"R1",
+"R2",
 "R3",
 "R7"
 ],
@@ -280,18 +284,18 @@
 "expected": {
 "placed": [
 "(R5) \"5min break\" 100%: [0, 300)",
-"(R5) \"5min break\" 100%: [3900, 4200)",
+"(R1) \"no screen\" 100%: [6755, 69463/2)",
+"(R2) \"no screen\" 100%: [3155, 6755)",
 "(R7) \"1h before bed\" 100%: [3155, 6755)"
 ],
 "contradictions": [],
 "decisions": [
-"(R5) [-5206, -4906) due -1306",
-"(R5) [0, 300) due 3900"
+"(R5) [-5206, -4906) due -1306"
 ],
 "line": [
 "\"1h before bed\" 100%: [3155, 6755)",
-"\"5min break\" 100%: [-5206, -4906) U [0, 300) U [3900, 4200)",
-"\"no screen\" 100%: [-5206, -4906)",
+"\"5min break\" 100%: [-5206, -4906) U [0, 300)",
+"\"no screen\" 100%: [-5206, -4906) U [3155, 69463/2)",
 "sleep 100%: [6755, 69463/2)"
 ]
 }
@@ -346,6 +350,8 @@ null
 "(R5) \"5min break\" 100%: [1470, 1770)",
 "(R4) \"20s break\" 100%: [1820, 1840)",
 "(R4) \"20s break\" 100%: [3040, 3060)",
+"(R1) \"no screen\" 100%: [10791, 18656)",
+"(R2) \"no screen\" 100%: [7191, 8187) U [8919, 10791)",
 "(R7) \"1h before bed\" 100%: [7191, 8187) U [8919, 10791)"
 ],
 "contradictions": [],
@@ -359,7 +365,7 @@ null
 "\"1h before bed\" 100%: [7191, 8187) U [8919, 10791)",
 "\"20s break\" 100%: [-17837/2, -17797/2) U [600, 620) U [1820, 1840) U [3040, 3060)",
 "\"5min break\" 100%: [1470, 1770)",
-"\"no screen\" 100%: [-3610, -2130)",
+"\"no screen\" 100%: [-3610, -2130) U [7191, 8187) U [8919, 18656)",
 "sleep 100%: [10791, 18656)"
 ]
 }
@@ -433,19 +439,16 @@ null
 "(R4) \"20s break\" 100%: [3674, 3694)",
 "(R5) \"5min break\" 100%: [3799, 4099)",
 "(R4) \"20s break\" 100%: [4894, 4914)",
-"(R6) \"15min break\" 100%: [6006, 6906)",
 "(R4) \"20s break\" 100%: [6114, 6134)",
 "(R4) \"20s break\" 100%: [7334, 7354)",
-"(R5) \"5min break\" 100%: [7699, 7999)",
 "(R4) \"20s break\" 100%: [8554, 8574)",
 "(R4) \"20s break\" 100%: [9774, 9794)",
 "(R4) \"20s break\" 100%: [10994, 11014)",
-"(R5) \"5min break\" 100%: [11599, 11899)",
 "(R4) \"20s break\" 100%: [12214, 12234)",
 "(R4) \"20s break\" 100%: [13434, 13454)",
-"(R6) \"15min break\" 100%: [14106, 15006)",
 "(R4) \"20s break\" 100%: [14654, 14674)",
-"(R5) \"5min break\" 100%: [15499, 15799)",
+"(R1) \"no screen\" 100%: [7809, 72031/2)",
+"(R2) \"no screen\" 100%: [4209, 7809)",
 "(R7) \"1h before bed\" 100%: [4209, 7809)"
 ],
 "contradictions": [],
@@ -455,26 +458,21 @@ null
 "(R4) [2454, 2474) due 3674",
 "(R5) [-101, 199) due 3799",
 "(R4) [3674, 3694) due 4894",
-"(R6) [-2094, -1194) due 6006",
 "(R4) [4894, 4914) due 6114",
 "(R4) [6114, 6134) due 7334",
-"(R5) [3799, 4099) due 7699",
 "(R4) [7334, 7354) due 8554",
 "(R4) [8554, 8574) due 9774",
 "(R4) [9774, 9794) due 10994",
-"(R5) [7699, 7999) due 11599",
 "(R4) [10994, 11014) due 12214",
 "(R4) [12214, 12234) due 13434",
-"(R6) [6006, 6906) due 14106",
-"(R4) [13434, 13454) due 14654",
-"(R5) [11599, 11899) due 15499"
+"(R4) [13434, 13454) due 14654"
 ],
 "line": [
-"\"15min break\" 100%: [-7228, -6328) U [-2094, -1194) U [6006, 6906) U [14106, 15006)",
+"\"15min break\" 100%: [-7228, -6328) U [-2094, -1194)",
 "\"1h before bed\" 100%: [4209, 7809)",
 "\"20s break\" 100%: [-476, -456) U [1234, 1254) U [2454, 2474) U [3674, 3694) U [4894, 4914) U [6114, 6134) U [7334, 7354) U [8554, 8574) U [9774, 9794) U [10994, 11014) U [12214, 12234) U [13434, 13454) U [14654, 14674)",
-"\"5min break\" 100%: [-101, 199) U [3799, 4099) U [7699, 7999) U [11599, 11899) U [15499, 15799)",
-"\"no screen\" 100%: [-7228, -6328) U [-2094, -1194) U [-101, 199)",
+"\"5min break\" 100%: [-101, 199) U [3799, 4099)",
+"\"no screen\" 100%: [-7228, -6328) U [-2094, -1194) U [-101, 199) U [4209, 72031/2)",
 "sleep 100%: [7809, 72031/2)"
 ]
 }
@@ -608,6 +606,8 @@ null
 "(R6) \"15min break\" 100%: [240, 1140)",
 "(R4) \"20s break\" 100%: [1538, 1558)",
 "(R4) \"20s break\" 100%: [2758, 2778)",
+"(R1) \"no screen\" 100%: [15165, 25297)",
+"(R2) \"no screen\" 100%: [11565, 15165)",
 "(R7) \"1h before bed\" 100%: [11565, 15165)"
 ],
 "contradictions": [],
@@ -625,7 +625,7 @@ null
 "\"5min break\" 100%: [-8476, -7903) U [0, 300) U [4351, 4651)",
 "\"all computer shut\" 100%: [1685, 6374)",
 "\"all phone shut\" 100%: [1685, +inf)",
-"\"no screen\" 100%: [-17841/2, -7903) U [-7860, -6960)",
+"\"no screen\" 100%: [-17841/2, -7903) U [-7860, -6960) U [11565, 25297)",
 "sleep 100%: [15165, 25297)"
 ]
 }
@@ -724,36 +724,32 @@ null
 "expected": {
 "placed": [
 "(R4) \"20s break\" 100%: [1234, 1254)",
-"(R6) \"15min break\" 100%: [1873, 2773)",
 "(R4) \"20s break\" 100%: [2816, 2836)",
 "(R4) \"20s break\" 100%: [4036, 4056)",
-"(R5) \"5min break\" 100%: [4311, 4611)",
 "(R4) \"20s break\" 100%: [5256, 5276)",
 "(R4) \"20s break\" 100%: [6476, 6496)",
 "(R4) \"20s break\" 100%: [7696, 7716)",
-"(R5) \"5min break\" 100%: [8211, 8511)",
+"(R1) \"no screen\" 100%: [4392, 31058)",
+"(R2) \"no screen\" 100%: [1234, 4392)",
 "(R7) \"1h before bed\" 100%: [1234, 4392)"
 ],
 "contradictions": [],
 "decisions": [
 "(R4) [-2920, -2900) due -1700",
-"(R6) [-6227, -5327) due 1873",
 "(R4) [1596, 1616) due 2816",
 "(R4) [2816, 2836) due 4036",
-"(R5) [411, 711) due 4311",
 "(R4) [4036, 4056) due 5256",
 "(R4) [5256, 5276) due 6476",
-"(R4) [6476, 6496) due 7696",
-"(R5) [4311, 4611) due 8211"
+"(R4) [6476, 6496) due 7696"
 ],
 "line": [
-"\"15min break\" 100%: [-6227, -5327) U [1873, 2773)",
+"\"15min break\" 100%: [-6227, -5327)",
 "\"1h before bed\" 100%: [1234, 4392)",
 "\"20s break\" 100%: [-5846, -5826) U [-2920, -2900) U [1234, 1254) U [1596, 1616) U [2816, 2836) U [4036, 4056) U [5256, 5276) U [6476, 6496) U [7696, 7716)",
-"\"5min break\" 100%: [-7951, -7651) U [411, 711) U [4311, 4611) U [8211, 8511)",
+"\"5min break\" 100%: [-7951, -7651) U [411, 711)",
 "\"all computer shut\" 100%: [5809, 6007)",
 "\"all phone shut\" 100%: [5809, 6007)",
-"\"no screen\" 100%: [-7951, -7651) U [-6227, -5327) U [-2920, -2900) U [411, 711)",
+"\"no screen\" 100%: [-7951, -7651) U [-6227, -5327) U [-2920, -2900) U [411, 711) U [1234, 31058)",
 "sleep 100%: [4392, 31058)"
 ]
 }
@@ -823,6 +819,8 @@ null
 "placed": [
 "(R5) \"5min break\" 100%: [600, 900)",
 "(R6) \"15min break\" 100%: [2267, 3167)",
+"(R1) \"no screen\" 100%: [10141, 21031)",
+"(R2) \"no screen\" 100%: [6541, 10141)",
 "(R7) \"1h before bed\" 100%: [6541, 10141)"
 ],
 "contradictions": [],
@@ -836,7 +834,7 @@ null
 "\"5min break\" 100%: [600, 900)",
 "\"all computer shut\" 100%: [-1549, -259)",
 "\"all phone shut\" 100%: [-1549, -259) U [5343, 10607)",
-"\"no screen\" 100%: [-13175, -10914) U [-5833, -4933)",
+"\"no screen\" 100%: [-13175, -10914) U [-5833, -4933) U [6541, 21031)",
 "sleep 100%: [10141, 21031)"
 ]
 }
@@ -912,6 +910,8 @@ null
 "expected": {
 "placed": [
 "(R5) \"5min break\" 100%: [3643, 3943)",
+"(R1) \"no screen\" 100%: [13676, 36383)",
+"(R2) \"no screen\" 100%: [10076, 13676)",
 "(R7) \"1h before bed\" 100%: [10076, 13676)"
 ],
 "contradictions": [],
@@ -923,7 +923,7 @@ null
 "\"5min break\" 100%: [-257, 43) U [3643, 3943)",
 "\"all computer shut\" 100%: [-2085, 338) U [10195, 21979/2)",
 "\"all phone shut\" 100%: [-2085, 338) U [10195, 21979/2)",
-"\"no screen\" 100%: [-257, 43)",
+"\"no screen\" 100%: [-257, 43) U [10076, 36383)",
 "sleep 100%: [13676, 36383)"
 ]
 }
@@ -1223,6 +1223,8 @@ null
 "(R4) \"20s break\" 100%: [1234, 1254)",
 "(R4) \"20s break\" 100%: [2454, 2474)",
 "(R4) \"20s break\" 100%: [3674, 3694)",
+"(R1) \"no screen\" 100%: [8228, 28453/2)",
+"(R2) \"no screen\" 100%: [4628, 8228)",
 "(R7) \"1h before bed\" 100%: [4628, 8228)"
 ],
 "contradictions": [],
@@ -1236,7 +1238,7 @@ null
 "\"1h before bed\" 100%: [4628, 8228)",
 "\"20s break\" 100%: [-8374, -8354) U [1234, 1254) U [2454, 2474) U [3674, 3694)",
 "\"5min break\" 100%: [-7059, -6759) U [3015, 3315)",
-"\"no screen\" 100%: [-7254, -4736) U [-805, 95)",
+"\"no screen\" 100%: [-7254, -4736) U [-805, 95) U [4628, 28453/2)",
 "sleep 100%: [8228, 28453/2)"
 ]
 }
@@ -1311,9 +1313,10 @@ null
 "(R4) \"20s break\" 100%: [1220, 1240)",
 "(R4) \"20s break\" 100%: [2440, 2460)",
 "(R4) \"20s break\" 100%: [3660, 3680)",
-"(R5) \"5min break\" 100%: [3900, 4200)",
 "(R4) \"20s break\" 100%: [5168, 5188)",
 "(R4) \"20s break\" 100%: [6388, 6408)",
+"(R1) \"no screen\" 100%: [3137, 25937)",
+"(R2) \"no screen\" 100%: [0, 3137)",
 "(R7) \"1h before bed\" 100%: [0, 3137)"
 ],
 "contradictions": [],
@@ -1324,7 +1327,6 @@ null
 "(R4) [0, 20) due 1220",
 "(R4) [1220, 1240) due 2440",
 "(R4) [2440, 2460) due 3660",
-"(R5) [0, 300) due 3900",
 "(R4) [3660, 3680) due 4880",
 "(R4) [5168, 5188) due 6388"
 ],
@@ -1332,8 +1334,8 @@ null
 "\"15min break\" 100%: [-9954, -9054) U [0, 900)",
 "\"1h before bed\" 100%: [0, 3137)",
 "\"20s break\" 100%: [-8761, -8741) U [-1679, -1659) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [5168, 5188) U [6388, 6408)",
-"\"5min break\" 100%: [0, 300) U [3900, 4200)",
-"\"no screen\" 100%: [-9954, -9054) U [-8761, -8741)",
+"\"5min break\" 100%: [0, 300)",
+"\"no screen\" 100%: [-9954, -9054) U [-8761, -8741) U [0, 25937)",
 "sleep 100%: [3137, 25937)"
 ]
 }
@@ -1533,18 +1535,16 @@ null
 "(R4) \"20s break\" 100%: [3040, 3060)",
 "(R5) \"5min break\" 100%: [3424, 3724)",
 "(R4) \"20s break\" 100%: [4260, 4280)",
-"(R6) \"15min break\" 100%: [4821, 5721)",
 "(R4) \"20s break\" 100%: [5480, 5500)",
 "(R4) \"20s break\" 100%: [6700, 6720)",
-"(R5) \"5min break\" 100%: [7324, 7624)",
 "(R4) \"20s break\" 100%: [7920, 7940)",
 "(R4) \"20s break\" 100%: [9140, 9160)",
 "(R4) \"20s break\" 100%: [10360, 10380)",
-"(R5) \"5min break\" 100%: [11224, 11524)",
 "(R4) \"20s break\" 100%: [11580, 11600)",
 "(R4) \"20s break\" 100%: [12800, 12820)",
-"(R6) \"15min break\" 100%: [12921, 13821)",
 "(R4) \"20s break\" 100%: [14020, 14040)",
+"(R1) \"no screen\" 100%: [8108, 15312)",
+"(R2) \"no screen\" 100%: [4508, 8108)",
 "(R7) \"1h before bed\" 100%: [4508, 8108)"
 ],
 "contradictions": [],
@@ -1554,25 +1554,21 @@ null
 "(R4) [1820, 1840) due 3040",
 "(R5) [-476, -176) due 3424",
 "(R4) [3040, 3060) due 4260",
-"(R6) [-3279, -2379) due 4821",
 "(R4) [4260, 4280) due 5480",
 "(R4) [5480, 5500) due 6700",
-"(R5) [3424, 3724) due 7324",
 "(R4) [6700, 6720) due 7920",
 "(R4) [7920, 7940) due 9140",
 "(R4) [9140, 9160) due 10360",
-"(R5) [7324, 7624) due 11224",
 "(R4) [10360, 10380) due 11580",
 "(R4) [11580, 11600) due 12800",
-"(R6) [4821, 5721) due 12921",
 "(R4) [12800, 12820) due 14020"
 ],
 "line": [
-"\"15min break\" 100%: [-6844, -5944) U [-3279, -2379) U [4821, 5721) U [12921, 13821)",
+"\"15min break\" 100%: [-6844, -5944) U [-3279, -2379)",
 "\"1h before bed\" 100%: [4508, 8108)",
 "\"20s break\" 100%: [-4572, -4552) U [600, 620) U [1820, 1840) U [3040, 3060) U [4260, 4280) U [5480, 5500) U [6700, 6720) U [7920, 7940) U [9140, 9160) U [10360, 10380) U [11580, 11600) U [12800, 12820) U [14020, 14040)",
-"\"5min break\" 100%: [-9001, -8701) U [-476, -176) U [3424, 3724) U [7324, 7624) U [11224, 11524)",
-"\"no screen\" 100%: [-9001, -8701) U [-6844, -5944) U [-4572, -4552) U [-3279, -2379) U [-476, -176)",
+"\"5min break\" 100%: [-9001, -8701) U [-476, -176) U [3424, 3724)",
+"\"no screen\" 100%: [-9001, -8701) U [-6844, -5944) U [-4572, -4552) U [-3279, -2379) U [-476, -176) U [4508, 15312)",
 "sleep 100%: [8108, 15312)"
 ]
 }
@@ -1682,9 +1678,13 @@ null
 "(R4) \"20s break\" 100%: [14, 34)",
 "(R4) \"20s break\" 100%: [1234, 1254)",
 "(R4) \"20s break\" 100%: [2454, 2474)",
+"(R1) \"no screen\" 100%: [3353/2, 38849/2)",
+"(R2) \"no screen\" 100%: [0, 1211)",
 "(R7) \"1h before bed\" 100%: [0, 1211)"
 ],
-"contradictions": [],
+"contradictions": [
+"(R1) \"no screen\": [3117, 3192)"
+],
 "decisions": [
 "(R5) [-8169, -7269) due -3669",
 "(R6) [-8169, -7269) due -69",
@@ -1699,7 +1699,7 @@ null
 "\"5min break\" 100%: [0, 300) U [3042, 3342)",
 "\"all computer shut\" 100%: [-961, +inf)",
 "\"all phone shut\" 100%: [-961, 4446) U [8897, 12112)",
-"\"no screen\" 100%: [-8169, -7269) U [-1206, -1186)",
+"\"no screen\" 100%: [-8169, -7269) U [-1206, -1186) U [0, 1211) U [3353/2, 38849/2)",
 "sleep 100%: [3353/2, 38849/2)"
 ]
 }
@@ -2548,6 +2548,8 @@ null
 "(R5) \"5min break\" 100%: [11181, 11481)",
 "(R4) \"20s break\" 100%: [12200, 12220)",
 "(R4) \"20s break\" 100%: [13420, 13440)",
+"(R1) \"no screen\" 100%: [31963/2, 46717/2)",
+"(R2) \"no screen\" 100%: [24763/2, 31963/2)",
 "(R7) \"1h before bed\" 100%: [24763/2, 31963/2)"
 ],
 "contradictions": [],
@@ -2574,7 +2576,7 @@ null
 "\"1h before bed\" 100%: [24763/2, 31963/2)",
 "\"20s break\" 100%: [-5977, -5957) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [4880, 4900) U [6100, 6120) U [7320, 7340) U [8540, 8560) U [9760, 9780) U [10980, 11000) U [12200, 12220) U [13420, 13440)",
 "\"5min break\" 100%: [3381, 3681) U [7281, 7581) U [11181, 11481)",
-"\"no screen\" 100%: [-12276, -8921) U [-2916, -2016) U [-1119, -219)",
+"\"no screen\" 100%: [-12276, -8921) U [-2916, -2016) U [-1119, -219) U [24763/2, 46717/2)",
 "sleep 100%: [31963/2, 46717/2)"
 ]
 }
@@ -2802,6 +2804,8 @@ null
 "(R5) \"5min break\" 100%: [3900, 4200)",
 "(R4) \"20s break\" 100%: [4880, 4900)",
 "(R4) \"20s break\" 100%: [6100, 6120)",
+"(R1) \"no screen\" 100%: [14787, 30374)",
+"(R2) \"no screen\" 100%: [11187, 14787)",
 "(R7) \"1h before bed\" 100%: [11187, 14787)"
 ],
 "contradictions": [],
@@ -2821,7 +2825,7 @@ null
 "\"1h before bed\" 100%: [11187, 14787)",
 "\"20s break\" 100%: [-9973, -9953) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [4880, 4900) U [6100, 6120)",
 "\"5min break\" 100%: [0, 300) U [3900, 4200)",
-"\"no screen\" 100%: [-9973, -9953) U [-7110, -6210)",
+"\"no screen\" 100%: [-9973, -9953) U [-7110, -6210) U [11187, 30374)",
 "sleep 100%: [14787, 30374)"
 ]
 }
@@ -3041,6 +3045,8 @@ null
 "(R4) \"20s break\" 100%: [1220, 1240)",
 "(R4) \"20s break\" 100%: [2440, 2460)",
 "(R6) \"15min break\" 100%: [2816, 3716)",
+"(R1) \"no screen\" 100%: [14735, 18590)",
+"(R2) \"no screen\" 100%: [11135, 14735)",
 "(R7) \"1h before bed\" 100%: [11135, 14735)"
 ],
 "contradictions": [],
@@ -3056,7 +3062,7 @@ null
 "\"1h before bed\" 100%: [11135, 14735)",
 "\"20s break\" 100%: [-10123, -10103) U [0, 20) U [1220, 1240) U [2440, 2460)",
 "\"5min break\" 100%: [-7656, -7356) U [0, 300)",
-"\"no screen\" 100%: [-10123, -10103) U [-7656, -7356) U [-5864, -4384)",
+"\"no screen\" 100%: [-10123, -10103) U [-7656, -7356) U [-5864, -4384) U [11135, 18590)",
 "sleep 100%: [14735, 18590)"
 ]
 }
@@ -3200,6 +3206,8 @@ null
 "(R4) \"20s break\" 100%: [4534, 4554)",
 "(R4) \"20s break\" 100%: [5754, 5774)",
 "(R4) \"20s break\" 100%: [6974, 6994)",
+"(R1) \"no screen\" 100%: [2029, 29284)",
+"(R2) \"no screen\" 100%: [600, 2029)",
 "(R7) \"1h before bed\" 100%: [600, 2029)"
 ],
 "contradictions": [],
@@ -3214,6 +3222,7 @@ null
 "line": [
 "\"1h before bed\" 100%: [600, 2029)",
 "\"20s break\" 100%: [-8334, -8314) U [600, 620) U [2094, 2114) U [3314, 3334) U [4534, 4554) U [5754, 5774) U [6974, 6994)",
+"\"no screen\" 100%: [600, 29284)",
 "sleep 100%: [2029, 29284)"
 ]
 }
@@ -3337,10 +3346,10 @@ null
 "(R4) \"20s break\" 100%: [1220, 1240)",
 "(R4) \"20s break\" 100%: [2440, 2460)",
 "(R4) \"20s break\" 100%: [3660, 3680)",
-"(R6) \"15min break\" 100%: [3708, 4608)",
-"(R5) \"5min break\" 100%: [4008, 4308)",
 "(R4) \"20s break\" 100%: [4880, 4900)",
 "(R4) \"20s break\" 100%: [6100, 6120)",
+"(R1) \"no screen\" 100%: [11457/2, 22261/2)",
+"(R2) \"no screen\" 100%: [4257/2, 11457/2)",
 "(R7) \"1h before bed\" 100%: [4257/2, 11457/2)"
 ],
 "contradictions": [],
@@ -3350,17 +3359,15 @@ null
 "(R4) [0, 20) due 1220",
 "(R4) [1220, 1240) due 2440",
 "(R4) [2440, 2460) due 3660",
-"(R6) [-4392, -3492) due 3708",
-"(R5) [108, 408) due 4008",
 "(R4) [3660, 3680) due 4880",
 "(R4) [4880, 4900) due 6100"
 ],
 "line": [
-"\"15min break\" 100%: [-4392, -3492) U [3708, 4608)",
+"\"15min break\" 100%: [-4392, -3492)",
 "\"1h before bed\" 100%: [4257/2, 11457/2)",
 "\"20s break\" 100%: [-8672, -8652) U [-10179/2, -10139/2) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [4880, 4900) U [6100, 6120)",
-"\"5min break\" 100%: [108, 408) U [4008, 4308)",
-"\"no screen\" 100%: [-10179/2, -10139/2) U [-4392, -3492)",
+"\"5min break\" 100%: [108, 408)",
+"\"no screen\" 100%: [-10179/2, -10139/2) U [-4392, -3492) U [4257/2, 22261/2)",
 "sleep 100%: [11457/2, 22261/2)"
 ]
 }
@@ -3450,10 +3457,13 @@ null
 "(R5) \"5min break\" 100%: [3900, 4200)",
 "(R4) \"20s break\" 100%: [5278, 5298)",
 "(R4) \"20s break\" 100%: [6498, 6518)",
+"(R1) \"no screen\" 100%: [9576, 34546)",
+"(R2) \"no screen\" 100%: [5976, 9576)",
 "(R7) \"1h before bed\" 100%: [5976, 9576)"
 ],
 "contradictions": [
-"(R5) \"5min break\": [232, 300)"
+"(R5) \"5min break\": [232, 300)",
+"(R2) \"no screen\": [7097, 7726)"
 ],
 "decisions": [
 "(R5) [-10760, -8447) due -4847",
@@ -3473,7 +3483,7 @@ null
 "\"5min break\" 100%: [-9982, -9682) U [0, 300) U [3900, 4200)",
 "\"all computer shut\" 100%: [9906, 12973)",
 "\"all phone shut\" 100%: [9906, +inf)",
-"\"no screen\" 100%: [-10760, -8447) U [-4687, -4667)",
+"\"no screen\" 100%: [-10760, -8447) U [-4687, -4667) U [5976, 34546)",
 "sleep 100%: [9576, 34546)"
 ]
 }
@@ -3529,9 +3539,10 @@ null
 "(R4) \"20s break\" 100%: [1220, 1240)",
 "(R4) \"20s break\" 100%: [2440, 2460)",
 "(R4) \"20s break\" 100%: [3660, 3680)",
-"(R5) \"5min break\" 100%: [3900, 4200)",
 "(R4) \"20s break\" 100%: [4880, 4900)",
 "(R4) \"20s break\" 100%: [6100, 6120)",
+"(R1) \"no screen\" 100%: [1584, 9451)",
+"(R2) \"no screen\" 100%: [0, 1584)",
 "(R7) \"1h before bed\" 100%: [0, 1584)"
 ],
 "contradictions": [],
@@ -3541,15 +3552,14 @@ null
 "(R4) [0, 20) due 1220",
 "(R4) [1220, 1240) due 2440",
 "(R4) [2440, 2460) due 3660",
-"(R5) [0, 300) due 3900",
 "(R4) [3660, 3680) due 4880",
 "(R4) [4880, 4900) due 6100"
 ],
 "line": [
 "\"1h before bed\" 100%: [0, 1584)",
 "\"20s break\" 100%: [-1880, -1860) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [4880, 4900) U [6100, 6120)",
-"\"5min break\" 100%: [-6464, -6164) U [0, 300) U [3900, 4200)",
-"\"no screen\" 100%: [-6464, -6164) U [-1880, -1860)",
+"\"5min break\" 100%: [-6464, -6164) U [0, 300)",
+"\"no screen\" 100%: [-6464, -6164) U [-1880, -1860) U [0, 9451)",
 "sleep 100%: [1584, 9451)"
 ]
 }
@@ -3772,9 +3782,13 @@ null
 "(R4) \"20s break\" 100%: [1820, 1840)",
 "(R4) \"20s break\" 100%: [3040, 3060)",
 "(R5) \"5min break\" 100%: [3630, 3930)",
+"(R1) \"no screen\" 100%: [10010, 16039)",
+"(R2) \"no screen\" 100%: [6410, 10010)",
 "(R7) \"1h before bed\" 100%: [6410, 10010)"
 ],
-"contradictions": [],
+"contradictions": [
+"(R1) \"no screen\": [10903, 11197)"
+],
 "decisions": [
 "(R4) [-1107, -1087) due 113",
 "(R4) [600, 620) due 1820",
@@ -3786,7 +3800,7 @@ null
 "\"1h before bed\" 100%: [6410, 10010)",
 "\"20s break\" 100%: [-1107, -1087) U [600, 620) U [1820, 1840) U [3040, 3060)",
 "\"5min break\" 100%: [-8111, -7811) U [-4624, -4324) U [3630, 3930)",
-"\"no screen\" 100%: [-8111, -7811) U [-5142, -4013) U [-914, 30)",
+"\"no screen\" 100%: [-8111, -7811) U [-5142, -4013) U [-914, 30) U [6410, 16039)",
 "sleep 100%: [10010, 16039)"
 ]
 }
@@ -4013,51 +4027,41 @@ null
 "placed": [
 "(R4) \"20s break\" 100%: [0, 20)",
 "(R4) \"20s break\" 100%: [1220, 1240)",
-"(R5) \"5min break\" 100%: [3043/2, 3643/2)",
 "(R4) \"20s break\" 100%: [2440, 2460)",
 "(R4) \"20s break\" 100%: [3660, 3680)",
 "(R4) \"20s break\" 100%: [4880, 4900)",
-"(R6) \"15min break\" 100%: [10243/2, 12043/2)",
-"(R5) \"5min break\" 100%: [10843/2, 11443/2)",
 "(R4) \"20s break\" 100%: [6100, 6120)",
 "(R4) \"20s break\" 100%: [7320, 7340)",
 "(R4) \"20s break\" 100%: [8540, 8560)",
-"(R5) \"5min break\" 100%: [18643/2, 19243/2)",
 "(R4) \"20s break\" 100%: [9760, 9780)",
 "(R4) \"20s break\" 100%: [10980, 11000)",
 "(R4) \"20s break\" 100%: [12200, 12220)",
-"(R5) \"5min break\" 100%: [26443/2, 27043/2)",
-"(R6) \"15min break\" 100%: [26443/2, 28243/2)",
 "(R4) \"20s break\" 100%: [13420, 13440)",
+"(R1) \"no screen\" 100%: [2821, 20679)",
+"(R2) \"no screen\" 100%: [0, 2821)",
 "(R7) \"1h before bed\" 100%: [0, 2821)"
 ],
 "contradictions": [],
 "decisions": [
 "(R4) [-3850, -3830) due -2630",
 "(R4) [0, 20) due 1220",
-"(R5) [-5957/2, -4157/2) due 3043/2",
 "(R4) [1220, 1240) due 2440",
 "(R4) [2440, 2460) due 3660",
 "(R4) [3660, 3680) due 4880",
-"(R6) [-5957/2, -4157/2) due 10243/2",
-"(R5) [3043/2, 3643/2) due 10843/2",
 "(R4) [4880, 4900) due 6100",
 "(R4) [6100, 6120) due 7320",
 "(R4) [7320, 7340) due 8540",
-"(R5) [10843/2, 11443/2) due 18643/2",
 "(R4) [8540, 8560) due 9760",
 "(R4) [9760, 9780) due 10980",
 "(R4) [10980, 11000) due 12200",
-"(R5) [18643/2, 19243/2) due 26443/2",
-"(R6) [10243/2, 12043/2) due 26443/2",
 "(R4) [12200, 12220) due 13420"
 ],
 "line": [
-"\"15min break\" 100%: [-6785, -5885) U [-5957/2, -4157/2) U [10243/2, 12043/2) U [26443/2, 28243/2)",
+"\"15min break\" 100%: [-6785, -5885) U [-5957/2, -4157/2)",
 "\"1h before bed\" 100%: [0, 2821)",
 "\"20s break\" 100%: [-6074, -6054) U [-3850, -3830) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [4880, 4900) U [6100, 6120) U [7320, 7340) U [8540, 8560) U [9760, 9780) U [10980, 11000) U [12200, 12220) U [13420, 13440)",
-"\"5min break\" 100%: [-8613, -8313) U [-4473, -4173) U [3043/2, 3643/2) U [10843/2, 11443/2) U [18643/2, 19243/2) U [26443/2, 27043/2)",
-"\"no screen\" 100%: [-9304, -8635) U [-8613, -8313) U [-6785, -5885) U [-4473, -4173) U [-3850, -3830) U [-5957/2, -4157/2)",
+"\"5min break\" 100%: [-8613, -8313) U [-4473, -4173)",
+"\"no screen\" 100%: [-9304, -8635) U [-8613, -8313) U [-6785, -5885) U [-4473, -4173) U [-3850, -3830) U [-5957/2, -4157/2) U [0, 20679)",
 "sleep 100%: [2821, 20679)"
 ]
 }
@@ -4133,6 +4137,8 @@ null
 "expected": {
 "placed": [
 "(R5) \"5min break\" 100%: [0, 300)",
+"(R1) \"no screen\" 100%: [16362, 30058)",
+"(R2) \"no screen\" 100%: [12762, 16362)",
 "(R7) \"1h before bed\" 100%: [12762, 16362)"
 ],
 "contradictions": [],
@@ -4144,7 +4150,7 @@ null
 "\"5min break\" 100%: [-21339/2, -20739/2) U [-4418, -4118) U [0, 300)",
 "\"all computer shut\" 100%: [-2505, -1584) U [8691, +inf)",
 "\"all phone shut\" 100%: [-2505, +inf)",
-"\"no screen\" 100%: [-21339/2, -20739/2) U [-4418, -4118)",
+"\"no screen\" 100%: [-21339/2, -20739/2) U [-4418, -4118) U [12762, 30058)",
 "sleep 100%: [16362, 30058)"
 ]
 }
@@ -4224,9 +4230,10 @@ null
 "(R4) \"20s break\" 100%: [1820, 1840)",
 "(R4) \"20s break\" 100%: [3040, 3060)",
 "(R4) \"20s break\" 100%: [4260, 4280)",
-"(R5) \"5min break\" 100%: [4500, 4800)",
 "(R4) \"20s break\" 100%: [5480, 5500)",
 "(R4) \"20s break\" 100%: [6700, 6720)",
+"(R1) \"no screen\" 100%: [2822, 11421)",
+"(R2) \"no screen\" 100%: [600, 2822)",
 "(R7) \"1h before bed\" 100%: [600, 2822)"
 ],
 "contradictions": [],
@@ -4236,17 +4243,16 @@ null
 "(R4) [600, 620) due 1820",
 "(R4) [1820, 1840) due 3040",
 "(R4) [3040, 3060) due 4260",
-"(R5) [600, 900) due 4500",
 "(R4) [4260, 4280) due 5480",
 "(R4) [5480, 5500) due 6700"
 ],
 "line": [
 "\"1h before bed\" 100%: [600, 2822)",
 "\"20s break\" 100%: [-8787, -8767) U [-8185/2, -8145/2) U [600, 620) U [1820, 1840) U [3040, 3060) U [4260, 4280) U [5480, 5500) U [6700, 6720)",
-"\"5min break\" 100%: [-7581/2, -6981/2) U [600, 900) U [4500, 4800)",
+"\"5min break\" 100%: [-7581/2, -6981/2) U [600, 900)",
 "\"all computer shut\" 100%: [2035, 6395/2)",
 "\"all phone shut\" 100%: [2035, +inf)",
-"\"no screen\" 100%: [-8185/2, -8145/2) U [-7581/2, -6981/2)",
+"\"no screen\" 100%: [-8185/2, -8145/2) U [-7581/2, -6981/2) U [600, 11421)",
 "sleep 100%: [2822, 11421)"
 ]
 }
@@ -4627,20 +4633,21 @@ null
 ],
 "expected": {
 "placed": [
-"(R5) \"5min break\" 100%: [3352, 3652)",
+"(R1) \"no screen\" 100%: [2030, 15247)",
+"(R2) \"no screen\" 100%: [0, 2030)",
 "(R7) \"1h before bed\" 100%: [0, 2030)"
 ],
-"contradictions": [],
-"decisions": [
-"(R5) [-548, -248) due 3352"
+"contradictions": [
+"(R1) \"no screen\": [5104, 5109)"
 ],
+"decisions": [],
 "line": [
 "\"1h before bed\" 100%: [0, 2030)",
 "\"20s break\" 100%: [5099, 5119)",
-"\"5min break\" 100%: [-548, -248) U [3352, 3652)",
+"\"5min break\" 100%: [-548, -248)",
 "\"all computer shut\" 100%: [537, 3809) U [4384, 10143)",
 "\"all phone shut\" 100%: [537, 3809) U [4384, 10143)",
-"\"no screen\" 100%: [-10699/2, -7091/2) U [-548, -248)",
+"\"no screen\" 100%: [-10699/2, -7091/2) U [-548, -248) U [0, 15247)",
 "sleep 100%: [2030, 15247)"
 ]
 }
@@ -4906,6 +4913,8 @@ null
 "(R5) \"5min break\" 100%: [944, 1244)",
 "(R4) \"20s break\" 100%: [1125, 1145)",
 "(R4) \"20s break\" 100%: [3273, 3293)",
+"(R1) \"no screen\" 100%: [16941, 46469/2)",
+"(R2) \"no screen\" 100%: [13341, 16941)",
 "(R7) \"1h before bed\" 100%: [13341, 16941)"
 ],
 "contradictions": [],
@@ -4920,7 +4929,7 @@ null
 "\"1h before bed\" 100%: [13341, 16941)",
 "\"20s break\" 100%: [-623, -603) U [-95, -75) U [1125, 1145) U [2053, 2073) U [3273, 3293)",
 "\"5min break\" 100%: [-2956, -2656) U [944, 1244)",
-"\"no screen\" 100%: [-9677, -8777) U [-2956, -2656) U [-623, -603)",
+"\"no screen\" 100%: [-9677, -8777) U [-2956, -2656) U [-623, -603) U [13341, 46469/2)",
 "sleep 100%: [16941, 46469/2)"
 ]
 }
@@ -5030,6 +5039,8 @@ null
 "(R6) \"15min break\" 100%: [0, 900)",
 "(R4) \"20s break\" 100%: [1220, 1240)",
 "(R4) \"20s break\" 100%: [2440, 2460)",
+"(R1) \"no screen\" 100%: [3985/2, 8537)",
+"(R2) \"no screen\" 100%: [0, 3985/2)",
 "(R7) \"1h before bed\" 100%: [0, 3985/2)"
 ],
 "contradictions": [],
@@ -5045,7 +5056,7 @@ null
 "\"1h before bed\" 100%: [0, 3985/2)",
 "\"20s break\" 100%: [-3368, -3348) U [0, 20) U [1220, 1240) U [2440, 2460)",
 "\"5min break\" 100%: [-6995, -6695) U [0, 300)",
-"\"no screen\" 100%: [-9273, -8373) U [-6995, -6695) U [-3368, -3348)",
+"\"no screen\" 100%: [-9273, -8373) U [-6995, -6695) U [-3368, -3348) U [0, 8537)",
 "sleep 100%: [3985/2, 8537)"
 ]
 }
@@ -5116,50 +5127,44 @@ null
 "placed": [
 "(R4) \"20s break\" 100%: [0, 20)",
 "(R4) \"20s break\" 100%: [1220, 1240)",
-"(R5) \"5min break\" 100%: [1651, 1951)",
 "(R4) \"20s break\" 100%: [3496, 3516)",
 "(R4) \"20s break\" 100%: [4716, 4736)",
-"(R6) \"15min break\" 100%: [5251, 6151)",
-"(R5) \"5min break\" 100%: [5551, 5851)",
 "(R4) \"20s break\" 100%: [5936, 5956)",
 "(R4) \"20s break\" 100%: [7156, 7176)",
 "(R4) \"20s break\" 100%: [8376, 8396)",
-"(R5) \"5min break\" 100%: [9451, 9751)",
 "(R4) \"20s break\" 100%: [9596, 9616)",
 "(R4) \"20s break\" 100%: [10816, 10836)",
 "(R4) \"20s break\" 100%: [12036, 12056)",
+"(R5) \"5min break\" 100%: [12400, 12700)",
 "(R4) \"20s break\" 100%: [13256, 13276)",
-"(R5) \"5min break\" 100%: [13351, 13651)",
-"(R6) \"15min break\" 100%: [13351, 14251)",
+"(R1) \"no screen\" 100%: [5025, 8800)",
+"(R2) \"no screen\" 100%: [1425, 5025)",
 "(R7) \"1h before bed\" 100%: [1425, 5025)"
 ],
-"contradictions": [],
+"contradictions": [
+"(R2) \"no screen\": [2281, 2286)"
+],
 "decisions": [
 "(R4) [-2565/2, -2525/2) due -125/2",
 "(R4) [0, 20) due 1220",
-"(R5) [-2849, -1949) due 1651",
 "(R4) [2276, 2296) due 3496",
 "(R4) [3496, 3516) due 4716",
-"(R6) [-2849, -1949) due 5251",
-"(R5) [1651, 1951) due 5551",
 "(R4) [4716, 4736) due 5936",
 "(R4) [5936, 5956) due 7156",
 "(R4) [7156, 7176) due 8376",
-"(R5) [5551, 5851) due 9451",
 "(R4) [8376, 8396) due 9596",
 "(R4) [9596, 9616) due 10816",
 "(R4) [10816, 10836) due 12036",
-"(R4) [12036, 12056) due 13256",
-"(R5) [9451, 9751) due 13351",
-"(R6) [5251, 6151) due 13351"
+"(R5) [1425, 8800) due 12400",
+"(R4) [12036, 12056) due 13256"
 ],
 "line": [
-"\"15min break\" 100%: [-3816, -2916) U [-2849, -1949) U [5251, 6151) U [13351, 14251)",
+"\"15min break\" 100%: [-3816, -2916) U [-2849, -1949)",
 "\"1h before bed\" 100%: [1425, 5025)",
 "\"20s break\" 100%: [-2565/2, -2525/2) U [0, 20) U [1220, 1240) U [2276, 2296) U [3496, 3516) U [4716, 4736) U [5936, 5956) U [7156, 7176) U [8376, 8396) U [9596, 9616) U [10816, 10836) U [12036, 12056) U [13256, 13276)",
-"\"5min break\" 100%: [1651, 1951) U [5551, 5851) U [9451, 9751) U [13351, 13651)",
+"\"5min break\" 100%: [12400, 12700)",
 "\"all phone shut\" 100%: [3333, 9788)",
-"\"no screen\" 100%: [-3816, -2916) U [-2849, -1949)",
+"\"no screen\" 100%: [-3816, -2916) U [-2849, -1949) U [1425, 8800)",
 "sleep 100%: [5025, 8800)"
 ]
 }
@@ -5448,6 +5453,8 @@ null
 "placed": [
 "(R5) \"5min break\" 100%: [1234, 1534)",
 "(R6) \"15min break\" 100%: [3881, 4781)",
+"(R1) \"no screen\" 100%: [11498, 39743/2)",
+"(R2) \"no screen\" 100%: [7898, 10258) U [11117, 11498)",
 "(R7) \"1h before bed\" 100%: [7898, 10258) U [11117, 11498)"
 ],
 "contradictions": [],
@@ -5461,7 +5468,7 @@ null
 "\"5min break\" 100%: [-9353, -9053) U [1234, 1534)",
 "\"all computer shut\" 100%: [127, 2725/2)",
 "\"all phone shut\" 100%: [127, 2725/2)",
-"\"no screen\" 100%: [-9353, -9053) U [-6875, -5975) U [-4219, -3319)",
+"\"no screen\" 100%: [-9353, -9053) U [-6875, -5975) U [-4219, -3319) U [7898, 10258) U [11117, 39743/2)",
 "sleep 100%: [11498, 39743/2)"
 ]
 }
@@ -5633,6 +5640,8 @@ null
 "(R4) \"20s break\" 100%: [4880, 4900)",
 "(R5) \"5min break\" 100%: [4983, 5283)",
 "(R4) \"20s break\" 100%: [6100, 6120)",
+"(R1) \"no screen\" 100%: [15402, 40840)",
+"(R2) \"no screen\" 100%: [11802, 15402)",
 "(R7) \"1h before bed\" 100%: [11802, 15402)"
 ],
 "contradictions": [],
@@ -5652,7 +5661,7 @@ null
 "\"1h before bed\" 100%: [11802, 15402)",
 "\"20s break\" 100%: [-8215, -8195) U [-3299, -3279) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [4880, 4900) U [6100, 6120)",
 "\"5min break\" 100%: [-15709/2, -15109/2) U [1083, 1383) U [4983, 5283)",
-"\"no screen\" 100%: [-15709/2, -15109/2) U [-3417, -2517)",
+"\"no screen\" 100%: [-15709/2, -15109/2) U [-3417, -2517) U [11802, 40840)",
 "sleep 100%: [15402, 40840)"
 ]
 }
@@ -5719,6 +5728,8 @@ null
 "(R4) \"20s break\" 100%: [1220, 1240)",
 "(R4) \"20s break\" 100%: [2440, 2460)",
 "(R5) \"5min break\" 100%: [2914, 3214)",
+"(R1) \"no screen\" 100%: [16902, 44984)",
+"(R2) \"no screen\" 100%: [13302, 16902)",
 "(R7) \"1h before bed\" 100%: [13302, 16902)"
 ],
 "contradictions": [],
@@ -5732,7 +5743,7 @@ null
 "\"1h before bed\" 100%: [13302, 16902)",
 "\"20s break\" 100%: [-6308, -6288) U [0, 20) U [1220, 1240) U [2440, 2460)",
 "\"5min break\" 100%: [-6864, -6564) U [-986, -686) U [2914, 3214)",
-"\"no screen\" 100%: [-6864, -6564) U [-6308, -6288) U [-986, -686)",
+"\"no screen\" 100%: [-6864, -6564) U [-6308, -6288) U [-986, -686) U [13302, 44984)",
 "sleep 100%: [16902, 44984)"
 ]
 }
@@ -5889,45 +5900,43 @@ null
 "(R4) \"20s break\" 100%: [2454, 2474)",
 "(R4) \"20s break\" 100%: [3674, 3694)",
 "(R4) \"20s break\" 100%: [4894, 4914)",
-"(R5) \"5min break\" 100%: [5559, 5859)",
 "(R4) \"20s break\" 100%: [6114, 6134)",
 "(R4) \"20s break\" 100%: [7334, 7354)",
 "(R4) \"20s break\" 100%: [8554, 8574)",
-"(R5) \"5min break\" 100%: [9459, 9759)",
 "(R4) \"20s break\" 100%: [9774, 9794)",
 "(R4) \"20s break\" 100%: [10994, 11014)",
 "(R4) \"20s break\" 100%: [12214, 12234)",
-"(R5) \"5min break\" 100%: [13359, 13659)",
 "(R4) \"20s break\" 100%: [13434, 13454)",
 "(R4) \"20s break\" 100%: [14654, 14674)",
+"(R1) \"no screen\" 100%: [2180, 22269)",
+"(R2) \"no screen\" 100%: [1234, 2050)",
 "(R7) \"1h before bed\" 100%: [1234, 2050)"
 ],
-"contradictions": [],
+"contradictions": [
+"(R1) \"no screen\": [6858, 7238)"
+],
 "decisions": [
 "(R4) [-2400, -2380) due -1180",
 "(R5) [-2241, -1941) due 1659",
 "(R4) [1234, 1254) due 2454",
 "(R4) [2454, 2474) due 3674",
 "(R4) [3674, 3694) due 4894",
-"(R5) [1659, 1959) due 5559",
 "(R4) [4894, 4914) due 6114",
 "(R4) [6114, 6134) due 7334",
 "(R4) [7334, 7354) due 8554",
-"(R5) [5559, 5859) due 9459",
 "(R4) [8554, 8574) due 9774",
 "(R4) [9774, 9794) due 10994",
 "(R4) [10994, 11014) due 12214",
-"(R5) [9459, 9759) due 13359",
 "(R4) [12214, 12234) due 13434",
 "(R4) [13434, 13454) due 14654"
 ],
 "line": [
 "\"1h before bed\" 100%: [1234, 2050)",
 "\"20s break\" 100%: [-5551, -5531) U [-2400, -2380) U [1234, 1254) U [2454, 2474) U [3674, 3694) U [4894, 4914) U [6114, 6134) U [7334, 7354) U [8554, 8574) U [9774, 9794) U [10994, 11014) U [12214, 12234) U [13434, 13454) U [14654, 14674)",
-"\"5min break\" 100%: [-6320, -6020) U [-2241, -1941) U [1659, 1959) U [5559, 5859) U [9459, 9759) U [13359, 13659)",
+"\"5min break\" 100%: [-6320, -6020) U [-2241, -1941) U [1659, 1959)",
 "\"all computer shut\" 100%: [7259, 9810)",
 "\"all phone shut\" 100%: [7259, 9810)",
-"\"no screen\" 100%: [-6320, -6020) U [-2241, -1941)",
+"\"no screen\" 100%: [-6320, -6020) U [-2241, -1941) U [1234, 2050) U [2180, 22269)",
 "sleep 100%: [2180, 22269)"
 ]
 }
@@ -6015,15 +6024,14 @@ null
 "(R4) \"20s break\" 100%: [4894, 4914)",
 "(R4) \"20s break\" 100%: [6114, 6134)",
 "(R4) \"20s break\" 100%: [7334, 7354)",
-"(R5) \"5min break\" 100%: [7547, 7847)",
 "(R4) \"20s break\" 100%: [8554, 8574)",
 "(R4) \"20s break\" 100%: [9774, 9794)",
 "(R4) \"20s break\" 100%: [10994, 11014)",
-"(R5) \"5min break\" 100%: [11447, 11747)",
 "(R4) \"20s break\" 100%: [12214, 12234)",
 "(R4) \"20s break\" 100%: [13434, 13454)",
 "(R4) \"20s break\" 100%: [14654, 14674)",
-"(R5) \"5min break\" 100%: [15347, 15647)",
+"(R1) \"no screen\" 100%: [8878, 25309)",
+"(R2) \"no screen\" 100%: [5278, 8878)",
 "(R7) \"1h before bed\" 100%: [5278, 8878)"
 ],
 "contradictions": [],
@@ -6035,23 +6043,20 @@ null
 "(R4) [3674, 3694) due 4894",
 "(R4) [4894, 4914) due 6114",
 "(R4) [6114, 6134) due 7334",
-"(R5) [3647, 3947) due 7547",
 "(R4) [7334, 7354) due 8554",
 "(R4) [8554, 8574) due 9774",
 "(R4) [9774, 9794) due 10994",
-"(R5) [7547, 7847) due 11447",
 "(R4) [10994, 11014) due 12214",
 "(R4) [12214, 12234) due 13434",
-"(R4) [13434, 13454) due 14654",
-"(R5) [11447, 11747) due 15347"
+"(R4) [13434, 13454) due 14654"
 ],
 "line": [
 "\"1h before bed\" 100%: [5278, 8878)",
 "\"20s break\" 100%: [-8773/2, -8733/2) U [1234, 1254) U [2454, 2474) U [3674, 3694) U [4894, 4914) U [6114, 6134) U [7334, 7354) U [8554, 8574) U [9774, 9794) U [10994, 11014) U [12214, 12234) U [13434, 13454) U [14654, 14674)",
-"\"5min break\" 100%: [-253, 47) U [3647, 3947) U [7547, 7847) U [11447, 11747) U [15347, 15647)",
+"\"5min break\" 100%: [-253, 47) U [3647, 3947)",
 "\"all computer shut\" 100%: [8879, 13666)",
 "\"all phone shut\" 100%: [4796, 7948) U [8879, 13666)",
-"\"no screen\" 100%: [-8773/2, -8733/2) U [-253, 47)",
+"\"no screen\" 100%: [-8773/2, -8733/2) U [-253, 47) U [5278, 25309)",
 "sleep 100%: [8878, 25309)"
 ]
 }
@@ -6105,6 +6110,8 @@ null
 "(R4) \"20s break\" 100%: [1220, 1240)",
 "(R4) \"20s break\" 100%: [2440, 2460)",
 "(R5) \"5min break\" 100%: [2921, 3221)",
+"(R1) \"no screen\" 100%: [17452, 47845/2)",
+"(R2) \"no screen\" 100%: [13852, 17452)",
 "(R7) \"1h before bed\" 100%: [13852, 17452)"
 ],
 "contradictions": [],
@@ -6118,7 +6125,7 @@ null
 "\"1h before bed\" 100%: [13852, 17452)",
 "\"20s break\" 100%: [-3300, -3280) U [-2991/2, -2951/2) U [0, 20) U [1220, 1240) U [2440, 2460)",
 "\"5min break\" 100%: [-979, -679) U [2921, 3221)",
-"\"no screen\" 100%: [-6243, -6717/2) U [-979, -679)",
+"\"no screen\" 100%: [-6243, -6717/2) U [-979, -679) U [13852, 47845/2)",
 "sleep 100%: [17452, 47845/2)"
 ]
 }
@@ -6258,6 +6265,8 @@ null
 "(R5) \"5min break\" 100%: [1745/2, 2345/2)",
 "(R6) \"15min break\" 100%: [8945/2, 10745/2)",
 "(R5) \"5min break\" 100%: [9545/2, 10145/2)",
+"(R1) \"no screen\" 100%: [14893, 39145)",
+"(R2) \"no screen\" 100%: [11293, 14893)",
 "(R7) \"1h before bed\" 100%: [11293, 14893)"
 ],
 "contradictions": [],
@@ -6272,7 +6281,7 @@ null
 "\"5min break\" 100%: [-4003, -3703) U [1745/2, 2345/2) U [9545/2, 10145/2)",
 "\"all computer shut\" 100%: [3181, 7266)",
 "\"all phone shut\" 100%: [3181, 7266) U [9818, 13798)",
-"\"no screen\" 100%: [-4003, -3703) U [-7255/2, -5455/2)",
+"\"no screen\" 100%: [-4003, -3703) U [-7255/2, -5455/2) U [11293, 39145)",
 "sleep 100%: [14893, 39145)"
 ]
 }
@@ -6330,19 +6339,20 @@ null
 "expected": {
 "placed": [
 "(R5) \"5min break\" 100%: [0, 300)",
-"(R6) \"15min break\" 100%: [746, 1646)",
+"(R1) \"no screen\" 100%: [2911, 28470)",
+"(R2) \"no screen\" 100%: [0, 2911)",
 "(R7) \"1h before bed\" 100%: [0, 2911)"
 ],
-"contradictions": [],
+"contradictions": [
+"(R1) \"no screen\": [3936, 3995)"
+],
 "decisions": [
-"(R5) [-7634, -6454) due -2854",
-"(R6) [-7634, -6454) due 746"
+"(R5) [-7634, -6454) due -2854"
 ],
 "line": [
-"\"15min break\" 100%: [746, 1646)",
 "\"1h before bed\" 100%: [0, 2911)",
 "\"5min break\" 100%: [-8809, -8509) U [0, 300)",
-"\"no screen\" 100%: [-8809, -8509) U [-7634, -6454)",
+"\"no screen\" 100%: [-8809, -8509) U [-7634, -6454) U [0, 28470)",
 "sleep 100%: [2911, 28470)"
 ]
 }
@@ -6441,16 +6451,14 @@ null
 "(R4) \"20s break\" 100%: [3537, 3557)",
 "(R4) \"20s break\" 100%: [4757, 4777)",
 "(R4) \"20s break\" 100%: [5977, 5997)",
-"(R5) \"5min break\" 100%: [6205, 6505)",
 "(R4) \"20s break\" 100%: [7197, 7217)",
 "(R4) \"20s break\" 100%: [8417, 8437)",
 "(R4) \"20s break\" 100%: [9637, 9657)",
-"(R5) \"5min break\" 100%: [10105, 10405)",
-"(R6) \"15min break\" 100%: [10755, 11655)",
 "(R4) \"20s break\" 100%: [10857, 10877)",
 "(R4) \"20s break\" 100%: [12077, 12097)",
 "(R4) \"20s break\" 100%: [13297, 13317)",
-"(R5) \"5min break\" 100%: [14005, 14305)",
+"(R1) \"no screen\" 100%: [15837/2, 44663/2)",
+"(R2) \"no screen\" 100%: [8637/2, 15837/2)",
 "(R7) \"1h before bed\" 100%: [8637/2, 15837/2)"
 ],
 "contradictions": [],
@@ -6461,25 +6469,21 @@ null
 "(R4) [2317, 2337) due 3537",
 "(R4) [3537, 3557) due 4757",
 "(R4) [4757, 4777) due 5977",
-"(R5) [2305, 2605) due 6205",
 "(R4) [5977, 5997) due 7197",
 "(R4) [7197, 7217) due 8417",
 "(R4) [8417, 8437) due 9637",
-"(R5) [6205, 6505) due 10105",
-"(R6) [2655, 3555) due 10755",
 "(R4) [9637, 9657) due 10857",
 "(R4) [10857, 10877) due 12077",
-"(R4) [12077, 12097) due 13297",
-"(R5) [10105, 10405) due 14005"
+"(R4) [12077, 12097) due 13297"
 ],
 "line": [
-"\"15min break\" 100%: [-5445, -4545) U [2655, 3555) U [10755, 11655)",
+"\"15min break\" 100%: [-5445, -4545) U [2655, 3555)",
 "\"1h before bed\" 100%: [8637/2, 15837/2)",
 "\"20s break\" 100%: [-7994, -7974) U [-123, -103) U [1097, 1117) U [2317, 2337) U [3537, 3557) U [4757, 4777) U [5977, 5997) U [7197, 7217) U [8417, 8437) U [9637, 9657) U [10857, 10877) U [12077, 12097) U [13297, 13317)",
-"\"5min break\" 100%: [-9530, -9230) U [-581, -281) U [2305, 2605) U [6205, 6505) U [10105, 10405) U [14005, 14305)",
+"\"5min break\" 100%: [-9530, -9230) U [-581, -281) U [2305, 2605)",
 "\"all computer shut\" 100%: [9763, 11237)",
 "\"all phone shut\" 100%: [9763, 11237)",
-"\"no screen\" 100%: [-9530, -9230) U [-5445, -4545) U [-581, -281)",
+"\"no screen\" 100%: [-9530, -9230) U [-5445, -4545) U [-581, -281) U [8637/2, 44663/2)",
 "sleep 100%: [15837/2, 44663/2)"
 ]
 }
@@ -6554,9 +6558,9 @@ null
 "(R4) \"20s break\" 100%: [3674, 3694)",
 "(R4) \"20s break\" 100%: [4894, 4914)",
 "(R4) \"20s break\" 100%: [6114, 6134)",
-"(R6) \"15min break\" 100%: [7176, 8076)",
 "(R4) \"20s break\" 100%: [7334, 7354)",
-"(R5) \"5min break\" 100%: [7476, 7776)",
+"(R1) \"no screen\" 100%: [7561, 12811)",
+"(R2) \"no screen\" 100%: [3961, 7561)",
 "(R7) \"1h before bed\" 100%: [3961, 7561)"
 ],
 "contradictions": [],
@@ -6567,16 +6571,14 @@ null
 "(R4) [2454, 2474) due 3674",
 "(R4) [3674, 3694) due 4894",
 "(R4) [4894, 4914) due 6114",
-"(R6) [-924, -24) due 7176",
-"(R4) [6114, 6134) due 7334",
-"(R5) [3576, 3876) due 7476"
+"(R4) [6114, 6134) due 7334"
 ],
 "line": [
-"\"15min break\" 100%: [-6946, -6046) U [-924, -24) U [7176, 8076)",
+"\"15min break\" 100%: [-6946, -6046) U [-924, -24)",
 "\"1h before bed\" 100%: [3961, 7561)",
 "\"20s break\" 100%: [-3681, -3661) U [1234, 1254) U [2454, 2474) U [3674, 3694) U [4894, 4914) U [6114, 6134) U [7334, 7354)",
-"\"5min break\" 100%: [3576, 3876) U [7476, 7776)",
-"\"no screen\" 100%: [-6946, -6046) U [-3681, -3661) U [-924, -24)",
+"\"5min break\" 100%: [3576, 3876)",
+"\"no screen\" 100%: [-6946, -6046) U [-3681, -3661) U [-924, -24) U [3961, 12811)",
 "sleep 100%: [7561, 12811)"
 ]
 }
@@ -6666,14 +6668,13 @@ null
 "(R4) \"20s break\" 100%: [4880, 4900)",
 "(R4) \"20s break\" 100%: [6100, 6120)",
 "(R4) \"20s break\" 100%: [7320, 7340)",
-"(R5) \"5min break\" 100%: [7800, 8100)",
-"(R6) \"15min break\" 100%: [8100, 9000)",
 "(R4) \"20s break\" 100%: [8540, 8560)",
 "(R4) \"20s break\" 100%: [9760, 9780)",
 "(R4) \"20s break\" 100%: [10980, 11000)",
-"(R5) \"5min break\" 100%: [11700, 12000)",
 "(R4) \"20s break\" 100%: [12200, 12220)",
 "(R4) \"20s break\" 100%: [13420, 13440)",
+"(R1) \"no screen\" 100%: [8607, 37657/2)",
+"(R2) \"no screen\" 100%: [5007, 8607)",
 "(R7) \"1h before bed\" 100%: [5007, 8607)"
 ],
 "contradictions": [],
@@ -6688,23 +6689,20 @@ null
 "(R4) [3660, 3680) due 4880",
 "(R4) [4880, 4900) due 6100",
 "(R4) [6100, 6120) due 7320",
-"(R5) [3900, 4200) due 7800",
-"(R6) [0, 900) due 8100",
 "(R4) [7320, 7340) due 8540",
 "(R4) [8540, 8560) due 9760",
 "(R4) [9760, 9780) due 10980",
-"(R5) [7800, 8100) due 11700",
 "(R4) [10980, 11000) due 12200",
 "(R4) [12200, 12220) due 13420"
 ],
 "line": [
-"\"15min break\" 100%: [-10267, -9367) U [0, 900) U [8100, 9000)",
+"\"15min break\" 100%: [-10267, -9367) U [0, 900)",
 "\"1h before bed\" 100%: [5007, 8607)",
 "\"20s break\" 100%: [-5066, -5046) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [4880, 4900) U [6100, 6120) U [7320, 7340) U [8540, 8560) U [9760, 9780) U [10980, 11000) U [12200, 12220) U [13420, 13440)",
-"\"5min break\" 100%: [-6726, -6426) U [0, 300) U [3900, 4200) U [7800, 8100) U [11700, 12000)",
+"\"5min break\" 100%: [-6726, -6426) U [0, 300) U [3900, 4200)",
 "\"all computer shut\" 100%: [5419, 6787) U [9663, 14264)",
 "\"all phone shut\" 100%: [5419, 6787) U [9663, 14264)",
-"\"no screen\" 100%: [-10267, -9367) U [-6726, -6426) U [-5066, -5046)",
+"\"no screen\" 100%: [-10267, -9367) U [-6726, -6426) U [-5066, -5046) U [5007, 37657/2)",
 "sleep 100%: [8607, 37657/2)"
 ]
 }
@@ -6786,6 +6784,8 @@ null
 "placed": [
 "(R5) \"5min break\" 100%: [1701, 2001)",
 "(R6) \"15min break\" 100%: [2295, 3195)",
+"(R1) \"no screen\" 100%: [28019/2, 79903/2)",
+"(R2) \"no screen\" 100%: [20819/2, 28019/2)",
 "(R7) \"1h before bed\" 100%: [20819/2, 28019/2)"
 ],
 "contradictions": [],
@@ -6799,7 +6799,7 @@ null
 "\"5min break\" 100%: [-3920, -3620) U [-2199, -1899) U [1701, 2001)",
 "\"all computer shut\" 100%: [10709, 11197)",
 "\"all phone shut\" 100%: [10709, 11197)",
-"\"no screen\" 100%: [-6251, -4905) U [-3920, -3620) U [-2199, -1899)",
+"\"no screen\" 100%: [-6251, -4905) U [-3920, -3620) U [-2199, -1899) U [20819/2, 79903/2)",
 "sleep 100%: [28019/2, 79903/2)"
 ]
 }
@@ -7121,12 +7121,11 @@ null
 "(R4) \"20s break\" 100%: [7320, 7340)",
 "(R4) \"20s break\" 100%: [8540, 8560)",
 "(R4) \"20s break\" 100%: [9760, 9780)",
-"(R5) \"5min break\" 100%: [10143, 10443)",
 "(R4) \"20s break\" 100%: [10980, 11000)",
 "(R4) \"20s break\" 100%: [12200, 12220)",
 "(R4) \"20s break\" 100%: [13420, 13440)",
-"(R5) \"5min break\" 100%: [14043, 14343)",
-"(R6) \"15min break\" 100%: [14043, 14943)",
+"(R1) \"no screen\" 100%: [11473, 22178)",
+"(R2) \"no screen\" 100%: [7873, 11473)",
 "(R7) \"1h before bed\" 100%: [7873, 11473)"
 ],
 "contradictions": [],
@@ -7143,19 +7142,16 @@ null
 "(R4) [6100, 6120) due 7320",
 "(R4) [7320, 7340) due 8540",
 "(R4) [8540, 8560) due 9760",
-"(R5) [6243, 6543) due 10143",
 "(R4) [9760, 9780) due 10980",
 "(R4) [10980, 11000) due 12200",
-"(R4) [12200, 12220) due 13420",
-"(R5) [10143, 10443) due 14043",
-"(R6) [5943, 6843) due 14043"
+"(R4) [12200, 12220) due 13420"
 ],
 "line": [
-"\"15min break\" 100%: [-2157, -1257) U [5943, 6843) U [14043, 14943)",
+"\"15min break\" 100%: [-2157, -1257) U [5943, 6843)",
 "\"1h before bed\" 100%: [7873, 11473)",
 "\"20s break\" 100%: [-6614, -6594) U [-1809, -1789) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [4880, 4900) U [6100, 6120) U [7320, 7340) U [8540, 8560) U [9760, 9780) U [10980, 11000) U [12200, 12220) U [13420, 13440)",
-"\"5min break\" 100%: [-5306, -4794) U [2343, 2643) U [6243, 6543) U [10143, 10443) U [14043, 14343)",
-"\"no screen\" 100%: [-6614, -6594) U [-5306, -4794) U [-2157, -1257)",
+"\"5min break\" 100%: [-5306, -4794) U [2343, 2643) U [6243, 6543)",
+"\"no screen\" 100%: [-6614, -6594) U [-5306, -4794) U [-2157, -1257) U [7873, 22178)",
 "sleep 100%: [11473, 22178)"
 ]
 }
@@ -7223,6 +7219,8 @@ null
 "(R4) \"20s break\" 100%: [2454, 2474)",
 "(R6) \"15min break\" 100%: [3620, 4520)",
 "(R4) \"20s break\" 100%: [3674, 3694)",
+"(R1) \"no screen\" 100%: [33561/2, 23020)",
+"(R2) \"no screen\" 100%: [26361/2, 33561/2)",
 "(R7) \"1h before bed\" 100%: [26361/2, 33561/2)"
 ],
 "contradictions": [],
@@ -7238,7 +7236,7 @@ null
 "\"1h before bed\" 100%: [26361/2, 33561/2)",
 "\"20s break\" 100%: [-8235, -8215) U [1234, 1254) U [2454, 2474) U [3674, 3694)",
 "\"5min break\" 100%: [1234, 1534)",
-"\"no screen\" 100%: [-8235, -8215) U [-5445, -4545) U [-4480, -3580)",
+"\"no screen\" 100%: [-8235, -8215) U [-5445, -4545) U [-4480, -3580) U [26361/2, 23020)",
 "sleep 100%: [33561/2, 23020)"
 ]
 }
@@ -7299,6 +7297,8 @@ null
 "(R6) \"15min break\" 100%: [1196, 2096)",
 "(R4) \"20s break\" 100%: [1820, 1840)",
 "(R4) \"20s break\" 100%: [3040, 3060)",
+"(R1) \"no screen\" 100%: [15457, 87895/2)",
+"(R2) \"no screen\" 100%: [11857, 15457)",
 "(R7) \"1h before bed\" 100%: [11857, 15457)"
 ],
 "contradictions": [],
@@ -7315,7 +7315,7 @@ null
 "\"20s break\" 100%: [-7164, -7144) U [600, 620) U [1820, 1840) U [3040, 3060)",
 "\"5min break\" 100%: [-9795, -9495) U [600, 900)",
 "\"all phone shut\" 100%: [1523, 7389/2)",
-"\"no screen\" 100%: [-9795, -9495) U [-6904, -6004)",
+"\"no screen\" 100%: [-9795, -9495) U [-6904, -6004) U [11857, 87895/2)",
 "sleep 100%: [15457, 87895/2)"
 ]
 }
@@ -7530,9 +7530,10 @@ null
 "(R4) \"20s break\" 100%: [1820, 1840)",
 "(R4) \"20s break\" 100%: [3040, 3060)",
 "(R4) \"20s break\" 100%: [4260, 4280)",
-"(R5) \"5min break\" 100%: [4500, 4800)",
 "(R4) \"20s break\" 100%: [5480, 5500)",
 "(R4) \"20s break\" 100%: [6700, 6720)",
+"(R1) \"no screen\" 100%: [6977, 15757)",
+"(R2) \"no screen\" 100%: [3377, 6977)",
 "(R7) \"1h before bed\" 100%: [3377, 6977)"
 ],
 "contradictions": [],
@@ -7543,7 +7544,6 @@ null
 "(R4) [600, 620) due 1820",
 "(R4) [1820, 1840) due 3040",
 "(R4) [3040, 3060) due 4260",
-"(R5) [600, 900) due 4500",
 "(R4) [4260, 4280) due 5480",
 "(R4) [5480, 5500) due 6700"
 ],
@@ -7551,10 +7551,10 @@ null
 "\"15min break\" 100%: [-7840, -6940) U [600, 1500)",
 "\"1h before bed\" 100%: [3377, 6977)",
 "\"20s break\" 100%: [-3373, -3353) U [600, 620) U [1820, 1840) U [3040, 3060) U [4260, 4280) U [5480, 5500) U [6700, 6720)",
-"\"5min break\" 100%: [-5938, -5638) U [600, 900) U [4500, 4800)",
+"\"5min break\" 100%: [-5938, -5638) U [600, 900)",
 "\"all computer shut\" 100%: [4571, 5980)",
 "\"all phone shut\" 100%: [4571, 5980)",
-"\"no screen\" 100%: [-7840, -6940) U [-5938, -5638) U [-3373, -3353)",
+"\"no screen\" 100%: [-7840, -6940) U [-5938, -5638) U [-3373, -3353) U [3377, 15757)",
 "sleep 100%: [6977, 15757)"
 ]
 }
@@ -7765,31 +7765,27 @@ null
 "(R4) \"20s break\" 100%: [0, 20)",
 "(R4) \"20s break\" 100%: [1220, 1240)",
 "(R4) \"20s break\" 100%: [2440, 2460)",
-"(R5) \"5min break\" 100%: [3101, 3401)",
 "(R4) \"20s break\" 100%: [3660, 3680)",
 "(R4) \"20s break\" 100%: [4880, 4900)",
 "(R4) \"20s break\" 100%: [6100, 6120)",
-"(R5) \"5min break\" 100%: [7001, 7301)",
+"(R1) \"no screen\" 100%: [105, 24091)",
+"(R2) \"no screen\" 100%: [0, 105)",
 "(R7) \"1h before bed\" 100%: [0, 105)"
 ],
-"contradictions": [
-"(R5) \"5min break\": [7059, 7087)"
-],
+"contradictions": [],
 "decisions": [
 "(R4) [-3348, -3328) due -2128",
 "(R4) [0, 20) due 1220",
 "(R4) [1220, 1240) due 2440",
-"(R5) [-799, -499) due 3101",
 "(R4) [2440, 2460) due 3660",
 "(R4) [3660, 3680) due 4880",
-"(R4) [4880, 4900) due 6100",
-"(R5) [3101, 3401) due 7001"
+"(R4) [4880, 4900) due 6100"
 ],
 "line": [
 "\"1h before bed\" 100%: [0, 105)",
 "\"20s break\" 100%: [-3348, -3328) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [4880, 4900) U [6100, 6120)",
-"\"5min break\" 100%: [-10554, -10254) U [-799, -499) U [3101, 3401) U [7001, 7301)",
-"\"no screen\" 100%: [-10554, -10254) U [-3348, -3328) U [-799, -499)",
+"\"5min break\" 100%: [-10554, -10254) U [-799, -499)",
+"\"no screen\" 100%: [-10554, -10254) U [-3348, -3328) U [-799, -499) U [0, 24091)",
 "sleep 100%: [105, 24091)"
 ]
 }
@@ -7846,18 +7842,16 @@ null
 "(R4) \"20s break\" 100%: [1220, 1240)",
 "(R4) \"20s break\" 100%: [2440, 2460)",
 "(R4) \"20s break\" 100%: [3660, 3680)",
-"(R5) \"5min break\" 100%: [3900, 4200)",
 "(R4) \"20s break\" 100%: [4880, 4900)",
 "(R4) \"20s break\" 100%: [6100, 6120)",
 "(R4) \"20s break\" 100%: [15391/2, 15431/2)",
-"(R5) \"5min break\" 100%: [7800, 8100)",
-"(R6) \"15min break\" 100%: [8100, 9000)",
 "(R4) \"20s break\" 100%: [17831/2, 17871/2)",
 "(R4) \"20s break\" 100%: [20271/2, 20311/2)",
 "(R4) \"20s break\" 100%: [22711/2, 22751/2)",
-"(R5) \"5min break\" 100%: [11700, 12000)",
 "(R4) \"20s break\" 100%: [25151/2, 25191/2)",
 "(R4) \"20s break\" 100%: [27591/2, 27631/2)",
+"(R1) \"no screen\" 100%: [2184, 36219/2)",
+"(R2) \"no screen\" 100%: [0, 2184)",
 "(R7) \"1h before bed\" 100%: [0, 2184)"
 ],
 "contradictions": [],
@@ -7868,25 +7862,21 @@ null
 "(R4) [0, 20) due 1220",
 "(R4) [1220, 1240) due 2440",
 "(R4) [2440, 2460) due 3660",
-"(R5) [0, 300) due 3900",
 "(R4) [3660, 3680) due 4880",
 "(R4) [4880, 4900) due 6100",
 "(R4) [6100, 6120) due 7320",
-"(R5) [3900, 4200) due 7800",
-"(R6) [0, 900) due 8100",
 "(R4) [15391/2, 15431/2) due 17831/2",
 "(R4) [17831/2, 17871/2) due 20271/2",
 "(R4) [20271/2, 20311/2) due 22711/2",
-"(R5) [7800, 8100) due 11700",
 "(R4) [22711/2, 22751/2) due 25151/2",
 "(R4) [25151/2, 25191/2) due 27591/2"
 ],
 "line": [
-"\"15min break\" 100%: [-9119, -8219) U [0, 900) U [8100, 9000)",
+"\"15min break\" 100%: [-9119, -8219) U [0, 900)",
 "\"1h before bed\" 100%: [0, 2184)",
 "\"20s break\" 100%: [-7463, -7443) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [4880, 4900) U [6100, 6120) U [15391/2, 15431/2) U [17831/2, 17871/2) U [20271/2, 20311/2) U [22711/2, 22751/2) U [25151/2, 25191/2) U [27591/2, 27631/2)",
-"\"5min break\" 100%: [0, 300) U [3900, 4200) U [7800, 8100) U [11700, 12000)",
-"\"no screen\" 100%: [-9119, -8219)",
+"\"5min break\" 100%: [0, 300)",
+"\"no screen\" 100%: [-9119, -8219) U [0, 36219/2)",
 "sleep 100%: [2184, 36219/2)"
 ]
 }
@@ -8291,26 +8281,24 @@ null
 "expected": {
 "placed": [
 "(R6) \"15min break\" 100%: [600, 1500)",
-"(R5) \"5min break\" 100%: [2038, 2338)",
-"(R5) \"5min break\" 100%: [5938, 6238)",
 "(R4) \"20s break\" 100%: [6809, 6829)",
+"(R1) \"no screen\" 100%: [4017, 19893)",
+"(R2) \"no screen\" 100%: [600, 4017)",
 "(R7) \"1h before bed\" 100%: [600, 4017)"
 ],
 "contradictions": [],
 "decisions": [
 "(R6) [-7617, -6717) due 483",
-"(R5) [-1862, -1562) due 2038",
-"(R5) [2038, 2338) due 5938",
 "(R4) [5589, 5609) due 6809"
 ],
 "line": [
 "\"15min break\" 100%: [-9981, -9081) U [-7617, -6717) U [600, 1500)",
 "\"1h before bed\" 100%: [600, 4017)",
 "\"20s break\" 100%: [5589, 5609) U [6809, 6829)",
-"\"5min break\" 100%: [-1862, -1562) U [2038, 2338) U [5938, 6238)",
+"\"5min break\" 100%: [-1862, -1562)",
 "\"all computer shut\" 100%: [-961, -126)",
 "\"all phone shut\" 100%: [-961, -126) U [4577, 10979)",
-"\"no screen\" 100%: [-9981, -9081) U [-7617, -6717) U [-1862, -1562)",
+"\"no screen\" 100%: [-9981, -9081) U [-7617, -6717) U [-1862, -1562) U [600, 19893)",
 "sleep 100%: [4017, 19893)"
 ]
 }
@@ -8351,21 +8339,21 @@ null
 "(R4) \"20s break\" 100%: [0, 20)",
 "(R4) \"20s break\" 100%: [1220, 1240)",
 "(R4) \"20s break\" 100%: [2440, 2460)",
-"(R5) \"5min break\" 100%: [3100, 3400)",
+"(R1) \"no screen\" 100%: [6435, 12868)",
+"(R2) \"no screen\" 100%: [2835, 6435)",
 "(R7) \"1h before bed\" 100%: [2835, 6435)"
 ],
 "contradictions": [],
 "decisions": [
 "(R4) [-9904, -9884) due -8684",
 "(R4) [0, 20) due 1220",
-"(R4) [1220, 1240) due 2440",
-"(R5) [-800, -500) due 3100"
+"(R4) [1220, 1240) due 2440"
 ],
 "line": [
 "\"1h before bed\" 100%: [2835, 6435)",
 "\"20s break\" 100%: [-9904, -9884) U [0, 20) U [1220, 1240) U [2440, 2460)",
-"\"5min break\" 100%: [-800, -500) U [3100, 3400)",
-"\"no screen\" 100%: [-800, -500)",
+"\"5min break\" 100%: [-800, -500)",
+"\"no screen\" 100%: [-800, -500) U [2835, 12868)",
 "sleep 100%: [6435, 12868)"
 ]
 }
@@ -8439,9 +8427,13 @@ null
 "(R6) \"15min break\" 100%: [600, 1500)",
 "(R4) \"20s break\" 100%: [1820, 1840)",
 "(R4) \"20s break\" 100%: [3040, 3060)",
+"(R1) \"no screen\" 100%: [684, 25256)",
+"(R2) \"no screen\" 100%: [600, 684)",
 "(R7) \"1h before bed\" 100%: [600, 684)"
 ],
-"contradictions": [],
+"contradictions": [
+"(R1) \"no screen\": [7092, 14631/2)"
+],
 "decisions": [
 "(R4) [-8839, -8819) due -7619",
 "(R5) [-8063, -7163) due -3563",
@@ -8454,7 +8446,7 @@ null
 "\"1h before bed\" 100%: [600, 684)",
 "\"20s break\" 100%: [-8839, -8819) U [600, 620) U [1820, 1840) U [3040, 3060)",
 "\"5min break\" 100%: [-7596, -7296) U [600, 900)",
-"\"no screen\" 100%: [-12585, -10862) U [-8839, -8819) U [-8063, -7163)",
+"\"no screen\" 100%: [-12585, -10862) U [-8839, -8819) U [-8063, -7163) U [600, 25256)",
 "sleep 100%: [684, 25256)"
 ]
 }
@@ -8612,8 +8604,9 @@ null
 "(R4) \"20s break\" 100%: [9760, 9780)",
 "(R4) \"20s break\" 100%: [10980, 11000)",
 "(R4) \"20s break\" 100%: [12200, 12220)",
-"(R5) \"5min break\" 100%: [13147, 13447)",
 "(R4) \"20s break\" 100%: [13420, 13440)",
+"(R1) \"no screen\" 100%: [14174, 37193)",
+"(R2) \"no screen\" 100%: [10574, 14174)",
 "(R7) \"1h before bed\" 100%: [10574, 14174)"
 ],
 "contradictions": [],
@@ -8632,15 +8625,14 @@ null
 "(R4) [8540, 8560) due 9760",
 "(R4) [9760, 9780) due 10980",
 "(R4) [10980, 11000) due 12200",
-"(R5) [9247, 9547) due 13147",
 "(R4) [12200, 12220) due 13420"
 ],
 "line": [
 "\"1h before bed\" 100%: [10574, 14174)",
 "\"20s break\" 100%: [-5192, -5172) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [4880, 4900) U [6100, 6120) U [7320, 7340) U [8540, 8560) U [9760, 9780) U [10980, 11000) U [12200, 12220) U [13420, 13440)",
-"\"5min break\" 100%: [-8164, -7864) U [-2453, -2153) U [1447, 1747) U [5347, 5647) U [9247, 9547) U [13147, 13447)",
+"\"5min break\" 100%: [-8164, -7864) U [-2453, -2153) U [1447, 1747) U [5347, 5647) U [9247, 9547)",
 "\"all phone shut\" 100%: [4932, 9876)",
-"\"no screen\" 100%: [-8164, -7864) U [-2453, -2153)",
+"\"no screen\" 100%: [-8164, -7864) U [-2453, -2153) U [10574, 37193)",
 "sleep 100%: [14174, 37193)"
 ]
 }
@@ -8686,6 +8678,8 @@ null
 "expected": {
 "placed": [
 "(R5) \"5min break\" 100%: [600, 900)",
+"(R1) \"no screen\" 100%: [8527, 21308)",
+"(R2) \"no screen\" 100%: [4927, 8527)",
 "(R7) \"1h before bed\" 100%: [4927, 8527)"
 ],
 "contradictions": [],
@@ -8696,7 +8690,7 @@ null
 "\"1h before bed\" 100%: [4927, 8527)",
 "\"5min break\" 100%: [-4413, -4113) U [600, 900)",
 "\"all phone shut\" 100%: [2526, 8271)",
-"\"no screen\" 100%: [-4413, -4113)",
+"\"no screen\" 100%: [-4413, -4113) U [4927, 21308)",
 "sleep 100%: [8527, 21308)"
 ]
 }
@@ -8771,6 +8765,8 @@ null
 "(R5) \"5min break\" 100%: [9034, 9334)",
 "(R6) \"15min break\" 100%: [12782, 13682)",
 "(R5) \"5min break\" 100%: [12934, 13234)",
+"(R1) \"no screen\" 100%: [17247, 40943)",
+"(R2) \"no screen\" 100%: [13647, 17247)",
 "(R7) \"1h before bed\" 100%: [13647, 17247)"
 ],
 "contradictions": [],
@@ -8787,7 +8783,7 @@ null
 "\"1h before bed\" 100%: [13647, 17247)",
 "\"5min break\" 100%: [-8429, -8129) U [-5946, -5646) U [1234, 1534) U [5134, 5434) U [9034, 9334) U [12934, 13234)",
 "\"all phone shut\" 100%: [4749, 11697)",
-"\"no screen\" 100%: [-8429, -8129) U [-5946, -5646) U [-3418, -2518)",
+"\"no screen\" 100%: [-8429, -8129) U [-5946, -5646) U [-3418, -2518) U [13647, 40943)",
 "sleep 100%: [17247, 40943)"
 ]
 }
@@ -8884,6 +8880,8 @@ null
 "(R4) \"20s break\" 100%: [1220, 1240)",
 "(R4) \"20s break\" 100%: [2440, 2460)",
 "(R5) \"5min break\" 100%: [2739, 3039)",
+"(R1) \"no screen\" 100%: [11732, 16104)",
+"(R2) \"no screen\" 100%: [8132, 11732)",
 "(R7) \"1h before bed\" 100%: [8132, 11732)"
 ],
 "contradictions": [],
@@ -8899,7 +8897,7 @@ null
 "\"20s break\" 100%: [-10582, -10562) U [0, 20) U [1220, 1240) U [2440, 2460)",
 "\"5min break\" 100%: [-5318, -5018) U [-9095/2, -8495/2) U [2739, 3039)",
 "\"all phone shut\" 100%: [713/2, 1641/2)",
-"\"no screen\" 100%: [-5318, -5018) U [-9095/2, -8495/2) U [-2594, -861)",
+"\"no screen\" 100%: [-5318, -5018) U [-9095/2, -8495/2) U [-2594, -861) U [8132, 16104)",
 "sleep 100%: [11732, 16104)"
 ]
 }
@@ -9062,54 +9060,46 @@ null
 "expected": {
 "placed": [
 "(R4) \"20s break\" 100%: [1234, 1254)",
-"(R5) \"5min break\" 100%: [2222, 2522)",
 "(R4) \"20s break\" 100%: [2454, 2474)",
 "(R4) \"20s break\" 100%: [3674, 3694)",
 "(R4) \"20s break\" 100%: [4894, 4914)",
-"(R6) \"15min break\" 100%: [5822, 6722)",
 "(R4) \"20s break\" 100%: [6114, 6134)",
-"(R5) \"5min break\" 100%: [6122, 6422)",
 "(R4) \"20s break\" 100%: [7334, 7354)",
 "(R4) \"20s break\" 100%: [9061, 9081)",
-"(R5) \"5min break\" 100%: [10022, 10322)",
 "(R4) \"20s break\" 100%: [10281, 10301)",
 "(R4) \"20s break\" 100%: [11501, 11521)",
 "(R4) \"20s break\" 100%: [12721, 12741)",
-"(R5) \"5min break\" 100%: [13922, 14222)",
-"(R6) \"15min break\" 100%: [13922, 14822)",
 "(R4) \"20s break\" 100%: [13941, 13961)",
 "(R4) \"20s break\" 100%: [15161, 15181)",
+"(R1) \"no screen\" 100%: [5775, 30127)",
+"(R2) \"no screen\" 100%: [2175, 5775)",
 "(R7) \"1h before bed\" 100%: [2175, 5775)"
 ],
-"contradictions": [],
+"contradictions": [
+"(R1) \"no screen\": [7846, 7851)"
+],
 "decisions": [
 "(R4) [-3410, -3390) due -2190",
-"(R5) [-2278, -1378) due 2222",
 "(R4) [1234, 1254) due 2454",
 "(R4) [2454, 2474) due 3674",
 "(R4) [3674, 3694) due 4894",
-"(R6) [-2278, -1378) due 5822",
 "(R4) [4894, 4914) due 6114",
-"(R5) [2222, 2522) due 6122",
 "(R4) [6114, 6134) due 7334",
 "(R4) [7841, 7861) due 9061",
-"(R5) [6122, 6422) due 10022",
 "(R4) [9061, 9081) due 10281",
 "(R4) [10281, 10301) due 11501",
 "(R4) [11501, 11521) due 12721",
-"(R5) [10022, 10322) due 13922",
-"(R6) [5822, 6722) due 13922",
 "(R4) [12721, 12741) due 13941",
 "(R4) [13941, 13961) due 15161"
 ],
 "line": [
-"\"15min break\" 100%: [-2278, -1378) U [5822, 6722) U [13922, 14822)",
+"\"15min break\" 100%: [-2278, -1378)",
 "\"1h before bed\" 100%: [2175, 5775)",
 "\"20s break\" 100%: [-9701/2, -9661/2) U [-3410, -3390) U [1234, 1254) U [2454, 2474) U [3674, 3694) U [4894, 4914) U [6114, 6134) U [7334, 7354) U [7841, 7861) U [9061, 9081) U [10281, 10301) U [11501, 11521) U [12721, 12741) U [13941, 13961) U [15161, 15181)",
-"\"5min break\" 100%: [-7199, -6899) U [-11575/2, -10975/2) U [2222, 2522) U [6122, 6422) U [10022, 10322) U [13922, 14222)",
+"\"5min break\" 100%: [-7199, -6899) U [-11575/2, -10975/2)",
 "\"all computer shut\" 100%: [-45, 1229)",
 "\"all phone shut\" 100%: [-45, 1229)",
-"\"no screen\" 100%: [-7199, -6899) U [-11575/2, -10975/2) U [-2278, -1378)",
+"\"no screen\" 100%: [-7199, -6899) U [-11575/2, -10975/2) U [-2278, -1378) U [2175, 30127)",
 "sleep 100%: [5775, 30127)"
 ]
 }
@@ -9268,9 +9258,10 @@ null
 "(R4) \"20s break\" 100%: [8540, 8560)",
 "(R4) \"20s break\" 100%: [9760, 9780)",
 "(R4) \"20s break\" 100%: [10980, 11000)",
-"(R5) \"5min break\" 100%: [11079, 11379)",
 "(R4) \"20s break\" 100%: [12200, 12220)",
 "(R4) \"20s break\" 100%: [13420, 13440)",
+"(R1) \"no screen\" 100%: [14459, 66985/2)",
+"(R2) \"no screen\" 100%: [10859, 14459)",
 "(R7) \"1h before bed\" 100%: [10859, 14459)"
 ],
 "contradictions": [],
@@ -9287,15 +9278,14 @@ null
 "(R4) [7320, 7340) due 8540",
 "(R4) [8540, 8560) due 9760",
 "(R4) [9760, 9780) due 10980",
-"(R5) [7179, 7479) due 11079",
 "(R4) [10980, 11000) due 12200",
 "(R4) [12200, 12220) due 13420"
 ],
 "line": [
 "\"1h before bed\" 100%: [10859, 14459)",
 "\"20s break\" 100%: [-3745, -3725) U [-3233, -3213) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [4880, 4900) U [6100, 6120) U [7320, 7340) U [8540, 8560) U [9760, 9780) U [10980, 11000) U [12200, 12220) U [13420, 13440)",
-"\"5min break\" 100%: [-2086, -1786) U [-621, -321) U [3279, 3579) U [7179, 7479) U [11079, 11379)",
-"\"no screen\" 100%: [-3233, -3213) U [-2086, -1786) U [-621, -321)",
+"\"5min break\" 100%: [-2086, -1786) U [-621, -321) U [3279, 3579) U [7179, 7479)",
+"\"no screen\" 100%: [-3233, -3213) U [-2086, -1786) U [-621, -321) U [10859, 66985/2)",
 "sleep 100%: [14459, 66985/2)"
 ]
 }
@@ -9437,6 +9427,8 @@ null
 "(R4) \"20s break\" 100%: [1220, 1240)",
 "(R4) \"20s break\" 100%: [2440, 2460)",
 "(R6) \"15min break\" 100%: [3448, 4348)",
+"(R1) \"no screen\" 100%: [24299/2, 56883/2)",
+"(R2) \"no screen\" 100%: [17099/2, 24299/2)",
 "(R7) \"1h before bed\" 100%: [17099/2, 24299/2)"
 ],
 "contradictions": [],
@@ -9452,7 +9444,7 @@ null
 "\"1h before bed\" 100%: [17099/2, 24299/2)",
 "\"20s break\" 100%: [-2572, -2552) U [0, 20) U [1220, 1240) U [2440, 2460)",
 "\"5min break\" 100%: [0, 300)",
-"\"no screen\" 100%: [-4652, -3752)",
+"\"no screen\" 100%: [-4652, -3752) U [17099/2, 56883/2)",
 "sleep 100%: [24299/2, 56883/2)"
 ]
 }
@@ -9594,6 +9586,8 @@ null
 "(R5) \"5min break\" 100%: [0, 300)",
 "(R4) \"20s break\" 100%: [1220, 1240)",
 "(R4) \"20s break\" 100%: [2440, 2460)",
+"(R1) \"no screen\" 100%: [7069, 11572)",
+"(R2) \"no screen\" 100%: [3469, 7069)",
 "(R7) \"1h before bed\" 100%: [3469, 7069)"
 ],
 "contradictions": [],
@@ -9607,7 +9601,7 @@ null
 "\"1h before bed\" 100%: [3469, 7069)",
 "\"20s break\" 100%: [-19905/2, -19865/2) U [-4751, -4731) U [0, 20) U [1220, 1240) U [2440, 2460)",
 "\"5min break\" 100%: [-9984, -9684) U [-4508, -4208) U [0, 300)",
-"\"no screen\" 100%: [-9984, -9684) U [-4751, -4731) U [-4508, -4208)",
+"\"no screen\" 100%: [-9984, -9684) U [-4751, -4731) U [-4508, -4208) U [3469, 11572)",
 "sleep 100%: [7069, 11572)"
 ]
 }
@@ -9860,17 +9854,17 @@ null
 "(R4) \"20s break\" 100%: [1220, 1240)",
 "(R4) \"20s break\" 100%: [2440, 2460)",
 "(R4) \"20s break\" 100%: [3660, 3680)",
-"(R5) \"5min break\" 100%: [3900, 4200)",
 "(R4) \"20s break\" 100%: [4880, 4900)",
 "(R4) \"20s break\" 100%: [6100, 6120)",
 "(R4) \"20s break\" 100%: [7320, 7340)",
-"(R5) \"5min break\" 100%: [7800, 8100)",
 "(R4) \"20s break\" 100%: [8540, 8560)",
 "(R4) \"20s break\" 100%: [9760, 9780)",
 "(R4) \"20s break\" 100%: [10980, 11000)",
-"(R5) \"5min break\" 100%: [11700, 12000)",
 "(R4) \"20s break\" 100%: [12200, 12220)",
 "(R4) \"20s break\" 100%: [13420, 13440)",
+"(R5) \"5min break\" 100%: [14205, 14505)",
+"(R1) \"no screen\" 100%: [6809, 10605)",
+"(R2) \"no screen\" 100%: [3209, 6809)",
 "(R7) \"1h before bed\" 100%: [3209, 6809)"
 ],
 "contradictions": [],
@@ -9880,24 +9874,22 @@ null
 "(R4) [0, 20) due 1220",
 "(R4) [1220, 1240) due 2440",
 "(R4) [2440, 2460) due 3660",
-"(R5) [0, 300) due 3900",
 "(R4) [3660, 3680) due 4880",
 "(R4) [4880, 4900) due 6100",
 "(R4) [6100, 6120) due 7320",
-"(R5) [3900, 4200) due 7800",
 "(R4) [7320, 7340) due 8540",
 "(R4) [8540, 8560) due 9760",
 "(R4) [9760, 9780) due 10980",
-"(R5) [7800, 8100) due 11700",
 "(R4) [10980, 11000) due 12200",
-"(R4) [12200, 12220) due 13420"
+"(R4) [12200, 12220) due 13420",
+"(R5) [3209, 10605) due 14205"
 ],
 "line": [
 "\"1h before bed\" 100%: [3209, 6809)",
 "\"20s break\" 100%: [-3955, -3935) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [4880, 4900) U [6100, 6120) U [7320, 7340) U [8540, 8560) U [9760, 9780) U [10980, 11000) U [12200, 12220) U [13420, 13440)",
-"\"5min break\" 100%: [-7607, -7307) U [0, 300) U [3900, 4200) U [7800, 8100) U [11700, 12000)",
+"\"5min break\" 100%: [-7607, -7307) U [0, 300) U [14205, 14505)",
 "\"all phone shut\" 100%: [9181, 14549)",
-"\"no screen\" 100%: [-7607, -7307) U [-3955, -3935)",
+"\"no screen\" 100%: [-7607, -7307) U [-3955, -3935) U [3209, 10605)",
 "sleep 100%: [6809, 10605)"
 ]
 }
@@ -10529,11 +10521,11 @@ null
 "(R5) \"5min break\" 100%: [600, 900)",
 "(R4) \"20s break\" 100%: [1820, 1840)",
 "(R4) \"20s break\" 100%: [3040, 3060)",
-"(R6) \"15min break\" 100%: [3755, 4655)",
 "(R4) \"20s break\" 100%: [4260, 4280)",
-"(R5) \"5min break\" 100%: [4500, 4800)",
 "(R4) \"20s break\" 100%: [5480, 5500)",
 "(R4) \"20s break\" 100%: [6700, 6720)",
+"(R1) \"no screen\" 100%: [3848, 12695)",
+"(R2) \"no screen\" 100%: [600, 3848)",
 "(R7) \"1h before bed\" 100%: [600, 3848)"
 ],
 "contradictions": [],
@@ -10542,19 +10534,17 @@ null
 "(R5) [-4345, -3445) due 155",
 "(R4) [600, 620) due 1820",
 "(R4) [1820, 1840) due 3040",
-"(R6) [-4345, -3445) due 3755",
 "(R4) [3040, 3060) due 4260",
-"(R5) [600, 900) due 4500",
 "(R4) [4260, 4280) due 5480",
 "(R4) [5480, 5500) due 6700"
 ],
 "line": [
-"\"15min break\" 100%: [-4345, -3445) U [3755, 4655)",
+"\"15min break\" 100%: [-4345, -3445)",
 "\"1h before bed\" 100%: [600, 3848)",
 "\"20s break\" 100%: [-8435, -8415) U [-1684, -1664) U [600, 620) U [1820, 1840) U [3040, 3060) U [4260, 4280) U [5480, 5500) U [6700, 6720)",
-"\"5min break\" 100%: [-4906, -4606) U [600, 900) U [4500, 4800)",
+"\"5min break\" 100%: [-4906, -4606) U [600, 900)",
 "\"all phone shut\" 100%: [1733, 3859/2) U [8636, 30119/2)",
-"\"no screen\" 100%: [-8435, -8415) U [-4906, -4606) U [-4345, -3445)",
+"\"no screen\" 100%: [-8435, -8415) U [-4906, -4606) U [-4345, -3445) U [600, 12695)",
 "sleep 100%: [3848, 12695)"
 ]
 }
@@ -10756,6 +10746,8 @@ null
 "(R4) \"20s break\" 100%: [4752, 4772)",
 "(R4) \"20s break\" 100%: [5972, 5992)",
 "(R4) \"20s break\" 100%: [7192, 7212)",
+"(R1) \"no screen\" 100%: [31561/2, 72773/2)",
+"(R2) \"no screen\" 100%: [24361/2, 31561/2)",
 "(R7) \"1h before bed\" 100%: [24361/2, 31561/2)"
 ],
 "contradictions": [],
@@ -10777,7 +10769,7 @@ null
 "\"5min break\" 100%: [-9487, -9187) U [0, 300) U [3900, 4200)",
 "\"all computer shut\" 100%: [7533, 15440)",
 "\"all phone shut\" 100%: [7533, 15440)",
-"\"no screen\" 100%: [-14166, -11800) U [-10564, -9664) U [-9487, -9187) U [-17527/2, -17487/2)",
+"\"no screen\" 100%: [-14166, -11800) U [-10564, -9664) U [-9487, -9187) U [-17527/2, -17487/2) U [24361/2, 72773/2)",
 "sleep 100%: [31561/2, 72773/2)"
 ]
 }
@@ -10845,27 +10837,29 @@ null
 "(R4) \"20s break\" 100%: [2454, 2474)",
 "(R4) \"20s break\" 100%: [3674, 3694)",
 "(R4) \"20s break\" 100%: [4894, 4914)",
-"(R5) \"5min break\" 100%: [6052, 6352)",
 "(R4) \"20s break\" 100%: [6114, 6134)",
 "(R4) \"20s break\" 100%: [7334, 7354)",
+"(R1) \"no screen\" 100%: [8261, 26701)",
+"(R2) \"no screen\" 100%: [4661, 8261)",
 "(R7) \"1h before bed\" 100%: [4661, 8261)"
 ],
-"contradictions": [],
+"contradictions": [
+"(R1) \"no screen\": [8393, 8960)"
+],
 "decisions": [
 "(R4) [-1416, -1396) due -196",
 "(R5) [-1748, -1448) due 2152",
 "(R4) [1234, 1254) due 2454",
 "(R4) [2454, 2474) due 3674",
 "(R4) [3674, 3694) due 4894",
-"(R5) [2152, 2452) due 6052",
 "(R4) [4894, 4914) due 6114",
 "(R4) [6114, 6134) due 7334"
 ],
 "line": [
 "\"1h before bed\" 100%: [4661, 8261)",
 "\"20s break\" 100%: [-1416, -1396) U [1234, 1254) U [2454, 2474) U [3674, 3694) U [4894, 4914) U [6114, 6134) U [7334, 7354)",
-"\"5min break\" 100%: [-1748, -1448) U [2152, 2452) U [6052, 6352)",
-"\"no screen\" 100%: [-1748, -1448) U [-1416, -1396)",
+"\"5min break\" 100%: [-1748, -1448) U [2152, 2452)",
+"\"no screen\" 100%: [-1748, -1448) U [-1416, -1396) U [4661, 26701)",
 "sleep 100%: [8261, 26701)"
 ]
 }
@@ -10958,54 +10952,44 @@ null
 "expected": {
 "placed": [
 "(R4) \"20s break\" 100%: [1234, 1254)",
-"(R5) \"5min break\" 100%: [1947, 2247)",
 "(R4) \"20s break\" 100%: [2454, 2474)",
 "(R4) \"20s break\" 100%: [3674, 3694)",
 "(R4) \"20s break\" 100%: [4894, 4914)",
-"(R6) \"15min break\" 100%: [5547, 6447)",
-"(R5) \"5min break\" 100%: [5847, 6147)",
 "(R4) \"20s break\" 100%: [6114, 6134)",
 "(R4) \"20s break\" 100%: [7334, 7354)",
 "(R4) \"20s break\" 100%: [8554, 8574)",
-"(R5) \"5min break\" 100%: [9747, 10047)",
 "(R4) \"20s break\" 100%: [9774, 9794)",
 "(R4) \"20s break\" 100%: [10994, 11014)",
 "(R4) \"20s break\" 100%: [12214, 12234)",
 "(R4) \"20s break\" 100%: [13434, 13454)",
-"(R5) \"5min break\" 100%: [13647, 13947)",
-"(R6) \"15min break\" 100%: [13647, 14547)",
 "(R4) \"20s break\" 100%: [14654, 14674)",
+"(R1) \"no screen\" 100%: [5130, 28279)",
+"(R2) \"no screen\" 100%: [1530, 5130)",
 "(R7) \"1h before bed\" 100%: [1530, 5130)"
 ],
 "contradictions": [],
 "decisions": [
 "(R4) [-12529/2, -12489/2) due -10089/2",
-"(R5) [-2650, -1653) due 1947",
 "(R4) [1234, 1254) due 2454",
 "(R4) [2454, 2474) due 3674",
 "(R4) [3674, 3694) due 4894",
-"(R6) [-2650, -1653) due 5547",
-"(R5) [1947, 2247) due 5847",
 "(R4) [4894, 4914) due 6114",
 "(R4) [6114, 6134) due 7334",
 "(R4) [7334, 7354) due 8554",
-"(R5) [5847, 6147) due 9747",
 "(R4) [8554, 8574) due 9774",
 "(R4) [9774, 9794) due 10994",
 "(R4) [10994, 11014) due 12214",
 "(R4) [12214, 12234) due 13434",
-"(R5) [9747, 10047) due 13647",
-"(R6) [5547, 6447) due 13647",
 "(R4) [13434, 13454) due 14654"
 ],
 "line": [
-"\"15min break\" 100%: [-4807, -3907) U [-2650, -1750) U [5547, 6447) U [13647, 14547)",
+"\"15min break\" 100%: [-4807, -3907) U [-2650, -1750)",
 "\"1h before bed\" 100%: [1530, 5130)",
 "\"20s break\" 100%: [-12529/2, -12489/2) U [1234, 1254) U [2454, 2474) U [3674, 3694) U [4894, 4914) U [6114, 6134) U [7334, 7354) U [8554, 8574) U [9774, 9794) U [10994, 11014) U [12214, 12234) U [13434, 13454) U [14654, 14674)",
-"\"5min break\" 100%: [-18503/2, -17903/2) U [-1953, -1653) U [1947, 2247) U [5847, 6147) U [9747, 10047) U [13647, 13947)",
+"\"5min break\" 100%: [-18503/2, -17903/2) U [-1953, -1653)",
 "\"all computer shut\" 100%: [1580, 5210)",
 "\"all phone shut\" 100%: [1580, 5210)",
-"\"no screen\" 100%: [-18503/2, -17903/2) U [-4807, -3907) U [-2650, -1653)",
+"\"no screen\" 100%: [-18503/2, -17903/2) U [-4807, -3907) U [-2650, -1653) U [1530, 28279)",
 "sleep 100%: [5130, 28279)"
 ]
 }
@@ -11200,13 +11184,12 @@ null
 "(R4) \"20s break\" 100%: [6100, 6120)",
 "(R4) \"20s break\" 100%: [7320, 7340)",
 "(R4) \"20s break\" 100%: [8540, 8560)",
-"(R5) \"5min break\" 100%: [8619, 8919)",
 "(R4) \"20s break\" 100%: [9760, 9780)",
-"(R6) \"15min break\" 100%: [10206, 11106)",
 "(R4) \"20s break\" 100%: [10980, 11000)",
 "(R4) \"20s break\" 100%: [12200, 12220)",
-"(R5) \"5min break\" 100%: [12519, 12819)",
 "(R4) \"20s break\" 100%: [13420, 13440)",
+"(R1) \"no screen\" 100%: [17287/2, 41673/2)",
+"(R2) \"no screen\" 100%: [10087/2, 17287/2)",
 "(R7) \"1h before bed\" 100%: [10087/2, 17287/2)"
 ],
 "contradictions": [],
@@ -11222,22 +11205,19 @@ null
 "(R4) [4880, 4900) due 6100",
 "(R4) [6100, 6120) due 7320",
 "(R4) [7320, 7340) due 8540",
-"(R5) [4719, 5019) due 8619",
 "(R4) [8540, 8560) due 9760",
-"(R6) [2106, 3006) due 10206",
 "(R4) [9760, 9780) due 10980",
 "(R4) [10980, 11000) due 12200",
-"(R5) [8619, 8919) due 12519",
 "(R4) [12200, 12220) due 13420"
 ],
 "line": [
-"\"15min break\" 100%: [-5994, -5094) U [2106, 3006) U [10206, 11106)",
+"\"15min break\" 100%: [-5994, -5094) U [2106, 3006)",
 "\"1h before bed\" 100%: [10087/2, 17287/2)",
 "\"20s break\" 100%: [-5858, -5838) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [4880, 4900) U [6100, 6120) U [7320, 7340) U [8540, 8560) U [9760, 9780) U [10980, 11000) U [12200, 12220) U [13420, 13440)",
-"\"5min break\" 100%: [-3081, -2781) U [819, 1119) U [4719, 5019) U [8619, 8919) U [12519, 12819)",
+"\"5min break\" 100%: [-3081, -2781) U [819, 1119) U [4719, 5019)",
 "\"all computer shut\" 100%: [3503, 4703)",
 "\"all phone shut\" 100%: [-1420, 4705)",
-"\"no screen\" 100%: [-5994, -5094) U [-3081, -2781)",
+"\"no screen\" 100%: [-5994, -5094) U [-3081, -2781) U [10087/2, 41673/2)",
 "sleep 100%: [17287/2, 41673/2)"
 ]
 }
@@ -11327,13 +11307,13 @@ null
 "(R4) \"20s break\" 100%: [4880, 4900)",
 "(R4) \"20s break\" 100%: [6100, 6120)",
 "(R4) \"20s break\" 100%: [7320, 7340)",
-"(R5) \"5min break\" 100%: [8085, 8385)",
 "(R4) \"20s break\" 100%: [8540, 8560)",
 "(R4) \"20s break\" 100%: [9760, 9780)",
 "(R4) \"20s break\" 100%: [10980, 11000)",
-"(R5) \"5min break\" 100%: [11985, 12285)",
 "(R4) \"20s break\" 100%: [12200, 12220)",
 "(R4) \"20s break\" 100%: [13420, 13440)",
+"(R1) \"no screen\" 100%: [7843, 26423)",
+"(R2) \"no screen\" 100%: [4243, 8903/2) U [9735/2, 7843)",
 "(R7) \"1h before bed\" 100%: [4243, 8903/2) U [9735/2, 7843)"
 ],
 "contradictions": [],
@@ -11347,20 +11327,18 @@ null
 "(R4) [3660, 3680) due 4880",
 "(R4) [4880, 4900) due 6100",
 "(R4) [6100, 6120) due 7320",
-"(R5) [4185, 4485) due 8085",
 "(R4) [7320, 7340) due 8540",
 "(R4) [8540, 8560) due 9760",
 "(R4) [9760, 9780) due 10980",
-"(R5) [8085, 8385) due 11985",
 "(R4) [10980, 11000) due 12200",
 "(R4) [12200, 12220) due 13420"
 ],
 "line": [
 "\"1h before bed\" 100%: [4243, 8903/2) U [9735/2, 7843)",
 "\"20s break\" 100%: [-10749, -10729) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [4880, 4900) U [6100, 6120) U [7320, 7340) U [8540, 8560) U [9760, 9780) U [10980, 11000) U [12200, 12220) U [13420, 13440)",
-"\"5min break\" 100%: [-7437/2, -3315) U [285, 585) U [4185, 4485) U [8085, 8385) U [11985, 12285)",
+"\"5min break\" 100%: [-7437/2, -3315) U [285, 585) U [4185, 4485)",
 "\"all phone shut\" 100%: [7396, +inf)",
-"\"no screen\" 100%: [-10749, -10729) U [-7437/2, -3315)",
+"\"no screen\" 100%: [-10749, -10729) U [-7437/2, -3315) U [4243, 8903/2) U [9735/2, 26423)",
 "sleep 100%: [7843, 26423)"
 ]
 }
@@ -11421,6 +11399,8 @@ null
 "(R4) \"20s break\" 100%: [1820, 1840)",
 "(R6) \"15min break\" 100%: [2756, 3656)",
 "(R4) \"20s break\" 100%: [3040, 3060)",
+"(R1) \"no screen\" 100%: [11053, 25175)",
+"(R2) \"no screen\" 100%: [7453, 11053)",
 "(R7) \"1h before bed\" 100%: [7453, 11053)"
 ],
 "contradictions": [],
@@ -11437,7 +11417,7 @@ null
 "\"20s break\" 100%: [-7358, -7338) U [600, 620) U [1820, 1840) U [3040, 3060)",
 "\"5min break\" 100%: [600, 900)",
 "\"all phone shut\" 100%: [9633, 15139)",
-"\"no screen\" 100%: [-10137, -9237) U [-5344, -4444)",
+"\"no screen\" 100%: [-10137, -9237) U [-5344, -4444) U [7453, 25175)",
 "sleep 100%: [11053, 25175)"
 ]
 }
@@ -11622,13 +11602,12 @@ null
 "(R4) \"20s break\" 100%: [6100, 6120)",
 "(R4) \"20s break\" 100%: [7320, 7340)",
 "(R4) \"20s break\" 100%: [8540, 8560)",
-"(R5) \"5min break\" 100%: [9633, 9933)",
 "(R4) \"20s break\" 100%: [9760, 9780)",
 "(R4) \"20s break\" 100%: [10980, 11000)",
 "(R4) \"20s break\" 100%: [12200, 12220)",
 "(R4) \"20s break\" 100%: [13420, 13440)",
-"(R5) \"5min break\" 100%: [13533, 13833)",
-"(R6) \"15min break\" 100%: [13533, 14433)",
+"(R1) \"no screen\" 100%: [11407, 34139)",
+"(R2) \"no screen\" 100%: [7807, 11407)",
 "(R7) \"1h before bed\" 100%: [7807, 11407)"
 ],
 "contradictions": [],
@@ -11644,20 +11623,17 @@ null
 "(R4) [4880, 4900) due 6100",
 "(R4) [6100, 6120) due 7320",
 "(R4) [7320, 7340) due 8540",
-"(R5) [5733, 6033) due 9633",
 "(R4) [8540, 8560) due 9760",
 "(R4) [9760, 9780) due 10980",
 "(R4) [10980, 11000) due 12200",
-"(R4) [12200, 12220) due 13420",
-"(R5) [9633, 9933) due 13533",
-"(R6) [5433, 6333) due 13533"
+"(R4) [12200, 12220) due 13420"
 ],
 "line": [
-"\"15min break\" 100%: [-2667, -1767) U [5433, 6333) U [13533, 14433)",
+"\"15min break\" 100%: [-2667, -1767) U [5433, 6333)",
 "\"1h before bed\" 100%: [7807, 11407)",
 "\"20s break\" 100%: [-10604, -10584) U [-2689, -2669) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [4880, 4900) U [6100, 6120) U [7320, 7340) U [8540, 8560) U [9760, 9780) U [10980, 11000) U [12200, 12220) U [13420, 13440)",
-"\"5min break\" 100%: [-9947, -9647) U [-6323, -6023) U [1833, 2133) U [5733, 6033) U [9633, 9933) U [13533, 13833)",
-"\"no screen\" 100%: [-9947, -9647) U [-6323, -6023) U [-2689, -2669) U [-2667, -1767)",
+"\"5min break\" 100%: [-9947, -9647) U [-6323, -6023) U [1833, 2133) U [5733, 6033)",
+"\"no screen\" 100%: [-9947, -9647) U [-6323, -6023) U [-2689, -2669) U [-2667, -1767) U [7807, 34139)",
 "sleep 100%: [11407, 34139)"
 ]
 }
@@ -11738,14 +11714,12 @@ null
 "(R4) \"20s break\" 100%: [2477, 2497)",
 "(R4) \"20s break\" 100%: [3697, 3717)",
 "(R4) \"20s break\" 100%: [4917, 4937)",
-"(R6) \"15min break\" 100%: [10469/2, 12269/2)",
-"(R5) \"5min break\" 100%: [11069/2, 11669/2)",
 "(R4) \"20s break\" 100%: [6137, 6157)",
+"(R1) \"no screen\" 100%: [8348, 27764)",
+"(R2) \"no screen\" 100%: [4748, 8348)",
 "(R7) \"1h before bed\" 100%: [4748, 8348)"
 ],
-"contradictions": [
-"(R5) \"5min break\": [11069/2, 5809)"
-],
+"contradictions": [],
 "decisions": [
 "(R4) [-1183, -1163) due 37",
 "(R4) [37, 57) due 1257",
@@ -11753,17 +11727,15 @@ null
 "(R4) [1257, 1277) due 2477",
 "(R4) [2477, 2497) due 3697",
 "(R4) [3697, 3717) due 4917",
-"(R6) [-10845/2, -3931/2) due 10469/2",
-"(R5) [3269/2, 3869/2) due 11069/2",
 "(R4) [4917, 4937) due 6137"
 ],
 "line": [
-"\"15min break\" 100%: [-13401/2, -11601/2) U [10469/2, 12269/2)",
+"\"15min break\" 100%: [-13401/2, -11601/2)",
 "\"1h before bed\" 100%: [4748, 8348)",
 "\"20s break\" 100%: [-1183, -1163) U [37, 57) U [1257, 1277) U [2477, 2497) U [3697, 3717) U [4917, 4937) U [6137, 6157)",
-"\"5min break\" 100%: [3269/2, 3869/2) U [11069/2, 11669/2)",
+"\"5min break\" 100%: [3269/2, 3869/2)",
 "\"all phone shut\" 100%: [1645, 12584)",
-"\"no screen\" 100%: [-13401/2, -11601/2) U [-10845/2, -3931/2)",
+"\"no screen\" 100%: [-13401/2, -11601/2) U [-10845/2, -3931/2) U [4748, 27764)",
 "sleep 100%: [8348, 27764)"
 ]
 }
@@ -11860,20 +11832,17 @@ null
 "(R5) \"5min break\" 100%: [3831/2, 4431/2)",
 "(R4) \"20s break\" 100%: [3128, 3148)",
 "(R4) \"20s break\" 100%: [4348, 4368)",
-"(R6) \"15min break\" 100%: [11031/2, 12831/2)",
 "(R4) \"20s break\" 100%: [5568, 5588)",
-"(R5) \"5min break\" 100%: [11631/2, 12231/2)",
 "(R4) \"20s break\" 100%: [6788, 6808)",
 "(R4) \"20s break\" 100%: [8008, 8028)",
 "(R4) \"20s break\" 100%: [9228, 9248)",
-"(R5) \"5min break\" 100%: [19431/2, 20031/2)",
 "(R4) \"20s break\" 100%: [10448, 10468)",
 "(R4) \"20s break\" 100%: [11668, 11688)",
 "(R4) \"20s break\" 100%: [12888, 12908)",
-"(R5) \"5min break\" 100%: [27231/2, 27831/2)",
-"(R6) \"15min break\" 100%: [27231/2, 29031/2)",
 "(R4) \"20s break\" 100%: [14108, 14128)",
 "(R4) \"20s break\" 100%: [15328, 15348)",
+"(R1) \"no screen\" 100%: [7116, 24005)",
+"(R2) \"no screen\" 100%: [3516, 7116)",
 "(R7) \"1h before bed\" 100%: [3516, 7116)"
 ],
 "contradictions": [],
@@ -11882,28 +11851,23 @@ null
 "(R5) [-3822, -3369/2) due 3831/2",
 "(R4) [1908, 1928) due 3128",
 "(R4) [3128, 3148) due 4348",
-"(R6) [-3822, -3369/2) due 11031/2",
 "(R4) [4348, 4368) due 5568",
-"(R5) [3831/2, 4431/2) due 11631/2",
 "(R4) [5568, 5588) due 6788",
 "(R4) [6788, 6808) due 8008",
 "(R4) [8008, 8028) due 9228",
-"(R5) [11631/2, 12231/2) due 19431/2",
 "(R4) [9228, 9248) due 10448",
 "(R4) [10448, 10468) due 11668",
 "(R4) [11668, 11688) due 12888",
-"(R5) [19431/2, 20031/2) due 27231/2",
-"(R6) [11031/2, 12831/2) due 27231/2",
 "(R4) [12888, 12908) due 14108",
 "(R4) [14108, 14128) due 15328"
 ],
 "line": [
-"\"15min break\" 100%: [-16523/2, -6896) U [11031/2, 12831/2) U [27231/2, 29031/2)",
+"\"15min break\" 100%: [-16523/2, -6896)",
 "\"1h before bed\" 100%: [3516, 7116)",
 "\"20s break\" 100%: [688, 708) U [1908, 1928) U [3128, 3148) U [4348, 4368) U [5568, 5588) U [6788, 6808) U [8008, 8028) U [9228, 9248) U [10448, 10468) U [11668, 11688) U [12888, 12908) U [14108, 14128) U [15328, 15348)",
-"\"5min break\" 100%: [-2499, -2199) U [3831/2, 4431/2) U [11631/2, 12231/2) U [19431/2, 20031/2) U [27231/2, 27831/2)",
+"\"5min break\" 100%: [-2499, -2199) U [3831/2, 4431/2)",
 "\"all phone shut\" 100%: [3933, +inf)",
-"\"no screen\" 100%: [-16523/2, -6896) U [-3822, -3369/2) U [688, 708)",
+"\"no screen\" 100%: [-16523/2, -6896) U [-3822, -3369/2) U [688, 708) U [3516, 24005)",
 "sleep 100%: [7116, 24005)"
 ]
 }
@@ -11956,6 +11920,8 @@ null
 "placed": [
 "(R5) \"5min break\" 100%: [600, 900)",
 "(R6) \"15min break\" 100%: [858, 1758)",
+"(R1) \"no screen\" 100%: [16062, 29394)",
+"(R2) \"no screen\" 100%: [12462, 16062)",
 "(R7) \"1h before bed\" 100%: [12462, 16062)"
 ],
 "contradictions": [],
@@ -11967,7 +11933,7 @@ null
 "\"15min break\" 100%: [-7242, -6342) U [858, 1758)",
 "\"1h before bed\" 100%: [12462, 16062)",
 "\"5min break\" 100%: [-5528, -5228) U [600, 900)",
-"\"no screen\" 100%: [-7242, -6342) U [-5528, -5228)",
+"\"no screen\" 100%: [-7242, -6342) U [-5528, -5228) U [12462, 29394)",
 "sleep 100%: [16062, 29394)"
 ]
 }
@@ -12042,22 +12008,18 @@ null
 ],
 "expected": {
 "placed": [
-"(R6) \"15min break\" 100%: [1991, 2891)",
-"(R5) \"5min break\" 100%: [2005, 2305)",
+"(R1) \"no screen\" 100%: [1085, 11192)",
+"(R2) \"no screen\" 100%: [0, 1085)",
 "(R7) \"1h before bed\" 100%: [0, 1085)"
 ],
 "contradictions": [],
-"decisions": [
-"(R6) [-9299, -6032) due 1168",
-"(R5) [-1895, -1595) due 2005"
-],
+"decisions": [],
 "line": [
-"\"15min break\" 100%: [1991, 2891)",
 "\"1h before bed\" 100%: [0, 1085)",
-"\"5min break\" 100%: [-1895, -1595) U [2005, 2305)",
+"\"5min break\" 100%: [-1895, -1595)",
 "\"all computer shut\" 100%: [3181, 6741)",
 "\"all phone shut\" 100%: [3181, 6741)",
-"\"no screen\" 100%: [-9299, -6032) U [-1895, -1595)",
+"\"no screen\" 100%: [-9299, -6032) U [-1895, -1595) U [0, 11192)",
 "sleep 100%: [1085, 11192)"
 ]
 }
@@ -12296,19 +12258,17 @@ null
 "(R4) \"20s break\" 100%: [600, 620)",
 "(R4) \"20s break\" 100%: [1820, 1840)",
 "(R4) \"20s break\" 100%: [3204, 3224)",
-"(R5) \"5min break\" 100%: [3532, 3832)",
 "(R4) \"20s break\" 100%: [4424, 4444)",
 "(R4) \"20s break\" 100%: [5644, 5664)",
 "(R4) \"20s break\" 100%: [6864, 6884)",
-"(R6) \"15min break\" 100%: [7132, 8032)",
-"(R5) \"5min break\" 100%: [7432, 7732)",
 "(R4) \"20s break\" 100%: [8084, 8104)",
 "(R4) \"20s break\" 100%: [9304, 9324)",
 "(R4) \"20s break\" 100%: [10524, 10544)",
-"(R5) \"5min break\" 100%: [11332, 11632)",
 "(R4) \"20s break\" 100%: [11744, 11764)",
 "(R4) \"20s break\" 100%: [12964, 12984)",
 "(R4) \"20s break\" 100%: [14184, 14204)",
+"(R1) \"no screen\" 100%: [2503, 27993)",
+"(R2) \"no screen\" 100%: [600, 2503)",
 "(R7) \"1h before bed\" 100%: [600, 2503)"
 ],
 "contradictions": [],
@@ -12316,26 +12276,22 @@ null
 "(R4) [-6072, -6052) due -4852",
 "(R4) [600, 620) due 1820",
 "(R4) [1984, 2004) due 3204",
-"(R5) [-968, -68) due 3532",
 "(R4) [3204, 3224) due 4424",
 "(R4) [4424, 4444) due 5644",
 "(R4) [5644, 5664) due 6864",
-"(R6) [-968, -68) due 7132",
-"(R5) [3532, 3832) due 7432",
 "(R4) [6864, 6884) due 8084",
 "(R4) [8084, 8104) due 9304",
 "(R4) [9304, 9324) due 10524",
-"(R5) [7432, 7732) due 11332",
 "(R4) [10524, 10544) due 11744",
 "(R4) [11744, 11764) due 12964",
 "(R4) [12964, 12984) due 14184"
 ],
 "line": [
-"\"15min break\" 100%: [-6953, -6053) U [-968, -68) U [7132, 8032)",
+"\"15min break\" 100%: [-6953, -6053) U [-968, -68)",
 "\"1h before bed\" 100%: [600, 2503)",
 "\"20s break\" 100%: [-6072, -6052) U [600, 620) U [1820, 1840) U [1984, 2004) U [3204, 3224) U [4424, 4444) U [5644, 5664) U [6864, 6884) U [8084, 8104) U [9304, 9324) U [10524, 10544) U [11744, 11764) U [12964, 12984) U [14184, 14204)",
-"\"5min break\" 100%: [-3791, -3491) U [3532, 3832) U [7432, 7732) U [11332, 11632)",
-"\"no screen\" 100%: [-6953, -6053) U [-3791, -3491) U [-968, -68)",
+"\"5min break\" 100%: [-3791, -3491)",
+"\"no screen\" 100%: [-6953, -6053) U [-3791, -3491) U [-968, -68) U [600, 27993)",
 "sleep 100%: [2503, 27993)"
 ]
 }
@@ -12401,25 +12357,21 @@ null
 "(R5) \"5min break\" 100%: [1708, 2008)",
 "(R6) \"15min break\" 100%: [6105, 7005)",
 "(R5) \"5min break\" 100%: [5608, 5908)",
-"(R5) \"5min break\" 100%: [9508, 9808)",
-"(R5) \"5min break\" 100%: [13408, 13708)",
-"(R6) \"15min break\" 100%: [14205, 15105)",
+"(R1) \"no screen\" 100%: [10729, 52083/2)",
+"(R2) \"no screen\" 100%: [7129, 10729)",
 "(R7) \"1h before bed\" 100%: [7129, 10729)"
 ],
 "contradictions": [],
 "decisions": [
 "(R5) [-2792, -1892) due 1708",
 "(R6) [-2792, -1892) due 5308",
-"(R5) [1708, 2008) due 5608",
-"(R5) [5608, 5908) due 9508",
-"(R5) [9508, 9808) due 13408",
-"(R6) [6105, 7005) due 14205"
+"(R5) [1708, 2008) due 5608"
 ],
 "line": [
-"\"15min break\" 100%: [-4554, -3654) U [-2792, -1892) U [6105, 7005) U [14205, 15105)",
+"\"15min break\" 100%: [-4554, -3654) U [-2792, -1892) U [6105, 7005)",
 "\"1h before bed\" 100%: [7129, 10729)",
-"\"5min break\" 100%: [1708, 2008) U [5608, 5908) U [9508, 9808) U [13408, 13708)",
-"\"no screen\" 100%: [-4554, -3654) U [-2792, -1892)",
+"\"5min break\" 100%: [1708, 2008) U [5608, 5908)",
+"\"no screen\" 100%: [-4554, -3654) U [-2792, -1892) U [7129, 52083/2)",
 "sleep 100%: [10729, 52083/2)"
 ]
 }
@@ -12483,24 +12435,20 @@ null
 "placed": [
 "(R6) \"15min break\" 100%: [2920, 3820)",
 "(R5) \"5min break\" 100%: [3184, 3484)",
-"(R5) \"5min break\" 100%: [7084, 7384)",
-"(R5) \"5min break\" 100%: [10984, 11284)",
-"(R6) \"15min break\" 100%: [11020, 11920)",
+"(R1) \"no screen\" 100%: [8361, 23239)",
+"(R2) \"no screen\" 100%: [4761, 8361)",
 "(R7) \"1h before bed\" 100%: [4761, 8361)"
 ],
 "contradictions": [],
 "decisions": [
 "(R6) [-5180, -4280) due 2920",
-"(R5) [-716, -416) due 3184",
-"(R5) [3184, 3484) due 7084",
-"(R5) [7084, 7384) due 10984",
-"(R6) [2920, 3820) due 11020"
+"(R5) [-716, -416) due 3184"
 ],
 "line": [
-"\"15min break\" 100%: [-8760, -7860) U [-5180, -4280) U [2920, 3820) U [11020, 11920)",
+"\"15min break\" 100%: [-8760, -7860) U [-5180, -4280) U [2920, 3820)",
 "\"1h before bed\" 100%: [4761, 8361)",
-"\"5min break\" 100%: [-716, -416) U [3184, 3484) U [7084, 7384) U [10984, 11284)",
-"\"no screen\" 100%: [-9134, -5777) U [-5180, -4280) U [-716, -416)",
+"\"5min break\" 100%: [-716, -416) U [3184, 3484)",
+"\"no screen\" 100%: [-9134, -5777) U [-5180, -4280) U [-716, -416) U [4761, 23239)",
 "sleep 100%: [8361, 23239)"
 ]
 }
@@ -12911,6 +12859,8 @@ null
 "(R5) \"5min break\" 100%: [2078, 2378)",
 "(R4) \"20s break\" 100%: [2454, 2474)",
 "(R4) \"20s break\" 100%: [3674, 3694)",
+"(R1) \"no screen\" 100%: [14341, 30827)",
+"(R2) \"no screen\" 100%: [10741, 14341)",
 "(R7) \"1h before bed\" 100%: [10741, 14341)"
 ],
 "contradictions": [],
@@ -12927,7 +12877,7 @@ null
 "\"5min break\" 100%: [-3631, -3331) U [2078, 2378)",
 "\"all computer shut\" 100%: [1303, 4237)",
 "\"all phone shut\" 100%: [1303, 4237)",
-"\"no screen\" 100%: [-3631, -3331) U [-2488, -1522)",
+"\"no screen\" 100%: [-3631, -3331) U [-2488, -1522) U [10741, 30827)",
 "sleep 100%: [14341, 30827)"
 ]
 }
@@ -13072,51 +13022,41 @@ null
 "placed": [
 "(R4) \"20s break\" 100%: [600, 620)",
 "(R4) \"20s break\" 100%: [1820, 1840)",
-"(R5) \"5min break\" 100%: [2825, 3125)",
 "(R4) \"20s break\" 100%: [3040, 3060)",
 "(R4) \"20s break\" 100%: [4260, 4280)",
 "(R4) \"20s break\" 100%: [5480, 5500)",
-"(R6) \"15min break\" 100%: [6425, 7325)",
 "(R4) \"20s break\" 100%: [6700, 6720)",
-"(R5) \"5min break\" 100%: [6725, 7025)",
 "(R4) \"20s break\" 100%: [7920, 7940)",
 "(R4) \"20s break\" 100%: [9140, 9160)",
 "(R4) \"20s break\" 100%: [10360, 10380)",
-"(R5) \"5min break\" 100%: [10625, 10925)",
 "(R4) \"20s break\" 100%: [11580, 11600)",
 "(R4) \"20s break\" 100%: [12800, 12820)",
 "(R4) \"20s break\" 100%: [14020, 14040)",
-"(R5) \"5min break\" 100%: [14525, 14825)",
-"(R6) \"15min break\" 100%: [14525, 15425)",
+"(R1) \"no screen\" 100%: [3523, 15387)",
+"(R2) \"no screen\" 100%: [600, 3523)",
 "(R7) \"1h before bed\" 100%: [600, 3523)"
 ],
 "contradictions": [],
 "decisions": [
 "(R4) [-6449, -6429) due -5229",
 "(R4) [600, 620) due 1820",
-"(R5) [-1675, -775) due 2825",
 "(R4) [1820, 1840) due 3040",
 "(R4) [3040, 3060) due 4260",
 "(R4) [4260, 4280) due 5480",
-"(R6) [-1675, -775) due 6425",
 "(R4) [5480, 5500) due 6700",
-"(R5) [2825, 3125) due 6725",
 "(R4) [6700, 6720) due 7920",
 "(R4) [7920, 7940) due 9140",
 "(R4) [9140, 9160) due 10360",
-"(R5) [6725, 7025) due 10625",
 "(R4) [10360, 10380) due 11580",
 "(R4) [11580, 11600) due 12800",
-"(R4) [12800, 12820) due 14020",
-"(R5) [10625, 10925) due 14525",
-"(R6) [6425, 7325) due 14525"
+"(R4) [12800, 12820) due 14020"
 ],
 "line": [
-"\"15min break\" 100%: [-1675, -775) U [6425, 7325) U [14525, 15425)",
+"\"15min break\" 100%: [-1675, -775)",
 "\"1h before bed\" 100%: [600, 3523)",
 "\"20s break\" 100%: [-8128, -8108) U [-6449, -6429) U [600, 620) U [1820, 1840) U [3040, 3060) U [4260, 4280) U [5480, 5500) U [6700, 6720) U [7920, 7940) U [9140, 9160) U [10360, 10380) U [11580, 11600) U [12800, 12820) U [14020, 14040)",
-"\"5min break\" 100%: [-9588, -9288) U [2825, 3125) U [6725, 7025) U [10625, 10925) U [14525, 14825)",
-"\"no screen\" 100%: [-9588, -9288) U [-8128, -8108) U [-6449, -6429) U [-1675, -775)",
+"\"5min break\" 100%: [-9588, -9288)",
+"\"no screen\" 100%: [-9588, -9288) U [-8128, -8108) U [-6449, -6429) U [-1675, -775) U [600, 15387)",
 "sleep 100%: [3523, 15387)"
 ]
 }
@@ -13438,6 +13378,8 @@ null
 "(R4) \"20s break\" 100%: [12223/2, 12263/2)",
 "(R6) \"15min break\" 100%: [6250, 7150)",
 "(R5) \"5min break\" 100%: [6550, 6850)",
+"(R1) \"no screen\" 100%: [12228, 35649)",
+"(R2) \"no screen\" 100%: [8628, 12228)",
 "(R7) \"1h before bed\" 100%: [8628, 12228)"
 ],
 "contradictions": [],
@@ -13459,7 +13401,7 @@ null
 "\"5min break\" 100%: [-6951, -6651) U [2650, 2950) U [6550, 6850)",
 "\"all computer shut\" 100%: [9239/2, 20915/2)",
 "\"all phone shut\" 100%: [9239/2, 20915/2)",
-"\"no screen\" 100%: [-6951, -6651) U [-7301/2, -5501/2) U [-1850, -950)",
+"\"no screen\" 100%: [-6951, -6651) U [-7301/2, -5501/2) U [-1850, -950) U [8628, 35649)",
 "sleep 100%: [12228, 35649)"
 ]
 }
@@ -13525,11 +13467,11 @@ null
 "(R4) \"20s break\" 100%: [0, 20)",
 "(R4) \"20s break\" 100%: [1220, 1240)",
 "(R4) \"20s break\" 100%: [2440, 2460)",
-"(R6) \"15min break\" 100%: [3356, 4256)",
 "(R4) \"20s break\" 100%: [3660, 3680)",
-"(R5) \"5min break\" 100%: [3900, 4200)",
 "(R4) \"20s break\" 100%: [4880, 4900)",
 "(R4) \"20s break\" 100%: [6100, 6120)",
+"(R1) \"no screen\" 100%: [6265, 10897)",
+"(R2) \"no screen\" 100%: [2665, 6265)",
 "(R7) \"1h before bed\" 100%: [2665, 6265)"
 ],
 "contradictions": [],
@@ -13538,20 +13480,18 @@ null
 "(R4) [-1361, -1341) due -141",
 "(R4) [0, 20) due 1220",
 "(R4) [1220, 1240) due 2440",
-"(R6) [-4744, -3844) due 3356",
 "(R4) [2440, 2460) due 3660",
-"(R5) [0, 300) due 3900",
 "(R4) [3660, 3680) due 4880",
 "(R4) [4880, 4900) due 6100"
 ],
 "line": [
-"\"15min break\" 100%: [-4744, -3844) U [3356, 4256)",
+"\"15min break\" 100%: [-4744, -3844)",
 "\"1h before bed\" 100%: [2665, 6265)",
 "\"20s break\" 100%: [-1361, -1341) U [0, 20) U [1220, 1240) U [2440, 2460) U [3660, 3680) U [4880, 4900) U [6100, 6120)",
-"\"5min break\" 100%: [0, 300) U [3900, 4200)",
+"\"5min break\" 100%: [0, 300)",
 "\"all computer shut\" 100%: [17185/2, 24255/2)",
 "\"all phone shut\" 100%: [17185/2, +inf)",
-"\"no screen\" 100%: [-7929, -6197) U [-4744, -3844) U [-1361, -1341)",
+"\"no screen\" 100%: [-7929, -6197) U [-4744, -3844) U [-1361, -1341) U [2665, 10897)",
 "sleep 100%: [6265, 10897)"
 ]
 }
@@ -13601,23 +13541,18 @@ null
 "claims": [],
 "expected": {
 "placed": [
-"(R5) \"5min break\" 100%: [475/2, 1075/2)",
-"(R6) \"15min break\" 100%: [741/2, 2541/2)",
-"(R5) \"5min break\" 100%: [8275/2, 8875/2)",
+"(R1) \"no screen\" 100%: [1501/2, 22503/2)",
+"(R2) \"no screen\" 100%: [0, 1501/2)",
 "(R7) \"1h before bed\" 100%: [0, 1501/2)"
 ],
 "contradictions": [],
-"decisions": [
-"(R5) [-7325/2, -6725/2) due 475/2",
-"(R6) [-15459/2, -13659/2) due 741/2",
-"(R5) [475/2, 1075/2) due 8275/2"
-],
+"decisions": [],
 "line": [
-"\"15min break\" 100%: [-15459/2, -13659/2) U [741/2, 2541/2)",
+"\"15min break\" 100%: [-15459/2, -13659/2)",
 "\"1h before bed\" 100%: [0, 1501/2)",
-"\"5min break\" 100%: [-7325/2, -6725/2) U [475/2, 1075/2) U [8275/2, 8875/2)",
+"\"5min break\" 100%: [-7325/2, -6725/2)",
 "\"all phone shut\" 100%: [5083/2, 16315/2)",
-"\"no screen\" 100%: [-15459/2, -13659/2) U [-7325/2, -6725/2)",
+"\"no screen\" 100%: [-15459/2, -13659/2) U [-7325/2, -6725/2) U [0, 22503/2)",
 "sleep 100%: [1501/2, 22503/2)"
 ]
 }
@@ -13747,6 +13682,8 @@ null
 "placed": [
 "(R5) \"5min break\" 100%: [0, 300)",
 "(R6) \"15min break\" 100%: [732, 1632)",
+"(R1) \"no screen\" 100%: [10788, 15419)",
+"(R2) \"no screen\" 100%: [7188, 10788)",
 "(R7) \"1h before bed\" 100%: [7188, 10788)"
 ],
 "contradictions": [],
@@ -13758,7 +13695,7 @@ null
 "\"15min break\" 100%: [-7368, -6468) U [732, 1632)",
 "\"1h before bed\" 100%: [7188, 10788)",
 "\"5min break\" 100%: [-3957, -3657) U [0, 300)",
-"\"no screen\" 100%: [-7368, -6468) U [-3957, -3657)",
+"\"no screen\" 100%: [-7368, -6468) U [-3957, -3657) U [7188, 15419)",
 "sleep 100%: [10788, 15419)"
 ]
 }
@@ -13799,21 +13736,21 @@ null
 "(R5) \"5min break\" 100%: [13135/2, 13735/2)",
 "(R6) \"15min break\" 100%: [20335/2, 22135/2)",
 "(R5) \"5min break\" 100%: [20935/2, 21535/2)",
-"(R5) \"5min break\" 100%: [28735/2, 29335/2)",
+"(R1) \"no screen\" 100%: [34809/2, 46259/2)",
+"(R2) \"no screen\" 100%: [27609/2, 34809/2)",
 "(R7) \"1h before bed\" 100%: [27609/2, 34809/2)"
 ],
 "contradictions": [],
 "decisions": [
 "(R5) [447/2, 5935/2) due 13135/2",
 "(R6) [447/2, 5935/2) due 20335/2",
-"(R5) [13135/2, 13735/2) due 20935/2",
-"(R5) [20935/2, 21535/2) due 28735/2"
+"(R5) [13135/2, 13735/2) due 20935/2"
 ],
 "line": [
 "\"15min break\" 100%: [20335/2, 22135/2)",
 "\"1h before bed\" 100%: [27609/2, 34809/2)",
-"\"5min break\" 100%: [-5199, -4899) U [13135/2, 13735/2) U [20935/2, 21535/2) U [28735/2, 29335/2)",
-"\"no screen\" 100%: [-5199, -4899) U [447/2, 5935/2)",
+"\"5min break\" 100%: [-5199, -4899) U [13135/2, 13735/2) U [20935/2, 21535/2)",
+"\"no screen\" 100%: [-5199, -4899) U [447/2, 5935/2) U [27609/2, 46259/2)",
 "sleep 100%: [34809/2, 46259/2)"
 ]
 }
@@ -13975,35 +13912,33 @@ null
 "expected": {
 "placed": [
 "(R4) \"20s break\" 100%: [0, 20)",
-"(R5) \"5min break\" 100%: [2260, 2560)",
 "(R4) \"20s break\" 100%: [2305, 2325)",
 "(R4) \"20s break\" 100%: [3525, 3545)",
 "(R4) \"20s break\" 100%: [4745, 4765)",
-"(R6) \"15min break\" 100%: [5860, 6760)",
 "(R4) \"20s break\" 100%: [5965, 5985)",
-"(R5) \"5min break\" 100%: [6160, 6460)",
 "(R4) \"20s break\" 100%: [7185, 7205)",
+"(R1) \"no screen\" 100%: [97, 17369)",
+"(R2) \"no screen\" 100%: [0, 97)",
 "(R7) \"1h before bed\" 100%: [0, 97)"
 ],
-"contradictions": [],
+"contradictions": [
+"(R1) \"no screen\": [1090, 1095)"
+],
 "decisions": [
 "(R4) [-7946, -7926) due -6726",
-"(R5) [-2240, -1340) due 2260",
 "(R4) [1085, 1105) due 2305",
 "(R4) [2305, 2325) due 3525",
 "(R4) [3525, 3545) due 4745",
-"(R6) [-2240, -1340) due 5860",
 "(R4) [4745, 4765) due 5965",
-"(R5) [2260, 2560) due 6160",
 "(R4) [5965, 5985) due 7185"
 ],
 "line": [
-"\"15min break\" 100%: [-2240, -1340) U [5860, 6760)",
+"\"15min break\" 100%: [-2240, -1340)",
 "\"1h before bed\" 100%: [0, 97)",
 "\"20s break\" 100%: [-8406, -8386) U [-7946, -7926) U [0, 20) U [1085, 1105) U [2305, 2325) U [3525, 3545) U [4745, 4765) U [5965, 5985) U [7185, 7205)",
-"\"5min break\" 100%: [-8176, -7876) U [-4585, -4285) U [2260, 2560) U [6160, 6460)",
+"\"5min break\" 100%: [-8176, -7876) U [-4585, -4285)",
 "\"all phone shut\" 100%: [9254, 11028)",
-"\"no screen\" 100%: [-8406, -8386) U [-8176, -7876) U [-4585, -4285) U [-2240, -1340)",
+"\"no screen\" 100%: [-8406, -8386) U [-8176, -7876) U [-4585, -4285) U [-2240, -1340) U [0, 17369)",
 "sleep 100%: [97, 17369)"
 ]
 }
