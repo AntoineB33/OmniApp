@@ -33,15 +33,16 @@ Examples:
 - A or B → C 100% 2 units on the right of l or D 100% 3 units on the left
 
 Formal syntax of a set of rules (E is an element or a boolean expression of elements):
-- "N = E" names E. An element without a percentage is >0% in a boolean expression and 100% on a right side. "no E" is E 0%.
+- "N = E" names E. An element without a percentage is >0% in a boolean expression and 100% on a right side. "no E" is E 0%, and not E when E is an expression of elements.
 - "A ↔ B" is the two rules "A → B" and "B → A".
-- Positions are written with p, l, durations, ε and ±∞. "E at x" is E at the position x, "E on I" is E at every position of the interval I, "no E on I" is E at no position of I, "E from x" is E at x and no E at x − ε.
+- Positions are written with p, l, durations, ε and ±∞; ±∞ plus or minus a duration is ±∞. "E at x" is E at the position x, "E on I" is E at every position of the interval I, "no E on I" is E at no position of I, "E from x" is E at x and no E at x − ε.
 - "E for ≥ d" is met at x if the largest continuous interval that meets E and includes x is at least d long. "end of E" is met at x if x is the right bound of a largest continuous interval that meets E. "−∞" is met only at p = −∞.
 - l(E, x) is the left edge of the largest continuous interval that meets E and includes x. l alone is l(left side, p).
-- On a right side: "first x ≥ a for R where C" is the smallest position x ≥ a where C is met and R can be chosen, R and C being written with x (+∞ if there is none; without "where C", only R is required). "let y = a;" names the position a. "if C then A else B" is A if C is met, B otherwise. "nothing" places nothing. "R where possible" places R only at its positions where it can be chosen.
+- On a right side: "first x ≥ a for R where C" is the smallest position x ≥ a where C is met and R can be chosen, R and C being written with x (+∞ if there is none; without "where C", only R is required). "let y = a;" names the position a. "if C then A else B" is A if C is met, B otherwise, A and B being right sides or positions. "nothing" places nothing. "R where possible" places R only at its positions where it can be chosen.
 - A rule reads the line without what its own right side places for this p, nor what is on the line only because of that.
 - "reserved: E" means the generated script places E only where the right side of a rule requires it, and a requirement that comes back to that E itself through the rules is not a reason.
 - "start:" gives the state of the line at the absolute start of the program: what is under "user edit:" is added by user edits, what is under "not user edit:" is not.
+- The English rule files use these words: "E lasts d" is the rule "E → E on [l, l + d] and no E at l + d + ε". "E appears at x" is "E from x". "x is from the right as close as possible to a" is "x = first x ≥ a" for what is placed at x. "x verifies C" is "where C" at x. "E −d at x" is "E on [x − d, x)". "where it is possible" is "where possible". "a continuous E stretch of d" is an interval d long with E at every position of it, and "its end" is its right bound. "overlapping I" is having a position in I. "E is where C" is "E ↔ C".
 - "goals: G₁ ≫ G₂" means G₂ is only a tie-breaker of G₁, each goal being reached as much as possible. "(G₁, G₂)" groups goals whose order is not given.
 
 The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness.

@@ -5,6 +5,7 @@ goals: minimize "inactivity" ≫ (reach the presence ratio targets, reach the mi
 constraints:
 
 L = "no computer unlocked" and "no phone unlocked"
+T = task₁ or … or taskₙ, every task of the task tree
 
 - ("no computer unlocked" or "not on computer") and ("no phone unlocked" or "not on phone") ↔ "no screen"
 - "20s break" → "20s break" on [l, l + 20s] and no "20s break" at l + 20s + ε
@@ -32,6 +33,7 @@ L = "no computer unlocked" and "no phone unlocked"
 - "1h before bed" → "no screen"
 - "sleep" → "1h before bed" on [l − 1h, l) where possible
 - reserved: "20s break", "5min break", "15min break", "1h before bed", "sleep"
+- "inactivity" ↔ no T
 - constraints of a task tree, for example:
         - task A 100% → no task B
         - task A 80% → no task B or task B 20%

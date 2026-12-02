@@ -12,7 +12,7 @@ constraints:
 - For every i, where i is -infinity or the end of a continuous "20s break" stretch of 20 seconds that doesn't have a continuous "20s break" stretch of 20 seconds overlapping (i, i+20min], a "20s break" appears at t, where t is from the right as close as possible to i at least 20 minutes after it, verifies not ("no computer unlocked" and "no phone unlocked”).
 - For every i, where i is the end of a continuous "5min break" stretch of 5 minutes or a continuous "no screen" stretch of 15 minutes that doesn't have a continuous "5min break" stretch of 5 minutes or a continuous "no screen" stretch of 15 minutes overlapping (i, i+1h), a "5min break" appears at t, where t is from the right as close as possible to i at least 1 hour after it.
 - For every i, where i is the end of a continuous “no screen” stretch of 15 minutes that doesn't have a continuous "no screen" stretch of 15 minutes overlapping (i, i+2h), a "15min break" appears at t, where t is from the right as close as possible to i at least 2 hours after it.
-- Check to roll back: In the two previous rules, the 5 or 15 minute break placed at t must check one thing once. If at t or $t - \epsilon$ there is a ("no computer unlocked" and "no phone unlocked") period, then the first position p of the break is from the right as close as possible to the start of this period.
+- Check to roll back: In the two previous rules, the 5 or 15 minute break placed at t must check one thing, once per break to check. If at t or $t - \epsilon$ there is a ("no computer unlocked" and "no phone unlocked") period, then the first position p of the break is from the right as close as possible to the start of this period.
   If it is a “5min break”:
   - If $p - \epsilon$ is in ("no computer unlocked" and "no phone unlocked”), then the “5min break” is cancelled.
   - If a “15min break” ends up at p with those rules, then the “5min break” is cancelled.
@@ -23,6 +23,7 @@ constraints:
 - "1h before bed" -> “no screen”
 - "sleep" -> "1h before bed" -1h at l where it is possible
 - the three screen breaks, “1h before bed" and "sleep" are reserved to those rules: the scheduler can’t place them outside of those rules.
+- "Inactivity" is where there is no task.
 - constraints of a task tree, for example:
         - task A 100% -> no task B
         - task A 80% -> no task B or task B 20%
