@@ -32,16 +32,6 @@ Examples:
 - A & B → C 45% 3 units on the left
 - A or B → C 100% 2 units on the right of l or D 100% 3 units on the left
 
-Formal syntax of a set of rules:
-- An element written without a percentage is >0% on the left side and 100% on the right side. "no E" is E 0%. "N = expression" names a boolean expression.
-- A position is written from p, l, durations, ε and ±∞. "E at x" is E at the position x, "E on I" is E at every position of the interval I, and "no E on I" is E at no position of I.
-- On the left side: "E for ≥ d" is met at x if the largest continuous interval that meets E and includes x is at least d long. "end of E" is met at p if p is the right bound of a largest continuous interval that meets E. "−∞" is met at p = −∞. A left side that reads positions other than p reads the line without what its own right side places, nor what that implies through the rules.
-- l(E, x) is the left edge of the largest continuous interval that meets E and includes x: l is l(left side, p). "the E interval at x" is that interval (empty if E is not at x).
-- On the right side: "let x = the first possible position ≥ a for E where C" names the smallest position x ≥ a that meets C and where E at x can be chosen (+∞ if there is none; without "where C", C is always met). "if C then R₁ else R₂" places R₁ if C is met, R₂ otherwise. "nothing" places nothing. "R where possible" places R only at its positions where it can be chosen.
-- "reserved: E" means the generated script places E only where the right side of a rule requires it, and a requirement that comes back to that E itself through the rules is not a reason.
-- "start: state" gives the state of the line at the absolute start of the program.
-- "goals: G₁ ≫ G₂" means G₂ is only a tie-breaker of G₁.
-
 The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness.
 If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that chooses first is the closest to 0, and the one to the right if two positions are equally close to 0. If the solver hits a repeating cycle OR exceeds $N$ consecutive $\varepsilon$-steps at the same real coordinate, switch to small interval lengths chosen from the context.
 
@@ -109,3 +99,4 @@ To not hit memory limits, the most useless information gets deteriorated or remo
 - "no phone unlocked" at now line chip if and only if no phone logged in this account is unlocked
 - "not on computer" at now line chip if and only if every computer logged in this account that is unlocked is in mode "the user left", or if a 20s break is at the chip
 - "not on phone" at now line chip if and only if every phone logged in this account that is unlocked is in mode "the user left", or if a 20s break is at the chip
+
