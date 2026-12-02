@@ -127,6 +127,20 @@ class ScreenBreakChainPullBackTest {
     }
 
     @Test
+    fun a_5min_break_ending_up_inside_a_running_15min_break_is_cancelled() {
+        // User 2026-12-02: a 15min break runs 10:05–10:20; at 10:12 a past 5min break is added by hand (due 10:00, behind
+        // the line) and every device locks at that instant. *"since the 15min break ends up at now line, the 5min break
+        // that also ends up at now line is canceled"*: "ends up at p" is a 15min break AT p, not only one starting there.
+        val line = 72 * MIN
+        val running = BreakMachine.Active(DynamicPeriods.LABEL_15MIN, 65 * MIN, 80 * MIN)
+        val lock = listOf(Span(line, 90 * MIN))
+        val s = BreakMachine.initial(line, specs).copy(active = running, stretchStart = 65 * MIN, dues = mapOf(DynamicPeriods.LABEL_5MIN to listOf(60 * MIN)))
+        assertEquals(null, BreakMachine.dueOf(s, DynamicPeriods.LABEL_5MIN, lock, specs))
+        // No lock at t: no roll back, so nothing checks the 15min break — the 5min break starts at the line.
+        assertEquals(line, BreakMachine.dueOf(s, DynamicPeriods.LABEL_5MIN, emptyList(), specs))
+    }
+
+    @Test
     fun a_fresh_start_is_locked_since_minus_infinity() {
         // `default_scheduler_rules.md` *"start"*: every device locked on (−∞, +∞), and the 20s break's `i` = −∞. A first
         // moment at a screen: a 20s break at once, a 5min break an hour on, a 15min one two hours on.

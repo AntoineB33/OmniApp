@@ -18,7 +18,9 @@ Check here before assuming the code matches the docs.
   the 2026-12-01 wording:
   - **Check to roll back** (`BreakMachine.decide`): L at t − ε or at t moves a 5 or 15 minute break to
     `max(lock start, line)`. A 5min break is cancelled when p − ε is locked (due while already locked) or a 15min break
-    starts at p. The "lock longer than the break cancels it" rule (`cancels`) is removed: a 10-minute lock now pulls a
+    is at p (one already running there included: user, same day, *"since the 15min break ends up at now line, the
+    5min break that also ends up at now line is canceled"*; `default_scheduler_rules_math.md` back to `"15min break" at
+    u`). The "lock longer than the break cancels it" rule (`cancels`) is removed: a 10-minute lock now pulls a
     5min break to its start, and a 15min break due while locked starts at the line. A lock starting exactly at t is
     outside the open window, so a long one no longer cancels a break due at its first instant.
   - **i = −∞** for the 20s break: with no 20s break known, one is due at the line (`historyDues`). Until now a fresh

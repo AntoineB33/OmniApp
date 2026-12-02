@@ -44,7 +44,7 @@ import org.example.project.scheduler.domain.DynamicPeriods.Spec
  * - *"Check to roll back"* (5 and 15 minute breaks, once, [decide]): if L ("no computer unlocked" and "no phone
  *   unlocked") is at t − ε or at t, the break's first position p is `max(start of that period, line)`, and nothing is
  *   checked again there. A 5min break is then cancelled if p − ε is in L (the lock started behind the chip: a 5min
- *   break falling due while already locked) or a 15min break starts at p ([fifteenFrom]). The periods are the known
+ *   break falling due while already locked) or a 15min break is at p ([fifteenAt]). The periods are the known
  *   no-screen periods ahead ([chainsOf]) and a mode-2 stretch of the line; one a line at a screen is inside gave way
  *   ([lockAt]). Every due of the label falling in one period is met by the period's one break of it ([State.taken]).
  * - The left side, `no ("no screen" for ≥ 15min) on (i, i + gap)`: a pose due in a lock of 15 minutes or more that
@@ -259,16 +259,22 @@ object BreakMachine {
         val p = maxOf(at, start)
         if (label == LABEL_5MIN) {
             // *"If p − ε is in L"* (the lock started behind the chip) or *"a 15min break ends up at p"*: cancelled.
-            if (start < p || fifteenFrom(state, p, chains, specs)) return Decision(null, spent = q <= at)
+            if (start < p || fifteenAt(state, p, chains, specs)) return Decision(null, spent = q <= at)
         }
         // And nothing is checked again there.
         return Decision(p)
     }
 
-    /** A 15min break starts at [p]: one the line entered there, or the one the rules put there. */
-    private fun fifteenFrom(state: State, p: Long, chains: List<Span>, specs: List<Spec>): Boolean =
-        activesOf(state).any { it.label == LABEL_15MIN && it.startMillis == p } ||
-            (specs.any { it.label == LABEL_15MIN } && dueOf(state, LABEL_15MIN, chains, specs) == p)
+    /**
+     * A 15min break is at [p] (*"ends up at p"*, user 2026-12-02: one already running there counts): one the line is in,
+     * or the next one the rules put on `[start, start + 15min]` (closed: *"a '15min break' lasts 15 minutes"*).
+     */
+    private fun fifteenAt(state: State, p: Long, chains: List<Span>, specs: List<Spec>): Boolean {
+        if (activesOf(state).any { it.label == LABEL_15MIN && p in it.startMillis..it.endMillis }) return true
+        val spec = specs.firstOrNull { it.label == LABEL_15MIN } ?: return false
+        val start = dueOf(state, LABEL_15MIN, chains, specs) ?: return false
+        return p in start..(start + spec.durationMillis)
+    }
 
     /**
      * The lock (L) containing [t] ([periodAt]) — except one a line at a screen is inside: that period's "no screen" gave
