@@ -16,3 +16,5 @@ This file compiles answers to questions about the requirements. Those answers do
 - "inactivity" is not much defined in docs\scheduler\
 - Only goal 1 is said to come before the others. The English doesn't say how 2 and 3 compare, so the formal version groups them in parentheses.
 - If the scheduler places a 20s break starting at t, then [t, t+20s] is 20s break.
+- The startup state is not a user edit.
+- When the scheduler places a no screen period in the future, it uses “no computer unlocked” and “no phone unlocked”
