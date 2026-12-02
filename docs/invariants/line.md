@@ -38,6 +38,8 @@ generator's inputs, the generator, the two schedulers and the simulation); the f
   document holds a rule `timed.py` does not read; `TimedRulesGoldenTest.theDocumentAsItIsNowReads` checks that the
   current file's R1–R7 (`ruleTexts`) still read as the golden's. The generator stores the document with the rule
   blocks after R7 left out (`_first_rules`): (R10)–(R13) use constructs `timed.py` does not read yet.
+  Since 2026-12-02 the file is the user's prose with no labelled rules; the formal R1–R7 live only in the golden,
+  and `theDocumentAsItIsNowReads` has nothing to compare until labelled rules come back.
 - A right side may branch on a variable already bound (`if E at t then P else P`, nesting as `else if`), bind one to a
   position written (`let t' = max(l(E, t), now); P`) and place `nothing` (`NoPlacement` in the port: `Nothing` is
   Kotlin's). `(E, duration > 5min) at t` tests the length of E's interval containing t: (R5)/(R6)'s cancelled branch.

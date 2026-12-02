@@ -1,92 +1,20 @@
-# Optimization goals
-1. Minimize "inactivity" as much as possible. (Absolute priority over goals 2 and 3.)
-2. Reach the presence ratio targets as much as possible.
-3. Reach the minimum time targets as much as possible.
+# optimization goals
 
-# Percentage rules
-- "20s break", "5min break", "15min break", "no screen", "1h before bed", "sleep", "all computer shut", "all phone shut", "not on a computer", and "not on a phone" are always 100% (when present).
-- Task tree elements follow their task-tree percentage combinations, for example:
-  - task A can be: 100% (with task B 0%), or 80% (with task B 0% or task B 20%).
-  - task B can be: 100% (with task A 0%), or 20% (with task A 80%).
+- Minimize "inactivity" as much as possible. This optimization goal has absolute priority over the next ones.
+- Reach the presence ratio targets as much as possible.
+- Reach the minimum time targets as much as possible.
 
-# Duration constraints
-- "20s break": exact duration = 20s
-- "5min break": exact duration = 5min
-- "15min break": exact duration = 15min
-
-# Placement restrictions
-- "20s break": generated script may place only via rule (R4).
-- "5min break": generated script may place only via rule (R5).
-- "15min break": generated script may place only via rule (R6).
-- "1h before bed": generated script may place only via rule (R7).
-- "sleep": generated script may never place (user edits / mode rules only).
-
-# Element rules
-
-## Screen break induction (on [now, +∞))
-(R1) "20s break" 100% → "no screen" 100% at p on [now, +∞)
-(R2) "5min break" 100% → "no screen" 100% at p on [now, +∞)
-(R3) "15min break" 100% → "no screen" 100% at p on [now, +∞)
-
-## Screen break scheduling (on [now, +∞))
-(R4) "20s break" 100% & no ("20s break" 100%) in (r, r + 20min)
-     → first t >= max(r + 20min, now)
-       where not ("all computer shut" 100% & "all phone shut" 100%) at t
-         and non-contradicting user edits for [t, t + 20s):
-         "20s break" 100% on [t, t + 20s)
-
-(R5) ("5min break" 100% or ("no screen" 100%, duration >= 15min))
-     & no ("5min break" 100% or ("no screen" 100%, duration >= 15min))
-       in (r, r + 1h) [excluding self-placed]
-     → let t = first x >= max(r + 1h, now)
-               where non-contradicting user edits for [x, x + 5min);
-       if ("all computer shut" 100% & "all phone shut" 100%) at t then
-         if (("all computer shut" 100% & "all phone shut" 100%), duration > 5min) at t then
-           nothing
-         else
-           let t' = max(l("all computer shut" 100% & "all phone shut" 100%, t), now);
-           "5min break" 100% on [t', t' + 5min)
-       else
-         "5min break" 100% on [t, t + 5min)
-
-(R6) ("15min break" 100% or ("no screen" 100%, duration >= 15min))
-     & no ("no screen" 100%, duration >= 15min)
-       in (r, r + 2h) [excluding self-placed]
-     → let t = first x >= max(r + 2h, now)
-               where non-contradicting user edits for [x, x + 15min);
-       if ("all computer shut" 100% & "all phone shut" 100%) at t then
-         if (("all computer shut" 100% & "all phone shut" 100%), duration > 15min) at t then
-           nothing
-         else
-           let t' = max(l("all computer shut" 100% & "all phone shut" 100%, t), now);
-           "15min break" 100% on [t', t' + 15min)
-       else
-         "15min break" 100% on [t, t + 15min)
-
-In (R5) and (R6), a break placed at t where every computer and every phone is shut checks one thing: if that period
-is longer than the break, the break is cancelled; otherwise it is from the right as close as possible to the start of
-the period and to the chip, and neither the window nor the user edits are checked again at t'.
-
-## Bedtime preparation (on [now, +∞))
-(R7) "sleep" 100%
-     → "1h before bed" 100% on [l - 1h, l) ∩ [now, +∞)
-       where non-contradicting user edits
-
-## No screen
-(R10) "sleep" 100% → "no screen" 100% at p
-(R11) "1h before bed" 100% → "no screen" 100% at p
-(R12) ("all computer shut" 100% or "not on a computer" 100%)
-      & ("all phone shut" 100% or "not on a phone" 100%)
-      → "no screen" 100% at p
-(R13) "no screen" 100% placed by a user edit, by (R10) or by (R11)
-      → ("all computer shut" 100% or "not on a computer" 100%)
-        & ("all phone shut" 100% or "not on a phone" 100%) at p
-
-So a "no screen" the user stated ahead of the chip (a night, the hour before bed, a drawn period) is, by the leftmost
-operands of (R13), a period where every computer and every phone is shut: the "all computer shut" & "all phone shut" that
-(R4), (R5) and (R6) test ahead of the chip. A "no screen" a screen break induces ((R1)–(R3)) is not placed by a user edit,
-(R10) or (R11), so it brings nothing.
-
-## Task tree constraints (examples)
-(R8) task A 100% → task B 0%
-(R9) task A 80% → task B 0% or task B 20%
+constraints:
+- ("no computer unlocked" or "not on computer) and ("no phone unlocked" or "not on phone") -> "no screen"
+- a "20s break" lasts 20 seconds
+- a "5min break" lasts 5 minutes
+- a "15min break" lasts 15 minutes
+- For ever i, where i is the end of a "20s break" that doesn't have a "20s break" present in (i, i+20min), a "20s break" appears at t, if t is from the right as close as possible to i at least 20 minutes after it, and to the “now line” chip, verifies not ("no computer unlocked" and "no phone unlocked”) and doesn’t contradict user edits.
+- For every i, where i is the end of a "5min break" or 15 minute of "no screen" that doesn't have a "5min break" or a 15 minutes of "no screen" present in (i, i+1h), a "5min break" appears at t, if t is from the right as close as possible to i at least 1 hour after it.
+- For every i, where i is the end of a "15min break" or 15 minutes of “no screen” that doesn't have 15 minutes of "no screen" present in (i, i+2h), a "15min break" appears at t, if t is from the right as close as possible to i at least 2 hours after it, and to the “now line” chip, and doesn’t contradict user edits.
+- a 5 or 15 minute break placed at t by those rules must check one thing. If at t there is a ("all computer shut" and "all phone shut") period, then if this period is longer than the break the break is cancelled, otherwise the break is from the right as close as possible to the start of this period and to the “now line” chip. The check from the two previous rules must not be done again there.
+- "sleep" -> "1h before bed" -1h at l where it doesn’t contradict user edits and is on the right of the “now line” chip.
+- the three screen breaks, “1h before bed" and "sleep" can’t be placed by the scheduler outside of those rules.
+- constraints of a task tree, for example:
+        - task A 100% -> no task B
+        - task A 80% -> no task B or task B 20%
