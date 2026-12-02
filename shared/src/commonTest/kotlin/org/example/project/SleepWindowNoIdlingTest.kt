@@ -346,7 +346,7 @@ class SleepWindowNoIdlingTest {
 
     @Test
     fun the_wind_down_hour_retracts_at_a_line_still_at_a_screen() {
-        // default_scheduler_rules.md (R11) "1h before bed" → "no screen", and a mode-1 line is at a screen: the hour gives
+        // user rule 2026-10-01: "1h before bed" → "no screen", and a mode-1 line is at a screen: the hour gives
         // way AT the line exactly as the night does (user, 2026-11-30: the stretch spent at a screen does not keep the
         // label). Ahead of the line it still stands, laid whole — consequences.md: *"bed time is in 10 minutes … the next
         // 10 minutes are scheduled with '1h before bed'"* (the display reads it ]line; end]) — and nothing is DRAWN there.

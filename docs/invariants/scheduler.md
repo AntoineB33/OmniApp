@@ -268,7 +268,7 @@ model exists to prevent.
   `[now, its end)`, and the plan may then put a task at the line: what is left covering it is a layer
   period, whose default resilience is `1` and which prevents nobody.
   - **Every period that IS or CARRIES `no screen` retracts** (`SchedulerDomain.retractsAtLine` →
-    `PeriodKindConfig.isOrImpliesNoScreen`, user rule 2026-10-01; `default_scheduler_rules.md` (R10)/(R11)): a drawn
+    `PeriodKindConfig.isOrImpliesNoScreen`, user rule 2026-10-01; no longer in `default_scheduler_rules.md` since 2026-12-02): a drawn
     `no screen` period, its companions, and the period that carries one — a `sleep` window, the `before bed` hour,
     `inactivity` or an account kind once a rule gives it the companion. **No exception, the hour before bed included**
     (user, 2026-11-30: the stretch of it spent at a screen does not keep its label; 2026-11-29 → 11-30 it stood at
