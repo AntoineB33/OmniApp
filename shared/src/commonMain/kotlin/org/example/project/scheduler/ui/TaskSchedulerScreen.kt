@@ -147,7 +147,6 @@ import org.example.project.perf.Perf
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.domain.SchedulerDomain.VisibleOccurrence
-import org.example.project.scheduler.domain.TaskTreeSearch
 import org.example.project.scheduler.domain.TaskPathsDomain
 import org.example.project.scheduler.model.CellId
 import org.example.project.scheduler.model.CellListId
@@ -177,7 +176,6 @@ import org.example.project.ui.PRIORITY_COLUMN_MAX
 import org.example.project.ui.PRIORITY_COLUMN_MIN
 import org.example.project.ui.SheetColors
 import org.example.project.ui.ShortcutHint
-import org.example.project.ui.TaskTreeFindBar
 import org.example.project.ui.borderColor
 import org.example.project.ui.borderWidth
 import org.example.project.ui.fill
@@ -256,28 +254,7 @@ internal data class MoveDropTarget(
 )
 
 /**
- * PRD §4 Find & replace: what the Ctrl+F bar asks the tree to paint over its titles. Every hit of [query]
- * is shaded, and the one the bar is sitting on ([current]) is shaded more strongly — so the row the ↑/↓
- * arrows just revealed is told apart from its neighbours at a glance.
- *
- * Passed down whole rather than as a per-cell map: the ranges are cheap to recompute from a title, and a
- * map would have to be rebuilt on every keystroke for a tree the user is mostly not looking at.
- */
-internal data class TreeSearchHighlight(
-    val query: String,
-    val options: TaskTreeSearch.Options,
-    val current: TaskTreeSearch.Match?,
-)
-
-/** Every hit of [highlight] inside [title]; empty when nothing is being searched for. */
-private fun searchRangesIn(title: String, highlight: TreeSearchHighlight?): List<IntRange> {
-    if (highlight == null || highlight.query.isEmpty() || title.isEmpty()) return emptyList()
-    return TaskTreeSearch.ranges(title, highlight.query, highlight.options)
-}
-
-/**
- * PRD §4 Find & replace: [title] with every hit shaded, and [current] — the one the find bar is sitting on
- * — shaded more strongly. Falls back to the plain string when nothing matches, so a row outside the search
+ * [title] with every hit of a search shaded (the Search window's sub-trees). Falls back to the plain string when nothing matches, so a row outside the search
  * allocates no annotations at all.
  *
  * The empty title still renders as a single space, as it did before: a zero-width row would collapse the
@@ -286,7 +263,6 @@ private fun searchRangesIn(title: String, highlight: TreeSearchHighlight?): List
 private fun highlightedTitle(
     title: String,
     ranges: List<IntRange>,
-    current: IntRange?,
 ): AnnotatedString {
     val text = title.ifEmpty { " " }
     if (ranges.isEmpty()) return AnnotatedString(text)
@@ -294,12 +270,8 @@ private fun highlightedTitle(
         append(text)
         for (range in ranges) {
             if (range.first < 0 || range.last >= text.length) continue
-            val isCurrent = current != null && range.first == current.first && range.last == current.last
             addStyle(
-                SpanStyle(
-                    background =
-                        if (isCurrent) SheetColors.searchCurrentFill else SheetColors.searchMatchFill,
-                ),
+                SpanStyle(background = SheetColors.searchMatchFill),
                 range.first,
                 range.last + 1,
             )
@@ -534,8 +506,6 @@ internal fun CellListSection(
      * occurrence of a mirrored task is painted the same.
      */
     taskColors: Map<TaskId, Color>,
-    /** PRD §4 Find & replace: what the Ctrl+F bar wants shaded, or null while the bar is closed. */
-    searchHighlight: TreeSearchHighlight?,
     onTogglePriorityWeights: (CellListId) -> Unit,
     onOpenRelativePriority: (CellId) -> Unit,
     minTimeEditCellId: CellId?,
@@ -773,13 +743,7 @@ internal fun CellListSection(
             priorityLabel = priorityLabel,
             priorityColumnWidth = priorityColumnWidth,
             taskColor = cell.taskId?.let { taskColors[it] },
-            // The hits are shaded on the DISPLAYED title, so a cell being edited shows none: its draft is
-            // not what was searched, and the caret is the user's business.
-            searchRanges = if (isEditing) emptyList() else searchRangesIn(title, searchHighlight),
-            currentSearchRange =
-                searchHighlight?.current
-                    ?.takeIf { !isEditing && it.cellId == cellId && it.renderVia == renderVia }
-                    ?.let { it.start until it.end },
+            searchRanges = emptyList(),
             textOverflow = (cellTextPx[cellId] ?: 0) > priorityColumnPx,
             minMinutes = cell.taskId?.let { state.tasks[it]?.minimumMinutes } ?: 0,
             minTimeEditing = !pinned && minTimeEditCellId == cellId,
@@ -910,7 +874,6 @@ internal fun CellListSection(
                 visibleOrder = visibleOrder,
                 priorities = priorities,
                 taskColors = taskColors,
-                searchHighlight = searchHighlight,
                 onTogglePriorityWeights = onTogglePriorityWeights,
                 onOpenRelativePriority = onOpenRelativePriority,
                 minTimeEditCellId = minTimeEditCellId,
@@ -1812,7 +1775,6 @@ internal fun PriorityWeightWindow(
                             priorityColumnWidth = WEIGHT_WINDOW_TITLE_WIDTH,
                             taskColor = colorTaskId?.let { taskColors[it] },
                             searchRanges = emptyList(),
-                            currentSearchRange = null,
                             textOverflow = false,
                             minMinutes = taskId?.let { state.tasks[it]?.minimumMinutes } ?: 0,
                             minTimeEditing = false,
@@ -2494,7 +2456,6 @@ private fun RelativePriorityChainCell(
         priorityColumnWidth = columnWidth,
         taskColor = cell.taskId?.let { taskColors[it] },
         searchRanges = emptyList(),
-        currentSearchRange = null,
         textOverflow = titlePx > columnPx,
         minMinutes = 0,
         minTimeEditing = false,
@@ -2705,10 +2666,8 @@ internal fun TaskRow(
     priorityColumnWidth: Dp,
     /** This row's task's own colour, or null for a cell holding no coloured task (an empty placeholder). */
     taskColor: Color?,
-    /** PRD §4 Find & replace: the hits of the current query inside this row's title. */
+    /** The hits of the Search window's query inside this row's title (its sub-trees); empty elsewhere. */
     searchRanges: List<IntRange>,
-    /** The one hit the find bar is sitting on, when it is in this row. */
-    currentSearchRange: IntRange?,
     textOverflow: Boolean,
     minMinutes: Int,
     minTimeEditing: Boolean,
@@ -3418,7 +3377,7 @@ internal fun TaskRow(
                     ) {
                         Text(
                             modifier = Modifier.fillMaxWidth(),
-                            text = highlightedTitle(displayTitle, searchRanges, currentSearchRange),
+                            text = highlightedTitle(displayTitle, searchRanges),
                             style = textStyle,
                             softWrap = false,
                             overflow = TextOverflow.Clip,

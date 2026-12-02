@@ -107,7 +107,6 @@ internal fun NamingCell(
             priorityColumnWidth = width - 120.dp,
             taskColor = if (editing) null else taskColor,
             searchRanges = emptyList(),
-            currentSearchRange = null,
             textOverflow = false,
             minMinutes = 0,
             minTimeEditing = false,

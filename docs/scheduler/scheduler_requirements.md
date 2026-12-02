@@ -23,10 +23,11 @@ C can be:
 - 80% with only B
 
 There are "element rules". In an element rule, there are two sides:
-- The left side is a boolean expression manipulating element types and percentages, optionally constrained by the duration of the maximal continuous interval i that meets the expression (e.g., duration >= 15min).
-- The right side is an expression with "and", "or", and intervals of elements with percentages. The positions of those intervals are relative to p (a position where the left side is met), l (the left edge, bound or unbound, of the maximal continuous interval i containing p), or r (the right edge, bound or unbound, of i).
+- The left side is a boolean expression manipulating element types and percentages, optionally constrained by the duration of the maximal continuous interval i that meets the expression (e.g., duration >= 15min), and by the elements present on intervals relative to p, l or r, possibly for a minimum duration (e.g., no A on (r, r + 20min), no 15min of A in (r, r + 1h)).
+- The right side is an expression with "and", "or", and intervals of elements with percentages. The positions of those intervals are relative to p (a position where the left side is met), l (the left edge, bound or unbound, of the maximal continuous interval i containing p), r (the right edge, bound or unbound, of i), or the first position at or after one of those where a boolean expression holds (e.g., B 100% at the first position at or after r + 20min where C is absent). The right side can also depend on the elements present at one of those positions (if ... then ... else ...), use the left edge of the maximal continuous interval where a boolean expression holds that contains one of those positions, and place nothing (e.g., if D at r + 1h then nothing, else B 100% at the left edge of the maximal interval of C containing r + 1h).
 
 Element types may also have duration constraints specifying the exact or minimum length of every maximal continuous interval of that element.
+An element type can be reserved to the element rules: the generated script places it only where the right side of an element rule requires it.
 
 Examples:
 - A → B 100%
@@ -102,5 +103,5 @@ To not hit memory limits, the most useless information gets deteriorated or remo
 
 - "no computer unlocked" at now line chip if and only if no computer logged in this account is unlocked
 - "no phone unlocked" at now line chip if and only if no phone logged in this account is unlocked
-- "not on computer" at now line chip if and only if every computer logged in this account that is unlocked is in mode "the user left", or if 20s break is due
-- "not on phone" at now line chip if and only if every phone logged in this account that is unlocked is in mode "the user left", or if 20s break is due
+- "not on computer" at now line chip if and only if every computer logged in this account that is unlocked is in mode "the user left", or if a 20s break is at the chip
+- "not on phone" at now line chip if and only if every phone logged in this account that is unlocked is in mode "the user left", or if a 20s break is at the chip

@@ -580,8 +580,7 @@ internal class EchoedText(initial: String) {
  * bar: a press empties the bar ([onClear]). Always drawn, so the bar keeps its shape as it is typed in; set back and
  * deaf while the bar is empty and there is nothing to take away. Given as the field's `trailingIcon`.
  *
- * One drawing for every search bar of the app: [SearchBar] gives it, and a task cell that is its rectangle's bar. The
- * find bar's ✕ is another thing: it closes the bar.
+ * One drawing for every search bar of the app: [SearchBar] gives it, and a task cell that is its rectangle's bar.
  */
 @Composable
 internal fun SearchBarCross(text: String, onClear: () -> Unit) = CrossButton(enabled = text.isNotEmpty(), onClick = onClear)
@@ -592,7 +591,7 @@ internal fun SearchBarCross(text: String, onClear: () -> Unit) = CrossButton(ena
  * a parent. Set back and deaf while not [enabled], so what it stands in keeps its shape. Nine places drew a framed
  * one and seven a round one by hand; `OneTextFieldTest` keeps them from coming back.
  *
- * NOT the ✕ that closes a window (the head's, a tab's, the find bar's): another control, with the window's colours.
+ * NOT the ✕ that closes a window (the head's, a tab's): another control, with the window's colours.
  */
 @Composable
 internal fun CrossButton(enabled: Boolean = true, onClick: () -> Unit) {
@@ -614,7 +613,7 @@ internal fun CrossButton(enabled: Boolean = true, onClick: () -> Unit) {
  * whoever is under the bar; the focus leaving ends the session, so the next one starts from what the bar holds then.
  *
  * One answer for every search bar that keeps its text ([SearchBar]). NOT those whose Escape closes them — the task
- * picker's, a field that opens a Search window, the tree's find bar: there the key already has its meaning.
+ * picker's, a field that opens a Search window: there the key already has its meaning.
  */
 @Composable
 internal fun androidx.compose.ui.Modifier.revertsOnEscape(text: String, onRevert: (String) -> Unit): androidx.compose.ui.Modifier {

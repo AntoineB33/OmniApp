@@ -53,7 +53,7 @@ window, a period's, a category's, a notice — is the same thing with the same m
   used to replace it). "The edit window of timer A" and "of timer B" are two windows, and asking for B says
   nothing about being done with A. **Asking again for a subject whose window is open brings that window back**
   (`WindowFrameHost.present`) rather than opening a second on it. Held by `ObjectWindows` (`ui/WindowFrame.kt`),
-  one per kind in `App` (`taskEditWindows`, `weightWindows`, `alarmWindows`, …): the list of that kind's open
+  one per kind in `App` (`taskEditWindows`, `weightWindows`, …): the list of that kind's open
   windows, each under a frame id of its own (`TaskEdit#3`), cascaded off the centre. The one way to have two
   windows on ONE subject is the head's **duplicate** button (below). Nothing couples two kinds either: a click
   on a percentage no longer closes a relative-priority window. What still closes windows of a kind is a
@@ -931,7 +931,7 @@ means.
   field's `trailingIcon`): the Search window's bar, "Search a configuration" in both configuration windows, the
   actions section's "Search an action", the notification list's "Filter" and the task picker's "Find a task". Always
   drawn — set back and deaf while the bar is empty — so a bar keeps its shape as it is typed in. A new search bar
-  takes the same one. (The task tree's find bar has a ✕ of its own, which CLOSES the bar.)
+  takes the same one.
 - **Typing in a search bar brings the list under it back to its top** (user rule 2026-10-14; `ScrollsToTopWhenTyped`,
   for a `ScrollState` or a `LazyListState`): each of the bars above — the Search window's results, the actions
   section, the two configuration windows' lists, the History window's rows, the task picker's suggestions. Every change
@@ -943,7 +943,7 @@ means.
   plain list's restore waits up to three frames for the longer list to be laid out, a scroll being clamped to the
   height laid out. A new search bar's list calls it too. `ScrollsToTopWhenTypedTest`.
 - **What a search bar holds is highlighted in what it searches** (user rule 2026-11-02; `SearchDomain.matchRanges`, the
-  one answer: every hit of every term, words or "quoted phrases", case aside, in the tree's Ctrl+F shade): the Search
+  one answer: every hit of every term, words or "quoted phrases", case aside, in one yellow shade, `SheetColors.searchMatchFill`): the Search
   window's rows (name and detail, a task's title), and, by `HighlightsSearch` around them, the actions section and the
   two configuration windows' lists — read by the shared texts through `searchHighlighted` (a group's and a micro group's
   title, `ElementHeading`, `FrameButton`, `NoteText`, `ItemResultRow`, `HistoryTextLine`, a log entry's text). An editor
@@ -1037,7 +1037,7 @@ means.
   own gesture lets a secondary press through unconsumed for the bar's handler. Minimize gives the focus up if the
   focused window is among them; open restores and raises them in bar order and focuses the last — one focus change.
   The menu is a menu (`transientMenuDismissal`, non-focusable).
-- **Closing several windows at once goes through `WindowFrameHost.closeWindows`** — the bar's Reset and "close
+- **Closing several windows at once goes through `WindowFrameHost.closeWindows`** — the bar's ✕ and "close
   selection" both. It marks every one of them *closing* before the first close, so the focus each close hands on
   (`focusHeirOf`, `App`'s `focusAfterClose`) goes to a window that stays, or nowhere. A closed window leaves the
   stack only when it leaves composition, a frame later; a loop of plain closes handed the focus to a window of the
@@ -1046,8 +1046,7 @@ means.
 - **One action on several windows is ONE History Unit, undone from any window** (anomaly 2026-11-04: Ctrl+Z after the
   bar's Reset closed the calendar Reset had reopened, instead of putting the windows back). `App`'s `ViewHistoryRecorder`
   gathers what changes windows' layouts between `beginGroup` and `endGroup` into one `ExternalKeys.WINDOWS` unit (a group
-  that changed one window records that window's own): the bar's Reset — held open until the page's windows, reopened
-  frames later, are written — `closeWindows` ("close selection", and a close taking the windows opened from it, grouped
+  that changed one window records that window's own): the bar's ✕ — `closeWindows` ("close selection", and a close taking the windows opened from it, grouped
   with that close in `updatePlacementById`), "minimize selection" and "open selection" (`WindowFrameHost.grouped`, ended
   a few frames late: a reduce writes its row from the frame it is drawn in). The window bar is no window: its units
   (`ExternalKeys.WINDOW_BAR`) are app-wide, as the lateral menu's are — stamped with the window the focus was on, which
@@ -1055,19 +1054,12 @@ means.
 - **The lateral menu's scrolled content ends a bar's height lower** (`LateralMenu`'s bottom padding, `+
   MINIMIZED_BAR_HEIGHT`), always — so scrolled to the end, its last button clears the bar drawn over it, and
   the menu does not jump as the bar comes and goes.
-- **Reset (it was "Close all") is the bar's, at its right corner, and it puts back the DEFAULT layout** (user rule
-  2026-10-01) — every window closed (`closeWindows`), then, two frames later (once the closes have taken the windows
-  out of composition — reopened in the same frame a window would keep its old frame), **the window of the first window
-  button of the page's lateral menu, opened as that button opens it** (user rule 2026-11-04,
-  `CustomMenuButtons.firstWindowButton`, a folder's items included; none, and no window opens; it was the calendar
-  alone, and another page's Search window). The calendar's chrome is still written as `CALENDAR_RESET_CHROME`. It
-  replaced the lateral menu's "Close windows" (2026-09-24), which listed the lateral-menu windows by hand and
-  so never closed a per-object window, a copy or a notice. **It also reset the task tree window's placement** (until
-  the window was removed, 2026-11-11)
-  (user rule, 2026-09-30; `WindowBar(onReset)` in `App`): offset and size back to zero and the chrome to
-  `TASK_TREE_DEFAULT_CHROME`, so the tree reopens as on a first run — maximized, and un-maximizing gives the
-  default size, centred. The chrome is WRITTEN as the default, not cleared: `WindowChromeMemory.saved` answers
-  for any existing row, so a cleared row would reopen un-maximized.
+- **The bar's ✕, at its right corner, closes every window and opens none** (user rule 2026-12-01: *"Change the
+  "reset" button in the right side of the system tray to a cross button that closes every window"*) — `closeWindows`
+  over every registration, ONE History Unit ("Close every window"). It was "Reset" (2026-09-26 → 2026-12-01), which then
+  reopened the window of the page's first lateral-menu window button (`CustomMenuButtons.firstWindowButton`, removed
+  with it); before that "Close all", and before that the lateral menu's "Close windows" (2026-09-24), which listed the
+  lateral-menu windows by hand and so never closed a per-object window, a copy or a notice.
 
 ### Focus on closing and on coming back
 
@@ -1305,7 +1297,7 @@ The account's data is shared, of course — an alarm edited in one copy shows in
   `org.example.project.ui.OutlinedTextField`, Material's plus `Modifier.leavesEditOnEnter` — and every window draws
   it: **never import `androidx.compose.material3.OutlinedTextField` by name**, which opts a file out of the rule. A
   bare `BasicTextField` wears the modifier itself, LAST in its chain. Last is the precedence: a preview key event
-  runs from the outside in, so a field with an Enter of its own (a tree cell, the Search bar, find & replace, a
+  runs from the outside in, so a field with an Enter of its own (a tree cell, the Search bar, a
   picker) answers first. A field of several lines keeps Enter as its new line; a chord is not Enter.
 - **A task cell's Edit Mode rectangle is no window and no `Popup`** (`task-tree.md`, *The selection and Edit Mode*): a
   layer of the content area, over every window, gone with the session. No frame, no tab, no place kept.
@@ -1342,7 +1334,7 @@ The account's data is shared, of course — an alarm edited in one copy shows in
     whatever stood in front of it (2026-09-20). Naming a *closed* companion is the opposite bug — an id that
     is not in the stack reads as the top, which would pin the pair over every window.
   - **A press in the companion is a press in the pair**: it goes through the first window's `onRaise` (so
-    `App` stamps `activeHistoryWindow` and raises it), and the companion then takes the focus back, being
+    `App` stamps `SchedulerState.focusedWindow` and raises it), and the companion then takes the focus back, being
     the innermost window the press landed in — that is what keeps the keyboard it claims.
 - **Asking again for a window that is already open brings it back** (`WindowFrameHost.present`: out of the
   reduce bar, to the top, into the focus) — **the reduce bar's chip included**, which raised without

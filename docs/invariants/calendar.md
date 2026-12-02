@@ -518,7 +518,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   The lock's centring fraction and the reminder stack's anchor read the same instant, or the line is not the
   one on screen.
 - **The NOW-LINE ITSELF goes two steps further: it is placed below the second AND between pixels, in the DRAW
-  phase, off its own frame sampler** (`hourOfDayExact`, `nowLineOffsetPx`, `rememberNowLineHour`) — *"the $now line$ moves continuously forward in time"*. The
+  phase, off its own frame sampler** (`hourOfDayExact`, `nowLineOffsetPx`, `rememberFrameNowMillis`) — *"the $now line$ moves continuously forward in time"*. The
   split is the whole of it, and it is the same one ADR 0009 makes everywhere else: **what is DERIVED from the
   clock** (every band, panel, projection and cull) is a function of the app's **quantized** display instant,
   because each new value re-runs an O(visible window) pass; **the line** is one number, so it is sampled on
@@ -830,7 +830,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
     the edit, `scheduler.md` § *An EDIT never plans inside its reducer*). The periods are read as the line left them
     (`afterCrossings`). `stripRecordsUnderPeriod` still runs after the commit and now finds nothing under a period of
     the user's; the engine-start strip of what the OS log says was no screen time is unchanged.
-  - **A pattern's configuration SAYS its exceptions** (`docs/scheduler_input_requirements.md`, last paragraph: *"When
+  - **A pattern's configuration SAYS its exceptions** (`docs/scheduler_input_requirements.md`, removed 2026-10-17, last paragraph: *"When
     an orange outlined block/chip becomes blue outlined, that means that the configuration that created this orange
     outlined block/chip gets an 'exception' info"*; anomaly 2026-10-11: *"I modified the occurrence of 'Sleep' at
     11/10/2026, but I don't see the exception info"*). The exception was always STORED — the Sleep schedule skips the
@@ -920,7 +920,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   flag), applied at once rather than at the next engine start; in the period's own unit (`withStrippedRecordsInUnit`), so one Ctrl+Z brings the stripped work back. A **dragged** period re-applies it only where the period is the **user's** — a fill-laid break or
   sleep band moving is not the user saying they were not working.
 - **ANY BLOCK CAN BE DRAGGED — EXCEPT A SCREEN BREAK AHEAD OF THE LINE — AND IT THEN GETS A BLUE OUTLINE**
-  (`docs/scheduler_input_requirements.md`, 2026-10-10: *"All blocks can be dragged, except screen breaks at t > now
+  (`docs/scheduler_input_requirements.md`, removed 2026-10-17; 2026-10-10: *"All blocks can be dragged, except screen breaks at t > now
   line"*: the band's `movable` and `calendarMoveOf` both refuse a break that has not wholly elapsed; user rule 2026-10-07; anomaly 2026-10-06 *"I
   tried to drag a past 15min screen break but I couldn't"*). The blocks that had no object behind them — a screen
   break, the Sleep band, the hour before bed — were the exception list; there is none now:
@@ -1113,8 +1113,8 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   bar's primitive (expand the way in as ONE unit, then select), never a fresh selection path.
 - **`firstTaskOccurrence` is where "the first occurrence" is decided**, and `null` is a real answer, not an
   error path — a panel outlives the cell that laid it (panels are not per-tree), so it may name a detached
-  parent, a task §4's blank title deleted, or a task another tree owns. The walk is `TaskTreeSearch.matches`'
-  — depth-first, **each LIST visited once** (a mirrored sub-tree is one list under many parents) — and it
+  parent, a task §4's blank title deleted, or a task another tree owns. The walk is
+  depth-first, **each LIST visited once** (a mirrored sub-tree is one list under many parents) — and it
   skips a blank-titled cell entirely: that cell is the deleted one, and the reveal could not expand it
   anyway. The one place that says "not in the task tree" is the handler, once, for every one of those cases.
 - **"add…" OPENS THE SEARCH WINDOW OF WHAT CAN GO AT THE RIGHT-CLICK** (user rule 2026-10-01; `App.openCalendarAddSearch`,
@@ -1384,7 +1384,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   other fields that should have this right-click menu"*). ONE menu (`NudgeMenu`), wherever the field is drawn:
   "Add to the calendar"'s start and end (its end's LENGTH too, to the second: `LENGTH_NUDGE_MILLIS`, a step leaving no
   length not taken), "Blocks on the calendar"'s start and end, the element window's "Begins"/"Ends" time, the period
-  window's, the panel window's "Begins"/"Ends" and the reminder tag's "Time" (`HmTextNudgeMenu`: text held until
+  window's, the panel window's "Begins"/"Ends" and the reminder tag's "Time" (`TimeTextNudgeMenu`: text held until
   Save). A field that holds an INSTANT steps the instant, its date carried past midnight; one that holds only a time
   on a fixed day steps round the clock. A field with no time in it (blank, half-typed, mixed) opens nothing.
 - **Every one of those time fields says the SECOND, `HH:MM:SS`** (user rule 2026-10-14: *"The time fields must also

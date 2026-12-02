@@ -4520,7 +4520,7 @@ private fun SearchTaskRow(
     val titlePx = if (shownTitle.isEmpty()) 0 else textMeasurer.measure(shownTitle, bodyStyle).size.width
     val columnWidth = with(density) { titlePx.toDp() }.coerceIn(PRIORITY_COLUMN_MIN, PRIORITY_COLUMN_MAX)
     val columnPx = with(density) { columnWidth.toPx() }
-    // The query's hits in the title, drawn the way the tree's Ctrl+F draws its own.
+    // The query's hits in the title, shaded behind each hit.
     val match = LocalSearchMatch.current
     val hits = remember(result.title, query, match) { SearchDomain.matchRanges(result.title, query, match) }
     // "Row layout": the row's share of its parent, read off the cell the row's figures reach — the relative-priority
@@ -4571,7 +4571,6 @@ private fun SearchTaskRow(
             priorityColumnWidth = columnWidth,
             taskColor = taskColor,
             searchRanges = if (editing) emptyList() else hits,
-            currentSearchRange = null,
             textOverflow = layout == null && titlePx > columnPx,
             minMinutes = live?.minimumMinutes ?: 0,
             minTimeEditing = minTimeEditing && live != null,
@@ -4994,7 +4993,6 @@ internal fun TaskIdentityRow(
                 priorityColumnWidth = PRIORITY_COLUMN_MIN,
                 taskColor = item.taskColor,
                 searchRanges = emptyList(),
-                currentSearchRange = null,
                 textOverflow = false,
                 minMinutes = 0,
                 minTimeEditing = false,

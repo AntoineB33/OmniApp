@@ -181,16 +181,4 @@ class GlobalItemsTest {
             CustomMenuButtons.globalSearchConfig(search.copy(config = kept.encode()), claude),
         )
     }
-
-    /** User rule 2026-11-04: the window bar's Reset opens the first window button of the page's menu; none, no window. */
-    @Test
-    fun reset_opens_the_first_window_button_of_the_menu() {
-        val folder = CustomMenuButton("f1", "", "Folder", folder = true)
-        val inFolder = CustomMenuButton("b3", "Search", "timers Search", parent = "f1")
-        val controls = listOf(CustomMenuButtons.GLOBAL_MUTE, CustomMenuButton("d-Voice", "", "", control = "Voice"))
-        assertEquals("b3", CustomMenuButtons.firstWindowButton(controls + folder + inFolder)?.id, "a folder's item counts")
-        assertEquals("g-search", CustomMenuButtons.firstWindowButton(CustomMenuButtons.DEFAULTS)?.id)
-        assertEquals(null, CustomMenuButtons.firstWindowButton(controls + folder))
-        assertEquals(null, CustomMenuButtons.firstWindowButton(emptyList()))
-    }
 }

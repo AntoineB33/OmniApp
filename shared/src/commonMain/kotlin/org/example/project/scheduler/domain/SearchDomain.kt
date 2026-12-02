@@ -2096,7 +2096,7 @@ object SearchDomain {
          */
         /**
          * User rule 2026-11-04, the search bar's right-click menu: **only what the bar holds with its case**
-         * ([matchCase]) **and as whole words** ([wholeWord]) — the task tree's find bar's two options, read the same
+         * ([matchCase]) **and as whole words** ([wholeWord]) — read the same
          * way ([queryOptions], [matchesWith]); filters, so an element that does not match is no result, and only what
          * matches is highlighted ([matchRanges]). Off by default, and in a configuration stored before them.
          */
@@ -2258,7 +2258,7 @@ object SearchDomain {
             get() = taskOnCalendar != Tri.Any || taskBoxesFrom != null || taskBoxesUntil != null ||
                 periodOnCalendar != Tri.Any || periodBoxesFrom != null || periodBoxesUntil != null
 
-        /** The search bar's filters ([matchCase], [wholeWord], [regex]) as a find bar holds them. */
+        /** The search bar's filters ([matchCase], [wholeWord], [regex]) as [TaskTreeSearch.ranges] reads them. */
         val queryOptions: TaskTreeSearch.Options get() = TaskTreeSearch.Options(matchCase, wholeWord, regex)
 
         /** Whether the bars are matched against the rows' names alone, as before "Where to search" ([searchIn]). */
@@ -6146,8 +6146,8 @@ object SearchDomain {
      */
     /**
      * User rule 2026-11-04: whether [row], which the case-blind search found for [query], still answers it with the bar's
-     * [match] filters ([Filters.matchCase], [Filters.wholeWord]), read as the task tree's find bar reads them
-     * ([TaskTreeSearch.ranges]): **the query is ONE phrase** ([matchPhrase]), in a name as in a log entry's whole text —
+     * [match] filters ([Filters.matchCase], [Filters.wholeWord]), read by
+     * [TaskTreeSearch.ranges]: **the query is ONE phrase** ([matchPhrase]), in a name as in a log entry's whole text —
      * never its terms one by one (anomaly 2026-11-04: both on, "A at " listed and highlighted a log entry for a lone "A").
      */
     fun matchesWith(row: Result, query: String, match: TaskTreeSearch.Options, claudeLogs: ClaudeLogCatalog = ClaudeLogCatalog.EMPTY): Boolean {

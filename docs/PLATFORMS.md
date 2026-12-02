@@ -42,7 +42,7 @@ Two different questions, answered in two different places:
 | Ctrl+click (disjoint multi-select) | Ctrl+click | — (no equivalent on a phone) |
 | Undo / Redo | `Ctrl+Z`, `Ctrl+Y` / `Ctrl+Shift+Z`, or the window bar's **⋮** menu | The window bar's **⋮** menu (right of Reset) |
 | Selection & position history | `Alt+←/→`, `Shift+Alt+←/→` | — **no on-screen control yet** (see *Open gaps*) |
-| Copy / cut / paste tree text, find (`Ctrl+F`), keyboard navigation (arrows, Tab, Enter, Delete) | Keyboard | Partly: "copy task id" is in the cell menu; the rest needs a keyboard (*Open gaps*) |
+| Copy / cut / paste tree text, keyboard navigation (arrows, Tab, Enter, Delete) | Keyboard | Partly: "copy task id" is in the cell menu; the rest needs a keyboard (*Open gaps*) |
 | Timer countdown "+10 s"-style nudge menu | Right-click a countdown field | Type the digits (the nudge is an accelerator) |
 | Search filter "pick this option alone" | Right-click the option | Tick the boxes (an accelerator) |
 | Hover hints (shortcut hints, resize cursors) | Shown on hover | None — touch has no hover; nothing depends on them |
@@ -77,7 +77,7 @@ Two different questions, answered in two different places:
 These make a touch-only device less capable than a computer, and need a product decision rather than a port:
 
 1. **The selection/position history has no on-screen control** (Undo / Redo do: the window bar's ⋮ menu).
-2. **Tree editing commands that only a keyboard reaches**: paste, cut, find & replace, Tab/indent, Delete, arrow
+2. **Tree editing commands that only a keyboard reaches**: paste, cut, Tab/indent, Delete, arrow
    navigation, Ctrl+click (Shift+click has the selection's dots).
 4. **"The app is in focus" off the desktop** is still the window's own flag, which a menu or drop-down inside the
    app turns off — so a notification firing while one is open brings the unfocused-notif window up there too

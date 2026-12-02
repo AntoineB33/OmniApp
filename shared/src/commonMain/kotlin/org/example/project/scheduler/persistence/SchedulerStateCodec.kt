@@ -2756,7 +2756,7 @@ private sealed interface PersistedDelta {
     data class ToggleExpand(val cellId: String) : PersistedDelta
 
     /**
-     * PRD §4 Find & replace: the whole expansion set on both sides of revealing a search hit. New in
+     * The whole expansion set on both sides of revealing a row ([org.example.project.scheduler.state.SchedulerIntent.RevealCell], PRD §8 "go to task tree"). New in
      * 1.6.0 — a history written by an older build simply has none of these, and every older unit still
      * decodes, since this is a new [PersistedDelta] subtype and not a field on an existing one.
      */

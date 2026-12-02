@@ -113,7 +113,7 @@ data class KeyboardShortcutGroup(
  * within a group).
  */
 /**
- * The chord spellings a **control** duplicates: the find bar's arrows and ✕, the deep-copy window's accept.
+ * The chord spellings a **control** duplicates: the task picker's Enter and Escape, the deep-copy window's accept.
  * Each of those buttons names its chord in a hover bubble ([ShortcutHint]), and the keyboard-shortcuts window
  * lists the same chord a few lines below — so the spelling exists once and both read it, exactly as the
  * system-wide block reads its own off [GlobalShortcutBindings].
@@ -123,11 +123,7 @@ data class KeyboardShortcutGroup(
  */
 object ControlChords {
     const val ENTER = "Enter"
-    const val SHIFT_ENTER = "Shift + Enter"
     const val ESCAPE = "Escape"
-
-    /** The find bar's replacement: Enter *while the replace field holds the keyboard*, not the bar's Enter. */
-    const val ENTER_IN_REPLACE_FIELD = "Enter (in the replace field)"
 }
 
 object KeyboardShortcutCatalog {
@@ -174,10 +170,6 @@ object KeyboardShortcutCatalog {
                     KeyboardShortcut("Backspace / Delete", "Empty the selected cells (a blank title is what deletes)"),
                     KeyboardShortcut("Ctrl + A", "Select every visible cell"),
                     KeyboardShortcut(
-                        "Ctrl + F",
-                        "Open the find & replace bar — pressed again, it re-selects what is in the field",
-                    ),
-                    KeyboardShortcut(
                         "Ctrl + C / Ctrl + X",
                         "Copy the selected sub-trees whole, however deep — Ctrl + X also empties them",
                     ),
@@ -197,18 +189,6 @@ object KeyboardShortcutCatalog {
                     KeyboardShortcut("Shift + Tab", "Commit and move up"),
                     KeyboardShortcut("Ctrl + Enter", "Break the line inside the cell"),
                     KeyboardShortcut("Escape", "Cancel — every cell the session touched reverts"),
-                ),
-            ),
-            KeyboardShortcutGroup(
-                title = "Find & replace bar",
-                note = "While the tree's Ctrl + F bar holds the keyboard. It searches the whole tree, " +
-                    "collapsed rows included, and replacing renames the task — so every cell pointing at " +
-                    "it follows.",
-                shortcuts = listOf(
-                    KeyboardShortcut(ControlChords.ENTER, "Go to the next match"),
-                    KeyboardShortcut(ControlChords.SHIFT_ENTER, "Go to the previous match"),
-                    KeyboardShortcut(ControlChords.ENTER_IN_REPLACE_FIELD, "Replace the current match"),
-                    KeyboardShortcut(ControlChords.ESCAPE, "Close the bar and hand the keyboard back to the tree"),
                 ),
             ),
             KeyboardShortcutGroup(

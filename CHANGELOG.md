@@ -26,6 +26,13 @@ Check here before assuming the code matches the docs.
     (`internal/set-fcm-secret.ps1`), replacing the `$(cat …)` line that stored its own text on Windows.
   No state, no migration. Client rebuild only for the first two; the third is a script.
 
+### The window bar's "Reset" is a ✕ that closes every window — 2026-12-01
+
+- User: *"Change the "reset" button in the right side of the system tray to a cross button that closes every window."*
+  The bar's right corner draws ✕; a press closes every window (one History Unit, "Close every window") and no longer
+  reopens the page's first lateral-menu window. `WindowBar(onReset)` and `CustomMenuButtons.firstWindowButton` are gone.
+  No state, no migration. Client rebuild only.
+
 ### The weight table is rows — 2026-12-01
 
 - User: *"Yes, weights table"* (turning the non-row blocks of the actions section into rows, *"when it can be rows it
@@ -41,6 +48,15 @@ Check here before assuming the code matches the docs.
   and doesn't appear in the system tray"*): that click opens a pop-up window (`WeightsPopup`), and `popups.md` §
   *Vocabulary* defines the word. Then (*"do both"*): a relative-priority chain cell's percentage opens the same pop-up,
   and the default sub-tree's percentages open the template's table in a pop-up window (`PriorityWeightWindow(popup)`).
+
+### Ctrl+F removed — 2026-12-01
+
+- User: *"remove Ctrl+F"*. The task tree's Find & replace bar went with it, since Ctrl+F was its only way in:
+  `ui/TaskTreeFindBar.kt`, its state in `TaskTreeView`, the tree's match shading (`TreeSearchHighlight`, the
+  "current hit" fill), `SchedulerIntent.ReplaceTaskTitles`, `TaskTreeSearch.matches` / `replace*`, and the
+  "Find & replace bar" group of the keyboard-shortcuts window. Kept: `TaskTreeSearch.Options` / `ranges` (the Search
+  window's bars) and `RevealCell` with its persisted `SetExpandedDelta` (§8 "go to task tree"). PRD §4's *Find &
+  replace* section is gone. Finding a task is the Search window.
 
 ### Taken out of a tree is not deleted; a task's actions wipe it out — 2026-12-01
 

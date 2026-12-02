@@ -336,7 +336,6 @@ object SchedulerReducer {
             is SchedulerIntent.AddSubTask -> reduceAddSubTask(state, intent.cellId)
             is SchedulerIntent.CollapseSubtrees -> reduceCollapseSubtrees(state, intent.cellId, intent.keepLevels)
             is SchedulerIntent.RevealCell -> reduceRevealCell(state, intent.cellId, intent.ancestors)
-            is SchedulerIntent.ReplaceTaskTitles -> reduceReplaceTaskTitles(state, intent.titles)
             is SchedulerIntent.SetCellTitle -> commitDelta(state, setCellTitleDelta(state, intent.cellId, intent.title))
             is SchedulerIntent.AssignTaskId -> commitDelta(state, assignTaskIdDelta(state, intent.cellId, intent.taskId))
             is SchedulerIntent.CreateTask -> createTaskDelta(state, intent.title)?.let { commitDelta(state, it) } ?: state
@@ -2372,14 +2371,14 @@ object SchedulerReducer {
     }
 
     /**
-     * PRD §4 Find & replace: put the row a search hit sits on on screen, then select it.
+     * PRD §8 "go to task tree": put a row on screen, then select it.
      *
-     * Every collapsed ancestor along the hit's own path is expanded in ONE [SetExpandedDelta] — walking the
-     * hits with ↑/↓ would otherwise stack a separate expand/collapse unit per level per hit, and Ctrl+Z
-     * would spend a dozen presses climbing back out of the navigation before undoing anything the user did.
+     * Every collapsed ancestor along the row's own path is expanded in ONE [SetExpandedDelta] — one
+     * expand/collapse unit per level would have Ctrl+Z spend a dozen presses climbing back out of the jump
+     * before undoing anything the user did.
      *
-     * Opening the find bar over a cell being edited is a §4 Forced Exit, exactly as [reduceToggleExpand]
-     * treats a click on another cell's arrow.
+     * A jump over a cell being edited is a §4 Forced Exit, exactly as [reduceToggleExpand] treats a click on
+     * another cell's arrow.
      */
     private fun reduceRevealCell(
         state: SchedulerState,
@@ -2410,59 +2409,6 @@ object SchedulerReducer {
             next,
             SetSelectionDelta(before = next.selection, after = after),
             HistoryCategory.Selection,
-        )
-    }
-
-    /**
-     * PRD §4 Find & replace ("replace all"): rename every task in [titles], as one history unit.
-     *
-     * Each rename goes through [applySetCellTitle] on one of the task's own cells — the very primitive
-     * Rename mode uses — so occurrences, the title index and the tombstone rule (a task with records/panels
-     * keeps its title and unbinds the cell instead) all behave exactly as they do when the title is typed.
-     *
-     * A replacement that consumes a whole title leaves a blank one, and §4's "the blank title is what
-     * deletes" then applies: the post-edit cleanup runs, and the selection is carried off any cell it
-     * collected. That sweep is skipped entirely when nothing was blanked, so a plain rename never collects
-     * unrelated empty cells the user left sitting mid-list.
-     */
-    private fun reduceReplaceTaskTitles(
-        state: SchedulerState,
-        titles: Map<TaskId, String>,
-    ): SchedulerState {
-        if (titles.isEmpty() || state.editSession != null) return state
-        val before = state.captureTree()
-        var next = state
-        var blanked = false
-        for ((taskId, title) in titles) {
-            val task = next.tasks[taskId] ?: continue
-            if (task.title == title) continue
-            val cellId =
-                task.occurrences.firstOrNull { SchedulerDomain.isSelectableCell(next, it) } ?: continue
-            if (title.isEmpty()) blanked = true
-            next = applySetCellTitle(next, cellId, title)
-        }
-        val cleaned = if (blanked) evaluatePostEditCleanup(next) else next
-        val after = cleaned.captureTree()
-        if (before == after) return state
-        val selectionAfter =
-            if (blanked) {
-                adjustSelectionAfterRemovedCells(
-                    beforeCleanup = next,
-                    afterCleanup = cleaned,
-                    selection = state.selection,
-                )
-            } else {
-                state.selection
-            }
-        return commitDelta(
-            state,
-            EmptyCellsDelta(
-                treeBefore = before,
-                treeAfter = after,
-                selectionBefore = state.selection,
-                selectionAfter = selectionAfter,
-                label = "Replace in titles",
-            ),
         )
     }
 
@@ -7512,7 +7458,7 @@ internal data class PanelDelta(
 }
 
 /**
- * PRD §4 Find & replace: the whole expansion set before/after revealing a search hit. One unit for the
+ * The whole expansion set before/after revealing a row (PRD §8 "go to task tree"). One unit for the
  * whole path, unlike [ToggleExpandDelta] which is one cell — see [SchedulerReducer.reduceRevealCell].
  */
 internal data class SetExpandedDelta(

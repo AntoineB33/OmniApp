@@ -93,8 +93,8 @@ class KeyboardShortcutsCatalogTest {
     }
 
     /**
-     * The fixed chords a control duplicates ([ControlChords] — the find bar's arrows and ✕, the deep-copy
-     * window's accept) are spelled once and read by both the button and the catalogue. A constant that is no
+     * The fixed chords a control duplicates ([ControlChords] — the task picker's Enter and Escape, the
+     * deep-copy window's accept) are spelled once and read by both the button and the catalogue. A constant that is no
      * longer listed means the window and a hover bubble have started describing two different chords.
      */
     @Test
@@ -102,9 +102,7 @@ class KeyboardShortcutsCatalogTest {
         val listed = KeyboardShortcutCatalog.fixedGroups.flatMap { group -> group.shortcuts.map { it.keys } }
         listOf(
             ControlChords.ENTER,
-            ControlChords.SHIFT_ENTER,
             ControlChords.ESCAPE,
-            ControlChords.ENTER_IN_REPLACE_FIELD,
         ).forEach { chord -> assertTrue(chord in listed, "\"$chord\" is hinted on a button but never listed") }
     }
 

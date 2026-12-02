@@ -125,7 +125,6 @@ have one today:
 | Control | Chord |
 | --- | --- |
 | lateral menu "Look away now" / "Switch task" / "I'm away" / "I'm back" | the account's binding of the matching `GlobalShortcut` |
-| find bar ↓ / ↑ / ✕ / Replace | `Enter` / `Shift + Enter` / `Escape` / `Enter` in the replace field |
 | deep-copy window "copy" | `Enter` |
 
 Two rules keep the bubble from becoming a second source of truth:

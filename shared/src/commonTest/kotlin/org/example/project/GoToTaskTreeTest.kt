@@ -19,7 +19,7 @@ import org.example.project.scheduler.state.SchedulerState
  * What is pinned here is the lookup and what the reveal then does with it: the FIRST occurrence is the
  * tree's own reading order (not "some cell holding the task"), a mirrored task answers with the path that
  * reaches its first row, a task no cell holds answers `null` (which is what raises the error message), and
- * the pair feeds [SchedulerIntent.RevealCell] — the find bar's primitive — which expands the way in and
+ * the pair feeds [SchedulerIntent.RevealCell], which expands the way in and
  * selects the row.
  */
 class GoToTaskTreeTest {
@@ -50,7 +50,7 @@ class GoToTaskTreeTest {
      *   Pie            <- deep, under Apple
      * Banana
      * ```
-     * Nothing is expanded: the lookup must see the whole tree, exactly as the find bar's walk does.
+     * Nothing is expanded: the lookup must see the whole tree.
      */
     private fun tree(): SchedulerState {
         var s = SchedulerState.empty()

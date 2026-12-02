@@ -44,11 +44,6 @@ internal object SheetColors {
     val grid = Color(0xFFDADCE0)
     val cellBackground = Color.White
     /**
-     * The "on" fill of a latching toggle (the find bar's). **Not** a task cell's selection, which has its own
-     * two greys ([selectedFill], [mainSelectionFill]).
-     */
-    val selectionFill = Color(0xFFE8F0FE)
-    /**
      * User rule 2026-11-16: *"a very light gray for rows I hover with the mouse that are not selected"* — lighter than
      * both selection greys, so a hovered row never reads as selected ([hoverLook]).
      */
@@ -72,10 +67,8 @@ internal object SheetColors {
     val overflowArrow = Color(0xFFD93025)
     /** PRD §3 / §5: background of a cell or column while it is being drag-moved — darker than both selection greys. */
     val moveDragFill = Color(0xFFBDC1C6)
-    /** PRD §4 Find & replace: shading behind every hit of the Ctrl+F query inside a title. */
+    /** Shading behind every hit of the Search window's query inside a title. */
     val searchMatchFill = Color(0xFFFFF2A8)
-    /** …and behind the one hit the find bar is currently sitting on. */
-    val searchCurrentFill = Color(0xFFFFB74D)
 }
 
 /**

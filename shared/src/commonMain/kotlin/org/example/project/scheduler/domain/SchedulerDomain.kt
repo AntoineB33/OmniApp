@@ -355,11 +355,9 @@ object SchedulerDomain {
      * PRD §8 "go to task tree": the **first** cell showing [taskId], or `null` when no cell does.
      *
      * "First" is the tree's own reading order — the first row the user would see once the ancestors are
-     * expanded — so the walk is depth-first and **visits each LIST once**, the same walk (and the same
-     * reason) as [org.example.project.scheduler.domain.TaskTreeSearch.matches]: a sub-list belongs to the
+     * expanded — so the walk is depth-first and **visits each LIST once**: a sub-list belongs to the
      * task id, so a mirrored sub-tree is ONE list under many parents and re-entering it per occurrence is
-     * exponential. The two are kept apart only because a search hit is a range inside a title and this is a
-     * task; neither walks anything the other does not.
+     * exponential.
      *
      * `null` is a real answer, not an error path: a panel outlives the cell that laid it (panels are not
      * per-tree, §7), so it may name a **detached parent**, a task blanked by §4's deletion, or a task

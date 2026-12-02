@@ -44,8 +44,8 @@ class OneTextFieldTest {
 
     @Test
     fun every_cross_is_the_one_cross() {
-        // The cross itself; a tab's close on its fill colour and the head's; the find bar's close; a relation's label.
-        val own = setOf("CompactSection.kt", "WindowFrame.kt", "TaskTreeFindBar.kt", "TaskRelationsWindow.kt")
+        // The cross itself; a tab's close on its fill colour and the head's; a relation's label.
+        val own = setOf("CompactSection.kt", "WindowFrame.kt", "TaskRelationsWindow.kt")
         assertEquals(emptyList(), found(own) { "\"✕\"" in it && "WindowHeadButton(" !in it }, "a ✕ drawn by hand")
     }
 }

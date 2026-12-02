@@ -1445,30 +1445,18 @@ sealed interface SchedulerIntent {
     data object SelectAllVisibleCells : SchedulerIntent
 
     /**
-     * PRD §4 Find & replace: bring the cell a search hit sits on **on screen** and select it — every
-     * ancestor along [ancestors] (outermost first, as
-     * [org.example.project.scheduler.domain.TaskTreeSearch.Match.ancestors] recorded it) is expanded in one
-     * history unit, so walking the hits never buries Ctrl+Z under a pile of expand/collapse units.
+     * PRD §8 "go to task tree": bring a cell **on screen** and select it — every ancestor along [ancestors]
+     * (outermost first, as [org.example.project.scheduler.domain.SchedulerDomain.firstTaskOccurrence] records
+     * them) is expanded in one history unit, so a jump never buries Ctrl+Z under a pile of expand/collapse units.
      *
      * The last ancestor is the occurrence the row is rendered under, which is what the selection's
-     * `renderVia` is set to — a mirrored cell must highlight in the copy the find bar navigated to, not in
+     * `renderVia` is set to — a mirrored cell must highlight in the copy the jump navigated to, not in
      * some other one.
      */
     data class RevealCell(
         val cellId: CellId,
         val ancestors: List<CellId> = emptyList(),
     ) : SchedulerIntent
-
-    /**
-     * PRD §4 Find & replace ("replace all"): rename each task in [titles] to its new title, as ONE Main
-     * history unit.
-     *
-     * Renaming here means exactly what Rename mode means — the **task's** title changes, so every cell
-     * pointing at it follows. Keying by task is what keeps a mirrored task from being rewritten once per
-     * occurrence. Each rename runs through the same primitive typing a title does, so a replacement that
-     * empties a title deletes the cell by §4's ordinary rule ("the blank title is what deletes").
-     */
-    data class ReplaceTaskTitles(val titles: Map<TaskId, String>) : SchedulerIntent
 
     /**
      * PRD §4/§13 Copy (Ctrl+C): write the selected cells' **task ids** to the (system) clipboard, in the bare

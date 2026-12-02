@@ -154,7 +154,7 @@ handful of categories, each a click to open: Open or remove from the list, Notes
 | a second gym task like this one | "A copy." | edit task › **Copy, create & delete** › Duplicate |
 | send the branch as text | "Copy, with what's under it." | right-click › **deep copy** (or edit task › Copy, create & delete › Deep copy) |
 | write why I do it | "A note." | edit task › **Notes (md elements)** |
-| 300 tasks: where is "dentist"? | "Lists are made in Search." | left-side menu **Search**, type "dentist": each row says its path (or Ctrl+F in the tree) |
+| 300 tasks: where is "dentist"? | "Lists are made in Search." | left-side menu **Search**, type "dentist": each row says its path |
 | a word typed anywhere in the actions | "I'll type what I want." | edit task, type "minimum" in the actions' bar: its category opens on it |
 
 *Fixed 2026-11-28:* a task's window listed its 32 actions in one column, past the 15 rows a node may hold: they are

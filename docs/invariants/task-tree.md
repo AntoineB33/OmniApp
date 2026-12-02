@@ -195,13 +195,13 @@ root of a task tree, child of the first task element."* — and, of the trees an
   `adjust` and `FormulaCoherence` alike): at `ratio(inner) / ratio(outer)`, its nearest targeted ancestor. So one
   evolution may give a task and the tasks inside it a target, as the default does.
 - **Edited in rows only** (user rule 2026-11-19: *"I only want rows in the 3 sections of any Search window"*;
-  `PresenceEvolutionRows`): the task group's "Presence ratio target" holds six rows — the **evolutions** (a field whose
+  `EvolutionRows`): the task group's "Presence ratio target" holds six rows — the **evolutions** (a field whose
   Search window lists every evolution — anomaly 2026-11-20, nothing excluded by default; those given to the group's tasks first, then those relative to one of them, then the rest (`involvementGroups`, by the sort `SortKey.EvolutionInvolvement` over the tasks of `Filters.involvementOf`, both configurations the field opens with, `evolutionsFieldConfig`, listed in its ▾'s "Currently on" — never an order no configuration says) —, its added elements list showing: what is added there, A, is what
   the rows below edit, the rows SELECTED there too — anomaly 2026-11-20, `onSelectedAdded`, held once the window closes until another is selected or the list changes; "New" makes one for the group's tasks and adds it), the **tasks that get it** (a field whose added
   elements are A's tasks), **relative to** (a field listing the tasks above every task of A, with a "parent distance
   [n]" row at the top), the **time periods**, the **formula**, the **categories** (a field whose added elements are the
   categories A carries). Then each incoherence, a row. "Minimum length target" is rows too: the time periods and the
-  formula, written as ONE formula on the added tasks (`MinimumFormulaRows`).
+  formula, written as ONE formula on the added tasks (`EvolutionRows` too, since 2026-11-20).
 - **Incoherent formulas stop both schedulers** (`FormulaCoherence`): read at every breakpoint and between them, never
   at now (so time passing never changes the verdict). Over 100 % relative to one task at an instant; under 100 % with
   nothing else under it to take the rest; a ratio outside [0, 1]; two evolutions giving one task a target relative to
@@ -356,7 +356,7 @@ root of a task tree, child of the first task element."* — and, of the trees an
   `firstTaskOccurrence` is that answer, said as a disabled row here and as the `MessagePopup` notice on the
   calendar (`EditMenuRowActions`, the one carrier: no actions ⇒ no menu at all, which is every **title
   suggestion** — a title several tasks share names no one task to go to). Three things it must not become: it
-  goes through **`RevealCell`** like §8's "go to task tree" and the find bar, never a fresh selection path; the
+  goes through **`RevealCell`** like §8's "go to task tree", never a fresh selection path; the
   secondary press is **consumed** by `contextMenuModifier`, so opening the menu never also *picks* the id under
   it; and the reveal follows the surface's own `state`/`onIntent`, so in a Search sub-tree and the §4
   template it lands on that window's rows — which is why it is named "go to task" and not "go to task tree".
@@ -552,14 +552,14 @@ the menu's "deep copy") and the bare **task-id reference** `taskIdReferenceText`
   and so is inside by construction. The press is never consumed, so a press on another cell commits here and
   selects there. Never a per-surface outside-click handler, and never `CancelEdit` — a stray click must not
   throw the draft away. A field whose edit mode is its FOCUS (the task-tree name field with its menus, every
-  search bar, the Find & replace bar) goes through the same observer: `rememberFocusOutsidePressEditor` /
+  search bar) goes through the same observer: `rememberFocusOutsidePressEditor` /
   `leaveFocusOnOutsidePress` clear the focus on a press outside — a press on something that takes no focus
   (a window's background, the calendar) otherwise leaves the caret, and the menus, where they were.
 - **The session survives; the FOCUS follows the keyboard.** `LocalTreeKeyboardOwned` (published by
   `TaskTreeView` from its own `keyboardOwned`) is what the edited cell reads: it takes the caret while this
   tree owns the keyboard and gives it back when it does not, so keystrokes aimed at the window the user just
   went to never land in the rename they left open — and coming back puts the caret straight back in it. A
-  composition local, like `LocalTransientPopupHost`, so all three drawings of the tree get it at once; never a
+  composition local, like `LocalTransientMenuHost`, so all three drawings of the tree get it at once; never a
   flag each surface has to remember to pass on. Losing focus on its own (a chord moving focus, no press) never
   ends the session — only a press outside does (above).
 - **A Mode pick hands the caret back to the field — every pick, the current mode included**
@@ -728,23 +728,6 @@ need some navigations in a tree of rows."* (`TakenOutVsWipedTest`.)
   links and presses; undone in reverse, so Ctrl+Z brings it all back. "Deleted" in the app means this, and a deleted
   task is listed nowhere.
 
-### Find & replace (Ctrl+F)
-
-→ PRD §4. `TaskTreeSearch` is the whole of it; the bar (`ui/TaskTreeFindBar.kt`) is Compose-only state, like
-the calendar's zoom — a search is a way of looking at the tree, never a fact about it.
-
-- **The walk covers the WHOLE tree, and visits each LIST once.** A find over the visible rows would miss
-  every collapsed one; and a sub-list belongs to the task id, so a mirrored sub-tree is *one* list under
-  many parents — re-walking it per occurrence is exponential. Each match carries the path that reached it.
-- **A match is a range inside one title**, and a mirrored task is a row of its own — but **Replace All is
-  keyed by TASK**, once each: replacing means renaming (`applySetCellTitle`, the Rename-mode primitive), so
-  every cell pointing at the task follows. A replacement that empties a title deletes by §4's ordinary rule.
-- **Revealing a match is ONE history unit** (`SetExpandedDelta` over the whole expansion set), never one
-  `ToggleExpandDelta` per level. And **typing does not jump** — every jump is a selection unit, and
-  `Alt+←` would have to walk back one per keystroke. The shading is the live feedback.
-- The bar is a **sibling** of the tree, not a child, so the tree's `onPreviewKeyEvent` never sees what is
-  typed in it — and the tree's selection-keyed refocus effect must skip while the bar holds the keyboard.
-
 ### Task colours
 
 → ADR 0013. `TaskColorSpace` is the whole of the rule, `TaskHueMemo` holds the previous answer and the
@@ -842,7 +825,7 @@ disagreeing about what colour a task is.
 - **THE SELECTION IS SAID IN THE BACKGROUND: a grey, and a darker grey for the main selection** (same rule,
   reversing "the outline alone" — that existed only to keep a full-row tint visible, and there is none now).
   `SheetColors.selectedFill` / `mainSelectionFill`; `moveDragFill` is darker than both and wins while a cell
-  is dragged. `SheetColors.selectionFill` (the blue) is the find bar's latching-toggle fill and nothing else.
+  is dragged.
 - **A ROW UNDER THE POINTER THAT IS NOT SELECTED WEARS A VERY LIGHT GREY** (user rule 2026-11-16, *"Add a very light
   gray for rows I hover with the mouse that are not selected, and increase a little bit the gray level of selected
   rows"*): `SheetColors.hoverFill`, lighter than both selection greys (darkened the same day), through ONE rule —
@@ -1009,7 +992,7 @@ suggestions before it was ever entered.
   cell's gestures in the form that fits — select, walk, open (`Enter`), `Ctrl+C`, the §13 menu's
   task entries — and never grows into an Edit Mode. Every action goes through the handler the rest of the app
   already has (`taskEditWindows`, the one `goToTaskTree`, `deepCopyWindows`, `categoryWindows`,
-  `periodKindWindows`, `alarmWindows`, `reminderWindows`): the window adds no second path to any of them.
+  `openElementSearch` for a period kind, an alarm or a reminder): the window adds no second path to any of them.
 - **The title prevails over the path** (`TaskResultRowLayout`): the title is measured first against
   everything but the logo and the thinnest path box, and the path box gets the rest. A `Row` cannot express
   this — it measures unweighted children first, which is the opposite priority.
@@ -1126,7 +1109,7 @@ suggestions before it was ever entered.
   which emits the very lambdas its default row draws — the kind is `rowLeading`, the path `afterTitle`, the logo
   `rowTrailing`, the share of the parent `RelativePriorityDomain.cellShare` — so a part is never drawn by a second code.
   With a layout the title is uncut (no column width, no red arrow) and every task row of the list scrolls sideways
-  through ONE `ScrollState`, each at least as wide as the widest row's parts (`TaskRowLayout.minWidth`, reported by
+  through ONE `ScrollState`, each at least as wide as the widest row's parts (`RowLayout.minWidth`, reported by
   `onPartsWidth`), so the bands line up and `HorizontalScrollThumb` under the list scrolls them all. Empty = the default
   row below, unchanged.
 - **A task row IS the tree's cell code** (`SearchTaskRow` → `TaskRow`, with two slots the tree leaves empty:
@@ -1505,8 +1488,8 @@ suggestions before it was ever entered.
     search bar, when pressing escape, it should revert the search bar content to when the user entered edit mode"*;
     `Modifier.revertsOnEscape`, one answer for the Search window's bar, the actions section's, the two configuration
     windows' and the notification filter's). The text is remembered at the focus's arrival and forgotten when it
-    leaves; Escape with nothing changed is not consumed. NOT the task picker's bar nor the tree's find bar, whose
-    Escape closes them.
+    leaves; Escape with nothing changed is not consumed. NOT the task picker's bar, whose
+    Escape closes it.
   - **A group of notifications has "Calendar": a calendar window showing them as chips** (user rule 2026-10-13;
     `AddedAction.NotificationCalendar`, `AddedActionHandlers.onOpenNotificationsCalendar`,
     `CalendarNotificationsTest`). A set action, so it stands once, in the widest group of notifications — the group
@@ -1576,7 +1559,7 @@ suggestions before it was ever entered.
   - **The actions section has its own added elements and its own actions over them** (user rule 2026-11-13, the use
     case *"right-click on the element with the 'list of parents' field and select 'add' … right-click on the background
     of the action section, select 'show the actions'"*; `AddedActionList`, `ACTIONS_SECTION_OWN`, `ActionSectionHost`,
-    `ActionContextsEditor`, `ActionContextsTest`). A row of the section has the row menu ("add", "add and remove the
+    `ContextPairs`, `contextPairRows`, `ActionContextsTest`). A row of the section has the row menu ("add", "add and remove the
     others"): it is added to **the section's own list** (`Kind.Action` rows, by key; one whose row is gone is not
     listed), kept with the window under `<window>/actions` (`Config.inside`: its added rows, its own actions section's
     bar and open rows — the rows open in the section itself stay `Config.toggledActionRows`, two lists, two sets). The
@@ -1985,7 +1968,7 @@ suggestions before it was ever entered.
   field that opens a Search window (`PopupSearchField`), the task link window's. What differs from one to the next is
   its modifier alone (width, focus, the keys it gives a meaning), `cross = false` until a field's window is open, and
   `escapeReverts = false` where Escape closes what the bar stands in. A task cell that is its rectangle's bar draws the
-  cross itself; the tree's find bar is another control. **No file names Material's `OutlinedTextField`** but
+  cross itself. **No file names Material's `OutlinedTextField`** but
   `EnterLeavesField.kt`, the app's own field (anomaly 2026-11-14: the ▾ pop-up's bar did, and was a taller field with
   no cross); it takes `keyboardActions`, so none needs to.
 - **EVERY CONFIGURATION OF THE ▾ TREE IS ROWS OF ONE HEIGHT** (user rule 2026-11-14: *"I want every element has rows
@@ -2011,7 +1994,7 @@ suggestions before it was ever entered.
   filter back to "any", a row off a list, a sorting method, a date, a parent, a quota's row — is `CrossButton`: round,
   grey, set back and deaf while disabled; never `FrameButton("✕")`, never a `Text("✕")` with its own click. The cross
   that CLOSES A WINDOW is another control, `WindowHeadButton` (a window's head and a pop-up's, `SearchPopupHead`); a
-  tab's and the find bar's stay their own. A list of choices to pick ONE from is `ChoiceDropDown` (the alert's sound
+  tab's stays its own. A list of choices to pick ONE from is `ChoiceDropDown` (the alert's sound
   and the recurrence unit were drawn by hand). Two faces stay hand-drawn, each for a reason the shared one cannot
   give yet: the edit menu's mode selector (its list must not take the focus) and the sleep time's (no frame, never the
   keyboard).
@@ -2387,7 +2370,7 @@ until it is applied to a real cell.
 - **The window IS the task tree — the same code, not the same look.** `scheduler/ui/TaskTreeView.kt` is the
   ONE tree, drawn **three times**: by `TaskSchedulerScreen` over the account's state, by
   `ui/DefaultSubtreeWindow.kt` over `projectDefaultSubtree()`, and by `ui/SearchWindow.kt` over
-  `projectSearchSubtree()`. So it has every gesture, Ctrl+F included, and the **full five-entry §13 menu**. A second
+  `projectSearchSubtree()`. So it has every gesture and the **full five-entry §13 menu**. A second
   implementation is what shipped before, and it silently lacked the menu entirely. Add a tree feature in
   `TaskTreeView` and all three get it.
 - **Nothing is dropped but the switch is added**: the percentage (the row's share **within the template**) and

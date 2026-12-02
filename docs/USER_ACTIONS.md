@@ -51,7 +51,6 @@ of them.
 | Copy / paste sub-trees | `Ctrl+C` (task ids: mirrors), `Ctrl+X` (whole sub-tree as readable text), right-click → **deep copy** (choose depth, ids, weights, minimum, text, excluded titles); `Ctrl+V` on one cell | Duplicate last quarter's client template |
 | Fold a branch | Expand arrows; right-click → **collapse sub-trees** | |
 | Keep an alternative arrangement | Add another task directly under the global root (a second tree), weight 0 until wanted | "Summer plan" tree, switched on in July by giving it weight |
-| Find & replace titles | `Ctrl + F` in the tree; chevron for Replace / Replace All | "Applications" → "Job applications" everywhere |
 | Delete a task | Empty its title (`Backspace` / `Delete` on the selected cells) | Drop "Portfolio" |
 
 ## 3. Say how much each thing matters
@@ -162,7 +161,7 @@ Open **Calendar**. The planner has already filled the week; nothing is pressed.
 
 | Question | Where |
 | --- | --- |
-| Where is task X in the tree? | Search (kind *task*): title + path; right-click → **go to task tree**; or `Ctrl+F` in the tree |
+| Where is task X in the tree? | Search (kind *task*): title + path; right-click → **go to task tree** |
 | What is this block on the calendar? | Hover bubble; edit… → task |
 | When is task X planned next / where did it go? | Task → **Go to calendar**, **Blocks on the calendar** |
 | What did I do last week? | Calendar, past days |

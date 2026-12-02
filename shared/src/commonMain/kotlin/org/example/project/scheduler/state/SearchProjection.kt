@@ -10,7 +10,7 @@ import org.example.project.scheduler.model.CellListId
  * swapped in for the tree's. No synthetic list: an edit there is an edit to the live tree with no translation,
  * and a move into the sub-tree's top level is an ordinary move into that list.
  *
- * Everything the tree navigates by — the visible order, `Ctrl+A`, the arrow keys, Ctrl+F's walk — reads
+ * Everything the tree navigates by — the visible order, `Ctrl+A`, the arrow keys — reads
  * [SchedulerState.rootListId], so re-rooting is the whole of what makes them follow the window's rows. Two root
  * walks must NOT follow it, and neither does:
  *  - [org.example.project.scheduler.domain.SchedulerDomain.pruneDetachedTree] seeds from

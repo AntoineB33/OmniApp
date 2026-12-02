@@ -29,7 +29,7 @@ internal fun HighlightsSearch(query: String, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalSearchHighlight provides query, LocalSearchMatch provides TaskTreeSearch.Options(), content = content)
 }
 
-/** [text] with every hit of [query] shaded as the tree's Ctrl+F shades its own ([SearchDomain.matchRanges]). */
+/** [text] with every hit of [query] shaded as a task's title is shaded in the Search window's sub-trees ([SearchDomain.matchRanges]). */
 internal fun highlightedText(text: String, query: String, match: TaskTreeSearch.Options = TaskTreeSearch.Options()): AnnotatedString {
     val ranges = SearchDomain.matchRanges(text, query, match)
     if (ranges.isEmpty()) return AnnotatedString(text)

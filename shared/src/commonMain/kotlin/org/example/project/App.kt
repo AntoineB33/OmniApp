@@ -458,8 +458,6 @@ private fun windowsText(layouts: Map<String, String?>): String = org.example.pro
 /** [windowsText]'s reverse; empty for nothing readable. */
 private fun windowsOf(text: String?): Map<String, String?> = org.example.project.scheduler.persistence.WindowLayoutText.readMany(text)
 
-/** The calendar's chrome after the window bar's Reset: maximized, not reduced (user rule 2026-10-01). */
-
 /** How many frames a group of window changes stays open after its action ([WindowFrameHost.grouped]). */
 private const val GROUP_FRAMES: Int = 3
 
@@ -2273,8 +2271,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             }
         }
         // PRD §8/§13 "go to task tree": select the cell showing the task — [at] when the caller knows which one
-        // (a Search row's path), else the first — expanding whatever hides it (RevealCell, the find bar's own
-        // primitive), and bring the TREE WINDOW to the user: opened if closed, back from the window bar if
+        // (a Search row's path), else the first — expanding whatever hides it (RevealCell), and bring the TREE WINDOW to the user: opened if closed, back from the window bar if
         // reduced, on top, focused. "Going to" the tree is the tree becoming the focused surface, which is also
         // what re-arms its keyboard.
         //
@@ -6168,34 +6165,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 isGlobal = { it in globalWindows },
                 canBeGlobal = { lateralWindowOf(it) != null },
                 onSetGlobal = { ids, on -> setWindowsGlobal(ids, on, record = true) },
-                // Reset is the DEFAULT layout (user rule 2026-10-01): every window closed, then (user rule 2026-11-04)
-                // the window of the first window button of the page's lateral menu, as that button opens it — none,
-                // and no window opens. The task tree's and the calendar's placements go back to a first run's too
-                // (centred, default size, maximized), for when they are next opened.
-                onReset = reset@{
-                    // The bar's group (one History Unit, anomaly 2026-11-04) is held until the page's windows, which
-                    // open frames later, are written too.
-                    viewHistory.beginGroup("Reset the windows")
-                    val first = CustomMenuButtons.firstWindowButton(menuButtons)
-                    if (page != OmniPage.TaskScheduler) {
-                        engineScope.launch {
-                            repeat(2) { withFrameNanos { } }
-                            first?.let(::onMenuButtonClicked)
-                            repeat(GROUP_FRAMES) { withFrameNanos { } }
-                            viewHistory.endGroup()
-                        }
-                        return@reset
-                    }
-                    engineScope.launch {
-                        // The closes take the windows out of composition first. Reopened in the same frame, the
-                        // calendar would never leave it and would keep its old frame — and its own close would
-                        // never be seen.
-                        repeat(2) { withFrameNanos { } }
-                        first?.let(::onMenuButtonClicked)
-                        repeat(GROUP_FRAMES) { withFrameNanos { } }
-                        viewHistory.endGroup()
-                    }
-                },
                 onUndo = { vm.dispatch(SchedulerIntent.Undo) },
                 onRedo = { vm.dispatch(SchedulerIntent.Redo) },
             )

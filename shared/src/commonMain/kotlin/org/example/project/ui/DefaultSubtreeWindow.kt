@@ -42,7 +42,7 @@ import org.example.project.scheduler.ui.TaskTreeView
  * **It IS the task tree** — not a copy of it, the same [TaskTreeView] the account's own tree is drawn by,
  * over the state [projectDefaultSubtree] makes of the template. So it has the task tree's rows and chrome,
  * its percentage and minimum-time columns, its Edit Mode and naming menus, its selection and keyboard, its
- * drag-move, its Ctrl+C/X/V and Ctrl+F, and — the reason this window exists in this shape at all — its full
+ * drag-move, its Ctrl+C/X/V, and — the reason this window exists in this shape at all — its full
  * PRD §13 right-click contextual menu: *start this task now*, *edit*, *copy*, *deep copy*, *add default
  * sub-tree*. The one thing added is a **switch per non-empty row**, in its own column after the minimum time.
  *

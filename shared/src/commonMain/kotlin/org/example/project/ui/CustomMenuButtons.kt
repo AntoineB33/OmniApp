@@ -1111,13 +1111,6 @@ object CustomMenuButtons {
         return kept.copy(page = page).encode()
     }
 
-    /**
-     * User rule 2026-11-04: **the window the window bar's Reset opens: the first item of [buttons] (a page's menu, in
-     * its order) that is a window's button**, a folder's included; none, and Reset opens no window.
-     */
-    fun firstWindowButton(buttons: List<CustomMenuButton>): CustomMenuButton? =
-        buttons.firstOrNull { !it.folder && it.control == null && it.action == null && it.windowId.isNotBlank() }
-
     fun withConfigsFrozen(buttons: List<CustomMenuButton>, configOf: (windowId: String) -> String?): List<CustomMenuButton> =
         buttons.map { button ->
             if (button.config != null || button.global) button else configOf(button.windowId)?.let { button.copy(config = it) } ?: button

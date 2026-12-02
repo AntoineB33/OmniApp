@@ -2389,15 +2389,14 @@ private fun Modifier.unplaced(active: Boolean): Modifier =
  * that one, a line under the two ([WindowTabGroups]); drawn at the app ROOT, over the lateral menu, so a window
  * reduced while the menu is open is not filed behind it.
  *
- * A tab is a taskbar's ([WindowFrameHost.onTabClicked]); its ✕ closes its window outright. **Reset**, at the bar's
- * right corner, closes every window at once (it was "Close all", and before that the lateral menu's "Close
- * windows") and then does [onReset] — `App` puts the task tree window back to its default placement there.
+ * A tab is a taskbar's ([WindowFrameHost.onTabClicked]); its ✕ closes its window outright. **The bar's own ✕**, at
+ * its right corner, closes every window at once and opens none (user rule 2026-12-01; it was "Reset", which then
+ * reopened the page's first window, before that "Close all", and before that the lateral menu's "Close windows").
  */
 @Composable
 fun WindowBar(
     host: WindowFrameHost,
     modifier: Modifier = Modifier,
-    onReset: () -> Unit = {},
     onUndo: () -> Unit = {},
     onRedo: () -> Unit = {},
     /**
@@ -2543,19 +2542,17 @@ fun WindowBar(
                 }
             }
             Text(
-                text = "Reset",
+                text = "✕",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .padding(horizontal = 6.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    // Every window closed at once ([WindowFrameHost.closeWindows]).
+                    // Every window closed at once ([WindowFrameHost.closeWindows]), as ONE History Unit
+                    // (anomaly 2026-11-04, [WindowFrameHost.grouped]).
                     .clickable {
-                        // ONE History Unit (anomaly 2026-11-04): the closes and the page's windows put back, which
-                        // [onReset] may finish frames later ([WindowFrameHost.grouped]).
-                        host.grouped("Reset the windows") {
+                        host.grouped("Close every window") {
                             host.closeWindows(host.registrations)
-                            onReset()
                         }
                     }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -2566,7 +2563,7 @@ fun WindowBar(
 }
 
 /**
- * The "⋮" right of the bar's Reset (user request 2026-10-04): Undo and Redo on screen — the only way to reach them
+ * The "⋮" right of the bar's ✕ (user request 2026-10-04): Undo and Redo on screen — the only way to reach them
  * without a keyboard (`docs/PLATFORMS.md`). Each entry is the chord's own intent, so it walks what Ctrl+Z / Ctrl+Y
  * walk: the changes made in the focused window. The menu STAYS OPEN, so "undo" three times is three clicks; it
  * leaves like any menu, on the first press outside it (`popups.md`).

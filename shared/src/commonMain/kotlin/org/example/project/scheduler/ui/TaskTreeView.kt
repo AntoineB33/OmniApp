@@ -64,8 +64,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -73,7 +71,6 @@ import kotlinx.coroutines.launch
 import org.example.project.perf.Perf
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.SchedulerDomain.VisibleOccurrence
-import org.example.project.scheduler.domain.TaskTreeSearch
 import org.example.project.scheduler.model.CellId
 import org.example.project.scheduler.model.CellListId
 import org.example.project.scheduler.model.TaskId
@@ -88,7 +85,6 @@ import org.example.project.scheduler.state.SelectionNavigate
 import org.example.project.ui.TaskHueMemo
 import org.example.project.ui.TaskPalette
 import org.example.project.ui.rememberTaskHues
-import org.example.project.ui.TaskTreeFindBar
 import org.example.project.ui.isModifierKey
 import org.example.project.ui.LocalTransientMenuHost
 import org.example.project.ui.LocalWindowFrameHost
@@ -97,8 +93,8 @@ import org.example.project.ui.verticalScrollWithBar
 
 /**
  * **The task tree.** Everything the tree *is* — the rows and their chrome, Edit Mode and its naming menus,
- * the selection and its keyboard, drag-move, the §13 contextual menu, Ctrl+C/X/V, the min-time field and the
- * Ctrl+F find bar — lives here, and only here.
+ * the selection and its keyboard, drag-move, the §13 contextual menu, Ctrl+C/X/V, the min-time field —
+ * lives here, and only here.
  *
  * It exists as its own composable because the app draws the task tree **three times**, each over a different
  * [SchedulerState] with its intents wrapped differently, and nothing else:
@@ -259,27 +255,12 @@ internal fun TaskTreeView(
     // how Edit Mode's Escape reverts a cell to its pre-edit text). Null when no input is open.
     var minTimeEditOriginal by remember { mutableStateOf<Int?>(null) }
 
-    // PRD §4 Find & replace: the Ctrl+F bar's own state. Compose-only, like the calendar's zoom — a search
-    // is a way of looking at the tree, not a fact about it, so none of this is persisted or synced.
-    var findOpen by remember { mutableStateOf(false) }
-    var findQuery by remember { mutableStateOf(TextFieldValue()) }
-    var findReplacement by remember { mutableStateOf(TextFieldValue()) }
-    var findOptions by remember { mutableStateOf(TaskTreeSearch.Options()) }
-    var findReplaceExpanded by remember { mutableStateOf(false) }
-    var findFieldFocused by remember { mutableStateOf(false) }
-    var findMatchIndex by remember { mutableStateOf(0) }
-    // A query that has not been navigated yet: the first ↓ lands on the FIRST hit, not the second (and the
-    // first ↑ on the last). Typing resets it, which is what makes Ctrl+F, type, Enter behave as expected.
-    var findNavigated by remember { mutableStateOf(false) }
-    // Bumped by Ctrl+F so pressing it again re-focuses the field and re-selects it, even while it is open.
-    var findFocusTick by remember { mutableStateOf(0) }
-    val findFocusRequester = remember { FocusRequester() }
     // Whether the tree's own focusable Column is the thing holding the focus — as opposed to a field
-    // INSIDE it (a cell's edit field, the find bar). `isFocused` is exactly that question: it goes false
+    // INSIDE it (a cell's edit field). `isFocused` is exactly that question: it goes false
     // the moment a child takes over, while `hasFocus` would stay true. Read by the key handler to tell
     // the one window in which an open session's field has not taken the caret yet (below).
     var treeSelfFocused by remember { mutableStateOf(false) }
-    // The tree's scroll, hoisted so a revealed match can be brought into view, plus the viewport's own
+    // The tree's scroll, hoisted so a revealed row can be brought into view, plus the viewport's own
     // window band (recorded OUTSIDE the scroll modifier, so it is the viewport and not the scrolled
     // content) to compare the row's band against.
     val treeScroll = rememberScrollState()
@@ -287,78 +268,6 @@ internal fun TaskTreeView(
     val treeHorizontalScroll = rememberScrollState()
     var treeViewport by remember { mutableStateOf<ClosedFloatingPointRange<Float>?>(null) }
 
-    // Only computed while the bar is open: it walks the whole tree, and the tree's state object is replaced
-    // by every advance tick (records live on the tasks), so an always-on memo would re-walk on every tick.
-    val findMatches =
-        remember(findOpen, findQuery.text, findOptions, state.cells, state.lists, state.tasks) {
-            if (!findOpen) emptyList() else TaskTreeSearch.matches(state, findQuery.text, findOptions)
-        }
-    val findCurrentIndex = if (findMatches.isEmpty()) -1 else findMatchIndex.coerceIn(0, findMatches.lastIndex)
-    val findCurrentMatch = findMatches.getOrNull(findCurrentIndex)
-    val searchHighlight =
-        if (findOpen && findQuery.text.isNotEmpty()) {
-            TreeSearchHighlight(findQuery.text, findOptions, findCurrentMatch)
-        } else {
-            null
-        }
-
-    val goToFindMatch: (Int) -> Unit = { index ->
-        if (findMatches.isNotEmpty()) {
-            val size = findMatches.size
-            val wrapped = ((index % size) + size) % size
-            findMatchIndex = wrapped
-            findNavigated = true
-            val match = findMatches[wrapped]
-            onIntent(SchedulerIntent.RevealCell(match.cellId, match.ancestors))
-        }
-    }
-    val findStep: (Int) -> Unit = { delta ->
-        if (findMatches.isNotEmpty()) {
-            val target =
-                if (findNavigated) findMatchIndex + delta
-                else if (delta >= 0) 0 else findMatches.lastIndex
-            goToFindMatch(target)
-        }
-    }
-    // Replace and Replace All both go through ReplaceTaskTitles — one path, one history label. Replace
-    // rewrites the current hit's range alone; Replace All rewrites every hit of every matched TASK, once
-    // per task, because renaming is per task and a mirrored task must not be rewritten once per occurrence.
-    val findReplaceCurrent: () -> Unit = {
-        val match = findCurrentMatch
-        val title = match?.let { state.tasks[it.taskId]?.title }
-        if (match != null && title != null && match.end <= title.length) {
-            onIntent(
-                SchedulerIntent.ReplaceTaskTitles(
-                    mapOf(
-                        match.taskId to
-                            TaskTreeSearch.replaceRange(title, match.start, match.end, findReplacement.text),
-                    ),
-                ),
-            )
-        }
-    }
-    val findReplaceAll: () -> Unit = {
-        val titles =
-            TaskTreeSearch.replaceAllTitles(state, findQuery.text, findOptions, findReplacement.text)
-        if (titles.isNotEmpty()) onIntent(SchedulerIntent.ReplaceTaskTitles(titles))
-    }
-    val closeFind: () -> Unit = {
-        findOpen = false
-        findFieldFocused = false
-        focusRequester.requestFocus()
-    }
-
-    // A new query starts its navigation over. Deliberately does NOT jump to the first hit as the user
-    // types: every jump is a selection history unit, and Alt+← would then have to walk back over one per
-    // keystroke. The tree shades every hit live, so typing still shows where they are.
-    LaunchedEffect(findQuery.text, findOptions) {
-        findMatchIndex = 0
-        findNavigated = false
-    }
-
-    LaunchedEffect(findOpen, findFocusTick) {
-        if (findOpen) findFocusRequester.requestFocus()
-    }
 
 
 
@@ -446,18 +355,15 @@ internal fun TaskTreeView(
     var pinnedRevealRequests by remember { mutableStateOf(0) }
     var pinnedRevealPath by remember { mutableStateOf<List<CellId>?>(null) }
 
-    // Bring the SELECTED row into view. It is keyed on the selection rather than on the find bar's current
-    // match because a match is not the only thing that reveals a row: PRD §8's "go to task tree" reaches the
-    // tree through the very same RevealCell, from a surface that cannot reach into this composable at all.
-    // (Ordinary keyboard navigation lands here too, and wants exactly the same thing.) The find match stays
-    // a key so stepping onto a second hit inside a row already on screen still re-runs — it then measures a
-    // zero delta and scrolls nothing.
+    // Bring the SELECTED row into view. Keyed on the selection: PRD §8's "go to task tree" reaches the tree
+    // through RevealCell, from a surface that cannot reach into this composable at all, and ordinary keyboard
+    // navigation lands here too, wanting exactly the same thing.
     //
     // The rows of a freshly expanded ancestor are not positioned yet on the frame the reveal is dispatched,
     // so wait for their bounds to be reported (bounded, so a selection on a row that never lands — an
     // unexpandable ancestor — does not spin).
     LaunchedEffect(
-        state.selection.main, state.selection.renderVia, findCurrentMatch, findMatches.size, pinnedRevealRequests,
+        state.selection.main, state.selection.renderVia, pinnedRevealRequests,
     ) {
         val selected = state.selection.main ?: return@LaunchedEffect
         val occurrence = VisibleOccurrence(selected, state.selection.renderVia)
@@ -546,11 +452,7 @@ internal fun TaskTreeView(
         // auto-focuses itself, and grabbing focus here would steal its caret. Same while anything above
         // the tree holds the keyboard (the task-tree selector's field, whose menus close the moment it
         // loses focus) — [keyboardActive] is what says so.
-        // ... nor while the find bar holds it: a match navigation moves selection.main, which is exactly
-        // what re-runs this effect.
-        if (state.editSession == null && minTimeEditCellId == null && keyboardOwned &&
-            !findFieldFocused
-        ) {
+        if (state.editSession == null && minTimeEditCellId == null && keyboardOwned) {
             focusRequester.requestFocus()
         }
     }
@@ -739,15 +641,6 @@ internal fun TaskTreeView(
                 // PRD §5: the five history chords, read by the app's ONE interpreter of them.
                 undoRedoIntentFor(event)?.let {
                     onIntent(it)
-                    return@onPreviewKeyEvent true
-                }
-                // PRD §4 Find & replace. Above the Edit-Mode and min-time gates on purpose: Ctrl+F opens
-                // the bar from wherever the tree's keyboard is. Pressed again while open, it re-focuses
-                // the field and selects what is in it, so a new query simply overtypes the old one.
-                if (mod && event.key == Key.F) {
-                    findOpen = true
-                    findQuery = findQuery.copy(selection = TextRange(0, findQuery.text.length))
-                    findFocusTick++
                     return@onPreviewKeyEvent true
                 }
                 // Anything sitting above the tree that can hold the keyboard — the task-tree selector's
@@ -1000,7 +893,6 @@ internal fun TaskTreeView(
                 visibleOrder = visibleOrder,
                 priorities = priorities,
                 taskColors = taskColors,
-                searchHighlight = searchHighlight,
                 // PRD §5: clicking a percentage opens that sub-list's window; its right-click menu opens the
                 // cell's relative-priority window instead. Neither closes the other (`popups.md`).
                 onTogglePriorityWeights = { listId -> onSetWeightWindow(listId) },
@@ -1039,7 +931,7 @@ internal fun TaskTreeView(
     }
 
         // The pinned parent row (see `pinnedRow`), over the top of the viewport. Drawn after the tree so it
-        // covers the rows scrolled under it, and before the find bar so the bar stays on top. It is the tree's
+        // covers the rows scrolled under it. It is the tree's
         // own row drawing ([CellListSection] with `pinnedCellId`), laid out at the content's width and shifted
         // by the horizontal scroll so it lines up with the rows below; its band is opaque so nothing shows
         // through beside a short row, and a taller row is cut to its bottom [TASK_ROW_MIN_HEIGHT].
@@ -1073,8 +965,7 @@ internal fun TaskTreeView(
                         visibleOrder = visibleOrder,
                         priorities = priorities,
                         taskColors = taskColors,
-                        searchHighlight = searchHighlight,
-                        onTogglePriorityWeights = { listId -> onSetWeightWindow(listId) },
+                                onTogglePriorityWeights = { listId -> onSetWeightWindow(listId) },
                         onOpenRelativePriority = { clickedCellId -> onSetRelativeWindow(clickedCellId) },
                         minTimeEditCellId = minTimeEditCellId,
                         onToggleMinTimeEdit = toggleMinTimeEdit,
@@ -1109,35 +1000,6 @@ internal fun TaskTreeView(
             }
         }
 
-        // PRD §4: the find & replace bar, in the tree's top-right corner (VS Code's placement). A sibling
-        // of the tree rather than a child, so the tree's own key handler never sees what is typed in it.
-        if (findOpen) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 8.dp, end = 16.dp),
-            ) {
-                TaskTreeFindBar(
-                    query = findQuery,
-                    replacement = findReplacement,
-                    options = findOptions,
-                    replaceExpanded = findReplaceExpanded,
-                    matchCount = findMatches.size,
-                    currentIndex = findCurrentIndex,
-                    focusRequester = findFocusRequester,
-                    onQueryChange = { findQuery = it },
-                    onReplacementChange = { findReplacement = it },
-                    onOptionsChange = { findOptions = it },
-                    onToggleReplace = { findReplaceExpanded = !findReplaceExpanded },
-                    onFindNext = { findStep(1) },
-                    onFindPrevious = { findStep(-1) },
-                    onReplace = findReplaceCurrent,
-                    onReplaceAll = findReplaceAll,
-                    onClose = closeFind,
-                    onFocusChange = { findFieldFocused = it },
-                )
-            }
-        }
 
 
         // The selection's two handles (see `touchSelecting`). Drawing only: the gesture is the outer box's.
