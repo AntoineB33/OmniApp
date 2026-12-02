@@ -103,3 +103,10 @@ Every calculation, except for the run of the rules generator, must be considered
 For the rules generator however, when a new generated script is published, it is applied and doesn't revert the display. When the rules generator starts, it takes a snapshot of the current state of the line and the chip's position, and uses it to compute the generated script. That means that if it returns a new script, it could be that the current state already disrupts the new plans so much that the new script instantly triggers a new run.
 
 To not hit memory limits, the most useless information gets deteriorated or removed. It can deteriorate some features like the edit replay.
+
+
+- "no computer unlocked" at now line chip if no computer logged in this account is unlocked
+- "no phone unlocked" at now line chip if no phone logged in this account is unlocked
+- "not on computer" at now line chip if every computer logged in this account that is unlocked is in mode "the user left", or if 20s break is due
+- "not on phone" at now line chip if every phone logged in this account that is unlocked is in mode "the user left", or if 20s break is due
+
