@@ -32,17 +32,6 @@ Examples:
 - A & B → C 45% 3 units on the left
 - A or B → C 100% 2 units on the right of l or D 100% 3 units on the left
 
-Formal syntax of a set of rules (E is an element or a boolean expression of elements):
-- "N = E" names E. An element without a percentage is >0% in a boolean expression and 100% on a right side. "no E" is E 0%.
-- Positions are written with p, l, durations, ε and ±∞. "E at x" is E at the position x, "E on I" is E at every position of the interval I, "no E on I" is E at no position of I, "E from x" is E at x and no E at x − ε.
-- "E for ≥ d" is met at x if the largest continuous interval that meets E and includes x is at least d long. "end of E" is met at x if x is the right bound of a largest continuous interval that meets E. "−∞" is met only at p = −∞.
-- l(E, x) is the left edge of the largest continuous interval that meets E and includes x. l alone is l(left side, p).
-- On a right side: "first x ≥ a for R where C" is the smallest position x ≥ a where C is met and R can be chosen, R and C being written with x (+∞ if there is none; without "where C", only R is required). "let y = a;" names the position a. "if C then A else B" is A if C is met, B otherwise. "nothing" places nothing. "R where possible" places R only at its positions where it can be chosen.
-- A rule reads the line without what its own right side places for this p, nor what is on the line only because of that.
-- "reserved: E" means the generated script places E only where the right side of a rule requires it, and a requirement that comes back to that E itself through the rules is not a reason.
-- "start: S" gives the state S of the line at the absolute start of the program.
-- "goals: G₁ ≫ G₂" means G₂ is only a tie-breaker of G₁. "(G₁, G₂)" groups goals whose order is not given.
-
 The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness.
 If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that chooses first is the closest to 0, and the one to the right if two positions are equally close to 0. If the solver hits a repeating cycle OR exceeds $N$ consecutive $\varepsilon$-steps at the same real coordinate, switch to small interval lengths chosen from the context.
 
