@@ -5,14 +5,14 @@
 - Reach the minimum time targets as much as possible.
 
 constraints:
-- ("no computer unlocked" or "not on computer) and ("no phone unlocked" or "not on phone") -> "no screen"
+- ("no computer unlocked" or "not on computer”) and ("no phone unlocked" or "not on phone") -> "no screen"
 - a "20s break" lasts 20 seconds
 - a "5min break" lasts 5 minutes
 - a "15min break" lasts 15 minutes
-- For ever i, where i is the end of a "20s break" that doesn't have a "20s break" present in (i, i+20min), a "20s break" appears at t, if t is from the right as close as possible to i at least 20 minutes after it, verifies not ("no computer unlocked" and "no phone unlocked”) and doesn’t contradict user edits.
+- For every i, where i is the end of a "20s break" that doesn't have a "20s break" present in (i, i+20min), a "20s break" appears at t, if t is from the right as close as possible to i at least 20 minutes after it, verifies not ("no computer unlocked" and "no phone unlocked”) and doesn’t contradict user edits.
 - For every i, where i is the end of a "5min break" or 15 minute of "no screen" that doesn't have a "5min break" or a 15 minutes of "no screen" present in (i, i+1h), a "5min break" appears at t, if t is from the right as close as possible to i at least 1 hour after it.
 - For every i, where i is the end of a "15min break" or 15 minutes of “no screen” that doesn't have 15 minutes of "no screen" present in (i, i+2h), a "15min break" appears at t, if t is from the right as close as possible to i at least 2 hours after it, and to the “now line” chip, and doesn’t contradict user edits.
-- a 5 or 15 minute break placed at t by those rules must check one thing. If at t there is a ("all computer shut" and "all phone shut") period, then if this period is longer than the break the break is cancelled, otherwise the break is from the right as close as possible to the start of this period and to the “now line” chip. The check from the two previous rules must not be done again there.
+- a 5 or 15 minute break placed at t by those rules must check one thing. If at t there is a ("no computer unlocked" and "no phone unlocked") period, then the break is from the right as close as possible to the start of this period. If the result is a 5min break in a 15min break, the 5min break is cancelled. The check from the two previous rules must not be done again there.
 - “sleep”  -> “no screen”
 - “5min break” -> “no screen”
 - “15min break” -> “no screen”
