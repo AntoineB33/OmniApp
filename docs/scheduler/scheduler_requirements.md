@@ -32,15 +32,6 @@ Examples:
 - A & B → C 45% 3 units on the left
 - A or B → C 100% 2 units on the right of l or D 100% 3 units on the left
 
-In a boolean expression, "E for ≥ d" is met at a position if the largest continuous interval that meets E and includes it is at least d long.
-A right side can also:
-- read the line with "if C then R₁ else R₂", and place "nothing". C is a boolean expression at a position, "no E on" an interval, a comparison of positions, or "possible(R)" (R can be chosen). C is read on the line without what this right side places, nor what that implies through the rules.
-- use "first x ≥ a where C": the first position x at or after a where C is met. If there is none, x is at infinity.
-- use l(E, x): the left edge (bound or unbound) of the largest continuous interval that meets E and includes x. l is l(left side, p).
-- end an interval with "where possible": it is placed only on its positions where it can be chosen.
-
-A set of rules can reserve an element type to some of its element rules: the generated script places it only where the right side of one of them requires it. A set of rules can also give the state of the line at the absolute start of the program.
-
 The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness.
 If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that chooses first is the closest to 0, and the one to the right if two positions are equally close to 0. If the solver hits a repeating cycle OR exceeds $N$ consecutive $\varepsilon$-steps at the same real coordinate, switch to small interval lengths chosen from the context.
 
