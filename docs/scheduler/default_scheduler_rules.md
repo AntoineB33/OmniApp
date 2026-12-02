@@ -17,7 +17,7 @@ L = "no computer unlocked" and "no phone unlocked"
   let t = first x ≥ p + 1h for "5min break" from x;
   if L at t or L at t − ε then
     let u = first x ≥ (if L at t − ε then l(L, t − ε) else t) for "5min break" from x;
-    if L at u − ε or "15min break" at u then nothing else "5min break" from u
+    if L at u − ε or "15min break" from u then nothing else "5min break" from u
   else "5min break" from t
 - end of ("no screen" for ≥ 15min) and no ("no screen" for ≥ 15min) on (p, p + 2h) →
   let t = first x ≥ p + 2h for "15min break" from x;
