@@ -23,11 +23,10 @@ C can be:
 - 80% with only B
 
 There are "element rules". In an element rule, there are two sides:
-- The left side is a boolean expression manipulating element types and percentages, optionally constrained by the duration of the maximal continuous interval i that meets the expression (e.g., duration >= 15min), and by the elements present on intervals relative to p, l or r, possibly for a minimum duration (e.g., no A on (r, r + 20min), no 15min of A in (r, r + 1h)).
-- The right side is an expression with "and", "or", and intervals of elements with percentages. The positions of those intervals are relative to p (a position where the left side is met), l (the left edge, bound or unbound, of the maximal continuous interval i containing p), r (the right edge, bound or unbound, of i), or the first position at or after one of those where a boolean expression holds (e.g., B 100% at the first position at or after r + 20min where C is absent). The right side can also depend on the elements present at one of those positions (if ... then ... else ...), use the left edge of the maximal continuous interval where a boolean expression holds that contains one of those positions, and place nothing (e.g., if D at r + 1h then nothing, else B 100% at the left edge of the maximal interval of C containing r + 1h).
+- The left side is a boolean expression manipulating element types and percentages, optionally constrained by the duration of the maximal continuous interval i that meets the expression (e.g., duration >= 15min).
+- The right side is an expression with "and", "or", and intervals of elements with percentages. The positions of those intervals are relative to p (a position where the left side is met), l (the left edge, bound or unbound, of the maximal continuous interval i containing p), or r (the right edge, bound or unbound, of i).
 
 Element types may also have duration constraints specifying the exact or minimum length of every maximal continuous interval of that element.
-An element type can be reserved to the element rules: the generated script places it only where the right side of an element rule requires it.
 
 Examples:
 - A → B 100%
@@ -35,8 +34,8 @@ Examples:
 - A & B → C 45% 3 units on the left
 - A or B → C 100% 2 units on the right of l or D 100% 3 units on the left
 
-The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness.
-If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that chooses first is the closest to 0, and the one to the right if two positions are equally close to 0. If the solver hits a repeating cycle OR exceeds $N$ consecutive $\varepsilon$-steps at the same real coordinate, switch to small interval lengths chosen from the context.
+The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness
+If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that choses first is the closest to 0, and the one to the right if two positions are equally close to 0. If the solver hits a repeating cycle OR exceeds $N$ consecutive $\varepsilon$-steps at the same real coordinate, switch to small interval lengths chosen from the context.
 
 A position is a real number x or x + kε, with k a non-zero integer and ε an infinitely small positive distance: x + ε is after x and before every real number greater than x. When a rule needs the first position after x, it uses x + ε.
 Example: "A → B or C", "B → E", "B → no E on (0, 1] of l", A on [0, 2]: B is at 0 and at 1 + ε.
