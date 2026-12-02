@@ -33,17 +33,18 @@ class BreaksRebuiltFromHistoryTest {
         val banked = listOf(BankedBreak(DynamicPeriods.LABEL_5MIN, T0 - 2 * HOUR - 5 * MIN, T0 - 2 * HOUR))
         val carried = machine(DynamicPeriods.LABEL_20S to T0 + 5 * MIN, DynamicPeriods.LABEL_5MIN to T0 + HOUR - 10 * MIN)
         val rebuilt = BreakMachine.rebuildFromHistory(carried, emptyList(), specs, banked)
-        assertEquals(mapOf(DynamicPeriods.LABEL_5MIN to listOf(T0 - HOUR)), BreakMachine.duesOf(rebuilt))
+        assertEquals(listOf(T0 - HOUR), BreakMachine.duesOf(rebuilt)[DynamicPeriods.LABEL_5MIN])
         // Due behind the line: the line enters it where it stands.
         val events = ArrayList<BreakMachine.Event>()
         BreakMachine.advance(rebuilt, T0, emptyList(), specs, events)
-        assertEquals(listOf(DynamicPeriods.LABEL_5MIN to T0), events.filterIsInstance<BreakMachine.Event.Started>().map { it.label to it.startMillis })
+        assertEquals(listOf(T0), events.filterIsInstance<BreakMachine.Event.Started>().filter { it.label == DynamicPeriods.LABEL_5MIN }.map { it.startMillis })
     }
 
     @Test
-    fun with_nothing_in_history_nothing_is_due() {
+    fun with_nothing_in_history_only_the_20s_break_of_minus_infinity_is_due() {
+        // `default_scheduler_rules.md`: *"i is -infinity or …"* — with no 20s break known, one is due at the line.
         val carried = machine(DynamicPeriods.LABEL_20S to T0 + 5 * MIN)
-        assertEquals(emptyMap(), BreakMachine.duesOf(BreakMachine.rebuildFromHistory(carried, emptyList(), specs, emptyList())))
+        assertEquals(mapOf(DynamicPeriods.LABEL_20S to listOf(T0)), BreakMachine.duesOf(BreakMachine.rebuildFromHistory(carried, emptyList(), specs, emptyList())))
     }
 
     @Test
@@ -54,7 +55,7 @@ class BreaksRebuiltFromHistoryTest {
         assertEquals(listOf(T0 + 100 * MIN), BreakMachine.duesOf(rebuilt)[DynamicPeriods.LABEL_15MIN])
         // A 10-min one is no anchor.
         val short = BreakMachine.rebuildFromHistory(machine(), emptyList(), specs, emptyList(), stretches = listOf(Span(T0 - 30 * MIN, T0 - 20 * MIN)))
-        assertEquals(emptyMap(), BreakMachine.duesOf(short))
+        assertEquals(setOf(DynamicPeriods.LABEL_20S), BreakMachine.duesOf(short).keys)
     }
 
     @Test
@@ -74,6 +75,10 @@ class BreaksRebuiltFromHistoryTest {
             machine().copy(baseMode = DynamicPeriods.MODE_AWAY, drag = BreakMachine.Drag(DynamicPeriods.LABEL_20S, T0 - 30 * MIN))
         val rebuilt = BreakMachine.rebuildFromHistory(held, emptyList(), specs, banked)
         assertEquals(held.drag, rebuilt.drag)
-        assertNull(BreakMachine.rebuildFromHistory(held, emptyList(), specs, emptyList()).drag, "nothing makes it due any more")
+        // With no 20s break in history its `i` is −∞: still due, still held.
+        assertEquals(DynamicPeriods.LABEL_20S, BreakMachine.rebuildFromHistory(held, emptyList(), specs, emptyList()).drag?.label)
+        // A 20s break history holds that ended under 20 minutes ago: nothing makes it due any more.
+        val recent = listOf(BankedBreak(DynamicPeriods.LABEL_20S, T0 - 5 * MIN, T0 - 5 * MIN + 20_000L))
+        assertNull(BreakMachine.rebuildFromHistory(held, emptyList(), specs, recent).drag, "nothing makes it due any more")
     }
 }

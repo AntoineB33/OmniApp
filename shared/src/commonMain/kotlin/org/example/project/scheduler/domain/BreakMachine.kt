@@ -31,8 +31,9 @@ import org.example.project.scheduler.domain.DynamicPeriods.Spec
  *   the past anchors, and the next one has this added 5min break as the anchor"*): t is at least the gap after every
  *   one of them, so after the latest — each label holds ONE due ([State.dues]), the latest `i` plus its gap. Read as
  *   one break per `i`, the 5min breaks multiply until they fill most of the day (measured: 155 a day at a screen).
- *   A timeline with no `i` has no break ([initial]): the rested start the machine had until 2026-11-29 placed one
- *   cadence after the line, which is a placement outside the rules.
+ *   The 20s break's `i` is also −∞ (*"i is -infinity or …"*): with no 20s break known, one is due at the line
+ *   (`historyDues`). And the start state is every device locked on (−∞, +∞): with no record at all, the line before
+ *   its first moment is one stretch of "no screen" from −∞ ([START_OF_LINE], `SchedulerDomain.startedMachine`).
  * - *"t is from the right as close as possible to i … and to the 'now line' chip"*: a due is taken at `max(due, line)`.
  *   Breaks of different labels may overlap (an element type cannot be present twice at one position, two types can):
  *   there is no chain rule any more, a 5min and a 15min break due at one instant both start there. A due falling while
@@ -40,15 +41,14 @@ import org.example.project.scheduler.domain.DynamicPeriods.Spec
  *   positions, it cannot appear there twice.
  * - The 20s break *"verifies not ('all computer shut' and 'all phone shut')"*: mode 2 is every device locked, so a 20s
  *   break due there is held at the line ([State.drag], `]line; line + 20s]`) and taken where the mode leaves 2.
- * - *"A 5 or 15 minute break placed at t … If at t there is a ('all computer shut' and 'all phone shut') period, then if
- *   this period is longer than the break the break is cancelled, otherwise the break is from the right as close as
- *   possible to the start of this period and to the 'now line' chip"* ([dueOf], user 2026-12-01): `max(start, line)`, with
- *   nothing checked again there; a period longer than the break's [Spec.durationMillis] places nothing ([cancels]). The known periods ahead ([chainsOf]) and a mode-2 stretch of the line are such periods. Every
- *   due of the label falling in one period is put at that one position, so the period has one break of the label
- *   ([State.taken]); a later due of it inside the same period is met by it.
- * - (R5)/(R6)'s left side, `no ("no screen" 100%, duration >= 15min) in (r, r + gap)`: a pose due inside a period of
- *   "no screen" lasting 15 minutes or more is not placed — that period is in its `i`'s window, and its own end anchors
- *   the next due ([placeOf]). So the pull above only ever applies to an all-shut period no longer than the break.
+ * - *"Check to roll back"* (5 and 15 minute breaks, once, [decide]): if L ("no computer unlocked" and "no phone
+ *   unlocked") is at t − ε or at t, the break's first position p is `max(start of that period, line)`, and nothing is
+ *   checked again there. A 5min break is then cancelled if p − ε is in L (the lock started behind the chip: a 5min
+ *   break falling due while already locked) or a 15min break starts at p ([fifteenFrom]). The periods are the known
+ *   no-screen periods ahead ([chainsOf]) and a mode-2 stretch of the line; one a line at a screen is inside gave way
+ *   ([lockAt]). Every due of the label falling in one period is met by the period's one break of it ([State.taken]).
+ * - The left side, `no ("no screen" for ≥ 15min) on (i, i + gap)`: a pose due in a lock of 15 minutes or more that
+ *   started inside the window is not placed — its own end anchors the next due.
  * - The 5min and the 15min breaks carry no mode condition: a line at a screen ENTERS a break where it falls (no drag).
  *
  * ### What it is not
@@ -56,6 +56,9 @@ import org.example.project.scheduler.domain.DynamicPeriods.Spec
  * ([chainsOf]), for the pull; the line's own cover is the state.
  */
 object BreakMachine {
+
+    /** −∞ on the line, kept far enough from [Long.MIN_VALUE] that a length or a gap added to it cannot overflow. */
+    const val START_OF_LINE: Long = Long.MIN_VALUE / 4
 
     /** Runaway guard for [fire], whose every transition consumes a due or an end at one instant. */
     private const val MAX_STEPS = 100_000
@@ -171,7 +174,7 @@ object BreakMachine {
         return withDues(d + (label to (d[label].orEmpty() + at)))
     }
 
-    /** The machine at a line with no history: no anchor, so no due — the rules place no break from nothing. */
+    /** The machine at a line with no history and no anchor: the caller adds what history and the start state make. */
     fun initial(atMillis: Long, specs: List<Spec>, baseMode: Int = MODE_AT_SCREEN): State =
         State(
             atMillis = atMillis,
@@ -210,63 +213,71 @@ object BreakMachine {
      */
     fun dueOf(state: State, label: String, chains: List<Span>, specs: List<Spec>): Long? {
         if (state.drag?.label == label) return null
-        val length = specs.firstOrNull { it.label == label }?.durationMillis
         for (d in duesOf(state)[label].orEmpty()) {
-            placeOf(state, label, d, chains, length)?.let { return it }
+            placeOf(state, label, d, chains, specs)?.let { return it }
         }
         return null
     }
 
     /**
-     * Where the due [d] of [label] starts, or null where a break already meets it or the rules cancel it. [length] is the
-     * label's break length ([Spec.durationMillis]): an all-shut period longer than it cancels the break.
+     * What the rules make of the due [d] of [label]: where its break starts ([start], null for none), and whether that
+     * "none" is final ([spent]: the due leaves the state, [prune]) — the check to roll back decided at the line.
      */
-    private fun placeOf(state: State, label: String, d: Long, chains: List<Span>, length: Long?): Long? {
+    private class Decision(val start: Long?, val spent: Boolean = false)
+
+    /** Where the due [d] of [label] starts, or null where a break already meets it or the rules place none. */
+    private fun placeOf(state: State, label: String, d: Long, chains: List<Span>, specs: List<Spec>): Long? =
+        decide(state, label, d, chains, specs).start
+
+    private fun decide(state: State, label: String, d: Long, chains: List<Span>, specs: List<Spec>): Decision {
         // Met by a break of its label the line is in (the same element, at the same positions).
-        if (activesOf(state).any { it.label == label && d <= it.endMillis }) return null
+        if (activesOf(state).any { it.label == label && d <= it.endMillis }) return Decision(null)
         val at = state.atMillis
-        // (R5)/(R6) again: a due inside the line's stretch of breaks once it lasts 15 minutes (a 15min break running) has
-        // that "no screen" in its window — nothing is placed, the stretch's end anchors the next due.
+        // The left side again: a due inside the line's stretch of breaks once it lasts 15 minutes (a 15min break running)
+        // has that "no screen" in its window — nothing is placed, the stretch's end anchors the next due.
         if (label != LABEL_20S) {
             val ss = state.stretchStart
             val end = activesOf(state).maxOfOrNull { it.endMillis }
-            if (ss != null && end != null && end - ss >= DynamicPeriods.STRETCH_LONG_MILLIS && d > ss && d <= end) return null
+            if (ss != null && end != null && end - ss >= DynamicPeriods.STRETCH_LONG_MILLIS && d > ss && d <= end) return Decision(null)
         }
+        // t: *"from the right as close as possible to i at least <gap> after it"* — and never behind the chip.
         val q = handDue(state, label, maxOf(d, at))
-        if (label == LABEL_20S) return q // (no pull: the 20s break's all-shut rule is the mode-2 hold)
-        val period = periodAt(state, q, chains)
-        // (R5)/(R6)'s left side: `no ("no screen" 100%, duration >= 15min) in (r, r + gap)`. A due inside a period of
-        // "no screen" lasting 15 minutes has such a period in its window (it started after r, or r would be inside it):
-        // the `i` that made it places nothing, and the period's own end anchors the next one. Decided where the line
-        // gets there ([nextEventMillis] arms `q`): a line in it while no screen is used places nothing; a line still AT a
-        // screen has the period's "no screen" given way behind it (`]line; t2]`, `docs/invariants/scheduler.md` § *A
-        // period the user stated gives way*), so no such period is left in the window and the break falls at
-        // `max(due, line)` — never pulled back to the period's start, which the line left at a screen. Until 2026-11-30
-        // it was pulled to `max(start, line)` at whatever step the machine took next (account 3: a 15min break at the
-        // first 20s break inside the hour before bed, 42 minutes after the last one).
-        // And (R5)/(R6)'s right side (user, 2026-12-01): an all-shut period at t LONGER than the break cancels it — the
-        // same decision, read where the line gets there.
-        if (period != null && cancels(period, length)) {
-            return if (period.startMillis <= at && state.baseMode != MODE_AT_SCREEN) null else q
+        if (label == LABEL_20S) return Decision(q) // (its "verifies not L" is the mode-2 hold, [fallDue])
+        // *"Check to roll back"*: L ("no computer unlocked" and "no phone unlocked") at t − ε, or at t.
+        val period = lockAt(state, q - 1, chains) ?: lockAt(state, q, chains) ?: return Decision(q)
+        val start = period.startMillis
+        // The left side, `no ("no screen" for ≥ 15min) on (i, i + gap)`: a lock of 15 minutes or more that started
+        // inside the window places nothing — its own end anchors the next due. Decided where the line gets there
+        // ([nextEventMillis] arms `q`): a line still at a screen there has the period given way, and the break falls at
+        // `q` (account 3, 2026-11-30: never pulled back to the period's start, which the line left at a screen).
+        if (start < d && period.endMillis - start >= DynamicPeriods.STRETCH_LONG_MILLIS) {
+            return if (start <= at && state.baseMode != MODE_AT_SCREEN) Decision(null, spent = q <= at) else Decision(q)
         }
-        // A due inside an all-shut period that has its break of this label is met by it — wherever the line now is.
-        periodAt(state, d, chains)?.let {
-            if (!cancels(it, length) && state.taken[label] == it.startMillis) return null
+        // The period's one break of this label meets every due of it falling there.
+        if (state.taken[label] == start) return Decision(null)
+        // *"the first position p of the break is from the right as close as possible to the start of this period"*.
+        val p = maxOf(at, start)
+        if (label == LABEL_5MIN) {
+            // *"If p − ε is in L"* (the lock started behind the chip) or *"a 15min break ends up at p"*: cancelled.
+            if (start < p || fifteenFrom(state, p, chains, specs)) return Decision(null, spent = q <= at)
         }
-        if (period == null) return q
-        if (state.taken[label] == period.startMillis) return null // (the period's one break of this label meets it)
-        // A period no longer than the break: from the right, as close as possible to its start and to the line — and
-        // nothing is checked again there (*"The check from the two previous rules must not be done again there"*).
-        return maxOf(at, period.startMillis)
+        // And nothing is checked again there.
+        return Decision(p)
     }
 
+    /** A 15min break starts at [p]: one the line entered there, or the one the rules put there. */
+    private fun fifteenFrom(state: State, p: Long, chains: List<Span>, specs: List<Spec>): Boolean =
+        activesOf(state).any { it.label == LABEL_15MIN && it.startMillis == p } ||
+            (specs.any { it.label == LABEL_15MIN } && dueOf(state, LABEL_15MIN, chains, specs) == p)
+
     /**
-     * A 5 or 15 minute break due in [period] (all shut, or "no screen") is cancelled: the period lasts 15 minutes or more
-     * ((R5)/(R6)'s left side), or longer than the break itself ([length], (R5)/(R6)'s right side).
+     * The lock (L) containing [t] ([periodAt]) — except one a line at a screen is inside: that period's "no screen" gave
+     * way to the line (`]line; t2]`, `docs/invariants/scheduler.md` § *A period the user stated gives way*).
      */
-    private fun cancels(period: Span, length: Long?): Boolean {
-        val len = period.endMillis - period.startMillis
-        return len >= DynamicPeriods.STRETCH_LONG_MILLIS || (length != null && len > length)
+    private fun lockAt(state: State, t: Long, chains: List<Span>): Span? {
+        val p = periodAt(state, t, chains) ?: return null
+        val at = state.atMillis
+        return if (state.baseMode == MODE_AT_SCREEN && p.startMillis < at && at <= p.endMillis) null else p
     }
 
     /**
@@ -380,12 +391,18 @@ object BreakMachine {
         return s
     }
 
-    /** The dues at or behind the line that a break already meets ([placeOf] null) leave the state. */
+    /**
+     * The dues at or behind the line that a break already meets ([placeOf] null) leave the state, and so do those the
+     * check to roll back cancelled at the line ([Decision.spent]).
+     */
     private fun prune(state: State, chains: List<Span>, specs: List<Spec>): State {
         val all = duesOf(state)
         var changed = false
         val out = all.mapValues { (label, list) ->
-            list.filter { d -> d > state.atMillis || placeOf(state, label, d, chains, specs.firstOrNull { it.label == label }?.durationMillis) != null }.also { if (it.size != list.size) changed = true }
+            list.filter { d ->
+                val decision = decide(state, label, d, chains, specs)
+                !decision.spent && (d > state.atMillis || decision.start != null)
+            }.also { if (it.size != list.size) changed = true }
         }
         return if (changed || state.dues == null) state.withDues(out) else state
     }
@@ -539,6 +556,8 @@ object BreakMachine {
         chains: List<Span>,
         /** The start of the stretch of "no screen" the line is still in: what runs into it has not ended, it is no `i` yet. */
         ongoingFrom: Long?,
+        /** The runtime's own line ([absorbHistory]'s `minusInfinity`): a 20s break of i = −∞ is due when none is known. */
+        minusInfinity: Boolean = true,
     ): Map<String, List<Long>> {
         val out = HashMap<String, MutableList<Long>>()
         fun add(label: String, at: Long) {
@@ -549,6 +568,11 @@ object BreakMachine {
             if (b.label == LABEL_20S || b.label == LABEL_5MIN) byLabel[b.label]?.let { add(b.label, b.endMillis + it.cadenceMillis) }
         }
         byLabel[LABEL_20S]?.let { spec -> for (d in dynamic) if (d.endMillis <= x && d.endMillis > d.startMillis) add(LABEL_20S, d.endMillis + spec.cadenceMillis) }
+        // *"i is -infinity or …"*: with no 20s break known, the 20s break's `i` is −∞ — it is due at the line, taken at
+        // the first position not all locked (`consequences.md`: i = −∞ places the first one at the chip).
+        if (minusInfinity && out[LABEL_20S].isNullOrEmpty() && banked.none { it.label == LABEL_20S && it.startMillis <= x } && dynamic.none { it.startMillis <= x }) {
+            add(LABEL_20S, x)
+        }
         val rests = chainsOfSpans(stretches + banked.map { Span(it.startMillis, it.endMillis) } + dynamic)
         var dues: Map<String, List<Long>> = out
         for (r in rests) {
@@ -564,10 +588,12 @@ object BreakMachine {
             val p = chainAt(shut, d) ?: return false
             return banked.any { it.label == label && it.startMillis >= p.startMillis && it.startMillis < p.endMillis && it.startMillis <= x }
         }
-        // (R5)/(R6): a pose due inside 15 minutes of observed "no screen" had it in its window — it placed nothing ([placeOf]).
+        // The left side: a pose due inside 15 minutes of observed "no screen" had it in its window — it placed nothing.
+        // And the check to roll back: a 5min break due inside observed "no screen" (L at t − ε, the line there and
+        // behind it) was cancelled ([decide]); a 15min one was taken at the line, banked, and met by [lastEnds].
         val observed = chainsOfSpans(stretches + listOfNotNull(ongoingFrom?.let { Span(it, x) }))
-        // And one due inside observed "no screen" longer than its break was cancelled by (R5)/(R6)'s right side ([cancels]).
-        fun inLongRest(label: String, d: Long): Boolean = chainAt(observed, d)?.let { cancels(it, byLabel[label]?.durationMillis) } == true
+        fun inLongRest(label: String, d: Long): Boolean =
+            chainAt(observed, d - 1)?.let { it.endMillis - it.startMillis >= DynamicPeriods.STRETCH_LONG_MILLIS || label == LABEL_5MIN } == true
         return dues.mapValues { (label, list) ->
             listOfNotNull(list.maxOrNull()).filter {
                 it > (last[label] ?: Long.MIN_VALUE) && (label == LABEL_20S || (!metInPeriod(label, it) && !inLongRest(label, it)))
@@ -595,10 +621,15 @@ object BreakMachine {
         banked: List<BankedBreak> = emptyList(),
         dynamic: List<Span> = emptyList(),
         stretches: List<Span> = emptyList(),
+        /**
+         * Read for the runtime's line (the record's one writer): with no 20s break known, its `i` is −∞ and one is due at
+         * the line. A reader with no record (a prediction, a test) is not the program's start: false.
+         */
+        minusInfinity: Boolean = true,
     ): State {
         val x = state.atMillis
         val byLabel = specs.associateBy { it.label }
-        val history = historyDues(x, byLabel, banked, dynamic, stretches, chains, state.stretchStart)
+        val history = historyDues(x, byLabel, banked, dynamic, stretches, chains, state.stretchStart, minusInfinity)
         val last = lastEnds(x, banked, dynamic)
         val carried = duesOf(state)
         val merged = (carried.keys + history.keys).associateWith { label ->

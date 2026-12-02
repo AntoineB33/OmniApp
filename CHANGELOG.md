@@ -11,6 +11,23 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### The screen breaks follow the 2026-12-02 English: the check to roll back, i = −∞, the start state — 2026-12-02
+
+- User: *"default_scheduler_rules_math.md must be exactly equivalent to default_scheduler_rules.md … Also fix the code
+  so that docs\scheduler\ is satisfied."* The formal file already matched the English. The break machine still applied
+  the 2026-12-01 wording:
+  - **Check to roll back** (`BreakMachine.decide`): L at t − ε or at t moves a 5 or 15 minute break to
+    `max(lock start, line)`. A 5min break is cancelled when p − ε is locked (due while already locked) or a 15min break
+    starts at p. The "lock longer than the break cancels it" rule (`cancels`) is removed: a 10-minute lock now pulls a
+    5min break to its start, and a 15min break due while locked starts at the line. A lock starting exactly at t is
+    outside the open window, so a long one no longer cancels a break due at its first instant.
+  - **i = −∞** for the 20s break: with no 20s break known, one is due at the line (`historyDues`). Until now a fresh
+    account had no 20s break until "Look away now".
+  - **The start state**: with no record at all, the line before its first moment is "no screen" from −∞
+    (`BreakMachine.START_OF_LINE`, `SchedulerDomain.startedMachine`). The first step fires what is due at the line.
+  No persisted shape changed. Tests: `ScreenBreakChainPullBackTest` (new cases), others updated to the new rules.
+  Deploy: the client apps (`scripts\account3-deploy-windows.bat`).
+
 ### A new user's first hour: the server built in, a user name taken, the phone's key set — 2026-12-01
 
 - User: *"Tell me the thinking process and actions … of a new user that just has the git url … create an account, define

@@ -141,8 +141,9 @@ class FrozenScreenBreaksTest {
         var frozen: FrozenScreenBreaks? = anchoredRecord(t0, breaks)
         var now = t0
         while (frozen?.machine?.active?.label != DynamicPeriods.LABEL_5MIN) {
-            // Away from a few minutes before it falls due: away longer than 15 minutes, the rules place no pose.
-            frozen = step(frozen, now, emptyList(), if (now < t0 + 55 * MIN) DynamicPeriods.MODE_AT_SCREEN else DynamicPeriods.MODE_AWAY)
+            // Away from a screen (not locked) a few minutes before it falls due. (Locked, a 5min break falling due is
+            // cancelled: "If p − ε is in L", default_scheduler_rules.md.)
+            frozen = step(frozen, now, emptyList(), if (now < t0 + 55 * MIN) DynamicPeriods.MODE_AT_SCREEN else DynamicPeriods.MODE_ON_BREAK)
             now += MIN
             check(now < t0 + 6 * HOUR) { "the case needs a pose" }
         }

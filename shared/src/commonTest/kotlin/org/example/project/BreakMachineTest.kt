@@ -241,10 +241,11 @@ class BreakMachineTest {
         val s = withDues(T0, LABEL_5MIN to T0 + 2 * HOUR)
         val placed = BreakMachine.predictExpected(s, T0 + 3 * HOUR, listOf(shut), specs)
         assertEquals(shut.startMillis, placed.first { it.label == LABEL_5MIN }.startMillis, "$placed")
-        // Longer than the break (2026-12-01): cancelled.
+        // Longer than the break but under 15 minutes: pulled to its start too ("Check to roll back"; the 2026-12-01
+        // "longer than the break cancels it" is no longer in the English).
         val longer = Span(T0 + 115 * MIN, T0 + 125 * MIN)
-        val none = BreakMachine.predictExpected(s, T0 + 3 * HOUR, listOf(longer), specs)
-        assertTrue(none.none { it.label == LABEL_5MIN }, "$none")
+        val pulled = BreakMachine.predictExpected(s, T0 + 3 * HOUR, listOf(longer), specs)
+        assertEquals(longer.startMillis, pulled.first { it.label == LABEL_5MIN }.startMillis, "$pulled")
     }
 
     @Test
@@ -283,7 +284,7 @@ class BreakMachineTest {
         val s = BreakMachine.initial(T0 + 3 * HOUR, specs)
         // A 7-minute pause is no anchor; a 16-minute one is.
         val short = BreakMachine.absorbHistory(s, emptyList(), specs, stretches = listOf(Span(T0, T0 + 7 * MIN)))
-        assertTrue(BreakMachine.duesOf(short).isEmpty(), "${BreakMachine.duesOf(short)}")
+        assertTrue(BreakMachine.duesOf(short).keys.none { it != LABEL_20S }, "${BreakMachine.duesOf(short)}")
         val pause = Span(T0, T0 + 16 * MIN)
         val long = BreakMachine.absorbHistory(s, emptyList(), specs, stretches = listOf(pause))
         assertEquals(listOf(pause.endMillis + HOUR), BreakMachine.duesOf(long)[LABEL_5MIN])

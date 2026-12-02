@@ -3966,7 +3966,7 @@ object SchedulerDomain {
             if (carried != null) {
                 BreakMachine.advance(BreakMachine.withSpecs(carried, specs), nowMillis, chains, specs)
             } else {
-                startedMachine(specs, frozen, nowMillis, basePeriods, chains, mode)
+                startedMachine(specs, frozen, nowMillis, basePeriods, chains, mode, runtime = false)
             }
         return BreakMachine.switchMode(state, mode, chains, specs)
     }
@@ -3987,8 +3987,22 @@ object SchedulerDomain {
         basePeriods: List<RestrictivePeriod>,
         chains: List<DynamicPeriods.Span>,
         mode: Int,
+        /**
+         * The runtime's step ([stepScreenBreaks], the record's one writer): only there is "no record" the program's
+         * absolute start. A reader with no record ([breakMachineAt] before the first step, a test) seeds nothing.
+         */
+        runtime: Boolean,
     ): BreakMachine.State {
-        val blank = BreakMachine.initial(nowMillis, specs, mode)
+        // `default_scheduler_rules.md` *"start: not user edit: 'no computer unlocked', 'no phone unlocked' … on (−∞, +∞)"*:
+        // with no record at all, the line before this first moment is one stretch of "no screen" from −∞ — still going
+        // on in a mode away from a screen, ended here at one (the `i` of a 5min break an hour on, a 15min two hours on).
+        val fresh = runtime && frozen == null
+        val blank =
+            BreakMachine.initial(nowMillis, specs, mode).let {
+                if (fresh && it.stretchStart != null) it.copy(stretchStart = BreakMachine.START_OF_LINE) else it
+            }
+        val startStretch =
+            if (fresh && blank.stretchStart == null) listOf(DynamicPeriods.Span(BreakMachine.START_OF_LINE, nowMillis)) else emptyList()
         val history =
             BreakMachine.absorbHistory(
                 blank,
@@ -3996,7 +4010,8 @@ object SchedulerDomain {
                 specs,
                 banked = frozen?.breaks.orEmpty(),
                 dynamic = basePeriods.filter { it.dynamic }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) },
-                stretches = chains.filter { it.endMillis <= nowMillis },
+                stretches = chains.filter { it.endMillis <= nowMillis } + startStretch,
+                minusInfinity = runtime,
             )
         // The breaks the record says the line is inside are the ones it is in (two labels may overlap).
         val inside =
@@ -4058,7 +4073,8 @@ object SchedulerDomain {
             if (carried != null) {
                 BreakMachine.advance(BreakMachine.withSpecs(carried, specs), nowMillis, chains, specs, events)
             } else {
-                startedMachine(specs, frozen, nowMillis, basePeriods, chains, mode)
+                // (what is due at the line — the 20s break of i = −∞ on a fresh start — starts at this first step)
+                BreakMachine.advance(startedMachine(specs, frozen, nowMillis, basePeriods, chains, mode, runtime = true), nowMillis, chains, specs, events)
             }
         val advancedMode = carried?.baseMode ?: mode
         val switchIndex = events.size

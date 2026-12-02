@@ -59,8 +59,12 @@ persisted keys.
   - **ONE break for all the past `i`** (user, 2026-11-29): `t` is at least the gap after every one of them, so after the
     latest — each label holds ONE due (`BreakMachine.State.dues`). Read as one break per `i`, the 5min breaks multiply
     until they fill most of the day (measured 2026-11-29: 155 a day at a screen).
-  - **No `i`, no break**: a fresh account has no screen break until one happens ("Look away now" is a 20s break; 15
-    minutes of "no screen" is an `i` of both poses). `BreakMachine.initial` holds no due.
+  - **The 20s break's `i` is also −∞** (*"i is -infinity or …"*, 2026-12-02): with no 20s break known
+    (`BreakMachine.historyDues`), one is due at the line and taken at the first position not all locked.
+  - **The start state** (*"start: not user edit: 'no computer unlocked', 'no phone unlocked' … on (−∞, +∞)"*): with
+    no record at all on the runtime's step (`frozen == null` in `stepScreenBreaks`, the record's one writer; a reader with no record — `breakMachineAt`, a test — seeds nothing, nor the 20s break of −∞), the line before its first moment is one
+    stretch of "no screen" from `BreakMachine.START_OF_LINE` — ended there at a screen (a 5min break an hour on, a 15min
+    one two hours on), still going on away. A record that exists but holds no pose anchor makes no pose due.
   - *"as close as possible … to the 'now line' chip"*: a due is taken at `max(due, line)`. Breaks of different kinds may
     OVERLAP (`State.active` + `State.others`): a 5min and a 15min break due at one instant both start there. A due falling
     in a break of its own kind, or at its end, is met by it.
@@ -82,13 +86,13 @@ persisted keys.
   - **Nor inside a running 15 minutes of breaks** (`placeOf`, 2026-11-30): a 5min break due while a 15min break runs
     (the line's stretch of breaks lasting 15 minutes) has that "no screen" in its window — none is placed; the
     stretch's end anchors the next. Two kinds still overlap where they fall due at ONE instant.
-  - **An all-shut period longer than the break cancels it** ((R5)/(R6)'s right side, user 2026-12-01,
-    `BreakMachine.cancels`): a 5min break due inside 5–15 minutes all shut is not placed — the same decision as the
-    long "no screen" above (a line still at a screen there has the period given way, the break falls at its due). The
-    length read is the label's `Spec.durationMillis`, so a debug break length moves the threshold with it. History
-    drops such a due too (`historyDues`, observed stretches).
-  - **The pull** (`BreakMachine.dueOf`): a 5 or 15 minute break due inside an all-shut period NO LONGER than the break
-    starts at `max(period start, line)`, and nothing is checked again there (no window, no user edit). The all-shut periods are the known no-screen periods ahead (`chainsOf`, a prediction expects every
+  - **The check to roll back** (`BreakMachine.decide`, the English of 2026-12-02): if L ("no computer unlocked" and
+    "no phone unlocked") is at t − ε or at t, the break starts at p = `max(period start, line)`, and nothing is checked
+    again there (no window, no user edit). A **5min** break is then cancelled if p − ε is in L — the lock started
+    behind the chip, so a 5min break falling due while already locked is cancelled — or if a 15min break starts at p
+    (`fifteenFrom`). A 15min break is never cancelled by it. (2026-12-01's "an all-shut period longer than the break
+    cancels it", `BreakMachine.cancels`, is gone with that English.) A cancel is final once the line reaches t
+    (`Decision.spent`). History drops a 5min due inside observed "no screen" the same way (`historyDues`). The all-shut periods are the known no-screen periods ahead (`chainsOf`, a prediction expects every
     device shut there: `expectedModeAt` is mode 2 in them) and a mode-2 stretch of the line. Every due of a kind falling
     in one period is met by the period's one break of that kind (`State.taken`) — in history too
     (`BreakMachine.historyDues`), or a re-run would bring a met due back at the wake.
