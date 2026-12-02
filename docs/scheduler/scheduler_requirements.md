@@ -100,7 +100,7 @@ To not hit memory limits, the most useless information gets deteriorated or remo
 
 
 
-- "no computer unlocked" at now line chip if and only if no computer logged in this account is unlocked, or if 20s break is due
-- "no phone unlocked" at now line chip if and only if no phone logged in this account is unlocked, or if 20s break is due
-- "not on computer" at now line chip if and only if every computer logged in this account that is unlocked is in mode "the user left"
-- "not on phone" at now line chip if and only if every phone logged in this account that is unlocked is in mode "the user left"
+- "no computer unlocked" at now line chip if and only if no computer logged in this account is unlocked
+- "no phone unlocked" at now line chip if and only if no phone logged in this account is unlocked
+- "not on computer" at now line chip if and only if every computer logged in this account that is unlocked is in mode "the user left", or if 20s break is due
+- "not on phone" at now line chip if and only if every phone logged in this account that is unlocked is in mode "the user left", or if 20s break is due
