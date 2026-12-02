@@ -17,4 +17,7 @@ This file compiles answers to questions about the requirements. Those answers do
 - Only goal 1 is said to come before the others. The English doesn't say how 2 and 3 compare, so the formal version groups them in parentheses.
 - If the scheduler places a 20s break starting at t, then [t, t+20s] is 20s break.
 - The startup state is not a user edit.
-- When the scheduler places a no screen period in the future, it uses “no computer unlocked” and “no phone unlocked”
+- When the scheduler places a no screen period in the future that is not a 20s break, it will usually use “no computer unlocked” and “no phone unlocked”.
+- The 20s window (i, i+20min] doesn't defeat itself, as the roll back check is not done again once the break found its placement.
+- From docs\scheduler\ alone, "inactivity" goal has no effect.
+- If you're already locked when a 5min break falls due, it is cancelled.
