@@ -22,11 +22,9 @@ C can be:
 - 100%
 - 80% with only B
 
-There are "element rules". In an element rule, there are two sides:
-- The left side is a boolean expression manipulating element types and percentages, optionally constrained by the duration of the maximal continuous interval i that meets the expression (e.g., duration >= 15min).
-- The right side is an expression with "and", "or", and intervals of elements with percentages. The positions of those intervals are relative to p (a position where the left side is met), l (the left edge, bound or unbound, of the maximal continuous interval i containing p), or r (the right edge, bound or unbound, of i).
-
-Element types may also have duration constraints specifying the exact or minimum length of every maximal continuous interval of that element.
+There are "element rules". In an element rules, there are two sides:
+- The left side is a boolean expression manipulating element types and percentages.
+- The right side is an expression with "and", "or" and intervals of elements with percentages. The position of those intervals are relative to either the position p where the left side is met, or the l left edge (bound or unbound) of the largest continuous interval that meets the left side and includes p.
 
 Examples:
 - A → B 100%
@@ -34,8 +32,8 @@ Examples:
 - A & B → C 45% 3 units on the left
 - A or B → C 100% 2 units on the right of l or D 100% 3 units on the left
 
-The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness
-If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that choses first is the closest to 0, and the one to the right if two positions are equally close to 0. If the solver hits a repeating cycle OR exceeds $N$ consecutive $\varepsilon$-steps at the same real coordinate, switch to small interval lengths chosen from the context.
+The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness.
+If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that chooses first is the closest to 0, and the one to the right if two positions are equally close to 0. If the solver hits a repeating cycle OR exceeds $N$ consecutive $\varepsilon$-steps at the same real coordinate, switch to small interval lengths chosen from the context.
 
 A position is a real number x or x + kε, with k a non-zero integer and ε an infinitely small positive distance: x + ε is after x and before every real number greater than x. When a rule needs the first position after x, it uses x + ε.
 Example: "A → B or C", "B → E", "B → no E on (0, 1] of l", A on [0, 2]: B is at 0 and at 1 + ε.
@@ -55,15 +53,15 @@ The "rules generator" takes the current state of the line and the chip's positio
 A generated script must never:
 - Change the left side of the chip.
 - Remove elements added by the user. It can however remove elements indirectly added by the user through the rules, without removing the user-added elements themselves.
-At the absolute start of the program, the generated script is only an instruction to run the rules generator once as soon as possible. The generated script is changed only when the generator finds a new one or the user or the generated script itself edits it. If the generator is called to run again while it is already running, the previous run is cancelled and the new one starts.
+At the absolute start of the program, the generated script is only an instruction to run the rules generator once as soon as possible. The generated script is changed only when the generator finds a new one or the user edits it. If the generator is called to run again while it is already running, the previous run is cancelled and the new one starts.
 
 The rules generator must be able to resume its run after a program sleep.
 
 The "allocated resources quantity" hyperparameter q in [0, 1] balances between resource usage economy (0) and optimization problem-solving (1). When q is lower, then a rules generator run will be faster and use less CPU resources to solve the optimization problems, and the current generated script will trigger less frequently a new rules generator run. At 1, the generator uses all the time the pace allows finding the best arrangement.
 
 There are two schedulers.
-- Instantaneous scheduler. When it runs, it almost instantly gives a schedule for [now, now + 10s] and all the currently displayed parts of the timeline. The schedule must satisfy all the constraints, and must not appear obviously wrong regarding the optimization goals.
-- Big scheduler. When it runs, it has a minimum pace to schedule the future.
+- Instantaneous scheduler. When it runs, it almost instantly gives a schedule for [now, now + 10s] and all the currently displayed parts of the timeline. The schedule must satisfy all the constraints, and must not appear obviously wrong regarding the optimization goals. It runs whenever [now, now + 10s] or a part of the scheduler is shown but hasn't a schedule that is not obvious wrong.
+- Big scheduler. When it runs, it has a minimum pace to schedule the future. It works on the schedule from now to infinity, depending on q.
 
 A run of the big scheduler is progressive: it publishes a series of generated scripts, each replacing the previous one, and ends after publishing the last one (or never ends if there is no last one). It has a minimum progressive pace. $t_{def}$ is initialized to $t_{start}$ + 10s, where $t_{start}$ is the moment the big scheduler starts, and when $t_{def}$ gets a value $t_{val}$ at $t_{real}$ in the wall-clock time, then at $t_{real}$ + 10s, $t_{def}$ is >= $t_{val}$ + 10min. If the program gets interrupted, this pace can be adjusted. The big scheduler doesn’t change the schedule in [now; $t_{def}$].
 To satisfy this pace, the generator can look at the current generated script.
@@ -95,9 +93,6 @@ Every calculation, except for the run of the rules generator, must be considered
 For the rules generator however, when a new generated script is published, it is applied and doesn't revert the display. When the rules generator starts, it takes a snapshot of the current state of the line and the chip's position, and uses it to compute the generated script. That means that if it returns a new script, it could be that the current state already disrupts the new plans so much that the new script instantly triggers a new run.
 
 To not hit memory limits, the most useless information gets deteriorated or removed. It can deteriorate some features like the edit replay.
-
-
-
 
 
 - "no computer unlocked" at now line chip if and only if no computer logged in this account is unlocked
