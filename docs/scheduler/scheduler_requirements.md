@@ -42,7 +42,9 @@ Formal syntax of a set of rules (E is an element or a boolean expression of elem
 - A rule reads the line without what its own right side places for this p, nor what is on the line only because of that.
 - "reserved: E" means the generated script places E only where the right side of a rule requires it, and a requirement that comes back to that E itself through the rules is not a reason.
 - "start:" gives the state of the line at the absolute start of the program: what is under "user edit:" is added by user edits, what is under "not user edit:" is not.
-- The English rule files use these words: "E lasts d" is the rule "E → E on [l, l + d] and no E at l + d + ε". "E appears at x" is "E from x". "x is from the right as close as possible to a" is "x = first x ≥ a" for what is placed at x. "x verifies C" is "where C" at x. "E −d at x" is "E on [x − d, x)". "where it is possible" is "where possible". "a continuous E stretch of d" is an interval d long with E at every position of it, and "its end" is its right bound. "overlapping I" is having a position in I. "E is where C" is "E ↔ C".
+- "given: N, K" names N, something the user gives, of kind K: "element types" (in a boolean expression, N is the "or" of them), "rules" (all of them are rules of the set), "periodic intervals" (intervals repeating with a period; "E on N" is E on each of them) or "goals".
+- "minimize E" is the goal of having E on as little of the line as possible.
+- What follows "//" on a line is a comment and is not part of the rules.
 - "goals: G₁ ≫ G₂" means G₂ is only a tie-breaker of G₁, each goal being reached as much as possible. "(G₁, G₂)" groups goals whose order is not given.
 
 The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness.
@@ -79,7 +81,7 @@ There are two schedulers.
 A run of the big scheduler is progressive: it publishes a series of generated scripts, each replacing the previous one, and ends after publishing the last one (or never ends if there is no last one). It has a minimum progressive pace. $t_{def}$ is initialized to $t_{start}$ + 10s, where $t_{start}$ is the moment the big scheduler starts, and when $t_{def}$ gets a value $t_{val}$ at $t_{real}$ in the wall-clock time, then at $t_{real}$ + 10s, $t_{def}$ is >= $t_{val}$ + 10min. If the program gets interrupted, this pace can be adjusted. The big scheduler doesn’t change the schedule in [now; $t_{def}$].
 To satisfy this pace, the generator can look at the current generated script.
 
-When the user defines a set of rules that makes it difficult for the two schedulers to satisfy those paces, then those two paces are modified accordingly. The set of rules described in docs\scheduler\default_scheduler_rules.md must abide by those two paces.
+When the user defines a set of rules that makes it difficult for the two schedulers to satisfy those paces, then those two paces are modified accordingly. The default set of rules must abide by those two paces.
 The two schedulers must be ultra optimized for the default scheduler rules.
 
 The "probability finder" program is used to find probability rules in the mode transitions pattern. This helps the rules generator be more performant with a low q.
