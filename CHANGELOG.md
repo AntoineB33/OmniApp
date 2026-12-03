@@ -11,6 +11,16 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### A 5min break due behind the chip is placed at its right — 2026-12-04
+
+- User: *"Make sure docs\scheduler\ is strictly satisfied."* Audit of the 2026-12-03 changes to `docs/scheduler/`
+  (formal syntax, "inactivity" ↔ no task, the instantaneous scheduler's windows, the consequences). The code already
+  answered them, except one edge of the check to roll back. `consequences.md` now puts a break whose t is left of the
+  chip **at the right of the chip** (now + ε), not at it. So for a due behind the chip, t − ε is the chip: when the
+  lock starts exactly at the chip, p − ε is locked and the 5min break is cancelled (`BreakMachine.decide`, `behind`).
+  Before, the code placed it at the chip. The 15min break still starts at the line. No persisted shape changed.
+  `ScreenBreakChainPullBackTest.a_break_due_behind_the_chip_with_the_lock_starting_at_the_chip`.
+
 ### The screen breaks follow the 2026-12-02 English: the check to roll back, i = −∞, the start state — 2026-12-02
 
 - User: *"default_scheduler_rules_math.md must be exactly equivalent to default_scheduler_rules.md … Also fix the code

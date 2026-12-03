@@ -243,8 +243,12 @@ object BreakMachine {
         // t: *"from the right as close as possible to i at least <gap> after it"* — and never behind the chip.
         val q = handDue(state, label, maxOf(d, at))
         if (label == LABEL_20S) return Decision(q) // (its "verifies not L" is the mode-2 hold, [fallDue])
+        // A due behind the chip: t is at the right of the chip, its first position now + ε (`consequences.md`), so its
+        // t − ε is the chip itself.
+        val behind = d < at && q == at
         // *"Check to roll back"*: L ("no computer unlocked" and "no phone unlocked") at t − ε, or at t.
-        val period = lockAt(state, q - 1, chains) ?: lockAt(state, q, chains) ?: return Decision(q)
+        val period = (if (behind) lockAt(state, at, chains) else lockAt(state, q - 1, chains) ?: lockAt(state, q, chains))
+            ?: return Decision(q)
         val start = period.startMillis
         // The left side, `no ("no screen" for ≥ 15min) on (i, i + gap)`: a lock of 15 minutes or more that started
         // inside the window places nothing — its own end anchors the next due. Decided where the line gets there
@@ -258,8 +262,9 @@ object BreakMachine {
         // *"the first position p of the break is from the right as close as possible to the start of this period"*.
         val p = maxOf(at, start)
         if (label == LABEL_5MIN) {
-            // *"If p − ε is in L"* (the lock started behind the chip) or *"a 15min break ends up at p"*: cancelled.
-            if (start < p || fifteenAt(state, p, chains, specs)) return Decision(null, spent = q <= at)
+            // *"If p − ε is in L"* (the lock started behind the chip; or the due is behind it, so p is now + ε and p − ε
+            // the chip, in L) or *"a 15min break ends up at p"*: cancelled.
+            if (start < p || behind || fifteenAt(state, p, chains, specs)) return Decision(null, spent = q <= at)
         }
         // And nothing is checked again there.
         return Decision(p)

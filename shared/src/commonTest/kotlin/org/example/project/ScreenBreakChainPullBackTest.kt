@@ -109,6 +109,25 @@ class ScreenBreakChainPullBackTest {
     }
 
     @Test
+    fun a_break_due_behind_the_chip_with_the_lock_starting_at_the_chip() {
+        // `consequences.md`: a break whose t is left of the chip is placed at the right of it — t = now + ε, so t − ε is
+        // the chip. Locked from exactly the chip: p = now + ε and p − ε is in L — the 5min break is cancelled; the
+        // 15min break, which has no such cancel, starts at the line.
+        val line = 22 * MIN
+        val five = BreakMachine.initial(line, specs, MODE_AWAY).copy(dues = mapOf(DynamicPeriods.LABEL_5MIN to listOf(20 * MIN)))
+        assertEquals(null, BreakMachine.dueOf(five, DynamicPeriods.LABEL_5MIN, emptyList(), specs))
+        val events = ArrayList<Event>()
+        val after = BreakMachine.advance(five, line + MIN, emptyList(), specs, events)
+        assertTrue(events.none { it is Event.Started && it.label == DynamicPeriods.LABEL_5MIN }, "$events")
+        assertTrue(BreakMachine.duesOf(after)[DynamicPeriods.LABEL_5MIN].isNullOrEmpty(), "the cancelled due leaves the state")
+        val fifteen = BreakMachine.initial(line, specs, MODE_AWAY).copy(dues = mapOf(DynamicPeriods.LABEL_15MIN to listOf(20 * MIN)))
+        assertEquals(line, BreakMachine.dueOf(fifteen, DynamicPeriods.LABEL_15MIN, emptyList(), specs))
+        // At a screen at the chip, nothing is locked: the late 5min break starts at the line.
+        val atScreen = BreakMachine.initial(line, specs).copy(dues = mapOf(DynamicPeriods.LABEL_5MIN to listOf(20 * MIN)))
+        assertEquals(line, BreakMachine.dueOf(atScreen, DynamicPeriods.LABEL_5MIN, emptyList(), specs))
+    }
+
+    @Test
     fun a_5min_break_pulled_onto_a_15min_break_is_cancelled() {
         // *"If a '15min break' ends up at p with those rules, then the '5min break' is cancelled."*
         val period = listOf(Span(20 * MIN, 30 * MIN))
