@@ -21,3 +21,8 @@ This file compiles answers to questions about the requirements. Those answers do
 - The 20s window (i, i+20min] doesn't defeat itself, as the roll back check is not done again once the break found its placement.
 - From docs\scheduler\ alone, "inactivity" goal has no effect.
 - If you're already locked when a 5min break falls due, it is cancelled.
+- Read the sentences of the requirements together before calling one a flaw: another sentence often bounds it.
+- Leaving a concept undefined (where 0 is, how to compare infinite amounts, how changes are counted) is not a flaw: it doesn't limit the program.
+- Very fast changes can trigger fast re-runs that don't let time for a single run to publish a new generated script.
+- An interval in the past always satisfies the constraints, since one of them is the frozen past constraint.
+- In the "Check to roll back", the first position the break can take is now + ε, so p − ε is never left of now.
