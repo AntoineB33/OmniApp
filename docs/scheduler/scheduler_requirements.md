@@ -64,7 +64,7 @@ A set of rules that is impossible to satisfy is refused. If the rules imply to p
 
 The state of the line can be modified only by the user, the mode rules, the "generated script" and the memory limit managers.
 
-The "rules generator" takes the current state of the line and the chip's position and produces a "generated script" to solve optimization problems and satisfy constraints.
+The "rules generator" takes the current state of the line, the current generated script and the chip's position and produces a "generated script" to solve optimization problems and satisfy constraints.
 A generated script must never:
 - Change the left side of the chip.
 - Remove elements added by the user. It can however remove elements indirectly added by the user through the rules, without removing the user-added elements themselves.
@@ -74,12 +74,11 @@ The rules generator must be able to resume its run after a program sleep.
 
 The "allocated resources quantity" hyperparameter q in [0, 1] balances between resource usage economy (0) and optimization problem-solving (1). When q is lower, then a rules generator run will be faster and use less CPU resources to solve the optimization problems, and the current generated script will trigger less frequently a new rules generator run. At 1, the generator uses all the time the pace allows finding the best arrangement.
 
-There are two schedulers.
-- Instantaneous scheduler. When it runs, it almost instantly gives a schedule for [now, now + 10s] and all the currently displayed parts of the timeline. The schedule must satisfy all the constraints, and must not appear obviously wrong regarding the optimization goals. It runs whenever [now, now + 10s] or a part of the scheduler is shown but hasn't a schedule that is not obvious wrong.
-- Big scheduler. When it runs, it has a minimum pace to schedule the future. It works on the schedule from now to infinity, depending on q.
+# There are two schedulers.
+- **Instantaneous scheduler.** Suppose $i_c = {now} U [c_{s0}, c_{e0}] U [c_{s1}, c_{e1}] U ...$, where $[c_{sn}, c_{en}]$ is the window on the timeline of the nth calendar open on the app, and $i_r = [now, now + 10s] U [c_{s0}, c_{e0} + 10s] U [c_{s1}, c_{e1} + 10s] U ...$. As soon as $i_c$ has a schedule that is obviously wrong or doesn't satisfy docs\scheduler\, the instantaneous scheduler starts. When it runs, it almost instantly publishes a generated script so that $i_r$ has a scheduler that is not obviously wrong and satisfies docs\scheduler\.
+- **Big scheduler.** When it runs, it has a minimum pace to schedule the future. It works on the schedule from now to infinity, depending on q.
 
 A run of the big scheduler is progressive: it publishes a series of generated scripts, each replacing the previous one, and ends after publishing the last one (or never ends if there is no last one). It has a minimum progressive pace. $t_{def}$ is initialized to $t_{start}$ + 10s, where $t_{start}$ is the moment the big scheduler starts, and when $t_{def}$ gets a value $t_{val}$ at $t_{real}$ in the wall-clock time, then at $t_{real}$ + 10s, $t_{def}$ is >= $t_{val}$ + 10min. If the program gets interrupted, this pace can be adjusted. The big scheduler doesn’t change the schedule in [now; $t_{def}$].
-To satisfy this pace, the generator can look at the current generated script.
 
 When the user defines a set of rules that makes it difficult for the two schedulers to satisfy those paces, then those two paces are modified accordingly. The default set of rules must abide by those two paces.
 The two schedulers must be ultra optimized for the default scheduler rules.
