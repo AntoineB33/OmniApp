@@ -1022,6 +1022,8 @@ fun satisfiable(rs: RuleSet): String? {
                 is Not -> todo.add(f.f)
                 is Dur -> todo.add(f.f)
                 is Window -> todo.add(f.f)
+                is EndOf -> todo.add(f.f)
+                MinusInf -> {}
             }
         }
     }

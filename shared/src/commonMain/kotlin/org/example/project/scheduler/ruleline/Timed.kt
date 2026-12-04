@@ -2,7 +2,10 @@ package org.example.project.scheduler.ruleline
 
 /**
  * Timed rules — a port of `C:\code\line_manager\scripts\timed.py`: the element rules of the requirements that look
- * along the line, so that `docs/scheduler/default_scheduler_rules.md` is written in the engine's own language.
+ * along the line. [parseFormal] reads `docs/scheduler/default_scheduler_rules_math.md`, the formal syntax the
+ * requirements define (names, `↔`, `end of E`, `E for ≥ d`, `-∞`, `first x ≥ a for R where C`, `(if C then a else b)`,
+ * ε offsets, `E from x`, `or` on a right side, `where possible`, `reserved:`, `start:`, `given:`), onto the constructs
+ * below.
  *
  * Left side: rules.py's atoms, `not`, `&`, `or`, plus `(E, duration >= 15min)` (the maximal intervals of E as long
  * as that) and window predicates `no (E) in (r, r + 1h) [excluding self-placed]` / `(E) in [l - 5min, l)`, read for
@@ -22,7 +25,7 @@ class TimedError(message: String) : IllegalArgumentException(message)
 private val UNITS = mapOf("s" to 1L, "min" to 60L, "h" to 3600L, "d" to 86400L)
 private const val NUM = """\d+(?:/\d+|\.\d+)?"""
 private val TOKEN = Regex(
-    """\s*("[^"]*"|\+∞|-∞|∞|\+inf\b|-inf\b|→|->|>=|<=|≥|≤|∩|""" + NUM + """\s*%|""" + NUM +
+    """\s*("[^"]*"|\+∞|-∞|∞|\+inf\b|-inf\b|→|->|↔|>=|<=|≥|≤|∩|ε|""" + NUM + """\s*%|""" + NUM +
         """(?:s|min|h|d)?(?![A-Za-z0-9_])|[A-Za-z_][A-Za-z0-9_']*(?:-[A-Za-z][A-Za-z0-9_']*)*|[()\[\],;:&|+\-=<>!])""",
 )
 private val DURATION_TOKEN = Regex("($NUM)(s|min|h|d)?")
@@ -69,8 +72,7 @@ fun showDuration(d: Rational): String {
     return "${d}s"
 }
 
-fun showKind(k: String): String =
-    if (WORD.matches(k) && k !in TIMED_KEYWORDS && k !in ANCHORS) k else "\"$k\""
+fun showKind(k: String): String = "\"$k\""
 
 // ---------------------------------------------------------------- left sides
 
@@ -95,6 +97,8 @@ data class Dur(val f: Formula, val op: String, val d: Rational) : Formula() {
 data class Window(
     val f: Formula, val lo: PosExpr, val hi: PosExpr, val loClosed: Boolean, val hiClosed: Boolean,
     val present: Boolean, val excludeSelf: Boolean = false,
+    /** "E on I" (formal): E at every position of I. */
+    val every: Boolean = false,
 ) : Formula() {
     override fun kinds() = f.kinds()
 
@@ -109,6 +113,36 @@ data class Window(
     override fun toString() = show(this)
 }
 
+/** end of E (formal): the right bound of each maximal interval of E. */
+data class EndOf(val f: Formula) : Formula() {
+    override fun kinds() = f.kinds()
+
+    override fun region(vals: Map<String, Map<Rational, Region>>, universe: Region, empty: Region): Region {
+        val got = f.region(vals, universe, empty).on(Pos.NEG_INF, Pos.INF)
+        return Region.of(IntervalSet.of(got.intervals.filter { it.hi.isFinite }.map { Interval.point(it.hi) }))
+    }
+
+    override fun region2(pos: View, neg: View, universe: Region, empty: Region): Region =
+        throw UnsupportedOperationException("an end is read on the line")
+
+    override fun holds(valueOf: (String) -> Rational): Boolean = throw UnsupportedOperationException("an end is read on the line")
+
+    override fun toString() = show(this)
+}
+
+/** -∞ (formal): met only at p = -∞, the left end of the line (no position of it). */
+data object MinusInf : Formula() {
+    override fun kinds() = emptyList<String>()
+
+    override fun region(vals: Map<String, Map<Rational, Region>>, universe: Region, empty: Region): Region = empty
+
+    override fun region2(pos: View, neg: View, universe: Region, empty: Region): Region = empty
+
+    override fun holds(valueOf: (String) -> Rational): Boolean = false
+
+    override fun toString() = "-∞"
+}
+
 fun show(f: Formula, inner: Boolean = false): String = when (f) {
     is Atom -> {
         val k = showKind(f.kind)
@@ -120,15 +154,17 @@ fun show(f: Formula, inner: Boolean = false): String = when (f) {
     }
     is Not -> "not " + show(f.f, true)
     is Dur -> "(${show(f.f)}, duration ${f.op} ${showDuration(f.d)})"
+    is EndOf -> "end of " + (if (f.f is Dur) show(f.f) else "(${show(f.f)})")
+    MinusInf -> "-∞"
     is Window -> {
         val e = if (f.f is Dur) show(f.f) else "(${show(f.f)})"
-        (if (f.present) "" else "no ") + "$e in ${showInterval(f.lo, f.hi, f.loClosed, f.hiClosed)}" +
+        (if (f.present) "" else "no ") + "$e ${if (f.every) "on" else "in"} ${showInterval(f.lo, f.hi, f.loClosed, f.hiClosed)}" +
             (if (f.excludeSelf) " [excluding self-placed]" else "")
     }
     is And, is Or -> {
         val parts = if (f is And) f.parts else (f as Or).parts
         if (parts.isEmpty()) {
-            "true"
+            if (f is And) "true" else "false"
         } else {
             val s = parts.joinToString(if (f is And) " & " else " or ") { show(it, true) }
             if (inner && parts.size > 1) "($s)" else s
@@ -140,21 +176,64 @@ fun show(f: Formula, inner: Boolean = false): String = when (f) {
 
 sealed class PosExpr
 
-/** name + off: an anchor (p, l, r, now), a bound variable, or ±∞ (name "+inf" / "-inf"). */
-data class Ref(val name: String, val off: Rational = Rational.ZERO) : PosExpr()
+/** name + off + eps ε: an anchor (p, l, r, now), a bound variable, or ±∞ (name "+inf" / "-inf"). */
+data class Ref(val name: String, val off: Rational = Rational.ZERO, val eps: Long = 0L) : PosExpr()
 
-/** l(f, var) or r(f, var), + off. */
-data class Edge(val side: String, val f: Formula, val v: String, val off: Rational = Rational.ZERO) : PosExpr()
+/** l(f, at) or r(f, at), + off + eps ε (at: a position written). */
+data class Edge(val side: String, val f: Formula, val at: PosExpr, val off: Rational = Rational.ZERO, val eps: Long = 0L) : PosExpr()
 
 data class Max(val parts: List<PosExpr>) : PosExpr()
 
-fun showPos(a: PosExpr): String {
-    if (a is Max) return "max(" + a.parts.joinToString(", ") { showPos(it) } + ")"
-    if (a is Ref && (a.name == "+inf" || a.name == "-inf")) return if (a.name == "+inf") "+∞" else "-∞"
-    val base = if (a is Ref) a.name else (a as Edge).let { "${it.side}(${show(it.f)}, ${it.v})" }
-    val off = if (a is Ref) a.off else (a as Edge).off
-    if (off.sign != 0) return "$base ${if (off.sign > 0) "+" else "-"} ${showDuration(if (off.sign < 0) -off else off)}"
-    return base
+/** (if C then a else b) (formal): a position chosen by a condition. */
+data class IfPos(val cond: FCond, val a: PosExpr, val b: PosExpr) : PosExpr()
+
+/**
+ * first x >= bound for R where C (formal): the smallest position x >= bound (and right of the chip) where C is met and
+ * R can be chosen; +∞ if there is none.
+ */
+data class FirstPos(val v: String, val bound: PosExpr, val rhs: Rhs, val cond: FCond? = null) : PosExpr()
+
+private fun showOff(off: Rational, eps: Long): String {
+    var s = if (off.sign != 0) " ${if (off.sign > 0) "+" else "-"} ${showDuration(if (off.sign < 0) -off else off)}" else ""
+    if (eps != 0L) s += " ${if (eps > 0) "+" else "-"} " + (if (eps == 1L || eps == -1L) "ε" else "${kotlin.math.abs(eps)}ε")
+    return s
+}
+
+fun showPos(a: PosExpr): String = when (a) {
+    is Max -> "max(" + a.parts.joinToString(", ") { showPos(it) } + ")"
+    is IfPos -> "(if ${showCond(a.cond)} then ${showPos(a.a)} else ${showPos(a.b)})"
+    is FirstPos -> "first ${a.v} >= ${showPos(a.bound)} for ${a.rhs}" + (if (a.cond != null) " where ${showCond(a.cond)}" else "")
+    is Ref -> if (a.name == "+inf" || a.name == "-inf") (if (a.name == "+inf") "+∞" else "-∞") else a.name + showOff(a.off, a.eps)
+    is Edge -> "${a.side}(${show(a.f)}, ${showPos(a.at)})" + showOff(a.off, a.eps)
+}
+
+// ---------------------------------------------------------------- conditions (formal): E at x, not, and, or
+
+sealed class FCond
+
+data class CAt(val f: Formula, val at: PosExpr) : FCond()
+
+data class CNot(val c: FCond) : FCond()
+
+data class CAnd(val parts: List<FCond>) : FCond()
+
+data class COr(val parts: List<FCond>) : FCond()
+
+fun showCond(c: FCond, inner: Boolean = false): String = when (c) {
+    is CAt -> "${show(c.f, true)} at ${showPos(c.at)}"
+    is CNot -> "not " + showCond(c.c, true)
+    is CAnd, is COr -> {
+        val parts = if (c is CAnd) c.parts else (c as COr).parts
+        val s = parts.joinToString(if (c is CAnd) " and " else " or ") { showCond(it, true) }
+        if (inner) "($s)" else s
+    }
+}
+
+fun condRefs(c: FCond): Set<String> = when (c) {
+    is CAt -> refs(c.at)
+    is CNot -> condRefs(c.c)
+    is CAnd -> c.parts.flatMapTo(LinkedHashSet()) { condRefs(it) }
+    is COr -> c.parts.flatMapTo(LinkedHashSet()) { condRefs(it) }
 }
 
 fun showInterval(lo: PosExpr, hi: PosExpr, lc: Boolean, hc: Boolean): String =
@@ -162,8 +241,10 @@ fun showInterval(lo: PosExpr, hi: PosExpr, lc: Boolean, hc: Boolean): String =
 
 fun refs(a: PosExpr): Set<String> = when (a) {
     is Max -> a.parts.flatMapTo(LinkedHashSet()) { refs(it) }
+    is IfPos -> condRefs(a.cond) + refs(a.a) + refs(a.b)
+    is FirstPos -> refs(a.bound) // (its own variable is bound inside it)
     is Ref -> setOf(a.name)
-    is Edge -> setOf(a.v)
+    is Edge -> refs(a.at)
 }
 
 // ---------------------------------------------------------------- right sides
@@ -174,17 +255,38 @@ data class Span(val lo: PosExpr, val hi: PosExpr, val lc: Boolean, val hc: Boole
 
 sealed class Rhs
 
-/** K v% at a / on span, ∩ domains. */
-data class TimedPlace(val kind: String, val value: Rational, val at: PosExpr?, val on: Span?, val domains: List<Span> = emptyList()) {
+/** K v% at a / on span, ∩ domains; [start]: "K from x" (formal), K at x and no K at x - ε. */
+data class TimedPlace(
+    val kind: String, val value: Rational, val at: PosExpr?, val on: Span?, val domains: List<Span> = emptyList(), val start: Boolean = false,
+) {
     override fun toString(): String {
         var s = "${showKind(kind)} $value%"
-        s += if (at != null) " at ${showPos(at)}" + (if (domains.isNotEmpty()) " on " else "") else " on $on" + (if (domains.isNotEmpty()) " ∩ " else "")
+        s += if (at != null) " ${if (start) "from" else "at"} ${showPos(at)}" + (if (domains.isNotEmpty()) " on " else "") else " on $on" + (if (domains.isNotEmpty()) " ∩ " else "")
         return s + domains.joinToString(" ∩ ")
     }
 }
 
-data class Places(val items: List<TimedPlace>, val clip: Boolean = false) : Rhs() {
-    override fun toString() = items.joinToString(" & ") + (if (clip) " where non-contradicting user edits" else "")
+/** [possible]: written "where possible" (formal), also nothing at or left of the chip. */
+data class Places(val items: List<TimedPlace>, val clip: Boolean = false, val possible: Boolean = false) : Rhs() {
+    override fun toString() =
+        if (possible) items.joinToString(" & ") + " where possible" else items.joinToString(" & ") + (if (clip) " where non-contradicting user edits" else "")
+}
+
+/** A and B on a right side (formal), when one of them is not a plain placement. */
+data class RAnd(val parts: List<Rhs>) : Rhs() {
+    override fun toString() = parts.joinToString(" and ") { rParen(it) }
+}
+
+/** A or B on a right side (formal): where none holds, the leftmost operand that can be chosen. */
+data class ROr(val parts: List<Rhs>) : Rhs() {
+    override fun toString() = parts.joinToString(" or ") { rParen(it) }
+}
+
+private fun rParen(p: Rhs): String = if (p is RAnd || p is ROr || (p is Places && p.items.size > 1)) "($p)" else p.toString()
+
+/** if C then A else B (formal), C a condition. */
+data class IfC(val cond: FCond, val then: Rhs, val other: Rhs) : Rhs() {
+    override fun toString() = "if ${showCond(cond)} then $then else $other"
 }
 
 sealed class Cond
@@ -228,13 +330,24 @@ fun placedKinds(node: Rhs?): List<Pair<String, Rational>> = when (node) {
     is Let -> (placedKinds(node.then) + placedKinds(node.other)).distinct()
     is If -> (placedKinds(node.then) + placedKinds(node.other)).distinct()
     is Bind -> placedKinds(node.body)
+    is IfC -> (placedKinds(node.then) + placedKinds(node.other)).distinct()
+    is RAnd -> node.parts.flatMap { placedKinds(it) }.distinct()
+    is ROr -> node.parts.flatMap { placedKinds(it) }.distinct()
     NoPlacement -> emptyList()
 }
 
-data class TimedRule(val label: String, val base: Formula, val windows: List<Window>, val rhs: Rhs, val text: String = "") {
-    val scheduling: Boolean get() = windows.isNotEmpty() || rhs !is Places
+/** A right side the closure applies: placements, "and" and "or" of them. */
+private fun closureRhs(node: Rhs): Boolean = when (node) {
+    is Places, NoPlacement -> true
+    is RAnd -> node.parts.all { closureRhs(it) }
+    is ROr -> node.parts.all { closureRhs(it) }
+    else -> false
+}
 
-    fun places(): List<Pair<String, Rational>> = placedKinds(rhs).distinct()
+data class TimedRule(val label: String, val base: Formula, val windows: List<Window>, val rhs: Rhs, val text: String = "") {
+    val scheduling: Boolean get() = windows.isNotEmpty() || !closureRhs(rhs)
+
+    fun places(): List<Pair<String, Rational>> = placedKinds(rhs).distinct().filter { it.second.sign > 0 }
 
     override fun toString(): String {
         val left = And((if (base is And && base.parts.isEmpty()) emptyList() else listOf(base)) + windows)
@@ -244,7 +357,7 @@ data class TimedRule(val label: String, val base: Formula, val windows: List<Win
 
 // ---------------------------------------------------------------- parsing
 
-private class TimedParser(text: String) {
+private open class TimedParser(text: String) {
     val t = timedTokens(text)
     var i = 0
 
@@ -284,7 +397,7 @@ private class TimedParser(text: String) {
         return if (parts.size == 1) parts[0] else And(parts)
     }
 
-    fun unary(): Formula {
+    open fun unary(): Formula {
         val tok = peek()
         if (tok == "not" || tok == "no" || tok == "!") {
             next()
@@ -327,7 +440,7 @@ private class TimedParser(text: String) {
         return Atom(kind)
     }
 
-    fun kind(): String {
+    open fun kind(): String {
         val tok = next()
         if (tok.startsWith("\"")) {
             val k = tok.substring(1, tok.length - 1).trim()
@@ -338,7 +451,7 @@ private class TimedParser(text: String) {
         return tok
     }
 
-    fun pos(): PosExpr {
+    open fun pos(): PosExpr {
         val tok = next()
         if (tok == "+∞" || tok == "∞" || tok == "+inf") return Ref("+inf")
         if (tok == "-∞" || tok == "-inf") return Ref("-inf")
@@ -358,7 +471,7 @@ private class TimedParser(text: String) {
             expect(",")
             val v = name()
             expect(")")
-            return Edge(tok, f, v, offset())
+            return Edge(tok, f, Ref(v), offset())
         }
         if (!NAME.matches(tok) || tok in TIMED_KEYWORDS) throw TimedError("a position is expected, not ${pyRepr(tok)}")
         return Ref(tok, offset())
@@ -388,7 +501,7 @@ private class TimedParser(text: String) {
         return Span(lo, hi, lc, hc)
     }
 
-    fun rhs(): Rhs {
+    open fun rhs(): Rhs {
         if (peek() == "nothing") {
             next()
             return NoPlacement
@@ -539,7 +652,7 @@ private fun hasWindow(f: Formula): Boolean = when (f) {
     is Dur -> hasWindow(f.f)
     is And -> f.parts.any { hasWindow(it) }
     is Or -> f.parts.any { hasWindow(it) }
-    is Atom -> false
+    is Atom, is EndOf, MinusInf -> false
 }
 
 private fun checkNames(node: Rhs?, known: Set<String>) {
@@ -573,10 +686,52 @@ private fun checkNames(node: Rhs?, known: Set<String>) {
         }
         is Bind -> {
             pos(node.at, known)
+            if (node.at is FirstPos) checkFirst(node.at, known)
             checkNames(node.body, known + node.v)
         }
+        is IfC -> {
+            checkCond(node.cond, known)
+            checkNames(node.then, known)
+            checkNames(node.other, known)
+        }
+        is RAnd -> for (p in node.parts) checkNames(p, known)
+        is ROr -> for (p in node.parts) checkNames(p, known)
         NoPlacement -> {}
     }
+}
+
+private fun checkCond(c: FCond, known: Set<String>) {
+    for (n in condRefs(c)) if (n !in known && n != "+inf" && n != "-inf") throw TimedError("$n is not defined there")
+    for (a in condPositions(c)) checkPos(a, known)
+}
+
+private fun condPositions(c: FCond): List<PosExpr> = when (c) {
+    is CAt -> listOf(c.at)
+    is CNot -> condPositions(c.c)
+    is CAnd -> c.parts.flatMap { condPositions(it) }
+    is COr -> c.parts.flatMap { condPositions(it) }
+}
+
+private fun checkPos(a: PosExpr, known: Set<String>) {
+    when (a) {
+        is FirstPos -> checkFirst(a, known)
+        is IfPos -> {
+            checkCond(a.cond, known)
+            checkPos(a.a, known)
+            checkPos(a.b, known)
+        }
+        is Max -> for (x in a.parts) checkPos(x, known)
+        is Edge -> checkPos(a.at, known)
+        is Ref -> {}
+    }
+}
+
+private fun checkFirst(f: FirstPos, known: Set<String>) {
+    for (n in refs(f.bound)) if (n !in known && n != "+inf" && n != "-inf") throw TimedError("$n is not defined there")
+    checkPos(f.bound, known)
+    val inner = known + f.v
+    if (f.cond != null) checkCond(f.cond, inner)
+    checkNames(f.rhs, inner)
 }
 
 class TimedRules(
@@ -585,6 +740,12 @@ class TimedRules(
     val durations: Map<String, Pair<String, Rational>> = emptyMap(),
     /** kind -> the labels that may place it */
     val restricted: Map<String, List<String>> = emptyMap(),
+    /** (formal) the goals line, as written */
+    val goals: String = "",
+    /** (formal) (kind, where, user edit) of the start state */
+    val start: List<Triple<String, String, Boolean>> = emptyList(),
+    /** (formal) (name, kind of thing) the user gives */
+    val given: List<Pair<String, String>> = emptyList(),
 ) {
     val closure: List<TimedRule>
     val scheduling: List<TimedRule>
@@ -667,6 +828,478 @@ private fun document(text: String): Triple<List<Pair<String, String>>, Map<Strin
     return Triple(rules, durations, restricted)
 }
 
+// ---------------------------------------------------------------- the formal syntax (requirements § Formal syntax)
+
+private fun normalizeFormal(text: String): String = text.replace("−", "-")
+
+/**
+ * The formal syntax of a set of rules (`docs/scheduler/scheduler_requirements.md` § *Formal syntax*): element types
+ * between quotation marks, names without them ([names]: name -> formula).
+ */
+private class FormalParser(text: String, val names: Map<String, Formula>) : TimedParser(normalizeFormal(text)) {
+    /** Reading an element expression a right side places: "on I" is its placement. */
+    var placing = false
+
+    override fun unary(): Formula {
+        val tok = peek()
+        if (tok == "not" || tok == "no") {
+            next()
+            val f = unary()
+            if (f is Window) {
+                if (!(f.every && f.present)) throw TimedError("'no' before a window is read only as 'no E on I'")
+                return Window(f.f, f.lo, f.hi, f.loClosed, f.hiClosed, false, true)
+            }
+            return Not(f)
+        }
+        if (tok == "end" && peek(1) == "of") {
+            words("end", "of")
+            return postfix(EndOf(unary()))
+        }
+        if (tok == "-∞" || tok == "-inf") {
+            next()
+            return MinusInf
+        }
+        if (tok == "(") {
+            next()
+            val f = expr()
+            expect(")")
+            return postfix(f)
+        }
+        if (tok != null && tok.startsWith("\"")) {
+            val kind = kind()
+            var op = "present"
+            val p1 = peek(1)
+            if (peek() in FORMAL_OPS && p1 != null && p1.endsWith("%")) op = FORMAL_OPS.getValue(next())
+            val p = peek()
+            if (p != null && p.endsWith("%")) return postfix(Atom(kind, if (op == "present") "=" else op, formalPercent(next())))
+            return postfix(Atom(kind))
+        }
+        val name = next()
+        val f = names[name] ?: throw TimedError("${pyRepr(name)} is not a name: an element type is written between quotation marks")
+        return postfix(f)
+    }
+
+    fun postfix(f0: Formula): Formula {
+        var f = f0
+        while (true) {
+            if (peek() == "for" && peek(1) in FORMAL_OPS) {
+                next()
+                val op = FORMAL_OPS.getValue(next())
+                f = Dur(f, op, duration(next()))
+            } else if (peek() == "on" && (peek(1) == "[" || peek(1) == "(") && !placing) {
+                next()
+                val s = spanParts()
+                return Window(f, s.lo, s.hi, s.lc, s.hc, true, true, every = true)
+            } else {
+                return f
+            }
+        }
+    }
+
+    override fun kind(): String {
+        val tok = next()
+        if (!tok.startsWith("\"") || tok.substring(1, tok.length - 1).trim().isEmpty()) {
+            throw TimedError("an element type is expected, not ${pyRepr(tok)}")
+        }
+        return tok.substring(1, tok.length - 1).trim()
+    }
+
+    // conditions
+    fun cond(): FCond {
+        val parts = arrayListOf(cand())
+        while (peek() == "or") {
+            next()
+            parts.add(cand())
+        }
+        return if (parts.size == 1) parts[0] else COr(parts)
+    }
+
+    fun cand(): FCond {
+        val parts = arrayListOf(cnot())
+        while (peek() == "and") {
+            next()
+            parts.add(cnot())
+        }
+        return if (parts.size == 1) parts[0] else CAnd(parts)
+    }
+
+    fun cnot(): FCond {
+        if (peek() == "not") {
+            next()
+            return CNot(cnot())
+        }
+        val f = conjNoAnd()
+        expect("at")
+        return CAt(f, pos())
+    }
+
+    /** E in "E at x": an element expression (its "and" written "&" or inside parentheses). */
+    fun conjNoAnd(): Formula {
+        val parts = arrayListOf(unary())
+        while (peek() == "&") {
+            next()
+            parts.add(unary())
+        }
+        return if (parts.size == 1) parts[0] else And(parts)
+    }
+
+    // positions
+    override fun pos(): PosExpr {
+        if (peek() == "(" && peek(1) == "if") {
+            next()
+            next()
+            val c = cond()
+            expect("then")
+            val a = pos()
+            expect("else")
+            val b = pos()
+            expect(")")
+            return IfPos(c, a, b)
+        }
+        if (peek() == "first") {
+            next()
+            val v = name()
+            expect(">=", "≥")
+            val bound = pos()
+            expect("for")
+            val rhs = rhsAnd()
+            var c: FCond? = null
+            if (peek() == "where") {
+                next()
+                c = cond()
+            }
+            return FirstPos(v, bound, rhs, c)
+        }
+        val tok = next()
+        if (tok == "+∞" || tok == "∞" || tok == "+inf") return Ref("+inf")
+        if (tok == "-∞" || tok == "-inf") return Ref("-inf")
+        if ((tok == "l" || tok == "r") && peek() == "(") {
+            next()
+            val f = expr()
+            expect(",")
+            val at = pos()
+            expect(")")
+            val (off, eps) = offsets()
+            return Edge(tok, f, at, off, eps)
+        }
+        if (!FORMAL_NAME.matches(tok) || tok in TIMED_KEYWORDS) throw TimedError("a position is expected, not ${pyRepr(tok)}")
+        val (off, eps) = offsets()
+        return Ref(tok, off, eps)
+    }
+
+    fun offsets(): Pair<Rational, Long> {
+        var off = Rational.ZERO
+        var eps = 0L
+        while ((peek() == "+" || peek() == "-") && peek(1) != null && (peek(1) == "ε" || FORMAL_DURATION.matches(peek(1)!!))) {
+            val sign = if (next() == "+") 1 else -1
+            val tok = next()
+            if (tok == "ε") eps += sign else off += duration(tok) * sign
+        }
+        return off to eps
+    }
+
+    // right sides
+    override fun rhs(): Rhs {
+        if (peek() == "nothing") {
+            next()
+            return NoPlacement
+        }
+        if (peek() == "if") {
+            next()
+            val c = cond()
+            expect("then")
+            val a = rhs()
+            expect("else")
+            return IfC(c, a, rhs())
+        }
+        if (peek() == "let") {
+            next()
+            val v = name()
+            expect("=")
+            val at = pos()
+            expect(";")
+            return Bind(v, at, rhs())
+        }
+        var out = rhsOr()
+        if (peek() == "where") {
+            words("where", "possible")
+            if (out !is Places) throw TimedError("'where possible' follows placements")
+            out = Places(out.items, true, true)
+        }
+        return out
+    }
+
+    fun rhsOr(): Rhs {
+        val parts = arrayListOf(rhsAnd())
+        while (peek() == "or") {
+            next()
+            parts.add(rhsAnd())
+        }
+        return if (parts.size == 1) parts[0] else ROr(parts)
+    }
+
+    fun rhsAnd(): Rhs {
+        val parts = arrayListOf(rhsAtom())
+        while (peek() == "and" || peek() == "&") {
+            next()
+            parts.add(rhsAtom())
+        }
+        return conjoin(parts)
+    }
+
+    fun rhsAtom(): Rhs {
+        if (peek() == "(") {
+            next()
+            val r = rhsOr()
+            expect(")")
+            return r
+        }
+        placing = true
+        val f = try {
+            unary()
+        } finally {
+            placing = false
+        }
+        var at: PosExpr? = Ref("p")
+        var on: Span? = null
+        var start = false
+        if (peek() == "at" || peek() == "from") {
+            start = next() == "from"
+            at = pos()
+        } else if (peek() == "on") {
+            next()
+            at = null
+            on = spanParts()
+        }
+        return toRhs(f, at, on, start)
+    }
+}
+
+private val FORMAL_OPS = mapOf(">=" to ">=", "<=" to "<=", ">" to ">", "<" to "<", "=" to "=", "≥" to ">=", "≤" to "<=")
+private val FORMAL_NAME = Regex("[A-Za-z_][A-Za-z0-9_']*")
+private val FORMAL_DURATION = Regex("""\d+(?:/\d+|\.\d+)?(?:s|min|h|d)?""")
+
+private fun formalPercent(tok: String): Rational {
+    val v = parseFraction(tok.dropLast(1).trim())
+    if (v.sign < 0 || v > Rational.of(100)) throw TimedError("percentage $v not in [0, 100]")
+    return v
+}
+
+private fun conjoin(parts0: List<Rhs>): Rhs {
+    val parts = parts0.filter { it != NoPlacement }
+    if (parts.isEmpty()) return NoPlacement
+    if (parts.all { it is Places && !it.clip }) return Places(parts.flatMap { (it as Places).items })
+    return if (parts.size == 1) parts[0] else RAnd(parts)
+}
+
+/**
+ * An element expression on a right side: an element without a percentage is 100%, "no E" is E 0% (and not E for an
+ * expression of elements).
+ */
+private fun toRhs(f: Formula, at: PosExpr?, on: Span?, start: Boolean): Rhs {
+    fun place(kind: String, value: Rational) = Places(listOf(TimedPlace(kind, value, at, on, emptyList(), start)))
+    return when (f) {
+        is Atom -> {
+            if (f.op != "present" && f.op != "=") throw TimedError("a right side places a percentage, not ${show(f)}")
+            place(f.kind, if (f.op == "present") Rational.of(100) else f.value!!)
+        }
+        is Not -> when (val g = f.f) {
+            is Atom -> if (g.op == "present") place(g.kind, Rational.ZERO) else throw TimedError("a right side cannot place ${show(f)}")
+            is Or -> conjoin(g.parts.map { toRhs(Not(it), at, on, start) })
+            is And -> if (g.parts.isNotEmpty()) ROr(g.parts.map { toRhs(Not(it), at, on, start) }) else NoPlacement
+            is Not -> toRhs(g.f, at, on, start)
+            else -> throw TimedError("a right side cannot place ${show(f)}")
+        }
+        is And -> conjoin(f.parts.map { toRhs(it, at, on, start) })
+        is Or -> {
+            if (f.parts.isEmpty()) throw TimedError("a right side cannot place 'false'")
+            ROr(f.parts.map { toRhs(it, at, on, start) })
+        }
+        else -> throw TimedError("a right side cannot place ${show(f)}")
+    }
+}
+
+/** A left side met at points only (end of E, -∞): p is then the point itself. */
+private fun pointwise(f: Formula): Boolean = when (f) {
+    is EndOf, MinusInf -> true
+    is Or -> f.parts.isNotEmpty() && f.parts.all { pointwise(it) }
+    is And -> f.parts.any { pointwise(it) }
+    else -> false
+}
+
+private fun deepMinusInf(f: Formula): Boolean = when (f) {
+    MinusInf -> true
+    is Not -> deepMinusInf(f.f)
+    is Dur -> deepMinusInf(f.f)
+    is EndOf -> deepMinusInf(f.f)
+    is Window -> deepMinusInf(f.f)
+    is And -> f.parts.any { deepMinusInf(it) }
+    is Or -> f.parts.any { deepMinusInf(it) }
+    is Atom -> false
+}
+
+private fun minusInfOperand(f: Formula): Boolean = f is MinusInf || (f is Or && f.parts.any { it is MinusInf })
+
+/** One rule "left → right" of the formal syntax. */
+fun parseFormalRule(label: String, left: String, right: String, names: Map<String, Formula>): TimedRule {
+    val p = FormalParser(left, names)
+    val lhs = p.expr()
+    if (p.peek() != null) throw TimedError("unexpected ${pyRepr(p.peek()!!)} in the left side")
+    val conj = if (lhs is And) lhs.parts else listOf(lhs)
+    val windows0 = conj.filterIsInstance<Window>()
+    val base = conj.filter { it !is Window }
+    if (hasWindow(And(base))) throw TimedError("a window predicate is a conjunct of the whole left side")
+    if (base.isEmpty()) throw TimedError("a rule needs a left side besides its windows")
+    val baseF = if (base.size == 1) base[0] else And(base)
+    if (deepMinusInf(baseF) && !minusInfOperand(baseF)) throw TimedError("-∞ is read as an operand of the left side's 'or'")
+    if (windows0.any { "p" in refs(it.lo) + refs(it.hi) } && !pointwise(baseF)) {
+        throw TimedError("a window relative to p needs a left side met at points")
+    }
+    val q = FormalParser(right, names)
+    val rhs = q.rhs()
+    if (q.peek() != null) throw TimedError("unexpected ${pyRepr(q.peek()!!)} in the right side")
+    checkNames(rhs, setOf("p", "l", "r", "now"))
+    val text = "$left → $right".split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+    // the rule reads the line without what is there only because of its own right side
+    val windows = windows0.map { Window(it.f, it.lo, it.hi, it.loClosed, it.hiClosed, it.present, true, it.every) }
+    return TimedRule(label, baseF, windows, rhs, text)
+}
+
+/** (arrow, left, right) of a rule text. */
+fun splitFormalRule(text: String): Triple<String, String, String> {
+    val t = normalizeFormal(text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" "))
+    for (arrow in listOf("↔", "→", "->")) {
+        val i = t.indexOf(arrow)
+        if (i >= 0) return Triple(arrow, t.substring(0, i).trim(), t.substring(i + arrow.length).trim())
+    }
+    throw TimedError("a rule has an arrow: ${pyRepr(text.trim())}")
+}
+
+private fun topSplit(text: String): List<String> {
+    val out = ArrayList<String>()
+    var depth = 0
+    val cur = StringBuilder()
+    for (ch in text) {
+        if (ch == '(' || ch == '[') depth++ else if (ch == ')' || ch == ']') depth--
+        if (ch == ',' && depth == 0) {
+            out.add(cur.toString().trim())
+            cur.clear()
+        } else {
+            cur.append(ch)
+        }
+    }
+    if (cur.isNotBlank()) out.add(cur.toString().trim())
+    return out
+}
+
+private val GIVEN_KINDS = listOf("element types", "rules", "periodic intervals", "goals")
+
+/** '"K" → "K" on [l, l + d] and no "K" at l + d + ε': K lasts exactly d. */
+private fun exactDuration(rule: TimedRule): Pair<String, Rational>? {
+    val r = rule.rhs
+    val b0 = rule.base
+    if (rule.windows.isNotEmpty() || b0 !is Atom || b0.op != "present" || r !is Places) return null
+    if (r.items.size != 2 || r.clip) return null
+    val (a, b) = r.items
+    val k = b0.kind
+    if (!(a.kind == k && b.kind == k && a.value == Rational.of(100) && b.value.sign == 0 && a.on != null && b.at != null)) return null
+    val lo = a.on.lo
+    val hi = a.on.hi
+    if (!(lo == Ref("l") && hi is Ref && hi.name == "l" && hi.eps == 0L && hi.off.sign > 0 && a.on.lc && a.on.hc && b.at == Ref("l", hi.off, 1L))) return null
+    return k to hi.off
+}
+
+private val NAME_LINE = Regex("""([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)""")
+private val START_ITEM = Regex("""-\s*(not user edit|user edit):\s*(.+)""")
+private val START_PART = Regex(""""([^"]+)"\s+on\s+(.+)""")
+
+/**
+ * A set of rules in the formal syntax (`docs/scheduler/default_scheduler_rules_math.md`). [tasks]: the element types
+ * the user gives as "element types"; [treeRules]: the rules the user gives as "rules", in the same syntax. The rules
+ * are labelled R1, R2, ... in their order ("A ↔ B" gives two).
+ */
+fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List<String> = emptyList()): TimedRules {
+    val names = LinkedHashMap<String, Formula>()
+    val given = ArrayList<Pair<String, String>>()
+    var goals = ""
+    val reserved = ArrayList<String>()
+    val start = ArrayList<Triple<String, String, Boolean>>()
+    val items = ArrayList<String>()
+    var inStart = false
+    for (raw in normalizeFormal(text).lines()) {
+        val line = raw.substringBefore("//").trimEnd()
+        if (line.isBlank()) continue
+        val s = line.trim()
+        val indented = line[0].isWhitespace()
+        if (!indented) inStart = false
+        if (s.startsWith("given:")) {
+            val parts = s.substring("given:".length).split(",", limit = 2).map { it.trim() }
+            if (parts.size != 2 || parts[1] !in GIVEN_KINDS) {
+                throw TimedError("'given: N, K' with K one of ${GIVEN_KINDS.joinToString(", ")} is expected, not ${pyRepr(s)}")
+            }
+            given.add(parts[0] to parts[1])
+            if (parts[1] == "element types") names[parts[0]] = Or(tasks.map { Atom(it) })
+            continue
+        }
+        if (s.startsWith("goals:")) {
+            goals = s.substring("goals:".length).trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+            continue
+        }
+        val m = NAME_LINE.matchEntire(s)
+        if (m != null && !indented) {
+            val f = FormalParser(m.groupValues[2], names)
+            names[m.groupValues[1]] = f.expr()
+            if (f.peek() != null) throw TimedError("unexpected ${pyRepr(f.peek()!!)} in the name ${m.groupValues[1]}")
+            continue
+        }
+        if (indented && s.startsWith("- ") && inStart) {
+            val m2 = START_ITEM.matchEntire(s) ?: throw TimedError("'not user edit:' or 'user edit:' is expected under 'start:', not ${pyRepr(s)}")
+            for (part in topSplit(m2.groupValues[2])) {
+                val m3 = START_PART.matchEntire(part) ?: throw TimedError("'\"E\" on I' is expected in the start state, not ${pyRepr(part)}")
+                start.add(Triple(m3.groupValues[1], m3.groupValues[2].split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" "), m2.groupValues[1] == "user edit"))
+            }
+            continue
+        }
+        if (s.startsWith("- ")) {
+            val body = s.substring(2).trim()
+            if (body == "start:") {
+                inStart = true
+                continue
+            }
+            if (body.startsWith("reserved:")) {
+                for (part in topSplit(body.substring("reserved:".length))) {
+                    if (!(part.startsWith("\"") && part.endsWith("\""))) throw TimedError("an element type is expected after 'reserved:', not ${pyRepr(part)}")
+                    reserved.add(part.substring(1, part.length - 1))
+                }
+                continue
+            }
+            items.add(body)
+            continue
+        }
+        if (indented && items.isNotEmpty()) {
+            items[items.size - 1] = items.last() + " " + s
+            continue
+        }
+        throw TimedError("unexpected line ${pyRepr(s)}")
+    }
+    if (given.any { it.second == "rules" }) {
+        items.addAll(treeRules)
+    } else if (treeRules.isNotEmpty()) {
+        throw TimedError("the document takes no rules of the user")
+    }
+    val rules = ArrayList<TimedRule>()
+    for (body in items) {
+        val (arrow, a, b) = splitFormalRule(body)
+        val pairs = if (arrow != "↔") listOf(a to b) else listOf(a to b, b to a)
+        for ((left, right) in pairs) rules.add(parseFormalRule("R${rules.size + 1}", left, right, names))
+    }
+    val durations = LinkedHashMap<String, Pair<String, Rational>>()
+    for (r in rules) exactDuration(r)?.let { durations[it.first] = "exact" to it.second }
+    val restricted = LinkedHashMap<String, List<String>>()
+    for (k in reserved) restricted[k] = rules.filter { r -> r.places().any { it.first == k } }.map { it.label }
+    return TimedRules(rules, durations, restricted, goals, start, given)
+}
+
 // ---------------------------------------------------------------- the line
 
 /** kind -> value -> where. */
@@ -724,6 +1357,17 @@ private class Placement(val label: String, val owner: Instance?, val kind: Strin
 
 private class Out(val kind: String, val value: Rational, val where: IntervalSet, val clipped: Boolean)
 
+/** The instance of a left side at p = -∞ (compared by identity). */
+private val MINUS_INF_COMP = Interval(Pos.NEG_INF, Pos.NEG_INF)
+
+private fun minusInf(f: Formula): Boolean = f is MinusInf || (f is Or && f.parts.any { it is MinusInf })
+
+private fun present(vals: TimedLine, kind: String): IntervalSet {
+    var out = NONE_SET
+    for (g in vals[kind].orEmpty().values) out = out or g
+    return out
+}
+
 private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val claims: List<Claim>, val now: Pos, val horizon: Pos) {
     val placed = ArrayList<Placement>()
     val contradictions = ArrayList<Contradiction>()
@@ -740,31 +1384,71 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
 
     fun forbidden(kind: String, value: Rational): IntervalSet {
         var out = NONE_SET
-        for (c in claims) if (c.kind == kind && (c.value == null || c.value != value)) out = out or c.region
+        for (c in claims) {
+            if (c.kind != kind) continue
+            if ((value.sign == 0 && c.value != null) || (value.sign != 0 && (c.value == null || c.value != value))) out = out or c.region
+        }
         return out
     }
 
-    fun env(comp: Interval): Map<String, Pos> = mapOf("l" to comp.lo, "r" to right(comp), "now" to now)
+    fun env(comp: Interval): Map<String, Pos> {
+        if (comp === MINUS_INF_COMP) return mapOf("l" to Pos.NEG_INF, "r" to Pos.NEG_INF, "p" to Pos.NEG_INF, "now" to now)
+        val out = linkedMapOf("l" to comp.lo, "r" to right(comp), "now" to now)
+        if (comp.lo == comp.hi) out["p"] = comp.lo // a left side met at points: p is the point
+        return out
+    }
+
+    // conditions (formal)
+    fun holds(c: FCond, env: Map<String, Pos>, vals: TimedLine): Boolean = when (c) {
+        is CAt -> {
+            val x = pos(c.at, env, vals)
+            x.isFinite && regionOf(c.f, vals).contains(x)
+        }
+        is CNot -> !holds(c.c, env, vals)
+        is CAnd -> c.parts.all { holds(it, env, vals) }
+        is COr -> c.parts.any { holds(it, env, vals) }
+    }
+
+    /** The positions x of [v] where the condition holds. */
+    fun condSet(c: FCond, v: String, env: Map<String, Pos>, vals: TimedLine): IntervalSet = when (c) {
+        is CAt -> {
+            if (v !in refs(c.at)) {
+                if (holds(c, env, vals)) IntervalSet.UNIVERSE else NONE_SET
+            } else {
+                if (c.at !is Ref || c.at.name != v) throw TimedError("a condition on $v reads $v plus a distance, not ${showPos(c.at)}")
+                regionOf(c.f, vals).shift(-Pos(c.at.off, c.at.eps))
+            }
+        }
+        is CNot -> condSet(c.c, v, env, vals).complement()
+        is CAnd -> c.parts.fold(IntervalSet.UNIVERSE) { out, p -> out and condSet(p, v, env, vals) }
+        is COr -> c.parts.fold(NONE_SET) { out, p -> out or condSet(p, v, env, vals) }
+    }
 
     fun pos(a: PosExpr, env: Map<String, Pos>, vals: TimedLine): Pos {
         val x: Pos
         val off: Rational
+        val eps: Long
         when (a) {
             is Max -> return a.parts.map { pos(it, env, vals) }.reduce { m, y -> if (y > m) y else m }
+            is IfPos -> return pos(if (holds(a.cond, env, vals)) a.a else a.b, env, vals)
+            is FirstPos -> return earliestFor(a, env, vals) ?: Pos.INF
             is Ref -> {
                 if (a.name == "+inf") return Pos.INF
                 if (a.name == "-inf") return Pos.NEG_INF
                 x = env[a.name] ?: throw TimedError("${a.name} has no value there")
                 off = a.off
+                eps = a.eps
             }
             is Edge -> {
-                val t = env.getValue(a.v)
-                val iv = component(regionOf(a.f, vals), t) ?: throw TimedError("${show(a.f)} is not met at ${a.v}")
+                val t = pos(a.at, env, vals)
+                val iv = (if (t.isFinite) component(regionOf(a.f, vals), t) else null)
+                    ?: throw TimedError("${show(a.f)} is not met at ${showPos(a.at)}")
                 x = if (a.side == "l") iv.lo else right(iv)
                 off = a.off
+                eps = a.eps
             }
         }
-        return if (x.isFinite) x + off else x
+        return if (x.isFinite) x + off + Pos(Rational.ZERO, eps) else x
     }
 
     fun span(s: Span, env: Map<String, Pos>, vals: TimedLine): IntervalSet {
@@ -787,6 +1471,11 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
             for (rule in rules.closure) {
                 for (comp in regionOf(rule.base, vals).intervals) {
                     for (o in execute(rule.rhs, env(comp), vals, comp, rule)) {
+                        if (o.value.sign == 0) {
+                            val bad = o.where and present(vals, o.kind)
+                            if (bad.isNotEmpty() && record) contradictions.add(Contradiction(rule.label, o.kind, bad))
+                            continue
+                        }
                         val new = o.where - (vals[o.kind]?.get(o.value) ?: NONE_SET)
                         if (new.isNotEmpty()) {
                             val (next, refused) = addOn(vals, o.kind, o.value, new)
@@ -803,19 +1492,23 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
         throw TimedError("the rules do not settle")
     }
 
-    fun execute(node: Rhs?, env: Map<String, Pos>, vals: TimedLine, comp: Interval, rule: TimedRule): List<Out> = when (node) {
+    fun execute(node: Rhs?, env: Map<String, Pos>, vals: TimedLine, comp: Interval?, rule: TimedRule?): List<Out> = when (node) {
         null -> emptyList()
         is Places -> node.items.map { p ->
             var s = where(p, env, vals, comp)
             if (node.clip) s = s - forbidden(p.kind, p.value)
+            if (node.possible) s = s - IntervalSet.upTo(now)
             Out(p.kind, p.value, s, node.clip)
         }
+        is RAnd -> node.parts.flatMap { execute(it, env, vals, comp, rule) }
+        is ROr -> choose(node, env, vals, comp, rule)
+        is IfC -> execute(if (holds(node.cond, env, vals)) node.then else node.other, env, vals, comp, rule)
         is First -> {
-            val t = earliest(node, env, vals, rule)
+            val t = earliest(node, env, vals, rule!!)
             if (t == null) emptyList() else execute(node.body, env + (node.v to t), vals, comp, rule)
         }
         is Let -> {
-            val t = earliest(node.first, env, vals, rule)
+            val t = earliest(node.first, env, vals, rule!!)
             if (t == null) {
                 emptyList()
             } else {
@@ -831,16 +1524,49 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
         NoPlacement -> emptyList()
     }
 
-    fun where(p: TimedPlace, env: Map<String, Pos>, vals: TimedLine, comp: Interval): IntervalSet {
+    /**
+     * An "or" on a right side: where no operand holds yet, the leftmost one that can be chosen there (no user edit
+     * contradicted by what it places).
+     */
+    fun choose(node: ROr, env: Map<String, Pos>, vals: TimedLine, comp: Interval?, rule: TimedRule?): List<Out> {
+        val ops = node.parts.map { execute(it, env, vals, comp, rule) }
+        var where = NONE_SET
+        for (op in ops) for (o in op) where = where or o.where
+        var held = NONE_SET
+        for (op in ops) {
+            var ok = where
+            for (o in op) {
+                val have = if (o.value.sign != 0) vals[o.kind]?.get(o.value) ?: NONE_SET else present(vals, o.kind).complement()
+                ok = ok and (have or o.where.complement())
+            }
+            held = held or ok
+        }
+        var left = where - held
+        val out = ArrayList<Out>()
+        for (op in ops) {
+            if (left.isEmpty) break
+            var ok = left
+            for (o in op) ok = ok - (o.where and forbidden(o.kind, o.value))
+            if (ok.isNotEmpty()) {
+                for (o in op) out.add(Out(o.kind, o.value, o.where and ok, true))
+                left = left - ok
+            }
+        }
+        return out
+    }
+
+    private fun spread(comp: Interval?): Boolean = comp != null && comp !== MINUS_INF_COMP && comp.lo != comp.hi
+
+    fun where(p: TimedPlace, env: Map<String, Pos>, vals: TimedLine, comp: Interval?): IntervalSet {
         var s: IntervalSet = if (p.at != null) {
-            if ("p" in refs(p.at)) {
-                IntervalSet.of(comp).shift(pos(p.at, env + ("p" to Pos.ZERO), vals))
+            if ("p" in refs(p.at) && spread(comp)) {
+                IntervalSet.of(comp!!).shift(pos(p.at, env + ("p" to Pos.ZERO), vals))
             } else {
                 val x = pos(p.at, env, vals)
                 if (x.isFinite) IntervalSet.of(Interval.point(x)) else NONE_SET
             }
-        } else if ("p" in refs(p.on!!.lo) + refs(p.on.hi)) {
-            IntervalSet.of(comp) + span(p.on, env + ("p" to Pos.ZERO), vals)
+        } else if ("p" in refs(p.on!!.lo) + refs(p.on.hi) && spread(comp)) {
+            IntervalSet.of(comp!!) + span(p.on, env + ("p" to Pos.ZERO), vals)
         } else {
             span(p.on, env, vals)
         }
@@ -872,9 +1598,44 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
         throw TimedError("(${rule.label}) finds no position in $STEPS steps")
     }
 
-    /** t if these kinds can be put on the span at t (no user edit contradicted, durations kept); else a later t. */
-    fun freeFrom(span: Span, env: Map<String, Pos>, vals: TimedLine, kinds: List<Pair<String, Rational>>, t: Pos): Pos {
-        val s = span(span, env, vals)
+    /**
+     * first x >= bound for R where C: the leftmost x, right of the chip, where C holds and R can be chosen
+     * ([freeFromSet]); null if there is none.
+     */
+    fun earliestFor(first: FirstPos, env: Map<String, Pos>, vals: TimedLine): Pos? {
+        var t = pos(first.bound, env, vals)
+        if (t == Pos.NEG_INF || (t.isFinite && t <= now)) t = now + Pos.EPS // nothing placed at or left of the chip
+        val kinds = placedKinds(first.rhs).distinct().filter { it.second.sign > 0 }
+        repeat(STEPS) {
+            if (t.isInfinite) return null
+            val inner = env + (first.v to t)
+            if (first.cond != null) {
+                val nxt = (condSet(first.cond, first.v, env, vals) and IntervalSet.of(Interval.of(t, Pos.INF, true, false))).inf()
+                if (nxt != t) {
+                    t = nxt
+                    return@repeat
+                }
+            }
+            var s = NONE_SET
+            for (o in execute(first.rhs, inner, vals, null, null)) {
+                if (o.value.sign == 0) continue
+                val spec = rules.durations[o.kind]
+                for (iv in o.where.intervals) {
+                    s = s or (if (spec != null && iv.lo.isFinite) IntervalSet.of(Interval.of(iv.lo, iv.lo + spec.second, true, true)) else IntervalSet.of(iv))
+                }
+            }
+            val nxt = freeFromSet(s, vals, kinds, t)
+            if (nxt == t) return t
+            t = nxt
+        }
+        throw TimedError("first ${first.v} finds no position in $STEPS steps")
+    }
+
+    fun freeFrom(span: Span, env: Map<String, Pos>, vals: TimedLine, kinds: List<Pair<String, Rational>>, t: Pos): Pos =
+        freeFromSet(span(span, env, vals), vals, kinds, t)
+
+    /** t if these kinds can be put on s at t (no user edit contradicted, durations kept); else a later t. */
+    fun freeFromSet(s: IntervalSet, vals: TimedLine, kinds: List<Pair<String, Rational>>, t: Pos): Pos {
         if (s.isEmpty) return t
         val start = s.intervals[0].lo
         for ((kind, value) in kinds) {
@@ -914,6 +1675,10 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
             val lo = pos(w.lo, env, vals)
             val hi = pos(w.hi, env, vals)
             val iv = Interval.make(lo, hi, w.loClosed && lo.isFinite, w.hiClosed && hi.isFinite)
+            if (w.every && w.present) {
+                if (iv != null && !IntervalSet.of(iv).isSubsetOf(regionOf(w.f, seen))) return false
+                continue
+            }
             val present = iv != null && (regionOf(w.f, seen) and IntervalSet.of(iv)).isNotEmpty()
             if (present != w.present) return false
         }
@@ -927,19 +1692,31 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
             val vals = line()
             var best: Triple<Triple<Pos, Int, Pos>, Pair<Int, Interval>, Pair<Instance, Pos>>? = null
             for ((n, rule) in rules.scheduling.withIndex()) {
-                val comps = regionOf(rule.base, vals).intervals
-                val lastPast = comps.indices.lastOrNull { comps[it].lo < now }
+                val comps = regionOf(rule.base, vals).intervals.toMutableList()
+                var lastPast = comps.indices.lastOrNull { comps[it].lo < now }
+                if (minusInf(rule.base)) {
+                    // -∞ is the first instance, owed only while no later one is in the past
+                    comps.add(0, MINUS_INF_COMP)
+                    lastPast = if (lastPast == null) 0 else lastPast + 1
+                }
                 for ((i, iv) in comps.withIndex()) {
-                    val key = Instance(n, iv.lo, right(iv))
+                    val minus = iv === MINUS_INF_COMP
+                    val key = if (minus) Instance(n, Pos.NEG_INF, Pos.NEG_INF) else Instance(n, iv.lo, right(iv))
                     if (key in done) continue
                     val env = env(iv)
-                    var due = right(iv)
-                    for (w in rule.windows) {
-                        val h = pos(w.hi, env, vals)
-                        if (h > due) due = h
+                    var due: Pos
+                    if (minus) {
+                        if (i != lastPast) continue
+                        due = Pos.NEG_INF
+                    } else {
+                        due = right(iv)
+                        for (w in rule.windows) {
+                            val h = pos(w.hi, env, vals)
+                            if (h > due) due = h
+                        }
+                        if (due.isInfinite || due > horizon) continue
+                        if (due < now && i != lastPast) continue
                     }
-                    if (due.isInfinite || due > horizon) continue
-                    if (due < now && i != lastPast) continue
                     if (!windowsHold(rule, env, vals, key)) continue
                     val cand = Triple(due, n, iv.lo)
                     if (best == null || before(cand, best.first)) best = Triple(cand, n to iv, key to due)
@@ -953,9 +1730,15 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
             val (key, due) = best.third
             val rule = rules.scheduling[n]
             done.add(key)
-            decisions.add(TimedDecision(rule.label, iv.lo, right(iv), due))
+            val minus = iv === MINUS_INF_COMP
+            decisions.add(TimedDecision(rule.label, if (minus) Pos.NEG_INF else iv.lo, if (minus) Pos.NEG_INF else right(iv), due))
             for (o in execute(rule.rhs, env(iv), vals, iv, rule)) {
                 if (o.where.isEmpty) continue
+                if (o.value.sign == 0) {
+                    val bad = o.where and present(vals, o.kind)
+                    if (bad.isNotEmpty()) contradictions.add(Contradiction(rule.label, o.kind, bad))
+                    continue
+                }
                 if (!o.clipped) {
                     val bad = o.where and forbidden(o.kind, o.value)
                     if (bad.isNotEmpty()) contradictions.add(Contradiction(rule.label, o.kind, bad))
@@ -972,7 +1755,7 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
             val got = LinkedHashMap<Pair<String, Rational>, IntervalSet>()
             for (comp in regionOf(rule.base, line).intervals) {
                 for (o in execute(rule.rhs, env(comp), line, comp, rule)) {
-                    got[o.kind to o.value] = (got[o.kind to o.value] ?: NONE_SET) or o.where
+                    if (o.value.sign != 0) got[o.kind to o.value] = (got[o.kind to o.value] ?: NONE_SET) or o.where
                 }
             }
             for ((kv, s0) in got) {

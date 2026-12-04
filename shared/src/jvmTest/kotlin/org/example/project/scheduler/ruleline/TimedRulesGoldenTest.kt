@@ -13,10 +13,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The port of `C:\code\line_manager\scripts\timed.py` (the constructs `docs/scheduler/default_scheduler_rules.md` is
- * written with) against the reference: `resources/ruleline/timed-rules-golden.json` holds the default rules as the
- * reference read them, rule texts (and the errors it raised), the placement restrictions it refused, and random lines
- * evaluated under the default rules and under a set of other rules. The port must give the same answers.
+ * The port of `C:\code\line_manager\scripts\timed.py` against the reference: `resources/ruleline/timed-rules-golden.json`
+ * holds `docs/scheduler/default_scheduler_rules_math.md` as the reference read it (alone and with given tasks and tree
+ * rules), formal and engine rule texts (and the errors it raised), the placement restrictions it refused, and random
+ * lines evaluated under those rules and under a set of other rules. The port must give the same answers.
  *
  * Regenerate after a change to the reference or to the default rules: `python -I scripts/ruleline-golden.py --timed`
  * (or the whole script).
@@ -38,6 +38,9 @@ class TimedRulesGoldenTest {
         "restricted" to rules.restricted.map { (k, v) -> listOf(k, v) },
         "closure" to rules.closure.map { it.label },
         "scheduling" to rules.scheduling.map { it.label },
+        "goals" to rules.goals,
+        "start" to rules.start.map { (k, w, u) -> listOf(k, w, u.toString()) },
+        "given" to rules.given.map { (n, k) -> listOf(n, k) },
     )
 
     private fun expectedSpec(o: JsonObject): Map<String, Any> = mapOf(
@@ -46,9 +49,14 @@ class TimedRulesGoldenTest {
         "restricted" to o["restricted"]!!.jsonArray.map { listOf(str(it.jsonArray[0]), strs(it.jsonArray[1])) },
         "closure" to strs(o["closure"]!!),
         "scheduling" to strs(o["scheduling"]!!),
+        "goals" to str(o["goals"]!!),
+        "start" to o["start"]!!.jsonArray.map { strs(it) },
+        "given" to o["given"]!!.jsonArray.map { strs(it) },
     )
 
-    private val default: TimedRules by lazy { parseDocument(str(data["document"]!!)) }
+    private val default: TimedRules by lazy { parseFormal(str(data["document"]!!)) }
+
+    private val withTasks: TimedRules by lazy { parseFormal(str(data["document"]!!), strs(data["tasks"]!!), strs(data["tree_rules"]!!)) }
 
     private val extra: TimedRules by lazy {
         val o = data["extra"]!!.jsonObject
@@ -62,12 +70,23 @@ class TimedRulesGoldenTest {
     @Test
     fun theDefaultRulesAreReadAsTheReferenceReadsThem() {
         assertEquals(expectedSpec(data["default"]!!.jsonObject), spec(default))
+        assertEquals(expectedSpec(data["with_tasks"]!!.jsonObject), spec(withTasks))
         assertEquals(expectedSpec(data["extra"]!!.jsonObject), spec(extra))
-        assertEquals((1..7).map { "R$it" }, default.rules.map { it.label })
+        assertEquals((1..16).map { "R$it" }, default.rules.map { it.label })
     }
 
     @Test
     fun ruleTexts() {
+        for (c in data["formal_texts"]!!.jsonArray) {
+            val text = str(c.jsonObject["text"]!!)
+            val got = try {
+                val (_, a, b) = splitFormalRule(text)
+                parseFormalRule("R1", a, b, emptyMap()).toString()
+            } catch (e: TimedError) {
+                "error: " + e.message
+            }
+            assertEquals(str(c.jsonObject["result"]!!), got, text)
+        }
         for (c in data["texts"]!!.jsonArray) {
             val text = str(c.jsonObject["text"]!!)
             val got = try {
@@ -95,7 +114,11 @@ class TimedRulesGoldenTest {
         assertTrue(cases.size > 100)
         for ((n, c0) in cases.withIndex()) {
             val c = c0.jsonObject
-            val rules = if (str(c["set"]!!) == "default") default else extra
+            val rules = when (str(c["set"]!!)) {
+                "default" -> default
+                "tasks" -> withTasks
+                else -> extra
+            }
             val items = c["items"]!!.jsonArray.map {
                 val a = strs(it)
                 TimedItem(a[0], Pos.parse(a[1]), Pos.parse(a[2]), Rational.parse(a[3]))
@@ -118,18 +141,11 @@ class TimedRulesGoldenTest {
         }
     }
 
-    /**
-     * The file as it is now (the golden holds the text it was made from): its R1–R7 still read, as the golden's do.
-     * The rules after them may use constructs the language does not read yet.
-     */
+    /** The file as it is now (the golden holds the text it was made from) reads as the golden's does. */
     @Test
     fun theDocumentAsItIsNowReads() {
-        val f = listOf("../docs/scheduler/default_scheduler_rules.md", "docs/scheduler/default_scheduler_rules.md").map { File(it) }.firstOrNull { it.exists() }
+        val f = listOf("../docs/scheduler/default_scheduler_rules_math.md", "docs/scheduler/default_scheduler_rules_math.md").map { File(it) }.firstOrNull { it.exists() }
             ?: return
-        val first = (1..7).map { "R$it" }
-        val texts = ruleTexts(f.readText()).filter { it.first in first }
-        assertEquals(first, texts.map { it.first })
-        val now = texts.map { parseTimedRule(it.second).toString() }
-        assertEquals(default.rules.map { it.toString() }, now)
+        assertEquals(default.rules.map { it.toString() }, parseFormal(f.readText()).rules.map { it.toString() })
     }
 }

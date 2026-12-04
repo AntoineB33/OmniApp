@@ -609,7 +609,7 @@ private fun monotoneIn(f: Formula, kinds: Set<String>): Boolean = when (f) {
     is Not -> (f.kinds().toSet() intersect kinds).isEmpty()
     is And -> f.parts.all { monotoneIn(it, kinds) }
     is Or -> f.parts.all { monotoneIn(it, kinds) }
-    is Dur, is Window -> false // (timed rules only: Timed.kt)
+    is Dur, is Window, is EndOf, MinusInf -> false // (timed rules only: Timed.kt)
 }
 
 private fun readsPresence(f: Formula): Boolean = when (f) {
@@ -617,7 +617,7 @@ private fun readsPresence(f: Formula): Boolean = when (f) {
     is And -> f.parts.all { readsPresence(it) }
     is Or -> f.parts.all { readsPresence(it) }
     is Not -> false
-    is Dur, is Window -> false // (timed rules only: Timed.kt)
+    is Dur, is Window, is EndOf, MinusInf -> false // (timed rules only: Timed.kt)
 }
 
 /** The gcd of the nonzero offsets of these single-position literals. */

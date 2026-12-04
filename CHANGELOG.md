@@ -11,6 +11,18 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### `ruleline/` reads the default rules' formal syntax again — 2026-12-04
+
+- User: *"Yes, re-port it."* The reference `line_manager/scripts/timed.py` gained `parse_formal`, which reads
+  `docs/scheduler/default_scheduler_rules_math.md` as written (names, `given:`, `goals:`, `↔`, `end of E`,
+  `E for ≥ d`, `−∞`, `no E on I` / `E on I`, `first x ≥ a for R where C`, `(if C then a else b)`, ε offsets,
+  `E from x`, `or` / `and` on a right side, `where possible`, `reserved:`, `start:`). The evaluator follows the
+  document's reading: results start at the chip + ε, `where possible` drops (−∞, now], an `or` takes the leftmost
+  operand not contradicting user edits, the −∞ instance is owed only when no other instance is past, a 0% placement
+  is a constraint. `Timed.kt` is ported to it (`parseFormal`, `parseFormalRule`, `splitFormalRule`); the golden
+  (`timed-rules-golden.json`, regenerated: 30 texts, 250 cases including given tasks and tree rules) holds R1–R16.
+  Element kinds now print quoted. `ruleline/` is still off in the app (`RuleEngineBridge`): no behaviour change.
+
 ### A 5min break due behind the chip is placed at its right — 2026-12-04
 
 - User: *"Make sure docs\scheduler\ is strictly satisfied."* Audit of the 2026-12-03 changes to `docs/scheduler/`

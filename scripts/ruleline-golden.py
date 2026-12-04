@@ -1169,7 +1169,27 @@ def main_layer6():
 # ---------------------------------------------------------------- timed.py (the default rules' constructs)
 
 TIMED_OUT = OUT.parent / "timed-rules-golden.json"
-DEFAULT_RULES = Path(__file__).resolve().parent.parent / "docs/scheduler/default_scheduler_rules.md"
+DEFAULT_RULES = Path(__file__).resolve().parent.parent / "docs/scheduler/default_scheduler_rules_math.md"
+TASKS = ["task A", "task B"]
+TREE_RULES = ['"task A" → no "no screen"', '"task B" 80% → no "task A" or "task A" 20%']
+FORMAL_TEXTS = [
+    '"a" → "b"',
+    '"a" 50% → "b" 30% at l + 3s & "c" on [l, l + 1min]',
+    'end of ("a" for ≥ 10s) and no ("b" for ≥ 5s) on (p, p + 1min] → let t = first x ≥ p + 1min for "c" from x where not "d" at x; "c" from t',
+    '(-∞ or end of "a") → "b" from p',
+    '"a" → ("b" or "c") and ("d" or no "e")',
+    '"a" → let t = first x ≥ l for "b" from x; if "c" at t or "c" at t − ε then nothing else "b" from (if "d" at t then l("d", t) else t)',
+    '"a" → "b" on [l − 1h, l) where possible',
+    '"a" → "b" on [l, l + 20s] and no "b" at l + 20s + ε',
+    '"a" & "b" on [l, l + 1s] → "c"',
+    'A → "b"',
+    '"a" & no "b" on (p, p + 1h) → "c"',
+    '"a" → "c" from x',
+    'not -∞ → "c"',
+    '"a" "b"',
+    '"a" → no ("b" & "c")',
+    '"a" → "b" 120%',
+]
 EXTRA_TIMED = [
     "(Q1) A & (B) in [l - 10s, l) → C 50% on [r, r + 5s)",
     "(Q2) (A, duration >= 20s) & no (D) in (r, r + 1min) → first t >= max(r + 1min, now) where not B at t and "
@@ -1212,20 +1232,13 @@ TIMED_TEXTS = [
 ] + EXTRA_TIMED
 
 
-def _first_rules(doc, last=7):
-    """The document with the rule blocks after R{last} left out: those may use constructs timed.py does not read
-    yet (TimedRulesGoldenTest.theDocumentAsItIsNowReads checks R1-R{last} only)."""
-    out, dropping = [], False
-    for line in doc.splitlines():
-        s = line.strip()
-        m = re.match(r"\(R(\d+)\)\s", s)
-        if m:
-            dropping = int(m.group(1)) > last
-        elif not s or s.startswith("#"):
-            dropping = False
-        if not dropping:
-            out.append(line)
-    return chr(10).join(out)
+def _formal_text(t):
+    from timed import TimedError, _split_rule, parse_formal_rule
+    try:
+        _, a, b = _split_rule(t)
+        return str(parse_formal_rule("R1", a, b, {}))
+    except TimedError as e:
+        return "error: " + str(e)
 
 
 def _timed_text(t):
@@ -1240,7 +1253,9 @@ def _spec_json(rules):
     return {"rules": [str(r) for r in rules.rules],
             "durations": [[k, kind, str(d)] for k, (kind, d) in rules.durations.items()],
             "restricted": [[k, list(v)] for k, v in rules.restricted.items()],
-            "closure": [r.label for r in rules.closure], "scheduling": [r.label for r in rules.scheduling]}
+            "closure": [r.label for r in rules.closure], "scheduling": [r.label for r in rules.scheduling],
+            "goals": rules.goals, "start": [[k, w, u] for k, w, u in rules.start],
+            "given": [[n, k] for n, k in rules.given]}
 
 
 def _fx(x):
@@ -1248,11 +1263,12 @@ def _fx(x):
 
 
 def main_timed():
-    from timed import Claim, TimedError, TimedRules, evaluate, line_of, parse_document, parse_timed_rule, show_result
+    from timed import Claim, TimedError, TimedRules, evaluate, line_of, parse_formal, parse_timed_rule, show_result
     T = random.Random(20261130)
-    doc = _first_rules(DEFAULT_RULES.read_text(encoding="utf-8"))
+    doc = DEFAULT_RULES.read_text(encoding="utf-8")
     try:
-        default = parse_document(doc)
+        default = parse_formal(doc)
+        tasks = parse_formal(doc, TASKS, TREE_RULES)
     except TimedError as e:
         print(f"NOT WRITTEN: {TIMED_OUT.name} kept as it was: {DEFAULT_RULES.name} has a rule timed.py does not read ({e})")
         return
@@ -1277,7 +1293,7 @@ def main_timed():
         for _ in range(T.choice([0, 0, 1, 2])):
             a = now + rnum(-H, 3 * H)
             b = a + rnum(60, 2 * H)
-            for k in T.choice([["all computer shut", "all phone shut"], ["all computer shut", "all phone shut"], ["all phone shut"]]):
+            for k in T.choice([["no computer unlocked", "no phone unlocked"], ["no computer unlocked", "no phone unlocked"], ["no phone unlocked"]]):
                 items.append((k, a, b if T.random() < 0.9 else math.inf, 100))
         if T.random() < 0.5:
             a = now + rnum(0, 5 * H)
@@ -1291,6 +1307,11 @@ def main_timed():
         for _ in range(T.choice([0, 0, 1, 2, 3])):
             a = now + rnum(0, 3 * H)
             claims.append((T.choice(["5min break", "20s break", "15min break", "no screen", "1h before bed"]), a, a + rnum(5, 900), None))
+        if T.random() < 0.25:
+            for _ in range(T.randint(1, 3)):
+                a = now + rnum(-H, 2 * H)
+                items.append((T.choice(TASKS), a, a + rnum(60, H), T.choice([100, 100, 80, 20])))
+            return {"set": "tasks", "items": items, "claims": claims, "now": now, "horizon": now + T.choice([H, 2 * H])}
         return {"set": "default", "items": items, "claims": claims, "now": now, "horizon": now + T.choice([H, 2 * H, 4 * H])}
 
     def extra_case():
@@ -1308,7 +1329,7 @@ def main_timed():
     cases = [default_case() for _ in range(CASES // 2)] + [extra_case() for _ in range(CASES // 3)]
     out = []
     for c in cases:
-        rules = default if c["set"] == "default" else extra
+        rules = {"default": default, "tasks": tasks}.get(c["set"], extra)
         line = line_of(c["items"])
         claims = []
         for k, a, b, v in c["claims"]:
@@ -1321,12 +1342,13 @@ def main_timed():
                     "items": [[k, _fx(a), _fx(b), str(v)] for k, a, b, v in c["items"]],
                     "claims": [[k, _fx(a), _fx(b), None if v is None else str(v)] for k, a, b, v in c["claims"]],
                     "expected": expected})
-    data = {"document": doc, "default": _spec_json(default),
+    data = {"document": doc, "default": _spec_json(default), "tasks": TASKS, "tree_rules": TREE_RULES,
+            "with_tasks": _spec_json(tasks), "formal_texts": [{"text": t, "result": _formal_text(t)} for t in FORMAL_TEXTS],
             "extra": {"texts": EXTRA_TIMED, "durations": [[k, kind, str(d)] for k, (kind, d) in EXTRA_DURATIONS.items()],
                       "restricted": [[k, list(v)] for k, v in EXTRA_RESTRICTED.items()], **_spec_json(extra)},
             "texts": [{"text": t, "result": _timed_text(t)} for t in TIMED_TEXTS],
             "restriction_errors": [], "cases": out}
-    for t in ["(R9) A → \"20s break\" 100% at p", "(R9) A → sleep 100% at p", "(R4) A → B at p"]:
+    for t in ["(R99) A → \"20s break\" 100% at p", "(R99) A → sleep 100% at p", "(R4) A → B at p"]:
         try:
             TimedRules(default.rules + [parse_timed_rule(t)], default.durations, default.restricted)
             data["restriction_errors"].append({"text": t, "result": "ok"})
