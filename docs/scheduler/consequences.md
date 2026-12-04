@@ -28,4 +28,4 @@ This file compiles answers to questions about the requirements. Those answers do
 - A user edit, a mode rule or a generated script allow the element rules to take effect on the line.
 - The mode at the chip can be the combination of the states of all devices.
 - The two schedulers are two rules generators.
-- A 5min break due during a lock the scheduler didn't foresee is postponed, then canceled when unlocked.
+- A 5min break due during a lock the scheduler didn't foresee is cancelled. When unlock, it re-appears if the lock was less than 15 minutes (except when it break other rules).

@@ -207,8 +207,11 @@ never by a fifth writer beside them.
    ("an older edit gives way only where, and as long as, it contradicts newer ones"); the place it left is not filled.
    The same writer for the other periods went the same day (user: *"Yes, both"*): a stored period, a Sleep window or an
    hour before bed dragged in the past leaves its place as it is (`vacatedPastFill`, user rule 2026-10-07, removed).
-3. **The frozen past moved by the break machine**: `rebuildScreenBreaksFromHistory` re-derives breaks behind the chip
-   when history is rewritten. Behind the chip only a user edit may change what stands.
+3. ~~**The frozen past moved by the break machine**~~ — **not a writer, checked 2026-12-04**: a history rewrite
+   (`rebuildScreenBreaksFromHistory`, `absorbScreenBreakHistory`) re-derives only the machine's dues, what lies ahead
+   of the chip; the banked breaks behind it are untouched (`record.copy(machine = …)`; `screen-breaks.md`: *"Nothing
+   un-banks one"*). Pinned by `BreaksRebuiltFromHistoryTest.a_rebuild_or_an_absorb_never_moves_a_banked_break`. The
+   audit that listed it read a comment, not the code.
 4. **Inactivity bands written by the server** (`derive_pauses`, ADR on server-derived pauses), and, in
    `docs/scheduler/`, "inactivity" is where there is no task — not where no device is active. To be read as the mode
    history the mode rules lay at the chip, under its own kind.

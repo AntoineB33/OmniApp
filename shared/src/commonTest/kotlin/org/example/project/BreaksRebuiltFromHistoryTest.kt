@@ -40,6 +40,24 @@ class BreaksRebuiltFromHistoryTest {
         assertEquals(listOf(T0), events.filterIsInstance<BreakMachine.Event.Started>().filter { it.label == DynamicPeriods.LABEL_5MIN }.map { it.startMillis })
     }
 
+    /**
+     * `docs/scheduler/` (ADR 0018 § *The four writers*, 2026-12-04): a history rewrite re-derives the DUES, what lies
+     * ahead of the line — never the banked breaks behind it, which only the user's edit may change.
+     */
+    @Test
+    fun a_rebuild_or_an_absorb_never_moves_a_banked_break() {
+        val banked = listOf(
+            BankedBreak(DynamicPeriods.LABEL_5MIN, T0 - 2 * HOUR - 5 * MIN, T0 - 2 * HOUR),
+            BankedBreak(DynamicPeriods.LABEL_15MIN, T0 - 5 * HOUR, T0 - 5 * HOUR + 15 * MIN, byHand = true),
+        )
+        val record = org.example.project.scheduler.domain.FrozenScreenBreaks(banked, T0, T0, machine(DynamicPeriods.LABEL_20S to T0 + 5 * MIN))
+        val observed = listOf(org.example.project.scheduler.model.TaskTimeRange(T0 - 3 * HOUR, T0 - 2 * HOUR - 30 * MIN))
+        val rebuilt = SchedulerDomain.rebuildScreenBreaksFromHistory(SchedulerDomain.DEFAULT_SCREEN_BREAKS, record, observed, emptyList())
+        val absorbed = SchedulerDomain.absorbScreenBreakHistory(SchedulerDomain.DEFAULT_SCREEN_BREAKS, record, observed, emptyList())
+        assertEquals(banked, rebuilt?.breaks)
+        assertEquals(banked, absorbed?.breaks)
+    }
+
     @Test
     fun with_nothing_in_history_only_the_20s_break_of_minus_infinity_is_due() {
         // `default_scheduler_rules.md`: *"i is -infinity or …"* — with no 20s break known, one is due at the line.
