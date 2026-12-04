@@ -491,30 +491,18 @@ sealed interface SchedulerIntent {
     ) : SchedulerIntent
 
     /**
-     * User rule 2026-10-07: **a screen break of the period kind [kind] the user dragged away stood over
-     * `[startEpochMillis, endEpochMillis)`** — what stands there instead is chosen from what is at its edges
-     * ([org.example.project.scheduler.domain.SchedulerDomain.vacatedPastFill]): the task working on both sides gets
-     * the hole back. The break itself is the engine's (`SchedulerEngine.placeBreakByHand`); outside the Undo/Redo
-     * history, like the break's own move.
+     * **A screen break the user dragged moved over [windows]** (where it stood and where it stands): the recorded work
+     * under a banked break that refuses its task is HIDDEN ([org.example.project.scheduler.model.HiddenPanel]), never
+     * stripped, and is given back wherever no such break stands any more — the same funnel as a period the user lays
+     * over the past (`settleRecords`). `docs/scheduler/`: an older element gives way only where, and as long as, it
+     * contradicts a newer one. Nothing is chosen to fill the place the break left (2026-12-04: the vacated-break fill,
+     * user rule 2026-10-07, is gone — the engine may not write behind the chip). [banked] is the break record after
+     * the move (`SchedulerEngine.placeBreakByHand`, local-only, not in the state). Outside the Undo/Redo history, like
+     * the break's own move.
      */
-    data class FillVacatedBreak(
-        val kind: String,
-        val startEpochMillis: Long,
-        val endEpochMillis: Long,
-    ) : SchedulerIntent
-
-    /**
-     * **a past screen
-     * break the user dragged now stands at `[startEpochMillis, endEpochMillis)`** — the work recorded there, for the
-     * tasks a break in the role [label] refuses, goes: a banked break and recorded work never overlap. The break
-     * itself is the engine's (`SchedulerEngine.placeBreakByHand`, the banked record — local-only, not in the state).
-     *
-     * Outside the Undo/Redo history, like the records a period laid over the past clears.
-     */
-    data class ClearWorkUnderBankedBreak(
-        val label: String,
-        val startEpochMillis: Long,
-        val endEpochMillis: Long,
+    data class SettleWorkUnderMovedBreak(
+        val banked: List<org.example.project.scheduler.domain.BankedBreak>,
+        val windows: List<org.example.project.scheduler.model.TaskTimeRange>,
     ) : SchedulerIntent
 
     /**

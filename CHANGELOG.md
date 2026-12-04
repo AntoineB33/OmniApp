@@ -11,6 +11,16 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### A dragged screen break hides the work under it, and leaves its old place as it is — 2026-12-04
+
+- User: *"Yes, stage 2"* (ADR 0018 § *The four writers*). Dragging a break by hand no longer deletes the recorded work
+  under it (`ClearWorkUnderBankedBreak`) nor fills the place it left from its edges (`FillVacatedBreak`, user rule
+  2026-10-07). One intent, `SettleWorkUnderMovedBreak`, settles the work through the funnel a period laid over the past
+  uses (`settleRecords`, which now reads the banked breaks too): the work a break refuses is hidden (`HiddenPanel`),
+  and given back once no break stands there. The drag preview goes through the same intent. Still filled from its
+  edges: a period, a Sleep window or an hour before bed dragged in the past. No persisted shape changed (hidden work
+  was already a persisted kind). `VacatedPeriodFillTest`. Deploy: the client apps.
+
 ### "Look away now" is on the line at the press — 2026-12-04
 
 - User: *"The state of the line can be modified only by the user, the mode rules, the generated script and the memory

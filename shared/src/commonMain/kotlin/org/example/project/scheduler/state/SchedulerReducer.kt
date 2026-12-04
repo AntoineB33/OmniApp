@@ -580,18 +580,8 @@ object SchedulerReducer {
             // committed as the advance commits the records it banks.
             is SchedulerIntent.RecordConductedBreak -> commitRecordChanges(state, reduceRecordConductedBreak(state, intent))
             is SchedulerIntent.PlaceDerivedPeriod -> reducePlaceDerivedPeriod(state, intent)
-            is SchedulerIntent.FillVacatedBreak -> {
-                val filled =
-                    withVacatedPastFilled(
-                        state, state.panels, intent.kind, TaskTimeRange(intent.startEpochMillis, intent.endEpochMillis), null,
-                    )
-                filled.records.applyTo(filled.state.copy(panels = filled.panels), forward = true)
-            }
-            is SchedulerIntent.ClearWorkUnderBankedBreak ->
-                SchedulerDomain.withWorkOutOfBankedBreak(
-                    state,
-                    org.example.project.scheduler.domain.BankedBreak(intent.label, intent.startEpochMillis, intent.endEpochMillis),
-                )
+            is SchedulerIntent.SettleWorkUnderMovedBreak ->
+                settleRecords(state, state.panels, intent.windows, intent.banked)
             is SchedulerIntent.AddPeriodKind -> settingsUnit(state, "New period") { reduceAddPeriodKind(it, intent.kind) }
             is SchedulerIntent.RemovePeriodKind -> settingsUnit(state, "Delete period") { reduceRemovePeriodKind(it, intent.kind) }
             is SchedulerIntent.SetPeriodDrawing -> settingsUnit(state, "Period drawing") { reduceSetPeriodDrawing(it, intent.kind, intent.drawing) }
@@ -2928,7 +2918,7 @@ object SchedulerReducer {
         val blocks =
             if (settled.panels === edited && settled.hidden === working.hiddenPanels) working
             else allocating.copy(hiddenPanels = settled.hidden)
-        return settleRecords(blocks, settled.panels, windows) to settled.panels
+        return settleRecords(blocks, settled.panels, windows, frozenScreenBreaks()?.breaks.orEmpty()) to settled.panels
     }
 
     /**
@@ -2941,8 +2931,17 @@ object SchedulerReducer {
      *
      * The periods are read as the line left them ([SchedulerDomain.afterCrossings]): what a mode-1 line crossed of a
      * period is not the period's any more, so work banked there is not under it.
+     *
+     * The banked screen breaks [banked] stand over work the same way (2026-12-04, `docs/scheduler/`): one the user
+     * dragged over recorded work hides what it refuses ([SchedulerDomain.breakRefusedRanges]), and dragged away again
+     * gives it back. Until then that work was deleted, and the place a break left was filled from its edges.
      */
-    private fun settleRecords(state: SchedulerState, panels: List<TaskPanel>, windows: List<TaskTimeRange>): SchedulerState {
+    private fun settleRecords(
+        state: SchedulerState,
+        panels: List<TaskPanel>,
+        windows: List<TaskTimeRange>,
+        banked: List<org.example.project.scheduler.domain.BankedBreak> = emptyList(),
+    ): SchedulerState {
         val reach = SchedulerDomain.mergeOccupied(windows)
         fun inReach(start: Long, end: Long) = reach.any { start < it.endEpochMillis && it.startEpochMillis < end }
         val periods =
@@ -2952,7 +2951,9 @@ object SchedulerReducer {
             )
         val works = state.hiddenPanels.filter { it.record && inReach(it.panel.startEpochMillis, it.panel.endEpochMillis) }
         val laid = periods.filter { inReach(it.startEpochMillis, it.endEpochMillis) }
-        if (works.isEmpty() && laid.isEmpty()) return state
+        val breaks = banked.filter { it.endMillis > it.startMillis }
+        val breaksInReach = breaks.filter { inReach(it.startMillis, it.endMillis) }
+        if (works.isEmpty() && laid.isEmpty() && breaksInReach.isEmpty()) return state
         var working = state
         var tasks = state.tasks
         fun freshId(): String {
@@ -2972,7 +2973,9 @@ object SchedulerReducer {
                 }
                 val span = listOf(TaskTimeRange(h.panel.startEpochMillis, h.panel.endEpochMillis))
                 val covering =
-                    periods.filter { task.resilienceFor(it.restrictiveKind) <= 0.0 }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
+                    periods.filter { task.resilienceFor(it.restrictiveKind) <= 0.0 }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) } +
+                        breaks.filter { it.startMillis < h.panel.endEpochMillis && h.panel.startEpochMillis < it.endMillis }
+                            .flatMap { SchedulerDomain.breakRefusedRanges(it, task) }
                 val free = SchedulerDomain.subtractRegions(span, covering)
                 if (free.isEmpty()) {
                     kept += h
@@ -3008,6 +3011,23 @@ object SchedulerReducer {
                 val cut = SchedulerDomain.intersectRegions(task.record, over)
                 if (cut.isEmpty()) continue
                 tasks = tasks + (id to task.copy(record = SchedulerDomain.subtractRegions(task.record, over)))
+                for (range in cut) {
+                    hidden = hidden +
+                        HiddenPanel(
+                            TaskPanel(id = freshId(), taskId = id, title = task.title, startEpochMillis = range.startEpochMillis, endEpochMillis = range.endEpochMillis),
+                            record = true,
+                        )
+                }
+            }
+        }
+        // Hidden too: the work a banked break in reach stands over and refuses.
+        for (b in breaksInReach) {
+            for ((id, task) in tasks) {
+                if (task.record.none { it.startEpochMillis < b.endMillis && b.startMillis < it.endEpochMillis }) continue
+                val refused = SchedulerDomain.breakRefusedRanges(b, task)
+                val cut = SchedulerDomain.intersectRegions(task.record, refused)
+                if (cut.isEmpty()) continue
+                tasks = tasks + (id to task.copy(record = SchedulerDomain.subtractRegions(task.record, refused)))
                 for (range in cut) {
                     hidden = hidden +
                         HiddenPanel(

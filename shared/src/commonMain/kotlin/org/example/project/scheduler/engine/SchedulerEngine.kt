@@ -3365,8 +3365,8 @@ class SchedulerEngine(
      * history"*) and its mirror ahead of the line: **the screen break of the period kind [kind] standing over
      * `[fromStartMillis, fromEndMillis)` was dragged on the calendar to start at [newStartMillis]**
      * ([SchedulerDomain.placeBreakByHand], the one rule for a break behind the line and for one ahead of it). The
-     * record and the machine are rewritten and persisted at once; where the break now stands behind the line the work
-     * recorded there goes ([SchedulerIntent.ClearWorkUnderBankedBreak]); and — history rewritten behind the line, or a
+     * record and the machine are rewritten and persisted at once; the work under it is hidden where it now stands and
+     * given back where it stood ([SchedulerIntent.SettleWorkUnderMovedBreak]); and — history rewritten behind the line, or a
      * break placed ahead of it, being a trigger of its own — the bars are rebuilt from history, the machine is armed
      * again and the rules re-planned. On the engine's scope, the record's one writer.
      */
@@ -3392,14 +3392,9 @@ class SchedulerEngine(
                     now - SchedulerDomain.SCREEN_BREAK_HISTORY_RETENTION_MILLIS, step.removed, step.record.machine,
                 )
             }.onFailure { Diagnostics.log("screen-break history: could not persist (${it.message})") }
-            if (banked != null) {
-                vm.dispatch(SchedulerIntent.ClearWorkUnderBankedBreak(banked.label, banked.startMillis, banked.endMillis))
-            }
-            // A break taken out of the past: what stands where it was is chosen from its edges — the task working
-            // on both sides gets the hole back.
-            step.removed.forEach {
-                vm.dispatch(SchedulerIntent.FillVacatedBreak(DynamicPeriods.breakKind(it.label), it.startMillis, it.endMillis))
-            }
+            // The work under the break where it now stands is hidden, and given back where it stood: one funnel with
+            // the periods laid over the past. Nothing is chosen to fill the place it left (`docs/scheduler/`).
+            vm.dispatch(SchedulerIntent.SettleWorkUnderMovedBreak(step.record.breaks, SchedulerDomain.movedBreakWindows(step)))
             // The trigger armed for the machine as it was is void: the next step re-arms it.
             nextBreakTriggerMillis = Long.MIN_VALUE
             rebuildBreaksFromHistory()

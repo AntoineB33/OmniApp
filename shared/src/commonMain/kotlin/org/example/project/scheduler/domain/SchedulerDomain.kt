@@ -5058,12 +5058,11 @@ object SchedulerDomain {
             periodKind = DynamicPeriods.breakKind(banked.label))
 
     /**
-     * [state] with the recorded work taken out of what the banked break [banked] refuses ([withWorkOutOfBreaks]) —
-     * *a banked break and recorded work never overlap*, for a break put by hand where work was already banked
-     * ([placeBreakByHand]).
+     * Where a break put by hand ([placeBreakByHand]) moved the banked record: the spans it banked and un-banked — what
+     * `SchedulerIntent.SettleWorkUnderMovedBreak` settles the work over.
      */
-    fun withWorkOutOfBankedBreak(state: SchedulerState, banked: BankedBreak): SchedulerState =
-        withWorkOutOfBreaks(state, listOf(bankedBreakPanel(banked)))
+    fun movedBreakWindows(step: BreakStep): List<TaskTimeRange> =
+        (step.added + step.removed).map { TaskTimeRange(it.startMillis, it.endMillis) }
 
     /**
      * its first exception — *"When the user or a program wants to

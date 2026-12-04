@@ -89,24 +89,38 @@ class VacatedPeriodFillTest {
         assertEquals(SchedulerDomain.PanelOutline.User, SchedulerDomain.panelOutline(inactivity(edited).single()))
     }
 
+    /**
+     * `docs/scheduler/` (2026-12-04): the place a dragged screen break left is NOT filled — the engine may not write behind
+     * the chip, and nothing older stood there to come back.
+     */
     @Test
-    fun the_hole_a_dragged_break_leaves_between_different_edges_is_filled_with_no_outline() {
+    fun the_hole_a_dragged_break_leaves_is_not_filled() {
         val (s0, work) = oneTask()
-        val s1 = withRecord(s0, work, span(8.0, 10.0))
-        val s2 = SchedulerReducer.reduce(s1, SchedulerIntent.FillVacatedBreak(PeriodKinds.BREAK_15MIN, at(10.0), at(10.25)))
-        val fill = inactivity(s2).single()
-        assertEquals(at(10.0) to at(10.25), fill.startEpochMillis to fill.endEpochMillis)
-        assertEquals(SchedulerDomain.PanelOutline.None, SchedulerDomain.panelOutline(fill))
-        // Anomaly 2026-10-10: "there is an Inactivity period stopping at 16:28:48 and another starting at this exact
-        // time" — the fill, and the derived Inactivity of the idle stretch after it. The fill is drawn as part of the
-        // band: left out of what covers the timeline, the band runs from the work's end through it and on.
-        assertTrue(SchedulerDomain.isDerivedInactivityFill(fill))
-        val covered = s2.tasks.getValue(work).record + s2.panels.filterNot(SchedulerDomain::isDerivedInactivityFill).map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
-        assertEquals(listOf(TaskTimeRange(at(10.0), at(12.0))), SchedulerDomain.derivedInactivityBands(covered, at(8.0), at(12.0)))
-        // A period of the user's is a box of its own, as ever; so is the fill once a hand has edited it.
-        val drawn = SchedulerReducer.reduce(s2, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.INACTIVITY, at(11.0), at(11.5)))
-        assertEquals(1, drawn.panels.count(SchedulerDomain::isDerivedInactivityFill))
-        assertTrue(move(s2, fill, 10.0, 10.5).panels.none(SchedulerDomain::isDerivedInactivityFill))
+        val s1 = withRecord(s0, work, span(8.0, 10.0), span(10.25, 12.0))
+        val s2 = SchedulerReducer.reduce(s1, SchedulerIntent.SettleWorkUnderMovedBreak(emptyList(), listOf(span(10.0, 10.25))))
+        assertTrue(inactivity(s2).isEmpty(), "no period chosen for it")
+        assertEquals(listOf(span(8.0, 10.0), span(10.25, 12.0)), s2.tasks.getValue(work).record.sortedBy { it.startEpochMillis })
+    }
+
+    /**
+     * `docs/scheduler/`: an older element gives way only where, and as long as, it contradicts a newer one. A break the
+     * user drags over recorded work HIDES the work it refuses; dragged away again, the work is back as it was.
+     */
+    @Test
+    fun a_break_dragged_over_work_hides_it_and_dragged_away_gives_it_back() {
+        val (s0, work) = oneTask()
+        val s1 = withRecord(s0, work, span(8.0, 12.0))
+        val label = SchedulerDomain.breakLabelOfKind(PeriodKinds.BREAK_15MIN)!!
+        val over = org.example.project.scheduler.domain.BankedBreak(label, at(10.0), at(10.25), byHand = true)
+        val s2 = SchedulerReducer.reduce(s1, SchedulerIntent.SettleWorkUnderMovedBreak(listOf(over), listOf(span(10.0, 10.25))))
+        assertEquals(listOf(span(8.0, 10.0), span(10.25, 12.0)), s2.tasks.getValue(work).record.sortedBy { it.startEpochMillis })
+        assertEquals(listOf(span(10.0, 10.25)), s2.hiddenPanels.map { TaskTimeRange(it.panel.startEpochMillis, it.panel.endEpochMillis) })
+
+        val away = over.copy(startMillis = at(14.0), endMillis = at(14.25))
+        val s3 = SchedulerReducer.reduce(s2, SchedulerIntent.SettleWorkUnderMovedBreak(listOf(away), listOf(span(10.0, 10.25), span(14.0, 14.25))))
+        assertEquals(listOf(span(8.0, 12.0)), s3.tasks.getValue(work).record, "given back, joined to what it was cut from")
+        assertTrue(s3.hiddenPanels.isEmpty())
+        assertTrue(inactivity(s3).isEmpty())
     }
 
     @Test
@@ -160,16 +174,5 @@ class VacatedPeriodFillTest {
         // A layer on one side only: different edges.
         val oneSide = SchedulerDomain.vacatedPastFill(s1, gap, PeriodKinds.NO_SCREEN, at(20.0)) { t -> if (t < gap.startEpochMillis) setOf(phone) else emptySet() }
         assertEquals(listOf(PeriodKinds.INACTIVITY to gap), oneSide?.periods)
-    }
-
-    @Test
-    fun a_break_dragged_out_of_the_past_gives_its_hole_back_to_the_task_round_it() {
-        val (s0, work) = oneTask()
-        val s1 = withRecord(s0, work, span(8.0, 10.0), span(10.25, 12.0))
-        val s2 = SchedulerReducer.reduce(s1, SchedulerIntent.FillVacatedBreak(PeriodKinds.BREAK_15MIN, at(10.0), at(10.25)))
-        assertEquals(
-            listOf(span(8.0, 10.0), span(10.0, 10.25), span(10.25, 12.0)),
-            s2.tasks.getValue(work).record.sortedBy { it.startEpochMillis },
-        )
     }
 }

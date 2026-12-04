@@ -994,8 +994,8 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   its task's work given back (less the breaks banked there). **Anything else: a period of `inactivity` alone**; bare
   edges put nothing. One funnel for the three ways a period leaves a span: a stored period moved
   (`reduceUpdateTaskPanel` — BOTH ends moved; a resize is not a drag elsewhere, and a repeating period is a pattern that leaves no one span), a Sleep window or hour before bed
-  dragged (`reduceAddRestrictivePeriod`'s `vacated`), a screen break (`FillVacatedBreak`). In the SAME unit as the
-  move for the first two (`PanelDelta`'s `records` half): one Ctrl+Z puts the period back and takes the fill away.
+  dragged (`reduceAddRestrictivePeriod`'s `vacated`). A screen break is not one of them since 2026-12-04
+  (`screen-breaks.md`: its place is left as it is, `docs/scheduler/`). In the SAME unit as the move for both (`PanelDelta`'s `records` half): one Ctrl+Z puts the period back and takes the fill away.
   **The layers count at an edge** (`SchedulerReducer.layerKindsAt`, injected by `App` over the layer bands the
   calendar draws — the devices' own history included): the user's example is *"'no phone unlocked' and not ('no
   computer unlocked' or 'not on a computer') and task A"*. A layer both edges carry is laid as that layer's period

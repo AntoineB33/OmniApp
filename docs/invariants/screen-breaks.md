@@ -126,10 +126,12 @@ persisted keys.
     for both sides, and a break stays what it is — this device's break history and the machine the line carries,
     never a panel (a panel would sync to devices that each banked their own):
     - **put behind the line** it was taken there: banked `byHand` (`screen_break_history.by_hand`, schema v18 /
-      `17.sqm`), whatever it was before; refused over another banked break. The work recorded under it goes
-      (`ClearWorkUnderBankedBreak`, outside Undo/Redo like every record strip); where it USED to stand, what
-      stands is chosen from the edges (`FillVacatedBreak`, `calendar.md` § *What stands where a dragged period
-      was*): the task working on both sides gets the hole back;
+      `17.sqm`), whatever it was before; refused over another banked break. The work recorded under it that it
+      refuses is HIDDEN (`HiddenPanel`), never stripped, and given back where it USED to stand
+      (`SettleWorkUnderMovedBreak` → `settleRecords`, the funnel a period laid over the past goes through; outside
+      Undo/Redo). Nothing is chosen to fill the place it left (2026-12-04, `docs/scheduler/`: the line behind the chip
+      is changed only by the user's edit and what it contradicts — `FillVacatedBreak` and `ClearWorkUnderBankedBreak`
+      are gone);
     - **put ahead of the line** it is `BreakMachine.HandPlaced(label, from, to)` on the machine (`State.placed`,
       persisted with the front): `dueOf` reads it (`handDue`) — an occurrence due in `[from, to)` waits for `to`, one
       due in `]to, from]` is due at `to` — so the machine lays none of that role where it was picked up, and takes it

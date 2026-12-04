@@ -202,7 +202,11 @@ never by a fifth writer beside them.
    `vanishedPastBreaks`), which banked task records behind the chip.
 2. **A break dragged by hand also changes past work** (`FillVacatedBreak`, `ClearWorkUnderBankedBreak` after
    `placeBreakByHand`): the drag is the user's edit, but filling the gap with the neighbouring task is a choice of the
-   engine's, and "the fewest older elements are changed".
+   engine's, and "the fewest older elements are changed". **Done 2026-12-04**: one intent, `SettleWorkUnderMovedBreak`,
+   through `settleRecords` — the work a banked break refuses is hidden, and given back where it no longer stands
+   ("an older edit gives way only where, and as long as, it contradicts newer ones"); the place it left is not filled.
+   Still open, the same writer for the other periods: a stored period, a Sleep window or an hour before bed dragged in
+   the past is still filled from its edges (`vacatedPastFill`, user rule 2026-10-07).
 3. **The frozen past moved by the break machine**: `rebuildScreenBreaksFromHistory` re-derives breaks behind the chip
    when history is rewritten. Behind the chip only a user edit may change what stands.
 4. **Inactivity bands written by the server** (`derive_pauses`, ADR on server-derived pauses), and, in

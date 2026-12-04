@@ -6312,18 +6312,10 @@ internal fun calendarMovePreview(
                     SchedulerDomain.placeBreakByHand(breaks, label, move.fromStartMillis, move.fromEndMillis, move.newStartMillis, nowMillis)
                         ?: continue
                 breaks = step.record
-                step.added.singleOrNull()?.let {
-                    shown = SchedulerReducer.reduce(shown, SchedulerIntent.ClearWorkUnderBankedBreak(it.label, it.startMillis, it.endMillis))
-                }
-                step.removed.forEach {
-                    shown =
-                        SchedulerReducer.reduce(
-                            shown,
-                            SchedulerIntent.FillVacatedBreak(
-                                org.example.project.scheduler.domain.DynamicPeriods.breakKind(it.label), it.startMillis, it.endMillis,
-                            ),
-                        )
-                }
+                shown =
+                    SchedulerReducer.reduce(
+                        shown, SchedulerIntent.SettleWorkUnderMovedBreak(step.record.breaks, SchedulerDomain.movedBreakWindows(step)),
+                    )
             }
         }
     }
