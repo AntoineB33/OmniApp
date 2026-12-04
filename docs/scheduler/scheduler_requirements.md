@@ -93,14 +93,14 @@ The two schedulers must be ultra optimized for the default scheduler rules.
 
 The "probability finder" program is used to find probability rules in the mode transitions pattern. This helps the rules generator be more performant with a low q.
 
-Edits from the user (including mode switches) win over what is on the line. The fewest older elements are changed. If a result cannot be computed in reasonable time, the edit is refused. For example:
+Edits from the user (including mode switches) win over what is on the line. The fewest older elements are changed. If a result cannot be computed in reasonable time, the edit is refused and a pop-up tells the user that something is wrong with the rules. For example:
 "A → B 100% or C 100%"
 A and B at [1, 2]
 user edit: remove B at 1.5
 Now A at [1, 2], B at [1, 1.5)U(1.5, 2] and C at 1.5.
 
 
-The line is computed from all the user's edits, kept in the order they were made.
+The line is computed from all the user's edits, kept in the order they were made, minus those the user decided to permanently delete.
 Where edits contradict each other, directly or through the rules, the newer one wins.
 An older edit gives way only where, and as long as, it contradicts newer ones: when that contradiction disappears, it applies again.
 When a change on the line is due to element rules triggered by a user edit and has no other reasons to be there, then when this reason disappears, the change is removed. For example:
@@ -114,7 +114,8 @@ Now the line is empty again.
 Every calculation, except for the run of the rules generator, must be considered instantaneous for the state of the line. If the user does an edit that takes time to compute, then when done the state of the line is shown as if the edit was instantaneous. During the calculation, the display of the line doesn't stop and continues to update smoothly, then when it is complete it updates as if the calculation happened instantly. For example, the user changes a mode that must cut the element the chip was pushing forward, but it takes time. So the chip continues to push the element forward, and when the calculation is done, the element has a hole behind the chip as if it started to cut the element at the chip's position when the mode was changed.
 For the rules generator however, when a new generated script is published, it is applied and doesn't revert the display. When the rules generator starts, it takes a snapshot of the current state of the line and the chip's position, and uses it to compute the generated script.
 
-To not hit memory limits, the most useless information gets deteriorated or removed. It can deteriorate some features like the edit replay.
+To not hit memory limits, information gets deteriorated or removed, starting from the most useless data. It can even deteriorate some features like the edit replay, in which case some pop-ups window can offer the user alternatives to avoid exceeding memory limits.
+
 
 
 - "no computer unlocked" at now line chip if and only if no computer logged in this account is unlocked
@@ -122,7 +123,5 @@ To not hit memory limits, the most useless information gets deteriorated or remo
 - "not on computer" at now line chip if and only if every computer logged in this account that is unlocked is in mode "the user left", or if a 20s break is at the chip
 - "not on phone" at now line chip if and only if every phone logged in this account that is unlocked is in mode "the user left", or if a 20s break is at the chip
 
-
-
-
-
+Delays in syncing between devices can modify data retroactively. For example, if the computer discovers that some time in the past flagged as "no screen" actually had a phone the user was working on, then it will correct the state of the timeline. 
+Info is collected by the app as best as it can, within the limit of each platform.

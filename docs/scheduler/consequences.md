@@ -2,7 +2,7 @@ This file compiles answers to questions about the requirements. Those answers do
 
 - Undefined optimization concepts: if the requirements don’t define the optimization concepts, then it doesn’t limit what the program must do about it.
 - When the requirements say “almost instantly” without giving a concrete time limit, it means the requirements don’t impose a concrete time limit.
-- A 20s screen break can happen as soon as the user unlocks the computer. It is because the user could have been reading a book close to its eyes the whole time the computer was locked.
+- A 20s screen break can happen as soon as the user unlocks the computer. It is because the user could have been reading a book close to its eyes the whole time the computer was locked. Satisfying the requirements doesn't prevent the user from changing such rules.
 - In default_scheduler_rules.md, the and clauses must not be read as or clauses.
 - If a user edit forbids "20s break" on [now, +∞), then there is no 20s break in the future.
 - if the user is still on the computer but bed time is in 10 minutes, then with the default set of rules the next 10 minutes are scheduled with “1h before bed”
@@ -27,3 +27,7 @@ This file compiles answers to questions about the requirements. Those answers do
 - A user edit, a mode rule or a generated script allow the element rules to take effect on the line.
 - The mode at the chip can be the combination of the states of all devices.
 - The two schedulers are two rules generators.
+- The requirements don't forbid an optimizer that sees a timeline scattered in discrete points and then wrap it in a real numbers timeline.
+- Strictly satisfying docs\scheduler\ doesn't prevent the user to add context-switching costs, transition buffers, or one-off deadlines in the optimization goals.
+- If having a general formal-methods engine is impossible to optimize, then an ultra-fast engine for the default rules and a not optimized one for user customized rules satisfies the requirements.
+- The pace of the big scheduler shouldn't drag down performance (10 seconds is a lot of time already).

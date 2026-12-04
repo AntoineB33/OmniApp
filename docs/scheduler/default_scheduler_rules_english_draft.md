@@ -29,6 +29,6 @@ constraints:
         - task A 80% -> no task B or task B 20%
         - task A >0% -> no "no screen"
 - start:
-  - not user edit: "no computer unlocked", "no phone unlocked" and “inactivity” on (−∞, +∞)
-  - user edit: "sleep" on periodic intervals
+  - "no computer unlocked", "no phone unlocked" and “inactivity” on (−∞, +∞)
+  - "sleep", with a user edit level of winning, planning by a sophisticated formula to infinity
 
