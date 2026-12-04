@@ -18,12 +18,11 @@ This file compiles answers to questions about the requirements. Those answers do
 - The startup state is not a user edit.
 - When the scheduler places a no screen period in the future that is not a 20s break, it will usually use “no computer unlocked” and “no phone unlocked”.
 - The windows (i, i+20min], (i, i+1h] and (i, i+2h] don't defeat themselves, as the roll back check is not done again once the break found its placement.
-- If you're already locked at the chip when a 5min break falls due, it isn't cancelled: it is moved to the first position it can take, right of the chip, and the now line is excluded from it.
+- If you're already locked when a 5min break falls due, it isn't cancelled: it is moved to the first position it can take, right of the chip, and the now line is excluded from it.
 - Read the sentences of the requirements together before calling one a flaw: another sentence often bounds it.
 - Leaving a concept undefined (where 0 is, how to compare infinite amounts, how changes are counted) is not a flaw: it doesn't limit the program.
 - Very fast changes can trigger fast re-runs that don't let time for a single run to publish a new generated script.
 - An interval in the past always satisfies the constraints, since one of them is the frozen past constraint.
-- In the "Check to roll back", the first position the break can take is now + ε, so p is never left of now.
 - The choice order ("closest to 0 first", "leftmost operand") can't get stuck: a choice that would leave a rule unsatisfiable anywhere on the line can't be chosen.
 - A user edit, a mode rule or a generated script allow the element rules to take effect on the line.
 - The mode at the chip can be the combination of the states of all devices.
