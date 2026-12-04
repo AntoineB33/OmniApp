@@ -225,7 +225,23 @@ never by a fifth writer beside them.
    seamed at nights, each planned once and cached; the breaks drawn ahead follow the same split. Not done: the far plan
    is still not *stored* (the line as a published script waits for `ruleline/`).
 6. **Rewrites with no named writer**: `MaterializePastSleep` at a sleep's end, the decode heals, the sync merge. Each is
-   to be shown equal to one of the four (a user edit replayed, a memory manager) or removed.
+   to be shown equal to one of the four (a user edit replayed, a memory manager) or removed. **Audited 2026-12-04**:
+   - `MaterializePastSleep` (`SchedulerEngine.freezeSleepBehindLine`) **is the mode rules' answer, stored**: "sleep" is
+     a user edit on periodic intervals (`default_scheduler_rules.md`, `start:`), and where the chip crossed it in mode
+     1 the mode (a newer edit) contradicts its "no screen", so it gives way there and only there. The display already
+     draws a night in progress that way (`retractOverAtScreenPast` over the past crossed in mode 1), so the freeze at
+     the period's end changes no pixel. Two gaps remain, both stage 4's (the mode history at the chip): past sleep is
+     local-only (`isRegeneratedPanel`), so two devices can hold two pasts; and the past before an account's first run
+     shows no sleep, where the spec's `start:` puts it on every periodic interval (it reverses the user rule of
+     2026-07-20 "an emptied account assumes no past sleep": to be decided with stage 4).
+   - The decode heals **are the same edits read by the current logic**, not writers: the ones that touch the line are
+     `unifyNoScreenPeriods` (the same set of positions, one element per stretch: `NoScreenPeriodUnifyTest`) and the
+     work cut out of a conducted break an older build recorded through it (`ConductedBreakIsABreakTest`); the rest
+     reshape trees, settings and rules.
+   - **The sync merge is not**: `SnapshotMerge` resolves a conflict as "the remote wins" and a delete against an edit
+     as "the edit wins", whatever the edits' dates, where the spec says *"the newer one wins"*. Satisfying it needs
+     each row's edit date on the wire (the 2026-10-22 decision: edits ordered by the date they were made, device clocks
+     corrected by the server's Date header, ties by device id) — a format every device must be rebuilt for at once.
 
 The end of the road is the line as the reduction of the four writers' edits (`ruleline/`), with a test that fails when
 anything else changes it; the stages above shrink the gap on the live scheduler until then.
