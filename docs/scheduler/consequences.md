@@ -12,12 +12,12 @@ This file compiles answers to questions about the requirements. Those answers do
 - In default_scheduler_rules.md, i = −∞ places the first "20s break" at the right of the "now line" chip (except when it break other rules).
 - A 5min break moved to p gives way to a 15min break at p. A 15min break moved to p removes any 5min break at p, except a break that can't be removed: one the user placed.
 - The 5min "p − ε" cancel can only fire when the break couldn't start at the lock's start, for example because the lock started left of the chip.
-- Take a 5-minute break whose due time t is inside a lock that started at i + 55 min and lasts less than 15 min. The check moves the break to the lock's start, which is inside (i, i+1h). That break now "overlaps (i, i+1h)", but since this check must not be done again, it isn't cancelled.
+- Take a 5-minute break whose due time t is inside a lock that started at i + 55 min and lasts less than 15 min. The check moves the break to the lock's start, which is inside (i, i+1h]. That break now "overlaps (i, i+1h]", but since this check must not be done again, it isn't cancelled.
 - Only goal 1 is said to come before the others. The English doesn't say how 2 and 3 compare, so the formal version groups them in parentheses.
 - If the scheduler places a 20s break starting at t, then [t, t+20s] is 20s break.
 - The startup state is not a user edit.
 - When the scheduler places a no screen period in the future that is not a 20s break, it will usually use “no computer unlocked” and “no phone unlocked”.
-- The 20s window (i, i+20min] doesn't defeat itself, as the roll back check is not done again once the break found its placement.
+- The windows (i, i+20min], (i, i+1h] and (i, i+2h] don't defeat themselves, as the roll back check is not done again once the break found its placement.
 - If you're already locked when a 5min break falls due, it is cancelled.
 - Read the sentences of the requirements together before calling one a flaw: another sentence often bounds it.
 - Leaving a concept undefined (where 0 is, how to compare infinite amounts, how changes are counted) is not a flaw: it doesn't limit the program.
@@ -28,4 +28,4 @@ This file compiles answers to questions about the requirements. Those answers do
 - A user edit, a mode rule or a generated script allow the element rules to take effect on the line.
 - The mode at the chip can be the combination of the states of all devices.
 - The two schedulers are two rules generators.
-- 
+- The roll back check looks only at t − ε: a lock that starts exactly at t leaves the 5 or 15 minute break at t.
