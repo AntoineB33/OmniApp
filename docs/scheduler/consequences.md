@@ -28,4 +28,3 @@ This file compiles answers to questions about the requirements. Those answers do
 - A user edit, a mode rule or a generated script allow the element rules to take effect on the line.
 - The mode at the chip can be the combination of the states of all devices.
 - The two schedulers are two rules generators.
-- The roll back check looks only at t − ε: a lock that starts exactly at t leaves the 5 or 15 minute break at t.

@@ -49,7 +49,10 @@ Formal syntax of a set of rules (E is an element or a boolean expression of elem
 - "goals: G₁ ≫ G₂" means G₂ is only a tie-breaker of G₁, each goal being reached as much as possible. "(G₁, G₂)" groups goals whose order is not given.
 
 The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness.
+
+**tie-breaker:**
 If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that chooses first is the closest to 0, and the one to the right if two positions are equally close to 0. If the solver hits a repeating cycle OR exceeds $N$ consecutive $\varepsilon$-steps at the same real coordinate, switch to small interval lengths chosen from the context.
+This tie-breaker is overridden by optimization goals.
 
 A position is a real number x or x + kε, with k a non-zero integer and ε an infinitely small positive distance: x + ε is after x and before every real number greater than x. When a rule needs the first position after x, it uses x + ε.
 Example: "A → B or C", "B → E", "B → no E on (0, 1] of l", A on [0, 2]: B is at 0 and at 1 + ε.
@@ -114,4 +117,6 @@ To not hit memory limits, the most useless information gets deteriorated or remo
 - "no phone unlocked" at now line chip if and only if no phone logged in this account is unlocked
 - "not on computer" at now line chip if and only if every computer logged in this account that is unlocked is in mode "the user left", or if a 20s break is at the chip
 - "not on phone" at now line chip if and only if every phone logged in this account that is unlocked is in mode "the user left", or if a 20s break is at the chip
+
+
 
