@@ -11,6 +11,25 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### A 5min break due while already locked starts at the line — 2026-12-04
+
+- User: *"Check that the project satisfies docs\scheduler\, and fix it if it doesn't."* The rules changed twice since
+  the last code change (36fe107c, 0669b1ac; the formal file followed, the code did not):
+  - **Check to roll back on "Locked just before t" only** (`BreakMachine.decide`): a lock starting exactly at t no
+    longer triggers it.
+  - **A 5min break still locked just before u is not cancelled**: `"5min break" from u and no "5min break" at chip` —
+    it starts at the line, the now line excluded from it (`consequences.md`: *"If you're already locked when a 5min
+    break falls due, it isn't cancelled"*). Only a 15min break at u cancels it. History no longer drops a 5min due inside
+    a stretch of "no screen" shorter than 15 minutes (`historyDues`).
+  - The formal file is now `docs/scheduler/default_scheduler_rules.md` (the English moved to `…_english_draft.md`):
+    `TimedRulesGoldenTest.theDocumentAsItIsNowReads` and `scripts/ruleline-golden.py` read it there; the test fails
+    instead of passing vacuously when the file is missing. It then failed: `ruleline/` could not read the document
+    since 05efc149/82b229d0. User: *"Yes, update both"*: the reference `line_manager/scripts/timed.py` reads `chip`,
+    `E just before x`, `end of "K" at x` placed and `l(E, x)` of an E ending at x (its `test_timed.py`, also skipped
+    since the rename, follows the file and today's rules); the golden is regenerated (5 new texts) and `Timed.kt`
+    ported. `ruleline/` is still off in the app.
+  No persisted shape changed. `ScreenBreakChainPullBackTest`. Deploy: the client apps.
+
 ### A sync conflict keeps the newer edit — 2026-12-04
 
 - User: *"Yes, fix the merge"* (ADR 0018 stage 6). Two devices changing the same row resolved as "the remote wins",

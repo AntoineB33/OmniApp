@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
 
 /**
  * The port of `C:\code\line_manager\scripts\timed.py` against the reference: `resources/ruleline/timed-rules-golden.json`
- * holds `docs/scheduler/default_scheduler_rules_math.md` as the reference read it (alone and with given tasks and tree
+ * holds `docs/scheduler/default_scheduler_rules.md` as the reference read it (alone and with given tasks and tree
  * rules), formal and engine rule texts (and the errors it raised), the placement restrictions it refused, and random
  * lines evaluated under those rules and under a set of other rules. The port must give the same answers.
  *
@@ -144,8 +144,8 @@ class TimedRulesGoldenTest {
     /** The file as it is now (the golden holds the text it was made from) reads as the golden's does. */
     @Test
     fun theDocumentAsItIsNowReads() {
-        val f = listOf("../docs/scheduler/default_scheduler_rules_math.md", "docs/scheduler/default_scheduler_rules_math.md").map { File(it) }.firstOrNull { it.exists() }
-            ?: return
+        val f = listOf("../docs/scheduler/default_scheduler_rules.md", "docs/scheduler/default_scheduler_rules.md").map { File(it) }.firstOrNull { it.exists() }
+            ?: error("docs/scheduler/default_scheduler_rules.md not found from ${File(".").absolutePath}")
         assertEquals(default.rules.map { it.toString() }, parseFormal(f.readText()).rules.map { it.toString() })
     }
 }

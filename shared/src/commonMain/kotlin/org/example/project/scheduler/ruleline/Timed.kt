@@ -2,10 +2,11 @@ package org.example.project.scheduler.ruleline
 
 /**
  * Timed rules — a port of `C:\code\line_manager\scripts\timed.py`: the element rules of the requirements that look
- * along the line. [parseFormal] reads `docs/scheduler/default_scheduler_rules_math.md`, the formal syntax the
+ * along the line. [parseFormal] reads `docs/scheduler/default_scheduler_rules.md`, the formal syntax the
  * requirements define (names, `↔`, `end of E`, `E for ≥ d`, `-∞`, `first x ≥ a for R where C`, `(if C then a else b)`,
- * ε offsets, `E from x`, `or` on a right side, `where possible`, `reserved:`, `start:`, `given:`), onto the constructs
- * below.
+ * ε offsets, `E from x`, `or` on a right side, `where possible`, `reserved:`, `start:`, `given:`; since 2026-12-04
+ * `chip` — a name of the anchor now —, `E just before x` in a condition — E at x − ε —, `end of "K" at x` placed — no
+ * K at x + ε —, and `l(E, x)` of an E that ends at x), onto the constructs below.
  *
  * Left side: rules.py's atoms, `not`, `&`, `or`, plus `(E, duration >= 15min)` (the maximal intervals of E as long
  * as that) and window predicates `no (E) in (r, r + 1h) [excluding self-placed]` / `(E) in [l - 5min, l)`, read for
@@ -33,7 +34,8 @@ private val WORD = Regex("[A-Za-z_][A-Za-z0-9_]*")
 private val NAME = Regex("[A-Za-z_][A-Za-z0-9_']*")
 val TIMED_KEYWORDS = setOf(
     "no", "not", "and", "or", "in", "at", "on", "of", "if", "then", "else", "let", "first", "where", "for",
-    "duration", "max", "excluding", "self-placed", "non-contradicting", "user", "edits", "mode", "nothing",
+    "duration", "max", "excluding", "self-placed", "non-contradicting", "user", "edits", "mode", "nothing", "just",
+    "before",
 )
 private val ANCHORS = listOf("p", "l", "r", "now")
 private val OPS = mapOf(">=" to ">=", "<=" to "<=", ">" to ">", "<" to "<", "=" to "=", "≥" to ">=", "≤" to "<=")
@@ -836,7 +838,12 @@ private fun normalizeFormal(text: String): String = text.replace("−", "-")
  * The formal syntax of a set of rules (`docs/scheduler/scheduler_requirements.md` § *Formal syntax*): element types
  * between quotation marks, names without them ([names]: name -> formula).
  */
-private class FormalParser(text: String, val names: Map<String, Formula>) : TimedParser(normalizeFormal(text)) {
+private class FormalParser(
+    text: String,
+    val names: Map<String, Formula>,
+    /** Names declared for the chip's position ("chip"): the anchor now. */
+    val chips: Collection<String> = emptyList(),
+) : TimedParser(normalizeFormal(text)) {
     /** Reading an element expression a right side places: "on I" is its placement. */
     var placing = false
 
@@ -929,6 +936,11 @@ private class FormalParser(text: String, val names: Map<String, Formula>) : Time
             return CNot(cnot())
         }
         val f = conjNoAnd()
+        if (peek() == "just" && peek(1) == "before") {
+            // "E just before x": E at every position of some (y, x), y < x — E at x - ε
+            words("just", "before")
+            return CAt(f, minusEps(pos()))
+        }
         expect("at")
         return CAt(f, pos())
     }
@@ -984,7 +996,7 @@ private class FormalParser(text: String, val names: Map<String, Formula>) : Time
         }
         if (!FORMAL_NAME.matches(tok) || tok in TIMED_KEYWORDS) throw TimedError("a position is expected, not ${pyRepr(tok)}")
         val (off, eps) = offsets()
-        return Ref(tok, off, eps)
+        return Ref(if (tok in chips) "now" else tok, off, eps)
     }
 
     fun offsets(): Pair<Rational, Long> {
@@ -1059,6 +1071,20 @@ private class FormalParser(text: String, val names: Map<String, Formula>) : Time
             unary()
         } finally {
             placing = false
+        }
+        if (f is EndOf) {
+            // "end of K at x" placed: x is the right bound of K's interval — no K at x + ε
+            val g = f.f
+            if (!(g is Atom && g.op == "present") || peek() != "at") {
+                throw TimedError("a right side places 'end of \"K\" at x', not ${show(f)}")
+            }
+            next()
+            val x = when (val a = pos()) {
+                is Ref -> a.copy(eps = a.eps + 1)
+                is Edge -> a.copy(eps = a.eps + 1)
+                else -> throw TimedError("'end of' is placed at p, l or a name plus a distance, not ${showPos(a)}")
+            }
+            return Places(listOf(TimedPlace(g.kind, Rational.ZERO, x, null, emptyList(), false)))
         }
         var at: PosExpr? = Ref("p")
         var on: Span? = null
@@ -1141,8 +1167,16 @@ private fun deepMinusInf(f: Formula): Boolean = when (f) {
 private fun minusInfOperand(f: Formula): Boolean = f is MinusInf || (f is Or && f.parts.any { it is MinusInf })
 
 /** One rule "left → right" of the formal syntax. */
-fun parseFormalRule(label: String, left: String, right: String, names: Map<String, Formula>): TimedRule {
-    val p = FormalParser(left, names)
+/** "x - ε", for "E just before x". */
+private fun minusEps(a: PosExpr): PosExpr = when {
+    a is Ref && a.name != "+inf" && a.name != "-inf" -> a.copy(eps = a.eps - 1)
+    a is Edge -> a.copy(eps = a.eps - 1)
+    else -> throw TimedError("'just before' is read at p, l or a name plus a distance, not ${showPos(a)}")
+}
+
+/** One rule "left → right" of the formal syntax. [chips]: the names declared for the chip's position. */
+fun parseFormalRule(label: String, left: String, right: String, names: Map<String, Formula>, chips: Collection<String> = emptyList()): TimedRule {
+    val p = FormalParser(left, names, chips)
     val lhs = p.expr()
     if (p.peek() != null) throw TimedError("unexpected ${pyRepr(p.peek()!!)} in the left side")
     val conj = if (lhs is And) lhs.parts else listOf(lhs)
@@ -1155,7 +1189,7 @@ fun parseFormalRule(label: String, left: String, right: String, names: Map<Strin
     if (windows0.any { "p" in refs(it.lo) + refs(it.hi) } && !pointwise(baseF)) {
         throw TimedError("a window relative to p needs a left side met at points")
     }
-    val q = FormalParser(right, names)
+    val q = FormalParser(right, names, chips)
     val rhs = q.rhs()
     if (q.peek() != null) throw TimedError("unexpected ${pyRepr(q.peek()!!)} in the right side")
     checkNames(rhs, setOf("p", "l", "r", "now"))
@@ -1214,7 +1248,7 @@ private val START_ITEM = Regex("""-\s*(not user edit|user edit):\s*(.+)""")
 private val START_PART = Regex(""""([^"]+)"\s+on\s+(.+)""")
 
 /**
- * A set of rules in the formal syntax (`docs/scheduler/default_scheduler_rules_math.md`). [tasks]: the element types
+ * A set of rules in the formal syntax (`docs/scheduler/default_scheduler_rules.md`). [tasks]: the element types
  * the user gives as "element types"; [treeRules]: the rules the user gives as "rules", in the same syntax. The rules
  * are labelled R1, R2, ... in their order ("A ↔ B" gives two).
  */
@@ -1225,6 +1259,7 @@ fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List
     val reserved = ArrayList<String>()
     val start = ArrayList<Triple<String, String, Boolean>>()
     val items = ArrayList<String>()
+    val chips = ArrayList<String>()
     var inStart = false
     for (raw in normalizeFormal(text).lines()) {
         val line = raw.substringBefore("//").trimEnd()
@@ -1243,6 +1278,11 @@ fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List
         }
         if (s.startsWith("goals:")) {
             goals = s.substring("goals:".length).trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+            continue
+        }
+        if (!indented && s == "chip") {
+            // a name of the chip's position when the rule is read: the anchor now
+            chips.add(s)
             continue
         }
         val m = NAME_LINE.matchEntire(s)
@@ -1291,7 +1331,7 @@ fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List
     for (body in items) {
         val (arrow, a, b) = splitFormalRule(body)
         val pairs = if (arrow != "↔") listOf(a to b) else listOf(a to b, b to a)
-        for ((left, right) in pairs) rules.add(parseFormalRule("R${rules.size + 1}", left, right, names))
+        for ((left, right) in pairs) rules.add(parseFormalRule("R${rules.size + 1}", left, right, names, chips))
     }
     val durations = LinkedHashMap<String, Pair<String, Rational>>()
     for (r in rules) exactDuration(r)?.let { durations[it.first] = "exact" to it.second }
@@ -1441,7 +1481,10 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
             }
             is Edge -> {
                 val t = pos(a.at, env, vals)
-                val iv = (if (t.isFinite) component(regionOf(a.f, vals), t) else null)
+                val reg = regionOf(a.f, vals)
+                // the interval containing t or, E not at t but just before it, the one ending at t
+                val before = t + Pos(Rational.ZERO, -1L)
+                val iv = (if (t.isFinite) component(reg, t) ?: (if (reg.contains(before)) component(reg, before) else null) else null)
                     ?: throw TimedError("${show(a.f)} is not met at ${showPos(a.at)}")
                 x = if (a.side == "l") iv.lo else right(iv)
                 off = a.off

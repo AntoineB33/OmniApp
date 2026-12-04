@@ -73,7 +73,7 @@ class ScreenBreakChainPullBackTest {
     }
 
     @Test
-    fun a_lock_under_15_minutes_pulls_the_break_to_its_start_and_a_5min_one_due_behind_the_chip_is_cancelled() {
+    fun a_lock_under_15_minutes_pulls_the_break_to_its_start_and_a_5min_one_due_behind_the_chip_starts_at_the_line() {
         // `default_scheduler_rules.md`, *"Check to roll back"*: ten minutes all locked pull a 5min break due in them to
         // their start (2026-12-01 cancelled it for being longer than the break: no longer in the English).
         val period = listOf(Span(20 * MIN, 30 * MIN))
@@ -81,8 +81,9 @@ class ScreenBreakChainPullBackTest {
         val events = ArrayList<Event>()
         walkAway(due, 20 * MIN, MODE_AWAY, 31 * MIN, chains = period, events = events)
         assertEquals(listOf(20 * MIN), events.filterIsInstance<Event.Started>().filter { it.label == DynamicPeriods.LABEL_5MIN }.map { it.startMillis }, "$events")
-        // The lock started behind the chip: p is the chip and p − ε is locked — cancelled.
-        assertEquals(null, BreakMachine.dueOf(BreakMachine.initial(22 * MIN, specs, MODE_AWAY).copy(dues = due), DynamicPeriods.LABEL_5MIN, period, specs))
+        // The lock started behind the chip: u is the chip, locked just before it — `"5min break" from u and no "5min
+        // break" at chip`: not cancelled, it starts at the line (2026-12-04).
+        assertEquals(22 * MIN, BreakMachine.dueOf(BreakMachine.initial(22 * MIN, specs, MODE_AWAY).copy(dues = due), DynamicPeriods.LABEL_5MIN, period, specs))
         // Still at a screen there, the period gave way behind the line: the break falls at its due, never pulled back.
         assertEquals(25 * MIN, BreakMachine.dueOf(BreakMachine.initial(22 * MIN, specs).copy(dues = due), DynamicPeriods.LABEL_5MIN, period, specs))
         // The 15min break: the same period pulls it to its start, and nothing cancels it.
@@ -91,14 +92,21 @@ class ScreenBreakChainPullBackTest {
     }
 
     @Test
-    fun a_5min_break_falling_due_while_already_locked_is_cancelled_a_15min_one_starts_at_the_line() {
-        // `consequences.md`: *"If you're already locked when a 5min break falls due, it is cancelled."* (p − ε in L.)
+    fun a_5min_break_falling_due_while_already_locked_starts_at_the_line_and_so_does_a_15min_one() {
+        // `consequences.md`: *"If you're already locked when a 5min break falls due, it isn't cancelled: it is moved to
+        // the first position it can take, right of the chip, and the now line is excluded from it."*
         for (lockedFor in listOf(3 * MIN, 7 * MIN)) {
             val events = ArrayList<Event>()
             walkAway(mapOf(DynamicPeriods.LABEL_5MIN to listOf(20 * MIN + lockedFor)), 20 * MIN, MODE_AWAY, 21 * MIN + lockedFor, events = events)
-            assertTrue(events.filterIsInstance<Event.Started>().none { it.label == DynamicPeriods.LABEL_5MIN }, "$events")
+            val started = events.filterIsInstance<Event.Started>().filter { it.label == DynamicPeriods.LABEL_5MIN }
+            assertEquals(listOf(20 * MIN + lockedFor), started.map { it.startMillis }, "$events")
+            assertEquals(5 * MIN, started.single().endMillis - started.single().startMillis)
         }
-        // The 15min break has no such cancel: it starts at the line.
+        // A lock of 15 minutes that started inside the window is the left side's "no screen" for ≥ 15min: none placed.
+        val long = ArrayList<Event>()
+        walkAway(mapOf(DynamicPeriods.LABEL_5MIN to listOf(36 * MIN)), 20 * MIN, MODE_AWAY, 37 * MIN, events = long)
+        assertTrue(long.filterIsInstance<Event.Started>().none { it.label == DynamicPeriods.LABEL_5MIN }, "$long")
+        // The 15min break: it starts at the line too.
         val fifteen = ArrayList<Event>()
         walkAway(mapOf(DynamicPeriods.LABEL_15MIN to listOf(23 * MIN)), 20 * MIN, MODE_AWAY, 24 * MIN, events = fifteen)
         assertEquals(listOf(23 * MIN), fifteen.filterIsInstance<Event.Started>().filter { it.label == DynamicPeriods.LABEL_15MIN }.map { it.startMillis })
@@ -110,16 +118,16 @@ class ScreenBreakChainPullBackTest {
 
     @Test
     fun a_break_due_behind_the_chip_with_the_lock_starting_at_the_chip() {
-        // `consequences.md`: a break whose t is left of the chip is placed at the right of it — t = now + ε, so t − ε is
-        // the chip. Locked from exactly the chip: p = now + ε and p − ε is in L — the 5min break is cancelled; the
-        // 15min break, which has no such cancel, starts at the line.
+        // `consequences.md`: a break whose t is left of the chip is placed at the right of it, so the lock at the chip is
+        // just before t. Locked from exactly the chip: u is the chip, locked just before — the 5min break is not
+        // cancelled (2026-12-04): it starts at the line, which is excluded from it. So does the 15min break.
         val line = 22 * MIN
         val five = BreakMachine.initial(line, specs, MODE_AWAY).copy(dues = mapOf(DynamicPeriods.LABEL_5MIN to listOf(20 * MIN)))
-        assertEquals(null, BreakMachine.dueOf(five, DynamicPeriods.LABEL_5MIN, emptyList(), specs))
+        assertEquals(line, BreakMachine.dueOf(five, DynamicPeriods.LABEL_5MIN, emptyList(), specs))
         val events = ArrayList<Event>()
         val after = BreakMachine.advance(five, line + MIN, emptyList(), specs, events)
-        assertTrue(events.none { it is Event.Started && it.label == DynamicPeriods.LABEL_5MIN }, "$events")
-        assertTrue(BreakMachine.duesOf(after)[DynamicPeriods.LABEL_5MIN].isNullOrEmpty(), "the cancelled due leaves the state")
+        assertEquals(listOf(line), events.filterIsInstance<Event.Started>().filter { it.label == DynamicPeriods.LABEL_5MIN }.map { it.startMillis }, "$events")
+        assertTrue(BreakMachine.duesOf(after)[DynamicPeriods.LABEL_5MIN].isNullOrEmpty(), "the break met its due")
         val fifteen = BreakMachine.initial(line, specs, MODE_AWAY).copy(dues = mapOf(DynamicPeriods.LABEL_15MIN to listOf(20 * MIN)))
         assertEquals(line, BreakMachine.dueOf(fifteen, DynamicPeriods.LABEL_15MIN, emptyList(), specs))
         // At a screen at the chip, nothing is locked: the late 5min break starts at the line.

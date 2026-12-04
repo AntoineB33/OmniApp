@@ -38,6 +38,11 @@ generator's inputs, the generator, the two schedulers and the simulation); the f
   document holds a rule `timed.py` does not read; `TimedRulesGoldenTest.theDocumentAsItIsNowReads` checks that the
   current file's R1–R7 (`ruleTexts`) still read as the golden's. The generator stores the document with the rule
   blocks after R7 left out (`_first_rules`): (R8)–(R9) are examples.
+- The formal syntax since 2026-12-04 (`parseFormal`, `parse_formal`): a line `chip` names the anchor `now`;
+  `E just before x` is read in a condition as `E at x − ε`; `end of "K" at x` on a right side places `"K" 0% at x + ε`;
+  `l(E, x)` with E not at x but just before it is the edge of the interval ending at x. The reference reads the end of
+  a half-open `[a, b)` as `b − ε`, so a break anchored on it falls due ε early (`test_timed.py`,
+  `test_a_lock_starting_exactly_at_t_leaves_the_break_at_t`): insignificant, the requirements' own ε.
 - A right side may branch on a variable already bound (`if E at t then P else P`, nesting as `else if`), bind one to a
   position written (`let t' = max(l(E, t), now); P`) and place `nothing` (`NoPlacement` in the port: `Nothing` is
   Kotlin's). `(E, duration > 5min) at t` tests the length of E's interval containing t: (R5)/(R6)'s cancelled branch.

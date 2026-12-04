@@ -1169,7 +1169,7 @@ def main_layer6():
 # ---------------------------------------------------------------- timed.py (the default rules' constructs)
 
 TIMED_OUT = OUT.parent / "timed-rules-golden.json"
-DEFAULT_RULES = Path(__file__).resolve().parent.parent / "docs/scheduler/default_scheduler_rules_math.md"
+DEFAULT_RULES = Path(__file__).resolve().parent.parent / "docs/scheduler/default_scheduler_rules.md"
 TASKS = ["task A", "task B"]
 TREE_RULES = ['"task A" → no "no screen"', '"task B" 80% → no "task A" or "task A" 20%']
 FORMAL_TEXTS = [
@@ -1189,6 +1189,13 @@ FORMAL_TEXTS = [
     '"a" "b"',
     '"a" → no ("b" & "c")',
     '"a" → "b" 120%',
+    # 2026-12-04: "just before x", "end of K at x" placed, l(E, x) of an E ending at x, "else if"
+    '"a" → let t = first x ≥ l for "b" from x; if "c" just before t then let u = first x ≥ l("c", t) for "b" from x; '
+    'if "d" at u then nothing else if "c" just before u then "b" from u and no "b" at now else "b" from u else "b" from t',
+    '"a" → "b" on [l, l + 20s] and end of "b" at l + 20s',
+    '"a" → if "c" just before chip then nothing else "b"',
+    '"a" just before p → "b"',
+    '"a" → end of ("b" or "c") at l',
 ]
 EXTRA_TIMED = [
     "(Q1) A & (B) in [l - 10s, l) → C 50% on [r, r + 5s)",

@@ -86,14 +86,16 @@ persisted keys.
   - **Nor inside a running 15 minutes of breaks** (`placeOf`, 2026-11-30): a 5min break due while a 15min break runs
     (the line's stretch of breaks lasting 15 minutes) has that "no screen" in its window — none is placed; the
     stretch's end anchors the next. Two kinds still overlap where they fall due at ONE instant.
-  - **The check to roll back** (`BreakMachine.decide`, the English of 2026-12-02): if L ("no computer unlocked" and
-    "no phone unlocked") is at t − ε or at t, the break starts at p = `max(period start, line)`, and nothing is checked
-    again there (no window, no user edit). A **5min** break is then cancelled if p − ε is in L — the lock started
-    behind the chip, so a 5min break falling due while already locked is cancelled — or if a 15min break is at p, one
-    already running there included (`fifteenAt`; user 2026-12-02: *"since the 15min break ends up at now line, the 5min
-    break that also ends up at now line is canceled"*). A 15min break is never cancelled by it. (2026-12-01's "an all-shut period longer than the break
-    cancels it", `BreakMachine.cancels`, is gone with that English.) A cancel is final once the line reaches t
-    (`Decision.spent`). History drops a 5min due inside observed "no screen" the same way (`historyDues`). The all-shut periods are the known no-screen periods ahead (`chainsOf`, a prediction expects every
+  - **The check to roll back** (`BreakMachine.decide`, `default_scheduler_rules.md` as of 2026-12-04): if L ("no
+    computer unlocked" and "no phone unlocked") is **just before t** — a lock starting exactly at t leaves the break at
+    t — the break starts at p = `max(period start, line)`, and nothing is checked again there (no window, no user
+    edit). A **5min** break is then cancelled only if a 15min break is at p, one already running there included
+    (`fifteenAt`; user 2026-12-02: *"since the 15min break ends up at now line, the 5min break that also ends up at now
+    line is canceled"*). One still locked just before p (the lock started behind the chip: due while already locked)
+    is **not** cancelled: it starts at the line, the now line excluded from it (`consequences.md`; until 2026-12-04 it
+    was cancelled). A 15min break is never cancelled by it. A cancel is final once the line reaches t
+    (`Decision.spent`). History drops a due inside 15 minutes of observed "no screen" (the left side); one inside a
+    shorter stretch that history did not bank starts at the line (`historyDues`). The all-shut periods are the known no-screen periods ahead (`chainsOf`, a prediction expects every
     device shut there: `expectedModeAt` is mode 2 in them) and a mode-2 stretch of the line. Every due of a kind falling
     in one period is met by the period's one break of that kind (`State.taken`) — in history too
     (`BreakMachine.historyDues`), or a re-run would bring a met due back at the wake.
