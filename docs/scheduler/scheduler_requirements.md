@@ -1,6 +1,6 @@
-There is an infinite line from −∞ on the left to ∞ on the right.
+There is an infinite line over the set of real numbers, from −∞ on the left to ∞ on the right.
 
-There is a 0-dimensional chip on the line that moves to the right, with a mathematically continuous movement. If the program was put to sleep, when it wakes up, the chip is at the position it would have been if it had moved continuously while the program was asleep.
+There is a 0-dimensional “now line” chip on the line that moves to the right, with a mathematically continuous movement. If the program was put to sleep, when it wakes up, the chip is at the position it would have been if it had moved continuously while the program was asleep.
 There are different kinds of elements. A state of the line is a set of intervals each associated to an element type and a percentage. The same element type can't be present several times at the same position on the line. An element with 0% is considered absent.
 
 Example of a state of the line:
@@ -11,7 +11,7 @@ Example of a state of the line:
 
 There are several modes, and only one is applied for one position of the chip on the line. Every bounded stretch of the line contains finitely many mode transitions. The mode transitions are given externally.
 
-There are "percentage rules". Each element have a set of possible percentages with conditions. The conditions describe the specific elements that can be present at the same position on the line, and their percentages.
+There are "percentage rules". Each element has a set of possible percentages with conditions. The conditions describe the specific elements that can be present at the same position on the line, and their percentages.
 
 Examples:
 A is always 100%
@@ -50,12 +50,16 @@ Formal syntax of a set of rules (E is an element or a boolean expression of elem
 
 The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness.
 
-**tie-breaker:**
-If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that chooses first is the closest to 0, and the one to the right if two positions are equally close to 0. If the solver hits a repeating cycle OR exceeds $N$ consecutive $\varepsilon$-steps at the same real coordinate, switch to small interval lengths chosen from the context.
-This tie-breaker is overridden by optimization goals.
+**Or tie-breaker**
+    If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that chooses first is the closest to 0, and the one to the right if two positions are equally close to 0.
 
-A position is a real number x or x + kε, with k a non-zero integer and ε an infinitely small positive distance: x + ε is after x and before every real number greater than x. When a rule needs the first position after x, it uses x + ε.
-Example: "A → B or C", "B → E", "B → no E on (0, 1] of l", A on [0, 2]: B is at 0 and at 1 + ε.
+    For this tie-breaker, ε can be used as a positive number so small it must be insignificant in every context that is important for the scheduling. Two ε can have different values.
+    Example: "A → B or C", "B → E", "B → no E on (0, 1] of l", A on [0, 2]: B is at 0 and at 1 + ε.
+
+    If the solver hits a repeating cycle OR exceeds $N$ consecutive ε-steps at the same real coordinate, switch to δ as a small value but still significant.
+
+    The or tie-breaker is overridden by optimization goals.
+
 
 If an interval that stretches to +infinity must be placed at -infinity and vice versa, then it is placed on the whole line.
 
@@ -117,6 +121,8 @@ To not hit memory limits, the most useless information gets deteriorated or remo
 - "no phone unlocked" at now line chip if and only if no phone logged in this account is unlocked
 - "not on computer" at now line chip if and only if every computer logged in this account that is unlocked is in mode "the user left", or if a 20s break is at the chip
 - "not on phone" at now line chip if and only if every phone logged in this account that is unlocked is in mode "the user left", or if a 20s break is at the chip
+
+
 
 
 
