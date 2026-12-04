@@ -4674,9 +4674,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         SideEffect {
             calendarElementDrag.atLine = periodAtLine
             calendarElementDrag.refuses = periodRefusal
-            // What stands where a dragged period was is chosen from its edges — the layers the calendar draws there
-            // included ([SchedulerDomain.vacatedPastFill]).
-            SchedulerReducer.layerKindsAt = { calendarLayers.kindsAt(it) }
             // "What can be added there" is asked of the periods as the calendar DRAWS them (anomaly 2026-10-07).
             SearchDomain.drawnPeriodKindsAt = { calendarLayers.periodKindsAt(it) }
         }

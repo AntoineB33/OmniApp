@@ -216,38 +216,37 @@ class ManualEditingTest {
     }
 
     @Test
-    fun a_past_period_dragged_away_and_back_takes_back_what_the_hole_rule_put_there() {
+    fun a_past_period_dragged_away_and_back_leaves_the_line_as_it_was() {
         val t0 = 1_700_000_000_000L / DAY * DAY
         fun at(hour: Double) = t0 + (hour * HOUR).toLong()
         withClock(t0 + 2 * DAY) {
             val base = account()
             val a = base.task("A")
-            // A worked on both sides of 10–11, and a "no screen" period there: the hole rule gives the stretch to A.
+            // A worked on both sides of 10–11, and a "no screen" period there. Dragged away, nothing fills 10–11
+            // (`docs/scheduler/`, 2026-12-04); brought back, the line is what it was.
             val worked = base.copy(tasks = base.tasks + (a to base.tasks.getValue(a).copy(record = listOf(TaskTimeRange(at(8.0), at(10.0)), TaskTimeRange(at(11.0), at(12.0))))))
             val laid = SchedulerReducer.reduce(worked, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.NO_SCREEN, at(10.0), at(11.0)))
             val period = laid.panels.single { it.isRestrictivePeriod }
             val before = line(laid)
             val away = SchedulerReducer.reduce(laid, SchedulerIntent.UpdateTaskPanel(period.id, null, period.title, at(14.0), at(15.0), pins))
-            assertEquals(listOf(TaskTimeRange(at(8.0), at(12.0))), SchedulerDomain.mergeOccupied(away.tasks.getValue(a).record), "the hole rule gave 10–11 to A")
-            assertEquals(listOf(TaskTimeRange(at(10.0), at(11.0))), away.panels.single { it.id == period.id }.tmLeft)
+            assertEquals(listOf(TaskTimeRange(at(8.0), at(10.0)), TaskTimeRange(at(11.0), at(12.0))), away.tasks.getValue(a).record.sortedBy { it.startEpochMillis })
+            assertTrue(away.panels.none { it.tmFill })
+            assertTrue(away.panels.single { it.id == period.id }.tmLeft.isEmpty())
             val back = SchedulerReducer.reduce(away, SchedulerIntent.UpdateTaskPanel(period.id, null, period.title, at(10.0), at(11.0), pins))
             assertEquals(before, line(back))
-            assertTrue(back.hiddenPanels.isEmpty(), "nothing the rule put there is left hidden under the period")
-            assertTrue(back.panels.single { it.id == period.id }.tmLeft.isEmpty())
+            assertTrue(back.hiddenPanels.isEmpty())
 
-            // Edges that differ: the rule lays an Inactivity period; brought back, the period takes it back too.
-            val lone = base.copy(tasks = base.tasks + (a to base.tasks.getValue(a).copy(record = listOf(TaskTimeRange(at(8.0), at(10.0))))))
-            val laid2 = SchedulerReducer.reduce(lone, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.NO_SCREEN, at(10.0), at(11.0)))
-            val period2 = laid2.panels.single { it.isRestrictivePeriod }
-            val away2 = SchedulerReducer.reduce(laid2, SchedulerIntent.UpdateTaskPanel(period2.id, null, period2.title, at(14.0), at(15.0), pins))
-            assertEquals(1, away2.panels.count { it.tmFill })
-            val back2 = SchedulerReducer.reduce(away2, SchedulerIntent.UpdateTaskPanel(period2.id, null, period2.title, at(10.0), at(11.0), pins))
-            assertEquals(line(laid2), line(back2))
-            assertTrue(back2.panels.none { it.tmFill } && back2.hiddenPanels.isEmpty())
-            // Brought back halfway: half of the fill is taken back, half stays, and the period remembers that half.
-            val half = SchedulerReducer.reduce(away2, SchedulerIntent.UpdateTaskPanel(period2.id, null, period2.title, at(10.5), at(11.5), pins))
-            assertEquals(listOf(at(10.0) to at(10.5)), half.panels.filter { it.tmFill }.map { it.startEpochMillis to it.endEpochMillis })
-            assertEquals(listOf(TaskTimeRange(at(10.0), at(10.5))), half.panels.single { it.id == period2.id }.tmLeft)
+            // A fill an older build laid ([TaskPanel.tmFill], remembered by [TaskPanel.tmLeft]) is still taken back
+            // when the period is brought back over it.
+            val (filledId, withId) = away.allocatePanelId()
+            val old =
+                withId.copy(
+                    panels = withId.panels.map { if (it.id == period.id) it.copy(tmLeft = listOf(TaskTimeRange(at(10.0), at(11.0)))) else it } +
+                        TaskPanel(filledId, null, "Inactivity", at(10.0), at(11.0), periodKind = PeriodKinds.INACTIVITY, inactivity = true, tmFill = true),
+                )
+            val oldBack = SchedulerReducer.reduce(old, SchedulerIntent.UpdateTaskPanel(period.id, null, period.title, at(10.0), at(11.0), pins))
+            assertTrue(oldBack.panels.none { it.tmFill })
+            assertTrue(oldBack.panels.single { it.id == period.id }.tmLeft.isEmpty())
         }
     }
 

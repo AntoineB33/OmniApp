@@ -44,7 +44,6 @@ class EditKeystrokeTasksTest {
         val atScreen = r.atScreenEvidence
         val mode = r.tpMode
         val frozen = r.frozenScreenBreaks
-        val layers = r.layerKindsAt
         val horizon = r.scheduleHorizonEndMillis
         r.clock = Clock()
         r.deviceId = { SchedulerReducer.LOCAL_DEVICE_ID }
@@ -54,7 +53,6 @@ class EditKeystrokeTasksTest {
         r.atScreenEvidence = { emptyList() }
         r.tpMode = { org.example.project.scheduler.domain.DynamicPeriods.MODE_AT_SCREEN }
         r.frozenScreenBreaks = { null }
-        r.layerKindsAt = { emptySet() }
         r.scheduleHorizonEndMillis = { it + 2 * org.example.project.scheduler.domain.SchedulerDomain.SCHEDULE_GOAL_FLOOR_MILLIS }
         now = t0
         try {
@@ -68,7 +66,6 @@ class EditKeystrokeTasksTest {
             r.atScreenEvidence = atScreen
             r.tpMode = mode
             r.frozenScreenBreaks = frozen
-            r.layerKindsAt = layers
             r.scheduleHorizonEndMillis = horizon
         }
     }

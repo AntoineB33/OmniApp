@@ -194,14 +194,6 @@ object SchedulerReducer {
     var frozenScreenBreaks: () -> org.example.project.scheduler.domain.FrozenScreenBreaks? = { null }
 
     /**
-     * The kinds of the layer bands the calendar draws at an instant ("no computer unlocked", "not on a phone"…, with
-     * what the rules derive from them) — what stands at an edge of a span a dragged period left
-     * ([org.example.project.scheduler.domain.SchedulerDomain.vacatedPastFill]). Injected by `App`, which draws them;
-     * none where nothing draws a calendar (a headless engine, a test).
-     */
-    var layerKindsAt: (Long) -> Set<String> = { emptySet() }
-
-    /**
      * PRD §9: the instant every refill materializes the work plan out to, given `now` — **$t_{goal}$**
      * ([SchedulerDomain.scheduleHorizonEndMillis]): `now + 168 h` (user rule 2026-11-18). The engine injects it.
      *
@@ -3106,8 +3098,6 @@ object SchedulerReducer {
         /** The id of the panel this period takes the place of, leaving in the same unit ([reducePlaceDerivedPeriod]). */
         replacing: String? = null,
         label: String = "Add period",
-        /** The span the period was dragged away from: what stands there is chosen from its edges, in the same unit. */
-        vacated: TaskTimeRange? = null,
     ): SchedulerState {
         val kind = PeriodKinds.normalize(intent.kind)
         if (kind.isBlank()) return state
@@ -3136,13 +3126,9 @@ object SchedulerReducer {
         val (resolved, resolvedPanels) =
             resolveScreenOverrides(allocated, allocated.panels.filterNot { it.id == replacing } + panel, panelId)
         val laid = resolvedPanels.firstOrNull { it.id == panelId } ?: panel
-        val filled =
-            vacated?.let {
-                withVacatedPastFilled(resolved, resolvedPanels, kind, it, TaskTimeRange(laid.startEpochMillis, laid.endEpochMillis))
-            }
-        val committed =
-            if (filled == null) commitPanels(resolved, resolvedPanels, label = label, levelsBefore = state)
-            else commitPanels(filled.state, filled.leftBy(panelId), label = label, records = filled.records, levelsBefore = state)
+        // Where it was is left as it is (2026-12-04, `docs/scheduler/`: behind the chip only the user's edit, and what it
+        // contradicts, change the line — the hole rule of 2026-10-07 that filled it from its edges is gone).
+        val committed = commitPanels(resolved, resolvedPanels, label = label, levelsBefore = state)
         return withStrippedRecordsInUnit(state, committed) { stripRecordsUnderPeriod(it, laid) }
     }
 
@@ -3521,36 +3507,12 @@ object SchedulerReducer {
         val back = takenBack(allocated, allocated.panels, existing.tmLeft, TaskTimeRange(intent.startEpochMillis, end))
         val (resolved, resolvedPanels) =
             resolveScreenOverrides(back.state, back.panels.map { if (it.id == intent.id) updated.copy(tmLeft = back.left) else it }, panelId)
-        // A period dragged elsewhere — both its ends moved; a resize is not one: what stands where it was is chosen
-        // from its edges, in the same unit.
-        val leftKind = if (existing.sleep) PeriodKinds.SLEEP else existing.restrictiveKind
-        // (A repeating period is a pattern: moving it moves every occurrence, and no one span is left.)
-        val draggedElsewhere =
-            existing.repeat == null &&
-                intent.startEpochMillis != existing.startEpochMillis && end != existing.endEpochMillis
-        val filled =
-            if (!draggedElsewhere) null
-            else if (!existing.sleep && !(existing.isRestrictivePeriod && SchedulerDomain.isUserPlaced(existing))) null
-            else {
-                val now = resolvedPanels.firstOrNull { it.id == panelId } ?: updated
-                withVacatedPastFilled(
-                    resolved, resolvedPanels, leftKind,
-                    TaskTimeRange(existing.startEpochMillis, existing.endEpochMillis),
-                    TaskTimeRange(now.startEpochMillis, now.endEpochMillis),
-                )
-            }
+        // A period dragged elsewhere leaves where it was as it is (2026-12-04, `docs/scheduler/`).
         val committed =
-            if (filled == null) {
-                commitPanels(
-                    resolved, resolvedPanels, label = "Edit panel",
-                    historyBefore = gestureOrigin?.panels, levelsBefore = gestureOrigin ?: state,
-                )
-            } else {
-                commitPanels(
-                    filled.state, filled.leftBy(panelId), label = "Edit panel", records = filled.records,
-                    historyBefore = gestureOrigin?.panels, levelsBefore = gestureOrigin ?: state,
-                )
-            }
+            commitPanels(
+                resolved, resolvedPanels, label = "Edit panel",
+                historyBefore = gestureOrigin?.panels, levelsBefore = gestureOrigin ?: state,
+            )
         // PRD §8/§9: moving/resizing a period the user drew re-applies its rule over its NEW span, exactly as
         // laying it did — a period dragged over a past task must strip that work too. Asked through the kind
         // ([TaskPanel.isRestrictivePeriod]) so a kind with no legacy flag is one here as well, and through
@@ -4163,7 +4125,6 @@ object SchedulerReducer {
             SchedulerIntent.AddRestrictivePeriod(kind, intent.startEpochMillis, intent.endEpochMillis),
             replacing = origin.id,
             label = "Move period",
-            vacated = TaskTimeRange(intent.fromStartEpochMillis, intent.fromEndEpochMillis),
         )
     }
 
@@ -4281,102 +4242,6 @@ object SchedulerReducer {
         val (left, panels) = without(state)
         val removed = commitPanels(left, panels, label = "Move period", historyBefore = gestureOrigin?.panels, levelsBefore = gestureOrigin ?: state)
         return commitDelta(removed, SleepDelta(removed.sleep, again), HistoryCategory.Calendar)
-    }
-
-    /**
-     * [panels] and the record changes once what a period left is filled ([withVacatedPastFilled]), ids allocated in
-     * [state]; [filled] is where the rule put something, behind the line.
-     */
-    private class VacatedFilled(
-        val state: SchedulerState,
-        val panels: List<TaskPanel>,
-        val records: RecordChanges,
-        val filled: List<TaskTimeRange> = emptyList(),
-    ) {
-        /**
-         * [panels] with [filled] remembered by the block [blockId] that left it ([TaskPanel.tmLeft]), each of its
-         * pieces: brought back over it, the block takes back what was put there ([takenBack]).
-         */
-        fun leftBy(blockId: String): List<TaskPanel> =
-            if (filled.isEmpty()) panels
-            else panels.map { if (it.tmBlockId == blockId) it.copy(tmLeft = SchedulerDomain.mergeOccupied(it.tmLeft + filled)) else it }
-    }
-
-    /**
-     * User rule 2026-10-07: a period of [leftKind] dragged from [from] to [to] (null: gone from the state altogether) —
-     * **what stands behind the line where it was** ([SchedulerDomain.vacatedPastFill], asked of each piece of [from]
-     * the move left bare): the periods it chooses are added to [panels], the work it gives back is a record change,
-     * both for the caller's ONE unit.
-     */
-    private fun withVacatedPastFilled(
-        state: SchedulerState,
-        panels: List<TaskPanel>,
-        leftKind: String,
-        from: TaskTimeRange,
-        to: TaskTimeRange?,
-    ): VacatedFilled {
-        val now = clock.nowMillis()
-        var working = state
-        var out = panels
-        val recordsBefore = HashMap<TaskId, List<TaskTimeRange>>()
-        val recordsAfter = HashMap<TaskId, List<TaskTimeRange>>()
-        val filled = ArrayList<TaskTimeRange>()
-        // Only what is still BARE is a hole: the work the levels gave back as the period left ([settleRecords]) and the
-        // task panels standing there are not, and a fill laid over them would hide them again.
-        // Nor is a stretch something is HIDDEN on (work, or a block, under a period still standing there: the bottom
-        // level is not bare under it), nor one the user's own Inactivity already covers.
-        val standing =
-            working.tasks.values.flatMap { it.record } +
-                working.hiddenPanels.map { TaskTimeRange(it.panel.startEpochMillis, it.panel.endEpochMillis) } +
-                panels.filter { SchedulerDomain.isUserPlaced(it) && (isTaskPanel(it) || it.restrictiveKind == PeriodKinds.INACTIVITY) }
-                    .map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
-        val userPeriods =
-            SchedulerDomain.afterCrossings(
-                panels.filter { it.isRestrictivePeriod && SchedulerDomain.isUserPlaced(it) }, working.periodCrossings, working.periodKindConfig,
-            )
-        val bare =
-            SchedulerDomain.subtractRegions(SchedulerDomain.subtractRegions(listOf(from), listOfNotNull(to)), standing)
-                .filter { it.endEpochMillis - it.startEpochMillis >= SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS }
-        for (piece in bare) {
-            val tasks = working.tasks.mapValues { (id, task) -> recordsAfter[id]?.let { task.copy(record = it) } ?: task }
-            val fill =
-                SchedulerDomain.vacatedPastFill(
-                    working.copy(panels = out, tasks = tasks), piece, leftKind, now, frozenScreenBreaks(), layerKindsAt,
-                ) ?: continue
-            // (Only the past is chosen here: ahead of the line the plan fills the hole, and no block need take it back.)
-            if (piece.startEpochMillis < now) filled += TaskTimeRange(piece.startEpochMillis, minOf(piece.endEpochMillis, now))
-            for ((kind, span) in fill.periods) {
-                val (id, allocated) = working.allocatePanelId()
-                working = allocated
-                out = out +
-                    TaskPanel(
-                        id = id,
-                        taskId = null,
-                        title = PeriodKinds.periodTitle(kind),
-                        startEpochMillis = span.startEpochMillis,
-                        endEpochMillis = span.endEpochMillis,
-                        noScreen = PeriodKinds.legacyNoScreenFlag(kind),
-                        inactivity = PeriodKinds.legacyInactivityFlag(kind),
-                        periodKind = kind,
-                        pins = PanelPins(existence = true),
-                        // The hole rule's, not the hand's: no outline ([SchedulerDomain.panelOutline]).
-                        tmFill = true,
-                    )
-            }
-            val taskId = fill.taskId
-            if (taskId != null && fill.work.isNotEmpty()) {
-                val task = tasks[taskId] ?: continue
-                val record = task.record
-                // Work is given back only where the task may have run: never under a period that refuses it.
-                val refusing =
-                    userPeriods.filter { task.resilienceFor(it.restrictiveKind) <= 0.0 }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
-                val work = SchedulerDomain.subtractRegions(fill.work, refusing)
-                if (work.isEmpty()) continue
-                recordsBefore.getOrPut(taskId) { record }
-                recordsAfter[taskId] = record + work
-            }
-        }
-        return VacatedFilled(working, out, RecordChanges.of(recordsBefore, recordsAfter), filled)
     }
 
     /** [skips] with [wakeDay], less the days too far back to be drawn again (a year). */

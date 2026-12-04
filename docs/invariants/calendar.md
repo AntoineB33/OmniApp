@@ -785,8 +785,9 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
       block's level over its other pieces, fuse with them, and never come back off them.
     - **Every block has a level of its own**, so two blocks of one task never fuse (`mergeSameTaskPanels` fuses only
       on one level): an added block that touched another of its task used to swallow it, and removing it took both.
-    - **What the hole rule lays is taken back by the block that left** (`TaskPanel.tmLeft`, `takenBack`): a block
-      dragged away from the past remembers where the rule filled (its `tmFill` periods and the work it gave back);
+    - **What the hole rule laid is taken back by the block that left** (`TaskPanel.tmLeft`, `takenBack`; the rule
+      itself is gone since 2026-12-04, this is for what an older build laid): a block dragged away from the past
+      remembers where the rule filled (its `tmFill` periods and the work it gave back);
       brought back over it, those are CUT and the work leaves the records — not hidden under it, since the line before
       the move had none of them. Authoritative, persisted with the panel.
     - **An occurrence put back exactly where its pattern has it is the pattern's again** (`rejoinedPattern`): a
@@ -887,15 +888,10 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
     - a positioning that changes only whether the panel SHARES the width settles too (it did not, so what the panel
       had hidden stayed hidden);
     - pieces of one block that differ in the sharing flag are separate stated blocks (settling was not idempotent);
-    - **the hole rule fills only what is BARE** (`withVacatedPastFilled`): not where work stands or is hidden, not
-      where a block is hidden, not where the user's own Inactivity already stands — and the work it gives back to the
-      task on both sides is never given under a period that refuses that task. (A fill laid over hidden work kept it
-      from ever coming back; work given back under an Inactivity stood in the record under it.)
   - **A level is an ORDER here, not a row**: the document puts a block that hides nothing on the bottom level, and
     this raises every positioned block above what it overlaps. Nothing observable differs, and the order is what its
     first example needs (of two compatible periods, the one dragged later is the one that stays under a task).
-  - **Open**: where a block includes a block of ANOTHER kind, the included block still wears its whole outline; the
-    hole rule's wider "incompatible" (*"but also of task share"*) is not checked against `vacatedPastFill`; a part of
+  - **Open**: where a block includes a block of ANOTHER kind, the included block still wears its whole outline; a part of
     a block cannot be selected and dragged on its own (the document's second example).
 
 ### Dragging periods, blocks and chips
@@ -967,8 +963,8 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   move); `onCommitBounds` runs it, and while anything is held the same moves are run through the same reducers on a
   copy of the stored state — nothing saved, the plan not asked again — and `deriveCalendarDisplay` draws THAT state.
   So a period over a period fuses or not exactly as the reducer says, a task under a period gives way, the "no
-  screen" a sleep period carries (its layers) stands where the period is held, the place it left shows what the
-  edges choose — and **"remembered" is the stored state itself**: every step of the drag is asked of it again, so
+  screen" a sleep period carries (its layers) stands where the period is held, the place it left shows what it
+  hid — and **"remembered" is the stored state itself**: every step of the drag is asked of it again, so
   what was removed is back the moment the block moves on. (Released, it is no longer gone for good either: what a
   placed block covers of another placed block is kept on a hidden level — *THE TIMELINE IS THE OVERLAP OF THE
   `tm_levels`*, above.)
@@ -985,22 +981,13 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
     needs their bounds.
   - Cost: a reduce and a calendar derivation per minute the hand moves the block by, and two columns per day, only
     while something is held. Not yet measured on a large account.
-- **WHAT STANDS WHERE A DRAGGED PERIOD WAS IS CHOSEN FROM ITS EDGES** (user rule 2026-10-07;
-  `SchedulerDomain.vacatedPastFill`, `SchedulerReducer.withVacatedPastFilled`, `VacatedPeriodFillTest`). Behind the
-  line only — ahead of it the plan fills. What is at an edge is the kinds of the periods stated there and the task
-  whose work is recorded (or placed) there; the period at its NEW place is what is at the edge it touches. **The same
-  at both edges, and not the period again** (it does not carry the kind that left, nor both layers where a "no
-  screen" left): that is what is put — its kinds laid over the span where no period already states them across it,
-  its task's work given back (less the breaks banked there). **Anything else: a period of `inactivity` alone**; bare
-  edges put nothing. One funnel for the three ways a period leaves a span: a stored period moved
-  (`reduceUpdateTaskPanel` — BOTH ends moved; a resize is not a drag elsewhere, and a repeating period is a pattern that leaves no one span), a Sleep window or hour before bed
-  dragged (`reduceAddRestrictivePeriod`'s `vacated`). A screen break is not one of them since 2026-12-04
-  (`screen-breaks.md`: its place is left as it is, `docs/scheduler/`). In the SAME unit as the move for both (`PanelDelta`'s `records` half): one Ctrl+Z puts the period back and takes the fill away.
-  **The layers count at an edge** (`SchedulerReducer.layerKindsAt`, injected by `App` over the layer bands the
-  calendar draws — the devices' own history included): the user's example is *"'no phone unlocked' and not ('no
-  computer unlocked' or 'not on a computer') and task A"*. A layer both edges carry is laid as that layer's period
-  where the calendar does not already draw it across the span; what the rules only derive from the layers is never
-  laid; and both layers at both edges are the "no screen" that left — inactivity.
+- **WHERE A DRAGGED PERIOD WAS IS LEFT AS IT IS** (2026-12-04, `docs/scheduler/`: behind the chip the line changes
+  only by the user's edit and what it contradicts; `VacatedPeriodFillTest`). A stored period, a Sleep window, an hour
+  before bed or a screen break dragged away fills nothing where it stood: what it hid there (work, a block) comes back
+  through the levels (`settleRecords`, `TimelineLevels.settle`), since what contradicted it left, and nothing else is
+  chosen. The hole rule of 2026-10-07 that filled the place from its edges (`vacatedPastFill`,
+  `withVacatedPastFilled`, `SchedulerReducer.layerKindsAt`) is gone. A fill an older build laid (`TaskPanel.tmFill`,
+  remembered by `tmLeft`) is still taken back when the block is brought back over it (`takenBack`).
 - **A REMINDER'S CHIP IS DRAGGED LIKE A RING** (user rule 2026-10-07 — *"the block (or chip) being dragged is the one
   at the top of the priority rank"*; `clickOrDoubleClickHeldDrag`, `DraggedReminderTagTest`). The press already went
   to the top of the rank everywhere else (tag, ring, break, panel, period — the order they are drawn in); the tag was

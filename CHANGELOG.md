@@ -11,6 +11,15 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### A dragged period leaves its old place as it is — 2026-12-04
+
+- User: *"Yes, both"* (stage 2 for the other periods, ADR 0018 § *The four writers*). A stored period, a Sleep window
+  or an hour before bed dragged in the past no longer fills the place it left from its edges (the hole rule of
+  2026-10-07: `SchedulerDomain.vacatedPastFill`, `SchedulerReducer.withVacatedPastFilled`, the `layerKindsAt` seam):
+  what it hid there comes back through the levels, and nothing else is chosen. A fill an older build laid
+  (`tmFill`, `tmLeft`) is still taken back by its block. No persisted shape changed. `VacatedPeriodFillTest`,
+  `ManualEditingTest`. Deploy: the client apps.
+
 ### A dragged screen break hides the work under it, and leaves its old place as it is — 2026-12-04
 
 - User: *"Yes, stage 2"* (ADR 0018 § *The four writers*). Dragging a break by hand no longer deletes the recorded work
