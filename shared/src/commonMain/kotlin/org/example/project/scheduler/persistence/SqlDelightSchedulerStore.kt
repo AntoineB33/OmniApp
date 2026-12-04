@@ -232,6 +232,7 @@ class SqlDelightSchedulerStore(private val database: SchedulerDatabase) :
                 acknowledgedLogoutAtMillis = account?.acknowledged_logout_at,
                 baseSnapshot = account?.base_payload,
                 contentKey = account?.e2ee_key,
+                rowEditedAt = account?.row_edited_at,
             )
         }
 
@@ -263,9 +264,17 @@ class SqlDelightSchedulerStore(private val database: SchedulerDatabase) :
                     acknowledged_logout_at = meta.acknowledgedLogoutAtMillis,
                     base_payload = meta.baseSnapshot,
                     e2ee_key = meta.contentKey,
+                    row_edited_at = meta.rowEditedAt,
                 )
             }
         }
+    }
+
+    override fun saveRowEditedAt(meta: SyncMeta) {
+        val account = meta.userId ?: return
+        if (queries.selectSyncMeta().executeAsOneOrNull()?.user_id != account) return
+        if (queries.selectAccountSync(account).executeAsOneOrNull() == null) saveSyncMeta(meta)
+        else queries.updateRowEditedAt(meta.rowEditedAt, account)
     }
 
     override fun adoptUnclaimedAccountData(accountId: String) {

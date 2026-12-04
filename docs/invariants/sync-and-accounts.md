@@ -133,7 +133,16 @@ A three-way merge over a recorded common ancestor (`account_sync.base_payload`, 
 server holds them after the last reconcile).
 
 - Added on one side ⇒ kept. Deleted on one side and untouched ⇒ deleted. Different fields ⇒ both applied.
-  Same field ⇒ **remote wins**. Delete vs. edit ⇒ **edit wins**.
+  Same field, or delete vs. edit ⇒ **the newer edit wins** (ADR 0018 stage 6, 2026-12-04; `scheduler_requirements.md`:
+  *"Where edits contradict each other … the newer one wins"*). Each row carries the date its writer made the edit
+  (`scheduler_entity.edited_at`, migration 20261204000000): a device dates the rows an authoritative edit changed
+  (`SchedulerSyncEngine.markDirty(payload)`, against the rows it last saw — a load or a pull applied is no edit of its
+  own, `baselineLocalRows`), keeps the dates of what it has not pushed (`account_sync.row_edited_at`, 21.sqm), and sends
+  each beside its row, on the server's clock (`RemoteSnapshotClient.serverClockOffsetMillis`, from the `Date` header of
+  the last pull: the 2026-10-22 decision). The same millisecond is settled by the two rows' texts, compared the same way
+  on both devices. A write that knows no date (a re-seal, a re-send) keeps the row's (`keep_entity_edited_at`). Where a
+  date is unknown — a row an older build wrote — the older rules decide: **remote wins**, and **edit wins** over a
+  deletion. `RowSyncTest` (`the_newer_edit_of_a_row_wins_whichever_device_syncs_first`, …).
 - `Task.record` is **unioned**; panels/chores/alarms resolve as **whole objects**; id counters take the
   **max**; ordered lists merge membership then follow the remote's order.
 - **The result is repaired, not trusted** (`SnapshotMerge.repair` + `pruneDetachedTree`).

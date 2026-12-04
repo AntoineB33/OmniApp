@@ -60,6 +60,7 @@ class RowSyncTest {
         init {
             // As the ViewModel does: what is applied becomes what this device holds, its own history kept.
             sync.bind({ SchedulerStateCodec.encodeSnapshot(state) }, { state = SchedulerStateCodec.decodeSnapshot(it)!!.copy(histories = state.histories) })
+            sync.baselineLocalRows(SchedulerStateCodec.encodeSnapshot(state).statePayload)
             sync.bindHistory(
                 own = { state.histories.all().associate { (category, history) -> category.name to history.units } },
                 mergePeer = { units, dropped ->
@@ -71,7 +72,8 @@ class RowSyncTest {
 
         fun edit(change: (SchedulerState) -> SchedulerState) {
             state = change(state)
-            sync.markDirty()
+            // As the ViewModel does: the payload the edit left, so the rows it changed are dated.
+            sync.markDirty(SchedulerStateCodec.encodeSnapshot(state).statePayload)
         }
 
         fun act(intent: SchedulerIntent) {
@@ -104,6 +106,97 @@ class RowSyncTest {
 
         assertEquals(listOf("alarm-1"), phone.state.alarms.map { it.id })
         assertEquals(writes, server.table("scheduler_entity").writes, "a device that only pulled writes nothing back")
+    }
+
+    /** Desk and phone both holding [alarm], synced. */
+    private suspend fun TestScope.twoDevices(server: FakeSupabase): Pair<Device, Device> {
+        val desk = Device("desk", server, this, SchedulerState.empty().copy(alarms = listOf(alarm)))
+        desk.sync.signIn("a@b.c", "pw")
+        desk.sync.reconcile()
+        val phone = Device("phone", server, this)
+        phone.sync.signIn("a@b.c", "pw")
+        phone.sync.reconcile()
+        assertEquals(listOf("Wake"), phone.state.alarms.map { it.label })
+        return desk to phone
+    }
+
+    private fun Device.label(text: String, at: Long) {
+        now = at
+        edit { s -> s.copy(alarms = s.alarms.map { it.copy(label = text) }) }
+    }
+
+    /**
+     * ADR 0018 stage 6, `scheduler_requirements.md`: *"Where edits contradict each other … the newer one wins."* The
+     * phone renames the alarm AFTER the desk did, but syncs last: its rename is kept, on both devices — where "the
+     * remote wins" kept the desk's.
+     */
+    @Test
+    fun the_newer_edit_of_a_row_wins_whichever_device_syncs_first() = runTest {
+        val server = FakeSupabase({ t0 })
+        val (desk, phone) = twoDevices(server)
+        desk.label("Desk", t0 + 10_000)
+        phone.label("Phone", t0 + 20_000)
+        desk.sync.reconcile()
+        phone.sync.reconcile()
+        desk.sync.reconcile()
+        assertEquals(listOf("Phone"), phone.state.alarms.map { it.label }, "the phone's newer rename stays")
+        assertEquals(listOf("Phone"), desk.state.alarms.map { it.label }, "and reaches the desk")
+    }
+
+    @Test
+    fun the_older_edit_gives_way_when_it_syncs_last() = runTest {
+        val server = FakeSupabase({ t0 })
+        val (desk, phone) = twoDevices(server)
+        phone.label("Phone", t0 + 10_000)
+        desk.label("Desk", t0 + 20_000)
+        desk.sync.reconcile()
+        phone.sync.reconcile()
+        desk.sync.reconcile()
+        assertEquals(listOf("Desk"), phone.state.alarms.map { it.label })
+        assertEquals(listOf("Desk"), desk.state.alarms.map { it.label })
+    }
+
+    /** A deletion made after the other device's edit wins over it — where "the edit wins" brought the alarm back. */
+    @Test
+    fun a_deletion_newer_than_the_other_devices_edit_wins() = runTest {
+        val server = FakeSupabase({ t0 })
+        val (desk, phone) = twoDevices(server)
+        phone.label("Phone", t0 + 10_000)
+        desk.now = t0 + 20_000
+        desk.edit { it.copy(alarms = emptyList()) }
+        phone.sync.reconcile()
+        desk.sync.reconcile()
+        phone.sync.reconcile()
+        assertEquals(emptyList(), desk.state.alarms)
+        assertEquals(emptyList(), phone.state.alarms)
+    }
+
+    @Test
+    fun an_edit_newer_than_the_other_devices_deletion_wins() = runTest {
+        val server = FakeSupabase({ t0 })
+        val (desk, phone) = twoDevices(server)
+        desk.now = t0 + 10_000
+        desk.edit { it.copy(alarms = emptyList()) }
+        phone.label("Phone", t0 + 20_000)
+        desk.sync.reconcile()
+        phone.sync.reconcile()
+        desk.sync.reconcile()
+        assertEquals(listOf("Phone"), phone.state.alarms.map { it.label })
+        assertEquals(listOf("Phone"), desk.state.alarms.map { it.label })
+    }
+
+    /** An edit whose date is unknown (an older build's) keeps the older rule: the remote wins. */
+    @Test
+    fun an_undated_edit_keeps_the_older_rule() = runTest {
+        val server = FakeSupabase({ t0 })
+        val (desk, phone) = twoDevices(server)
+        desk.label("Desk", t0 + 10_000)
+        phone.now = t0 + 20_000
+        phone.state = phone.state.copy(alarms = phone.state.alarms.map { it.copy(label = "Phone") })
+        phone.sync.markDirty()
+        desk.sync.reconcile()
+        phone.sync.reconcile()
+        assertEquals(listOf("Desk"), phone.state.alarms.map { it.label })
     }
 
     @Test

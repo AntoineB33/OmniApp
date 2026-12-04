@@ -84,7 +84,7 @@ class FakeSupabase(
         fun upsert(row: JsonObject, userId: String?): JsonObject {
             val k = keyOf(row)
             val old = rows[k]
-            val merged = stamped(if (old == null) row else JsonObject(old + row))
+            val merged = stamped(if (old == null) row else keepEditedAt(old, JsonObject(old + row)))
             if (old != null) retire(old)
             rows[k] = merged
             liveBytes += rowBytes(merged)
@@ -119,6 +119,13 @@ class FakeSupabase(
                 changed(userId, old, null)
             }
             return hits.size
+        }
+
+        /** `keep_entity_edited_at` (migration 20261204000000): a write that does not know the edit's date keeps the row's. */
+        private fun keepEditedAt(old: JsonObject, row: JsonObject): JsonObject {
+            if (name != "scheduler_entity") return row
+            val had = old["edited_at"]?.takeIf { it !is kotlinx.serialization.json.JsonNull } ?: return row
+            return if (row["edited_at"] == null || row["edited_at"] is kotlinx.serialization.json.JsonNull) JsonObject(row + ("edited_at" to had)) else row
         }
 
         /** `bump_scheduler_revision`: every write of a revisioned row takes the next value of the sequence. */

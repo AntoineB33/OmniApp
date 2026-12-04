@@ -96,7 +96,8 @@ CREATE TABLE account_sync (
     dirty INTEGER NOT NULL DEFAULT 0,
     acknowledged_logout_at INTEGER,
     base_payload TEXT,
-    e2ee_key TEXT
+    e2ee_key TEXT,
+    row_edited_at TEXT
 );
 
 -- Floating-window geometry (position/size) and visibility, persisted LOCALLY ONLY. This is deliberately
@@ -324,12 +325,15 @@ INSERT OR REPLACE INTO sync_meta(id, device_id, access_token, refresh_token, use
 VALUES (0, ?, ?, ?, ?, ?);
 
 selectAccountSync:
-SELECT last_known_revision, dirty, acknowledged_logout_at, base_payload, e2ee_key
+SELECT last_known_revision, dirty, acknowledged_logout_at, base_payload, e2ee_key, row_edited_at
 FROM account_sync WHERE account_id = ?;
 
 upsertAccountSync:
-INSERT OR REPLACE INTO account_sync(account_id, last_known_revision, dirty, acknowledged_logout_at, base_payload, e2ee_key)
-VALUES (?, ?, ?, ?, ?, ?);
+INSERT OR REPLACE INTO account_sync(account_id, last_known_revision, dirty, acknowledged_logout_at, base_payload, e2ee_key, row_edited_at)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+updateRowEditedAt:
+UPDATE account_sync SET row_edited_at = ? WHERE account_id = ?;
 
 selectAllPlacements:
 SELECT window_id, x, y, width, height, visible, fill_width, fill_height, minimized, config FROM window_placement;

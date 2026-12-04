@@ -238,10 +238,13 @@ never by a fifth writer beside them.
      `unifyNoScreenPeriods` (the same set of positions, one element per stretch: `NoScreenPeriodUnifyTest`) and the
      work cut out of a conducted break an older build recorded through it (`ConductedBreakIsABreakTest`); the rest
      reshape trees, settings and rules.
-   - **The sync merge is not**: `SnapshotMerge` resolves a conflict as "the remote wins" and a delete against an edit
-     as "the edit wins", whatever the edits' dates, where the spec says *"the newer one wins"*. Satisfying it needs
-     each row's edit date on the wire (the 2026-10-22 decision: edits ordered by the date they were made, device clocks
-     corrected by the server's Date header, ties by device id) — a format every device must be rebuilt for at once.
+   - **The sync merge was not**: `SnapshotMerge` resolved a conflict as "the remote wins" and a delete against an edit
+     as "the edit wins", whatever the edits' dates, where the spec says *"the newer one wins"*. **Done 2026-12-04** (user:
+     *"Yes, fix the merge"*): each row carries the date its edit was made (`scheduler_entity.edited_at`, the device's clock
+     corrected by the server's `Date` header — the 2026-10-22 decision), and where both sides changed a row the newer
+     edit wins, a deletion included (`RowNewer`, `sync-and-accounts.md` § *Conflicts are MERGED*). Ties are settled by the
+     rows' texts rather than the device ids: pulling `device_id` too took the egress over its budget (`ServerQuotaTest`).
+     A row with no date (an older build's) keeps the older rules.
 
 The end of the road is the line as the reduction of the four writers' edits (`ruleline/`), with a test that fails when
 anything else changes it; the stages above shrink the gap on the live scheduler until then.

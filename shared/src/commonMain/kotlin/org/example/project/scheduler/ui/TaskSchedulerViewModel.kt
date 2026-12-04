@@ -193,6 +193,8 @@ class TaskSchedulerViewModel(
                 localSnapshot = { SchedulerStateCodec.syncFingerprint(_state.value) },
                 applyRemote = { snapshot -> applyRemoteSnapshot(snapshot) },
             )
+            // The state loaded is no edit of this device's: only what changes from here on is dated (ADR 0018 stage 6).
+            lastSyncedFingerprint?.let { engine.baselineLocalRows(it.statePayload) }
             // `docs/invariants/persistence.md` § *One history, per-device undo*: every History Unit syncs as its own row.
             engine.bindHistory(
                 own = { _state.value.histories.all().associate { (category, history) -> category.name to history.units } },
@@ -289,7 +291,7 @@ class TaskSchedulerViewModel(
                 // repointing the store, so loading now reads the account we just switched to.
                 val loaded = prepareLoadedState(store?.load()?.let(SchedulerStateCodec::decodeSnapshot) ?: SchedulerState.empty())
                 _state.value = loaded
-                lastSyncedFingerprint = SchedulerStateCodec.syncFingerprint(loaded)
+                lastSyncedFingerprint = SchedulerStateCodec.syncFingerprint(loaded).also { engine.baselineLocalRows(it.statePayload) }
                 refreshRealtimeSubscription()
                 // Pull whatever that account holds server-side (a fresh guest simply seeds it).
                 engine.reconcile()
@@ -482,7 +484,7 @@ class TaskSchedulerViewModel(
         val fingerprint = SchedulerStateCodec.syncFingerprint(_state.value)
         if (fingerprint == lastSyncedFingerprint) return
         lastSyncedFingerprint = fingerprint
-        engine.markDirty()
+        engine.markDirty(fingerprint.statePayload)
         // PRD §5 bidirectional sync: request a debounced auto-push. Only reached for an authoritative change
         // whose projection actually moved, so derived/tick reschedules never enqueue a push (see [startAutoPush]).
         pushRequests.tryEmit(Unit)

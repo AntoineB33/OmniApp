@@ -53,6 +53,12 @@ data class SyncMeta(
      * the bookkeeping. Null until this device made it (a guest) or unwrapped it with the password (a signed-in account).
      */
     val contentKey: String? = null,
+    /**
+     * When this device made each row edit it has not pushed yet (ADR 0018 stage 6, `account_sync.row_edited_at`): a
+     * JSON object `"kind/id"` → epoch ms on this device's clock. The push sends each beside its row, so a merge keeps
+     * the newer edit. Null: none.
+     */
+    val rowEditedAt: String? = null,
 )
 
 /** Durable storage for [SyncMeta]; implemented by the platform store next to the scheduler payload. */
@@ -67,6 +73,12 @@ interface SyncMetaStore {
      * previous account's (see [SqlDelightSchedulerStore.saveSyncMeta]).
      */
     fun saveSyncMeta(meta: SyncMeta)
+
+    /**
+     * Persists only [SyncMeta.rowEditedAt] of the active account — written at each authoritative edit, so a store
+     * should not rewrite the base payload beside it.
+     */
+    fun saveRowEditedAt(meta: SyncMeta) = saveSyncMeta(meta)
 
     /**
      * Re-keys the local scheduler partition of the `''` (unclaimed) account onto [accountId], if any — the

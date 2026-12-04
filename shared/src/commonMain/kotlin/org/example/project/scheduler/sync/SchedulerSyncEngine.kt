@@ -452,11 +452,53 @@ open class SchedulerSyncEngine(
         ensureAccount()
     }
 
-    /** Marks local state as having unpushed changes; the next [reconcile] will push it. */
-    fun markDirty() {
-        val m = meta()
+    /**
+     * Marks local state as having unpushed changes; the next [reconcile] will push it. Given the authoritative
+     * [payload] the edit left, the rows it changed are dated now ([SyncMeta.rowEditedAt]): a merge keeps the newer edit
+     * of a row, and the push sends each date beside its row.
+     */
+    fun markDirty(payload: String? = null) {
+        var m = meta()
+        if (payload != null) {
+            val rows = rowHashes(payload)
+            val before = notedRows
+            notedRows = rows
+            if (before != null) {
+                val changed = (rows.keys + before.keys).filter { rows[it] != before[it] }
+                if (changed.isNotEmpty()) {
+                    val at = clock()
+                    val dates = rowEditedAt(m)
+                    for (key in changed) dates[dateKey(key)] = at
+                    m = m.copy(rowEditedAt = encodeDates(dates))
+                    metaStore.saveRowEditedAt(m)
+                }
+            }
+        }
         if (!m.dirty) metaStore.saveSyncMeta(m.copy(dirty = true))
     }
+
+    /**
+     * The rows this device holds now, as no edit of its own: the state loaded, or a pull applied. The next [markDirty]
+     * dates only what changed since.
+     */
+    fun baselineLocalRows(payload: String) {
+        notedRows = rowHashes(payload)
+    }
+
+    // The rows as last seen by [markDirty] / [baselineLocalRows], by hash: what an edit changed is what differs.
+    @kotlin.concurrent.Volatile
+    private var notedRows: Map<EntityRows.Key, Int>? = null
+
+    private fun rowHashes(payload: String): Map<EntityRows.Key, Int> = EntityRows.split(payload).mapValues { it.value.hashCode() }
+
+    private fun dateKey(key: EntityRows.Key) = key.kind + "/" + key.id
+
+    private fun rowEditedAt(m: SyncMeta): MutableMap<String, Long> =
+        m.rowEditedAt?.let { text -> runCatching { json.decodeFromString<Map<String, Long>>(text) }.getOrNull() }
+            ?.toMutableMap() ?: LinkedHashMap()
+
+    private fun encodeDates(dates: Map<String, Long>): String? =
+        if (dates.isEmpty()) null else json.encodeToString<Map<String, Long>>(dates)
 
     /**
      * Pull-or-merge-or-push reconcile against the remote. Safe to call repeatedly — the
@@ -712,14 +754,33 @@ open class SchedulerSyncEngine(
             _forgotten.value = marker
             base = base.copy(forgotten = forgotten)
             val remotePayload = EntityRows.join(remoteRows)
+            // ADR 0018 stage 6: where both sides changed a row, the newer edit wins — each side's date, on the server's
+            // clock; the same millisecond is settled by the rows themselves, which both devices compare the same way.
+            val localDates = rowEditedAt(meta())
+            val offset = client.serverClockOffsetMillis
+            val remoteDates = HashMap<EntityRows.Key, EntityRow>()
+            for (row in pulled) remoteDates[EntityRows.Key(row.kind, row.entityId)] = row
+            val newer =
+                RowNewer { kind, id ->
+                    val mine = localDates[kind + "/" + id]?.plus(offset)
+                    val theirs = remoteDates[EntityRows.Key(kind, id)]
+                    val at = theirs?.editedAt
+                    when {
+                        mine == null || at == null -> null
+                        mine != at -> mine > at
+                        else -> local[EntityRows.Key(kind, id)].orEmpty() > theirs.payload.orEmpty()
+                    }
+                }
             val merged =
                 if (local == baseRows || baseRows.isEmpty() && !m.dirty) remotePayload
-                else SnapshotMerge.merge(snapshotOf(base.rows), snapshotOf(EntityRows.join(local)), snapshotOf(remotePayload))?.statePayload
+                else SnapshotMerge.merge(snapshotOf(base.rows), snapshotOf(EntityRows.join(local)), snapshotOf(remotePayload), newer)?.statePayload
                     ?: remotePayload
             if (EntityRows.split(merged) != local) {
                 applyRemote?.invoke(snapshotOf(merged))
                 _remoteApplied.tryEmit(Unit)
                 local = EntityRows.split(localPayload())
+                // What the pull brought is no edit of this device's.
+                notedRows = local.mapValues { it.value.hashCode() }
             }
             serverRows = remoteRows
             base = base.copy(rows = remotePayload, entityCursor = cursor)
@@ -739,11 +800,16 @@ open class SchedulerSyncEngine(
             // Recorded BEFORE the request: if its answer is lost, the next reconcile knows what it may have written.
             val pending = changed.keys.map { listOf(it.kind, it.id) }
             setMeta(meta().copy(baseSnapshot = encodeBase(base.copy(pending = pending))))
-            val writes = changed.map { (key, value) -> EntityWrite(key.kind, key.id, value) }
+            val dates = rowEditedAt(meta())
+            val offset = client.serverClockOffsetMillis
+            val writes = changed.map { (key, value) -> EntityWrite(key.kind, key.id, value, dates[dateKey(key)]?.plus(offset)) }
             for (batch in writes.chunked(WRITE_BATCH)) withAuth(session) { client.upsertEntities(it, me, batch) }
             Diagnostics.log("reconcile: pushed ${writes.size} entity row(s)")
         }
         base = base.copy(rows = EntityRows.join(local), pulledAtMillis = now, pending = emptyList(), sealed = true)
+        // The dates went with their rows; an edit made since this reconcile began keeps its own.
+        val kept = rowEditedAt(meta()).filterValues { it > now }
+        setMeta(meta().copy(rowEditedAt = encodeDates(kept)))
         // The entity rows are on the server, sealed, BEFORE the history is tried: a failure there must not leave this
         // device believing it still owes every row (2026-11-21: a history batch refused by the server re-sent the whole
         // account at every retry, one every three seconds). `historyPushedAt` keeps what the history still owes.

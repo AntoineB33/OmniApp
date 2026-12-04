@@ -359,6 +359,7 @@ class RemoteSnapshotClient(
         liveOnly: Boolean = false,
         limit: Int = PAGE,
     ): List<EntityRow> {
+        val sentAt = kotlin.time.Clock.System.now().toEpochMilliseconds()
         val response =
             http.get("${config.restUrl}/scheduler_entity") {
                 authHeaders(session)
@@ -366,11 +367,12 @@ class RemoteSnapshotClient(
                 url.parameters.append("revision", "gt.$sinceRevision")
                 if (excludeDeviceId != null) url.parameters.append("device_id", "neq.$excludeDeviceId")
                 if (liveOnly) url.parameters.append("deleted", "is.false")
-                url.parameters.append("select", "kind,entity_id,payload,deleted,revision")
+                url.parameters.append("select", "kind,entity_id,payload,deleted,revision,edited_at")
                 url.parameters.append("order", "revision.asc")
                 url.parameters.append("limit", limit.toString())
             }
         if (!response.status.isSuccess()) throw response.toException()
+        noteServerClock(response.headers[io.ktor.http.HttpHeaders.Date], sentAt)
         return json.decodeFromString<List<EntityRow>>(response.bodyAsText())
             .map { it.copy(payload = opened(it.payload, E2ee.entityPlace(it.kind, it.entityId)), sealed = E2ee.isEncrypted(it.payload)) }
     }
@@ -379,12 +381,33 @@ class RemoteSnapshotClient(
      * Upserts entity rows (a deletion is a row with `deleted = true` and no payload); the answer is minimal. Each payload
      * goes sealed, with its bare structure beside it in clear ([E2ee.entityMeta]) for the server's own clean-up.
      */
+    /**
+     * How far the server's clock is ahead of this device's (ms), from the `Date` header of the last entity pull — the
+     * correction an edit's date takes before it is compared with another device's (the 2026-10-22 decision: edits
+     * ordered by the date they were made, device clocks corrected by the server's). 0 until a pull answered with one.
+     */
+    @kotlin.concurrent.Volatile
+    var serverClockOffsetMillis: Long = 0L
+        private set
+
+    private fun noteServerClock(date: String?, sentAt: Long) {
+        val server =
+            date?.let {
+                runCatching {
+                    kotlinx.datetime.format.DateTimeComponents.Formats.RFC_1123.parse(it).toInstantUsingOffset().toEpochMilliseconds()
+                }.getOrNull()
+            } ?: return
+        // The header has whole seconds: its middle, against the middle of the request.
+        val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        serverClockOffsetMillis = server + 500 - (sentAt + now) / 2
+    }
+
     suspend fun upsertEntities(session: SupabaseSession, deviceId: String, rows: List<EntityWrite>) {
         if (rows.isEmpty()) return
         val sealed =
             rows.map {
                 val payload = it.payload?.let { text -> E2ee.encrypt(requireKey(), text, E2ee.entityPlace(it.kind, it.entityId)) }
-                EntityUpsert(session.userId, it.kind, it.entityId, payload, it.payload == null, deviceId, it.payload?.let { text -> E2ee.entityMeta(it.kind, it.entityId, text) })
+                EntityUpsert(session.userId, it.kind, it.entityId, payload, it.payload == null, deviceId, it.payload?.let { text -> E2ee.entityMeta(it.kind, it.entityId, text) }, it.editedAt)
             }
         val response =
             http.post("${config.restUrl}/scheduler_entity") {
@@ -1055,10 +1078,18 @@ data class EntityRow(
     val revision: Long,
     /** Whether the server held it sealed ([E2ee]); a row in clear is written again, sealed, by the next push. */
     @kotlinx.serialization.Transient val sealed: Boolean = false,
+    /** When its writer made the edit, on the server's clock (migration 20261204000000); null when it is not known. */
+    @SerialName("edited_at") val editedAt: Long? = null,
 )
 
 /** One entity row to write: [payload] null is a deletion. */
-data class EntityWrite(val kind: String, val entityId: String, val payload: String?)
+data class EntityWrite(
+    val kind: String,
+    val entityId: String,
+    val payload: String?,
+    /** When the edit was made, on the server's clock; null keeps the date the row had. */
+    val editedAt: Long? = null,
+)
 
 @Serializable
 private data class EntityUpsert(
@@ -1070,6 +1101,8 @@ private data class EntityUpsert(
     @SerialName("device_id") val deviceId: String,
     /** The bare structure the server's clean-up reads ([E2ee.entityMeta]); null for a deletion. */
     val meta: kotlinx.serialization.json.JsonObject?,
+    /** [EntityWrite.editedAt]: every row of a batch carries the column (PGRST102), null where it is not known. */
+    @SerialName("edited_at") val editedAt: Long?,
 )
 
 /**

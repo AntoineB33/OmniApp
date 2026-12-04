@@ -2000,6 +2000,54 @@ class SchedulerStoreTest {
         }
     }
 
+    /**
+     * Persisted-DB compatibility (CLAUDE.md): a DB written by the previous schema (v21 — no row edit dates) must still
+     * load, with 21.sqm adding `account_sync.row_edited_at` on open: the account's bookkeeping and its key are kept, no
+     * edit is dated, and the dates saved after the upgrade round-trip without rewriting the rest.
+     */
+    @Test
+    fun upgrades_pre_edit_dates_v21_db_and_keeps_its_data() {
+        val dbFile = File.createTempFile("scheduler-v21", ".db").also { it.delete() }
+        try {
+            val url = "jdbc:sqlite:${dbFile.absolutePath}"
+            val raw = JdbcSqliteDriver(url, Properties())
+            createV19Shape(raw)
+            raw.execute(null, "CREATE TABLE server_choice (id INTEGER NOT NULL PRIMARY KEY, base_url TEXT NOT NULL, anon_key TEXT NOT NULL)", 0)
+            raw.execute(null, "ALTER TABLE account_sync ADD COLUMN e2ee_key TEXT", 0)
+            raw.execute(
+                null,
+                "INSERT INTO sync_meta(id, device_id, access_token, refresh_token, user_id, email) " +
+                    "VALUES (0, 'dev-1', 'at', 'rt', 'user-1', 'u1@x.y')",
+                0,
+            )
+            raw.execute(
+                null,
+                "INSERT INTO account_sync(account_id, last_known_revision, dirty, acknowledged_logout_at, base_payload, e2ee_key) " +
+                    "VALUES ('user-1', 77, 1, 5, 'base', 'a2V5')",
+                0,
+            )
+            raw.execute(null, "PRAGMA user_version = 21", 0)
+            raw.close()
+
+            val driver = JdbcSqliteDriver(url, Properties(), SchedulerDatabase.Schema)
+            val store = SqlDelightSchedulerStore(SchedulerDatabase(driver))
+            val meta = store.loadSyncMeta()!!
+            assertEquals(77L, meta.lastKnownRevision, "the upgrade kept the account's bookkeeping")
+            assertEquals("base", meta.baseSnapshot)
+            assertEquals("a2V5", meta.contentKey, "and its key")
+            assertEquals(null, meta.rowEditedAt, "no edit is dated yet")
+            store.saveRowEditedAt(meta.copy(rowEditedAt = "{\"alarms/a\":1}", baseSnapshot = "not written"))
+            val after = store.loadSyncMeta()!!
+            assertEquals("{\"alarms/a\":1}", after.rowEditedAt, "the dates round-trip")
+            assertEquals("base", after.baseSnapshot, "saving the dates rewrites nothing else")
+            store.saveSyncMeta(after.copy(lastKnownRevision = 78))
+            assertEquals("{\"alarms/a\":1}", store.loadSyncMeta()!!.rowEditedAt, "a full save keeps them")
+            driver.close()
+        } finally {
+            dbFile.delete()
+        }
+    }
+
     @Test
     fun file_backed_db_persists_across_reopen() {
         val dbFile = File.createTempFile("scheduler-test", ".db").also { it.delete() }

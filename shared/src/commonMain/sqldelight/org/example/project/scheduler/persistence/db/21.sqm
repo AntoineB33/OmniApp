@@ -1,0 +1,7 @@
+-- Schema v21 -> v22: when this device made each of its row edits not yet pushed.
+--
+-- Added 2026-12-04 (ADR 0018 stage 6: the newer edit wins a merge). A JSON object `"kind/id" -> epoch ms` on this
+-- device's clock; the push sends each date beside its row (`scheduler_entity.edited_at`). Nothing to carry over: an
+-- edit an older build made has no date, and the merge keeps its older rules for it.
+
+ALTER TABLE account_sync ADD COLUMN row_edited_at TEXT;

@@ -35,8 +35,14 @@ import org.example.project.scheduler.state.TaskTreeEntry
  * edited it. No ancestor (a DB upgraded from schema v9, an account never yet synced here) ⇒ [merge] is not
  * called at all and the engine keeps the old pull.
  *
- * **Two resolution rules carry the cases the ancestor cannot decide**, and both are chosen so a merge never
- * destroys work that a plain pull would have kept:
+ * **Where both sides changed a row, the NEWER edit wins** (ADR 0018 stage 6, `docs/scheduler/scheduler_requirements.md`:
+ * *"Where edits contradict each other, directly or through the rules, the newer one wins"*): [RowNewer] says, per row,
+ * which side made its latest edit — the dates the rows carry (`scheduler_entity.edited_at`). It decides a value both
+ * sides changed, the order of a list both reordered, and a deletion against an edit. Fields only one side changed are
+ * still both applied: an older edit gives way only where it contradicts the newer one.
+ *
+ * **Where a date is unknown** (a row an older build wrote), two older rules decide, chosen so a merge never destroys
+ * work that a plain pull would have kept:
  *  - *Both sides changed the same value differently* ⇒ **the remote wins**. It is the value already agreed by
  *    the account (it is what every other device will converge on), and it is exactly what the old
  *    last-write-wins policy did — so the merge is a strict improvement over it, never a regression.
@@ -65,76 +71,86 @@ object SnapshotMerge {
      * Merges the local and remote snapshots over their common ancestor [base], or returns `null` when any of
      * the three cannot be decoded — the caller must then fall back to the plain pull rather than guess.
      */
-    fun merge(base: PersistedSnapshot, local: PersistedSnapshot, remote: PersistedSnapshot): PersistedSnapshot? {
+    fun merge(
+        base: PersistedSnapshot,
+        local: PersistedSnapshot,
+        remote: PersistedSnapshot,
+        newer: RowNewer = RowNewer.UNKNOWN,
+    ): PersistedSnapshot? {
         val b = SchedulerStateCodec.decodeSnapshot(base) ?: return null
         val l = SchedulerStateCodec.decodeSnapshot(local) ?: return null
         val r = SchedulerStateCodec.decodeSnapshot(remote) ?: return null
-        return SchedulerStateCodec.encodeSnapshot(mergeStates(b, l, r))
+        return SchedulerStateCodec.encodeSnapshot(mergeStates(b, l, r, newer))
     }
 
     /** The merge itself, on decoded states (also the unit-test seam). */
-    fun mergeStates(base: SchedulerState, local: SchedulerState, remote: SchedulerState): SchedulerState {
+    fun mergeStates(
+        base: SchedulerState,
+        local: SchedulerState,
+        remote: SchedulerState,
+        /** Which side made each row's latest edit ([RowNewer]); unknown everywhere keeps the older rules. */
+        newer: RowNewer = RowNewer.UNKNOWN,
+    ): SchedulerState {
+        // A row of [kind] named [id], or the field row holding the whole list when its entries are not rows of their own.
+        fun n(kind: String): (String) -> Boolean? = { id -> newer.localNewer(kind, id) ?: newer.localNewer(EntityRows.FIELD_KIND, kind) }
+        fun f(field: String): Boolean = newer.localNewer(EntityRows.FIELD_KIND, field) == true
         val tasks =
-            mergeKeyed(base.tasks, local.tasks, remote.tasks) { b, l, r -> mergeTask(b, l, r) }
+            mergeKeyed(base.tasks, local.tasks, remote.tasks, { n("tasks")(it.value) }) { b, l, r, lw -> mergeTask(b, l, r, lw) }
         val cells =
-            mergeKeyed(base.cells, local.cells, remote.cells) { b, l, r -> mergeCell(b, l, r) }
+            mergeKeyed(base.cells, local.cells, remote.cells, { n("cells")(it.value) }) { b, l, r, lw -> mergeCell(b, l, r, lw) }
         val lists =
-            mergeKeyed(base.lists, local.lists, remote.lists) { b, l, r -> mergeList(b, l, r) }
+            mergeKeyed(base.lists, local.lists, remote.lists, { n("lists")(it.value) }) { b, l, r, lw -> mergeList(b, l, r, lw) }
         val panels =
-            mergeKeyedList(base.panels, local.panels, remote.panels, TaskPanel::id) { b, l, r -> pick(b, l, r) }
+            mergeKeyedList(base.panels, local.panels, remote.panels, TaskPanel::id, { k -> n("panels")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) }
         // `docs/scheduler_input_requirements.md`: the hidden tm_levels, one piece at a time like the panels they
         // are parts of.
         val hiddenPanels =
-            mergeKeyedList(base.hiddenPanels, local.hiddenPanels, remote.hiddenPanels, { it.id }) { b, l, r -> pick(b, l, r) }
+            mergeKeyedList(base.hiddenPanels, local.hiddenPanels, remote.hiddenPanels, { it.id }, { k -> n("hiddenPanels")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) }
         val chores =
-            mergeKeyedList(base.chores, local.chores, remote.chores, ChoreEntry::id) { b, l, r -> pick(b, l, r) }
+            mergeKeyedList(base.chores, local.chores, remote.chores, ChoreEntry::id, { k -> n("chores")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) }
         // User rule 2026-10-20: the links between the trees' tasks, one per task — a link set on each device keeps both.
         val taskLinks =
-            mergeKeyedList(base.taskLinks, local.taskLinks, remote.taskLinks, { it.taskId.value }) { b, l, r -> pick(b, l, r) }
+            mergeKeyedList(base.taskLinks, local.taskLinks, remote.taskLinks, { it.taskId.value }, { k -> n("taskLinks")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) }
         val alarms =
-            mergeKeyedList(base.alarms, local.alarms, remote.alarms, AlarmEntry::id) { b, l, r -> pick(b, l, r) }
+            mergeKeyedList(base.alarms, local.alarms, remote.alarms, AlarmEntry::id, { k -> n("alarms")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) }
         // PRD §18 Timers: whole objects, like the alarms. A timer's settings and its run state are not
         // independent fields to interleave — taking the duration from one side and the end instant from the
         // other would produce a countdown neither device started (and TimerDomain.healed is what catches the
         // one shape a field-wise merge could still forge).
         val timers =
-            mergeKeyedList(base.timers, local.timers, remote.timers, TimerEntry::id) { b, l, r -> pick(b, l, r) }
+            mergeKeyedList(base.timers, local.timers, remote.timers, TimerEntry::id, { k -> n("timers")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) }
         // PRD §18 Chronos: whole objects, for the timers' reason — a start instant and a banked count taken from
         // two sides would be a run neither device made.
         val chronos =
-            mergeKeyedList(base.chronos, local.chronos, remote.chronos, { it.id }) { b, l, r -> pick(b, l, r) }
+            mergeKeyedList(base.chronos, local.chronos, remote.chronos, { it.id }, { k -> n("chronos")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) }
         // Quotas (2026-10-03): whole objects — a loop's bounds, its factor and its renewals are one statement.
         val quotas =
-            mergeKeyedList(base.quotas, local.quotas, remote.quotas, { it.id }) { b, l, r -> pick(b, l, r) }
+            mergeKeyedList(base.quotas, local.quotas, remote.quotas, { it.id }, { k -> n("quotas")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) }
         // Task trees resolve as WHOLE objects: an entry's title and its stored tree are not independent
         // fields to interleave — a tree captured on one device is one consistent thing. Adding a tree on each
         // device keeps both (they carry different ids); the live tree of whichever entry is active is merged
         // by the ordinary cell/task rules above, since that is where it actually lives.
         val taskTrees =
-            mergeKeyedList(base.taskTrees, local.taskTrees, remote.taskTrees, TaskTreeEntry::id) { b, l, r ->
-                pick(b, l, r)
-            }
+            mergeKeyedList(base.taskTrees, local.taskTrees, remote.taskTrees, TaskTreeEntry::id, { k -> n("taskTrees")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) }
         // PRD §5: the account's categories merge PER CATEGORY — defining one on the desktop while the phone
         // defines another keeps both — but one category resolves as a WHOLE value. Its title and its rules
         // are one statement about one label ("this is what it is called and this is what it is worth"), and
         // interleaving them could pair a rule with a scope the other side's edit removed. Deleting a category
         // on one side while the other only renamed it therefore keeps it, by the ordinary delete-vs-edit rule.
         val categories =
-            mergeKeyedList(base.categories, local.categories, remote.categories, Category::id) { b, l, r ->
-                pick(b, l, r)
-            }
+            mergeKeyedList(base.categories, local.categories, remote.categories, Category::id, { k -> n("categories")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) }
 
         val merged =
             local.copy(
                 // A merged tree must stay anchored: the root only ever differs if one side re-rooted, which is
                 // not an edit the UI can make, so this is a formality kept for total correctness.
-                rootListId = pick(base.rootListId, local.rootListId, remote.rootListId),
+                rootListId = pick(base.rootListId, local.rootListId, remote.rootListId, f("rootListId")),
                 lists = lists,
                 cells = cells,
                 tasks = tasks,
                 // Derived from `tasks` — rebuilt by [repair], never merged.
                 titleToTaskIds = local.titleToTaskIds,
-                expanded = mergeSet(base.expanded, local.expanded, remote.expanded),
+                expanded = mergeSet(base.expanded, local.expanded, remote.expanded, f("expanded")),
                 // Ids are never reused, so a counter must clear BOTH sides' allocations or the next id
                 // collides with one the peer already handed out.
                 nextTaskCounter = maxOf(local.nextTaskCounter, remote.nextTaskCounter),
@@ -149,60 +165,60 @@ object SnapshotMerge {
                 // Which tree is live goes with the live tree itself (which the remote wins on conflict), so
                 // the two can never end up naming different trees.
                 activeTaskTreeId =
-                    pickNullable(base.activeTaskTreeId, local.activeTaskTreeId, remote.activeTaskTreeId),
+                    pickNullable(base.activeTaskTreeId, local.activeTaskTreeId, remote.activeTaskTreeId, f("activeTaskTreeId")),
                 panels = panels,
                 hiddenPanels = hiddenPanels,
                 taskLinks = taskLinks,
                 chores = chores,
                 alarms = alarms,
                 timers = timers.map(org.example.project.scheduler.domain.TimerDomain::healed),
-                workplaceSetups = mergeKeyedList(base.workplaceSetups, local.workplaceSetups, remote.workplaceSetups, { it.id }) { b, l, r -> pick(b, l, r) },
-                contextDefaults = mergeKeyedList(base.contextDefaults, local.contextDefaults, remote.contextDefaults, { it.id }) { b, l, r -> pick(b, l, r) },
-                mdElements = mergeKeyedList(base.mdElements, local.mdElements, remote.mdElements, { it.id }) { b, l, r -> pick(b, l, r) },
-                presenceEvolutions = mergeKeyedList(base.presenceEvolutions, local.presenceEvolutions, remote.presenceEvolutions, { it.id }) { b, l, r -> pick(b, l, r) },
+                workplaceSetups = mergeKeyedList(base.workplaceSetups, local.workplaceSetups, remote.workplaceSetups, { it.id }, { k -> n("workplaceSetups")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
+                contextDefaults = mergeKeyedList(base.contextDefaults, local.contextDefaults, remote.contextDefaults, { it.id }, { k -> n("contextDefaults")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
+                mdElements = mergeKeyedList(base.mdElements, local.mdElements, remote.mdElements, { it.id }, { k -> n("mdElements")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
+                presenceEvolutions = mergeKeyedList(base.presenceEvolutions, local.presenceEvolutions, remote.presenceEvolutions, { it.id }, { k -> n("presenceEvolutions")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 // Row by row, a line of a tab being one: two devices writing in two lines of a tab keep both.
-                elementLinks = mergeKeyedList(base.elementLinks, local.elementLinks, remote.elementLinks, { it.id }) { b, l, r -> pick(b, l, r) },
+                elementLinks = mergeKeyedList(base.elementLinks, local.elementLinks, remote.elementLinks, { it.id }, { k -> n("elementLinks")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 // Row by row too: each device's time for what it gave.
-                categoryTimes = mergeKeyedList(base.categoryTimes, local.categoryTimes, remote.categoryTimes, { it.id }) { b, l, r -> pick(b, l, r) },
+                categoryTimes = mergeKeyedList(base.categoryTimes, local.categoryTimes, remote.categoryTimes, { it.id }, { k -> n("categoryTimes")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 // Row by row: each element's press, each device's.
-                pressBindings = mergeKeyedList(base.pressBindings, local.pressBindings, remote.pressBindings, { it.id }) { b, l, r -> pick(b, l, r) },
+                pressBindings = mergeKeyedList(base.pressBindings, local.pressBindings, remote.pressBindings, { it.id }, { k -> n("pressBindings")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 chronos = chronos.map(org.example.project.scheduler.domain.ChronoDomain::healed),
                 quotas = quotas.map(org.example.project.scheduler.domain.QuotaDomain::healed),
-                automaticSchedule = pick(base.automaticSchedule, local.automaticSchedule, remote.automaticSchedule),
-                soundVolume = pick(base.soundVolume, local.soundVolume, remote.soundVolume),
-                minimumTimeWeight = pick(base.minimumTimeWeight, local.minimumTimeWeight, remote.minimumTimeWeight),
+                automaticSchedule = pick(base.automaticSchedule, local.automaticSchedule, remote.automaticSchedule, f("automaticSchedule")),
+                soundVolume = pick(base.soundVolume, local.soundVolume, remote.soundVolume, f("soundVolume")),
+                minimumTimeWeight = pick(base.minimumTimeWeight, local.minimumTimeWeight, remote.minimumTimeWeight, f("minimumTimeWeight")),
                 // PRD §4 Default sub-tree: the template resolves as ONE value, like a task tree — and it IS
                 // a tree, a shape the user drew, not independent rows to interleave (two devices each
                 // inserting a row would otherwise produce a template neither of them authored). The switch
                 // is an ordinary scalar beside it.
-                defaultSubtree = pick(base.defaultSubtree, local.defaultSubtree, remote.defaultSubtree),
+                defaultSubtree = pick(base.defaultSubtree, local.defaultSubtree, remote.defaultSubtree, f("defaultSubtreeTree")),
                 defaultSubtreeEnabled =
-                    pick(base.defaultSubtreeEnabled, local.defaultSubtreeEnabled, remote.defaultSubtreeEnabled),
+                    pick(base.defaultSubtreeEnabled, local.defaultSubtreeEnabled, remote.defaultSubtreeEnabled, f("defaultSubtreeEnabled")),
                 // PRD §13: the account-wide deep-copy depth is an ordinary scalar setting.
-                deepCopyMaxDepth = pick(base.deepCopyMaxDepth, local.deepCopyMaxDepth, remote.deepCopyMaxDepth),
-                deepCopyUnlimited = pick(base.deepCopyUnlimited, local.deepCopyUnlimited, remote.deepCopyUnlimited),
+                deepCopyMaxDepth = pick(base.deepCopyMaxDepth, local.deepCopyMaxDepth, remote.deepCopyMaxDepth, f("deepCopyMaxDepth")),
+                deepCopyUnlimited = pick(base.deepCopyUnlimited, local.deepCopyUnlimited, remote.deepCopyUnlimited, f("deepCopyUnlimited")),
                 // ...and so is each of the three "what does a copy carry" switches beside it: they move
                 // independently in the window, so they merge independently.
-                copyIncludeIds = pick(base.copyIncludeIds, local.copyIncludeIds, remote.copyIncludeIds),
+                copyIncludeIds = pick(base.copyIncludeIds, local.copyIncludeIds, remote.copyIncludeIds, f("copyIncludeIds")),
                 copyPriorityTables =
-                    pick(base.copyPriorityTables, local.copyPriorityTables, remote.copyPriorityTables),
-                copyIncludeText = pick(base.copyIncludeText, local.copyIncludeText, remote.copyIncludeText),
+                    pick(base.copyPriorityTables, local.copyPriorityTables, remote.copyPriorityTables, f("copyPriorityTables")),
+                copyIncludeText = pick(base.copyIncludeText, local.copyIncludeText, remote.copyIncludeText, f("copyIncludeText")),
                 copyIncludePriorityPercentages =
-                    pick(base.copyIncludePriorityPercentages, local.copyIncludePriorityPercentages, remote.copyIncludePriorityPercentages),
-                copyIncludeMinimumTime = pick(base.copyIncludeMinimumTime, local.copyIncludeMinimumTime, remote.copyIncludeMinimumTime),
-                copyIncludeTitles = pick(base.copyIncludeTitles, local.copyIncludeTitles, remote.copyIncludeTitles),
-                copyExcludeTitle = pick(base.copyExcludeTitle, local.copyExcludeTitle, remote.copyExcludeTitle),
+                    pick(base.copyIncludePriorityPercentages, local.copyIncludePriorityPercentages, remote.copyIncludePriorityPercentages, f("copyIncludePriorityPercentages")),
+                copyIncludeMinimumTime = pick(base.copyIncludeMinimumTime, local.copyIncludeMinimumTime, remote.copyIncludeMinimumTime, f("copyIncludeMinimumTime")),
+                copyIncludeTitles = pick(base.copyIncludeTitles, local.copyIncludeTitles, remote.copyIncludeTitles, f("copyIncludeTitles")),
+                copyExcludeTitle = pick(base.copyExcludeTitle, local.copyExcludeTitle, remote.copyExcludeTitle, f("copyExcludeTitle")),
                 // PRD §14/§18: each default configuration is ONE value — a whole setting the user shaped in its
                 // window, not fields for two devices to interleave.
-                newAlarmDefaults = pick(base.newAlarmDefaults, local.newAlarmDefaults, remote.newAlarmDefaults),
-                newTimerDefaults = pick(base.newTimerDefaults, local.newTimerDefaults, remote.newTimerDefaults),
-                newQuotaDefaults = pick(base.newQuotaDefaults, local.newQuotaDefaults, remote.newQuotaDefaults),
-                newWorkplaceDefaults = pick(base.newWorkplaceDefaults, local.newWorkplaceDefaults, remote.newWorkplaceDefaults),
+                newAlarmDefaults = pick(base.newAlarmDefaults, local.newAlarmDefaults, remote.newAlarmDefaults, f("newAlarmDefaults")),
+                newTimerDefaults = pick(base.newTimerDefaults, local.newTimerDefaults, remote.newTimerDefaults, f("newTimerDefaults")),
+                newQuotaDefaults = pick(base.newQuotaDefaults, local.newQuotaDefaults, remote.newQuotaDefaults, f("newQuotaDefaults")),
+                newWorkplaceDefaults = pick(base.newWorkplaceDefaults, local.newWorkplaceDefaults, remote.newWorkplaceDefaults, f("newWorkplaceDefaults")),
                 newReminderDefaults =
-                    pick(base.newReminderDefaults, local.newReminderDefaults, remote.newReminderDefaults),
-                newAlarmTimes = pick(base.newAlarmTimes, local.newAlarmTimes, remote.newAlarmTimes),
-                newReminderTimes = pick(base.newReminderTimes, local.newReminderTimes, remote.newReminderTimes),
-                newTaskDefaults = pick(base.newTaskDefaults, local.newTaskDefaults, remote.newTaskDefaults),
+                    pick(base.newReminderDefaults, local.newReminderDefaults, remote.newReminderDefaults, f("newReminderDefaults")),
+                newAlarmTimes = pick(base.newAlarmTimes, local.newAlarmTimes, remote.newAlarmTimes, f("newAlarmTimes")),
+                newReminderTimes = pick(base.newReminderTimes, local.newReminderTimes, remote.newReminderTimes, f("newReminderTimes")),
+                newTaskDefaults = pick(base.newTaskDefaults, local.newTaskDefaults, remote.newTaskDefaults, f("newTaskDefaults")),
                 // A mark is never taken back: a default put in on either side stays put in.
                 appSeeded = local.appSeeded + remote.appSeeded,
                 // PRD §7 Keyboard shortcuts: the chord overrides merge PER SHORTCUT — rebinding "I'm away" on
@@ -211,63 +227,43 @@ object SnapshotMerge {
                 // removal, and mergeKeyed treats it as one: deleted on one side and untouched on the other
                 // stays deleted, i.e. back to the default.
                 shortcutBindings =
-                    mergeKeyed(
-                        base.shortcutBindings,
-                        local.shortcutBindings,
-                        remote.shortcutBindings,
-                    ) { bb, ll, rr -> pick(bb, ll, rr) },
-                notificationVoiceEnabled = pick(
-                    base.notificationVoiceEnabled,
-                    local.notificationVoiceEnabled,
-                    remote.notificationVoiceEnabled,
-                ),
+                    mergeKeyed(base.shortcutBindings, local.shortcutBindings, remote.shortcutBindings, { k -> n("shortcutBindings")(k.toString()) }) { bb, ll, rr, lw -> pick(bb, ll, rr, lw) },
+                notificationVoiceEnabled = pick(base.notificationVoiceEnabled, local.notificationVoiceEnabled, remote.notificationVoiceEnabled, f("notificationVoiceEnabled")),
                 // PRD §11: the notifications switch is the account's, and an ordinary scalar beside the voice
                 // one — the notification LOG it governs is per-device and stays local either way.
                 notificationsEnabled =
-                    pick(base.notificationsEnabled, local.notificationsEnabled, remote.notificationsEnabled),
+                    pick(base.notificationsEnabled, local.notificationsEnabled, remote.notificationsEnabled, f("notificationsEnabled")),
                 // The sleep schedule's four fields drift together (a wake time implies its bedtime), so it is
                 // resolved as one value rather than field by field.
-                sleep = pickNullable(base.sleep, local.sleep, remote.sleep),
+                sleep = pickNullable(base.sleep, local.sleep, remote.sleep, f("sleep")),
                 sleepingUntilMillis =
-                    pickNullable(base.sleepingUntilMillis, local.sleepingUntilMillis, remote.sleepingUntilMillis),
+                    pickNullable(base.sleepingUntilMillis, local.sleepingUntilMillis, remote.sleepingUntilMillis, f("sleepingUntilMillis")),
                 sleepingSinceMillis =
-                    pickNullable(base.sleepingSinceMillis, local.sleepingSinceMillis, remote.sleepingSinceMillis),
+                    pickNullable(base.sleepingSinceMillis, local.sleepingSinceMillis, remote.sleepingSinceMillis, f("sleepingSinceMillis")),
                 // PRD §7 "Switch task": the refusal is one indivisible statement (which task, refused when),
                 // so it resolves as a whole value — never a task from one device paired with an instant from
                 // the other, which would refuse a task at a moment nobody asked about.
-                forcedSwitch = pickNullable(base.forcedSwitch, local.forcedSwitch, remote.forcedSwitch),
+                forcedSwitch = pickNullable(base.forcedSwitch, local.forcedSwitch, remote.forcedSwitch, f("forcedSwitchTaskId")),
                 // PRD §13 "start this task now": the request is the same indivisible statement.
-                forcedStart = pickNullable(base.forcedStart, local.forcedStart, remote.forcedStart),
+                forcedStart = pickNullable(base.forcedStart, local.forcedStart, remote.forcedStart, f("forcedStartTaskId")),
                 // PRD §5: the relative-priority pins merge per (task, ancestor) key — pinning on one device
                 // and on another keeps both keys — but one key's set resolves as a WHOLE value: it is one
                 // choice about how one edit distributes, not a bag of independent flags.
                 relativePriorityPins =
-                    mergeKeyed(
-                        base.relativePriorityPins,
-                        local.relativePriorityPins,
-                        remote.relativePriorityPins,
-                    ) { bb, ll, rr -> pick(bb, ll, rr) },
+                    mergeKeyed(base.relativePriorityPins, local.relativePriorityPins, remote.relativePriorityPins, { k -> n("relativePriorityPins")(k.toString()) }) { bb, ll, rr, lw -> pick(bb, ll, rr, lw) },
                 // PRD §5: the weight tables' pins merge per TABLE, so pinning in one table on the desktop
                 // and in another on the phone keeps both — but one table's set resolves as a WHOLE value:
                 // its pins are one statement about how that table's next solve distributes, and the column
                 // they name is an index, so two devices that also moved columns must not have their pins
                 // interleaved into a set neither of them ever held.
                 priorityWeightPins =
-                    mergeKeyed(
-                        base.priorityWeightPins,
-                        local.priorityWeightPins,
-                        remote.priorityWeightPins,
-                    ) { bb, ll, rr -> pick(bb, ll, rr) },
+                    mergeKeyed(base.priorityWeightPins, local.priorityWeightPins, remote.priorityWeightPins, { k -> n("priorityWeightPins")(k.toString()) }) { bb, ll, rr, lw -> pick(bb, ll, rr, lw) },
                 // PRD §5: the task-relations window's pairs merge per pair — filing one on the desktop and
                 // another on the phone keeps both — but one pair's mark resolves as a WHOLE value: its three
                 // flags are one statement about one pair ("kept, retargeted, struck off"), and a field-wise
                 // merge could hand back a pair that is kept AND struck off at once.
                 taskRelations =
-                    mergeKeyed(
-                        base.taskRelations,
-                        local.taskRelations,
-                        remote.taskRelations,
-                    ) { bb, ll, rr -> pick(bb, ll, rr) },
+                    mergeKeyed(base.taskRelations, local.taskRelations, remote.taskRelations, { k -> n("taskRelations")(k.toString()) }) { bb, ll, rr, lw -> pick(bb, ll, rr, lw) },
                 // histories / focusedWindow / selection / the display switches / the diagnostic logs stay
                 // LOCAL — see the class KDoc.
             )
@@ -280,29 +276,29 @@ object SnapshotMerge {
      * Field-wise, because a task's fields are genuinely independent: renaming it on the phone while raising
      * its minimum time on the desktop must keep both, which resolving the whole [Task] as one value could not.
      */
-    private fun mergeTask(base: Task?, local: Task, remote: Task): Task =
+    private fun mergeTask(base: Task?, local: Task, remote: Task, lw: Boolean = false): Task =
         local.copy(
-            title = pick(base?.title, local.title, remote.title),
-            childTaskIds = mergeOrdered(base?.childTaskIds, local.childTaskIds, remote.childTaskIds),
-            occurrences = mergeOrdered(base?.occurrences, local.occurrences, remote.occurrences),
-            childListId = pickNullable(base?.childListId, local.childListId, remote.childListId),
-            minimumMinutes = pick(base?.minimumMinutes, local.minimumMinutes, remote.minimumMinutes),
-            minimumFormula = pick(base?.minimumFormula, local.minimumFormula, remote.minimumFormula),
+            title = pick(base?.title, local.title, remote.title, lw),
+            childTaskIds = mergeOrdered(base?.childTaskIds, local.childTaskIds, remote.childTaskIds, lw),
+            occurrences = mergeOrdered(base?.occurrences, local.occurrences, remote.occurrences, lw),
+            childListId = pickNullable(base?.childListId, local.childListId, remote.childListId, lw),
+            minimumMinutes = pick(base?.minimumMinutes, local.minimumMinutes, remote.minimumMinutes, lw),
+            minimumFormula = pick(base?.minimumFormula, local.minimumFormula, remote.minimumFormula, lw),
             // Completed-work periods are banked facts, not a value one side "owns": each device banks the ones
             // its own now-line crossed, so the union (less whatever either side deliberately removed via
             // RemoveRecordPeriod) is the only answer that loses no history.
-            record = mergeRecords(base?.record, local.record, remote.record),
-            scheduleUnit = pick(base?.scheduleUnit, local.scheduleUnit, remote.scheduleUnit),
-            text = pick(base?.text, local.text, remote.text),
+            record = mergeRecords(base?.record, local.record, remote.record, lw),
+            scheduleUnit = pick(base?.scheduleUnit, local.scheduleUnit, remote.scheduleUnit, lw),
+            text = pick(base?.text, local.text, remote.text, lw),
             // `side-dev/README.md`: the resilience map is one value PER KIND, so it merges per kind for the
             // same reason the shortcut bindings do — lowering a task's resilience to "no on-screen task" on
             // the phone while giving it one to a kind the desktop just defined must keep both. A kind absent
             // from a side is the DEFAULT there, not "unchanged", so a removal on one side is a real edit.
-            resilience = mergeResilience(base?.resilience, local.resilience, remote.resilience),
+            resilience = mergeResilience(base?.resilience, local.resilience, remote.resilience, lw),
             // PRD §5: the categories a task carries are a membership list, so they merge like `childTaskIds`
             // — adding one on the phone while the desktop adds another keeps both, and a removal on one side
             // is a removal. The category OBJECTS merge separately, above; this is only which tasks wear them.
-            categoryIds = mergeOrdered(base?.categoryIds, local.categoryIds, remote.categoryIds),
+            categoryIds = mergeOrdered(base?.categoryIds, local.categoryIds, remote.categoryIds, lw),
         )
 
     /**
@@ -314,47 +310,49 @@ object SnapshotMerge {
         base: Map<String, Double>?,
         local: Map<String, Double>,
         remote: Map<String, Double>,
+        lw: Boolean = false,
     ): Map<String, Double> {
         val out = HashMap<String, Double>()
         for (kind in local.keys + remote.keys + (base?.keys ?: emptySet())) {
             val b = base?.get(kind)
             val l = local[kind]
             val r = remote[kind]
-            val winner = if (r != b) r else l
+            val winner = if (lw) (if (l != b) l else r) else (if (r != b) r else l)
             if (winner != null) out[kind] = winner
         }
         return out
     }
 
-    private fun mergeCell(base: Cell?, local: Cell, remote: Cell): Cell =
+    private fun mergeCell(base: Cell?, local: Cell, remote: Cell, lw: Boolean = false): Cell =
         local.copy(
-            parentListId = pick(base?.parentListId, local.parentListId, remote.parentListId),
-            taskId = pickNullable(base?.taskId, local.taskId, remote.taskId),
-            priorityWeights = pick(base?.priorityWeights, local.priorityWeights, remote.priorityWeights),
-            weightFormula = pick(base?.weightFormula, local.weightFormula, remote.weightFormula),
-            presenceFormula = pick(base?.presenceFormula, local.presenceFormula, remote.presenceFormula),
+            parentListId = pick(base?.parentListId, local.parentListId, remote.parentListId, lw),
+            taskId = pickNullable(base?.taskId, local.taskId, remote.taskId, lw),
+            priorityWeights = pick(base?.priorityWeights, local.priorityWeights, remote.priorityWeights, lw),
+            weightFormula = pick(base?.weightFormula, local.weightFormula, remote.weightFormula, lw),
+            presenceFormula = pick(base?.presenceFormula, local.presenceFormula, remote.presenceFormula, lw),
             // A membership list, merged like a task's `categoryIds`: both sides' additions survive.
-            categoryIds = mergeOrdered(base?.categoryIds, local.categoryIds, remote.categoryIds),
+            categoryIds = mergeOrdered(base?.categoryIds, local.categoryIds, remote.categoryIds, lw),
         )
 
     /**
      * `cellIds` is the case that matters most: two devices each adding a row to the same sub-list is the
      * everyday concurrent edit, and both rows must survive.
      */
-    private fun mergeList(base: CellList?, local: CellList, remote: CellList): CellList =
+    private fun mergeList(base: CellList?, local: CellList, remote: CellList, lw: Boolean = false): CellList =
         local.copy(
-            parentCellId = pickNullable(base?.parentCellId, local.parentCellId, remote.parentCellId),
-            cellIds = mergeOrdered(base?.cellIds, local.cellIds, remote.cellIds),
-            weightColumns = pick(base?.weightColumns, local.weightColumns, remote.weightColumns),
+            parentCellId = pickNullable(base?.parentCellId, local.parentCellId, remote.parentCellId, lw),
+            cellIds = mergeOrdered(base?.cellIds, local.cellIds, remote.cellIds, lw),
+            weightColumns = pick(base?.weightColumns, local.weightColumns, remote.weightColumns, lw),
             // The default row is one statement about this table, so it is picked whole — never merged
             // column by column, which could hand back a row neither device ever wrote.
-            defaultWeights = pick(base?.defaultWeights, local.defaultWeights, remote.defaultWeights),
+            defaultWeights = pick(base?.defaultWeights, local.defaultWeights, remote.defaultWeights, lw),
         )
 
     private fun mergeRecords(
         base: List<TaskTimeRange>?,
         local: List<TaskTimeRange>,
         remote: List<TaskTimeRange>,
+        @Suppress("UNUSED_PARAMETER") lw: Boolean = false,
     ): List<TaskTimeRange> =
         mergeOrdered(base, local, remote).sortedWith(
             compareBy({ it.startEpochMillis }, { it.endEpochMillis }),
@@ -367,20 +365,22 @@ object SnapshotMerge {
      * it under the same id), which no ancestor can adjudicate — the remote wins there too, for the same reason
      * it wins a genuine conflict.
      */
-    private fun <T : Any> pick(base: T?, local: T, remote: T): T =
+    private fun <T : Any> pick(base: T?, local: T, remote: T, localWins: Boolean = false): T =
         when {
             local == remote -> local
             base != null && base == local -> remote
             base != null && base == remote -> local
+            localWins -> local
             else -> remote
         }
 
     /** [pick] for a value that may legitimately BE null (an unset sleep schedule, a cell with no task). */
-    private fun <T : Any> pickNullable(base: T?, local: T?, remote: T?): T? =
+    private fun <T : Any> pickNullable(base: T?, local: T?, remote: T?, localWins: Boolean = false): T? =
         when {
             local == remote -> local
             base == local -> remote
             base == remote -> local
+            localWins -> local
             else -> remote
         }
 
@@ -393,7 +393,9 @@ object SnapshotMerge {
         base: Map<K, V>,
         local: Map<K, V>,
         remote: Map<K, V>,
-        mergeEntry: (base: V?, local: V, remote: V) -> V,
+        /** Whether the local side made the entry's latest edit; null when either side's date is unknown. */
+        localNewer: (K) -> Boolean? = { null },
+        mergeEntry: (base: V?, local: V, remote: V, localWins: Boolean) -> V,
     ): Map<K, V> {
         val out = LinkedHashMap<K, V>(local.size + remote.size)
         for (key in local.keys + remote.keys) {
@@ -402,11 +404,12 @@ object SnapshotMerge {
             val r = remote[key]
             val value =
                 when {
-                    l != null && r != null -> mergeEntry(b, l, r)
+                    l != null && r != null -> mergeEntry(b, l, r, localNewer(key) == true)
                     // Present on one side only: added there (no ancestor) ⇒ keep; else deleted on the other
-                    // side ⇒ keep only if this side edited it since the ancestor.
-                    l != null -> l.takeIf { b == null || b != l }
-                    r != null -> r.takeIf { b == null || b != r }
+                    // side ⇒ kept only if this side edited it since the ancestor, and — when both dates are known —
+                    // edited it after the deletion (the newer edit wins).
+                    l != null -> l.takeIf { b == null || b != l && localNewer(key) != false }
+                    r != null -> r.takeIf { b == null || b != r && localNewer(key) != true }
                     else -> null
                 }
             if (value != null) out[key] = value
@@ -428,9 +431,10 @@ object SnapshotMerge {
         local: List<T>,
         remote: List<T>,
         keyOf: (T) -> K,
-        mergeEntry: (base: T?, local: T, remote: T) -> T,
+        localNewer: (K) -> Boolean? = { null },
+        mergeEntry: (base: T?, local: T, remote: T, localWins: Boolean) -> T,
     ): List<T> {
-        val merged = mergeKeyed(base.associateBy(keyOf), local.associateBy(keyOf), remote.associateBy(keyOf), mergeEntry)
+        val merged = mergeKeyed(base.associateBy(keyOf), local.associateBy(keyOf), remote.associateBy(keyOf), localNewer, mergeEntry)
         val order = mergeOrdered(base.map(keyOf), local.map(keyOf), remote.map(keyOf)).filterTo(mutableListOf()) { it in merged }
         val ordered = order.toMutableSet()
         for (entry in local + remote) {
@@ -440,8 +444,8 @@ object SnapshotMerge {
         return order.mapNotNull(merged::get)
     }
 
-    private fun <T> mergeSet(base: Set<T>, local: Set<T>, remote: Set<T>): Set<T> =
-        mergeOrdered(base.toList(), local.toList(), remote.toList()).toSet()
+    private fun <T> mergeSet(base: Set<T>, local: Set<T>, remote: Set<T>, lw: Boolean = false): Set<T> =
+        mergeOrdered(base.toList(), local.toList(), remote.toList(), lw).toSet()
 
     /**
      * Three-way merge of an ordered list of distinct elements (ids, and the record periods, which are equally
@@ -452,7 +456,9 @@ object SnapshotMerge {
      * added spliced in after the neighbour it followed there — so a row inserted in the middle on the phone
      * does not jump to the end just because the desktop pushed first.
      */
-    private fun <T> mergeOrdered(base: List<T>?, local: List<T>, remote: List<T>): List<T> {
+    private fun <T> mergeOrdered(base: List<T>?, local: List<T>, remote: List<T>, lw: Boolean = false): List<T> {
+        // Membership is symmetric; the order follows the side that made the newer edit.
+        if (lw) return mergeOrdered(base, remote, local)
         if (local == remote) return local
         if (base == local) return remote
         if (base == remote) return local
@@ -563,5 +569,19 @@ object SnapshotMerge {
                 }
             if (victim == null || kept.remove(victim) == null) return kept
         }
+    }
+}
+
+/**
+ * Which side of a merge made a row's LATEST edit (`docs/scheduler/scheduler_requirements.md`: *"Where edits contradict
+ * each other, directly or through the rules, the newer one wins"*). A row is `kind` + `id` as [EntityRows] cuts the
+ * payload. `true`: this device's edit is the newer; `false`: the peer's; `null`: a date is unknown (a row an older
+ * build wrote), and the merge keeps its older rules there — the remote wins a conflict, an edit wins over a deletion.
+ */
+fun interface RowNewer {
+    fun localNewer(kind: String, id: String): Boolean?
+
+    companion object {
+        val UNKNOWN: RowNewer = RowNewer { _, _ -> null }
     }
 }

@@ -11,6 +11,19 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### A sync conflict keeps the newer edit — 2026-12-04
+
+- User: *"Yes, fix the merge"* (ADR 0018 stage 6). Two devices changing the same row resolved as "the remote wins",
+  and a deletion against an edit as "the edit wins", whatever the dates; `scheduler_requirements.md` says the newer edit
+  wins. Each entity row now carries the date its edit was made: dated by the device at the authoritative edit
+  (`SchedulerSyncEngine.markDirty(payload)`), kept until pushed in `account_sync.row_edited_at` (**SQLite 21.sqm**),
+  sent as `scheduler_entity.edited_at` on the server's clock (**Supabase migration 20261204000000**, which also keeps a
+  row's date when a write sends none). `SnapshotMerge` takes the newer side of each row (`RowNewer`); undated rows keep
+  the older rules. `REQUIRED_SERVER_MIGRATION` is now 20261204000000: **deploy the migration first** — a device on this
+  build cannot pull from a server without the column. `RowSyncTest`, `SchedulerStoreTest`
+  (`upgrades_pre_edit_dates_v21_db_and_keeps_its_data`), `ServerQuotaTest` green (egress close to its budget).
+  Deploy: `scripts\deploy-supabase.bat`, then every client app.
+
 ### The instant plan past the front no longer depends on the window shown — 2026-12-04
 
 - User: *"Yes, stage 5"* (ADR 0018 § *The four writers*). A moment past the definitive front showed a different plan in
