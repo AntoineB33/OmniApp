@@ -179,15 +179,28 @@ Global rules that always apply: `CLAUDE.md`.
 - **Past the definitive front the calendar shows the INSTANT schedule** (requirements § *Two paces*, user rule
   2026-11-11: *"the instantaneous scheduler schedules for the part of the timeline displayed"*): the same fill as below,
   with `fillSchedule(instant = true)` — `InstantSchedule`, the score's own policy rolled by two-hour parts, nothing
-  searched — from the front (`firstFreeMoment` of the plan) to the displayed end, wherever that is, not only past the
-  168 h goal (a run in flight leaves the front where its last step reached). Re-derived when the front moves (a step published).
+  searched — from the front (`firstFreeMoment` of the plan), not only past the 168 h goal (a run in flight leaves the
+  front where its last step reached). Re-derived when the front moves (a step published).
+- **What the instant plan shows at a moment depends on that moment and the state, NEVER on the window** (ADR 0018
+  § *The four writers*, item 5, 2026-12-04: what is drawn must be the line, the same however it is looked at). A day
+  window and the week holding it show the same runs and breaks to the millisecond
+  (`InstantDisplayPlanTest.an_instant_shows_the_same_plan_in_a_day_window_and_in_a_week_window`). So no fill ends at
+  the displayed end: the extension from the front always runs to `instantAttachedEndMillis` (the first chunk seam past
+  `front + INSTANT_DETACH_AFTER_MILLIS + INSTANT_WARM_UP_MILLIS`, 8–15 days past the front), and past it the line is
+  cut in **chunks of a fixed epoch grid** (`INSTANT_CHUNK_MILLIS`, 7 days), each seamed at the first night on or after
+  its grid line (`instantSeamMillis`: nobody runs in a night, so two chunks meet without a cut run), each planned on its
+  own. A window shows the segments it reaches; where a seam has no night, a run or break straddling it is taken from
+  the chunk it started in and trims the next (`what_a_chunk_shows_follows_on_from_the_chunk_before_and_breaks_nothing`).
+  The plans are cached in an `InstantDisplayCache` the calendar holds (the attached one keyed on the front and the
+  line's live inputs, the chunks on the rules, the mode and the zone): scrolling within the same chunks re-runs nothing.
+  The breaks drawn ahead follow the same split: the machine walk up to `instantAttachedEnd`, the chunks' breaks past it.
 - **What that costs follows the WINDOW, never its distance from the line** (requirements § *Two paces*, Example 3:
   *thousands of years in the future*, nothing obviously wrong). The one funnel is `SchedulerDomain.instantDisplayPlan`:
-  a window starting within `INSTANT_DETACH_AFTER_MILLIS` (168 h) of the front is the extension from the front; one
-  further out is planned **on its own**, from `INSTANT_WARM_UP_MILLIS` (24 h) before its start with every lag at its
+  a moment before `instantAttachedEndMillis` is on the extension from the front; one past it is in a chunk planned
+  **on its own**, from `INSTANT_WARM_UP_MILLIS` (24 h) before its start with every lag at its
   target (`fillSchedule(noPast = true)`), nothing between walked. Walked from the front, a window two years out took
-  140 s on account 3 (2026-11-12) and was drawn empty all along (`InstantDisplayPlanTest`). A window planned on its own
-  is keyed on the span, the rules and the mode only — the front moving and the line's live inputs do not re-run it.
+  140 s on account 3 (2026-11-12) and was drawn empty all along (`InstantDisplayPlanTest`). A chunk
+  is keyed on its place, the rules and the mode only — the front moving and the line's live inputs do not re-run it.
 - **A display fill carries no line branch** (`fillSchedule(lineBranches = false)`, anomaly 2026-11-30). The mode-1
   branch over the nights ahead is held at the line, so nothing of it is drawn ahead of it, and it was a search per
   break-cut piece of every night, each replaying the whole lookback: nine tenths of the fill (16 s for a week five
@@ -199,6 +212,8 @@ Global rules that always apply: `CLAUDE.md`.
   walk on the UI thread at each derivation (`CalendarBreaksBeforeTheFarFillTest`). `InstantSchedule` settles its
   cursor once per part, so its trials no longer re-integrate every lag from the fill's start (quadratic in the span,
   the same plans to the bit). Measured on account 3: a far week ~40–90 ms, a week five days out ~150–250 ms.
+  2026-12-04 (window-independent plan): the extension from the front ~90–120 ms against ~65 ms for the old 7-day
+  fill, a far week ~30–80 ms, a far week from the cache ~2 ms.
 - **The window is never drawn empty while its plan computes**: the last plan's runs past the front stay drawn beside
   what the state holds now (a dragged block where it is dragged) until the next one lands.
 - Beyond the ceiling, the far fill runs off the UI thread and is **never stored in `state.panels`**. It is keyed on

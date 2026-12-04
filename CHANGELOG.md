@@ -11,6 +11,17 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### The instant plan past the front no longer depends on the window shown — 2026-12-04
+
+- User: *"Yes, stage 5"* (ADR 0018 § *The four writers*). A moment past the definitive front showed a different plan in
+  a day window and in a week window (the instant fill ran to the displayed end; a far window was planned from its own
+  start). `SchedulerDomain.instantDisplayPlan` now answers by position: the extension from the front runs to
+  `instantAttachedEndMillis` (8–15 days past the front, was `max(window end, now + 168 h)`), and past it the line is
+  cut in 7-day chunks of a fixed epoch grid seamed at the first night (`instantSeamMillis`), each planned on its own
+  and cached (`InstantDisplayCache`). The breaks drawn ahead: the machine walk up to that end, the chunks' breaks past
+  it. Account 3: extension ~90–120 ms (was ~65 ms), far week ~30–80 ms, ~2 ms cached; off the UI thread.
+  `InstantDisplayPlanTest`. No persisted shape changed. Deploy: the client apps.
+
 ### A dragged period leaves its old place as it is — 2026-12-04
 
 - User: *"Yes, both"* (stage 2 for the other periods, ADR 0018 § *The four writers*). A stored period, a Sleep window

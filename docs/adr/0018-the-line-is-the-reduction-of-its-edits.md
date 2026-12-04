@@ -217,7 +217,13 @@ never by a fifth writer beside them.
    history the mode rules lay at the chip, under its own kind.
 5. **The calendar draws what no published script holds**: the breaks ahead (`breaksTheLineWillMeet` at drawing time)
    and the far plan (`display-hot-path.md`, "never stored in `state.panels`"). The instantaneous scheduler must
-   *publish* a generated script; what is drawn must be the line.
+   *publish* a generated script; what is drawn must be the line. **Done 2026-12-04**: what was drawn past the front was the
+   instantaneous scheduler's answer — a function of the state, not a writer — but its answer for a moment depended on
+   the WINDOW (a fill ran to the displayed end, a far window was planned from its own start), so the same moment showed
+   a different line in a day and in a week. `instantDisplayPlan` now answers by position only: the extension from the
+   front runs to a fixed end (`instantAttachedEndMillis`), and past it the line is cut in chunks of a fixed epoch grid
+   seamed at nights, each planned once and cached; the breaks drawn ahead follow the same split. Not done: the far plan
+   is still not *stored* (the line as a published script waits for `ruleline/`).
 6. **Rewrites with no named writer**: `MaterializePastSleep` at a sleep's end, the decode heals, the sync merge. Each is
    to be shown equal to one of the four (a user edit replayed, a memory manager) or removed.
 

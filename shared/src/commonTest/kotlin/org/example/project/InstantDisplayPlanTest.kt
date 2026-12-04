@@ -69,7 +69,7 @@ class InstantDisplayPlanTest {
         val (s, ids) = state()
         val start = NOW + 730 * DAY - (NOW + 730 * DAY) % DAY
         val end = start + 7 * DAY
-        assertTrue(SchedulerDomain.instantDisplayDetached(NOW, start))
+        assertTrue(SchedulerDomain.instantDisplayDetached(s, NOW, start, tz))
         val plan = SchedulerDomain.instantDisplayPlan(s, NOW, NOW, start, end, tz)
         assertNothingObviouslyWrong("two years", plan, ids, start, end)
     }
@@ -89,14 +89,19 @@ class InstantDisplayPlanTest {
         val (s, ids) = state()
         val start = NOW + 2 * DAY - (NOW + 2 * DAY) % DAY
         val end = start + 2 * DAY
-        assertFalse(SchedulerDomain.instantDisplayDetached(NOW, start))
+        assertFalse(SchedulerDomain.instantDisplayDetached(s, NOW, start, tz))
         val plan = SchedulerDomain.instantDisplayPlan(s, NOW, NOW, start, end, tz)
+        fun key(panels: List<TaskPanel>) =
+            panels.map { Triple(it.taskId?.value, it.startEpochMillis, it.endEpochMillis) }
+                .sortedWith(compareBy({ it.second }, { it.third }, { it.first }))
         assertEquals(
-            SchedulerDomain.fillSchedule(
-                s, NOW, timeZone = tz, horizonMillis = maxOf(end, NOW + SchedulerDomain.SCHEDULE_HORIZON_MILLIS),
-                keepExistingUntilMillis = NOW, instant = true, lineBranches = false,
-            ).map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) },
-            plan.map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) },
+            key(
+                SchedulerDomain.fillSchedule(
+                    s, NOW, timeZone = tz, horizonMillis = SchedulerDomain.instantAttachedEndMillis(s, NOW, tz),
+                    keepExistingUntilMillis = NOW, instant = true, lineBranches = false,
+                ),
+            ),
+            key(plan),
         )
         assertNothingObviouslyWrong("near", plan, ids, start, end)
     }
@@ -114,7 +119,7 @@ class InstantDisplayPlanTest {
         val s = s0.copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS, sleep = SchedulerDomain.DEFAULT_SLEEP)
         val start = NOW + 3 * DAY - (NOW + 3 * DAY) % DAY
         val end = start + 3 * DAY
-        val horizon = maxOf(end, NOW + SchedulerDomain.SCHEDULE_HORIZON_MILLIS)
+        val horizon = SchedulerDomain.instantAttachedEndMillis(s, NOW, tz)
         val withBranch = SchedulerDomain.fillSchedule(s, NOW, timeZone = tz, horizonMillis = horizon, keepExistingUntilMillis = NOW, instant = true)
         assertTrue(withBranch.any(SchedulerDomain::isLineBranch), "the nights ahead carry a line branch here")
         var fills = 0
@@ -133,5 +138,47 @@ class InstantDisplayPlanTest {
                 .map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) }
                 .sortedWith(compareBy({ it.second }, { it.third }, { it.first?.value }))
         assertEquals(drawn(withBranch), drawn(plan))
+    }
+
+    /**
+     * `docs/scheduler/` (2026-12-04): the line is ONE state, and the calendar draws it — so what an instant shows does not
+     * depend on the window it is seen in. A far window used to be planned from 24 h before its own start: the same day
+     * showed other tasks in a day view and in a week view.
+     */
+    @Test
+    fun an_instant_shows_the_same_plan_in_a_day_window_and_in_a_week_window() {
+        val (s0, _) = state()
+        val s = s0.copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS, sleep = SchedulerDomain.DEFAULT_SLEEP)
+        fun shown(plan: List<TaskPanel>, from: Long, to: Long) =
+            plan.filter { it.startEpochMillis < to && it.endEpochMillis > from && (isTask(it) || it.screenBreak) }
+                .map { Triple(it.taskId?.value ?: it.title, maxOf(it.startEpochMillis, from), minOf(it.endEpochMillis, to)) }
+                .sortedWith(compareBy({ it.second }, { it.third }, { it.first }))
+        // Far: two years out, a Wednesday seen alone and inside its week (and across the chunk grid).
+        for (offset in listOf(730L, 733L)) {
+            val day = NOW + offset * DAY - (NOW + offset * DAY) % DAY
+            val alone = SchedulerDomain.instantDisplayPlan(s, NOW, NOW, day, day + DAY, tz)
+            val inWeek = SchedulerDomain.instantDisplayPlan(s, NOW, NOW, day - 3 * DAY, day + 4 * DAY, tz)
+            assertEquals(shown(alone, day, day + DAY), shown(inWeek, day, day + DAY), "$offset days out")
+            assertTrue(shown(alone, day, day + DAY).isNotEmpty())
+        }
+        // Near: a day five days out, alone and inside a window reaching past where the plan continues from the front.
+        val near = NOW + 5 * DAY - (NOW + 5 * DAY) % DAY
+        val alone = SchedulerDomain.instantDisplayPlan(s, NOW, NOW, near, near + DAY, tz)
+        val wide = SchedulerDomain.instantDisplayPlan(s, NOW, NOW, near - DAY, near + 20 * DAY, tz)
+        assertEquals(shown(alone, near, near + DAY), shown(wide, near, near + DAY), "near the front")
+    }
+
+    @Test
+    fun what_a_chunk_shows_follows_on_from_the_chunk_before_and_breaks_nothing() {
+        val (s0, ids) = state()
+        val s = s0.copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS, sleep = SchedulerDomain.DEFAULT_SLEEP)
+        val chunk = SchedulerDomain.INSTANT_CHUNK_MILLIS
+        val boundary = SchedulerDomain.instantSeamMillis(s, (NOW + 730 * DAY) / chunk, tz)
+        val plan = SchedulerDomain.instantDisplayPlan(s, NOW, NOW, boundary - 2 * DAY, boundary + 2 * DAY, tz)
+        val runs = plan.filter(::isTask).sortedBy { it.startEpochMillis }
+        runs.zipWithNext().forEach { (a, b) -> assertTrue(b.startEpochMillis >= a.endEpochMillis, "two runs overlap at the grid: $a / $b") }
+        val breaks = plan.filter { it.screenBreak }.sortedBy { it.startEpochMillis }
+        breaks.forEach { b -> assertTrue(b.endEpochMillis - b.startEpochMillis in setOf(20_000L, 5 * MIN, 15 * MIN), "a break is whole: $b") }
+        assertNothingObviouslyWrong("across the grid", plan, ids, boundary - 2 * DAY, boundary + 2 * DAY)
     }
 }

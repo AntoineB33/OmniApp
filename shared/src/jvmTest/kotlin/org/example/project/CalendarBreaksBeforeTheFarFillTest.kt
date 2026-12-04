@@ -22,9 +22,9 @@ class CalendarBreaksBeforeTheFarFillTest {
         val now = 1_796_000_000_000L
         val dayStart = now - 14 * 3_600_000L
         // The front a few minutes ahead, the window today (to midnight): the far fill runs, but the breaks are the machine's.
-        assertFalse(SchedulerDomain.instantDisplayDetached(frontMillis = now + 10 * 60_000L, windowStartMillis = dayStart))
+        assertFalse(SchedulerDomain.instantDisplayDetached(org.example.project.scheduler.state.SchedulerState.empty(), frontMillis = now + 10 * 60_000L, windowStartMillis = dayStart))
         // A window weeks out is planned on its own.
-        assertTrue(SchedulerDomain.instantDisplayDetached(frontMillis = now + 10 * 60_000L, windowStartMillis = now + 30L * 86_400_000L))
+        assertTrue(SchedulerDomain.instantDisplayDetached(org.example.project.scheduler.state.SchedulerState.empty(), frontMillis = now + 10 * 60_000L, windowStartMillis = now + 30L * 86_400_000L))
     }
 
     @Test

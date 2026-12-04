@@ -5891,12 +5891,22 @@ object SchedulerDomain {
      *
      * The requirement is about what is SHOWN: *"the user goes to see thousands of years in the future: the schedule
      * displayed doesn't break any rules, and the ratio targets and minimum lengths are roughly respected"*. So its cost
-     * follows the window, never its distance from the line (CLAUDE.md, *cost follows the screen*):
-     * - **a window starting within [INSTANT_DETACH_AFTER_MILLIS] of the front** continues the plan: an extension from the
-     *   front ([fillSchedule] `keepExistingUntilMillis`), so the days the definitive schedule runs into follow on from it;
-     * - **a window further out** is planned from [INSTANT_WARM_UP_MILLIS] before its start, as if the line stood there
-     *   with every lag at its target ([fillSchedule] `noPast`) — nothing between the front and it is walked. Walked from
-     *   the front, a calendar two years out took 140 s on a real account (2026-11-12) and showed no task meanwhile.
+     * follows the window, never its distance from the line (CLAUDE.md, *cost follows the screen*).
+     *
+     * **What it shows at an instant depends on the instant, never on the window** (`docs/scheduler/`, 2026-12-04: the
+     * line is ONE state, the instantaneous scheduler publishes a generated script for it, and the calendar draws the
+     * line). Until then a far window was planned from 24 h before ITS start, so the same day showed other tasks in a day
+     * view and in a week view. Now:
+     * - **up to [instantAttachedEndMillis] of the front** the plan continues from the front, to that end whatever is
+     *   shown ([fillSchedule] `keepExistingUntilMillis`), so the days the definitive schedule runs into follow on from it;
+     * - **past it**, in fixed chunks of [INSTANT_CHUNK_MILLIS] on the epoch's grid, each planned from
+     *   [INSTANT_WARM_UP_MILLIS] before its own start as if the line stood there with every lag at its target
+     *   ([fillSchedule] `noPast`) — nothing between the front and it is walked (walked, a calendar two years out took
+     *   140 s on a real account, 2026-11-12). A chunk begins at a night where it can ([instantSeamMillis]), so no plan
+     *   runs over its seam. A segment shows what its own plan laid (runs, breaks) STARTING in it, from where what the
+     *   segment before laid ends; a break begun in its warm-up and going on at its start is shown whole, the segment
+     *   before stopping there ([InstantSegment]). What the user stated is shown once.
+     * [cache] keeps the plans across windows: scrolling back shows what was shown, it is not planned again.
      */
     fun instantDisplayPlan(
         state: SchedulerState,
@@ -5909,34 +5919,161 @@ object SchedulerDomain {
         noScreenEvidence: List<TaskTimeRange> = emptyList(),
         tpMode: Int = DynamicPeriods.MODE_AT_SCREEN,
         frozenBreaks: FrozenScreenBreaks? = null,
+        cache: InstantDisplayCache? = null,
+        /** What the plan continuing from the front is a function of, besides the front (the caller's key). */
+        attachedKey: Any? = null,
+        /** What a chunk's plan is a function of, besides its place (the caller's key). */
+        chunkKey: Any? = null,
     ): List<TaskPanel> {
-        val horizon = maxOf(windowEndMillis, nowMillis + SCHEDULE_HORIZON_MILLIS)
-        if (!instantDisplayDetached(frontMillis, windowStartMillis)) {
-            return fillSchedule(
-                state, nowMillis, timeZone = timeZone, horizonMillis = horizon,
-                liveRest = liveRest,
-                noScreenEvidence = noScreenEvidence,
-                keepExistingUntilMillis = frontMillis,
-                tpMode = tpMode,
-                frozenBreaks = frozenBreaks,
-                instant = true,
-                lineBranches = false,
-            )
+        val attachedEnd = instantAttachedEndMillis(state, frontMillis, timeZone)
+        val attachedSegment by lazy {
+            val compute = {
+                fillSchedule(
+                    state, nowMillis, timeZone = timeZone, horizonMillis = attachedEnd,
+                    liveRest = liveRest,
+                    noScreenEvidence = noScreenEvidence,
+                    keepExistingUntilMillis = frontMillis,
+                    tpMode = tpMode,
+                    frozenBreaks = frozenBreaks,
+                    instant = true,
+                    lineBranches = false,
+                )
+            }
+            InstantSegment(Long.MIN_VALUE, attachedEnd, cache?.attached(listOf(frontMillis, attachedKey), compute) ?: compute())
         }
-        return fillSchedule(
-            state, windowStartMillis - INSTANT_WARM_UP_MILLIS, timeZone = timeZone, horizonMillis = windowEndMillis,
-            tpMode = tpMode,
-            instant = true,
-            noPast = true,
-            lineBranches = false,
-        )
+        fun seam(k: Long) = instantSeamMillis(state, k, timeZone)
+        fun chunk(k: Long): InstantSegment {
+            val compute = {
+                fillSchedule(
+                    state, seam(k) - INSTANT_WARM_UP_MILLIS, timeZone = timeZone, horizonMillis = seam(k + 1),
+                    tpMode = tpMode,
+                    instant = true,
+                    noPast = true,
+                    lineBranches = false,
+                )
+            }
+            return InstantSegment(seam(k), seam(k + 1), cache?.chunk(chunkKey, k, compute) ?: compute())
+        }
+        fun chunkOf(t: Long): Long {
+            val k = gridIndex(t)
+            return if (t < seam(k)) k - 1 else k
+        }
+        // The segments shown, in order: the plan continuing from the front, then the chunks the window reaches.
+        val firstChunk = chunkOf(maxOf(windowStartMillis, attachedEnd))
+        val chunks = if (windowEndMillis > attachedEnd) (firstChunk..chunkOf(windowEndMillis - 1)).toList() else emptyList()
+        val showsAttached = windowStartMillis < attachedEnd
+        val shown = ArrayList<InstantSegment>()
+        if (showsAttached) shown += attachedSegment
+        chunks.forEach { shown += chunk(it) }
+        // Their neighbours, where a seam is a grid line and not a night (a plan may run over it there).
+        fun gridSeam(t: Long) = t % INSTANT_CHUNK_MILLIS == 0L
+        val before: InstantSegment? =
+            when {
+                showsAttached || chunks.isEmpty() -> null
+                !gridSeam(seam(firstChunk)) -> null
+                seam(firstChunk - 1) >= attachedEnd -> chunk(firstChunk - 1)
+                else -> attachedSegment
+            }
+        val lastEnd = shown.last().until
+        val after: InstantSegment? =
+            if (!gridSeam(lastEnd)) null
+            else chunk(if (chunks.isEmpty()) chunkOf(attachedEnd) else chunks.last() + 1)
+        val all = listOfNotNull(before) + shown + listOfNotNull(after)
+        val stated = LinkedHashMap<Triple<String, Long, Long>, TaskPanel>()
+        for (seg in shown) for (p in seg.raw) {
+            if (!isInstantDecision(p)) stated.getOrPut(Triple(p.id, p.startEpochMillis, p.endEpochMillis)) { p }
+        }
+        val decided = ArrayList<TaskPanel>()
+        for ((index, seg) in all.withIndex()) {
+            if (seg !in shown) continue
+            val previous = all.getOrNull(index - 1)
+            val next = all.getOrNull(index + 1)
+            val reach = previous?.let { maxOf(seg.from, it.trimmedBy(seg.straddlers()).maxOfOrNull { p -> p.endEpochMillis } ?: seg.from) } ?: seg.from
+            val straddling = seg.straddlers()
+            val from = maxOf(reach, straddling.maxOfOrNull { it.endEpochMillis } ?: Long.MIN_VALUE)
+            decided += straddling
+            decided += seg.trimmedBy(next?.straddlers().orEmpty()).mapNotNull { p ->
+                when {
+                    p.startEpochMillis >= from -> p
+                    isPlanRun(p) && p.endEpochMillis > from -> p.copy(startEpochMillis = from)
+                    else -> null
+                }
+            }
+        }
+        return stated.values.toList() + decided
     }
 
-    /** Is the window [instantDisplayPlan] is asked for planned on its own, rather than walked to from [frontMillis]? */
-    fun instantDisplayDetached(frontMillis: Long, windowStartMillis: Long): Boolean =
-        windowStartMillis - INSTANT_WARM_UP_MILLIS > frontMillis + INSTANT_DETACH_AFTER_MILLIS
+    /**
+     * A segment of the instant plan ([instantDisplayPlan]): the plan continuing from the front, or a chunk planned on its
+     * own, over `[from, until)`, with what its fill returned ([raw]).
+     */
+    private class InstantSegment(val from: Long, val until: Long, val raw: List<TaskPanel>) {
+        /** What it decided starting in it — and a run begun in its warm-up, from its start (a run may be cut). */
+        fun own(): List<TaskPanel> =
+            raw.mapNotNull {
+                when {
+                    !isInstantDecision(it) -> null
+                    it.startEpochMillis >= from && it.startEpochMillis < until -> it
+                    isPlanRun(it) && it.startEpochMillis < from && it.endEpochMillis > from -> it.copy(startEpochMillis = from)
+                    else -> null
+                }
+            }
 
-    /** How far past the definitive front a displayed window is still reached by continuing the plan ([instantDisplayPlan]). */
+        /** Its breaks begun in its warm-up and going on at its start: shown whole, the segment before stopping there. */
+        fun straddlers(): List<TaskPanel> =
+            if (from == Long.MIN_VALUE) emptyList() else raw.filter { it.screenBreak && it.startEpochMillis < from && it.endEpochMillis > from }
+
+        /** [own], stopping where the next segment's [straddlers] start: a run is cut there, a break over it goes. */
+        fun trimmedBy(next: List<TaskPanel>): List<TaskPanel> {
+            val cut = next.minOfOrNull { it.startEpochMillis } ?: return own()
+            return own().mapNotNull { p ->
+                when {
+                    p.endEpochMillis <= cut -> p
+                    isPlanRun(p) && p.startEpochMillis < cut -> p.copy(endEpochMillis = cut)
+                    else -> null
+                }
+            }
+        }
+    }
+
+    /** Is the window [instantDisplayPlan] is asked for planned in chunks of its own, rather than continued from [frontMillis]? */
+    fun instantDisplayDetached(
+        state: SchedulerState,
+        frontMillis: Long,
+        windowStartMillis: Long,
+        timeZone: TimeZone = TimeZone.currentSystemDefault(),
+    ): Boolean = windowStartMillis >= instantAttachedEndMillis(state, frontMillis, timeZone)
+
+    /**
+     * Where the instant plan continuing from [frontMillis] ends ([instantDisplayPlan]): the seam
+     * ([instantSeamMillis]) of the first chunk of the grid whose warm-up ([INSTANT_WARM_UP_MILLIS]) starts more than
+     * [INSTANT_DETACH_AFTER_MILLIS] past the front. A function of the front and the state, so the plan up to it does
+     * not depend on what is displayed.
+     */
+    fun instantAttachedEndMillis(state: SchedulerState, frontMillis: Long, timeZone: TimeZone = TimeZone.currentSystemDefault()): Long =
+        instantSeamMillis(state, gridIndex(frontMillis + INSTANT_DETACH_AFTER_MILLIS + INSTANT_WARM_UP_MILLIS) + 1, timeZone)
+
+    /**
+     * Where chunk [k] of the grid begins: at the start of the first night ([sleepRegions]) on or after its grid line,
+     * where no plan has a run or a break going on (nobody runs in a night, and a long "no screen" places no break), so
+     * the two chunks' plans meet without a seam; at the grid line itself with no night in the chunk.
+     */
+    fun instantSeamMillis(state: SchedulerState, k: Long, timeZone: TimeZone = TimeZone.currentSystemDefault()): Long {
+        val line = k * INSTANT_CHUNK_MILLIS
+        return sleepRegions(state.sleep, line, line + INSTANT_CHUNK_MILLIS, timeZone)
+            .map { it.startEpochMillis }.filter { it >= line && it < line + INSTANT_CHUNK_MILLIS }.minOrNull() ?: line
+    }
+
+    private fun gridIndex(t: Long): Long =
+        if (t >= 0) t / INSTANT_CHUNK_MILLIS else -((-t + INSTANT_CHUNK_MILLIS - 1) / INSTANT_CHUNK_MILLIS)
+
+    /** What an instant plan DECIDED (a run, a break it walked to) rather than what the state states (shown once). */
+    internal fun isInstantDecision(panel: TaskPanel): Boolean = isPlanRun(panel) || panel.screenBreak
+
+    /** The grid the instant plan past [instantAttachedEndMillis] is planned in ([instantDisplayPlan]). */
+    const val INSTANT_CHUNK_MILLIS: Long = 7L * 24 * 60 * 60 * 1000
+
+    /** How far past the definitive front the instant plan still continues from it ([instantAttachedEndMillis]). */
     const val INSTANT_DETACH_AFTER_MILLIS: Long = SCHEDULE_HORIZON_MILLIS
 
     /** What a window planned on its own is planned from before its start, so its first day is not the walk's first part. */
@@ -9150,4 +9287,47 @@ object SchedulerDomain {
                 }
             }
         }
+}
+
+/**
+ * The instant plans the calendar showed ([SchedulerDomain.instantDisplayPlan]), kept across windows: what a position
+ * shows is planned once for what it is a function of (the caller's keys), and scrolling back shows the same thing. Read
+ * and written from the display's background fills: each write replaces a whole snapshot, so a lost race only loses an
+ * entry, never mixes two. Bounded: one attached plan, and [MAX_CHUNKS] chunks of one key.
+ */
+class InstantDisplayCache {
+    private class Snapshot(
+        val attachedKey: Any?,
+        val attached: List<TaskPanel>?,
+        val chunkKey: Any?,
+        val chunks: Map<Long, List<TaskPanel>>,
+    )
+
+    @kotlin.concurrent.Volatile
+    private var snapshot = Snapshot(null, null, null, emptyMap())
+
+    fun attached(key: Any?, compute: () -> List<TaskPanel>): List<TaskPanel> {
+        val now = snapshot
+        if (now.attached != null && now.attachedKey == key) return now.attached
+        val plan = compute()
+        val after = snapshot
+        snapshot = Snapshot(key, plan, after.chunkKey, after.chunks)
+        return plan
+    }
+
+    fun chunk(key: Any?, k: Long, compute: () -> List<TaskPanel>): List<TaskPanel> {
+        val now = snapshot
+        if (now.chunkKey == key) now.chunks[k]?.let { return it }
+        val plan = compute()
+        val after = snapshot
+        val kept = if (after.chunkKey == key) after.chunks else emptyMap()
+        val trimmed = if (kept.size < MAX_CHUNKS) kept else kept.entries.sortedBy { kotlin.math.abs(it.key - k) }.take(MAX_CHUNKS - 1).associate { it.toPair() }
+        snapshot = Snapshot(after.attachedKey, after.attached, key, trimmed + (k to plan))
+        return plan
+    }
+
+    companion object {
+        /** Chunks kept: a few windows' worth around where the calendar is. */
+        const val MAX_CHUNKS: Int = 16
+    }
 }

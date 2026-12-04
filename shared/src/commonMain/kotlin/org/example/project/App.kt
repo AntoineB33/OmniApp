@@ -3620,9 +3620,18 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         val farSignature = remember(schedulerState) { SchedulerDomain.schedulingSignature(schedulerState) }
         // § *Two paces*, Example 3: a window far past the front is planned on its own
         // ([SchedulerDomain.instantDisplayPlan]), so neither the front moving nor the live inputs of the line re-run it.
-        val farDetached = SchedulerDomain.instantDisplayDetached(definitiveFrontMillis, visibleSpanStartMillis)
+        // Where the plan continuing from the front ends and the chunks planned on their own begin — a function of the
+        // front and the nights, never of the window ([SchedulerDomain.instantAttachedEndMillis]).
+        val instantAttachedEnd =
+            remember(schedulerState.sleep, definitiveFrontMillis, tz) {
+                SchedulerDomain.instantAttachedEndMillis(schedulerState, definitiveFrontMillis, tz)
+            }
+        val farDetached = visibleSpanStartMillis >= instantAttachedEnd
         val farLiveKey: List<Any?> =
             if (farDetached) emptyList() else listOf(definitiveFrontMillis, frozenBreaks, observedNoScreenEvidence, inactiveSince, activeSince)
+        // The plans already shown, kept across windows: an instant shows the same whatever window it is seen in
+        // (`docs/scheduler/`: the line is one state), and scrolling back plans nothing again.
+        val instantCache = remember { org.example.project.scheduler.domain.InstantDisplayCache() }
         LaunchedEffect(
             visibleSpanStartMillis, visibleSpanBeyondNearHorizon, visibleSpanEndMillis, farDetached, farLiveKey,
             farSignature, farMode,
@@ -3647,6 +3656,9 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         noScreenEvidence = observedNoScreenEvidence,
                         tpMode = farMode,
                         frozenBreaks = frozenBreaks,
+                        cache = instantCache,
+                        attachedKey = listOf(frozenBreaks, observedNoScreenEvidence, inactiveSince, activeSince, farSignature, farMode, tz),
+                        chunkKey = listOf(farSignature, farMode, tz),
                     )
                 }
             farWeekPlan = fill
@@ -3878,7 +3890,9 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             // the banking ask ([SchedulerDomain.breakEnvironment]) — so a break drawn here is the break the plan
             // was built around, however far ahead the calendar looks. It reaches to the end of the displayed span,
             // and continues from the breaks the line has banked ([frozenBreaks]).
-            val breakEnvUntil = maxOf(nowMillis, visibleSpanEndMillis)
+            // The walk from the line reaches no further than the plan continuing from the front: past it the breaks
+            // are the chunks' own, which their plans were built around.
+            val breakEnvUntil = maxOf(nowMillis, minOf(visibleSpanEndMillis, instantAttachedEnd))
             // Read only by the walk from the line below: a window planned on its own ([farDetached]) takes its breaks
             // from its own fill, and built anyway it was a walk from the line to the window — 55–70 ms on this thread
             // for a window ten years out (2026-11-30).
@@ -3945,7 +3959,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     listOf(
                         nowMillis, visibleSpanStartMillis, visibleSpanEndMillis, baseTpMode,
                         displayState.screenBreaks, if (farDetached) null else displayBreakEnv, displayPastSidePanels,
-                        farDetached, farWeekPlan,
+                        farDetached, farWeekPlan, instantAttachedEnd,
                     ),
                 ) {
                     Perf.measure("display.sidePanels") {
@@ -3962,14 +3976,19 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                     SchedulerDomain.screenBreakPanels(
                                         screenBreaks = displayState.screenBreaks,
                                         nowMillis = nowMillis,
-                                        horizonMillis = visibleSpanEndMillis,
+                                        horizonMillis = minOf(visibleSpanEndMillis, instantAttachedEnd),
                                         basePeriods = displayBreakEnv.periods,
                                         // The machine is moved in the mode the devices report: the look-away hold is its own.
                                         mode = baseTpMode,
                                         frozen = displayBreakEnv.frozen,
                                     ).filter {
-                                        it.startEpochMillis >= nowMillis && it.endEpochMillis > visibleSpanStartMillis
-                                    }
+                                        it.startEpochMillis >= nowMillis && it.endEpochMillis > visibleSpanStartMillis &&
+                                            it.startEpochMillis < instantAttachedEnd
+                                    } +
+                                        farWeekPlan.orEmpty().filter {
+                                            it.screenBreak && it.startEpochMillis >= instantAttachedEnd &&
+                                                it.startEpochMillis < visibleSpanEndMillis
+                                        }
                             }
                         displayPastSidePanels + ahead
                     }
