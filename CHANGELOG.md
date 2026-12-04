@@ -11,6 +11,17 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### "Look away now" is on the line at the press — 2026-12-04
+
+- User: *"The state of the line can be modified only by the user, the mode rules, the generated script and the memory
+  limit managers. Are you really sure docs\scheduler\ is satisfied?"*, then *"go on"*. It was not: the audit found six
+  writers outside the four (ADR 0018 § *The four writers*). First stage: the press records its 20 s break at once on
+  [press, press + 20 s] (`SchedulerEngine.restartLookAway`), not by the engine into the past once it ended; a newer
+  press replaces the one it interrupts (`reduceRecordConductedBreak`), and one the app stopped in stays. The press
+  re-plans. Removed: the vanished-break bridge (`withVanishedBreaksBridged`, `SchedulerDomain.vanishedPastBreaks` /
+  `taskTouchingBothEdges`, `VanishedBreakBridgeTest`), which banked task records behind the chip. No persisted shape
+  changed. `ManualLookAwayTest`, `ManualLookAwayZonesTest`. Deploy: the client apps.
+
 ### `ruleline/` reads the default rules' formal syntax again — 2026-12-04
 
 - User: *"Yes, re-port it."* The reference `line_manager/scripts/timed.py` gained `parse_formal`, which reads

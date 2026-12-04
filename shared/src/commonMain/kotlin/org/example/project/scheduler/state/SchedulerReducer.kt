@@ -5831,7 +5831,7 @@ private fun applySetTaskResilience(
 }
 
 /**
- * PRD §15: record a dynamic period the app CONDUCTED, exactly where it happened.
+ * PRD §15: record the 20 s break a "Look away now" press puts on the line, on [press, press + 20 s] — at the press.
  *
  * It is a period of [PeriodKinds.INACTIVITY] like any other, and it is marked [TaskPanel.conductedBreak] so the
  * recurrence bars know it was one of the THREE — no anchor, no cadence arithmetic, no special case, but not
@@ -5856,7 +5856,14 @@ private fun reduceRecordConductedBreak(
                 it.endEpochMillis == intent.endEpochMillis
         }
     if (already) return state
-    val (panelId, allocated) = state.allocatePanelId()
+    // A newer press wins over the one it interrupts: two 20 s breaks that overlap or touch would be one stretch longer
+    // than 20 s, which "a 20s break lasts 20 seconds" forbids — so the older one gives way, whole.
+    val superseded =
+        state.panels.filter {
+            it.conductedBreak && it.startEpochMillis < intent.startEpochMillis && it.endEpochMillis >= intent.startEpochMillis
+        }.map { it.id }.toSet()
+    val base = if (superseded.isEmpty()) state else state.copy(panels = state.panels.filterNot { it.id in superseded })
+    val (panelId, allocated) = base.allocatePanelId()
     val period: TaskPanel =
         TaskPanel(
             id = panelId,
@@ -5875,109 +5882,9 @@ private fun reduceRecordConductedBreak(
             conductedBreak = true,
         )
     val recorded = allocated.copy(panels = allocated.panels + period)
-    // The look-away it made vanish is bridged by the task on both its sides FIRST — a task "touches" that hole through
-    // the records as they were banked — and only then is the break's own span taken out of the work.
-    val bridged = withVanishedBreaksBridged(state, recorded, intent)
-    // Work the line banked while the break ran (a plan panel that ended inside it, a re-plan's advance) was banked
-    // before the break was a fact: it is cut out now, by the same reading every later banking makes.
-    return SchedulerDomain.withWorkOutOfBreaks(bridged, listOf(period))
-}
-
-/**
- * User spec 2026-09-27: a conducted break re-anchors the recurrence bars, so pressing "Look away now" just before
- * a 20 s look-away falls due makes that look-away disappear — once the press completes it is behind the line, or
- * straddles it. What it leaves is a hole the plan cut around a break that is no longer there. When ONE task's
- * boxes touch both of its edges ([SchedulerDomain.taskTouchingBothEdges]), **the break is replaced by that task**:
- *  - its plan panel ending at the hole (an auto panel the line has not banked yet) is stretched across it, so the
- *    two panels of the task meet and read as one block — the advance banks it like any other when it elapses;
- *  - otherwise (the side before is already a record) the elapsed part of the hole is banked on the task's record
- *    (outside any no-screen stretch, as every banking is) and joined to the record it touches, and the part still
- *    ahead of the line pulls the task's next auto panel back onto the line.
- *
- * A hole with two different tasks, or nothing, on its sides is left as it is — and nothing a user placed is
- * moved. Which breaks vanished is the plan's own holes the line never banked a break in and the break machine no
- * longer places ([SchedulerDomain.vanishedPastBreaks]), over the bars' longest reach behind the line.
- */
-private fun withVanishedBreaksBridged(
-    before: SchedulerState,
-    after: SchedulerState,
-    intent: SchedulerIntent.RecordConductedBreak,
-): SchedulerState {
-    val now = intent.endEpochMillis
-    val evidence = SchedulerReducer.noScreenEvidence()
-    val holes =
-        SchedulerDomain.vanishedPastBreaks(
-            before,
-            after,
-            SchedulerReducer.frozenScreenBreaks(),
-            // From the press: a break that began before it happened; one due while it ran joined it (the chain rule).
-            fromMillis = intent.startEpochMillis,
-            nowMillis = now,
-            mode = SchedulerReducer.tpMode(),
-        )
-    if (holes.isEmpty()) return after
-    val noScreenRanges = noScreenRangesFor(after, evidence)
-    val tolerance = SchedulerDomain.BREAK_EDGE_TOLERANCE_MILLIS
-    var working = after
-    for (hole in holes) {
-        val taskId = SchedulerDomain.taskTouchingBothEdges(working, hole) ?: continue
-        fun planPanel(edge: Long, atEnd: Boolean) =
-            working.panels.firstOrNull {
-                it.auto && !it.pinned && it.taskId == taskId &&
-                    kotlin.math.abs((if (atEnd) it.endEpochMillis else it.startEpochMillis) - edge) <= tolerance
-            }
-        val leftPanel = planPanel(hole.startEpochMillis, atEnd = true)
-        if (leftPanel != null) {
-            working = working.copy(
-                panels = working.panels.map { if (it.id == leftPanel.id) it.copy(endEpochMillis = hole.endEpochMillis) else it },
-            )
-            continue
-        }
-        var tasks = working.tasks
-        val elapsedEnd = minOf(hole.endEpochMillis, now)
-        if (elapsedEnd > hole.startEpochMillis) {
-            tasks = appendRecordOutsideNoScreen(
-                tasks, noScreenRanges, taskId, hole.startEpochMillis, elapsedEnd, conductedBreaksOf(working),
-            )
-            tasks = withRecordsJoinedAt(tasks, taskId, hole)
-        }
-        val rightPanel = planPanel(hole.endEpochMillis, atEnd = false).takeIf { hole.endEpochMillis > now }
-        val panels =
-            if (rightPanel == null) {
-                working.panels
-            } else {
-                val from = maxOf(hole.startEpochMillis, now)
-                working.panels.map { if (it.id == rightPanel.id) it.copy(startEpochMillis = from) else it }
-            }
-        working = working.copy(tasks = tasks, panels = panels)
-    }
-    return working
-}
-
-/**
- * [taskId]'s records at [hole] — the ones reaching it within [SchedulerDomain.BREAK_EDGE_TOLERANCE_MILLIS] — joined
- * wherever they touch or overlap, so a bridged break reads as one box, not three abutting ones. The task's other
- * records are left exactly as they are.
- */
-private fun withRecordsJoinedAt(tasks: Map<TaskId, Task>, taskId: TaskId, hole: TaskTimeRange): Map<TaskId, Task> {
-    val task = tasks[taskId] ?: return tasks
-    val tolerance = SchedulerDomain.BREAK_EDGE_TOLERANCE_MILLIS
-    val (atHole, elsewhere) =
-        task.record.partition {
-            it.endEpochMillis >= hole.startEpochMillis - tolerance && it.startEpochMillis <= hole.endEpochMillis + tolerance
-        }
-    if (atHole.size < 2) return tasks
-    val joined = ArrayList<TaskTimeRange>(atHole.size)
-    for (range in atHole.sortedBy { it.startEpochMillis }) {
-        val last = joined.lastOrNull()
-        if (last != null && range.startEpochMillis <= last.endEpochMillis + SchedulerDomain.BREAK_EDGE_TOLERANCE_MILLIS) {
-            joined[joined.lastIndex] = TaskTimeRange(last.startEpochMillis, maxOf(last.endEpochMillis, range.endEpochMillis))
-        } else {
-            joined += range
-        }
-    }
-    if (joined.size == atHole.size) return tasks
-    return tasks + (taskId to task.copy(record = (elsewhere + joined).sortedBy { it.startEpochMillis }))
+    // Work recorded over it is cut out, by the same reading every later banking makes. Recorded at the press, the
+    // break is ahead of the line: nothing is banked there yet, and nothing behind the line is touched.
+    return SchedulerDomain.withWorkOutOfBreaks(recorded, listOf(period))
 }
 
 /**

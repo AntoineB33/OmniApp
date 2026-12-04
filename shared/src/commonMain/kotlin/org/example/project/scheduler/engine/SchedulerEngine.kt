@@ -4474,11 +4474,11 @@ class SchedulerEngine(
      * PRD §15 (20s look-away) manual redo: re-run the 20s pause now, superseding any look-away cue still
      * sounding or pending. Mirrors the old `restartLookAway` in App.kt (the cue scope is now [scope]).
      *
-     * **The period is written when the break ENDS, not here** ([SchedulerIntent.RecordConductedBreak]). The
-     * look-away is the one break the app conducts, so a press that writes at once would put a break into the
-     * past before it happened. Recording only on completion is what makes both §15 rules true: a run that did
-     * not finish (this press superseding the previous one, the app stopping) leaves no trace at all, and the
-     * one that did finish stays drawn exactly where it happened.
+     * **The period is written AT THE PRESS** ([SchedulerIntent.RecordConductedBreak]), on [press, press + 20 s]: the
+     * press is the user's edit, and the line is modified only by the user, the mode rules, the generated script and the
+     * memory limit managers (`docs/scheduler/scheduler_requirements.md`). Until 2026-12-04 it was written once the
+     * break ended, by the engine, into the past — and an interrupted run left no trace. Now a newer press replaces
+     * the one it interrupts (the reducer), and a run the app stopped in stays: the chip went on through it.
      *
      * While it runs, the automatic occurrence it stands in for must not announce itself as well — the placed
      * period is still a crossable boundary — so [launchCueSweep] swallows look-away starts for as long as
@@ -4510,6 +4510,15 @@ class SchedulerEngine(
             val startedAt = clock.nowMillis()
             // The break machine the line carries starts it: a look-away falling due while it runs joins it.
             conductBreak(startedAt)
+            // The press IS the user's edit (`docs/scheduler/scheduler_requirements.md`: the line is modified only by
+            // the user, the mode rules, the generated script and the memory limit managers): the break is put on the
+            // line at once, on [press, press + 20 s], ahead of the chip — never written into the past once it ended.
+            // A newer press replaces the one it interrupts (the reducer); the app stopping mid-run leaves it there,
+            // the chip having gone on moving through it.
+            vm.dispatch(
+                SchedulerIntent.RecordConductedBreak(lookAway.title, startedAt, startedAt + lookAway.durationMillis),
+            )
+            requestReschedule(startedAt)
             notifyUser(
                 org.example.project.scheduler.state.NotificationTitles.SCREEN_BREAK,
                 screenBreakNotificationBody(st, lookAway.title, startedAt, startedAt + lookAway.durationMillis),
@@ -4523,22 +4532,6 @@ class SchedulerEngine(
                     if (speed > 0.0) ((resumeAt - clock.nowMillis()).toDouble() / speed).toLong() else Long.MAX_VALUE
                 delay(remainingReal.coerceIn(1L, LOOK_AWAY_RESUME_POLL_MILLIS))
             }
-            // It happened, wholly — so it is recorded as what it was: 20 seconds of "no task allowed" ending
-            // here, marked as a dynamic period the app CONDUCTED (`TaskPanel.conductedBreak`). That mark is
-            // what makes the README's first bar fire — no 20 s period in the twenty minutes after it — since
-            // that bar keys on a dynamic *period* and the other two on a rest *stretch* far longer than this.
-            // Nothing else is needed and nothing else is written, and the calendar draws it because it is a
-            // real panel. A run that was interrupted
-            // never reaches here, so it leaves no trace at all — the same asymmetry as before, now by
-            // construction rather than by an anchor that only moves on completion.
-            vm.dispatch(
-                SchedulerIntent.RecordConductedBreak(
-                    lookAway.title,
-                    resumeAt - lookAway.durationMillis,
-                    resumeAt,
-                ),
-            )
-            requestReschedule(clock.nowMillis())
             announceResumeWork()
         }
     }

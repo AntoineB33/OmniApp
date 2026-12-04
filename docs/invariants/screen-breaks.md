@@ -259,19 +259,21 @@ persisted keys.
 - **"Look away now" is a conducted 20 s break started on the machine the line carries** (`SchedulerEngine.conductBreak`
   → `SchedulerDomain.conductScreenBreak` → `BreakMachine.conduct`): a look-away falling due while it runs joins it (the
   chain rule) and it bars the next one for twenty minutes. It is never banked; it is **recorded as a period**
-  (`RecordConductedBreak`) once it completes, marked `TaskPanel.conductedBreak` — load-bearing, since the first bar keys
-  on a dynamic PERIOD. A superseded one leaves no trace.
+  (`RecordConductedBreak`) **at the press**, on [press, press + 20 s], marked `TaskPanel.conductedBreak` — load-bearing,
+  since the first bar keys on a dynamic PERIOD. The press is a user edit: only the user, the mode rules, the generated
+  script and the memory limit managers modify the line (`docs/scheduler/`), so the engine never writes it into the past
+  once it ended (2026-12-04). A newer press replaces the one it interrupts, whole (two touching 20 s breaks would be one
+  stretch longer than 20 s); one the app stopped in stays. The press re-plans (`requestReschedule`).
 - **A conducted look-away IS a 20 s screen break** (2026-10-03): its kind is "20s screen break" (`PeriodKinds.BREAK_20S`;
   one an older build recorded as `inactivity` is healed by `TaskPanel.restrictiveKind`), it lays its "no screen" — and
   through it the layers — like a drawn break (`SchedulerDomain.statedKindRegions`), and **no work is recorded inside it**:
   every banking cuts it out by `breakRefusedRanges`, exactly as it cuts the banked breaks (`appendRecordOutsideNoScreen`),
-  and what was banked across it before it ended is cut when it is recorded, AFTER the vanished look-away it replaced is
-  bridged (`SchedulerDomain.withWorkOutOfBreaks`, also the decode heal). Account 3 at 11:27:36 showed a task panel
+  and what was banked across it is cut when it is recorded (`SchedulerDomain.withWorkOutOfBreaks`, also the decode
+  heal). Account 3 at 11:27:36 showed a task panel
   inside one, with no "no screen" and no layer (`ConductedBreakIsABreakTest`).
-- **A look-away the conducted break makes vanish is replaced by the task on both its sides** (user spec 2026-09-27): what
-  vanished is a break the plan was cut around that STARTS between the press and its end, that the line did not bank and
-  that the machine no longer places (`SchedulerDomain.vanishedPastBreaks`). When ONE task's boxes touch both edges, the
-  task fills it, in the reduction of `RecordConductedBreak` and nowhere else. A break that began before the press happened.
+- **A look-away the conducted break makes vanish leaves its gap to the re-plan** (2026-12-04). The bridge that filled it
+  with the task on both its sides (user spec 2026-09-27, `vanishedPastBreaks`) is gone: it banked task records behind
+  the chip, a writer `docs/scheduler/` does not allow, and ahead of the chip it was a second copy of the generator.
 - **The idle check at the line REPORTS, it never re-plans** (`SchedulerDomain.planMismatchAtLine`,
   `SchedulerEngine.guardPlanAtLine`), and runs only at an armed trigger (a machine transition, a plan panel's end).
 - The **end** of a break is a notification, not only a voice cue (§ *The Notifications switch* below).

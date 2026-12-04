@@ -464,9 +464,10 @@ synced.
 ## The past is a recorded fact
 
 A break the app **conducted** — only the 20-s look-away is ever conducted — is recorded as a period
-(`SchedulerIntent.RecordConductedBreak`) where it happened. Only on completion: a manual "Look away now" that
-was superseded by a second press, or that the app stopped mid-run, leaves no trace at all. That asymmetry is
-now structural rather than a property of an anchor that only moves on completion.
+(`SchedulerIntent.RecordConductedBreak`) where it happened. Until 2026-12-04 only on completion (a superseded or
+stopped run left no trace); since then **at the press**, as the user edit it is — `docs/scheduler/` lets only the
+user, the mode rules, the generated script and the memory limit managers modify the line, so the engine may not write
+it behind the chip once it ended. A newer press replaces the one it interrupts.
 
 Everything else in the past is simply the placement asked about a window that has already gone by — the bars
 are deterministic over the recorded environment, so the past placement *is* the placement, asked **at the

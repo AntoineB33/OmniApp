@@ -4396,67 +4396,6 @@ object SchedulerDomain {
     private const val BANKED_BREAK_MAX_REACH_MILLIS: Long = 24L * 60L * 60L * 1000L
 
     /**
-     * The breaks the plan was cut around that **never happened** — those [plan]'s last fill placed to START in
-     * `[fromMillis, nowMillis)` (the press of a "Look away now" to its end; one straddling the line included) that the
-     * line did not bank ([frozen]) and that the break machine, read off [after], no longer places either. A break that
-     * began before the press happened, whatever came after it. A "Look away now" is the
-     * case this exists for: the conducted break re-anchors the bars, the look-away the plan had left a hole for joins
-     * it and is never entered, and the hole stays behind. `SchedulerReducer`'s bridge fills such a hole with the task on
-     * both its sides.
-     */
-    fun vanishedPastBreaks(
-        plan: SchedulerState,
-        after: SchedulerState,
-        frozen: FrozenScreenBreaks?,
-        fromMillis: Long,
-        nowMillis: Long,
-        mode: Int = DynamicPeriods.MODE_AT_SCREEN,
-        timeZone: TimeZone = TimeZone.currentSystemDefault(),
-    ): List<TaskTimeRange> {
-        val banked = frozen?.breaks.orEmpty()
-        val candidates =
-            plan.panels.asSequence()
-                .filter { it.screenBreak && !isDraggedScreenBreak(it) }
-                .filter { it.startEpochMillis in fromMillis until nowMillis }
-                .filter { p -> banked.none { it.startMillis < p.endEpochMillis && p.startEpochMillis < it.endMillis } }
-                .toList()
-        if (candidates.isEmpty()) return emptyList()
-        val env = breakEnvironment(after, nowMillis, nowMillis + DYNAMIC_PLACEMENT_LOOKBACK_MILLIS, timeZone, mode = mode, frozen = frozen, tasks = emptyList())
-        val still = screenBreakPanels(after.screenBreaks, nowMillis, nowMillis + DYNAMIC_PLACEMENT_LOOKBACK_MILLIS, env.periods, mode, frozen)
-            .map { it.title to it.startEpochMillis }.toSet()
-        return candidates.filter { (it.title to it.startEpochMillis) !in still }
-            .map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
-            .distinct()
-            .sortedBy { it.startEpochMillis }
-    }
-
-    /**
-     * How far apart a task's box may end before a vanished break (or start after it) and still count as
-     * **touching** its edge: exactly the one millisecond the half-open form of a dragged break moves an edge by
-     * (`]line; line + d]`, [BreakMachine.Placed.coveredFromMillis]) — the one way two readings of the same edge
-     * differ. It was a whole second ("far below anything the calendar can draw"), which is a tolerance standing where
-     * the representation says the exact figure; a box that ends further from the break than that does not touch it.
-     */
-    const val BREAK_EDGE_TOLERANCE_MILLIS: Long = 1L
-
-    /**
-     * The task a vanished break's hole belongs to: the ONE task whose calendar boxes
-     * ([calendarBoxesOfTask] — a banked record, or a panel not yet banked) end at the hole's start AND start at
-     * its end, each within [BREAK_EDGE_TOLERANCE_MILLIS]. Null when the two edges are two different tasks, or
-     * nothing — then the hole is not "the same task on both sides" and stays what it is.
-     */
-    fun taskTouchingBothEdges(state: SchedulerState, hole: TaskTimeRange): TaskId? {
-        fun near(a: Long, b: Long) = kotlin.math.abs(a - b) <= BREAK_EDGE_TOLERANCE_MILLIS
-        val before = HashSet<TaskId>()
-        val after = HashSet<TaskId>()
-        for ((taskId, boxes) in calendarBoxesByTask(state)) {
-            if (boxes.any { near(it.endEpochMillis, hole.startEpochMillis) }) before += taskId
-            if (boxes.any { near(it.startEpochMillis, hole.endEpochMillis) }) after += taskId
-        }
-        return (before intersect after).singleOrNull()
-    }
-
-    /**
      * The three the README names, read off the account's [ScreenBreak] list: a label (its role among the
      * three), how long it lasts, and its own recurrence bar — which is exactly [ScreenBreak.intervalMillis],
      * already 20 min / 1 h / 2 h in [DEFAULT_SCREEN_BREAKS].

@@ -189,6 +189,34 @@ until `ruleline` covered what it did, then went (step 7). Order, from the depend
      `sync-and-accounts.md`, `server-quota.md`), the user's live data. Each is its own stage, measured on the real
      account the same way before it replaces anything.
 
+## 2026-12-04: the four writers
+
+User: *"I want docs\scheduler\ to be strictly satisfied"*, then, pointing at *"The state of the line can be modified
+only by the user, the mode rules, the "generated script" and the memory limit managers"*: *"go on"*. An audit of who
+writes the line found writers outside the four. Each is a stage; each is removed by routing it through one of the four,
+never by a fifth writer beside them.
+
+1. **"Look away now" written into the past once it ended** (`RecordConductedBreak` from the engine at the run's end)
+   — **done 2026-12-04**: the press is the user's edit, recorded at the press on [press, press + 20 s]; a newer press
+   replaces the one it interrupts. With it went the vanished-break bridge (`withVanishedBreaksBridged`,
+   `vanishedPastBreaks`), which banked task records behind the chip.
+2. **A break dragged by hand also changes past work** (`FillVacatedBreak`, `ClearWorkUnderBankedBreak` after
+   `placeBreakByHand`): the drag is the user's edit, but filling the gap with the neighbouring task is a choice of the
+   engine's, and "the fewest older elements are changed".
+3. **The frozen past moved by the break machine**: `rebuildScreenBreaksFromHistory` re-derives breaks behind the chip
+   when history is rewritten. Behind the chip only a user edit may change what stands.
+4. **Inactivity bands written by the server** (`derive_pauses`, ADR on server-derived pauses), and, in
+   `docs/scheduler/`, "inactivity" is where there is no task — not where no device is active. To be read as the mode
+   history the mode rules lay at the chip, under its own kind.
+5. **The calendar draws what no published script holds**: the breaks ahead (`breaksTheLineWillMeet` at drawing time)
+   and the far plan (`display-hot-path.md`, "never stored in `state.panels`"). The instantaneous scheduler must
+   *publish* a generated script; what is drawn must be the line.
+6. **Rewrites with no named writer**: `MaterializePastSleep` at a sleep's end, the decode heals, the sync merge. Each is
+   to be shown equal to one of the four (a user edit replayed, a memory manager) or removed.
+
+The end of the road is the line as the reduction of the four writers' edits (`ruleline/`), with a test that fails when
+anything else changes it; the stages above shrink the gap on the live scheduler until then.
+
 Where the two requirement files differ, OmniApp's is the one to satisfy; the reference's `requirement.md` still has the
 older wording of 2026-11-28's edits (positions over the reals; an "or" decided leftmost only when no optimization goal
 breaks the tie; randomness allowed in optimization; the switch to small intervals after N ε-steps or a cycle) and of the

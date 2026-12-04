@@ -16,21 +16,17 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * PRD §15, the manual "Look away now" (`SchedulerEngine.restartLookAway`): what a screen break leaves behind
- * on the calendar is decided by the ANCHOR, and the anchor is an END — so it may only move when a break
- * really finished.
- *
- * The bug this pins: the press stamped `i.e. an END at the break's START. That drew a
- * 20-s break over the 20 s BEFORE the manual one (the run it had just interrupted, offset by however late the
- * press came), and the manual break itself — the one that actually happened — was never drawn at all, since
- * nothing moved the anchor when it finished.
+ * PRD §15, the manual "Look away now" (`SchedulerEngine.restartLookAway`), under `docs/scheduler/`: the press is a user
+ * edit, so its 20 s break is on the line AT THE PRESS, on [press, press + 20 s] — never written into the past by the
+ * engine once it ended. A newer press replaces the one it interrupts, whole: two 20 s breaks that touch would be one
+ * stretch longer than 20 s.
  */
 class ManualLookAwayTest {
     private val SEC = 1_000L
     private val MIN = 60 * SEC
 
     @Test
-    fun a_manual_look_away_is_recorded_when_it_ENDS_and_the_run_it_interrupted_is_erased() = runTest {
+    fun a_manual_look_away_is_on_the_line_at_the_press_and_a_newer_press_replaces_it() = runTest {
         val origin = 5L * 24 * 60 * 60 * 1_000
         val scheduler = testScheduler
         val clock = object : AppClock {
@@ -68,38 +64,35 @@ class ManualLookAwayTest {
             }
         fun messages() = vm.state.value.notificationLog.map { it.message }
 
-        // The press announces the break — and records nothing. A break that just started has not happened.
+        // The press announces the break and puts it on the line at once, ahead of the chip.
         engine.restartLookAway()
         runCurrent()
         assertEquals(listOf("look 20 feet away"), messages())
-        assertTrue(conducted().isEmpty(), "nothing is written into the past on the press")
+        assertEquals(listOf(origin to origin + 20 * SEC), conducted().map { it.startEpochMillis to it.endEpochMillis })
 
-        // 8 s in, press again: the run in progress is superseded and never finishes.
+        // 8 s in, press again: the newer press wins, and the break it interrupts gives way whole.
         advanceTimeBy(8 * SEC)
         runCurrent()
         val manualStart = clock.nowMillis()
         engine.restartLookAway()
         runCurrent()
         assertEquals(listOf("look 20 feet away", "look 20 feet away"), messages())
+        assertEquals(
+            listOf(manualStart to manualStart + 20 * SEC),
+            conducted().map { it.startEpochMillis to it.endEpochMillis },
+            "the interrupted press gave way to the newer one",
+        )
 
-        // Past the interrupted run's would-be end (origin + 20 s) it is still nowhere: it is erased, not
-        // half-drawn, and it did not announce "resume your work" either.
+        // Past the interrupted run's would-be end it did not announce "resume your work".
         advanceTimeBy(13 * SEC)
         runCurrent()
-        assertTrue(conducted().isEmpty(), "an interrupted look-away leaves no trace")
         assertTrue(messages().none { it == "Resume your work" })
 
-        // The second one runs its full 20 s. NOW it is recorded, exactly where it happened.
+        // The second one runs its full 20 s; the line is what the press made it.
         advanceTimeBy(8 * SEC)
         runCurrent()
         assertEquals("Resume your work", messages().last())
-        assertTrue(
-            conducted().any { it.startEpochMillis == manualStart && it.endEpochMillis == manualStart + 20 * SEC },
-            "the conducted break is recorded where it happened: ${conducted().map { it.startEpochMillis }}",
-        )
-        // Not the interrupted run, and not the 20 s before the press (the old anchor-at-the-start bug).
-        assertTrue(conducted().none { it.startEpochMillis == origin })
-        assertTrue(conducted().none { it.startEpochMillis == manualStart - 20 * SEC })
+        assertEquals(listOf(manualStart to manualStart + 20 * SEC), conducted().map { it.startEpochMillis to it.endEpochMillis })
         // And it bars the next 20 s period for twenty minutes, by the README's own rule — no anchor needed.
         val next = SchedulerDomain.nextScreenBreakStartMillis(
             vm.state.value.screenBreaks,

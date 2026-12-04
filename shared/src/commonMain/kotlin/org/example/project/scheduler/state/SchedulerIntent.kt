@@ -461,8 +461,9 @@ sealed interface SchedulerIntent {
      * timeline for the recurrence bars to read as the rest stretch it is. So it needs no anchor and no rule
      * of its own — the next 20 s period is barred for twenty minutes after it by the ordinary bar.
      *
-     * Recorded only when the break RAN TO ITS END. One that was interrupted (the user pressed again, or the
-     * app stopped) never reaches this intent and leaves no trace, which is the asymmetry §15 asks for.
+     * Recorded AT THE PRESS, ahead of the line: the press is a user edit, and only the user, the mode rules, the
+     * generated script and the memory limit managers modify the line (`docs/scheduler/`). A newer press replaces
+     * the one it interrupts; one the app stopped in stays (2026-12-04 — until then it was written once it ended).
      *
      * A recorded fact about the past, like a task record: authoritative, persisted and synced, and — like
      * every other write to the record — outside the Undo/Redo history.
