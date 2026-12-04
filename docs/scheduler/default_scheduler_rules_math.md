@@ -10,24 +10,24 @@ Locked = "no computer unlocked" and "no phone unlocked"
 chip // the position of the "now line" chip when the rule is read
 
 - ("no computer unlocked" or "not on computer") and ("no phone unlocked" or "not on phone") ↔ "no screen"
-- "20s break" → "20s break" on [l, l + 20s] and no "20s break" at l + 20s + ε
-- "5min break" → "5min break" on [l, l + 5min] and no "5min break" at l + 5min + ε
-- "15min break" → "15min break" on [l, l + 15min] and no "15min break" at l + 15min + ε
+- "20s break" → "20s break" on [l, l + 20s] and end of "20s break" at l + 20s
+- "5min break" → "5min break" on [l, l + 5min] and end of "5min break" at l + 5min
+- "15min break" → "15min break" on [l, l + 15min] and end of "15min break" at l + 15min
 - (−∞ or end of ("20s break" for ≥ 20s)) and no ("20s break" for ≥ 20s) on (p, p + 20min] →
   let t = first x ≥ p + 20min for "20s break" from x where not Locked at x;
   "20s break" from t
 - (end of ("5min break" for ≥ 5min) or end of ("no screen" for ≥ 15min)) and no ("5min break" for ≥ 5min or "no screen" for ≥ 15min) on (p, p + 1h] →
   let t = first x ≥ p + 1h for "5min break" from x;
-  if Locked at t − ε then
-    let u = first x ≥ l(Locked, t − ε) for "5min break" from x;
+  if Locked just before t then
+    let u = first x ≥ l(Locked, t) for "5min break" from x;
     if "15min break" at u then nothing
-    else if Locked at u − ε then "5min break" from u and no "5min break" at chip
+    else if Locked just before u then "5min break" from u and no "5min break" at chip
     else "5min break" from u
   else "5min break" from t
 - end of ("no screen" for ≥ 15min) and no ("no screen" for ≥ 15min) on (p, p + 2h] →
   let t = first x ≥ p + 2h for "15min break" from x;
-  if Locked at t − ε then
-    let u = first x ≥ l(Locked, t − ε) for "15min break" from x;
+  if Locked just before t then
+    let u = first x ≥ l(Locked, t) for "15min break" from x;
     "15min break" from u
   else "15min break" from t
 - "sleep" → "no screen"
