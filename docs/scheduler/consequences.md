@@ -22,12 +22,12 @@ This file compiles answers to questions about the requirements. Those answers do
 - Read the sentences of the requirements together before calling one a flaw: another sentence often bounds it.
 - Leaving a concept undefined (where 0 is, how to compare infinite amounts, how changes are counted) is not a flaw: it doesn't limit the program.
 - Very fast changes can trigger fast re-runs that don't let time for a single run to publish a new generated script.
-- An interval in the past always satisfies the constraints, since one of them is the frozen past constraint.
+- An interval in the past always satisfies the constraints, since the generated script can't change what is on the left of the now line.
 - The choice order ("closest to 0 first", "leftmost operand") can't get stuck: a choice that would leave a rule unsatisfiable anywhere on the line can't be chosen.
 - A user edit, a mode rule or a generated script allow the element rules to take effect on the line.
 - The mode at the chip can be the combination of the states of all devices.
 - The two schedulers are two rules generators.
-- The requirements don't forbid an optimizer that sees a timeline scattered in discrete points and then wrap it in a real numbers timeline.
-- Strictly satisfying docs\scheduler\ doesn't prevent the user to add context-switching costs, transition buffers, or one-off deadlines in the optimization goals.
-- If having a general formal-methods engine is impossible to optimize, then an ultra-fast engine for the default rules and a not optimized one for user customized rules satisfies the requirements.
-- The pace of the big scheduler shouldn't drag down performance (10 seconds is a lot of time already).
+- The requirements don't forbid an optimizer that sees a timeline scattered in discrete points and then wraps it in a real numbers timeline.
+- Strictly satisfying docs\scheduler\ doesn't prevent the user from adding context-switching costs, transition buffers, or one-off deadlines in the optimization goals.
+- If having a general formal-methods engine is impossible to optimize, then an ultra-fast engine for the default rules and an unoptimized one for user customized rules satisfies the requirements.
+- The minimum pace of the big scheduler isn't supposed to drag down performance (10 seconds is a lot of time already).

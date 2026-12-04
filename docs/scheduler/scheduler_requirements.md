@@ -70,7 +70,7 @@ Example:
 
 A set of rules that is impossible to satisfy is refused. If the rules imply to put something at infinity, it is considered possible. Some possible sets of rules are refused too, as this problem is undecidable in general.
 
-The state of the line can be modified only by the user, the mode rules, the "generated script" and the memory limit managers.
+The state of the line can be modified only by the user, the mode rules, the "generated script", the memory limit managers and the syncing between devices.
 
 The "rules generator" takes the current state of the line, the current generated script and the chip's position and produces a "generated script" to solve optimization problems and satisfy constraints.
 A generated script must never:
@@ -114,7 +114,7 @@ Now the line is empty again.
 Every calculation, except for the run of the rules generator, must be considered instantaneous for the state of the line. If the user does an edit that takes time to compute, then when done the state of the line is shown as if the edit was instantaneous. During the calculation, the display of the line doesn't stop and continues to update smoothly, then when it is complete it updates as if the calculation happened instantly. For example, the user changes a mode that must cut the element the chip was pushing forward, but it takes time. So the chip continues to push the element forward, and when the calculation is done, the element has a hole behind the chip as if it started to cut the element at the chip's position when the mode was changed.
 For the rules generator however, when a new generated script is published, it is applied and doesn't revert the display. When the rules generator starts, it takes a snapshot of the current state of the line and the chip's position, and uses it to compute the generated script.
 
-To not hit memory limits, information gets deteriorated or removed, starting from the most useless data. It can even deteriorate some features like the edit replay, in which case some pop-ups window can offer the user alternatives to avoid exceeding memory limits.
+To not hit memory limits, information gets deteriorated or removed, starting from the most useless data. It can even deteriorate some features like the edit replay, in which case some pop-up windows can offer the user alternatives to avoid exceeding memory limits.
 
 
 
