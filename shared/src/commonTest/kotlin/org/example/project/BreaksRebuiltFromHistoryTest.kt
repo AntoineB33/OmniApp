@@ -34,10 +34,11 @@ class BreaksRebuiltFromHistoryTest {
         val carried = machine(DynamicPeriods.LABEL_20S to T0 + 5 * MIN, DynamicPeriods.LABEL_5MIN to T0 + HOUR - 10 * MIN)
         val rebuilt = BreakMachine.rebuildFromHistory(carried, emptyList(), specs, banked)
         assertEquals(listOf(T0 - HOUR), BreakMachine.duesOf(rebuilt)[DynamicPeriods.LABEL_5MIN])
-        // Due behind the line: the line enters it where it stands.
+        // Due behind the line, at a screen: it is held at the line where it stands.
         val events = ArrayList<BreakMachine.Event>()
-        BreakMachine.advance(rebuilt, T0, emptyList(), specs, events)
-        assertEquals(listOf(T0), events.filterIsInstance<BreakMachine.Event.Started>().filter { it.label == DynamicPeriods.LABEL_5MIN }.map { it.startMillis })
+        val after = BreakMachine.advance(rebuilt, T0, emptyList(), specs, events)
+        assertEquals(listOf(DynamicPeriods.LABEL_5MIN), events.filterIsInstance<BreakMachine.Event.Owed>().map { it.label })
+        assertEquals(listOf(DynamicPeriods.LABEL_5MIN), BreakMachine.dragsOf(after).map { it.label })
     }
 
     /**

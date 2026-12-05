@@ -51,7 +51,9 @@ class CueSweepOrderingTest {
         val transitions =
             events(sides, 4 * HOUR).mapNotNull {
                 when (it) {
-                    is BreakMachine.Event.Started -> it.startMillis
+                    is BreakMachine.Event.Started -> it.startMillis.takeUnless { _ -> it.fromDrag }
+                    // A pose falling due at a line at a screen is held there, and announced where it fell due.
+                    is BreakMachine.Event.Owed -> it.dueMillis
                     else -> null
                 }
             }

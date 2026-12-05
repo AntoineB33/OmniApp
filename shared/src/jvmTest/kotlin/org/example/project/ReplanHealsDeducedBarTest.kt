@@ -86,8 +86,8 @@ class ReplanHealsDeducedBarTest {
             // The rule-change collector's first run re-plans after its debounce (real time on this scope).
             val deadline = System.currentTimeMillis() + 20_000
             // History makes the 5-min break due an hour after the last one — behind the line — so the rebuild drops the
-            // carried hold-off and the line enters it at once (no pose is dragged: default_scheduler_rules.md).
-            fun entered() = engine.frozenBreaks.value?.breaks?.any { it.label == DynamicPeriods.LABEL_5MIN && it.startMillis >= line } == true
+            // carried hold-off and the line, at a screen, holds it at once.
+            fun entered() = engine.frozenBreaks.value?.machine?.let { m -> BreakMachine.dragsOf(m).any { it.label == DynamicPeriods.LABEL_5MIN } } == true
             while (!entered()) {
                 assertTrue(
                     System.currentTimeMillis() < deadline,
@@ -95,7 +95,6 @@ class ReplanHealsDeducedBarTest {
                 )
                 Thread.sleep(20)
             }
-            assertTrue(engine.frozenBreaks.value?.machine?.drag == null, "nothing is dragged")
         } finally {
             scope.cancel()
         }

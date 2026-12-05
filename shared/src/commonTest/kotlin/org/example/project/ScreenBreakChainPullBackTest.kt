@@ -146,10 +146,10 @@ class ScreenBreakChainPullBackTest {
         val events = ArrayList<Event>()
         walkAway(dues, 20 * MIN, MODE_AWAY, 31 * MIN, chains = period, events = events)
         assertEquals(listOf(DynamicPeriods.LABEL_15MIN), events.filterIsInstance<Event.Started>().map { it.label }, "$events")
-        // Not pulled (no lock at t or t − ε): both start at their one instant.
+        // Not pulled (no lock at t or t − ε): both start at their one instant (on the path taking each pose where it falls).
         val free = ArrayList<Event>()
         val both = mapOf(DynamicPeriods.LABEL_5MIN to listOf(10 * MIN), DynamicPeriods.LABEL_15MIN to listOf(10 * MIN))
-        BreakMachine.advance(BreakMachine.initial(0L, specs).copy(dues = both), 11 * MIN, emptyList(), specs, free)
+        BreakMachine.advance(BreakMachine.initial(0L, specs).copy(dues = both), 11 * MIN, emptyList(), specs, free, BreakMachine.Policy.TAKE_POSES)
         assertEquals(setOf(DynamicPeriods.LABEL_5MIN, DynamicPeriods.LABEL_15MIN), free.filterIsInstance<Event.Started>().map { it.label }.toSet())
     }
 
@@ -245,11 +245,35 @@ class ScreenBreakChainPullBackTest {
             return record!!.breaks.filter { it.label in poseLabels && it.startMillis >= t0 }
         }
         // (Not mode 2 held for hours: every device shut that long is itself 15 minutes of "no screen" in each pose's
-        // window, so the rules place none — `a_pose_falling_due_while_every_device_is_shut_for_15_minutes_is_not_placed`.)
-        for (mode in listOf(MODE_AT_SCREEN, MODE_ON_BREAK)) {
+        // window, so the rules place none — `a_pose_falling_due_while_every_device_is_shut_for_15_minutes_is_not_placed`.
+        // Nor mode 1 held for hours: a device in use holds each pose at the line, owed until the line leaves the screen.)
+        for (mode in listOf(MODE_ON_BREAK)) {
             val elapsed = banked(mode)
             assertTrue(elapsed.isNotEmpty(), "mode $mode: the poses are banked where they happened")
             assertTrue(elapsed.all { it.endMillis - it.startMillis in setOf(5 * MIN, 15 * MIN) }, "each keeps its length")
         }
+    }
+
+    @Test
+    fun a_line_at_a_screen_owes_a_pose_and_takes_it_where_it_leaves_the_screen() {
+        val t0 = 1_700_000_000_000L
+        val breaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS
+        val poseLabels = setOf(DynamicPeriods.LABEL_5MIN, DynamicPeriods.LABEL_15MIN)
+        var record: FrozenScreenBreaks? =
+            FrozenScreenBreaks(listOf(BankedBreak(DynamicPeriods.LABEL_15MIN, t0 - 30 * MIN, t0 - 15 * MIN)), t0 - 15 * MIN, t0 - 15 * MIN)
+        var t = t0
+        // At a screen for two hours: the 5min break (due an hour after the 15min one) and the 15min one (two hours after
+        // it) are owed, never banked.
+        while (t <= t0 + 2 * HOUR) {
+            record = SchedulerDomain.stepScreenBreaks(breaks, record, t, emptyList(), MODE_AT_SCREEN).record
+            t += MIN
+        }
+        assertTrue(record!!.breaks.none { it.label in poseLabels && it.startMillis >= t0 }, "nothing taken at a screen: ${record.breaks}")
+        assertEquals(poseLabels, BreakMachine.dragsOf(record.machine!!).map { it.label }.toSet(), "both poses are owed")
+        // The user walks away: the 15min break is taken where the line left the screen, whole, and the 5min break that
+        // ends up at that position with it is cancelled (`if "15min break" at u then nothing`).
+        val away = SchedulerDomain.stepScreenBreaks(breaks, record, t, emptyList(), MODE_ON_BREAK).record
+        val taken = away.breaks.single { it.label in poseLabels && it.startMillis >= t0 }
+        assertEquals(Triple(DynamicPeriods.LABEL_15MIN, t, t + 15 * MIN), Triple(taken.label, taken.startMillis, taken.endMillis))
     }
 }

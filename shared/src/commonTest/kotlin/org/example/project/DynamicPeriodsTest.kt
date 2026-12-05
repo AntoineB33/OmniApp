@@ -163,12 +163,12 @@ class DynamicPeriodsTest {
     // ----- the t_p modes, as the app reads them --------------------------------------------------
 
     @Test
-    fun mode_one_enters_a_pose_where_it_falls() {
-        // The 5 and 15 minute breaks carry no mode condition: nothing drags them.
+    fun mode_one_holds_a_pose_at_the_line() {
+        // The mode rules at the chip win: in mode 1 the chip has no "no screen", so a pose due there gives way — held at
+        // the line (`]line; line + d]`), never entered at a screen.
         val (record, _) = walkLine(NOW, NOW + 70 * MIN)
-        assertTrue(record!!.breaks.any { it.label == DynamicPeriods.LABEL_5MIN && it.startMillis == NOW + HOUR }, "${record.breaks}")
-        val drawn = SchedulerDomain.screenBreakPanels(breaks, NOW + 70 * MIN, NOW + 2 * HOUR, emptyList(), frozen = record)
-        assertTrue(drawn.none { SchedulerDomain.isDraggedScreenBreak(it) }, "$drawn")
+        assertTrue(record!!.breaks.none { it.label == DynamicPeriods.LABEL_5MIN && it.startMillis >= NOW }, "${record.breaks}")
+        assertTrue(BreakMachine.dragsOf(record.machine!!).any { it.label == DynamicPeriods.LABEL_5MIN }, "${record.machine}")
     }
 
     @Test

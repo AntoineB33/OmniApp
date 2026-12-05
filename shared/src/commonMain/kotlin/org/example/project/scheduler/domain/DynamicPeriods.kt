@@ -52,8 +52,9 @@ object DynamicPeriods {
      * `t_p` mode 1: *"$t_p$ must not be covered by the period 'no on-screen task'"* — the user is at the
      * screen, so a POSE the line reaches is pushed ahead of it and never happens until it is taken.
      *
-     * The 20 s look-away is not dragged here ([BreakMachine.State.drag] holds it only in mode 2): the line enters it and is in [MODE_ON_BREAK] for its
-     * twenty seconds ([BreakMachine.effectiveMode]), and it stays on the timeline behind the line.
+     * A pose falling due here is held at the line ([BreakMachine.Event.Owed]) until the line leaves the screen. The 20 s
+     * look-away is not ([BreakMachine.State.drag] holds it only in mode 2): the line enters it and is in [MODE_ON_BREAK]
+     * for its twenty seconds ([BreakMachine.effectiveMode]), and it stays on the timeline behind the line.
      */
     const val MODE_AT_SCREEN: Int = 1
 

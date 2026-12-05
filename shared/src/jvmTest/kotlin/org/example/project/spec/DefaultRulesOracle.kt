@@ -17,6 +17,11 @@ package org.example.project.spec
  *    (it is "not on computer" and "not on phone").
  *  - **"no screen"** is everything Locked plus the 20s breaks (`"20s break" → "not on computer" and "not on phone"`, which
  *    with the first rule's `↔` is "no screen").
+ *  - **The chip at a screen** (`scheduler_requirements.md`, the mode rules): while a device is in use there is neither "no
+ *    computer unlocked" nor "not on computer" at the chip — so no "no screen", whatever was laid ahead; only a 20s break
+ *    (`"not on computer" … if a 20s break is at the chip`) may be there. So a line still at a screen when it reaches
+ *    something Locked ahead is not in it, and `minimize "inactivity"` (the first goal) wants it on a task: the plan must
+ *    name one for that line ([Line.lineRuns]) wherever a task can be (the account has one, [Line.anyTask]).
  *  - Positions are milliseconds; two positions within [TOLERANCE_MILLIS] are the same (the app works in whole seconds).
  */
 internal object DefaultRulesOracle {
@@ -47,6 +52,13 @@ internal object DefaultRulesOracle {
         val beforeBeds: List<Span>,
         /** Each planned run of a task: who, where, and whether the task may be in "no screen" (its tree rules). */
         val tasks: List<TaskRun> = emptyList(),
+        /**
+         * Where the plan names a task for a line still at a screen: every run drawn, and every stretch a run is held at the
+         * line (absent from the drawing until the line gets there). Null: not read (a case about the breaks alone).
+         */
+        val lineRuns: List<Span>? = null,
+        /** Whether the account has a task that could run at a screen at all (else inactivity is the only answer). */
+        val anyTask: Boolean = false,
     )
 
     data class TaskRun(val title: String, val span: Span, val mayBeWithoutScreen: Boolean, val mayBeInSleep: Boolean)
@@ -209,6 +221,28 @@ internal object DefaultRulesOracle {
                 for (n in sleeps) {
                     val o = minOf(n.end, r.span.end) - maxOf(n.start, r.span.start)
                     if (o > TOLERANCE_MILLIS) out += Violation("task refused sleep planned in it", maxOf(n.start, r.span.start), "\"${r.title}\" overlaps sleep for ${o / 1000} s")
+                }
+            }
+        }
+        // ---- the chip at a screen: on a task, never in what was laid Locked ahead ---------------------------------
+        val lineRuns = line.lineRuns
+        if (lineRuns != null && line.anyTask) {
+            val named = merge(lineRuns + line.breaks20)
+            for (l in locked) {
+                val span = Span(maxOf(l.start, line.now), minOf(l.end, line.until))
+                if (span.length <= TOLERANCE_MILLIS) continue
+                var x = span.start
+                for (r in named) {
+                    if (r.end <= x) continue
+                    if (r.start >= span.end) break
+                    if (r.start - x > TOLERANCE_MILLIS) {
+                        out += Violation("a line at a screen with no task (inactivity at the chip)", x, "${clock(x)}..${clock(r.start)}: Locked ahead, and the plan names no task for a line still at a screen")
+                    }
+                    x = maxOf(x, r.end)
+                    if (x >= span.end) break
+                }
+                if (span.end - x > TOLERANCE_MILLIS) {
+                    out += Violation("a line at a screen with no task (inactivity at the chip)", x, "${clock(x)}..${clock(span.end)}: Locked ahead, and the plan names no task for a line still at a screen")
                 }
             }
         }

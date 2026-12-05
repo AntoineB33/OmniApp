@@ -32,12 +32,18 @@ class BreakMachineTest {
     private val specs = SchedulerDomain.dynamicPeriodSpecs(SchedulerDomain.DEFAULT_SCREEN_BREAKS)
     private fun len(label: String) = specs.first { it.label == label }.durationMillis
 
+    /**
+     * The line moving to [to]. By default it takes each pose where it falls ([BreakMachine.Policy.TAKE_POSES], the path the
+     * plan is built around), so the clauses on WHERE the breaks fall read the same at a screen as away; the line itself
+     * holds a pose at a screen ([BreakMachine.Policy.HOLD]: `a_line_at_a_screen_holds_a_pose_at_the_line…`).
+     */
     private fun run(
         state: BreakMachine.State,
         to: Long,
         chains: List<Span> = emptyList(),
         events: MutableList<Event> = ArrayList(),
-    ): BreakMachine.State = BreakMachine.advance(state, to, chains, specs, events)
+        policy: BreakMachine.Policy = BreakMachine.Policy.TAKE_POSES,
+    ): BreakMachine.State = BreakMachine.advance(state, to, chains, specs, events, policy)
 
     private fun started(events: List<Event>) = events.filterIsInstance<Event.Started>()
 
@@ -78,8 +84,31 @@ class BreakMachineTest {
     }
 
     @Test
-    fun a_line_at_a_screen_enters_a_5min_break_where_it_falls() {
-        // The 5min break carries no mode condition: nothing drags it.
+    fun a_line_at_a_screen_holds_a_pose_at_the_line_and_takes_it_where_it_leaves_the_screen() {
+        // The mode rules at the chip (scheduler_requirements.md): a device in use puts neither "no computer unlocked" nor
+        // "not on computer" there, so no "no screen" and no pose. Mode rules win: the pose gives way at the chip and stands
+        // at `]line; line + 5min]` ("5min break" on [l, l + 5min] from what is left of it) — owed, announced once.
+        val events = ArrayList<Event>()
+        val held = run(withDues(T0, LABEL_5MIN to T0 + HOUR), T0 + HOUR + 3 * MIN, events = events, policy = BreakMachine.Policy.HOLD)
+        assertEquals<List<Event>>(listOf(Event.Owed(LABEL_5MIN, T0 + HOUR)), events)
+        assertEquals(LABEL_5MIN, held.drag?.label)
+        assertEquals(MODE_AT_SCREEN, BreakMachine.effectiveMode(held), "the line is at the screen, never inside the pose")
+        assertEquals(
+            listOf(BreakMachine.Placed(LABEL_5MIN, T0 + HOUR + 3 * MIN, T0 + HOUR + 8 * MIN, openStart = true)),
+            BreakMachine.predict(held, T0 + HOUR + 4 * MIN, emptyList(), specs).filter { it.label == LABEL_5MIN },
+            "drawn ahead of the line",
+        )
+        // The device locks at 1 h 10: the pose is taken there, the first position "no screen" gives it.
+        events.clear()
+        val locked = BreakMachine.switchMode(run(held, T0 + HOUR + 10 * MIN, policy = BreakMachine.Policy.HOLD), MODE_AWAY, emptyList(), specs, events)
+        assertEquals(listOf(Event.Started(LABEL_5MIN, T0 + HOUR + 10 * MIN, T0 + HOUR + 15 * MIN, fromDrag = true)), started(events))
+        assertNull(locked.drag)
+        val after = run(BreakMachine.switchMode(run(locked, T0 + HOUR + 15 * MIN), MODE_AT_SCREEN, emptyList(), specs), T0 + HOUR + 16 * MIN)
+        assertEquals(T0 + HOUR + 15 * MIN + HOUR, BreakMachine.dueOf(after, LABEL_5MIN, emptyList(), specs), "every 5min break: one an hour after it")
+    }
+
+    @Test
+    fun a_line_taking_each_pose_where_it_falls_enters_a_5min_break_there() {
         val events = ArrayList<Event>()
         val s = run(withDues(T0, LABEL_5MIN to T0 + HOUR), T0 + HOUR + 3 * MIN, events = events)
         assertEquals(listOf(Event.Started(LABEL_5MIN, T0 + HOUR, T0 + HOUR + 5 * MIN)), started(events))
@@ -319,10 +348,34 @@ class BreakMachineTest {
 
     @Test
     fun the_plan_for_a_line_staying_at_a_screen_meets_every_break() {
-        val placed = BreakMachine.predict(withDues(T0, LABEL_20S to T0 + 20 * MIN, LABEL_5MIN to T0 + HOUR), T0 + 3 * HOUR, emptyList(), specs)
+        // The plan's path: the line takes each pose where it falls (it holds one only at the screen it is at).
+        val placed = BreakMachine.predict(
+            withDues(T0, LABEL_20S to T0 + 20 * MIN, LABEL_5MIN to T0 + HOUR), T0 + 3 * HOUR, emptyList(), specs, BreakMachine.Policy.TAKE_POSES,
+        )
         assertEquals(listOf(T0 + HOUR, T0 + 2 * HOUR + 5 * MIN), placed.filter { it.label == LABEL_5MIN }.map { it.startMillis })
         assertTrue(placed.count { it.label == LABEL_20S } >= 7, "$placed")
         assertTrue(placed.none { it.openStart })
+    }
+
+    @Test
+    fun two_poses_held_at_a_screen_round_trip_and_a_5min_one_gives_way_to_the_15min_one_where_the_line_leaves() {
+        val hold = BreakMachine.Policy.HOLD
+        val events = ArrayList<Event>()
+        val held = run(withDues(T0, LABEL_15MIN to T0 + HOUR, LABEL_5MIN to T0 + HOUR + MIN), T0 + HOUR + 5 * MIN, events = events, policy = hold)
+        assertEquals(listOf(LABEL_15MIN, LABEL_5MIN), events.filterIsInstance<Event.Owed>().map { it.label })
+        assertEquals(setOf(LABEL_15MIN, LABEL_5MIN), BreakMachine.dragsOf(held).map { it.label }.toSet())
+        val json = Json { ignoreUnknownKeys = true }
+        val back = json.decodeFromString(BreakMachine.State.serializer(), json.encodeToString(BreakMachine.State.serializer(), held))
+        assertEquals(held, back)
+        // An older row, without the field, holds none besides `drag`.
+        val older = json.encodeToString(BreakMachine.State.serializer(), held).replace(Regex(""","moreDrags":\[[^\]]*\]"""), "")
+        assertTrue("moreDrags" !in older, "the fixture must have written the field")
+        assertEquals(emptyList(), json.decodeFromString(BreakMachine.State.serializer(), older).moreDrags)
+        // `if "15min break" at u then nothing`: the line locks, the 15min break starts there and the 5min one is cancelled.
+        events.clear()
+        val locked = BreakMachine.switchMode(held, MODE_AWAY, emptyList(), specs, events)
+        assertEquals(listOf(LABEL_15MIN to T0 + HOUR + 5 * MIN), started(events).map { it.label to it.startMillis })
+        assertTrue(BreakMachine.dragsOf(locked).isEmpty())
     }
 
     @Test

@@ -96,8 +96,10 @@ class ScreenBreakKindTest {
         val rest = TaskPanel("rest/0", null, "No screen", NOW - 30 * MIN, NOW - 5 * MIN, noScreen = true)
         val panels = SchedulerDomain.fillSchedule(state.copy(panels = listOf(rest)), NOW, horizonMillis = NOW + 8 * HOUR, frozenBreaks = anchoredRecord(NOW))
         val bands = metBy(state.copy(panels = listOf(rest)), NOW, NOW + 8 * HOUR, frozen = anchoredRecord(NOW))
+        // What is LAID there: a run held at the line under a pose ([TaskPanel.heldAtLine], the task a line still at a screen
+        // is on while it holds the pose) is never drawn ahead of the line inside it.
         fun workIn(from: Long, to: Long) =
-            panels.filter { it.auto && it.taskId != null && it.startEpochMillis < to && it.endEpochMillis > from }
+            SchedulerDomain.atLine(panels, NOW).filter { it.auto && it.taskId != null && it.startEpochMillis < to && it.endEpochMillis > from }
         val noTask =
             bands.flatMap { SchedulerDomain.screenBreakPeriods(it) }
                 .filter { it.kind == PeriodKinds.INACTIVITY || it.kind == PeriodKinds.BREAK_20S }

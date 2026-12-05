@@ -560,7 +560,8 @@ class SchedulerSchedulerTest {
         // that ended just before the line leaves no pose owed, so the look-aways ahead are real stretches.
         val breaks = metBy(s0, now, now + 4 * HOUR_MS, frozen = record)
         assertTrue(breaks.isNotEmpty(), "the case needs a break to be about")
-        val mine = panels.filter { it.taskId == solo && it.auto }.sortedBy { it.startEpochMillis }
+        // The runs laid: one held at the line under a pose ([SchedulerDomain.isLineBranch]) is not laid there.
+        val mine = panels.filter { it.taskId == solo && SchedulerDomain.isPlanRun(it) }.sortedBy { it.startEpochMillis }
         assertTrue(mine.isNotEmpty())
         // No task panel ever overlaps a break…
         assertTrue(

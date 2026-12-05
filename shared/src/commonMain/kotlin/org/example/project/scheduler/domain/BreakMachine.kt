@@ -52,7 +52,10 @@ import org.example.project.scheduler.domain.DynamicPeriods.Spec
  *   ([lockAt]). Every due of the label falling in one period is met by the period's one break of it ([State.taken]).
  * - The left side, `no ("no screen" for ≥ 15min) on (i, i + gap)`: a pose due in a lock of 15 minutes or more that
  *   started inside the window is not placed — its own end anchors the next due.
- * - The 5min and the 15min breaks carry no mode condition: a line at a screen ENTERS a break where it falls (no drag).
+ * - A 5min or 15min break falling due at a line at a screen is held at the line ([Event.Owed], [State.moreDrags]): the
+ *   mode rules at the chip win, and in mode 1 the chip has no "no screen". Where the line leaves the screen it is taken
+ *   there ([takeHeldPoses]); a held 5min break is cancelled by a held 15min one. Only under [Policy.HOLD] (the line's
+ *   walk); the plan's probable path ([Policy.TAKE_POSES]) takes each pose where it falls.
  *
  * ### What it is not
  * It reads no task, no pre-placed block and no emptiness. The environment it reads is the no-screen periods alone
@@ -122,6 +125,8 @@ object BreakMachine {
         val dues: Map<String, List<Long>>? = null,
         /** The breaks the line is in besides [active]. */
         val others: List<Active> = emptyList(),
+        /** The breaks held at the line besides [drag] (a line at a screen may owe a 5min and a 15min break at once). */
+        val moreDrags: List<Drag> = emptyList(),
     )
 
     /** What happened as the line moved: the runtime banks and announces from these. */
@@ -136,8 +141,18 @@ object BreakMachine {
             val conducted: Boolean = false,
             /** It started where a hand put it ([HandPlaced]): banked as the user's. */
             val byHand: Boolean = false,
+            /** It was held at the line ([Owed]) until the line left the screen: it was announced when it fell due. */
+            val fromDrag: Boolean = false,
         ) : Event {
             override val atMillis: Long get() = startMillis
+        }
+
+        /**
+         * A 5min or a 15min break fell due at a line at a screen: it is held at the line (`]line; line + d]`) — the mode
+         * rules put no "no screen" at the chip while a device is in use — until the line leaves the screen.
+         */
+        data class Owed(val label: String, val dueMillis: Long) : Event {
+            override val atMillis: Long get() = dueMillis
         }
 
         /** A break the line was in ended. */
@@ -147,10 +162,19 @@ object BreakMachine {
     }
 
     /**
-     * Kept for the callers' signatures: with no pose ever dragged, a line holding its mode and a line taking each pose
-     * where it falls place the same breaks.
+     * How a pose (a 5min or a 15min break) falling due at a line at a screen is met: [HOLD] — the line itself — holds it
+     * at the line ([Event.Owed]: the mode rules put no "no screen" at the chip while a device is in use); [TAKE_POSES] —
+     * the PROBABLE path the plan is built around ([predictExpected]) — takes it where it falls, the user expected to.
      */
     enum class Policy { HOLD, TAKE_POSES }
+
+    /** Every break held at the line: [State.drag] and [State.moreDrags]. */
+    fun dragsOf(state: State): List<Drag> = if (state.moreDrags.isEmpty()) listOfNotNull(state.drag) else listOfNotNull(state.drag) + state.moreDrags
+
+    private fun State.withDrags(drags: List<Drag>): State = copy(drag = drags.firstOrNull(), moreDrags = drags.drop(1))
+
+    /** Whether [label] is held at the line. */
+    private fun dragged(state: State, label: String): Boolean = state.drag?.label == label || state.moreDrags.any { it.label == label }
 
     /** The pending dues of each label ([State.dues], or an older row's single bar). */
     fun duesOf(state: State): Map<String, List<Long>> =
@@ -203,7 +227,7 @@ object BreakMachine {
             // A due that places nothing is still armed where it falls, so the line drops it there ([prune]) — not later,
             // under a mode that would have placed it.
             val due = dueOf(state, spec.label, chains, specs)
-                ?: duesOf(state)[spec.label]?.firstOrNull()?.takeIf { it > state.atMillis && state.drag?.label != spec.label }
+                ?: duesOf(state)[spec.label]?.firstOrNull()?.takeIf { it > state.atMillis && !dragged(state, spec.label) }
                 ?: continue
             if (next == null || due < next) next = due
         }
@@ -215,7 +239,7 @@ object BreakMachine {
      * at the line, [State.drag]).
      */
     fun dueOf(state: State, label: String, chains: List<Span>, specs: List<Spec>): Long? {
-        if (state.drag?.label == label) return null
+        if (dragged(state, label)) return null
         for (d in duesOf(state)[label].orEmpty()) {
             placeOf(state, label, d, chains, specs)?.let { return it }
         }
@@ -391,7 +415,7 @@ object BreakMachine {
     ): State {
         var s = state
         while (true) {
-            s = fire(s, chains, specs, events)
+            s = fire(s, chains, specs, events, policy)
             val next = nextEventMillis(s, chains, specs) ?: break
             if (next > toMillis) break
             if (next <= s.atMillis) break
@@ -401,7 +425,7 @@ object BreakMachine {
     }
 
     /** Everything due at the line's own instant, applied until nothing more is. */
-    private fun fire(state: State, chains: List<Span>, specs: List<Spec>, events: MutableList<Event>?): State {
+    private fun fire(state: State, chains: List<Span>, specs: List<Spec>, events: MutableList<Event>?, policy: Policy = Policy.HOLD): State {
         val byLabel = specs.associateBy { it.label }
         var s = prune(state, chains, specs)
         var steps = 0
@@ -416,7 +440,7 @@ object BreakMachine {
             val first =
                 specs.filter { spec -> dueOf(s, spec.label, chains, specs)?.let { it <= x } == true }
                     .maxByOrNull { it.durationMillis } ?: break
-            s = prune(fallDue(s, first, chains, events, byLabel), chains, specs)
+            s = prune(fallDue(s, first, chains, events, byLabel, policy), chains, specs)
         }
         return s
     }
@@ -437,11 +461,26 @@ object BreakMachine {
         return if (changed || state.dues == null) state.withDues(out) else state
     }
 
-    private fun fallDue(state: State, spec: Spec, chains: List<Span>, events: MutableList<Event>?, byLabel: Map<String, Spec>): State {
+    private fun fallDue(
+        state: State,
+        spec: Spec,
+        chains: List<Span>,
+        events: MutableList<Event>?,
+        byLabel: Map<String, Spec>,
+        policy: Policy = Policy.HOLD,
+    ): State {
         val x = state.atMillis
         if (spec.label == LABEL_20S && effectiveMode(state) == MODE_AWAY) {
             // *"verifies not ('all computer shut' and 'all phone shut')"*: held at the line until the mode leaves 2.
-            return state.copy(drag = Drag(spec.label, x))
+            return state.withDrags(dragsOf(state) + Drag(spec.label, x))
+        }
+        if (spec.label != LABEL_20S && state.baseMode == MODE_AT_SCREEN && policy == Policy.HOLD) {
+            // The mode rules at the chip (`scheduler_requirements.md`): with a device in use there is neither "no computer
+            // unlocked" nor "not on computer" at the chip — so no "no screen", and no pose, which carries it. Mode rules
+            // win over what is on the line: the pose gives way at the chip and, `"15min break" on [l, l + 15min]` from
+            // what is left of it, stands at `]line; line + d]` — held at the line until the line leaves the screen.
+            events?.add(Event.Owed(spec.label, x))
+            return state.withDrags(dragsOf(state) + Drag(spec.label, x))
         }
         return enter(state, spec, x, chains, events, conducted = false, byLabel = byLabel)
     }
@@ -473,14 +512,15 @@ object BreakMachine {
         }
         val byHand = state.placed.any { it.label == spec.label && kotlin.math.abs(it.toMillis - start) <= HAND_PLACED_TOLERANCE_MILLIS }
         s = spent(s, spec.label, start)
-            .copy(drag = state.drag?.takeIf { it.label != spec.label }, stretchStart = stretch)
+            .withDrags(dragsOf(state).filter { it.label != spec.label })
+            .copy(stretchStart = stretch)
             .withActives(activesOf(state) + active)
         val d = duesOf(s)
         // The break meets its label's due — the one that placed it, wherever the pull moved it from.
         s = s.withDues(d - spec.label)
         val key = periodAt(s, s.atMillis, chains)?.startMillis ?: stretch
         s = s.copy(taken = s.taken + (spec.label to key))
-        events?.add(Event.Started(spec.label, active.startMillis, active.endMillis, conducted, byHand))
+        events?.add(Event.Started(spec.label, active.startMillis, active.endMillis, conducted, byHand, fromDrag = spec.label != LABEL_20S && dragged(state, spec.label)))
         return s
     }
 
@@ -543,23 +583,47 @@ object BreakMachine {
         var s = state.copy(baseMode = newBaseMode)
         val after = effectiveMode(s)
         val x = s.atMillis
+        // The line leaves the screen: the poses it held are taken here, where "no screen" starts — the first position the
+        // check to roll back gives them (the period starts at the line). A 5min break with a 15min break at that
+        // position is cancelled (`if "15min break" at u then nothing`).
+        if (state.baseMode == MODE_AT_SCREEN && newBaseMode != MODE_AT_SCREEN) s = takeHeldPoses(s, chains, byLabel, events)
+        val held20 = s.drag?.takeIf { it.label == LABEL_20S } ?: s.moreDrags.firstOrNull { it.label == LABEL_20S }
+        val others = dragsOf(s).filter { it.label != LABEL_20S }
         if (after == MODE_AT_SCREEN && before != MODE_AT_SCREEN) {
             // The 20s break mode 2 was holding is taken here: the line never left "no screen", the stretch goes on into it.
-            val d = s.drag
             val spec20 = byLabel[LABEL_20S]
-            s = if (d != null && d.label == LABEL_20S && spec20 != null) {
-                enter(s.copy(drag = null), spec20, x, chains, events, conducted = false, byLabel = byLabel)
+            s = if (held20 != null && spec20 != null) {
+                enter(s.withDrags(others + held20), spec20, x, chains, events, conducted = false, byLabel = byLabel)
             } else {
-                endStretch(s.copy(drag = null), byLabel)
+                endStretch(s.withDrags(others), byLabel)
             }
         } else {
             if (after != MODE_AT_SCREEN && before == MODE_AT_SCREEN) s = s.copy(stretchStart = s.stretchStart ?: x)
             // Out of mode 2, the 20s break it held is taken.
-            val d = s.drag
             val spec20 = byLabel[LABEL_20S]
-            if (d != null && effectiveMode(s) != MODE_AWAY && spec20 != null) s = enter(s.copy(drag = null), spec20, x, chains, events, false, byLabel)
+            if (held20 != null && effectiveMode(s) != MODE_AWAY && spec20 != null) s = enter(s, spec20, x, chains, events, false, byLabel)
         }
-        return fire(s, chains, specs, events)
+        return fire(s, chains, specs, events, policy)
+    }
+
+    /**
+     * The poses held at the line ([Event.Owed]) are taken at its instant — the 15min one if it is held, the 5min one then
+     * cancelled (`if "15min break" at u then nothing`), else the 5min one.
+     */
+    private fun takeHeldPoses(state: State, chains: List<Span>, byLabel: Map<String, Spec>, events: MutableList<Event>?): State {
+        val poses = dragsOf(state).filter { it.label != LABEL_20S }
+        if (poses.isEmpty()) return state
+        val x = state.atMillis
+        var s = state.copy(stretchStart = state.stretchStart ?: x)
+        val fifteen = byLabel[LABEL_15MIN]?.takeIf { poses.any { it.label == LABEL_15MIN } }
+        if (fifteen != null) {
+            s = enter(s, fifteen, x, chains, events, false, byLabel)
+            s = s.withDrags(dragsOf(s).filter { it.label != LABEL_5MIN }).let { it.withDues(duesOf(it) - LABEL_5MIN) }
+        } else {
+            val five = byLabel[poses.first().label] ?: return s
+            s = enter(s, five, x, chains, events, false, byLabel)
+        }
+        return s
     }
 
     /**
@@ -684,11 +748,21 @@ object BreakMachine {
         return taken
     }
 
-    /** The 20s break mode 2 holds stays held while it is still due at the line. */
+    /**
+     * A break held at the line stays held while it is still due there: the 20s break while the mode is 2, a pose while the
+     * line is at a screen.
+     */
     private fun keepDrag(state: State, chains: List<Span>): State {
-        val d = state.drag ?: return state
-        val due = dueOf(state.copy(drag = null), d.label, chains, emptyList()) // (the 20s break: no pull, no length read)
-        return if (due != null && due <= state.atMillis && effectiveMode(state) == MODE_AWAY) state else state.copy(drag = null)
+        val drags = dragsOf(state)
+        if (drags.isEmpty()) return state
+        val free = state.withDrags(emptyList())
+        val kept = drags.filter { d ->
+            val holds = if (d.label == LABEL_20S) effectiveMode(state) == MODE_AWAY else state.baseMode == MODE_AT_SCREEN
+            // (no pull, no length read: a due at or behind the line is what is held)
+            val due = duesOf(free)[d.label].orEmpty().minOrNull()
+            holds && due != null && due <= state.atMillis
+        }
+        return if (kept.size == drags.size) state else state.withDrags(kept)
     }
 
     /**
@@ -731,14 +805,15 @@ object BreakMachine {
         val labels = specs.map { it.label }.toSet()
         val actives = activesOf(state)
         val dues = duesOf(state)
-        if (dues.keys.all { it in labels } && actives.all { it.label in labels } && state.drag?.let { it.label in labels } != false &&
+        if (dues.keys.all { it in labels } && actives.all { it.label in labels } && dragsOf(state).all { it.label in labels } &&
             state.dues != null
         ) {
             return state
         }
         return state.withDues(dues.filterKeys { it in labels })
             .withActives(actives.filter { it.label in labels })
-            .copy(drag = state.drag?.takeIf { it.label in labels }, taken = state.taken.filterKeys { it in labels })
+            .withDrags(dragsOf(state).filter { it.label in labels })
+            .copy(taken = state.taken.filterKeys { it in labels })
     }
 
     // ---- Where they fall ahead of the line -------------------------------------------------------------------------
@@ -777,7 +852,7 @@ object BreakMachine {
         val out = LinkedHashMap<Triple<String, Long, Boolean>, Placed>()
         for (a in activesOf(state)) out[Triple(a.label, a.startMillis, false)] = Placed(a.label, a.startMillis, a.endMillis)
         var s = state
-        s.drag?.let { d ->
+        for (d in dragsOf(s)) {
             val len = byLabel[d.label]?.durationMillis ?: 0L
             out[Triple(d.label, s.atMillis, true)] = Placed(d.label, s.atMillis, s.atMillis + len, openStart = true)
         }
@@ -789,7 +864,7 @@ object BreakMachine {
             events.clear()
         }
         if (modeAhead == null) {
-            advance(s, untilMillis, chains, specs, events)
+            advance(s, untilMillis, chains, specs, events, policy)
             collect()
         } else {
             // The line keeps the mode it is in up to the first boundary at or ahead of it: it is where it is NOW (a line at
@@ -797,11 +872,11 @@ object BreakMachine {
             // a period starting at the line's own instant is ahead of it).
             val cuts = modeBoundaries.filter { it >= s.atMillis && it < untilMillis }.distinct().sorted()
             for (cut in cuts) {
-                s = advance(s, cut, chains, specs, events)
-                s = switchMode(s, modeAhead(cut), chains, specs, events)
+                s = advance(s, cut, chains, specs, events, policy)
+                s = switchMode(s, modeAhead(cut), chains, specs, events, policy)
                 collect()
             }
-            advance(s, untilMillis, chains, specs, events)
+            advance(s, untilMillis, chains, specs, events, policy)
             collect()
         }
         return out.values.filter { it.coveredUntilMillis > state.atMillis && it.startMillis < untilMillis }
@@ -824,6 +899,12 @@ object BreakMachine {
      */
     fun predictExpected(state: State, untilMillis: Long, chains: List<Span>, specs: List<Spec>): List<Placed> {
         if (state.baseMode != MODE_AT_SCREEN) return predict(state, untilMillis, chains, specs)
+        // A pose held at the line is expected taken right after it (`"15min break" on [l, l + 15min]`, l the chip): the
+        // period ahead of the chip is the generated script's, and the breaks after it count from its end. The line itself
+        // goes on holding it while a device is in use — a run held at the line names its task meanwhile.
+        if (dragsOf(state).any { it.label != LABEL_20S }) {
+            return predictExpected(takeHeldPoses(state, chains, specs.associateBy { it.label }, null), untilMillis, chains, specs)
+        }
         // A line at a screen INSIDE a known no-screen period is at a screen at the chip only: the period ahead of it is
         // the generated script's, Locked (`default_scheduler_rules.md`; the mode rules act at the chip alone). Held at a
         // screen to the period's end, it put 20s breaks and poses all through a night and moved the next day's breaks

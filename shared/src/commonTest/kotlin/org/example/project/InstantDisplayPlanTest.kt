@@ -123,7 +123,11 @@ class InstantDisplayPlanTest {
         val withBranch = SchedulerDomain.fillSchedule(s, NOW, timeZone = tz, horizonMillis = horizon, keepExistingUntilMillis = NOW, instant = true)
         assertTrue(withBranch.any(SchedulerDomain::isLineBranch), "the nights ahead carry a line branch here")
         var fills = 0
-        org.example.project.scheduler.domain.ScheduleFill.observeInput = { fills++ }
+        // Only this case's fills (its timeline, its nights): the hook is global, and another test's engine may still be
+        // filling on a thread of its own.
+        org.example.project.scheduler.domain.ScheduleFill.observeInput = {
+            if (it.startMillis in NOW - DAY..end && it.periods.any { p -> p.kind == org.example.project.scheduler.domain.PeriodKinds.SLEEP }) fills++
+        }
         val plan =
             try {
                 SchedulerDomain.instantDisplayPlan(s, NOW, NOW, start, end, tz)

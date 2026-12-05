@@ -77,7 +77,14 @@ class BreakMachineFuzzTest {
                         if (event.label == LABEL_20S) {
                             assertTrue(s.baseMode != MODE_AWAY || event.endMillis <= s.atMillis, "no 20s break while every device is shut\n${told()}")
                         }
+                        if (event.label != LABEL_20S && event.startMillis == s.atMillis) {
+                            assertTrue(s.baseMode != MODE_AT_SCREEN, "no pose starts at a line at a screen: it is held there\n${told()}")
+                        }
                         open += Banked(event.label, event.startMillis, event.endMillis)
+                    }
+                    is Event.Owed -> {
+                        assertTrue(event.label != LABEL_20S, "only a pose is held at a line at a screen\n${told()}")
+                        assertEquals(MODE_AT_SCREEN, s.baseMode, "a pose is held at a line at a screen only\n${told()}")
                     }
                     is Event.Ended -> {
                         val b = Banked(event.label, event.startMillis, event.endMillis)

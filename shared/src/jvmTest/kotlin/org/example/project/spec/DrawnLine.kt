@@ -55,6 +55,10 @@ internal object DrawnLine {
             sleeps = periodsOf(PeriodKinds.SLEEP),
             beforeBeds = periodsOf(PeriodKinds.BEFORE_BED),
             tasks = tasks,
+            // What a line at a screen is on: the runs drawn and every stretch a run holds at the line.
+            lineRuns = drawn.filter { it.taskId != null && !it.isRestrictivePeriod && !it.screenBreak }.map { Span(it.startEpochMillis, it.endEpochMillis) } +
+                state.panels.filter { it.taskId != null }.flatMap { it.heldAtLine }.map { Span(it.startEpochMillis, it.endEpochMillis) },
+            anyTask = planTasks.isNotEmpty() && state.automaticSchedule,
         )
     }
 

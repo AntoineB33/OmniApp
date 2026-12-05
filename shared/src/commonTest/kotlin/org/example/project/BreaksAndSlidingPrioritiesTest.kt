@@ -82,7 +82,8 @@ class BreaksAndSlidingPrioritiesTest {
         state.tasks.entries.first { it.value.title == title }.key
 
     private fun servedMillis(panels: List<TaskPanel>, id: TaskId): Long =
-        panels.filter { it.auto && it.taskId == id }.sumOf { it.endEpochMillis - it.startEpochMillis }
+        // The runs the plan laid ([SchedulerDomain.isPlanRun]): a run held at the line under a pose is not laid there.
+        panels.filter { SchedulerDomain.isPlanRun(it) && it.taskId == id }.sumOf { it.endEpochMillis - it.startEpochMillis }
 
     // ----- the plan satisfies the percentages of the position it is planned from ------------------
 
@@ -129,7 +130,7 @@ class BreaksAndSlidingPrioritiesTest {
             (0..4).map { step ->
                 val now = T0 + step * DAY / 4
                 val panels = SchedulerDomain.fillSchedule(s, now, horizonMillis = now + 2 * DAY, frozenBreaks = anchoredRecord(now))
-                val total = panels.filter { it.auto }.sumOf { it.endEpochMillis - it.startEpochMillis }
+                val total = panels.filter(SchedulerDomain::isPlanRun).sumOf { it.endEpochMillis - it.startEpochMillis }
                 servedMillis(panels, focus).toDouble() / total
             }
         assertTrue(shares.first() > shares.last(), "Focus must lose share across the transition: $shares")
@@ -153,7 +154,8 @@ class BreaksAndSlidingPrioritiesTest {
         // that ended just before the line leaves no pose owed, so the look-aways ahead are real stretches.
         val bands = metBy(s, now, now + DAY, frozen = anchoredRecord(now))
         assertTrue(bands.isNotEmpty(), "the break grid must be materialized")
-        val work = panels.filter { it.auto }
+        // A run held at the line under a pose ([SchedulerDomain.isLineBranch]) names the task at the chip; it is not laid.
+        val work = panels.filter(SchedulerDomain::isPlanRun)
         fun overlaps(p: TaskPanel, b: TaskPanel) =
             p.startEpochMillis < b.endEpochMillis && p.endEpochMillis > b.startEpochMillis
 

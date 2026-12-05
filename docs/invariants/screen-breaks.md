@@ -69,13 +69,21 @@ persisted keys.
     OVERLAP (`State.active` + `State.others`): a 5min and a 15min break due at one instant both start there. A due falling
     in a break of its own kind, or at its end, is met by it.
   - **The 20s break *"verifies not ('all computer shut' and 'all phone shut')"***: a mode-2 line holds it (`State.drag`,
-    `]line; line + 20s]`) and takes it where the mode leaves 2. It is the ONE break ever held (`DynamicPeriods.dragsAt`).
+    `]line; line + 20s]`) and takes it where the mode leaves 2.
     **A 5min or 15min break the line is in is Locked too** (user 2026-12-05: the generated script lays a no-screen
     period that is not a 20s break as "no computer unlocked" and "no phone unlocked", the or tie-breaker's leftmost
     operand): a 20s break due inside one falls due where the last of them ends (`BreakMachine.decide`), never drawn
     inside it.
-  - **The 5 and 15 minute breaks carry no mode condition**: a line enters them where they fall, at a screen too, and a
-    line at a screen inside one is covered (mode 3 by `BreakMachine.effectiveMode`). Nothing removes one.
+  - **A pose falling due at a line at a screen is held at the line** (user 2026-12-05; the mode rules at the chip win:
+    in mode 1 the chip has no "no screen", so a 5min or 15min break gives way): `Event.Owed`, kept in `State.moreDrags`
+    as `]line; line + d]` while the base mode stays 1 and it is still due, announced once at its due (`cueCrossings`).
+    Where the line leaves the screen (`switchMode` from 1, `takeHeldPoses`) the held pose is taken there; held together,
+    the 15min one is taken and the 5min one is cancelled (*"a 5min break is cancelled if a 15min break is at p"*).
+    `Policy.HOLD` is the line's own walk; the plan's probable path (`predictExpected`, `TAKE_POSES`) reads a held pose
+    as taken right after the chip, and the fill holds a task at the line under it (below). A line entering a pose in an
+    away mode, then unlocking inside it, stays in it (mode 3 by `BreakMachine.effectiveMode`) — not yet re-held.
+    The pose window published to the server is the held one from its due, fixed (`poseWindowsBetween`), never moved
+    per tick.
   - **A long "no screen" in the window places nothing** (R5/R6's left side, `no ("no screen" 100%, duration >= 15min)
     in (r, r + gap)`; `BreakMachine.placeOf`, 2026-11-30): a 5 or 15 minute break due inside a period of "no screen" of
     15 minutes or more — a known one ahead (the night), or a mode-2 stretch of the line — is NOT placed: that period is
@@ -106,8 +114,10 @@ persisted keys.
   - **A re-run rebuilds the dues from history** (`BreakMachine.rebuildFromHistory`): the banked breaks, the conducted
     ones and the observed "no screen" — never the stretch the line is still in (it has not ended). A machine row an older
     build wrote (no `dues`) is not continued from: it is rebuilt from history (`SchedulerDomain.breakMachineAt`).
-  - **The fill**: a break gives nothing up to a line at a screen, so neither a break nor the "no screen" it carries is
-    retracted, and the mode-1 branch searches no run under a break (`fillScheduleUninstrumented`, `lineBranchPanels`).
+  - **The fill**: a 20s break gives nothing up to a line at a screen. Under every pose ahead, the mode-1 branch holds a
+    task at the line (`lineBranchPanels(poses = …)`, `TaskPanel.heldAtLine`; *minimize "inactivity"*: the line at a
+    screen is on a task wherever one can be) and lays nothing there (`LineBoundRunTest`). The spec checker asks it of
+    the drawn line ("a line at a screen with no task", `DefaultRulesOracle`).
 - **What is armed** (`BreakMachine.nextEventMillis`): the end of the break the line is in, each break's due, and — while
   a break is dragged — the instant each other break's due comes within its reach. The runtime compares the line with
   that one instant and does nothing before it. A mode edge and a history rewrite are triggers of their own.
@@ -196,10 +206,10 @@ persisted keys.
 - **A mode-3 stretch is drawn as one** (ADR 0002, `docs/invariants/calendar.md`): every device's layer covers it and
   the calendar hatches BOTH — which by the layers' own identity makes it a no-screen period. The away device is the half
   the OS cannot report, so the button feeds that layer itself (`SchedulerDomain.declaredAwayRegions`).
-- **Only the 20s break is ever held at the line, and only in mode 2** (`DynamicPeriods.dragsAt(label, mode)`, the ONE
-  predicate; *"verifies not ('all computer shut' and 'all phone shut')"*). A held break is `]now line; now line + d]` — in
-  discrete time `[t_p + 1, t_p + d + 1)` (`BreakMachine.Placed.coveredFromMillis`). A pose is never dragged (until
-  2026-11-29 a mode-1 line dragged one, and a line switching to mode 1 inside one removed it).
+- **What is held at the line**: the 20s break in mode 2 (*"verifies not ('all computer shut' and 'all phone shut')"*),
+  a pose in mode 1 (since 2026-12-05; from 2026-11-29 to then a mode-1 line entered a pose where it fell, and the plan
+  drew inactivity at the chip). A held break is `]now line; now line + d]` — in discrete time `[t_p + 1, t_p + d + 1)`
+  (`BreakMachine.Placed.coveredFromMillis`). `BreakMachine.keepDrag` is the one predicate.
 - **A mode-1 line ENTERS the look-away and is in mode 3 until it leaves it** (`BreakMachine.effectiveMode`, read by the
   engine and the calendar through `SchedulerDomain.effectiveTpMode`; *"can't go in mode 1 during a '20s screen
   break'"*). "It" is the break the line entered: grown into a pose by the chain rule, the hold lasts to its end. Mode 2

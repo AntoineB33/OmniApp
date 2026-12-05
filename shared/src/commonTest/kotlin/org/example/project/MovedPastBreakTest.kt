@@ -116,9 +116,16 @@ class MovedPastBreakTest {
         assertEquals(record.breaks, step.record.breaks, "nothing is banked: it has not been taken")
         val placed = assertNotNull(step.record.machine)
         assertEquals(due + HOUR, next(placed, L15), "what stands where it was cannot be the 15 min break")
-        // The line gets there: the break starts where the hand put it, and is banked as the user's.
+        // A line at a screen getting there owes it there (the mode rules: no "no screen" at the chip while a device is in use).
+        val atScreen = ArrayList<BreakMachine.Event>()
+        BreakMachine.advance(placed, due + HOUR + MIN, emptyList(), specs, atScreen)
+        assertEquals(due + HOUR, atScreen.filterIsInstance<BreakMachine.Event.Owed>().singleOrNull { it.label == L15 }?.dueMillis, "$atScreen")
+        // A line that left the screen a minute before gets there: the break starts where the hand put it, banked as the user's.
         val events = ArrayList<BreakMachine.Event>()
-        val after = BreakMachine.advance(placed, due + HOUR + MIN, emptyList(), specs, events)
+        val away = BreakMachine.switchMode(
+            BreakMachine.advance(placed, due + HOUR - MIN, emptyList(), specs), DynamicPeriods.MODE_ON_BREAK, emptyList(), specs,
+        )
+        val after = BreakMachine.advance(away, due + HOUR + MIN, emptyList(), specs, events)
         val started = events.filterIsInstance<BreakMachine.Event.Started>().single { it.label == L15 }
         assertEquals(due + HOUR, started.startMillis)
         assertTrue(started.byHand)
@@ -226,13 +233,14 @@ class MovedPastBreakTest {
         val now = T0 + 5 * SEC
         assertEquals(listOf(lookAway, moved), engine.frozenBreaks.value?.breaks?.filter { it.startMillis < now })
         // The history the move leaves is what the breaks count from: the 15 min break's own 15 minutes of "no screen" now
-        // end an hour sooner, so the 5 min break due an hour after them is due behind the line — taken at the line — and
-        // so is the 20 s one, three hours after the last (default_scheduler_rules.md) — which, the 5 min break being Locked
-        // (user 2026-12-05), starts where that one ends.
+        // end an hour sooner, so the 5 min break due an hour after them is due behind the line — owed at the line, the
+        // device being in use (the mode rules) — and so is the 20 s one, three hours after the last
+        // (default_scheduler_rules.md), which a line at a screen enters there.
         val atLine = engine.frozenBreaks.value?.breaks?.filter { it.startMillis >= now }.orEmpty()
-        assertEquals(listOf(DynamicPeriods.LABEL_5MIN), atLine.map { it.label })
+        assertEquals(listOf(L20), atLine.map { it.label })
         val machine = engine.frozenBreaks.value?.machine!!
-        assertEquals(atLine.single().endMillis, BreakMachine.dueOf(machine, L20, emptyList(), specs))
+        assertEquals(listOf(DynamicPeriods.LABEL_5MIN), BreakMachine.dragsOf(machine).map { it.label }, "the 5 min break is owed")
+        assertEquals(listOf(L20), BreakMachine.activesOf(machine).map { it.label }, "the line is inside the 20 s break it entered")
         assertEquals(listOf(moved), store.added.filter { it.startMillis < now }, "the store is told what was banked")
         assertEquals(listOf(pose), store.removed, "and what was un-banked")
         assertEquals(

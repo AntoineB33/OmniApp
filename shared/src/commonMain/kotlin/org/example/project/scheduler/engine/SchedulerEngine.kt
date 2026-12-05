@@ -3450,6 +3450,8 @@ class SchedulerEngine(
                 "${e.label} entered ${Diagnostics.formatInstant(e.startMillis)}–${Diagnostics.formatInstant(e.endMillis)}" +
                     if (e.conducted) " (conducted)" else ""
             is org.example.project.scheduler.domain.BreakMachine.Event.Ended -> "${e.label} ended ${Diagnostics.formatInstant(e.endMillis)}"
+            is org.example.project.scheduler.domain.BreakMachine.Event.Owed ->
+                "${e.label} due ${Diagnostics.formatInstant(e.dueMillis)}, held at the line (a device in use)"
         }
 
     /**

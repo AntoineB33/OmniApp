@@ -66,9 +66,10 @@ class LineBoundRunTest {
     }
 
     @Test
-    fun no_task_is_laid_under_a_screen_break_ahead_either() {
-        // A screen break gives nothing up to a line at a screen (default_scheduler_rules.md, 2026-11-29: no mode
-        // condition on the breaks), so the plan names no run of a task the break refuses under it at all.
+    fun under_a_pose_ahead_the_task_is_held_at_the_line_and_nothing_is_laid() {
+        // A pose falling due at a line still at a screen is held at the line (the mode rules: no "no screen" at the chip
+        // while a device is in use), so the line goes on and must be on a task (`minimize "inactivity"`): the plan names
+        // it now, held at the line over the whole pose — never laid inside it, and never under a 20s break.
         var s = SchedulerState.empty()
         val c0 = s.lists[s.rootListId]!!.cellIds[0]
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(c0, "Solo"))
@@ -76,17 +77,38 @@ class LineBoundRunTest {
         s = s.copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
         val plan = SchedulerDomain.fillSchedule(s, now, TimeZone.UTC, horizonMillis = now + 6 * hour, frozenBreaks = anchoredRecord(now))
         val breaks = plan.filter { it.screenBreak && it.endEpochMillis > now }
-        assertTrue(breaks.any { it.endEpochMillis - it.startEpochMillis >= 5 * 60_000L }, "the fixture needs a pose ahead")
+        val poses = breaks.filter(SchedulerDomain::isPose)
+        assertTrue(poses.isNotEmpty(), "the fixture needs a pose ahead")
         val runs = plan.filter { it.auto && it.taskId == solo }
+        for (pose in poses) {
+            val span = TaskTimeRange(pose.startEpochMillis, pose.endEpochMillis)
+            assertEquals(
+                listOf(span),
+                SchedulerDomain.mergeOccupied(runs.flatMap { it.heldAtLine }.mapNotNull { h ->
+                    TaskTimeRange(maxOf(h.startEpochMillis, span.startEpochMillis), minOf(h.endEpochMillis, span.endEpochMillis))
+                        .takeIf { it.endEpochMillis > it.startEpochMillis }
+                }),
+                "the task a line at a screen is on is held at the line over all of $pose",
+            )
+        }
+        // As the rules give them at the line: no stretch of the task stands under a break ahead.
         fun under(run: TaskPanel) = breaks.flatMap { SchedulerDomain.breakRefusedRanges(it, s.tasks[solo]) }
             .mapNotNull { r ->
                 TaskTimeRange(maxOf(r.startEpochMillis, run.startEpochMillis, now), minOf(r.endEpochMillis, run.endEpochMillis))
                     .takeIf { it.endEpochMillis > it.startEpochMillis }
             }
-        assertTrue(runs.all { under(it).isEmpty() }, "a run under a break: ${runs.filter { under(it).isNotEmpty() }}")
-        // As the rules give them at the line, breaks included: no stretch of the task stands under a break ahead.
         val drawn = SchedulerDomain.atLine(plan, breaks, now, s.screenBreaks, s.tasks).filter { it.auto && it.taskId == solo }
         assertTrue(drawn.all { under(it).isEmpty() }, "a task drawn under a break ahead of the line")
+        // The line reaching the pose at a screen is on the task: the forward cursor reads it there.
+        val cursor = RuleProgram.Cursor(RuleProgram.compile(plan), now)
+        cursor.moveTo(poses.first().startEpochMillis + 60_000L)
+        assertEquals(solo, cursor.panel?.taskId, "the line holding the pose is on the task the rules name")
+        // No run is held under a 20s break: the line enters it.
+        val lookAways = breaks.filterNot(SchedulerDomain::isPose)
+        assertTrue(
+            runs.flatMap { it.heldAtLine }.none { h -> lookAways.any { it.startEpochMillis < h.endEpochMillis && h.startEpochMillis < it.endEpochMillis } },
+            "a run held under a 20s break",
+        )
     }
 
     @Test

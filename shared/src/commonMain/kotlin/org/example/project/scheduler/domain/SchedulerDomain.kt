@@ -3968,7 +3968,9 @@ object SchedulerDomain {
             } else {
                 startedMachine(specs, frozen, nowMillis, basePeriods, chains, mode, runtime = false)
             }
-        return BreakMachine.switchMode(state, mode, chains, specs)
+        // What is due at the line is met as the LINE meets it (a pose at a screen is held there, [BreakMachine.Event.Owed]),
+        // never as the probable path ahead would take it: a machine rebuilt from history has not been moved yet.
+        return BreakMachine.advance(BreakMachine.switchMode(state, mode, chains, specs), nowMillis, chains, specs)
     }
 
     /** How far ahead of the caller's instant the machine the line carries may be and still be the line's. */
@@ -4228,6 +4230,10 @@ object SchedulerDomain {
      * carry it, and every reader already has the id in hand. Read it through [isDraggedScreenBreak].
      */
     const val DRAGGED_BREAK_ID_SUFFIX: String = "/dragged"
+
+    /** A 5min or a 15min break (a pose): what a line at a screen holds at the line ([BreakMachine.Event.Owed]). */
+    fun isPose(panel: TaskPanel): Boolean =
+        panel.screenBreak && (panel.restrictiveKind == PeriodKinds.BREAK_5MIN || panel.restrictiveKind == PeriodKinds.BREAK_15MIN)
 
     /**
      * Whether [panel] is one of the three dynamic periods that the now-line is **dragging**, rather than one
@@ -4714,9 +4720,11 @@ object SchedulerDomain {
                             if (!e.conducted && title != null) {
                                 out += CueCrossing(e.startMillis, CueKind.LookAwayStart, title, e.endMillis)
                             }
-                        } else {
+                        } else if (!e.fromDrag) {
                             pose(e.label, e.startMillis)
                         }
+                    // A pose held at a line at a screen is announced where it fell due; taken later, it is not again.
+                    is BreakMachine.Event.Owed -> pose(e.label, e.dueMillis)
                     else -> Unit
                 }
             }
@@ -4966,6 +4974,15 @@ object SchedulerDomain {
         val specs = dynamicPeriodSpecs(screenBreaks)
         val titleOfLabel = dynamicPeriodTitles(screenBreaks)
         val machine = breakMachineAt(screenBreaks, frozen, nowMillis, basePeriods, mode)
+        // A pose a line at a screen holds is OWED ([BreakMachine.Event.Owed]): it is the whole of what the rules say until
+        // the line takes it, and where the breaks after it fall depends on when that is. So the published set is that one
+        // window, from its due and one length long — a fixed pair, so the rules do not move with the line at every
+        // sample; the line taking it (a mode edge) publishes again.
+        BreakMachine.dragsOf(machine).filter { it.label != DynamicPeriods.LABEL_20S }.minByOrNull { it.dueMillis }?.let { owed ->
+            val key = titleOfLabel[owed.label]?.let { keyOfTitle[it] } ?: return emptyList()
+            val length = specs.firstOrNull { it.label == owed.label }?.durationMillis ?: return emptyList()
+            return listOf(PoseWindow(key, owed.dueMillis, owed.dueMillis + length))
+        }
         val placed =
             BreakMachine.predictExpected(machine, nowMillis + NEXT_BREAK_SEARCH_MILLIS, BreakMachine.chainsOf(basePeriods), specs)
         return placed
@@ -6612,9 +6629,9 @@ object SchedulerDomain {
         // searched over the retracted timeline so it can name which task holds and until when; only the
         // stretch the line has SWEPT is materialized ([retractedSpans] again, at the placements below), which
         // is what leaves the band ahead of the line exactly as it was.
-        // A screen break gives nothing up to a line at a screen: the three breaks induce "no screen", and the rules put
-        // no mode condition on them (`docs/scheduler/default_scheduler_rules.md`, 2026-11-29) — a line at a screen inside
-        // one is covered ([BreakMachine.effectiveMode]). So neither a break nor the "no screen" it carries retracts.
+        // A screen break is not retracted here: a 20s break covers a line at a screen inside it
+        // ([BreakMachine.effectiveMode]), and a pose ahead is held at the line with a task under it by the mode-1 branch
+        // ([lineBranchPanels]'s `poses`), never laid as a stretch of nobody.
         val breakSpans = mergeOccupied(obstructingSidePanels.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) })
         val retractedSpans =
             subtractRegions(retractedAtLineSpans(standingRestrictions, nowMillis, tpMode, state.periodKindConfig), breakSpans)
@@ -6804,6 +6821,7 @@ object SchedulerDomain {
                 lineBranchPanels(
                     standingRestrictions = standingRestrictions,
                     breakSpans = breakSpans,
+                    poses = obstructingSidePanels.filter { isPose(it) && it.startEpochMillis >= nowMillis },
                     config = state.periodKindConfig,
                     nowMillis = nowMillis,
                     fromMillis = startMillis,
@@ -6840,8 +6858,14 @@ object SchedulerDomain {
      */
     private fun lineBranchPanels(
         standingRestrictions: List<RestrictivePeriod>,
-        /** The screen breaks' spans: no branch is searched in them, and nothing of them is given up ([fillScheduleUninstrumented]). */
+        /** The screen breaks' spans: nothing of a 20s break is given up ([fillScheduleUninstrumented]). */
         breakSpans: List<TaskTimeRange>,
+        /**
+         * The poses (5min and 15min breaks) ahead of the line on the plan's path: each is a no-screen carrier like a night —
+         * a line still at a screen when it falls due holds it at the line ([BreakMachine.Event.Owed]) and must be on a task
+         * there (`minimize "inactivity"`), so the branch names it now.
+         */
+        poses: List<TaskPanel> = emptyList(),
         config: PeriodKindConfig,
         nowMillis: Long,
         fromMillis: Long,
@@ -6856,17 +6880,24 @@ object SchedulerDomain {
         usedIds: Set<String>,
         titleOf: (TaskId) -> String,
     ): List<TaskPanel> {
+        val poseSpans = mergeOccupied(poses.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) })
+        // What a line at a screen never gives up: the 20s breaks (*"not on computer" … if a 20s break is at the chip*).
+        val lookAwaySpans = subtractRegions(breakSpans, poseSpans)
+        val posePeriods = poses.flatMap(::screenBreakPeriods).toHashSet()
         val carriers =
             subtractRegions(
                 mergeOccupied(
                     standingRestrictions
-                        .filter { it.kind != PeriodKinds.NO_SCREEN && config.isOrImpliesNoScreen(it.kind) && it.startMillis > nowMillis }
-                        .mapNotNull { period ->
-                            TaskTimeRange(maxOf(period.startMillis, fromMillis), minOf(period.endMillis, horizon))
-                                .takeIf { it.endEpochMillis > it.startEpochMillis }
-                        },
-                ),
-                breakSpans,
+                        .filter {
+                            it.kind != PeriodKinds.NO_SCREEN && config.isOrImpliesNoScreen(it.kind) && it.startMillis > nowMillis &&
+                                (it !in posePeriods)
+                        }
+                        .map { TaskTimeRange(it.startMillis, it.endMillis) } + poseSpans,
+                ).mapNotNull { r ->
+                    TaskTimeRange(maxOf(r.startEpochMillis, fromMillis), minOf(r.endEpochMillis, horizon))
+                        .takeIf { it.endEpochMillis > it.startEpochMillis }
+                },
+                lookAwaySpans,
             )
         if (carriers.isEmpty()) return emptyList()
         val takenMerged = mergeOccupied(taken)
@@ -6878,8 +6909,15 @@ object SchedulerDomain {
             val from = span.startEpochMillis
             // The timeline as a mode-1 line inside this span reads it: the span given up, the "no screen" periods ahead
             // of it too, every other carrier as it stands.
-            val givenUp = subtractRegions(mergeOccupied(retractedAtLineSpans(standingRestrictions, from, DynamicPeriods.MODE_AT_SCREEN, config) + span), breakSpans)
-            val periods = retractAtLine(standingRestrictions, givenUp, span.endEpochMillis - 1, config)
+            val givenUp = subtractRegions(mergeOccupied(retractedAtLineSpans(standingRestrictions, from, DynamicPeriods.MODE_AT_SCREEN, config) + span), lookAwaySpans)
+            // A pose in the span is held at the line, all of it (a 5min break's closed first minute included).
+            val periods =
+                retractAtLine(
+                    standingRestrictions.filterNot { it in posePeriods && it.startMillis < span.endEpochMillis && it.endMillis > span.startEpochMillis },
+                    givenUp,
+                    span.endEpochMillis - 1,
+                    config,
+                )
             val branchTasks = ruleStateAt(from)
             // How far back the branch reads its past is the fill's own rule ([ScheduleFill.pastLookbackMillis]) taken
             // at the branch's start, never the line's `scoreFrom`: read from the line, every night re-replayed the whole

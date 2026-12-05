@@ -11,6 +11,22 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### A pose at a screen is held at the line, a task at the chip — 2026-12-05
+
+- User (account 3): a 15min break placed right of the now line was pushed by the line and drawn as inactivity — *"Isn't
+  the generated script supposed to schedule a task at "now line" so that the optimization goal to minimize
+  "inactivity" is satisfied?"* Cause: since 2026-11-29 a line at a screen ENTERED a pose where it fell, while the fill
+  laid nothing under it — the chip was nobody's. Under the mode rules at the chip, mode 1 has no "no screen", so the
+  pose gives way.
+- `BreakMachine`: a pose due at a line at a screen is held at the line (`Event.Owed`, `State.moreDrags`, persisted with
+  a default — an older row decodes, `BreakMachineTest`) and taken where the line leaves the screen; a held 5min break
+  is cancelled by a held 15min one. Announced once, at its due; the published pose window is fixed from the due.
+  `breakMachineAt` advances a rebuilt machine to the line.
+- The fill: under each pose ahead, the mode-1 branch holds a task at the line (`lineBranchPanels(poses = …)`).
+- The checker gains *"a line at a screen with no task"* (`DefaultRulesOracle`), and `DefaultRulesOnDefaultAccountTest`
+  a plan with a task (the fill in the checker's zone). Not done: a line unlocking inside a pose it took stays in it.
+- The placement itself was recorded: account 3's Calendar history units 163–167.
+
 ### An independent checker of the default rules, in the gate — 2026-12-05
 
 - User: *"I keep asking AI agents to make sure [docs\scheduler\ is satisfied], but then I build the app and see in the
