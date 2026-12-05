@@ -585,7 +585,10 @@ object SearchDomain {
                 navigationTree = true,
             )),
             c(ADDED_LIST_CONTEXT, "default of an added elements section", ADDED_LIST_DEFAULT),
-            c(ACTIONS_SECTION_CONTEXT, "default of an actions section", Config(kinds = setOf(Kind.Action), pageTypesOnly = false)),
+            // User 2026-12-05: its rows are its filter's answer - the actions on the elements added in the window it stands in.
+            c(ACTIONS_SECTION_CONTEXT, "default of an actions section", Config(
+                kinds = setOf(Kind.Action), pageTypesOnly = false, filters = Filters(actionsOf = ADDED_IN_THIS_WINDOW),
+            )),
             c(HISTORY_CONTEXT, "default of the History window", Config(
                 kinds = setOf(Kind.HistoryUnit),
                 // Newest first, as the History window listed them (checked on the desktop 2026-11-26: by name otherwise).
@@ -1539,6 +1542,9 @@ object SearchDomain {
                     taskCategory = filters.taskCategory?.value,
                     hasCategory = filters.hasCategory.name,
                     addedIn = filters.addedIn,
+                    // Off where its context has it on is written "" ("off"), absent being "the context's" (a section stored
+                    // before 2026-12-05).
+                    actionsOf = filters.actionsOf ?: "".takeIf { context?.let { windowContextDefaults[it]?.filters?.actionsOf } != null },
                     addedInWindows = filters.addedInWindows.takeIf { it.isNotEmpty() }?.let { t -> AddedWindowTrait.entries.filter { it in t }.map { it.name } },
                     categoryHasRules = filters.categoryHasRules.name,
                     periodOrigin = filters.periodOrigin.name,
@@ -1690,6 +1696,10 @@ object SearchDomain {
                         // Since 2026-11-29 about every type: one written as the tasks' alone reads the same of a task.
                         hasCategory = enumNamed(stored.hasCategory ?: stored.taskHasCategory, Tri.Any),
                         addedIn = stored.addedIn,
+                        // Absent (stored before 2026-12-05): what the window's context gives - an actions section: "this window".
+                        actionsOf = stored.actionsOf.let { a ->
+                            if (a == null) stored.context?.let { windowContextDefaults[it]?.filters?.actionsOf } else a.takeIf { it.isNotEmpty() }
+                        },
                         addedInWindows = stored.addedInWindows.orEmpty().mapNotNullTo(LinkedHashSet()) { name -> AddedWindowTrait.entries.firstOrNull { it.name == name } },
                         categoryHasRules = enumNamed(stored.categoryHasRules, Tri.Any),
                         periodOrigin = enumNamed(stored.periodOrigin, PeriodOrigin.Any),
@@ -2199,6 +2209,14 @@ object SearchDomain {
          */
         val addedInWindows: Set<AddedWindowTrait> = emptySet(),
         /**
+         * User 2026-12-05 (*"the three lists of a search window are supposed to be a single unified code, with simply
+         * different contexts associated to them"*): **only the actions on the elements added in one window** - its id, or
+         * [ADDED_IN_THIS_WINDOW] for the window the list stands in ([ActionsSource]); null = no window's. What the actions
+         * section opens with ([ACTIONS_SECTION_CONTEXT]): its rows are this filter's answer, as the added elements list's
+         * are [addedIn]'s, never rows handed to it.
+         */
+        val actionsOf: String? = null,
+        /**
          * User rule 2026-11-02: the elements always in the list, by key: **this overrides every other way of narrowing it**,
          * the filters, [excludedElements], the checked kinds and the search text ([results]).
          */
@@ -2371,6 +2389,7 @@ object SearchDomain {
                 Setting.TaskCategory -> taskCategory
                 Setting.HasCategory -> hasCategory
                 Setting.AddedIn -> addedIn to addedInWindows
+                Setting.ActionsOf -> actionsOf
                 Setting.CategoryHasRules -> categoryHasRules
                 Setting.PeriodOriginSetting -> periodOrigin
                 Setting.PeriodDrawingSetting -> periodDrawing
@@ -2437,6 +2456,7 @@ object SearchDomain {
                 Setting.TaskCategory -> taskCategory != null
                 Setting.HasCategory -> hasCategory != Tri.Any
                 Setting.AddedIn -> addedIn != null
+                Setting.ActionsOf -> actionsOf != null
                 Setting.CategoryHasRules -> categoryHasRules != Tri.Any
                 Setting.PeriodOriginSetting -> periodOrigin != PeriodOrigin.Any
                 Setting.PeriodDrawingSetting -> periodDrawing != null
@@ -2933,6 +2953,8 @@ object SearchDomain {
          * list only depends on its search configurations"*): only the elements added in one window ([Filters.addedIn]).
          */
         AddedIn(null, "Added in window"),
+        /** User 2026-12-05: only the actions on the elements added in a window ([Filters.actionsOf]). */
+        ActionsOf(null, "Actions of window"),
         /** User request 2026-11-29: whether the element carries a category at all, whatever its type ([Filters.hasCategory]). */
         HasCategory(null, "Has a category"),
         IncludedElements(null, "Included elements"),
@@ -3541,7 +3563,7 @@ object SearchDomain {
                 Setting.Types, Setting.PageTypes, Setting.LettersAt, Setting.RowsListed,
                 node(
                     "which/include", "Include & exclude", "The elements listed whatever else is set, those never listed, and those added in a window.",
-                    Setting.ListedFrom, Setting.AddedIn, Setting.IncludedElements, Setting.ExcludedElements,
+                    Setting.ListedFrom, Setting.AddedIn, Setting.ActionsOf, Setting.IncludedElements, Setting.ExcludedElements,
                 ),
                 // Walked 2026-11-29 (*"every row the user gave a custom category"*): a new user thinks "category", never "child of".
                 node(
@@ -3964,6 +3986,9 @@ object SearchDomain {
                     "\"Any window\" reads every window's, or only those of the windows checked: open or not, with a tab in the window bar " +
                     "or none (a pop-up), their added elements shown or hidden. " +
                     "Sort by \"when added to the window\" lists them in the order they were added."
+            Setting.ActionsOf ->
+                "Only the actions on the elements added in the window chosen, grouped by the elements they act on: \"this window\" " +
+                    "is the one the list stands in. What an actions section lists."
             Setting.HasCategory -> "Yes: only the elements carrying a category, of any type. No: only those with none."
             Setting.AddedListMode ->
                 "The rows are a window's added elements: a row's menu removes it from the window's list, keeps it alone or shows its actions alone, where another list's adds it."
@@ -4201,6 +4226,8 @@ object SearchDomain {
         val addedIn: String? = null,
         /** New 2026-11-29: absent = every window's ([Filters.addedInWindows]). */
         val addedInWindows: List<String>? = null,
+        /** New 2026-12-05: absent = its context's ([Filters.actionsOf]); "" = off. */
+        val actionsOf: String? = null,
         /**
          * New 2026-11-29: absent = written before the added elements list was configured by its filters
          * ([healedAddedList]); a configuration written since writes it, on or off.
@@ -5061,7 +5088,7 @@ object SearchDomain {
                 }
                 // Only what the field of a number gives ([integerResults]).
                 Kind.Integer -> emptyList()
-                // Only what the actions section gives its Search window ([actionListRows]).
+                // Only what "Actions of the elements added in window" lists ([Filters.actionsOf], [ActionsSource]).
                 Kind.Action -> emptyList()
                 // Only what a list laid out as a tree gives ([navigationTreeOf]).
                 Kind.Type -> emptyList()
@@ -5208,6 +5235,11 @@ object SearchDomain {
         addedRowsOf: (String) -> List<Result>? = { null },
         /** The order the rows were dragged into ([Config.arranged]), read by the sort "the order dragged into" ([SortKey.Arranged]). */
         arranged: List<String> = emptyList(),
+        /**
+         * User 2026-12-05: **the actions on the elements added in a window**, by its id or [ADDED_IN_THIS_WINDOW] - what
+         * "Actions of the elements added in window" ([Filters.actionsOf]) lists. Null: that window adds nothing.
+         */
+        actionsOf: (String) -> ActionsSource? = { null },
     ): List<Result> {
         val calendar = if (filters.readsCalendar) CalendarBoxes(state, timeZone) else null
         // Several bars, or a regular expression: every row of the kinds is read, and the bars decide ([barsMatch]). One
@@ -5219,6 +5251,8 @@ object SearchDomain {
         val kindQuery = if (severalBars || match.regex || whereWide) "" else query
         // "Added in window": only that window's added elements - so they are where its rows are read from.
         val addedRows = filters.addedIn?.let { addedRowsOf(it).orEmpty() }
+        // "Actions of the elements added in window": the rows of the actions those elements have, in their order.
+        val actionRows = if (Kind.Action !in kinds) null else filters.actionsOf?.let { actionsOf(it)?.rows.orEmpty().map(::actionResultOf) }
         val listed = given ?: addedRows
         val base =
             (listed?.filter { it.kind in kinds && (kindQuery.isBlank() || matchRank(it.name, kindQuery) != null) }
@@ -5227,6 +5261,9 @@ object SearchDomain {
                 .flatMap { kind ->
                     if (kind == Kind.SearchConfiguration && configurationRows != null) {
                         return@flatMap configurationRows.rows.filter { kindQuery.isBlank() || matchRank(it.name, kindQuery) != null }
+                    }
+                    if (kind == Kind.Action && actionRows != null) {
+                        return@flatMap actionRows.filter { kindQuery.isBlank() || matchRank(it.name, kindQuery) != null }
                     }
                     kindRows(
                         state, kind, kindQuery, allPaths, windows, schedulerRuns, claudeLogs, filters, timeZone,
@@ -6175,6 +6212,7 @@ object SearchDomain {
             Setting.SearchBars -> listOf("Add a search bar")
             // Its choices and the windows' check boxes, so the bar finds it by "any window", "tab", "pop-up", "hidden".
             Setting.AddedIn -> listOf("this window", "any window") + AddedWindowTrait.entries.map { it.label }
+            Setting.ActionsOf -> listOf("this window")
             Setting.ResetSearch -> listOf("Reset")
             // A type's own methods (not the relevance and name every list has), so "sort by date" finds its sorts alone.
             else -> if (setting.sorts && setting.section != null) SortKey.entries.filter { it.kind == setting.section }.map { it.label } else emptyList()
@@ -8668,6 +8706,49 @@ object SearchDomain {
      * the same action in another group (another element's) is retracted on its own.
      */
     fun microGroupId(group: ActionGroup, action: AddedAction): String = "action/" + group.id + "/" + action.name
+
+    /**
+     * User 2026-12-05 (*"the three lists of a search window are supposed to be a single unified code, with simply different
+     * contexts associated to them"*): **where "Actions of the elements added in window" reads its rows**
+     * ([Filters.actionsOf]) - the elements added there ([added]) and the configuration laying their actions out
+     * ([layout]: its actions' filter, grouped or not, the open rows, its bar). The groups ([groups], [shownActionGroups])
+     * and their rows ([baseRows], [actionListRows]) are made here alone, once; [rows] are those with what an open action
+     * lists under it ([decorated]: drawn by the section, as an open element's children are). [sections]: the actions
+     * offered, null for every action of the added elements' kinds (the Added elements configurations window narrows them
+     * by its own types).
+     */
+    class ActionsSource private constructor(
+        val added: List<Result>,
+        val layout: Config,
+        private val made: Lazy<Pair<List<ActionGroup>, List<ActionListRow>>>,
+        private val decorate: (List<ActionListRow>) -> List<ActionListRow>,
+    ) {
+        constructor(
+            added: List<Result>,
+            layout: Config,
+            sections: List<Pair<Kind?, List<AddedAction>>>? = null,
+            claudeLogs: ClaudeLogCatalog = ClaudeLogCatalog.EMPTY,
+        ) : this(
+            added,
+            layout,
+            lazy {
+                val offered = sections ?: actionsFor(addedActions(layout.actionQuery, Kind.entries.toSet(), actionKindsOf(added)), added)
+                val groups = shownActionGroups(offered, added, layout, claudeLogs)
+                groups to actionListRows(groups, layout)
+            },
+            { it },
+        )
+
+        val groups: List<ActionGroup> get() = made.value.first
+        val baseRows: List<ActionListRow> get() = made.value.second
+        val rows: List<ActionListRow> by lazy { decorate(baseRows) }
+
+        /** The same source, its rows with what [with] adds to them (an open action's rows, a row's warning). */
+        fun decorated(with: (List<ActionListRow>) -> List<ActionListRow>): ActionsSource = ActionsSource(added, layout, made, with)
+    }
+
+    /** An action row ([ActionListRow]) as a row of the list: its key, its title, the elements it acts on. */
+    fun actionResultOf(row: ActionListRow): ItemResult = ItemResult(Kind.Action, row.key, row.title, row.detail)
 
     /**
      * User rule 2026-11-12: **a row of the actions section's Search window** — a group's heading ([action] null) or one

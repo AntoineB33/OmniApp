@@ -11,6 +11,16 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### The actions section is the window's one search, in its context — 2026-12-05
+
+- User: *"the three lists of a search window are supposed to be a single unified code, with simply different contexts
+  associated to them."* The results and the added elements list already were (the list: "Added in window", 2026-11-29);
+  the actions section's rows were made outside the window (`AddedActionList`) and handed to it, the window only
+  narrowing them (`keptListed`). Now its context turns on **"Actions of window: this window"** (the actions on the elements added there)
+  (`Filters.actionsOf`, `Setting.ActionsOf`), and `results` lists them (`actionsOf`, `SearchDomain.ActionsSource`) like
+  any rows: off, the section lists no action; another window's id lists that window's. A section stored before reads
+  its context's filter; turned off it is written "" and stays off. `ActionsSectionIsASearchTest`.
+
 ### Every context's default walked — 2026-12-05
 
 - User: *"see the default search configuration of every contexts and see if they are adequate."* The 34 list contexts

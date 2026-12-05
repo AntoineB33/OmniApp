@@ -328,6 +328,20 @@ internal fun SettingEditor(
                 }
             }
         }
+        // User 2026-12-05: only the actions on the elements added in a window - this one (the one the list stands in), or another.
+        SearchDomain.Setting.ActionsOf -> {
+            val lists = SearchDomain.addedListsOf(LocalArrowSearches.current?.searchWindows?.invoke().orEmpty())
+            val choices = listOf<String?>(null, SearchDomain.ADDED_IN_THIS_WINDOW) +
+                (lists.map { it.id } + listOfNotNull(f.actionsOf)).distinct().filter { it != SearchDomain.ADDED_IN_THIS_WINDOW }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                ChoiceDropDown(setting.name,
+                    options = choices,
+                    selected = f.actionsOf,
+                    label = { id -> SearchDomain.addedInLabel(id, lists, windows) },
+                    onSelect = { filters(f.copy(actionsOf = it)) },
+                )
+            }
+        }
         SearchDomain.Setting.ChangedFrom ->
             SpanFromField(setting.name, f.changedFrom, { from, until -> filters(f.copy(changedFrom = from, changedUntil = until)) }) {
                 filters(f.copy(changedFrom = it))

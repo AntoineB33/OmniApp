@@ -808,13 +808,6 @@ fun SearchWindow(
                 }
                 SearchDomain.optionResults(shown, query, options.checked, creates = options.onCreate != null)
             }
-        } else if (actionRows != null) {
-            // The section has sorted and filtered them by its bar already ([SearchDomain.shownActionGroups]).
-            remember(actionRows.rows, config.kinds, filters) {
-                val rows = actionRows.rows.map { SearchDomain.ItemResult(SearchDomain.Kind.Action, it.key, it.title, it.detail) }
-                val keptKeys = SearchDomain.keptListed(state, config, rows)
-                rows.filter { SearchDomain.keyOf(it) in keptKeys }
-            }
         } else
         remember(
             kinds, query, filters, sorts, allPaths, state.tasks, state.categories, state.periodKinds,
@@ -838,6 +831,10 @@ fun SearchWindow(
             filters.addedIn?.takeIf { it != SearchDomain.ADDED_IN_THIS_WINDOW }?.let { addedListsNow().map { l -> listOf(l.id, l.added, l.open, l.tab, l.addedShown) } },
             // "The order dragged into" ([SearchDomain.SortKey.Arranged]).
             config.arranged,
+            // "Actions of the elements added in window" ([SearchDomain.Filters.actionsOf]): the section's rows as they stand,
+            // another window's added elements where it names one.
+            actionRows?.rows,
+            filters.actionsOf?.takeIf { it != SearchDomain.ADDED_IN_THIS_WINDOW }?.let { addedListsNow().map { l -> l.id to l.added } },
         ) {
             val own = addedList?.rows ?: addedRows
             val resolveKeys = { keys: List<String> -> SearchDomain.resolve(state, keys, { allPaths }, windows, schedulerRuns, claudeLogs) }
@@ -850,9 +847,17 @@ fun SearchWindow(
                     else -> addedListsNow().firstOrNull { it.id == id }?.added?.let(resolveKeys)
                 }
             }
+            // User 2026-12-05: "Actions of the elements added in window" - this one's: the window an actions section stands
+            // in ([ActionSearchRows.source]), or a window's own added elements; another's, laid out as this one lays them.
+            val actionsOf = { id: String ->
+                if (id == SearchDomain.ADDED_IN_THIS_WINDOW && actionRows != null) actionRows.source
+                else addedRowsOf(id)?.let { SearchDomain.ActionsSource(it, actionRows?.source?.layout ?: config, claudeLogs = claudeLogs) }
+            }
             val found =
                 SearchDomain.results(
-                    state, kinds, query, { allPaths }, filters, sorts, windows, nowMillis = nowMillis(), layerKindsAt = calendarLayerKindsAt,
+                    // An actions section's bar is its layout's ([SearchDomain.Config.actionSearch]: it sorts, or filters, the
+                    // actions in their groups), not a name every row must hold.
+                    state, kinds, if (actionRows != null) "" else query, { allPaths }, filters, sorts, windows, nowMillis = nowMillis(), layerKindsAt = calendarLayerKindsAt,
                     schedulerRuns = schedulerRuns, placement = config.placement,
                     placementOwnLength = if (filters.calendarAddKeeping) SearchDomain.placementDefaultLength(state, addedRows) else null,
                     claudeLogs = claudeLogs,
@@ -864,8 +869,9 @@ fun SearchWindow(
                     // The added elements list's rows are its "Added in window"'s answer, never given beside its configuration.
                     addedRowsOf = addedRowsOf,
                     arranged = config.arranged,
+                    actionsOf = actionsOf,
                 )
-            if (addedList != null) {
+            if (addedList != null || actionRows != null) {
                 found
             } else if (picker != null) {
                 SearchDomain.pickerRows(state, found, picker.eligible, creation = picker.onNewTask != null)
@@ -3120,7 +3126,11 @@ internal fun <T> choiceOptions(options: List<T>, label: (T) -> String, onPick: (
  * group to scroll to ([reveal], with the count of the asks) and what is said where no row is listed.
  */
 class ActionSearchRows(
-    val rows: List<SearchDomain.ActionListRow>,
+    /**
+     * User 2026-12-05: what "Actions of the elements added in window: this window" reads here ([SearchDomain.Filters.actionsOf])
+     * — the window the section stands in. Its rows are what the section's search lists; the rest of this class draws them.
+     */
+    val source: SearchDomain.ActionsSource,
     val onToggle: (String) -> Unit,
     val content: @Composable (SearchDomain.ActionListRow) -> Unit,
     val wrap: @Composable (SearchDomain.ActionListRow, @Composable () -> Unit) -> Unit = { _, row -> row() },
@@ -3149,6 +3159,8 @@ class ActionSearchRows(
     /** User 2026-12-01: what that row draws before its name ([SubRowSpec.leading]); null: nothing. */
     val leadingOf: (SearchDomain.ActionListRow) -> (@Composable () -> Unit)? = { null },
 ) {
+    /** Every row the source has, whatever the section's own search keeps of them: what draws each one. */
+    val rows: List<SearchDomain.ActionListRow> get() = source.rows
     val byKey: Map<String, SearchDomain.ActionListRow> = rows.associateBy { it.key }
     private val indexById: Map<String, Int> = rows.withIndex().associate { (i, row) -> row.id to i }
 
@@ -3359,12 +3371,8 @@ internal fun listedFromOf(
         menuList != null -> menuList.rows.map { it.title }.let { SearchDomain.ListedFrom("the items of the left-side menu", it.map(SearchDomain::optionKey), it) }
         // User rule 2026-11-29: the added elements list's rows are said by its own "Added in window" filter, not given.
         addedList != null -> null
-        actionRows != null ->
-            SearchDomain.ListedFrom(
-                "the actions on the elements added to the window",
-                actionRows.rows.map { SearchDomain.Kind.Action.name + "/" + it.key },
-                actionRows.rows.map { it.title },
-            )
+        // User 2026-12-05: the actions section's rows are said by its own "Actions of the elements added in window", not given.
+        actionRows != null -> null
         // The tasks a pick may give here (a parent that makes no cycle…): a rule of the caller's, not a list to show.
         picker != null -> SearchDomain.ListedFrom("the tasks that can be picked here")
         treeList != null -> SearchDomain.ListedFrom("the configurations of the window it opens from")

@@ -2123,7 +2123,8 @@ suggestions before it was ever entered.
   its caller gives its rows — a drop-down's or right-click menu's entries, the left-side menu's items, the elements added
   to a window (its added elements list), the actions on them (the actions section), the tasks a picker may pick, a ▾'s
   configurations — its configuration says so: "Listed from" (`Filters.listedFrom`, `SearchDomain.ListedFrom`) — for the added elements
-  list since 2026-11-29 "Added in window" instead, a filter like any — on in
+  list since 2026-11-29 "Added in window" instead, a filter like any, and for the actions section since 2026-12-05
+  "Actions of window" (`Filters.actionsOf`, below) — on in
   "Currently on" and "Default for this", naming the source and the rows. Its rows are those, **narrowed by the rest of its
   configuration as a searched list is** (`SearchDomain.keptListed`, through `results(given = …)`): its types, filters,
   excluded elements; never a row beside them. A window searching the account says "the account, searched". ONE funnel:
@@ -2132,6 +2133,17 @@ suggestions before it was ever entered.
   parameter of `SearchWindow` that the funnel does not read. The actions section's configuration is its own (its types
   and filters kept, `keptOfSection`), no longer the window's filters copied in, which its ▾ listed and which narrowed
   nothing there.
+- **The three lists of a Search window are one search, each in its context** (user 2026-12-05: *"the three lists of a
+  search window are supposed to be a single unified code, with simply different contexts associated to them"*): the
+  results search the account; the added elements list is the same search with "Added in window: this window" on
+  (`ADDED_LIST_CONTEXT`); the actions section the same search with "Actions of window: this
+  window" on (`ACTIONS_SECTION_CONTEXT`, `Filters.actionsOf`). Its rows are that filter's answer in `results`
+  (`actionsOf`, `SearchDomain.ActionsSource`: the window's added elements and the configuration laying their actions
+  out — grouped, open rows, the section's bar), never rows handed to the window. "This window", for a section, is the
+  window it stands in; another window's id lists that window's actions, laid out as this one lays them. The groups and
+  their rows are made in `ActionsSource` alone (`groups`, `baseRows`); what an open action lists under it is laid in by
+  the section that draws it (`decorated`), as an open element's children are. A section stored before reads its
+  context's filter; one the user turned off is written "" and stays off. `ActionsSectionIsASearchTest`.
 - **WHERE TO SEARCH** (user rule 2026-11-16, *"Every Search window"*; `Filters.searchIn`, `searchChildren`,
   `childSearchIn`, `childDistance`, `SearchDomain.fieldsMatch`, `WhereToSearchTest`): what of a row the bars are
   matched against — its id (its key without its kind), its name (the only one by default, as before), its description

@@ -415,9 +415,12 @@ private fun AddedActionList(
     // User rule 2026-10-10: the groups from the widest reach to the narrowest — every element, each kind holding
     // several, then each element's own ([SearchDomain.actionGroups]). A group's actions act on ITS elements.
     // User rule 2026-11-12: the bar sorts and hides nothing ([SearchDomain.Config.actionSearchSortsOnly]), else filters.
-    val groups = SearchDomain.shownActionGroups(sections, added, config, handlers.claudeLogs())
+    // User 2026-12-05: made once, where "Actions of the elements added in window" reads them ([SearchDomain.ActionsSource]):
+    // the section's Search window lists them through its own search, never as rows handed to it.
+    val base = SearchDomain.ActionsSource(added, config, sections, handlers.claudeLogs())
+    val groups = base.groups
     val listed = SearchDomain.listedGroupIds(groups)
-    val baseRows = SearchDomain.actionListRows(groups, config)
+    val baseRows = base.baseRows
     // User rule 2026-11-26 (*"there should be three rows, each with two children … when it can be rows it must be rows"*):
     // an open "Contexts and states" lists its pairs as rows under it, each with its "context" and "states" rows
     // ([contextPairRows]) — of the actions of the section this one is the actions section OF.
@@ -471,7 +474,11 @@ private fun AddedActionList(
             }
         }
     }
-    val rows = baseRows.flatMap { row -> listOf(warnings[row.id]?.let { row.copy(warning = it) } ?: row) + subSpecs[row.id]?.let { subRowsOf(row, it, closedParts, subContents, subLeadings) }.orEmpty() }
+    // What an open action lists under it, and a row's warning: drawn by the section, laid in the source's rows.
+    val source = base.decorated { all ->
+        all.flatMap { row -> listOf(warnings[row.id]?.let { row.copy(warning = it) } ?: row) + subSpecs[row.id]?.let { subRowsOf(row, it, closedParts, subContents, subLeadings) }.orEmpty() }
+    }
+    val rows = source.rows
     // Anomaly 2026-11-27 (*"right-clicking … 'Contexts and states' doesn't show available deep copy"*): a row with rows under
     // it copies its sub-tree, closed rows included ([subRowsCopyText]). Then (*"Shouldn't the deep copy open a window to select
     // what kind of deep copy I want?"*): its "deep copy" shows the "Deep copy" group's rows first ([SubRowDeepCopy]).
@@ -604,7 +611,7 @@ private fun AddedActionList(
             onSplitsChange = { splits = it },
             embedded = true,
             actionRows = ActionSearchRows(
-                rows = rows,
+                source = source,
                 onToggle = toggle,
                 content = { row -> editor(row, row.group.members, row.id) },
                 // User rule 2026-10-08: while the lateral menu is being customized, a right-click on an action offers "add in
