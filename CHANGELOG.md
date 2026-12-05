@@ -11,6 +11,23 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### "add…": a click adds, and "Add to the calendar" opens by itself — 2026-12-05
+
+- User: *"arriving to the window A from right-click > 'add', the user has to right-click the element to add, select
+  'add', go to the action section of A, find the calendar actions etc… a search configuration on this context is by
+  default on, which makes every click on an element of A add it to the added elements list of A, and expand the elements
+  in the action section of A to show the calendar actions directly."* Measured before: a click on "New task" put nothing
+  in the added elements (a creation row is never shown added by its selection), a second task needed Ctrl, every
+  actions row started closed with "Add to the calendar" two levels in (the element, its "Calendar"), and "Tasks ▸"
+  opened only on a double-click or its arrow.
+- **"A click adds the row"** (`Config.clickAdds`, `Setting.ClickAdds`, Display › Interaction & menus), on in the
+  calendar's "add…" alone: a click adds the row's element, a second takes it out, Shift+click adds the range
+  (`SearchDomain.withClicked`); a click on a node of the tree ("Tasks", "Task trees", "Tasks taken out of every tree")
+  opens it. A configuration stored before reads its context's default.
+- **A pin can name an action instead of a row** (`SearchDomain.actionPin`, `ANY_GROUP_PIN`): it stands for the action's
+  row in the group of the most added elements (`widestActionRow`). The context pins "Add to the calendar", so whatever
+  is clicked, its row and its ancestors open and the section scrolls to it. `CalendarAddClickAddsTest`.
+
 ### The calendar's right-click menu comes back after a restart — 2026-12-05
 
 - User: *"right-click in a calendar opens a pop-up window. Any window has an id."* — a ▾ window opened from the

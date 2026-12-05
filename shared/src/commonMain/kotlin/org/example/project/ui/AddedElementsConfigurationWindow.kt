@@ -515,7 +515,8 @@ private fun AddedActionList(
         if (addedChanged) next = SearchDomain.withPinOpeningsUndone(next, latestGroups)
         next = SearchDomain.withPinnedActionRowOpen(next, latestGroups) ?: next
         if (next != latestConfig) onConfigChange(next)
-        val pinned = next.pinnedActionRow ?: return@LaunchedEffect
+        // A pin naming an action ([SearchDomain.ANY_GROUP_PIN]): the row it stands for now.
+        val pinned = SearchDomain.pinnedRowOf(next, latestGroups) ?: return@LaunchedEffect
         if (!opening && !addedChanged) return@LaunchedEffect
         // The rows it opened are listed a frame or two later.
         repeat(3) { androidx.compose.runtime.withFrameNanos { } }
@@ -614,7 +615,7 @@ private fun AddedActionList(
                 },
                 reveal = shownReveal,
                 noneListed = noneListed,
-                pinned = config.pinnedActionRow,
+                pinned = remember(config.pinnedActionRow, groups) { SearchDomain.pinnedRowOf(config, groups) },
                 onPin = { id -> onConfigChange(SearchDomain.withActionRowPinned(latestConfig, id)) },
                 // Anomaly 2026-11-26: its head, shown, drags a copy — the window it is the actions section of.
                 copyOf = { latestConfig },

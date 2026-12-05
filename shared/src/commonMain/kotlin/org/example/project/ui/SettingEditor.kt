@@ -166,6 +166,9 @@ internal fun SettingEditor(
         // User rule 2026-11-12: a button on every element of the list to drop it.
         SearchDomain.Setting.DropButtons ->
             CompactSwitch(checked = config.dropButtons, onCheckedChange = { onChange(config.copy(dropButtons = it)) })
+        // User 2026-12-05: a click adds the row, a second takes it out ([SearchDomain.Config.clickAdds]).
+        SearchDomain.Setting.ClickAdds ->
+            CompactSwitch(checked = config.clickAdds, onCheckedChange = { onChange(config.copy(clickAdds = it)) })
         SearchDomain.Setting.AddedListMode ->
             CompactSwitch(checked = config.addedListMode, onCheckedChange = { onChange(config.copy(addedListMode = it)) })
         SearchDomain.Setting.Entries ->

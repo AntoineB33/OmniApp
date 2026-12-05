@@ -523,12 +523,12 @@ this position, all lasting 30 minutes."* `CalendarAddNewTasksWalkTest`.
 1. *"It goes on the calendar, here."* Right-click the calendar at 14:00. The menu: **edit…** (only if something is there),
    **add…**, then the view's entries (day…, display…, lock…). *"Add."* Hover **add…**: its Search window hangs beside it.
 2. *"Tasks I don't have yet. Is there a 'new'?"* The root reads, without scrolling: **Tasks ▸**, **Restrictive
-   periods ▸**, **Alarms ▸**, **Reminders ▸**. *"Tasks."* Open **Tasks**: **Task trees ▸**, **New task**, **Tasks taken
-   out of every tree ▸**. Click **New task**: it goes into the added elements, and the
-   actions show **Add to the calendar**.
-3. *"When? Here, it says 14:00 already."* *starts* [today] *at* 14:00:00 (the right-click; **Now** and **Right-click
-   time** beside it). *"Two of them."* The row under it, **new tasks** − 1 +: press **+** → 2.
-4. *"Half an hour."* *ends* [1] [hours ▾] *after the start*: type 30, pick **minutes**.
+   periods ▸**, **Alarms ▸**, **Reminders ▸**. *"Tasks."* Click **Tasks**: it opens (a click opens a node here) —
+   **Task trees ▸**, **New task**, **Tasks taken out of every tree ▸**.
+3. *"New task."* Click it. It is outlined, it is in the added elements, and the actions section has opened by itself
+   down to **Add to the calendar**, scrolled to it: *starts* [today] *at* 14:00:00 (the right-click; **Now** and
+   **Right-click time** beside it), **new tasks** − 1 +, *ends* [1] [hours ▾] *after the start*, **Add**.
+4. *"Two of them."* **new tasks** **+** → 2. *"Half an hour."* *ends*: type 30, pick **minutes**.
 5. **Add 2**. Two panels, "New task" and "New task 2", stand side by side from 14:00 to 14:30. The line under the
    button says why they share: *tasks added together stand side by side*.
 6. *"The third, an hour later."* The window is still there, pinned by the clicks. Start's time 14:00:00 → **15:00:00**
@@ -538,10 +538,20 @@ this position, all lasting 30 minutes."* `CalendarAddNewTasksWalkTest`.
 
 | Request | Thinking | Clicks |
 | --- | --- | --- |
-| two new tasks here | "New, at the top." | right-click › add… › Tasks ▸ › **New task** › new tasks **+** › **Add 2** |
+| two new tasks here | "New, at the top." | right-click › add… › **Tasks** › **New task** › new tasks **+** › **Add 2** |
 | all lasting 30 minutes | "How long: by the start." | Add to the calendar › ends **30 minutes** after the start |
 | a third an hour later | "Same window, later start." | starts at **15:00:00** › new tasks **−** › **Add** |
-| two tasks I already have, together | "In my trees." | add… › Tasks ▸ › Task trees ▸ … › select both › **Add 2**: side by side |
+| two tasks I already have, together | "In my trees." | add… › **Tasks** › **Task trees** › … › click one, click the other (both outlined) › **Add 2**: side by side |
+| a task and an alarm at once | "Click both." | add… › Tasks › … › the task, then Alarms › the alarm › **Add to the calendar**, the one of both, is open |
+| oops, not that one | "Click it again." | a second click takes it out of the added elements |
+
+*Fixed 2026-12-05 (user: "the user has to right-click the element to add, select 'add', go to the action section of A,
+find the calendar actions etc…")*: step 3 did not happen. A click on **New task** put nothing in the added elements (a
+creation row is never shown added by being selected), a second task replaced the first unless Ctrl was held, the
+actions section opened with every row closed — "Add to the calendar" was two levels in, under the element's group and
+its **Calendar** category — and **Tasks** opened only on a double-click or its arrow. "add…" now has **A click adds the
+row** on (`Config.clickAdds`) and pins the action "Add to the calendar" wherever it stands: in the group of the most
+added rows (`SearchDomain.actionPin`). `CalendarAddClickAddsTest`.
 
 *Fixed 2026-12-05:* **New task** laid nothing. Clicked, it went into the added elements, and "Add to the calendar" was
 not listed for it, or was listed with a grey "Add". A new task was made only by a double-click, which a new user does not

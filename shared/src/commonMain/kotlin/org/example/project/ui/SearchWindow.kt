@@ -1196,6 +1196,9 @@ fun SearchWindow(
      * this window's list: not the added list itself, the actions section, a drop-down's options or the left-side menu.
      */
     val selectionShowsAdded = addedList == null && actionRows == null && options == null && picker == null
+    // User 2026-12-05, "A click adds the row" ([SearchDomain.Config.clickAdds]): the click writes the added elements, so a
+    // selected row is not shown added beside them — a second click takes a row out, selected or not.
+    val clickAddsRows = selectionShowsAdded && config.clickAdds
     // The left-side menu's own items are no elements: never added ([menuItemRows]).
     val menuItemKeys = remember(menuItemRows) { menuItemRows.mapTo(HashSet<String>()) { SearchDomain.keyOf(it) } }
     // Anomaly 2026-11-19 (*"I select a task element, but nothing happens in the action section and 'added elements' list
@@ -1206,10 +1209,14 @@ fun SearchWindow(
         else state.searchSelection.let { sel -> (listOfNotNull(sel.main) + sel.selected).distinct() }
             .mapNotNull { state.cells[it]?.taskId }.map(SearchDomain::taskKey)
     val childSelected = childSelection.selected.mapNotNull { childSelection.elements[it] }
+    // A type node of a tree to navigate opens and closes; a left-side menu's item is no element: neither is added by a click.
+    // Nor the global root, which stands for "Task trees" in a tree to navigate: a click there is a way in.
+    fun clickAddable(key: String) = key !in menuItemKeys && !key.startsWith(SearchDomain.Kind.Type.name + "/") &&
+        key != SearchDomain.taskKey(org.example.project.scheduler.model.WellKnownIds.ROOT_TASK)
     fun shownAsAdded(key: String) = key !in config.added && key !in menuItemKeys && !key.startsWith(SearchDomain.Kind.Creation.name + "/") &&
         !key.startsWith(SearchDomain.Kind.Type.name + "/")
     val selectedOnly =
-        if (!selectionShowsAdded) emptyList()
+        if (!selectionShowsAdded || clickAddsRows) emptyList()
         else ((if (userSelected) selectedShown else emptyList()) + subtreeSelected + childSelected).distinct().filter(::shownAsAdded)
     val notAdded = remember(selectedOnly) { selectedOnly.toSet() }
     if (onSelectedAdded != null) {
@@ -1230,6 +1237,27 @@ fun SearchWindow(
             }
         }
     /**
+     * User rule 2026-11-25: an element's key as the window keeps it — a menu's entry by its NAME ([SearchDomain.optionKey]),
+     * its row's id being its place in the menu; any other row's own.
+     */
+    fun elementKeyOf(rowKey: String): String {
+        val given = options ?: return rowKey
+        if (!rowKey.startsWith(SearchDomain.Kind.Option.name + "/")) return rowKey
+        val id = rowKey.substringAfter('/')
+        given.elementIds[id]?.let { return SearchDomain.optionKey(it) }
+        return given.options.firstOrNull { it.first == id }?.second?.let(SearchDomain::optionKey) ?: rowKey
+    }
+    /** User 2026-12-05, "A click adds the row" ([SearchDomain.Config.clickAdds]): [keys] clicked, into or out of the added. */
+    fun clickAdd(keys: List<String>) {
+        val elements = keys.filter(::clickAddable)
+        if (elements.isEmpty()) return
+        val was = latestConfig
+        val added = SearchDomain.withClicked(was.added, elements)
+        if (added != was.added) onConfigChange(was.copy(added = added))
+    }
+    childSelection.onClicked = { keys -> if (clickAddsRows) clickAdd(keys) }
+    childSelection.clickOpensNodes = clickAddsRows
+    /**
      * A press on the row at [index]: [ClickSelection]'s rule over the result list — Ctrl adds or takes it, Shift takes
      * the range from the anchor, a plain press selects it alone. [keepIfSelected]: a press that must not collapse the
      * selection it lands in — a right-click (its menu acts on the selection) and the first press of a tree cell's
@@ -1249,22 +1277,21 @@ fun SearchWindow(
         val next = ClickSelection.click(resultKeys, current, anchor, key, shift = shift, ctrl = ctrl)
         multiSelection = next.selected
         selectionAnchor = next.anchor
+        // User 2026-12-05, "A click adds the row" ([SearchDomain.Config.clickAdds]): the click itself adds (a second takes
+        // out) — not a right-click, nor a tree cell's first press, which its resolution follows ([keepIfSelected]).
+        // A node of a tree to navigate is a way in, not an element: with a click adding, a click opens it, as a folder's.
+        if (clickAddsRows && !keepIfSelected && !ctrl && !shift && results.getOrNull(index)?.kind == SearchDomain.Kind.Type) {
+            toggleElement(RESULT_SURFACE + key)
+            return
+        }
+        if (clickAddsRows && (!keepIfSelected || ctrl || shift)) {
+            clickAdd((if (shift) resultKeys.filter { it in next.selected } else listOf(key)).map(::elementKeyOf))
+        }
     }
     /**
      * [keys] into the added elements, each once ([SearchDomain.withAdded]); [replacing]: every element added before
      * leaves the list first, so it holds exactly these.
      */
-    /**
-     * User rule 2026-11-25: an element's key as the window keeps it — a menu's entry by its NAME ([SearchDomain.optionKey]),
-     * its row's id being its place in the menu; any other row's own.
-     */
-    fun elementKeyOf(rowKey: String): String {
-        val given = options ?: return rowKey
-        if (!rowKey.startsWith(SearchDomain.Kind.Option.name + "/")) return rowKey
-        val id = rowKey.substringAfter('/')
-        given.elementIds[id]?.let { return SearchDomain.optionKey(it) }
-        return given.options.firstOrNull { it.first == id }?.second?.let(SearchDomain::optionKey) ?: rowKey
-    }
     fun addKeys(keys: List<String>, replacing: Boolean = false) {
         if (addedList != null) {
             addedList.onAdd(keys, replacing)
@@ -5451,7 +5478,13 @@ private fun ElementChildren(
                     query = "",
                     selected = rowKey in selection.selected && isMain,
                     inSelection = rowKey in selection.selected && !isMain,
-                    onSelect = { selection.click(siblings, rowKey) },
+                    onSelect = {
+                        selection.click(siblings, rowKey)
+                        // User 2026-12-05: where a click adds, a node's click opens it — "Tasks", "Task trees" — as a folder's.
+                        val node = currentRow.kind == SearchDomain.Kind.Type ||
+                            key == SearchDomain.taskKey(org.example.project.scheduler.model.WellKnownIds.ROOT_TASK)
+                        if (selection.clickOpensNodes && node && !selection.pressModifiers.ctrl && !selection.pressModifiers.shift) onToggle(rowKey)
+                    },
                     onSecondarySelect = {
                         selection.secondaryClick(rowKey)
                         selection.captureForMenu(rowKey)
@@ -5701,6 +5734,10 @@ internal class ElementChildSelection {
     var editor: OutsidePressEditor = OutsidePressEditor()
     var onTake: (rowKey: String) -> Unit = {}
     var onAdd: (keys: List<String>, replacing: Boolean) -> Unit = { _, _ -> }
+    /** A left click on child rows, by their elements' keys ([SearchDomain.Config.clickAdds]). */
+    var onClicked: (elements: List<String>) -> Unit = {}
+    /** "A click adds the row" on: a click on a node of a tree to navigate (a type, "Task trees") opens or closes it. */
+    var clickOpensNodes: Boolean = false
     private var heldForMenu: List<String> = emptyList()
 
     fun click(siblings: List<String>, rowKey: String) {
@@ -5709,6 +5746,9 @@ internal class ElementChildSelection {
         anchor = next.anchor
         main = rowKey
         onTake(rowKey)
+        // User 2026-12-05, "A click adds the row": the elements this click is about — the row, or a Shift+click's range.
+        val clicked = if (pressModifiers.shift) siblings.filter { it in next.selected } else listOf(rowKey)
+        onClicked(clicked.mapNotNull { elements[it] })
     }
 
     /** User rule 2026-11-25: the row menu's entries of a child row ([RowMenuCommon]), given by the window. */

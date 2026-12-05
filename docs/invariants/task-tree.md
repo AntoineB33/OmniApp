@@ -1301,6 +1301,14 @@ suggestions before it was ever entered.
   other window's rows, and a press in a pop-up does too. A row's menu still acts on the rows selected when it opened
   (`heldForMenu`): it was "inside" their selection until then. The sections of ONE window keep their rule
   (`LocalSectionTakesSelection`), and so does the task tree.
+- **"A click adds the row"** (user 2026-12-05, `Config.clickAdds`, on in the calendar's "add…" alone): a left click on
+  an element's row — a result row or a child row under a node — adds it to the added elements, a second click takes it
+  out, a Shift+click adds the range (`SearchDomain.withClicked`); a right-click and a tree cell's first press never do.
+  A node of a tree to navigate (a type node, the global root standing for "Task trees") is opened by the click, never
+  added. While it is on, a selected row is not shown added beside them (the rule below is the one of a click that
+  selects). **A pin may name an action** (`SearchDomain.actionPin`): it opens that action's row in the group of the most
+  added elements listing it (`widestActionRow`), and stays the action's as the added elements change — the "add…"
+  context pins "Add to the calendar". `CalendarAddClickAddsTest`.
 - **Every row the user selected is in the added elements while it is selected** (user rule 2026-11-15: *"Every selected
   row must appear in the added elements list. If a row is not selected anymore and the user didn't right-click it and
   select add or add and remove others, then it is removed from the added elements list."*; `SearchWindow`'s

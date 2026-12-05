@@ -546,6 +546,12 @@ object SearchDomain {
                 // User rule 2026-12-01: a new user walks to what they add — the task trees, then a node per type
                 // ([navigationTreeOf]); typing lists every row flat.
                 navigationTree = true,
+                // User 2026-12-05 (*"a search configuration on this context is by default on, which makes every click on an
+                // element of A add it to the added elements list of A, and expand the elements in the action section of A
+                // to show the calendar actions directly"*): a click adds, and "Add to the calendar" is pinned wherever it
+                // stands — in the group of the most added rows ([ANY_GROUP_PIN]).
+                clickAdds = true,
+                pinnedActionRow = actionPin(AddedAction.PlaceOnCalendar),
             )),
             c(CALENDAR_AT_CONTEXT, "default of the calendar's \"edit…\"", Config(
                 kinds = CALENDAR_AT_KINDS,
@@ -1341,6 +1347,13 @@ object SearchDomain {
          */
         val addedListMode: Boolean = false,
         /**
+         * User 2026-12-05, a search configuration ([Setting.ClickAdds]): **a click on a row adds its element to the window's
+         * added elements, a second click takes it out** ([withClicked]) — the rows clicked one after another all stay, no
+         * Ctrl needed, and a Shift+click adds the range. Off: a click selects, and a selected row is shown added only while
+         * it is selected. On in the calendar's "add…" ([CALENDAR_ADD_CONTEXT]).
+         */
+        val clickAdds: Boolean = false,
+        /**
          * User rule 2026-11-19, a search configuration ([Setting.ButtonFollowsExpansion]): *"when on updates the button in the
          * left-side menu automatically only for which rows are expanded"*: the menu button that opened this window keeps its
          * open rows as they are opened and closed, and nothing else of the window. Off by default.
@@ -1570,6 +1583,7 @@ object SearchDomain {
                     arranged = arranged,
                     dropButtons = dropButtons,
                     addedListMode = addedListMode,
+                    clickAdds = clickAdds,
                     buttonFollowsExpansion = buttonFollowsExpansion,
                     separators = separators,
                     rightClickChecksAlone = rightClickChecksAlone,
@@ -1760,6 +1774,8 @@ object SearchDomain {
                     arranged = stored.arranged,
                     dropButtons = stored.dropButtons,
                     addedListMode = stored.addedListMode ?: false,
+                    // Absent (stored before 2026-12-05): what the window's context gives ([CALENDAR_ADD_CONTEXT]: on).
+                    clickAdds = stored.clickAdds ?: stored.context?.let { windowContextDefaults[it]?.clickAdds } ?: false,
                     buttonFollowsExpansion = stored.buttonFollowsExpansion,
                     separators = stored.separators,
                     rightClickChecksAlone = stored.rightClickChecksAlone,
@@ -2941,6 +2957,8 @@ object SearchDomain {
         DropButtons(null, "A drop button per element"),
         /** User rule 2026-11-29: the rows act as the window's added elements ([Config.addedListMode]). */
         AddedListMode(null, "Added elements list"),
+        /** User 2026-12-05: a click adds the row's element, a second takes it out ([Config.clickAdds]). */
+        ClickAdds(null, "A click adds the row"),
         /** User rule 2026-11-19: the menu button that opened the window keeps its open rows ([Config.buttonFollowsExpansion]). */
         ButtonFollowsExpansion(null, "Button saves open rows"),
         /** User rule 2026-11-25: the horizontal separators between groups of rows ([Config.separators]). */
@@ -3071,7 +3089,7 @@ object SearchDomain {
             setting == Setting.GroupByAddedElements || setting == Setting.ExpandResults || setting == Setting.NavigationTree -> SettingRole.Children
             setting == Setting.DropButtons || setting == Setting.CompletionList || setting == Setting.MenuCustomizing ||
                 setting == Setting.ButtonFollowsExpansion || setting == Setting.RowLayout || setting == Setting.Separators || setting == Setting.Entries ||
-                setting == Setting.RightClickChecksAlone || setting == Setting.Size || setting == Setting.AddedListMode ||
+                setting == Setting.RightClickChecksAlone || setting == Setting.Size || setting == Setting.AddedListMode || setting == Setting.ClickAdds ||
                 setting == Setting.RowText -> SettingRole.Display
             setting == Setting.ResetSearch -> null
             else -> SettingRole.Filter
@@ -3154,6 +3172,7 @@ object SearchDomain {
             Setting.MenuCustomizing.takeIf { config.menuCustomizing },
             Setting.DropButtons.takeIf { config.dropButtons },
             Setting.AddedListMode.takeIf { config.addedListMode },
+            Setting.ClickAdds.takeIf { config.clickAdds },
             Setting.ButtonFollowsExpansion.takeIf { config.buttonFollowsExpansion },
             Setting.Separators.takeIf { config.separators },
             Setting.RightClickChecksAlone.takeIf { config.rightClickChecksAlone },
@@ -3536,7 +3555,7 @@ object SearchDomain {
                 Setting.Size, Setting.RowLayout, Setting.RowText, Setting.ExpandResults, Setting.NavigationTree, Setting.GroupByAddedElements, Setting.Separators,
                 node(
                     "display/interaction", "Interaction & menus", "What a press, a right-click or a drag does on a row, and what a menu lists.",
-                    Setting.AddedListMode, Setting.MenuCustomizing, Setting.DropButtons, Setting.RightClickChecksAlone, Setting.ButtonFollowsExpansion, Setting.Entries, Setting.CompletionList,
+                    Setting.ClickAdds, Setting.AddedListMode, Setting.MenuCustomizing, Setting.DropButtons, Setting.RightClickChecksAlone, Setting.ButtonFollowsExpansion, Setting.Entries, Setting.CompletionList,
                 ),
             ),
             node(
@@ -3935,6 +3954,9 @@ object SearchDomain {
             Setting.HasCategory -> "Yes: only the elements carrying a category, of any type. No: only those with none."
             Setting.AddedListMode ->
                 "The rows are a window's added elements: a row's menu removes it from the window's list, keeps it alone or shows its actions alone, where another list's adds it."
+            Setting.ClickAdds ->
+                "A click on a row adds it to the added elements, a second click takes it out: the rows clicked one after " +
+                    "another all stay. Shift+click adds the rows between. Off: a click selects the row alone."
             Setting.NoParentOfKinds -> "Only the elements with no parent of the types checked."
             Setting.ParentsOf -> "Only the parents of the elements given."
             Setting.ChildrenOf -> "Only the direct children of the elements given: the subtasks of a task, the tasks of a category..."
@@ -4171,6 +4193,8 @@ object SearchDomain {
          * ([healedAddedList]); a configuration written since writes it, on or off.
          */
         val addedListMode: Boolean? = null,
+        /** New 2026-12-05: absent = its context's default ([Config.clickAdds]). */
+        val clickAdds: Boolean? = null,
         val categoryHasRules: String? = null,
         val periodOrigin: String? = null,
         /** New 2026-10-11: absent from an older build's = any drawing, no resilience asked. */
@@ -8321,7 +8345,9 @@ object SearchDomain {
                 opened += row
             }
         }
-        return config.copy(toggledActionRows = toggled, pinnedActionRow = id, pinOpenedRows = config.pinOpenedRows + opened)
+        // A pin naming an action stays the action's: the row it stands for moves with the added elements.
+        val kept = if (pinned.startsWith(ANY_GROUP_PIN)) pinned else id
+        return config.copy(toggledActionRows = toggled, pinnedActionRow = kept, pinOpenedRows = config.pinOpenedRows + opened)
     }
 
     /**
@@ -8347,6 +8373,7 @@ object SearchDomain {
      * same place for an action listed once, in the widest group it applies to.
      */
     fun followedActionRow(groups: List<ActionGroup>, pinned: String): String? {
+        if (pinned.startsWith(ANY_GROUP_PIN)) return widestActionRow(groups, pinned.removePrefix(ANY_GROUP_PIN))
         fun sortOf(groupId: String): String = groupId.substringBefore('/').let { if (it == "element" || it == "kind" || it == "all") "elements" else it }
         val action = pinned.takeIf { it.startsWith("action/") }?.substringAfterLast('/')
         val groupId = if (action != null) pinned.removePrefix("action/").substringBeforeLast('/') else pinned
@@ -8361,6 +8388,42 @@ object SearchDomain {
             return group.inner.firstNotNullOfOrNull(::find)
         }
         return groups.firstNotNullOfOrNull(::find)
+    }
+
+    /**
+     * User 2026-12-05 (*"If the user clicks on several elements … it does this but for the group involving as much row in
+     * the added elements list of A as possible"*): **a pin naming an action, not a row** — [actionPin] — stands for the
+     * action's row in the group of the most added elements that lists it ([widestActionRow]), whichever that is as the
+     * added elements change; the pin itself stays the action's. What a context's default pins (the calendar's "add…":
+     * "Add to the calendar"), where no row exists yet to name.
+     */
+    const val ANY_GROUP_PIN: String = "action/*/"
+
+    /** The pin of [action] wherever it stands ([ANY_GROUP_PIN]). */
+    fun actionPin(action: AddedAction): String = ANY_GROUP_PIN + action.name
+
+    /**
+     * The row of the action named [action] in the group of the most added elements that lists it, inside it at any depth
+     * (a category's, "Calendar") — the first of the widest where several are as wide. Null where no group of added
+     * elements lists it.
+     */
+    fun widestActionRow(groups: List<ActionGroup>, action: String): String? {
+        fun find(group: ActionGroup): String? =
+            group.actions.firstOrNull { it.name == action }?.let { microGroupId(group, it) } ?: group.inner.firstNotNullOfOrNull(::find)
+        return groups.filter { it.members.isNotEmpty() }.sortedByDescending { it.members.size }.firstNotNullOfOrNull(::find)
+    }
+
+    /** The row [config]'s pin opens among [groups]: the pinned row, or the row an [actionPin] stands for there. */
+    fun pinnedRowOf(config: Config, groups: List<ActionGroup>): String? =
+        config.pinnedActionRow?.let { pinned -> if (pinned.startsWith(ANY_GROUP_PIN)) followedActionRow(groups, pinned) else pinned }
+
+    /**
+     * User 2026-12-05: [added] once [keys] are clicked with "A click adds the row" on ([Config.clickAdds]): one key
+     * clicked is taken out if it was added, else added at the end; several (a Shift+click's range) are all added.
+     */
+    fun withClicked(added: List<String>, keys: List<String>): List<String> {
+        val one = keys.distinct().singleOrNull()
+        return if (one != null && one in added) added - one else withAdded(added, keys)
     }
 
     /** User rule 2026-11-25: [config] with [id] the pinned row of its actions section (the one before unpinned), or none. */
