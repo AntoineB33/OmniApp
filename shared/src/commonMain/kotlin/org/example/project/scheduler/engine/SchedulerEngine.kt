@@ -3,9 +3,11 @@ package org.example.project.scheduler.engine
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -1008,7 +1010,18 @@ class SchedulerEngine(
         // The seams below are process-wide: they leave with this engine ([SchedulerReducer.releaseEngineSeams]), or a
         // reducer run after it would read a dead engine's mode, pause and horizon.
         SchedulerReducer.claimEngineSeams(this)
-        scope.coroutineContext[Job]?.invokeOnCompletion { SchedulerReducer.releaseEngineSeams(this) }
+        // Given back the instant the scope is CANCELLED, not when it COMPLETES: a cancelled scope completes only once
+        // every child has, and a fill still running on the plan dispatcher (or a child no dispatcher resumes any more)
+        // held the seams for whole test classes after the test that started the engine had ended — its banked 20 s
+        // break cut a later test's record out (`SyncFingerprintGateTest`, 2026-12-05). Unconfined + UNDISPATCHED, the
+        // `finally` runs on the thread that cancels, before `cancel` returns.
+        scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                SchedulerReducer.releaseEngineSeams(this@SchedulerEngine)
+            }
+        }
         // PRD §9/§12: what the DEVICES observed about whether anyone was at a screen, feeding §9's "assume
         // nothing happened" rule. Cached, because reading it is a process launch; refreshed at every screen edge
         // by [launchNoScreenEvidenceScan] below and read here synchronously by every banking reducer path.

@@ -11,6 +11,20 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### A cancelled engine gives the reducer seams back at once — 2026-12-05
+
+- `SyncFingerprintGateTest.an_auto_banked_record_does_not_push_but_a_manual_record_edit_does` failed in the full
+  `checkChange` only ("banked the elapsed panel as a record expected:<2> but was:<1>"). Not a race in the view model:
+  `dispatch` reduces synchronously. It was **a dead engine's seams** (2026-11-15, (1)) again: `SchedulerEngine.start`
+  gave them back in `invokeOnCompletion`, and a cancelled scope completes only once every child has — an engine run in
+  `runTest`'s `backgroundScope` (`ScheduleStalenessRuleTest`, `RunReachTest`) left children that outlived the test, so
+  the next test in the fork reduced with its `frozenScreenBreaks`: a 20 s break banked at exactly `1_700_000_000_000`,
+  the test's `start`, which cut the 1 s panel's record out. The seams now leave the instant the scope is cancelled (a
+  child awaiting cancellation, Unconfined, whose `finally` releases them), for every engine test at once rather than
+  one `@AfterTest` per file (cc1c574e). `EngineSeamsLeaveOnCancelTest`. No change for the running app, which cancels
+  its engine only on exit. No stored shape changed. Deploy: none needed (test-visible only; ships with the next client
+  rebuild).
+
 ### An incoherent goal is ignored, not the whole scheduler — 2026-12-05
 
 - User: *"If one optimization goal is incoherent (for the presence ratio target they don't sum up to 1 for instance),
