@@ -16,8 +16,8 @@ import androidx.compose.ui.window.PopupProperties
 
 /** [row] as a [HoverPopupRow] showing [popup], or as it is where [popup] is null. */
 @Composable
-internal fun WithHoverPopup(popup: (@Composable () -> Unit)?, row: @Composable () -> Unit) {
-    if (popup == null) row() else HoverPopupRow(popup, row = row)
+internal fun WithHoverPopup(popup: (@Composable () -> Unit)?, keptId: String? = null, row: @Composable () -> Unit) {
+    if (popup == null) row() else HoverPopupRow(popup, keptId = keptId, row = row)
 }
 
 /**
@@ -99,6 +99,12 @@ internal fun HoverPopupRow(
      * row is clicked"* — the blank row ending a list of children, which then wears no [HoverPopupArrow]).
      */
     opensOnHover: Boolean = true,
+    /**
+     * User 2026-12-05 (*"right-click in a calendar opens a pop-up window. Any window has an id."*): **the pop-up's id** —
+     * left open and pinned, it comes back after a restart ([PopupMemory.hoverOpen]), and what it shows is named after it
+     * ([LocalArrowOwner]). Null: a pop-up kept nowhere.
+     */
+    keptId: String? = null,
     row: @Composable () -> Unit,
 ) {
     // The list of rows the row is in (the menu's result list gives it), which a pop-up hung from the row must not hide.
@@ -114,6 +120,20 @@ internal fun HoverPopupRow(
             branch.pin()
         }
     }
+    // Left open and pinned, it is open again, pinned; and it says whenever it opens pinned or stops being so — never as it
+    // goes with the app, which is when it is to be remembered.
+    val memory = LocalPopupMemory.current
+    var restored by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(keptId) {
+        if (keptId != null && memory?.hoverOpen(keptId) == true) {
+            open = true
+            branch.pin()
+        }
+        restored = true
+    }
+    androidx.compose.runtime.LaunchedEffect(keptId, restored, open, branch.pinned) {
+        if (restored && keptId != null) memory?.setHover(keptId, open && branch.pinned)
+    }
     // User rule 2026-11-27: a row opening on hover does so from its arrow alone, and hangs the pop-up from it.
     val caller = remember(branch, around) { HoverPopupCaller(branch, around) }
     val shown: @Composable (fromArrow: Boolean) -> Unit = { fromArrow ->
@@ -124,6 +144,7 @@ internal fun HoverPopupRow(
                 LocalCallerList provides if (fromArrow) null else callerList,
                 LocalMenuHover provides branch,
                 LocalPopupOpener provides opener,
+                LocalArrowOwner provides (keptId ?: LocalArrowOwner.current),
             ) {
                 androidx.compose.runtime.CompositionLocalProvider(LocalBareMenu provides true) {
                     AppDropdownMenu(

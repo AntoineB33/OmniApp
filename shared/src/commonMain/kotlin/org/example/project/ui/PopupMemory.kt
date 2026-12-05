@@ -24,7 +24,21 @@ class PopupMemory(read: () -> String?, private val write: (String) -> Unit) {
          * looked into — opened and stayed on — and when, in epoch ms. Absent = none.
          */
         val lookedInto: Map<String, Map<String, Long>> = emptyMap(),
+        /**
+         * New 2026-12-05 (user: *"right-click in a calendar opens a pop-up window. Any window has an id."*): by menu id, the
+         * right-click menus left open — the calendar's, at its instant. Absent = none.
+         */
+        val menus: Map<String, KeptMenu> = emptyMap(),
+        /** New 2026-12-05: the hover pop-ups left open and pinned, by id — a menu row's ("add…", [HoverPopupRow]). */
+        val hovers: List<String> = emptyList(),
     )
+
+    /** A right-click menu left open: where it was right-clicked — an instant ([atMillis]) and the x it stood at. */
+    @Serializable
+    data class KeptMenu(val atMillis: Long, val x: Float)
+
+    /** The menus handed back this run ([takeMenu]): a menu comes back once, at the start. */
+    private val taken = HashSet<String>()
 
     private var stored: Stored = read()?.let { text -> runCatching { json.decodeFromString(Stored.serializer(), text) }.getOrNull() } ?: Stored()
 
@@ -35,7 +49,7 @@ class PopupMemory(read: () -> String?, private val write: (String) -> Unit) {
     fun setField(id: String, open: Boolean) {
         val next =
             if (open) stored.copy(fields = (stored.fields + id).distinct())
-            else stored.copy(fields = stored.fields.filterNot { it.startsWith(id) }, trees = stored.trees.filterKeys { !it.startsWith(id) })
+            else forgetInside(stored, id).copy(fields = stored.fields.filterNot { it.startsWith(id) })
         save(next)
     }
 
@@ -62,6 +76,51 @@ class PopupMemory(read: () -> String?, private val write: (String) -> Unit) {
         return out
     }
 
+    /**
+     * The right-click menu [id] opened at [kept] — afresh: whatever was open inside the one before it is forgotten.
+     */
+    fun menuOpened(id: String, kept: KeptMenu) {
+        taken += id
+        save(forgetInside(stored, id).copy(menus = stored.menus + (id to kept)))
+    }
+
+    /** The right-click menu [id] opened at [atMillis] closed — and every pop-up opened inside it forgotten. */
+    fun menuClosed(id: String, atMillis: Long) {
+        if (stored.menus[id]?.atMillis != atMillis) return
+        save(forgetInside(stored, id).copy(menus = stored.menus - id))
+    }
+
+    /**
+     * The right-click menu [id] left open at the last run, handed back ONCE, at the start — to the place showing the instant
+     * it was opened at ([shows]). Null: none, it was handed back already, or not shown here.
+     */
+    fun takeMenu(id: String, shows: (Long) -> Boolean): KeptMenu? {
+        if (id in taken) return null
+        val kept = stored.menus[id]?.takeIf { shows(it.atMillis) } ?: return null
+        taken += id
+        return kept
+    }
+
+    /** Whether the hover pop-up [id] was left open and pinned. */
+    fun hoverOpen(id: String): Boolean = id in stored.hovers
+
+    /** The hover pop-up [id] open and pinned, or not — and then every pop-up opened inside it forgotten. */
+    fun setHover(id: String, open: Boolean) {
+        save(
+            if (open) stored.copy(hovers = (stored.hovers + id).distinct())
+            else forgetInside(stored, id).copy(hovers = stored.hovers.filterNot { it.startsWith(id) }),
+        )
+    }
+
+    /** [from] with every pop-up opened inside [id] forgotten (their ids start with it), [id]'s own menu kept. */
+    private fun forgetInside(from: Stored, id: String): Stored =
+        from.copy(
+            fields = from.fields.filterNot { it.startsWith(id) },
+            trees = from.trees.filterKeys { !it.startsWith(id) },
+            hovers = from.hovers.filterNot { it.startsWith(id) && it != id },
+            menus = from.menus.filterKeys { !it.startsWith(id) || it == id },
+        )
+
     /** The categories the pinned tree [id] showed, or null where it was not left pinned. */
     fun tree(id: String): List<String>? = stored.trees[id]
 
@@ -69,7 +128,7 @@ class PopupMemory(read: () -> String?, private val write: (String) -> Unit) {
     fun setTree(id: String, path: List<String>?) {
         val next =
             if (path != null) stored.copy(trees = stored.trees + (id to path))
-            else stored.copy(fields = stored.fields.filterNot { it.startsWith(id) }, trees = stored.trees.filterKeys { !it.startsWith(id) })
+            else forgetInside(stored, id).copy(trees = stored.trees.filterKeys { !it.startsWith(id) })
         save(next)
     }
 
@@ -97,7 +156,11 @@ class PopupMemory(read: () -> String?, private val write: (String) -> Unit) {
             val stored = text?.let { runCatching { json.decodeFromString(Stored.serializer(), it) }.getOrNull() } ?: return text
             fun alive(id: String) = windowOpen(windowOf(id))
             // What was looked into is history, not a pop-up open: it outlives the window.
-            return json.encodeToString(Stored.serializer(), stored.copy(fields = stored.fields.filter(::alive), trees = stored.trees.filterKeys(::alive)))
+            val alive = stored.copy(
+                fields = stored.fields.filter(::alive), trees = stored.trees.filterKeys(::alive),
+                menus = stored.menus.filterKeys(::alive), hovers = stored.hovers.filter(::alive),
+            )
+            return json.encodeToString(Stored.serializer(), alive)
         }
 
         /** The frame id at the start of a pop-up's id: up to its first "/" or "▾". */

@@ -583,6 +583,8 @@ fun SearchWindow(
      * no focus on appearing. Which parts it shows is [splits]' word, as for any Search window.
      */
     embedded: Boolean = false,
+    /** Drawn inside another ([embedded]): its own id, its ▾'s owner ([EmbeddedSearchRequest.id]). */
+    embeddedId: String? = null,
     /**
      * What a row's drop button does, while [SearchDomain.Config.dropButtons] is on: the "List of parents" takes the parent
      * off. Null: the row leaves the list, an excluded element of this window's configuration ([SearchDomain.Filters.excludedElements]).
@@ -1718,11 +1720,12 @@ fun SearchWindow(
                 val barArrow: @Composable () -> Unit = {
                 // User rule 2026-11-04: the header is the bar alone, and at its right the arrow that opens the tree of
                 // every configuration (the types, Reset, the filters, the sorting — what the header's buttons were).
-                // A window drawn inside another has no id of its own: its ▾ window keeps its own state ([ArrowSearches]).
+                // A window drawn inside another names its ▾ after its own id where it has one (user 2026-12-05,
+                // [EmbeddedSearchRequest.id]), else its ▾ window keeps its own state ([ArrowSearches]).
                 // A ▾ pop-up's arrow opens the configurations of the pop-up's own search, one level down, named after it
                 // ([SearchTreeList.arrowDepth]), as far as [MAX_TREE_DEPTH].
                 if (treeList == null || treeList.arrowDepth <= MAX_TREE_DEPTH) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalArrowOwner provides LocalArrowOwner.current.takeIf { !embedded || treeList != null }) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalArrowOwner provides if (embedded && treeList == null) embeddedId else LocalArrowOwner.current) {
                         ConfigurationTreeArrow(
                             state, config, openedConfig, onConfigChange, nowMillis, windows, claudeLogs, onPickOnCalendar,
                             depth = treeList?.arrowDepth ?: 0,
@@ -2286,7 +2289,9 @@ fun SearchWindow(
                                 // User rule 2026-11-21: an option with a pop-up of its own shows it while hovered.
                                 is SearchDomain.ItemResult -> {
                                 val hoverPopup = options?.hoverPopup?.takeIf { SearchDomain.isPickedRow(result.kind) }?.invoke(result.id)
-                                WithHoverPopup(hoverPopup) { Column(
+                                // User 2026-12-05: its pop-up has an id — the menu's, then the entry's ([HoverPopupRow.keptId]).
+                                val hoverId = if (hoverPopup == null) null else LocalArrowOwner.current?.let { "$it/" + (options.elementIds[result.id] ?: result.id) }
+                                WithHoverPopup(hoverPopup, hoverId) { Column(
                                     Modifier.fillMaxWidth().outsidePressPart(resultRows)
                                         .then(picker?.onNewTask?.let { make -> Modifier.pickOnClick(make) } ?: Modifier),
                                 ) {
@@ -3366,6 +3371,11 @@ class EmbeddedSearchRequest(
     val menuList: MenuSearchRows? = null,
     /** What its ▾'s "Relevant here" leads with. */
     val relevantSettings: List<SearchDomain.Setting> = emptyList(),
+    /**
+     * User 2026-12-05 (*"Any window has an id"*): its own id ([embeddedSearchId]) — what its ▾ window is named after, so
+     * that one left pinned comes back after a restart ([PopupMemory]). Null: its ▾ keeps its own state, named nowhere.
+     */
+    val id: String? = null,
 )
 
 /**

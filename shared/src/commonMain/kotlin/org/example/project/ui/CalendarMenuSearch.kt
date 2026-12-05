@@ -42,6 +42,7 @@ internal fun CalendarMenuSearch(add: Boolean, atMillis: Long) {
             splits = parts,
             onSplitsChange = { parts = it },
             openedConfig = opened,
+            id = id,
         ),
         Modifier.width(CALENDAR_MENU_SEARCH_WIDTH).height(CALENDAR_MENU_SEARCH_HEIGHT),
     )

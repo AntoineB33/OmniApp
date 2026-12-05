@@ -834,6 +834,13 @@ means.
     "List of parents" included, without which the field inside it would not be there to come back). A pop-up closed
     forgets every one opened inside it (their ids start with its own); those of a window no longer open are dropped as
     the row is read. A hover pop-up not pinned is no pop-up to keep.
+    **The calendar's right-click menu too** (user 2026-12-05: *"right-click in a calendar opens a pop-up window. Any
+    window has an id."*, after a pinned ▾ of its "add…" did not come back): the menu is kept by its id
+    (`<window>/list:calendar grid menu`, `PopupMemory.menus`) with the instant it was opened at, and reopens ONCE at the
+    start, at that instant, where the grid shows it (`takeMenu`); a menu opened afresh, or closed, forgets what was open
+    inside it. Its hover pop-ups left PINNED ("add…", "edit…": `PopupMemory.hovers`, `HoverPopupRow`'s `keptId`) open
+    and pin again, and give what is inside them their id (`LocalArrowOwner`): the Search window embedded in "add…" is
+    named after it (`EmbeddedSearchRequest.id`), so its ▾ is kept as any window's is. `CalendarMenuRestoreTest`.
   - **A field's pop-up carries the composition locals of where its field stands** (anomaly 2026-11-15: *"I select
     'show the actions' …, find the list of parents field, click it, but it doesn't open a window, even though it should
     use the same code as the first list of parents field"*; `FieldSearchPopupRequest.locals`), as a desktop menu does:

@@ -1205,6 +1205,9 @@ data class CalendarEditChoice(
     val children: List<CalendarEditChoice> = emptyList(),
 )
 
+/** The calendar grid's right-click menu: its name, which its id and its context end with ([OptionSearchMenu]). */
+internal const val CALENDAR_GRID_MENU: String = "calendar grid menu"
+
 /**
  * PRD §8: **the hour a press at [offsetY] pixels lands on**, at a scale of [hourHeightPx] pixels per hour,
  * clamped inside the day.
@@ -7260,6 +7263,42 @@ private fun DayColumn(
         // the same defect "Edit" did, and one funnel for "get rid of this" is the point.
         val anchor = menuOffset
         fun closeMenu() { menuOffset = null; menuHits = emptyList(); menuBranch = emptyList() }
+        // User 2026-12-05 (*"right-click in a calendar opens a pop-up window. Any window has an id."*): the menu has the id
+        // its list has (the window it stands in, then its name — [OptionSearchMenu]'s), and comes back after a restart as
+        // every pop-up left open does ([PopupMemory]): at the instant it was opened at, in the column showing that day,
+        // what was pinned in it with it. Said when it opens and when it closes — never as it goes with the app.
+        val popupMemory = LocalPopupMemory.current
+        val menuId = embeddedSearchId("list:$CALENDAR_GRID_MENU")
+        var menuKeptAt by remember { mutableStateOf<Long?>(null) }
+        var restoredAnchor by remember { mutableStateOf<Offset?>(null) }
+        LaunchedEffect(menuId) {
+            val id = menuId ?: return@LaunchedEffect
+            val kept = popupMemory?.takeMenu(id) { localOf(it, tz).date == day } ?: return@LaunchedEffect
+            val at = localOf(kept.atMillis, tz)
+            val hours = at.hour + at.minute / 60f + at.second / 3600f
+            val y = (hours - currentSliceOrigin) * currentHourHeightPx
+            menuHits = menuHitsAt(y)
+            menuBranch = emptyList()
+            menuFromTouch = false
+            menuKeptAt = kept.atMillis
+            restoredAnchor = Offset(kept.x, y)
+            menuOffset = restoredAnchor
+        }
+        LaunchedEffect(menuOffset, menuId) {
+            val id = menuId ?: return@LaunchedEffect
+            val at = menuOffset
+            if (at == null) {
+                menuKeptAt?.let { popupMemory?.menuClosed(id, it) }
+                menuKeptAt = null
+                restoredAnchor = null
+                return@LaunchedEffect
+            }
+            if (at == restoredAnchor) return@LaunchedEffect
+            restoredAnchor = null
+            val millis = exactMillisAt(at.y)
+            menuKeptAt = millis
+            popupMemory?.menuOpened(id, PopupMemory.KeptMenu(millis, at.x))
+        }
         /** Open what [choice] names, or descend into its own chooser. */
         fun pickChoice(choice: CalendarEditChoice) {
             if (choice.children.isNotEmpty()) {
@@ -7331,15 +7370,23 @@ private fun DayColumn(
                     if (branch.isEmpty()) addAll(viewEntries())
                 }
             }
-        ActionMenu("calendar grid menu",
-            open = anchor != null,
-            onDismiss = { closeMenu() },
-            actions = calendarMenuActions,
-            offset = anchor?.let { with(density) { DpOffset(it.x.toDp(), it.y.toDp()) } } ?: DpOffset.Zero,
-            // Beside the right-click, not beside the whole day column the menu is declared in (user rule 2026-10-14): the
-            // desktop's menu opens from the pointer; elsewhere the offset says where it was.
-            atPointer = true,
-        )
+        val restored = anchor != null && anchor == restoredAnchor
+        if (!restored) {
+            ActionMenu(CALENDAR_GRID_MENU,
+                open = anchor != null,
+                onDismiss = { closeMenu() },
+                actions = calendarMenuActions,
+                offset = anchor?.let { with(density) { DpOffset(it.x.toDp(), it.y.toDp()) } } ?: DpOffset.Zero,
+                // Beside the right-click, not beside the whole day column the menu is declared in (user rule 2026-10-14): the
+                // desktop's menu opens from the pointer; elsewhere the offset says where it was.
+                atPointer = true,
+            )
+        } else {
+            // Brought back after a restart: no pointer was there, so it hangs from a point at the right-click's place.
+            Box(Modifier.offset { IntOffset(anchor!!.x.roundToInt(), anchor.y.roundToInt()) }.size(1.dp)) {
+                ActionMenu(CALENDAR_GRID_MENU, open = true, onDismiss = { closeMenu() }, actions = calendarMenuActions)
+            }
+        }
         // User rule 2026-10-02: the menu a right-click opens DURING a block drag. The drag is suspended, not
         // ended — the preview stays where it was and nothing is saved — and the two rows are the two things
         // that can be said about it. Dismissing the menu without choosing takes the drag back up: that loses

@@ -11,6 +11,15 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### The calendar's right-click menu comes back after a restart — 2026-12-05
+
+- User: *"right-click in a calendar opens a pop-up window. Any window has an id."* — a ▾ window opened from the
+  calendar's right-click › "add…" did not come back after a rebuild: the menu was not kept, and the Search window drawn
+  inside "add…" had no id, so its ▾ was never saved. The menu is now kept with its instant (`PopupMemory.menus`, on
+  the local-only `OpenPopups` row) and reopens at the start; its pinned "add…"/"edit…" pop-ups (`PopupMemory.hovers`)
+  pin again, and the embedded Search window's ▾ is named after them. An older row reads with none
+  (`CalendarMenuRestoreTest`).
+
 ### "add…": the task rows are one "Tasks" node — 2026-12-05
 
 - User: *"the three first rows are task trees, new task and tasks taken out of every tree. Should they be grouped inside
