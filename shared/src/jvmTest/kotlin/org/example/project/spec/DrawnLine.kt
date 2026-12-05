@@ -33,8 +33,11 @@ internal object DrawnLine {
         val planTasks = SchedulerDomain.planTasksOf(state, now).associateBy { it.id }
         fun may(id: org.example.project.scheduler.model.TaskId, kind: String) =
             (planTasks[id]?.resilience?.get(kind) ?: PeriodKinds.defaultResilience(kind)) > 0.0
+        // The plan as the calendar draws it (`displayWorkPlanPanels`): a run held at the line is absent until the line
+        // reaches it, and a break cuts what it refuses.
+        val drawn = SchedulerDomain.atLine(state.panels, breaks, now, state.screenBreaks, state.tasks)
         val tasks =
-            state.panels.filter { it.taskId != null && !it.chore && !it.isRestrictivePeriod && !it.screenBreak && it.endEpochMillis > now && it.startEpochMillis < until }
+            drawn.filter { it.taskId != null && !it.chore && !it.isRestrictivePeriod && !it.screenBreak && it.endEpochMillis > now && it.startEpochMillis < until }
                 .map { p ->
                     DefaultRulesOracle.TaskRun(
                         p.title, Span(p.startEpochMillis, p.endEpochMillis),

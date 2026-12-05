@@ -40,7 +40,8 @@ import org.example.project.scheduler.domain.DynamicPeriods.Spec
  *   a break of its own label is running, or at its very end, is met by that break — the same element at the same
  *   positions, it cannot appear there twice.
  * - The 20s break *"verifies not ('all computer shut' and 'all phone shut')"*: mode 2 is every device locked, so a 20s
- *   break due there is held at the line ([State.drag], `]line; line + 20s]`) and taken where the mode leaves 2.
+ *   break due there is held at the line ([State.drag], `]line; line + 20s]`) and taken where the mode leaves 2. A 5min or
+ *   a 15min break is Locked too (user 2026-12-05): a 20s break due inside one falls due where it ends ([decide]).
  * - *"Check to roll back"* (5 and 15 minute breaks, once, [decide]): if L ("no computer unlocked" and "no phone
  *   unlocked") is just before t (a lock starting exactly at t leaves the break at t), the break's first position p is
  *   `max(start of that period, line)`, and nothing is checked again there. A 5min break is then cancelled only if a
@@ -244,7 +245,10 @@ object BreakMachine {
         }
         // t: *"from the right as close as possible to i at least <gap> after it"* — and never behind the chip.
         val q = handDue(state, label, maxOf(d, at))
-        if (label == LABEL_20S) return Decision(q) // (its "verifies not L" is the mode-2 hold, [fallDue])
+        // Its `where not Locked at x`: mode 2 is the hold ([fallDue]); a 5min or a 15min break the line is in is Locked
+        // too (the generated script lays a no-screen period that is not a 20s break as "no computer unlocked" and "no
+        // phone unlocked", the or tie-breaker's leftmost operand — user 2026-12-05), so t is where the last of them ends.
+        if (label == LABEL_20S) return Decision(lockedByBreakUntil(state, q) ?: q)
         // A due behind the chip: t is at the right of the chip, its first position now + ε (`consequences.md`), so its
         // t − ε is the chip itself.
         val behind = d < at && q == at
@@ -268,6 +272,21 @@ object BreakMachine {
         // the chip, or the due is behind it): not cancelled — it starts at the line, which is excluded from it. And
         // nothing is checked again there.
         return Decision(p)
+    }
+
+    /**
+     * The end of the run of 5min and 15min breaks the line is in that covers [q] (half-open, as a break's end is the first
+     * position after it), or null when none does.
+     */
+    private fun lockedByBreakUntil(state: State, q: Long): Long? {
+        var end: Long? = null
+        var x = q
+        while (true) {
+            val e = activesOf(state).filter { (it.label == LABEL_5MIN || it.label == LABEL_15MIN) && it.startMillis <= x && x < it.endMillis }
+                .maxOfOrNull { it.endMillis } ?: return end
+            end = e
+            x = e
+        }
     }
 
     /**
@@ -803,7 +822,15 @@ object BreakMachine {
      * around (`SchedulerDomain.breaksTheLineWillMeet`). A line AWAY goes on away; a line at a screen stays there to the
      * next edge of a known no-screen period, then is expected away in every one of them and at a screen elsewhere.
      */
-    fun predictExpected(state: State, untilMillis: Long, chains: List<Span>, specs: List<Spec>): List<Placed> =
-        if (state.baseMode != MODE_AT_SCREEN) predict(state, untilMillis, chains, specs)
-        else predict(state, untilMillis, chains, specs, Policy.TAKE_POSES, expectedModeAt(chains), expectedModeBoundaries(chains))
+    fun predictExpected(state: State, untilMillis: Long, chains: List<Span>, specs: List<Spec>): List<Placed> {
+        if (state.baseMode != MODE_AT_SCREEN) return predict(state, untilMillis, chains, specs)
+        // A line at a screen INSIDE a known no-screen period is at a screen at the chip only: the period ahead of it is
+        // the generated script's, Locked (`default_scheduler_rules.md`; the mode rules act at the chip alone). Held at a
+        // screen to the period's end, it put 20s breaks and poses all through a night and moved the next day's breaks
+        // (DefaultRulesOnDefaultAccountTest, 2026-12-05).
+        val at = state.atMillis
+        val inside = chainAt(chains, at)?.takeIf { it.startMillis < at }
+        val boundaries = expectedModeBoundaries(chains) + listOfNotNull(inside?.let { at + 1 })
+        return predict(state, untilMillis, chains, specs, Policy.TAKE_POSES, expectedModeAt(chains), boundaries)
+    }
 }

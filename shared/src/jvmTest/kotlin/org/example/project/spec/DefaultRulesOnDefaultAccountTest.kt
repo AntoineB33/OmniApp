@@ -3,6 +3,7 @@ package org.example.project.spec
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlinx.datetime.TimeZone
+import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.model.SleepSchedule
 import org.example.project.scheduler.state.SchedulerState
@@ -20,7 +21,12 @@ class DefaultRulesOnDefaultAccountTest {
         val t0 = 1_900_800_000_000L / day * day
         val now = t0 + nowOffsetMillis
         val state = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
-        val line = DrawnLine.of(state, now, now + 3 * day, TimeZone.UTC)
+        // The app at its first moment: the engine's first step writes the record the calendar then draws from (with no
+        // record at all, the line before it is the start state's one stretch of "no screen", and the 20s break of
+        // i = −∞ is due at the line).
+        val env = SchedulerDomain.breakEnvironment(state, now, now + 3 * day, TimeZone.UTC)
+        val first = SchedulerDomain.stepScreenBreaks(state.screenBreaks, null, now, env.periods, DynamicPeriods.MODE_AT_SCREEN).record
+        val line = DrawnLine.of(state, now, now + 3 * day, TimeZone.UTC, first)
         val violations = DefaultRulesOracle.check(line)
         println("default account from ${DefaultRulesOracle.clock(now)} UTC, 3 days:\n" + DefaultRulesOracle.report(violations))
         violations.firstOrNull()?.let { println("  around the first one:\n" + DrawnLine.dump(line, it.atMillis - 90 * 60_000, it.atMillis + 30 * 60_000)) }

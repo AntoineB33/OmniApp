@@ -109,10 +109,12 @@ class BreakMachineTest {
     }
 
     @Test
-    fun a_20s_break_falling_inside_a_pose_starts_there_too() {
+    fun a_20s_break_falling_inside_a_pose_waits_for_its_end() {
+        // `"20s break" from x where not Locked at x`, and a 5min break is Locked (user 2026-12-05: the or tie-breaker's
+        // leftmost operand): the 20s break due at 12 min starts where the pose ends, never inside it.
         val events = ArrayList<Event>()
         run(withDues(T0, LABEL_5MIN to T0 + 10 * MIN, LABEL_20S to T0 + 12 * MIN), T0 + 20 * MIN, events = events)
-        assertEquals(listOf(LABEL_5MIN to T0 + 10 * MIN, LABEL_20S to T0 + 12 * MIN), started(events).map { it.label to it.startMillis })
+        assertEquals(listOf(LABEL_5MIN to T0 + 10 * MIN, LABEL_20S to T0 + 15 * MIN), started(events).map { it.label to it.startMillis })
     }
 
     @Test
@@ -128,9 +130,10 @@ class BreakMachineTest {
         val events = ArrayList<Event>()
         val after = run(s, T0 + 3 * HOUR, events = events)
         // The one due at 145 min falls inside the 15min break started at 140 min: its 15 minutes of "no screen" are in that
-        // due's window, so it places nothing (R5); they end at 155, the latest i.
+        // due's window, so it places nothing (R5); the 20s break due inside it waits for its end (Locked) and, being "no
+        // screen" itself, carries the stretch on: it ends at 155 min 20 s, the latest i.
         assertEquals(listOf(T0 + 80 * MIN), started(events).filter { it.label == LABEL_5MIN }.map { it.startMillis })
-        assertEquals(listOf(T0 + 215 * MIN), BreakMachine.duesOf(after)[LABEL_5MIN])
+        assertEquals(listOf(T0 + 215 * MIN + 20 * SEC), BreakMachine.duesOf(after)[LABEL_5MIN])
     }
 
     @Test
@@ -202,23 +205,26 @@ class BreakMachineTest {
         }
         assertEquals(started(events), started(stepEvents))
         assertEquals(BreakMachine.duesOf(after), BreakMachine.duesOf(stepped))
-        // Still at a screen two hours on, the next 15min break comes two hours after this one ended: nothing "took" it.
+        // Still at a screen two hours on, the next 15min break comes two hours after this one's stretch ended: nothing
+        // "took" it. (The 20s break due in the 15min break starts at its end and carries the stretch 20 s on.)
         val later = ArrayList<Event>()
         run(after, T0 + 4 * HOUR + 16 * MIN, chains, later)
-        assertTrue(started(later).any { it.label == LABEL_15MIN && it.startMillis == T0 + 4 * HOUR + 15 * MIN }, "$later")
+        assertTrue(started(later).any { it.label == LABEL_15MIN && it.startMillis == T0 + 4 * HOUR + 15 * MIN + 20 * SEC }, "$later")
     }
 
     @Test
-    fun the_probable_path_keeps_a_line_at_a_screen_to_the_next_edge_then_away_in_each_night() {
+    fun the_probable_path_has_a_line_at_a_screen_inside_tonight_at_the_chip_only_then_away_in_each_night() {
         // User rule 2026-12-01: the plan is built on the probable path. A line at a screen INSIDE tonight is at a screen
-        // until tonight ends (it meets tonight's poses); every later night it is expected away (none placed there).
+        // at the chip only: the night ahead of it is the generated script's, Locked (default_scheduler_rules.md; until
+        // 2026-12-05 it was held at a screen to the night's end, drawing poses all night and moving the next day's).
+        // No pose in any night; the day after tonight starts its chain from tonight's end.
         val night = { d: Int -> Span(T0 + d * 24 * HOUR - HOUR, T0 + d * 24 * HOUR + 7 * HOUR) }
         val chains = (0..2).map(night)
         val s = withDues(T0, LABEL_5MIN to T0 + HOUR, LABEL_15MIN to T0 + 2 * HOUR)
         val placed = BreakMachine.predictExpected(s, T0 + 3 * 24 * HOUR, chains, specs).filter { it.label != LABEL_20S }
-        val tonight = placed.filter { it.startMillis < night(0).endMillis }.map { it.label to it.startMillis }
-        assertEquals(listOf(LABEL_5MIN to T0 + HOUR, LABEL_15MIN to T0 + 2 * HOUR), tonight.take(2), "$placed")
-        for (d in 1..2) {
+        val morning = placed.filter { it.startMillis >= night(0).endMillis }.map { it.label to it.startMillis }
+        assertEquals(listOf(LABEL_5MIN to night(0).endMillis + HOUR, LABEL_15MIN to night(0).endMillis + 2 * HOUR), morning.take(2), "$placed")
+        for (d in 0..2) {
             assertTrue(placed.none { it.startMillis >= night(d).startMillis && it.startMillis < night(d).endMillis }, "night $d: $placed")
         }
         // And what the plan is built around is what the calendar draws.

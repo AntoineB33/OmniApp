@@ -70,6 +70,10 @@ persisted keys.
     in a break of its own kind, or at its end, is met by it.
   - **The 20s break *"verifies not ('all computer shut' and 'all phone shut')"***: a mode-2 line holds it (`State.drag`,
     `]line; line + 20s]`) and takes it where the mode leaves 2. It is the ONE break ever held (`DynamicPeriods.dragsAt`).
+    **A 5min or 15min break the line is in is Locked too** (user 2026-12-05: the generated script lays a no-screen
+    period that is not a 20s break as "no computer unlocked" and "no phone unlocked", the or tie-breaker's leftmost
+    operand): a 20s break due inside one falls due where the last of them ends (`BreakMachine.decide`), never drawn
+    inside it.
   - **The 5 and 15 minute breaks carry no mode condition**: a line enters them where they fall, at a screen too, and a
     line at a screen inside one is covered (mode 3 by `BreakMachine.effectiveMode`). Nothing removes one.
   - **A long "no screen" in the window places nothing** (R5/R6's left side, `no ("no screen" 100%, duration >= 15min)
@@ -216,9 +220,11 @@ persisted keys.
   branch at every pose: on account 3 (q = 0.35) one run of the same ~130 s CPU now reaches 101 h ahead instead of
   36 h. The at-screen answer inside a night stays where it was: the mode-1 branch and the machine at the line.
 - **What is DRAWN ahead is the machine for a line that follows the app** (`SchedulerDomain.screenBreakPanels` —
-  `BreakMachine.predictExpected`): a line at a screen stays there to the next edge of a known no-screen period (strictly
-  inside one, it is at a screen now — not away), then takes each break where it falls and is away in every known
-  no-screen period; away, it goes on away. No task is laid under a break ahead of the line: the runs the rules name there hold at the line
+  `BreakMachine.predictExpected`): a line at a screen stays there to the next edge of a known no-screen period, then
+  takes each break where it falls and is away in every known no-screen period; away, it goes on away. **Strictly inside
+  one, it is at a screen at the chip only** (2026-12-05): the period ahead of the chip is the generated script's, Locked
+  (the mode rules act at the chip alone). Held at a screen to the period's end, it drew 20s breaks and poses all through
+  a night and moved the next day's breaks (`DefaultRulesOnDefaultAccountTest`). No task is laid under a break ahead of the line: the runs the rules name there hold at the line
   (`TaskPanel.heldAtLine`), and `SchedulerDomain.atLine` reads the breaks drawn ahead with the rules, so a pose ahead
   reads as the period it is (`scheduler.md` § *Across a retracted span…*).
 - **A break is never STRETCHED to keep covering the line; the gap behind it is covered instead** — the derived

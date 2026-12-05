@@ -24,6 +24,13 @@ Check here before assuming the code matches the docs.
   - started in the hour before bed, it draws **no break the whole next day** (5min due at wake + 1h, 15min at wake + 2h);
   - the real account draws a **20s break inside a 5min break** (15 in 48 h) — wrong under the reading that a planned
     5min break is Locked (the or tie-breaker's leftmost operand); the user's to confirm.
+- User: *"Yes, then fix"* (the reading confirmed). Fixed in `BreakMachine`:
+  - a 20s break due inside a 5min or 15min break falls due where it ends (`decide`, `lockedByBreakUntil`);
+  - `predictExpected`: a line at a screen strictly inside a known no-screen period is at a screen at the chip only, then
+    away — it no longer predicts a whole night at a screen (20s breaks and poses all night, the next day's chain moved).
+  - The first finding (no 20s break on a default account) was the test's: the engine's first step writes the record the
+    calendar draws from; the test now takes that step. `specCheck` re-plans with `RefreshSchedule` over the window and
+    reads the plan through `SchedulerDomain.atLine`, as the calendar does: 114 task runs in 48 h, every rule holds.
 
 ### A 5min break due while already locked starts at the line — 2026-12-04
 

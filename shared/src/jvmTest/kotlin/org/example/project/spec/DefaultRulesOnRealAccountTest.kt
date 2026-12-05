@@ -8,6 +8,7 @@ import kotlin.test.assertTrue
 import kotlinx.datetime.TimeZone
 import org.example.project.scheduler.persistence.FrozenScreenBreakStore
 import org.example.project.scheduler.persistence.createDefaultSchedulerStore
+import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.ui.TaskSchedulerViewModel
 
@@ -17,8 +18,8 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
  *
  * Opt-in: nothing unless `omniapp.specCheckDir` names the directory holding the copy, which `./gradlew :shared:specCheck`
  * sets after copying the release DB there (`-PspecDb=<path>` for another one, `-PspecHours=` for the window, 48 by
- * default). The store is opened on the copy alone (`omniapp.stateDir` points at it); no engine runs, so the plan is the
- * one the account last saved.
+ * default). The store is opened on the copy alone (`omniapp.stateDir` points at it); no engine runs: the plan is made
+ * once, by `RefreshSchedule` from now, as this build makes it.
  */
 class DefaultRulesOnRealAccountTest {
     private val previousDeviceId = SchedulerReducer.deviceId
@@ -33,11 +34,24 @@ class DefaultRulesOnRealAccountTest {
         val dir = System.getProperty("omniapp.specCheckDir")?.let(::File) ?: return
         assertEquals(dir.canonicalFile, System.getProperty("omniapp.stateDir")?.let(::File)?.canonicalFile, "the store must open the copy, never a live state dir")
         val store = createDefaultSchedulerStore()!!
-        val state = TaskSchedulerViewModel(store = store, startupLogin = { null }).state.value
+        val saved = TaskSchedulerViewModel(store = store, startupLogin = { null }).state.value
         val frozen = (store as? FrozenScreenBreakStore)?.loadFrozenScreenBreaks()
         val hours = (System.getProperty("omniapp.specHours") ?: "48").toLong()
         val now = System.currentTimeMillis()
         val until = now + hours * 3_600_000
+        // The plan as THIS build makes it: the saved one was made around the breaks of the build that saved it. The fill
+        // reads the breaks through the record the engine hands it ([SchedulerReducer.frozenScreenBreaks]).
+        SchedulerReducer.frozenScreenBreaks = { frozen }
+        // (as a calendar showing the whole window asks: the plan reaches its end, `CalendarHorizonFixture`)
+        SchedulerReducer.scheduleHorizonEndMillis = { it + hours * 3_600_000 }
+        val state =
+            try {
+                SchedulerReducer.reduce(saved, SchedulerIntent.RefreshSchedule(now, horizonCapMillis = until))
+            } finally {
+                SchedulerReducer.releaseEngineSeams()
+            }
+        val planEnd = state.panels.filter { it.taskId != null && !it.isRestrictivePeriod && !it.screenBreak }.maxOfOrNull { it.endEpochMillis } ?: now
+        println("plan made to ${"%.1f".format((planEnd - now) / 3_600_000.0)} h ahead")
         val line = DrawnLine.of(state, now, until, TimeZone.currentSystemDefault(), frozen)
         val violations = DefaultRulesOracle.check(line)
         println(
