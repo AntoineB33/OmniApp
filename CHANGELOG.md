@@ -11,6 +11,18 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### Section menus and field changes are contexts — 2026-12-05
+
+- User: *"the difference comes from the set associated to the context of the bg menu of A."* A section's background
+  menu opens in its own context, `menu:SearchPartsMenu section`, listing the window's entries then the sections'; the
+  window's own lists the window's. Before, one context listed both and the code added the sections' entries.
+- User: *"Except if this modification creates an error, in which case a warning message appears in the action section of
+  W, and D is now associated to another context C."* The "tasks that get it" field of the evolutions: a change making a
+  new incoherence is no longer written to the account (which stopped both schedulers); it is held in the context
+  `held:<row>/<field>`, shown in the field's window, and the action row is red saying so. A later change making no error
+  is written and drops it, one unit; Ctrl+Z leaves it in History alone. No shape change: a `ContextDefault` row, and a
+  `CompositeDelta` of two known parts. `HeldFieldContextTest`.
+
 ### The actions section is the window's one search, in its context — 2026-12-05
 
 - User: *"the three lists of a search window are supposed to be a single unified code, with simply different contexts

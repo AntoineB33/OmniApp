@@ -45,6 +45,7 @@ object ContextDomain {
         "TaskIdentityRow" to "a task row of an Edit Mode menu",
         "EditMenuRow" to "a row of an Edit Mode menu",
         "SearchPartsMenu" to "the background of a Search window",
+        SECTION_BACKGROUND_MENU to "the background of a section of a Search window",
         "calendar grid menu" to "the calendar",
         "calendar held drag menu" to "a block held on the calendar",
         "LateralMenu" to "the background of the left-side menu",
@@ -169,6 +170,16 @@ object ContextDomain {
     /** A Search window's background entries ("Show / Hide the header"…), by id, the window's or a section's. */
     private val SEARCH_PARTS: List<String> = listOf("the header", "the search bar", "the search", "the actions", "the added elements")
 
+    /** A Search window's own background entries, in order: what its background menu lists ([MENU_ENTRIES]). */
+    private val WINDOW_BACKGROUND_ENTRIES: List<String> = listOf("Reset", "Copy id") + SEARCH_PARTS
+
+    /**
+     * User 2026-12-05: **the right-click menu of a section's background** (the actions section, the added elements list) —
+     * a context of its own, whose entries are the window's and the section's: `SearchPartsMenu` opens in it when the press
+     * is in a section, in the window's own context otherwise.
+     */
+    const val SECTION_BACKGROUND_MENU: String = "SearchPartsMenu section"
+
     /**
      * User rule 2026-11-25 (*"Make sure the logic is the same everywhere."*): **the default "Entries, in order" of every
      * right-click menu** — the row menus' [ROW_MENU_ENTRIES], and each other menu's own. A row that stands for data (a
@@ -179,7 +190,12 @@ object ContextDomain {
             "TaskPathBox#2" to listOf("paths"),
             // Anomaly 2026-11-26: a section inside a section is a group of its own, after its separator — "section 2 …", a
             // third level "section 3 …" (`sectionGroups`); unnamed here, its entries were dropped from the menu.
-            "SearchPartsMenu" to listOf("Reset", "Copy id") + SEARCH_PARTS + "separator" + SEARCH_PARTS.map { "section $it" } +
+            // User 2026-12-05 (*"the actions section A of the window W doesn't have the same background right-click menu (since
+            // it has the bg menu of W plus the one of A), the difference comes from the set associated to the context of the
+            // bg menu of A"*): a window's background lists the window's entries; a section's, its own context, those and
+            // the sections' after them. Both menus are given every entry the press reached: the context says which show.
+            "SearchPartsMenu" to WINDOW_BACKGROUND_ENTRIES,
+            SECTION_BACKGROUND_MENU to WINDOW_BACKGROUND_ENTRIES + "separator" + SEARCH_PARTS.map { "section $it" } +
                 (2..NESTED_SECTION_GROUPS).flatMap { depth -> listOf("separator") + SEARCH_PARTS.map { "section $depth $it" } },
             "calendar grid menu" to listOf("element here", "choices", "edit…", "move", "add…", "day…", "display…", "lock…"),
             "calendar held drag menu" to listOf("cancel", "resume drag"),
@@ -317,6 +333,45 @@ object ContextDomain {
         id.startsWith(ARROW_PREFIX) -> SearchDomain.CONFIGURATION_TREE_CONTEXT
         else -> null
     }
+
+    /** What the id of a context holding a field's change not applied starts with ([heldContextId]). */
+    const val HELD_PREFIX: String = "held:"
+
+    /**
+     * User 2026-12-05 (*"The user adds S to Q, so now the set of states of the context of D changed. Except if this
+     * modification creates an error, in which case a warning message appears in the action section of W, and D is now
+     * associated to another context C, and if the user cancel its change, C will exist only by being referenced by a
+     * history unit."*): **the context a field's window holds a change in that the account could not take** — the field
+     * [fieldId] (`<action row id>/<field name>`) of an action row. Its row ([ContextDefault]) is what the field's window
+     * shows while it stands, in place of what the account holds; a change that makes no error is written to the account
+     * and takes it away, in the same History Unit. Made by a History Unit, undone with it: then only that unit holds it.
+     */
+    fun heldContextId(fieldId: String): String = HELD_PREFIX + fieldId
+
+    /** What the field [fieldId] holds that the account could not take ([heldContextId]); null where it holds nothing. */
+    fun heldOf(defaults: List<ContextDefault>, fieldId: String): SearchDomain.Config? {
+        val id = heldContextId(fieldId)
+        return defaults.firstOrNull { it.id == id }?.let { SearchDomain.Config.decode(it.config) }
+    }
+
+    /** [defaults] with the field [fieldId] holding [held] ([heldContextId]), or nothing where [held] is null. */
+    fun withHeld(defaults: List<ContextDefault>, fieldId: String, held: SearchDomain.Config?): List<ContextDefault> {
+        val id = heldContextId(fieldId)
+        val rest = defaults.filterNot { it.id == id }
+        return if (held == null) rest else rest + ContextDefault(id, held.encode())
+    }
+
+    /** The fields of the action row [rowId] holding a change not applied ([heldContextId]), by their names. */
+    fun heldFieldsOf(defaults: List<ContextDefault>, rowId: String): List<String> {
+        val prefix = HELD_PREFIX + rowId + "/"
+        return defaults.filter { it.id.startsWith(prefix) }.map { it.id.removePrefix(prefix) }
+    }
+
+    /** What the action row says of its fields [fields] holding a change not applied; null where none does. */
+    fun heldWarning(fields: List<String>): String? =
+        fields.takeIf { it.isNotEmpty() }?.let { names ->
+            names.joinToString(", ") { "\"$it\"" } + ": a change not applied, it makes an error — fix it there, or undo it (Ctrl+Z)"
+        }
 
     /** The key of a context's element ([SearchDomain.Kind.Context]). */
     fun keyOf(id: String): String = SearchDomain.Kind.Context.name + "/" + id

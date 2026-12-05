@@ -3694,8 +3694,10 @@ internal fun SearchPartsMenu(
     after: List<List<MenuAction>> = emptyList(),
     onToggle: (SearchPart) -> Unit,
 ) {
-    // User rule 2026-11-12: the menu is a Search window of its entries.
-    ActionMenu("SearchPartsMenu",
+    // User rule 2026-11-12: the menu is a Search window of its entries. User 2026-12-05: a press in a section opens it in
+    // the section's background context ([ContextDomain.SECTION_BACKGROUND_MENU]), whose entries list the sections' too.
+    val inSection = after.any { it.isNotEmpty() }
+    ActionMenu("SearchPartsMenu".takeUnless { inSection } ?: org.example.project.scheduler.domain.ContextDomain.SECTION_BACKGROUND_MENU,
         open = open,
         onDismiss = onDismiss,
         actions = partsMenuActions(removed, more, parts, onToggle = onToggle) +

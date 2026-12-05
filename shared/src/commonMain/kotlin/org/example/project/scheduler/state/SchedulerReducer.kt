@@ -672,9 +672,19 @@ object SchedulerReducer {
             is SchedulerIntent.SetMdElements ->
                 if (state.mdElements == intent.entries) state
                 else commitDelta(state, MdElementsDelta(state.mdElements, intent.entries, intent.editKey))
-            is SchedulerIntent.SetPresenceEvolutions ->
-                if (state.presenceEvolutions == intent.entries) state
-                else commitDelta(state, PresenceEvolutionsDelta(state.presenceEvolutions, intent.entries, intent.editKey))
+            is SchedulerIntent.SetPresenceEvolutions -> {
+                val contexts = intent.contextDefaults?.takeIf { it != state.contextDefaults }
+                val evolutions = PresenceEvolutionsDelta(state.presenceEvolutions, intent.entries, intent.editKey)
+                    .takeIf { state.presenceEvolutions != intent.entries }
+                when {
+                    contexts == null -> evolutions?.let { commitDelta(state, it) } ?: state
+                    // User 2026-12-05: written, and the context the field held the change in taken away — one unit.
+                    else -> {
+                        val parts = listOfNotNull(evolutions, ContextDefaultsDelta(state.contextDefaults, contexts))
+                        commitDelta(state, if (parts.size == 1) parts.single() else CompositeDelta(parts, parts.first().label))
+                    }
+                }
+            }
             is SchedulerIntent.SetWorkplaceSetups ->
                 if (state.workplaceSetups == intent.entries) state
                 else commitDelta(state, WorkplaceSetupsDelta(state.workplaceSetups, intent.entries, intent.editKey))

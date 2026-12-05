@@ -930,6 +930,12 @@ sealed interface SchedulerIntent {
     data class SetPresenceEvolutions(
         val entries: List<org.example.project.scheduler.domain.PresenceEvolution>,
         val editKey: String? = null,
+        /**
+         * User 2026-12-05: the contexts' defaults as they stand once a field's change is written — the context the field
+         * held it in while it made an error taken away ([org.example.project.scheduler.domain.ContextDomain.heldContextId]),
+         * in the same History Unit. Null: the contexts are left as they are.
+         */
+        val contextDefaults: List<org.example.project.scheduler.domain.ContextDefault>? = null,
     ) : SchedulerIntent
 
     /** User rule 2026-11-01: the account's workplace setups, one History Unit. [editKey] as [SetChronos]' for a field typed into. */
