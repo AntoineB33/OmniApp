@@ -1,6 +1,6 @@
 given: Tasks, element types // the tasks of the task tree
 given: TreeRules, rules // the constraints of the task tree, for example: task A 100% → no task B; task A 80% → no task B or task B 20%; task A >0% → no "no screen"
-given: Nights, periodic intervals // where the user sleeps
+given: SleepRules, rules // the formula that plans "sleep" to infinity
 given: PresenceRatios, goals // reach the presence ratio targets
 given: MinimumTimes, goals // reach the minimum time targets
 
@@ -40,4 +40,3 @@ chip // the position of the "now line" chip when the rule is read
 - "inactivity" ↔ no Tasks
 - start:
   - not user edit: "no computer unlocked" on (−∞, +∞), "no phone unlocked" on (−∞, +∞), "inactivity" on (−∞, +∞)
-  - user edit: "sleep" on Nights

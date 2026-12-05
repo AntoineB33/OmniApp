@@ -28,7 +28,7 @@ constraints:
         - task A 100% -> no task B
         - task A 80% -> no task B or task B 20%
         - task A >0% -> no "no screen"
+- "sleep" is placed to infinity by a sophisticated formula
 - elements placed by the program at startup:
   - "no computer unlocked", "no phone unlocked" and “inactivity” on (−∞, +∞)
-  - "sleep" planned by a sophisticated formula to infinity
 
