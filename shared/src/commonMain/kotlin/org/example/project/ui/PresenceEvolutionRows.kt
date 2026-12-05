@@ -16,7 +16,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import org.example.project.scheduler.domain.ContextDomain
 import org.example.project.scheduler.domain.ElementTree
 import org.example.project.scheduler.domain.EvolutionPeriod
 import org.example.project.scheduler.domain.EvolutionTarget
@@ -155,62 +154,30 @@ internal fun EvolutionRows(
     val aTasks = a.flatMap { it.taskIds }.distinct()
     val tasksOpened = SearchDomain.contextDefault(SearchDomain.PRESENCE_TASKS_CONTEXT)
     var tasksConfig by rememberInsideConfig(embeddedSearchId("field:$rowId/${PresenceRow.Tasks.placeholder}"), tasksOpened)
-    // User 2026-12-05: what the field's window lists is its context's state — the account's (the tasks of A's evolutions),
-    // or, while a change it was given made an error, the context that holds that change ([ContextDomain.heldContextId]).
-    val tasksFieldId = "$rowId/${PresenceRow.Tasks.placeholder}"
-    val held = ContextDomain.heldOf(state.contextDefaults, tasksFieldId)
-    val tasksShown = tasksConfig.copy(added = held?.added ?: aTasks.map(SearchDomain::taskKey))
-    val heldProblems = remember(held, a, state.presenceEvolutions, state.tasks, state.cells) {
-        held?.let { h ->
-            val candidate = evolutionsWithTasks(state, a, aTasks, h.added.mapNotNull(::taskIdOfKey))
-            newProblems(state, state.copy(presenceEvolutions = candidate))
-        }.orEmpty()
-    }
-    /** The field set to the tasks [keys]: written where it makes no error, else held in a context of its own. */
-    fun setTasks(keys: List<String>) {
-        if (a.isEmpty() || keys.toSet() == tasksShown.added.toSet()) return
-        val wanted = keys.mapNotNull(::taskIdOfKey)
-        val candidate = evolutionsWithTasks(state, a, aTasks, wanted)
-        if (newProblems(state, state.copy(presenceEvolutions = candidate)).isNotEmpty()) {
-            run(SchedulerIntent.SetContextDefaults(ContextDomain.withHeld(state.contextDefaults, tasksFieldId, SearchDomain.Config(added = keys))))
-        } else {
-            run(
-                SchedulerIntent.SetPresenceEvolutions(
-                    candidate,
-                    contextDefaults = if (held != null) ContextDomain.withHeld(state.contextDefaults, tasksFieldId, null) else null,
-                ),
-            )
-        }
-    }
+    val tasksShown = tasksConfig.copy(added = aTasks.map(SearchDomain::taskKey))
     Indented {
         PopupSearchField(
-            placeholder = PresenceRow.Tasks.placeholder + if (tasksShown.added.isEmpty()) "" else " · " +
-                tasksShown.added.mapNotNull(::taskIdOfKey).joinToString(", ") { title(state, it) },
+            placeholder = PresenceRow.Tasks.placeholder + if (aTasks.isEmpty()) "" else " · " + aTasks.joinToString(", ") { title(state, it) },
             state = state,
             config = tasksShown,
             onConfigChange = { next ->
-                setTasks(next.added)
+                val before = tasksShown.added.toSet()
+                val after = next.added.toSet()
+                val gained = (after - before).mapNotNull(::taskIdOfKey)
+                val lost = (before - after).mapNotNull(::taskIdOfKey).toSet()
+                if (a.isNotEmpty() && (gained.isNotEmpty() || lost.isNotEmpty())) {
+                    edit({ e -> e.copy(taskIds = (e.taskIds.filterNot { it in lost } + gained).distinct()) })
+                }
                 tasksConfig = next.copy(added = emptyList())
             },
             openedConfig = tasksOpened,
-            fieldId = tasksFieldId,
+            fieldId = "$rowId/${PresenceRow.Tasks.placeholder}",
             // Its added elements are the evolutions' own (A's), not its window's: never lost on opening.
             caller = "",
             modifier = Modifier.fillMaxWidth(),
             openedParts = EMBEDDED_SEARCH_SPLITS.copy(addedRemoved = false),
-            onDrop = { row -> setTasks(tasksShown.added - SearchDomain.keyOf(row)) },
+            onDrop = { row -> taskIdOfKey(SearchDomain.keyOf(row))?.let { t -> edit({ e -> e.copy(taskIds = e.taskIds - t) }) } },
         )
-    }
-    if (held != null) {
-        Indented {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                NoteText(
-                    "Not applied: the tasks above would make the formulas incoherent. Change them, or undo (Ctrl+Z)",
-                    color = MaterialTheme.colorScheme.error,
-                )
-                for (p in heldProblems) NoteText("• " + p.message, color = MaterialTheme.colorScheme.error)
-            }
-        }
     }
 
     // --- 3. relative to: the tasks above every task of A, and the parent distance — a presence ratio target's alone
@@ -453,31 +420,3 @@ private fun title(state: SchedulerState, id: TaskId): String = state.tasks[id]?.
 
 private fun taskIdOfKey(key: String): TaskId? =
     if (ElementTree.kindOf(key) == SearchDomain.Kind.Task) TaskId(key.substringAfter('/')) else null
-
-/**
- * The account's evolutions once the evolutions [a] give their tasks [wanted] in place of [shown] (the tasks they give
- * together): each loses those taken out and gains those put in, its others kept. A default evolution of [a] is written
- * under its own id ([PresenceEvolutions.isDefault]), as any edit of the rows writes it.
- */
-internal fun evolutionsWithTasks(
-    state: SchedulerState,
-    a: List<PresenceEvolution>,
-    shown: List<TaskId>,
-    wanted: List<TaskId>,
-): List<PresenceEvolution> {
-    val lost = (shown - wanted.toSet()).toSet()
-    val gained = wanted.filterNot { it in shown }
-    val change = { e: PresenceEvolution -> e.copy(taskIds = (e.taskIds.filterNot { it in lost } + gained).distinct()) }
-    val ids = a.mapTo(HashSet()) { it.id }
-    val storedIds = state.presenceEvolutions.mapTo(HashSet()) { it.id }
-    return state.presenceEvolutions.map { if (it.id in ids) change(it) else it } + a.filter { it.id !in storedIds }.map(change)
-}
-
-/**
- * User 2026-12-05 (*"Except if this modification creates an error"*): **what a change from [before] to [after] makes
- * incoherent** — the incoherences [after] has that [before] had not ([FormulaCoherence]); none, the change is written.
- */
-internal fun newProblems(before: SchedulerState, after: SchedulerState): List<FormulaCoherence.Problem> {
-    val had = FormulaCoherence.problems(before).mapTo(HashSet()) { it.message }
-    return FormulaCoherence.problems(after).filterNot { it.message in had }
-}

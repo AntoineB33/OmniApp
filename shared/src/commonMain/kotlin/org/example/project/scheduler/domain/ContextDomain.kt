@@ -334,45 +334,6 @@ object ContextDomain {
         else -> null
     }
 
-    /** What the id of a context holding a field's change not applied starts with ([heldContextId]). */
-    const val HELD_PREFIX: String = "held:"
-
-    /**
-     * User 2026-12-05 (*"The user adds S to Q, so now the set of states of the context of D changed. Except if this
-     * modification creates an error, in which case a warning message appears in the action section of W, and D is now
-     * associated to another context C, and if the user cancel its change, C will exist only by being referenced by a
-     * history unit."*): **the context a field's window holds a change in that the account could not take** — the field
-     * [fieldId] (`<action row id>/<field name>`) of an action row. Its row ([ContextDefault]) is what the field's window
-     * shows while it stands, in place of what the account holds; a change that makes no error is written to the account
-     * and takes it away, in the same History Unit. Made by a History Unit, undone with it: then only that unit holds it.
-     */
-    fun heldContextId(fieldId: String): String = HELD_PREFIX + fieldId
-
-    /** What the field [fieldId] holds that the account could not take ([heldContextId]); null where it holds nothing. */
-    fun heldOf(defaults: List<ContextDefault>, fieldId: String): SearchDomain.Config? {
-        val id = heldContextId(fieldId)
-        return defaults.firstOrNull { it.id == id }?.let { SearchDomain.Config.decode(it.config) }
-    }
-
-    /** [defaults] with the field [fieldId] holding [held] ([heldContextId]), or nothing where [held] is null. */
-    fun withHeld(defaults: List<ContextDefault>, fieldId: String, held: SearchDomain.Config?): List<ContextDefault> {
-        val id = heldContextId(fieldId)
-        val rest = defaults.filterNot { it.id == id }
-        return if (held == null) rest else rest + ContextDefault(id, held.encode())
-    }
-
-    /** The fields of the action row [rowId] holding a change not applied ([heldContextId]), by their names. */
-    fun heldFieldsOf(defaults: List<ContextDefault>, rowId: String): List<String> {
-        val prefix = HELD_PREFIX + rowId + "/"
-        return defaults.filter { it.id.startsWith(prefix) }.map { it.id.removePrefix(prefix) }
-    }
-
-    /** What the action row says of its fields [fields] holding a change not applied; null where none does. */
-    fun heldWarning(fields: List<String>): String? =
-        fields.takeIf { it.isNotEmpty() }?.let { names ->
-            names.joinToString(", ") { "\"$it\"" } + ": a change not applied, it makes an error — fix it there, or undo it (Ctrl+Z)"
-        }
-
     /** The key of a context's element ([SearchDomain.Kind.Context]). */
     fun keyOf(id: String): String = SearchDomain.Kind.Context.name + "/" + id
 

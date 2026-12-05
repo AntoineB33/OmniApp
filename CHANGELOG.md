@@ -11,17 +11,16 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
-### Section menus and field changes are contexts — 2026-12-05
+### A section's background menu is a context of its own — 2026-12-05
 
 - User: *"the difference comes from the set associated to the context of the bg menu of A."* A section's background
   menu opens in its own context, `menu:SearchPartsMenu section`, listing the window's entries then the sections'; the
   window's own lists the window's. Before, one context listed both and the code added the sections' entries.
-- User: *"Except if this modification creates an error, in which case a warning message appears in the action section of
-  W, and D is now associated to another context C."* The "tasks that get it" field of the evolutions: a change making a
-  new incoherence is no longer written to the account (which stopped both schedulers); it is held in the context
-  `held:<row>/<field>`, shown in the field's window, and the action row is red saying so. A later change making no error
-  is written and drops it, one unit; Ctrl+Z leaves it in History alone. No shape change: a `ContextDefault` row, and a
-  `CompositeDelta` of two known parts. `HeldFieldContextTest`.
+  `SectionBackgroundMenuContextTest`.
+- Withdrawn the same day: a field's change making a new formula incoherence was held in a context of its own
+  (`held:<row>/<field>`) instead of written (7c4566a2). User: *"the context is the same and a faulty change is still a
+  change."* Written again, as before. No stored shape was added: an account that held one keeps a `held:` row no
+  context reads.
 
 ### The actions section is the window's one search, in its context — 2026-12-05
 

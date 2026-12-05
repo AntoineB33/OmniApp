@@ -2149,21 +2149,11 @@ suggestions before it was ever entered.
   the set associated to the context of the bg menu of A"*): `SearchPartsMenu` is given every entry the press reached —
   the window's, then each section's it is in — and opens in `menu:SearchPartsMenu` (the window's entries) where the
   press is the window's, in `menu:SearchPartsMenu section` (`ContextDomain.SECTION_BACKGROUND_MENU`: the window's, then
-  the sections') where it is in a section. Its "Entries, in order" decides what shows, never the code. `HeldFieldContextTest`.
-- **What a field's window lists is its context's state; a change that makes an error is held in a context of its own**
-  (user 2026-12-05: *"The user adds S to Q, so now the set of states of the context of D changed. Except if this
-  modification creates an error, in which case a warning message appears in the action section of W, and D is now
-  associated to another context C, and if the user cancel its change, C will exist only by being referenced by a
-  history unit."*). The field's change is written to the account when it makes no error that was not there before
-  (`newProblems`); else the account is left as it was and the change goes into the context `held:<action row id>/<field>`
-  (`ContextDomain.heldContextId`, `withHeld`; a `ContextDefault` row: persisted and synced, one History Unit). While it
-  stands the field's window lists what it holds, the field says why under it, and the action's row in W's actions
-  section is drawn red saying so, open or not (`heldFieldsOf`, `heldWarning`). A later change that makes no error is
-  written and takes it away in ONE unit (`SetPresenceEvolutions.contextDefaults`, a `CompositeDelta`); Ctrl+Z of the
-  change that made it leaves it in that unit alone. Rule 2026-11-19 (incoherent formulas stop the schedulers) still
-  holds for an incoherence arriving any other way (a sync, the formula typed). Wired for "tasks that get it" of the
-  presence ratio / minimum length target evolutions (`EvolutionRows`); another field holding its caller's state goes
-  through the same three calls. `HeldFieldContextTest`.
+  the sections') where it is in a section. Its "Entries, in order" decides what shows, never the code. `SectionBackgroundMenuContextTest`.
+- **A faulty change is still a change, in the same context** (user 2026-12-05: *"I remove what I said when I said that
+  it switches to a new context, the context is the same and a faulty change is still a change."*): a field's change is
+  written to the account whether or not it makes an error; what is incoherent is said where it is edited. (A same-day
+  attempt held such a change in a context of its own, `held:<row>/<field>`; withdrawn.)
 - **WHERE TO SEARCH** (user rule 2026-11-16, *"Every Search window"*; `Filters.searchIn`, `searchChildren`,
   `childSearchIn`, `childDistance`, `SearchDomain.fieldsMatch`, `WhereToSearchTest`): what of a row the bars are
   matched against — its id (its key without its kind), its name (the only one by default, as before), its description

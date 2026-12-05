@@ -474,14 +474,6 @@ private fun AddedActionList(
             }
         }
     }
-    // User 2026-12-05 (*"a warning message appears in the action section of W"*): an action whose field holds a change
-    // the account could not take, in a context of its own ([ContextDomain.heldContextId]), says so — open or not.
-    for (row in baseRows) {
-        val said = org.example.project.scheduler.domain.ContextDomain.heldWarning(
-            org.example.project.scheduler.domain.ContextDomain.heldFieldsOf(state.contextDefaults, row.id),
-        ) ?: continue
-        warnings[row.id] = listOfNotNull(warnings[row.id], said).joinToString("; ")
-    }
     // What an open action lists under it, and a row's warning: drawn by the section, laid in the source's rows.
     val source = base.decorated { all ->
         all.flatMap { row -> listOf(warnings[row.id]?.let { row.copy(warning = it) } ?: row) + subSpecs[row.id]?.let { subRowsOf(row, it, closedParts, subContents, subLeadings) }.orEmpty() }
