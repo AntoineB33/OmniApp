@@ -31,3 +31,4 @@ This file compiles answers to questions about the requirements. Those answers do
 - Strictly satisfying docs\scheduler\ doesn't prevent the user from adding context-switching costs, transition buffers, or one-off deadlines in the optimization goals.
 - If having a general formal-methods engine is impossible to optimize, then an ultra-fast engine for the default rules and an unoptimized one for user customized rules satisfies the requirements.
 - The minimum pace of the big scheduler isn't supposed to drag down performance (10 seconds is a lot of time already).
+- If the syncing mechanism sees there was actually a "5min break" and a "no screen", it would add both. It would actually just need to see the "5min break" to know there is also a "no screen".
