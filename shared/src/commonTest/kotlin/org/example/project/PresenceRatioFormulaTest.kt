@@ -134,6 +134,9 @@ class PresenceRatioFormulaTest {
         // Two at once on A: incoherent.
         val twice = with(doubled, PresenceEvolution("m2", listOf(a), formula = "30", target = EvolutionTarget.Minimum))
         assertTrue(FormulaCoherence.problems(twice, utc).any { "minimum length target" in it.message }, "${FormulaCoherence.problems(twice, utc)}")
+        // User 2026-12-05: so both goals are ignored — A's minimum is its constant one, as with no evolution of its own.
+        assertEquals(setOf("m1", "m2"), FormulaCoherence.ignoredEvolutions(twice))
+        assertEquals(taskA.minimumMinutes.toDouble(), SchedulerDomain.minimumMinutesAt(twice, taskA, 0L))
         // Persisted-DB compatibility: an older build's minimum formula on a task is lifted into an evolution of it…
         val older = SchedulerStateCodec.encode(s0.copy(tasks = s0.tasks + (a to taskA.copy(minimumFormula = "ramp(10, 20, 30, 60)"))))
         val lifted = SchedulerStateCodec.decode(older)!!
@@ -246,19 +249,43 @@ class PresenceRatioFormulaTest {
         assertEquals(listOf(10 * DAY, 20 * DAY), SchedulerDomain.formulaBreakpoints(s))
     }
 
+    /**
+     * User 2026-12-05 (replacing rule 2026-11-19's *"the two scheduler do nothing"*): *"If one optimization goal is
+     * incoherent (for the presence ratio target they don't sum up to 1 for instance), then this optimization goal in
+     * particular is ignored by the rules generator."*
+     */
     @Test
-    fun over_100_percent_at_some_point_is_incoherent_and_both_schedulers_do_nothing() {
+    fun over_100_percent_at_some_point_is_incoherent_and_only_that_goal_is_ignored() {
         val s0 = account()
-        val s = with(s0, evo("e1", listOf(id(s0, "A")), "step(10, 0.3, 0.7)"), evo("e2", listOf(id(s0, "B")), "0.4"))
+        val q = id(s0, "Q")
+        val s = with(
+            s0,
+            evo("e1", listOf(id(s0, "A")), "step(10, 0.3, 0.7)"), evo("e2", listOf(id(s0, "B")), "0.4"),
+            // A coherent goal beside it: Q half of the whole.
+            evo("e3", listOf(q), "0.5"),
+        )
         val problems = FormulaCoherence.problems(s, utc)
         assertEquals(1, problems.size, problems.toString())
         assertTrue("110" in problems.single().message && "1970-01-11" in problems.single().message, problems.single().message)
-        assertTrue(SchedulerDomain.fillSchedule(s, 0L, utc, horizonMillis = DAY).none { it.auto })
-        assertTrue(SchedulerDomain.fillSchedule(s, 0L, utc, horizonMillis = DAY, instant = true).none { it.auto })
-        assertFalse(SchedulerDomain.firstSecondsGapFillable(s, 0L))
+        assertEquals(setOf("e1", "e2"), problems.single().evolutionIds, "the goal it is about: the targets relative to P")
+        assertEquals(setOf("e1", "e2"), FormulaCoherence.ignoredEvolutions(s))
+        // Ignored: A and B take what the weights give them under P, at every instant; Q's goal is read.
+        val weightsOnly = with(s0, evo("e3", listOf(q), "0.5"))
+        for (at in listOf(0L, 15 * DAY)) {
+            assertEquals(share(weightsOnly, "A", at), share(s, "A", at), 1e-12)
+            assertEquals(share(weightsOnly, "B", at), share(s, "B", at), 1e-12)
+        }
+        assertEquals(0.5, share(s, "Q"), 1e-12)
+        // Both schedulers still schedule.
+        assertTrue(SchedulerDomain.fillSchedule(s, 0L, utc, horizonMillis = DAY).any { it.auto })
+        assertTrue(SchedulerDomain.fillSchedule(s, 0L, utc, horizonMillis = DAY, instant = true).any { it.auto })
+        assertEquals(SchedulerDomain.firstSecondsGapFillable(weightsOnly, 0L), SchedulerDomain.firstSecondsGapFillable(s, 0L))
 
+        // Resolved: the goal is read again.
         val fixed = SchedulerReducer.reduce(s, SchedulerIntent.SetPresenceEvolutions(s.presenceEvolutions.map { if (it.id == "e2") it.copy(formula = "0.3") else it }))
         assertTrue(FormulaCoherence.problems(fixed, utc).isEmpty())
+        assertEquals(emptySet(), FormulaCoherence.ignoredEvolutions(fixed))
+        assertEquals(share(fixed, "P", 15 * DAY) * 0.7, share(fixed, "A", 15 * DAY), 1e-12)
         assertTrue(SchedulerDomain.fillSchedule(fixed, 0L, utc, horizonMillis = DAY).any { it.auto })
     }
 

@@ -202,13 +202,20 @@ root of a task tree, child of the first task element."* — and, of the trees an
   [n]" row at the top), the **time periods**, the **formula**, the **categories** (a field whose added elements are the
   categories A carries). Then each incoherence, a row. "Minimum length target" is rows too: the time periods and the
   formula, written as ONE formula on the added tasks (`EvolutionRows` too, since 2026-11-20).
-- **Incoherent formulas stop both schedulers** (`FormulaCoherence`): read at every breakpoint and between them, never
+- **An incoherent goal is ignored, the others read** (user 2026-12-05, replacing rule 2026-11-19's *"the two scheduler do
+  nothing"*: *"If one optimization goal is incoherent (for the presence ratio target they don't sum up to 1 for
+  instance), then this optimization goal in particular is ignored by the rules generator."*; `FormulaCoherence`): read at every breakpoint and between them, never
   at now (so time passing never changes the verdict). Over 100 % relative to one task at an instant; under 100 % with
   nothing else under it to take the rest; a ratio outside [0, 1]; two evolutions giving one task a target relative to
   one task at once; a target inside another asking more than it (over 100 % of it, read relative to it); a relative task not above a task, or a parent distance it
-  has no ancestor at; a formula that does not read; a negative minimum or overlapping minimum periods. While any holds,
-  `fillSchedule` hands no task any time — the instant schedule and the search alike — and the actions, the task tree
-  window and the calendar list why.
+  has no ancestor at; a formula that does not read; a negative minimum or overlapping minimum periods. Each names the
+  goals it is about (`Problem.evolutionIds`: every evolution with a target relative to the task whose targets do not sum
+  up, the two giving one task a target at once, the one out of range or not reading…; `legacyMinimum`), and those are
+  ignored WHOLE, at every instant (`FormulaCoherence.ignoredEvolutions`), where the schedulers read the goals and nowhere
+  else: `PresenceEvolutions.adjust` (their tasks take what the weights give, as outside a period) and
+  `PresenceEvolutions.minimumAt` / `SchedulerDomain.minimumMinutesAt` (the constant minimum time). Every other goal and
+  constraint is read and every task scheduled, the instant schedule and the search alike; the actions, the task tree
+  window and the calendar list what is ignored and why.
 
 ### The tree has ONE root, and it is a real cell
 

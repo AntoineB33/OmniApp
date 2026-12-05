@@ -8,7 +8,9 @@ import org.example.project.scheduler.state.SchedulerState
 
 /**
  * User rule 2026-11-19: *"If it is incoherent (for example the total of presence ratio target is over 1 at some point), a
- * message says so and the two scheduler do nothing until all incoherences are resolved."*
+ * message says so"* — and, user 2026-12-05 (replacing *"the two scheduler do nothing until all incoherences are
+ * resolved"*): *"If one optimization goal is incoherent (for the presence ratio target they don't sum up to 1 for
+ * instance), then this optimization goal in particular is ignored by the rules generator."*
  *
  * **What the formulas of the instant say together**, read at every instant they may change at (their dates, their
  * periods' bounds) and between them — never at "now", so the verdict does not move as time passes and never re-plans:
@@ -21,11 +23,24 @@ import org.example.project.scheduler.state.SchedulerState
  *   it to take the rest;
  * - two periods of one minimum length target overlapping, or a minimum below 0.
  *
- * While [problems] is not empty, [SchedulerDomain.fillSchedule] hands no task any time — the instant schedule and the
- * search alike — and the actions and the calendar say why.
+ * Each problem names the goals it is about ([Problem.evolutionIds], [Problem.legacyMinimum]): those are **ignored**
+ * ([ignoredEvolutions], [ignoresLegacyMinimum]) by the two places the schedulers read the goals — the presence ratio
+ * targets ([PresenceEvolutions.adjust]) and the minimum length targets ([PresenceEvolutions.minimumAt],
+ * [SchedulerDomain.minimumMinutesAt]) — every other goal and constraint still read. An ignored evolution is ignored
+ * whole, at every instant: its tasks take the share the weights give them (the minimum, their constant minimum time), as
+ * outside its periods. The actions and the calendar say what is ignored and why.
  */
 object FormulaCoherence {
-    data class Problem(val message: String, val taskIds: Set<TaskId>)
+    /**
+     * One incoherence: what it says, the tasks it is about, and the goals it makes incoherent — the evolutions
+     * ([evolutionIds]), or the minimum formula an older build wrote on a task ([legacyMinimum], of [taskIds]).
+     */
+    data class Problem(
+        val message: String,
+        val taskIds: Set<TaskId>,
+        val evolutionIds: Set<String> = emptySet(),
+        val legacyMinimum: Boolean = false,
+    )
 
     private const val DAY = 86_400_000L
     private const val EPS = 1e-9
@@ -36,6 +51,30 @@ object FormulaCoherence {
     private var memo: Memo? = null
 
     fun isCoherent(state: SchedulerState): Boolean = problems(state).isEmpty()
+
+    /** The last [ignoredEvolutions] answer, keyed by the identity of the problems it was read from. */
+    private class Ignored(val problems: List<Problem>, val evolutions: Set<String>, val legacyMinimums: Set<TaskId>)
+
+    private var ignored: Ignored? = null
+
+    private fun ignoredOf(state: SchedulerState): Ignored {
+        val problems = problems(state)
+        ignored?.let { if (it.problems === problems) return it }
+        return Ignored(
+            problems,
+            problems.flatMapTo(HashSet()) { it.evolutionIds },
+            problems.filter { it.legacyMinimum }.flatMapTo(HashSet()) { it.taskIds },
+        ).also { ignored = it }
+    }
+
+    /**
+     * User 2026-12-05: **the evolutions whose goal is incoherent** — ignored by the schedulers ([PresenceEvolutions.adjust],
+     * [PresenceEvolutions.minimumAt]); the others are read. Empty while every formula is coherent.
+     */
+    fun ignoredEvolutions(state: SchedulerState): Set<String> = ignoredOf(state).evolutions
+
+    /** Whether the minimum formula an older build wrote on [taskId] is incoherent, so ignored ([ignoredEvolutions]'s rule). */
+    fun ignoresLegacyMinimum(state: SchedulerState, taskId: TaskId): Boolean = taskId in ignoredOf(state).legacyMinimums
 
     fun problems(state: SchedulerState, zone: TimeZone = TimeZone.currentSystemDefault()): List<Problem> {
         val known = memo
@@ -70,7 +109,7 @@ object FormulaCoherence {
             val problem = TimeFormula.problem(e.formula, zone, target = e.target)
             val p = TimeFormula.parse(PresenceEvolutions.effectiveText(e), zone, target = e.target)
             if (problem != null || p == null) {
-                out += Problem("$what does not read: ${problem ?: "not a formula"}", tasks.toSet())
+                out += Problem("$what does not read: ${problem ?: "not a formula"}", tasks.toSet(), setOf(e.id))
                 continue
             }
             parsed[e.id] = p
@@ -79,9 +118,9 @@ object FormulaCoherence {
                 val relatives = PresenceEvolutions.relativesOf(index, e, t)
                 when {
                     e.relativeTask != null && e.relativeTask !in above ->
-                        out += Problem("“${title(e.relativeTask)}” is not above “${title(t)}”: its presence ratio target cannot be relative to it", setOf(t))
+                        out += Problem("“${title(e.relativeTask)}” is not above “${title(t)}”: its presence ratio target cannot be relative to it", setOf(t), setOf(e.id))
                     e.relativeTask == null && relatives.isEmpty() ->
-                        out += Problem("“${title(t)}” has no task ${e.parentDistance} levels above it: its presence ratio target is relative to nothing", setOf(t))
+                        out += Problem("“${title(t)}” has no task ${e.parentDistance} levels above it: its presence ratio target is relative to nothing", setOf(t), setOf(e.id))
                 }
             }
         }
@@ -100,7 +139,7 @@ object FormulaCoherence {
                 for (tg in targets) {
                     if (tg.ratio < -EPS || tg.ratio > 1.0 + EPS) {
                         report("range/${tg.evolutionId}") {
-                            Problem("The presence ratio target of “${title(tg.task)}” relative to “${title(tg.relative)}” is ${pct(tg.ratio)} on ${when_(at)}: a ratio is between 0 and 100 %", setOf(tg.task))
+                            Problem("The presence ratio target of “${title(tg.task)}” relative to “${title(tg.relative)}” is ${pct(tg.ratio)} on ${when_(at)}: a ratio is between 0 and 100 %", setOf(tg.task), setOf(tg.evolutionId))
                         }
                     }
                 }
@@ -109,7 +148,7 @@ object FormulaCoherence {
                     for ((t, same) in byTask) {
                         if (same.map { it.evolutionId }.distinct().size > 1) {
                             report("twice/$rel/$t") {
-                                Problem("Two evolutions give “${title(t)}” a presence ratio target relative to “${title(rel)}” on ${when_(at)}", setOf(t))
+                                Problem("Two evolutions give “${title(t)}” a presence ratio target relative to “${title(rel)}” on ${when_(at)}", setOf(t), same.mapTo(HashSet()) { it.evolutionId })
                             }
                         }
                     }
@@ -117,14 +156,14 @@ object FormulaCoherence {
                     val sum = byTask.values.sumOf { same -> same.maxOf { it.ratio } }
                     if (sum > 1.0 + EPS) {
                         report("over/$rel") {
-                            Problem("The presence ratio targets relative to “${title(rel)}” add up to ${pct(sum)} on ${when_(at)}: more than 100 %", byTask.keys)
+                            Problem("The presence ratio targets relative to “${title(rel)}” add up to ${pct(sum)} on ${when_(at)}: more than 100 %", byTask.keys, list.mapTo(HashSet()) { it.evolutionId })
                         }
                     } else if (sum < 1.0 - EPS) {
                         val inside = byTask.keys.flatMapTo(HashSet()) { subOf.getValue(it) + it }
                         val freeLeaf = index.descendants(rel).any { it !in inside && index.isLeaf(it) }
                         if (!freeLeaf) {
                             report("under/$rel") {
-                                Problem("The presence ratio targets relative to “${title(rel)}” add up to ${pct(sum)} on ${when_(at)}, and no other task under it takes the rest", byTask.keys)
+                                Problem("The presence ratio targets relative to “${title(rel)}” add up to ${pct(sum)} on ${when_(at)}, and no other task under it takes the rest", byTask.keys, list.mapTo(HashSet()) { it.evolutionId })
                             }
                         }
                     }
@@ -141,7 +180,7 @@ object FormulaCoherence {
             val problem = TimeFormula.problem(e.formula, zone, target = e.target)
             val p = TimeFormula.parse(PresenceEvolutions.effectiveText(e), zone, target = e.target)
             if (problem != null || p == null) {
-                out += Problem("$what does not read: ${problem ?: "not a formula"}", tasks.toSet())
+                out += Problem("$what does not read: ${problem ?: "not a formula"}", tasks.toSet(), setOf(e.id))
                 continue
             }
             minimumParsed[e.id] = p
@@ -154,10 +193,10 @@ object FormulaCoherence {
                 val task = state.tasks[t]?.takeIf { it.title.isNotBlank() } ?: continue
                 val values = list.mapNotNull { e -> minimumParsed.getValue(e.id).at(at, task.minimumMinutes.toDouble())?.let { e to it } }
                 if (values.size > 1 && reported.add("twice/$t")) {
-                    out += Problem("Two evolutions give “${task.title}” a minimum length target on ${when_(at)}", setOf(t))
+                    out += Problem("Two evolutions give “${task.title}” a minimum length target on ${when_(at)}", setOf(t), values.mapTo(HashSet()) { it.first.id })
                 }
-                values.firstOrNull { it.second < -EPS }?.let { (_, v) ->
-                    if (reported.add("negative/$t")) out += Problem("The minimum length target of “${task.title}” is $v min on ${when_(at)}: below 0", setOf(t))
+                values.firstOrNull { it.second < -EPS }?.let { (e, v) ->
+                    if (reported.add("negative/$t")) out += Problem("The minimum length target of “${task.title}” is $v min on ${when_(at)}: below 0", setOf(t), setOf(e.id))
                 }
             }
         }
@@ -168,12 +207,12 @@ object FormulaCoherence {
             val problem = TimeFormula.problem(task.minimumFormula, zone)
             val p = TimeFormula.parse(task.minimumFormula, zone)
             if (problem != null || p == null) {
-                out += Problem("$what does not read: ${problem ?: "not a formula"}", setOf(task.id))
+                out += Problem("$what does not read: ${problem ?: "not a formula"}", setOf(task.id), legacyMinimum = true)
                 continue
             }
-            overlap(task.minimumFormula, zone)?.let { out += Problem("$what has periods that overlap from ${when_(it)}", setOf(task.id)) }
+            overlap(task.minimumFormula, zone)?.let { out += Problem("$what has periods that overlap from ${when_(it)}", setOf(task.id), legacyMinimum = true) }
             samples(listOf(p)).firstOrNull { (p.at(it) ?: 0.0) < -EPS }?.let {
-                out += Problem("$what is ${p.at(it)} min on ${when_(it)}: below 0", setOf(task.id))
+                out += Problem("$what is ${p.at(it)} min on ${when_(it)}: below 0", setOf(task.id), legacyMinimum = true)
             }
         }
         return out

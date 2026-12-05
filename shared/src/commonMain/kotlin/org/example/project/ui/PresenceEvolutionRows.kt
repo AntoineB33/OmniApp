@@ -53,7 +53,7 @@ internal enum class PresenceRow(val placeholder: String) {
  *   top a row "parent distance [n]" whose field makes it each task's own ancestor n levels up;
  * - **the time periods**, **the formula** ([TimeFormula]: the ratio, 0 to 1), **the categories** (a field opening the
  *   categories, the added ones those the evolutions carry);
- * - then each incoherence ([FormulaCoherence]), a row each, while the schedulers wait.
+ * - then each incoherence ([FormulaCoherence]), a row each: its goal is ignored by the schedulers until it is resolved.
  *
  * User rule 2026-11-20 (*"The minimum time target evolution action should be the same thing"*): "Minimum length target"
  * is the same rows over the minimum length target evolutions ([target] [EvolutionTarget.Minimum]) — less "relative to",
@@ -285,14 +285,17 @@ internal fun EvolutionRows(
     FormulaProblems(state)
 }
 
-/** User rule 2026-11-19: every incoherence of the account's formulas, a row each, and that the schedulers wait. Nothing when coherent. */
+/**
+ * User rule 2026-11-19: every incoherence of the account's formulas, a row each, and (user 2026-12-05) that the schedulers
+ * ignore the goals they are about. Nothing when coherent.
+ */
 @Composable
 internal fun FormulaProblems(state: SchedulerState) {
     val problems = FormulaCoherence.problems(state)
     if (problems.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         NoteText(
-            "Incoherent formulas: the schedulers do nothing until every one is resolved",
+            "Incoherent goals: the schedulers ignore each one until it is resolved, and read the others",
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.labelMedium,
         )

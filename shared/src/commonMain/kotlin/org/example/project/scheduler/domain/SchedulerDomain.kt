@@ -924,6 +924,7 @@ object SchedulerDomain {
      */
     fun minimumMinutesAt(state: SchedulerState, task: Task, atMillis: Long): Double {
         PresenceEvolutions.minimumAt(state, task, atMillis)?.let { return it }
+        if (task.minimumFormula.isBlank() || FormulaCoherence.ignoresLegacyMinimum(state, task.id)) return task.minimumMinutes.toDouble()
         val formula = TimeFormula.parse(task.minimumFormula) ?: return task.minimumMinutes.toDouble()
         return formula.at(atMillis)?.coerceAtLeast(0.0) ?: task.minimumMinutes.toDouble()
     }
@@ -2026,7 +2027,6 @@ object SchedulerDomain {
         tpMode: Int = DynamicPeriods.MODE_AT_SCREEN,
     ): Boolean {
         val end = nowMillis + FIRST_DEFINITIVE_MILLIS
-        if (!FormulaCoherence.isCoherent(state)) return false
         val leaves = schedulableLeaves(state)
         if (leaves.isEmpty()) return false
         val near = state.panels.filter { it.startEpochMillis < end && it.endEpochMillis > nowMillis }
@@ -6470,9 +6470,9 @@ object SchedulerDomain {
         val envBeforeBedPanels = beforeBedPanels(state, nowMillis, searchEnd, timeZone)
         val beforeBedPanels = envBeforeBedPanels.filter { it.startEpochMillis < horizon }
         // User rule 2026-11-16: the rule state at `now` — each weight and minimum given as a formula read at the line.
-        // User rule 2026-11-19: while a formula of the tree is incoherent ([FormulaCoherence]) both schedulers — the instant
-        // schedule and the search, both reached here — do nothing: no task is handed any time until it is resolved.
-        val leaves = if (FormulaCoherence.isCoherent(state)) schedulableLeaves(state) else emptyList()
+        // User 2026-12-05 (replacing rule 2026-11-19's "do nothing"): an incoherent goal is ignored, the others read
+        // ([FormulaCoherence.ignoredEvolutions], read where the goals are) — every task is scheduled.
+        val leaves = schedulableLeaves(state)
         val priorities = absoluteTaskPriorities(state, nowMillis)
         val keptIds = kept.mapTo(HashSet()) { it.id }
         val working = state.copy(panels = kept)

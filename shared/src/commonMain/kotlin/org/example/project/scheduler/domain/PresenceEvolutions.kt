@@ -101,7 +101,9 @@ object PresenceEvolutions {
             MinimumIndex(state.presenceEvolutions, byTask).also { minimumIndex = it }
         }
         val list = index.byTask[task.id] ?: return null
-        for (e in list) valueAt(e, atMillis, task.minimumMinutes.toDouble())?.let { return it.coerceAtLeast(0.0) }
+        // User 2026-12-05: an incoherent goal is ignored ([FormulaCoherence.ignoredEvolutions]).
+        val ignored = FormulaCoherence.ignoredEvolutions(state)
+        for (e in list) if (e.id !in ignored) valueAt(e, atMillis, task.minimumMinutes.toDouble())?.let { return it.coerceAtLeast(0.0) }
         return null
     }
 
@@ -395,13 +397,14 @@ object PresenceEvolutions {
      * [absolute] (every task's share of the whole, as the weights give it) with the targets in force at [atMillis]: each
      * relative task R, the outermost first, gives each task T of its targets exactly `ratio × share(R)` — spread over
      * T's sub-tree as the weights spread it — and what is left of R's share to the rest of its sub-tree, in the
-     * proportions the weights give. Incoherent targets ([FormulaCoherence]) are made whole, never refused: the
-     * schedulers wait for them anyway.
+     * proportions the weights give. User 2026-12-05: the targets of an evolution whose goal is incoherent are ignored
+     * ([FormulaCoherence.ignoredEvolutions]) — its tasks take what the weights give them; the others are read.
      */
     fun adjust(state: SchedulerState, absolute: Map<TaskId, Double>, atMillis: Long): Map<TaskId, Double> {
         if (state.presenceEvolutions.none { it.target == EvolutionTarget.Presence }) return absolute
         val index = TreeIndex(state)
-        val targets = resolveNested(targetsAt(state, index, atMillis) { absolute }, index)
+        val ignored = FormulaCoherence.ignoredEvolutions(state)
+        val targets = resolveNested(targetsAt(state, index, atMillis) { absolute }.filter { it.evolutionId !in ignored }, index)
         if (targets.isEmpty()) return absolute
         val out = HashMap(absolute)
         fun share(t: TaskId) = if (t == WellKnownIds.ROOT_TASK) 1.0 else out[t] ?: 0.0

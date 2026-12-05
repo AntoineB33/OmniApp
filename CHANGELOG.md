@@ -11,6 +11,16 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### An incoherent goal is ignored, not the whole scheduler — 2026-12-05
+
+- User: *"If one optimization goal is incoherent (for the presence ratio target they don't sum up to 1 for instance),
+  then this optimization goal in particular is ignored by the rules generator."* Replaces rule 2026-11-19 (*"the two
+  scheduler do nothing until all incoherences are resolved"*): `fillSchedule` and `firstSecondsGapFillable` no longer
+  stop on an incoherence. Each `FormulaCoherence.Problem` names its evolutions; `PresenceEvolutions.adjust` and
+  `minimumAt` skip them (`ignoredEvolutions`), whole and at every instant, their tasks taking what the weights / the
+  constant minimum give. Changes what the scheduler answers on an account with an incoherence; none on a coherent one.
+  `PresenceRatioFormulaTest`. No stored shape changed.
+
 ### A section's background menu is a context of its own — 2026-12-05
 
 - User: *"the difference comes from the set associated to the context of the bg menu of A."* A section's background
