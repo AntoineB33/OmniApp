@@ -117,6 +117,7 @@ class NavigationTreeTest {
     fun the_down_arrows_context_has_the_tree_on_and_a_page_search_has_it_off() {
         assertTrue(SearchDomain.CONFIGURATION_SEARCH.navigationTree)
         assertTrue(Setting.NavigationTree in SearchDomain.activeSettings(SearchDomain.CONFIGURATION_SEARCH))
+        // User rule 2026-11-26: every configuration off in a page's Search (`FeaturePagesTest`).
         assertFalse(SearchDomain.pageDefaultConfig("").navigationTree)
         assertFalse(Setting.NavigationTree in SearchDomain.activeSettings(SearchDomain.pageDefaultConfig("")))
         assertEquals(listOf("Display"), SearchDomain.homePathOf(Setting.NavigationTree))

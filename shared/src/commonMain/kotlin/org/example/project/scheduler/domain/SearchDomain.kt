@@ -512,14 +512,21 @@ object SearchDomain {
      */
     val WINDOW_CONTEXTS: List<Triple<String, String, Config>> by lazy {
         fun c(id: String, title: String, config: Config) = Triple(id, title, config.copy(context = id))
+        // User 2026-12-05 (*"see the default search configuration of every contexts and see if they are adequate"*): where
+        // a window is opened to change what it lists, the group of what is clicked opens at once ([Config.actionsExpanded]):
+        // one closed row, "Task: Dentist ▸", was a click for nothing before every setting. Not the fields and pickers, whose
+        // actions nobody comes for.
         val notifications = Config(
+            actionsExpanded = true,
             kinds = setOf(Kind.Notification),
             // The newest first: the one that has just fired is the one the window was opened for.
             sorts = listOf(SortMethod(Kind.Notification, SortKey.NotificationDate, descending = true)),
         )
         listOf(
+            // User rule 2026-11-26: every search configuration off ("I want every search configuration off for the default
+            // 'Search button' in all feature pages") — no tree, nothing expanded, though it lists every type flat.
             c(PAGE_SEARCH_CONTEXT, "default of a page's Search button", Config(kinds = Kind.entries.toSet())),
-            c(CLAUDE_LOGS_CONTEXT, "default of a Claude Code logs window", Config(kinds = CLAUDE_KINDS.toSet(), page = CLAUDE_LOGS_PAGE, sorts = CLAUDE_SORTS, pageTypesOnly = true)),
+            c(CLAUDE_LOGS_CONTEXT, "default of a Claude Code logs window", Config(kinds = CLAUDE_KINDS.toSet(), page = CLAUDE_LOGS_PAGE, sorts = CLAUDE_SORTS, pageTypesOnly = true, actionsExpanded = true)),
             c(RESILIENCE_CONTEXT, "default of a period's resilience window", Config(kinds = setOf(Kind.Task), filters = Filters(taskSchedulable = Tri.Yes), actionQuery = RESILIENCE_ACTION_QUERY)),
             c(ROOT_CONTEXT, "default of the root task's window", Config(
                 kinds = emptySet(),
@@ -527,8 +534,8 @@ object SearchDomain {
                 buttonFollowsExpansion = true,
             )),
             c(MD_CONTEXT, "default of an md element's window", Config(kinds = emptySet())),
-            c(ELEMENT_CONTEXT, "default of an element's own window", Config()),
-            c(KIND_CONTEXT, "default of every element of a type", Config()),
+            c(ELEMENT_CONTEXT, "default of an element's own window", Config(actionsExpanded = true)),
+            c(KIND_CONTEXT, "default of every element of a type", Config(actionsExpanded = true)),
             c(NOTIFICATIONS_CONTEXT, "default of the notifications window", notifications),
             c(CALENDAR_CONTEXT, "default of a calendar window", calendarWindowConfig(Config(kinds = setOf(Kind.Calendar)))),
             c(WINDOW_TYPES_CONTEXT, "default of the window types", Config(kinds = setOf(Kind.Window), filters = Filters(windowDuplicates = WindowDuplicates.Hidden))),
@@ -557,6 +564,10 @@ object SearchDomain {
                 kinds = CALENDAR_AT_KINDS,
                 filters = Filters(calendarAtOn = true),
                 sorts = withCalendarBubbleSort(DEFAULT_SORTS),
+                // User 2026-12-05: what is clicked here is edited where it stands — its blocks at the right-click, opened at
+                // once with the group above them (its name, its settings), as "add…" opens "Add to the calendar".
+                pinnedActionRow = actionPin(AddedAction.CalendarBlocks),
+                actionsExpanded = true,
             )),
             c(CONFIGURATION_TREE_CONTEXT, "default of the configurations tree (the down arrow)", Config(
                 kinds = setOf(Kind.SearchConfiguration),
@@ -580,11 +591,13 @@ object SearchDomain {
                 // Newest first, as the History window listed them (checked on the desktop 2026-11-26: by name otherwise).
                 sorts = listOf(SortMethod(Kind.HistoryUnit, SortKey.HistoryDate, descending = true)),
                 sortFollowsDefault = false,
+                actionsExpanded = true,
             )),
-            c(ALARMS_CONTEXT, "default of the Alarms window", Config(kinds = setOf(Kind.Alarm, Kind.Timer, Kind.Chrono, Kind.Reminder))),
-            c(TASK_RELATIONS_CONTEXT, "default of the Task relations window", Config(kinds = setOf(Kind.TaskRelation))),
-            c(CATEGORIES_CONTEXT, "default of the Categories window", Config(kinds = setOf(Kind.Category))),
-            c(SHORTCUTS_CONTEXT, "default of the Keyboard shortcuts window", Config(kinds = setOf(Kind.Shortcut))),
+            // Four types: one node each, "New alarm" first in its own (user 2026-12-05) — they were one list by name.
+            c(ALARMS_CONTEXT, "default of the Alarms window", Config(kinds = setOf(Kind.Alarm, Kind.Timer, Kind.Chrono, Kind.Reminder), navigationTree = true, actionsExpanded = true)),
+            c(TASK_RELATIONS_CONTEXT, "default of the Task relations window", Config(kinds = setOf(Kind.TaskRelation), actionsExpanded = true)),
+            c(CATEGORIES_CONTEXT, "default of the Categories window", Config(kinds = setOf(Kind.Category), actionsExpanded = true)),
+            c(SHORTCUTS_CONTEXT, "default of the Keyboard shortcuts window", Config(kinds = setOf(Kind.Shortcut), actionsExpanded = true)),
             c(TASK_PICKER_CONTEXT, "default of a task cell's Edit Mode list", Config(
                 kinds = setOf(Kind.Task),
                 completion = Completion.TaskTitles,

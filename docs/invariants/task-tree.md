@@ -1308,7 +1308,10 @@ suggestions before it was ever entered.
   added. While it is on, a selected row is not shown added beside them (the rule below is the one of a click that
   selects). **A pin may name an action** (`SearchDomain.actionPin`): it opens that action's row in the group of the most
   added elements listing it (`widestActionRow`), and stays the action's as the added elements change — the "add…"
-  context pins "Add to the calendar". `CalendarAddClickAddsTest`.
+  context pins "Add to the calendar", "edit…" "Blocks on the calendar". `CalendarAddClickAddsTest`.
+- **A click on a type node opens it, in every list** (user 2026-12-05, `PressDomain.TYPE_NODE_OPENS`): a node is a way
+  in, and a new user clicks once. Its double-click and Enter still toggle it. Where a window is opened to change what it
+  lists, its context has "Expand the results" on (`WINDOW_CONTEXTS`; not the pickers and fields).
 - **Every row the user selected is in the added elements while it is selected** (user rule 2026-11-15: *"Every selected
   row must appear in the added elements list. If a row is not selected anymore and the user didn't right-click it and
   select add or add and remove others, then it is removed from the added elements list."*; `SearchWindow`'s

@@ -565,6 +565,31 @@ by a later "Add" still hides it.
 they be grouped inside one row for 'tasks'?"*): the tasks are one **Tasks** node, as every other type, its creation row
 after the trees. The root is one row per type, all alike; the cost is one click more to a task.
 
+## Every context's default, walked
+
+User 2026-12-05: *"see the default search configuration of every contexts and see if they are adequate."* The catalog
+holds 398 contexts: 34 lists, 23 right-click menus, 53 drop-downs, 27 other windows (their size alone) and 261 ▾
+contexts (87 lists × 3 levels). The menus and drop-downs list what they are given; the windows are sizes. The 34 lists
+were walked:
+
+| Context | Walk | Was | Now |
+| --- | --- | --- | --- |
+| an element's own window | "Change this task." Enter on it › its window | one closed row, "Task: Dentist ▸", above everything | the group open: its rows and categories at once |
+| the calendar's "edit…" | "Move the 14:00 block." Right-click it › edit… › click the task | the same closed row; the block two levels in | its group open, **Blocks on the calendar** opened and scrolled to (`actionPin(CalendarBlocks)`) |
+| the Alarms window | "Wake me at 6:30, not 7." Alarms › … | alarms, timers, chronos, reminders in one list by name | **Alarms ▸ · Timers ▸ · Chronos ▸ · Reminders ▸**, one click opens; the alarm's group open |
+| History, notifications, Categories, Task relations, Keyboard shortcuts, Claude Code logs, every element of a type | click a row to see or change it | its group closed | open (`Config.actionsExpanded`) |
+| any tree to navigate | "Alarms." Click **Alarms ▸** | selected it; it opened on a double-click or the arrow | the click opens it (`PressDomain.TYPE_NODE_OPENS`) |
+
+Left as they were: a page's Search button (user rule 2026-11-26: every search configuration off there), though it lists every element of
+the app flat — a tree of one node per type would be the "add…" one's; the pickers and fields (a task cell's list, "add a parent", a presence row's fields, a period's
+resilience, the evolutions fields), whose rows are picked and whose actions nobody comes for; a Search window opened on
+nothing (tasks alone: typed, never walked); the sections (actions, added elements) and the left-side menu, which list
+what they are given.
+
+*Open:* the 261 ▾ contexts. Every list's ▾ is a context, and the ▾ of that ▾ too: the chain has no end, so the catalog
+stops at 3 levels (`ContextDomain.ARROW_DEPTH`) and a 4th ▾ shares the configurations tree's. Listed flat, they are
+two thirds of "Types: Context".
+
 ## Take a task out of a tree, or wipe it out
 
 User 2026-12-01: *"The user can remove a task from a task tree easily and still add it to the calendar, but completely

@@ -36,16 +36,20 @@ class PressDomainTest {
 
     @Test
     fun the_same_everywhere_is_one_group_arrange_by_dragging_in_one_context_makes_two() {
+        // User 2026-12-05: where "A click adds the row" is on (the calendar's "add…"), a click adds: a group of its own.
+        val adding = ContextDomain.CONTEXTS.filter { it.default.clickAdds }
+        assertEquals(listOf(SearchDomain.CALENDAR_ADD_CONTEXT), adding.map { it.id })
         val one = PressDomain.groups(emptyList(), Kind.Alarm)
-        assertEquals(1, one.size)
-        assertEquals(ContextDomain.CONTEXTS, one.single().contexts)
+        assertEquals(2, one.size)
+        assertEquals(ContextDomain.CONTEXTS - adding.toSet(), one.single { g -> g.contexts.none { it in adding } }.contexts)
+        assertEquals(adding, one.single { g -> g.contexts.any { it in adding } }.contexts)
 
         val arranged = ContextDomain.written(
             emptyList(), ContextDomain.SEARCH_WINDOW, ContextDomain.configOf(emptyList(), ContextDomain.SEARCH_WINDOW).copy(menuCustomizing = true),
         )
         val two = PressDomain.groups(arranged, Kind.Alarm)
         assertEquals(listOf(listOf(ContextDomain.SEARCH_WINDOW)), two.take(1).map { g -> g.contexts.map { it.id } })
-        assertEquals(ContextDomain.CONTEXTS.size - 1, two[1].contexts.size)
+        assertEquals(ContextDomain.CONTEXTS.size - 1 - adding.size, two[1].contexts.size)
         assertTrue(two[0].behaviours.single { it.press == Press.HeldPress }.does.startsWith("drags"))
     }
 

@@ -11,6 +11,17 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### Every context's default walked — 2026-12-05
+
+- User: *"see the default search configuration of every contexts and see if they are adequate."* The 34 list contexts
+  walked (`docs/new-user-walks.md` § *Every context's default, walked*). Where a window is opened to change what it
+  lists — an element's own window, "edit…", the Alarms, History, notifications, Categories, Task relations, Keyboard
+  shortcuts and Claude Code logs windows, every element of a type — "Expand the results" is on: the
+  group of what is clicked opens. "edit…" pins "Blocks on the calendar" (`actionPin`). The Alarms window is a tree to
+  navigate; a page's Search is left with every configuration off (user rule 2026-11-26). A click on a type node opens it, everywhere (`PressDomain.TYPE_NODE_OPENS`); it took
+  a double-click. A configuration stored before keeps its own values: only windows opened from a context's default
+  change. `CalendarAddClickAddsTest`, `PressDomainTest`, `NavigationTreeTest`.
+
 ### "add…": a click adds, and "Add to the calendar" opens by itself — 2026-12-05
 
 - User: *"arriving to the window A from right-click > 'add', the user has to right-click the element to add, select

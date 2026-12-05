@@ -123,6 +123,9 @@ object PressDomain {
     /** What opening a type node of a tree to navigate does: its list does it, no opener. */
     const val TYPE_NODE_OPENS: String = "shows or hides the rows of the type"
 
+    /** What a click does on an element's row where "A click adds the row" is on ([SearchDomain.Config.clickAdds]). */
+    const val CLICK_ADDS: String = "adds it to the window's added elements, or takes it out where it is already"
+
     /** Why opening a row of [kind] does nothing — where it is seen instead. */
     private fun notOpened(kind: Kind): String = when (kind) {
         Kind.Notification -> "nothing: a notification is a fact that happened"
@@ -153,7 +156,7 @@ object PressDomain {
         if (kind == Kind.Action) return actionRow()
         if (place != Place.SearchWindow && SearchDomain.isPickedRow(kind)) return pickedRow(kind, place, config.rightClickChecksAlone)
         val arranging = config.menuCustomizing && place == Place.SearchWindow
-        return elementRow(kind, arranging)
+        return elementRow(kind, arranging, clickAdds = config.clickAdds && place != Place.Menu)
     }
 
     /**
@@ -205,7 +208,7 @@ object PressDomain {
     }
 
     /** A row that stands for an element (or a creation row), as a Search window lists it. */
-    private fun elementRow(kind: Kind, arranging: Boolean): List<Behaviour> {
+    private fun elementRow(kind: Kind, arranging: Boolean, clickAdds: Boolean = false): List<Behaviour> {
         // User rule 2026-12-01: a node of a tree to navigate ([SearchDomain.navigationTreeOf]) opens and closes in its list.
         val opened = if (kind == Kind.Type) TYPE_NODE_OPENS else opening(kind) ?: notOpened(kind)
         val arrow = when (kind) {
@@ -234,8 +237,15 @@ object PressDomain {
             doubleClickOpens(kind) -> opened
             else -> "adds it to the window's added elements; in the added elements list, where it is already: $opened"
         }
+        // User 2026-12-05: a node of a tree to navigate is a way in, so its click opens it (a new user clicks once); with
+        // "A click adds the row" ([SearchDomain.Config.clickAdds]) an element's click adds it.
+        val click = when {
+            kind == Kind.Type -> TYPE_NODE_OPENS
+            clickAdds -> CLICK_ADDS
+            else -> "selects it"
+        }
         return listOfNotNull(
-            Behaviour(Press.Click, "selects it"),
+            Behaviour(Press.Click, click),
             arrow?.let { Behaviour(Press.ArrowClick, it) },
             ctrl,
             shift,

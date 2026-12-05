@@ -1279,8 +1279,9 @@ fun SearchWindow(
         selectionAnchor = next.anchor
         // User 2026-12-05, "A click adds the row" ([SearchDomain.Config.clickAdds]): the click itself adds (a second takes
         // out) — not a right-click, nor a tree cell's first press, which its resolution follows ([keepIfSelected]).
-        // A node of a tree to navigate is a way in, not an element: with a click adding, a click opens it, as a folder's.
-        if (clickAddsRows && !keepIfSelected && !ctrl && !shift && results.getOrNull(index)?.kind == SearchDomain.Kind.Type) {
+        // User 2026-12-05: a node of a tree to navigate is a way in, not an element: a click opens it, as a folder's — a
+        // new user clicks once ([PressDomain.TYPE_NODE_OPENS]). Its double-click and Enter still toggle it.
+        if (!keepIfSelected && !ctrl && !shift && results.getOrNull(index)?.kind == SearchDomain.Kind.Type) {
             toggleElement(RESULT_SURFACE + key)
             return
         }
@@ -5481,9 +5482,10 @@ private fun ElementChildren(
                     onSelect = {
                         selection.click(siblings, rowKey)
                         // User 2026-12-05: where a click adds, a node's click opens it — "Tasks", "Task trees" — as a folder's.
+                        // A type node everywhere ([PressDomain.TYPE_NODE_OPENS]); the global root where a click adds.
                         val node = currentRow.kind == SearchDomain.Kind.Type ||
-                            key == SearchDomain.taskKey(org.example.project.scheduler.model.WellKnownIds.ROOT_TASK)
-                        if (selection.clickOpensNodes && node && !selection.pressModifiers.ctrl && !selection.pressModifiers.shift) onToggle(rowKey)
+                            (selection.clickOpensNodes && key == SearchDomain.taskKey(org.example.project.scheduler.model.WellKnownIds.ROOT_TASK))
+                        if (node && !selection.pressModifiers.ctrl && !selection.pressModifiers.shift) onToggle(rowKey)
                     },
                     onSecondarySelect = {
                         selection.secondaryClick(rowKey)
@@ -5736,7 +5738,7 @@ internal class ElementChildSelection {
     var onAdd: (keys: List<String>, replacing: Boolean) -> Unit = { _, _ -> }
     /** A left click on child rows, by their elements' keys ([SearchDomain.Config.clickAdds]). */
     var onClicked: (elements: List<String>) -> Unit = {}
-    /** "A click adds the row" on: a click on a node of a tree to navigate (a type, "Task trees") opens or closes it. */
+    /** "A click adds the row" on: a click on the global root, standing for "Task trees", opens or closes it, as a type node's. */
     var clickOpensNodes: Boolean = false
     private var heldForMenu: List<String> = emptyList()
 

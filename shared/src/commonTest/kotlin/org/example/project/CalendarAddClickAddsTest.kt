@@ -5,6 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import org.example.project.scheduler.domain.PressDomain
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.domain.SearchDomain.AddedAction
 import org.example.project.scheduler.domain.SearchDomain.Kind
@@ -110,5 +111,40 @@ class CalendarAddClickAddsTest {
         assertEquals(add, SearchDomain.Config.decode(add.encode()))
         val off = add.copy(clickAdds = false)
         assertEquals(off, SearchDomain.Config.decode(off.encode()))
+    }
+
+    /** User 2026-12-05 (*"see the default search configuration of every contexts"*): what the walks of that day set. */
+    @Test
+    fun the_contexts_a_user_edits_in_open_the_group_of_what_is_clicked() {
+        for (id in listOf(
+            SearchDomain.ELEMENT_CONTEXT, SearchDomain.ALARMS_CONTEXT, SearchDomain.CATEGORIES_CONTEXT, SearchDomain.HISTORY_CONTEXT,
+            SearchDomain.NOTIFICATIONS_CONTEXT, SearchDomain.CALENDAR_AT_CONTEXT,
+        )) assertTrue(SearchDomain.contextDefault(id).actionsExpanded, id)
+        // The pickers and the sections are not about their actions.
+        for (id in listOf(SearchDomain.TASK_PICKER_CONTEXT, SearchDomain.ADD_PARENT_CONTEXT, SearchDomain.ACTIONS_SECTION_CONTEXT)) {
+            assertFalse(SearchDomain.contextDefault(id).actionsExpanded, id)
+        }
+        // A list of several types is a tree to navigate.
+        assertTrue(SearchDomain.contextDefault(SearchDomain.ALARMS_CONTEXT).navigationTree)
+    }
+
+    @Test
+    fun edit_opens_the_blocks_of_what_is_clicked() {
+        val config = SearchDomain.contextDefault(SearchDomain.CALENDAR_AT_CONTEXT)
+        val added = listOf(task("a"))
+        val groups = groupsOf(added, config)
+        val next = assertNotNull(SearchDomain.withPinnedActionRowOpen(config, groups))
+        val row = SearchDomain.actionListRows(groups, next).single { it.id == SearchDomain.pinnedRowOf(next, groups) }
+        assertEquals(AddedAction.CalendarBlocks, row.action)
+        assertTrue(row.open)
+    }
+
+    @Test
+    fun clicks_and_keys_says_what_a_click_does() {
+        fun click(kind: Kind, context: String) =
+            PressDomain.behaviours(kind, context, SearchDomain.contextDefault(context)).first { it.press == PressDomain.Press.Click }.does
+        assertEquals(PressDomain.CLICK_ADDS, click(Kind.Task, SearchDomain.CALENDAR_ADD_CONTEXT))
+        assertEquals("selects it", click(Kind.Task, SearchDomain.ALARMS_CONTEXT))
+        assertEquals(PressDomain.TYPE_NODE_OPENS, click(Kind.Type, SearchDomain.ALARMS_CONTEXT))
     }
 }
