@@ -9301,19 +9301,23 @@ object SearchDomain {
     /** The node of a tree to navigate holding the tasks no tree reaches ([navigationTreeOf]). */
     const val OUT_OF_TREE_TASKS: String = "Tasks taken out of every tree"
 
+    /** Its id and key ([keyOf]): under the "Tasks" node, beside the global root. */
+    const val OUT_OF_TREE_ID: String = "Task/out of every tree"
+    val OUT_OF_TREE_KEY: String = Kind.Type.name + "/" + OUT_OF_TREE_ID
+
     /** The key of the type node holding the rows of [kind] ([Kind.Type]). */
     fun typeNodeKey(kind: Kind): String = Kind.Type.name + "/" + kind.name
 
     /**
      * User rule 2026-12-01 (*"Add anything in the timeline … The global root, then a parent for the periods etc…?"*):
      * **[rows] — what the list's configuration keeps, in its order — as a tree a new user walks without knowing where to
-     * look.** One root row per type, in the types' order: the tasks are the global root itself ("Task trees", its sub-tree
-     * the live tree, where the user's own grouping is), every other type a node named by its plural ("Restrictive
-     * periods") holding that type's creation row first, then its rows. A type with no row but its creation row keeps that
+     * look.** One root row per type, in the types' order, a node named by its plural ("Restrictive periods") holding that
+     * type's creation row first, then its rows — the tasks' ("Tasks", user 2026-12-05) holding the global root first ("Task
+     * trees", its sub-tree the live tree, where the user's own grouping is), then "New task". A type with no row but its creation row keeps that
      * row at the root: a node of one row is a click for nothing. Null — the list stays flat — when that would leave one
      * root row or fewer (one type: the tree adds a click and says nothing). Tasks the global root does not reach — taken
      * out of every tree, still in the account and still laid by hand (user rule 2026-12-01) — stand under a node of their
-     * own, [OUT_OF_TREE_TASKS].
+     * own inside "Tasks", [OUT_OF_TREE_TASKS].
      */
     fun navigationTreeOf(state: SchedulerState, rows: List<Result>): NavigationTree? {
         val creationOf = rows.filterIsInstance<ItemResult>().filter { it.kind == Kind.Creation }.associateBy { it.id }
@@ -9328,17 +9332,25 @@ object SearchDomain {
             when {
                 own.isEmpty() -> roots += creation!!
                 kind == Kind.Task -> {
+                    // User 2026-12-05 (*"the three first rows are task trees, new task and tasks taken out of every tree.
+                    // Should they be grouped inside one row for 'tasks'?"*): one "Tasks" node, as every other type.
+                    val held = ArrayList<Result>()
                     val (inTree, outOfTree) = own.partition { it is TaskResult && it.inTaskTree }
                     if (inTree.isNotEmpty()) {
-                        roots += resolve(state, listOf(taskKey(org.example.project.scheduler.model.WellKnownIds.ROOT_TASK)), { emptyMap() })
+                        held += resolve(state, listOf(taskKey(org.example.project.scheduler.model.WellKnownIds.ROOT_TASK)), { emptyMap() })
                             .ifEmpty { return null }
                     }
-                    creation?.let { roots += it }
+                    creation?.let { held += it }
                     // What the global root does not reach still is a row the list keeps: under a node saying why, in the
                     // words of the "In a task tree" filter's answer.
                     if (outOfTree.isNotEmpty()) {
-                        roots += ItemResult(Kind.Type, kind.name, OUT_OF_TREE_TASKS, outOfTree.size.toString())
-                        rowsOf[typeNodeKey(kind)] = outOfTree
+                        held += ItemResult(Kind.Type, OUT_OF_TREE_ID, OUT_OF_TREE_TASKS, outOfTree.size.toString())
+                        rowsOf[OUT_OF_TREE_KEY] = outOfTree
+                    }
+                    if (held.size == 1) roots += held.single()
+                    else {
+                        roots += ItemResult(Kind.Type, kind.name, kind.plural.replaceFirstChar { it.uppercase() }, own.size.toString())
+                        rowsOf[typeNodeKey(kind)] = held
                     }
                 }
                 else -> {

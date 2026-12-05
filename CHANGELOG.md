@@ -11,6 +11,13 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### "add…": the task rows are one "Tasks" node — 2026-12-05
+
+- User: *"the three first rows are task trees, new task and tasks taken out of every tree. Should they be grouped inside
+  one row for 'tasks'?"* — `navigationTreeOf`: "Tasks" holds the global root, "New task", then "Tasks taken out of every
+  tree" (`OUT_OF_TREE_KEY`, a node inside a node). A type node under another opens on a double-click or Enter, as at
+  the root (`SearchWindow`'s child rows). `AddWindowTreeTest`.
+
 ### The calendar's "add…" lays new tasks, side by side — 2026-12-05
 
 - User: *"Add two tasks on the calendar on the position of the right-click of the user, and a third 1h after this

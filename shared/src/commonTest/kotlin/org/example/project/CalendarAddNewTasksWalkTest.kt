@@ -31,8 +31,9 @@ class CalendarAddNewTasksWalkTest {
         val c = SearchDomain.calendarAddConfig(atMillis)
         val rows = SearchDomain.results(s, c.kinds, "", filters = c.filters, sorts = c.sorts, nowMillis = now)
         val tree = assertNotNull(SearchDomain.navigationTreeOf(s, rows), "add… opens as a tree")
-        // In plain sight: a row of the root, no node to open.
-        return tree.roots.first { it.kind == Kind.Creation && (it as SearchDomain.ItemResult).id == Kind.Task.name }
+        // At the root while the account has no task, else first under "Tasks" after the trees (user 2026-12-05).
+        val reach = tree.roots + tree.rowsOf[SearchDomain.typeNodeKey(Kind.Task)].orEmpty()
+        return reach.first { it.kind == Kind.Creation && (it as SearchDomain.ItemResult).id == Kind.Task.name }
     }
 
     private fun shown(s: SchedulerState) =

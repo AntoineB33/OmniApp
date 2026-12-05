@@ -496,9 +496,7 @@ empty, the root holds one row per kind of thing, in plain sight without scrollin
 
 | Row | What is under it |
 | --- | --- |
-| **Task trees** (the global root) | the user's own trees, as the task tree draws them |
-| **New task** | — (a command: a task named as typed) |
-| **Tasks taken out of every tree** · 10 | only when there are some: still in the account, laid by hand, not planned |
+| **Tasks** · 151 | **Task trees** (the global root: the user's own trees, as the task tree draws them), **New task**, then **Tasks taken out of every tree** · 10 (only when there are some: still in the account, laid by hand, not planned) |
 | **Restrictive periods** · 11 | "New restrictive period", then sleep, before bed, the screen breaks, no screen… |
 | **Alarms** · 3 | "New alarm", then each alarm |
 | **Reminders** · 9 | "New reminder", then each reminder |
@@ -513,9 +511,9 @@ name never walks.
 | an alarm at 7 | "Alarms." | right-click at 7:00 › add… › **Alarms** ▸ › New alarm (first row) |
 | a new alarm I already made, "eat" | "Alarms, again." | add… › Alarms ▸ › eat › Add to the calendar |
 | remind me to take the towel | "A reminder." | add… › **Reminders** ▸ › towel › Add to the calendar |
-| work on "find a job" | "It's one of my tasks; they're in my trees." | add… › **Task trees** ▸ › tree-2026-10-20 ▸ › Medium Term ▸ › find a job › Add to the calendar |
+| work on "find a job" | "It's one of my tasks; they're in my trees." | add… › **Tasks** ▸ › Task trees ▸ › tree-2026-10-20 ▸ › Medium Term ▸ › find a job › Add to the calendar |
 | the same, knowing its name | "Just type it." | add… › type "job" in the bar: the rows go flat, "find a job" with its path › Add to the calendar |
-| something I have no task for yet | "A new one." | add… › **New task** (at the root, under Task trees) |
+| something I have no task for yet | "A new one." | add… › **Tasks** ▸ › **New task** (under Task trees) |
 
 ## Two tasks at the right-click, a third an hour later
 
@@ -524,8 +522,9 @@ this position, all lasting 30 minutes."* `CalendarAddNewTasksWalkTest`.
 
 1. *"It goes on the calendar, here."* Right-click the calendar at 14:00. The menu: **edit…** (only if something is there),
    **add…**, then the view's entries (day…, display…, lock…). *"Add."* Hover **add…**: its Search window hangs beside it.
-2. *"Tasks I don't have yet. Is there a 'new'?"* The root reads, without scrolling: **Task trees ▸**, **New task**,
-   **Restrictive periods ▸**, **Alarms ▸**, **Reminders ▸**. Click **New task**: it goes into the added elements, and the
+2. *"Tasks I don't have yet. Is there a 'new'?"* The root reads, without scrolling: **Tasks ▸**, **Restrictive
+   periods ▸**, **Alarms ▸**, **Reminders ▸**. *"Tasks."* Open **Tasks**: **Task trees ▸**, **New task**, **Tasks taken
+   out of every tree ▸**. Click **New task**: it goes into the added elements, and the
    actions show **Add to the calendar**.
 3. *"When? Here, it says 14:00 already."* *starts* [today] *at* 14:00:00 (the right-click; **Now** and **Right-click
    time** beside it). *"Two of them."* The row under it, **new tasks** − 1 +: press **+** → 2.
@@ -539,10 +538,10 @@ this position, all lasting 30 minutes."* `CalendarAddNewTasksWalkTest`.
 
 | Request | Thinking | Clicks |
 | --- | --- | --- |
-| two new tasks here | "New, at the top." | right-click › add… › **New task** › new tasks **+** › **Add 2** |
+| two new tasks here | "New, at the top." | right-click › add… › Tasks ▸ › **New task** › new tasks **+** › **Add 2** |
 | all lasting 30 minutes | "How long: by the start." | Add to the calendar › ends **30 minutes** after the start |
 | a third an hour later | "Same window, later start." | starts at **15:00:00** › new tasks **−** › **Add** |
-| two tasks I already have, together | "In my trees." | add… › Task trees ▸ … › select both › **Add 2**: side by side |
+| two tasks I already have, together | "In my trees." | add… › Tasks ▸ › Task trees ▸ … › select both › **Add 2**: side by side |
 
 *Fixed 2026-12-05:* **New task** laid nothing. Clicked, it went into the added elements, and "Add to the calendar" was
 not listed for it, or was listed with a grey "Add". A new task was made only by a double-click, which a new user does not
@@ -552,6 +551,10 @@ one place left one**: the second hid the first (a task panel above another's hid
 together are all wanted there, so they now share the width. What was there before is hidden as ever, and a task laid
 by a later "Add" still hides it.
 
+*Changed 2026-12-05* (user: *"the three first rows are task trees, new task and tasks taken out of every tree. Should
+they be grouped inside one row for 'tasks'?"*): the tasks are one **Tasks** node, as every other type, its creation row
+after the trees. The root is one row per type, all alike; the cost is one click more to a task.
+
 ## Take a task out of a tree, or wipe it out
 
 User 2026-12-01: *"The user can remove a task from a task tree easily and still add it to the calendar, but completely
@@ -560,7 +563,7 @@ wiping it out should need some navigations in a tree of rows."*
 | Request | Thinking | Clicks |
 | --- | --- | --- |
 | this row should not be in my tree | "Remove it, like any list." | select the row › **Delete** (or right-click › **remove from this list (del)**) — the task stays in the account |
-| put it on Tuesday anyway | "It's still mine." | right-click Tuesday › add… › **Tasks taken out of every tree** ▸ › it › Add to the calendar |
+| put it on Tuesday anyway | "It's still mine." | right-click Tuesday › add… › Tasks ▸ › **Tasks taken out of every tree** ▸ › it › Add to the calendar |
 | find the tasks I took out | "Tasks, not in a tree." | Search › ▾ › Tasks & targets › Tasks › **In a task tree** › no (taken out of every tree) |
 | get rid of it for good | "It's the task itself I'm done with: its own options." | Search › type its name › select it › actions: **Copy, create & delete** ▸ › **Delete** ▸ › 🗑 Delete for good (it says what goes; Ctrl+Z brings it back) |
 

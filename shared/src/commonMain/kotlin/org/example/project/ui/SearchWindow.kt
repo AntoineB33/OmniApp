@@ -5446,8 +5446,10 @@ private fun ElementChildren(
                         selection.secondaryClick(rowKey)
                         selection.captureForMenu(rowKey)
                     },
-                    onOpen = { openers.open(state, currentRow) },
-                    onDoubleClick = { openers.open(state, currentRow) },
+                    // A type node under another (user 2026-12-05: "Tasks taken out of every tree", under "Tasks") opens
+                    // and closes, as one at the root does.
+                    onOpen = { if (currentRow.kind == SearchDomain.Kind.Type) onToggle(rowKey) else openers.open(state, currentRow) },
+                    onDoubleClick = { if (currentRow.kind == SearchDomain.Kind.Type) onToggle(rowKey) else openers.open(state, currentRow) },
                     onAdd = { selection.add(replacing = false) },
                     onAddReplacing = { selection.add(replacing = true) },
                     rowMenu = selection.menuOf(key, rowKey, path.toList()),
