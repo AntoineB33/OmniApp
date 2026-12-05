@@ -1618,6 +1618,7 @@ object SearchDomain {
                     placeStatedLengthMillis = placement.lengthMillis,
                     placeStatedOverMillis = placement.lengthOverMillis,
                     placeEndMillis = placement.endMillis,
+                    placeNewTasks = placement.newTasks.takeIf { it != 1 },
                     page = page,
                     context = context,
                     openedFrom = openedFrom,
@@ -1786,6 +1787,7 @@ object SearchDomain {
                         lengthMillis = stored.placeStatedLengthMillis?.takeIf { it > 0L },
                         lengthOverMillis = stored.placeStatedOverMillis,
                         endMillis = stored.placeEndMillis,
+                        newTasks = (stored.placeNewTasks ?: 1).coerceIn(1, MAX_NEW_TASKS),
                     ),
                     page = stored.page,
                     context = stored.context,
@@ -4343,6 +4345,8 @@ object SearchDomain {
         val placeStartMillis: Long? = null,
         val placeEndByDelta: Boolean = true,
         val placeEndMillis: Long? = null,
+        /** New 2026-12-05: how many new tasks a "New task" row among the added lays ([Placement.newTasks]); absent = 1. */
+        val placeNewTasks: Int? = null,
         /**
          * New 2026-10-19, replacing `placeLengthMillis` (always written, so never known to be stated): absent = no
          * length stated, the added elements' own stands.
@@ -7374,7 +7378,8 @@ object SearchDomain {
         sections.mapNotNull { (kind, actions) ->
             if (kind == null) {
                 // The calendar's actions are those of an element that can be on the calendar (user rule 2026-10-05).
-                val onCalendar = added.any { it.kind in CALENDAR_ADD_KINDS }
+                // A "New task" / "New alarm" row too: "Add to the calendar" lays a new one of its kind (user 2026-12-05).
+                val onCalendar = added.any { it.kind in CALENDAR_ADD_KINDS || calendarLaysCreation(it) }
                 // A timer's place on the calendar is the moment it ends, which its run states and moves (user rule
                 // 2026-10-12): with nothing but timers added there is no block to list.
                 val onlyTimers = added.all { it.kind == Kind.Timer }
@@ -9268,6 +9273,13 @@ object SearchDomain {
      */
     val CALENDAR_ADD_KINDS: Set<Kind> = setOf(Kind.Task, Kind.RestrictivePeriod, Kind.Reminder, Kind.Alarm, Kind.Timer)
 
+    /**
+     * Whether [row] is a "creation" row "Add to the calendar" lays a NEW element for ([calendarDrafts]): "New task" (user
+     * 2026-12-05) and "New alarm". The others are made by their own window first.
+     */
+    fun calendarLaysCreation(row: Result): Boolean =
+        row is ItemResult && row.kind == Kind.Creation && (row.id == Kind.Task.name || row.id == Kind.Alarm.name)
+
     /** The kinds a "creation" row the calendar filter keeps can be: the ones the calendar lays a new one of. */
     private val CALENDAR_CREATABLE: Set<Kind> = setOf(Kind.Task, Kind.RestrictivePeriod, Kind.Alarm, Kind.Reminder)
 
@@ -9614,9 +9626,18 @@ object SearchDomain {
          * A tag and a ring have no length of the calendar's to give.
          */
         endMillis: Long? = null,
+        /** How many new tasks the tasks' "New task" row lays ([Placement.newTasks]). */
+        newTasks: Int = 1,
     ): List<CalendarElements.Draft> {
         return added.filter { calendarAddable(state, it, atMillis, nowMillis = atMillis - 1) }.mapNotNull { row ->
             val pick = when {
+                // User 2026-12-05: the tasks' "New task" row lays NEW tasks there — made at the Save, each named as a new
+                // task is (the reducer names them, one after the other). It laid nothing before: "Add" stayed grey.
+                row is ItemResult && row.kind == Kind.Creation && row.id == Kind.Task.name -> CalendarElements.Draft(
+                    kind = CalendarElements.Kind.TaskPanel,
+                    name = TaskNaming.newTaskName(state),
+                    newTask = true,
+                )
                 row is TaskResult -> CalendarElements.Draft(
                     kind = CalendarElements.Kind.TaskPanel,
                     name = state.tasks[row.taskId]?.title.orEmpty(),
@@ -9667,7 +9688,7 @@ object SearchDomain {
                 val spans = draft.kind == CalendarElements.Kind.TaskPanel || draft.kind == CalendarElements.Kind.RestrictivePeriod
                 if (spans && endMillis != null && endMillis > atMillis) draft.copy(endMillis = endMillis) else draft
             }
-        }
+        }.flatMap { draft -> if (draft.newTask) List(newTasks.coerceIn(1, MAX_NEW_TASKS)) { draft } else listOf(draft) }
     }
 
     /**
@@ -9719,7 +9740,16 @@ object SearchDomain {
         val lengthMillis: Long? = null,
         val lengthOverMillis: Long? = null,
         val endMillis: Long? = null,
+        /**
+         * User 2026-12-05 (*"Add two tasks on the calendar on the position of the right-click"*): **how many new tasks
+         * the "New task" row among the added elements lays**, side by side — each a pathless task named as every new
+         * task is ([calendarDrafts]). Asked only while that row is added.
+         */
+        val newTasks: Int = 1,
     )
+
+    /** The most new tasks one "Add to the calendar" lays from its "New task" row ([Placement.newTasks]). */
+    const val MAX_NEW_TASKS: Int = 20
 
     /** What "Add to the calendar" ends after when neither the user nor the added elements say otherwise: 1 hour. */
     const val DEFAULT_PLACEMENT_LENGTH_MILLIS: Long = 3_600_000L

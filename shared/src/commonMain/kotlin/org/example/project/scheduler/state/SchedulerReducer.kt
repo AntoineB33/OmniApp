@@ -3159,8 +3159,23 @@ object SchedulerReducer {
         var working = state
         var panels = state.panels
         val laidPeriods = ArrayList<TaskPanel>()
-        for (draft in drafts) {
-            if (draft.kind == CalendarElements.Kind.Alarm) continue
+        // The task panels this Save lays: user 2026-12-05 (*"Add two tasks on the calendar on the position of the
+        // right-click"*) — things added together are all wanted there, so a task panel laid over one laid by the same
+        // Save shares its width ([TaskPanel.tmShare]) instead of hiding it; what was there before is hidden as ever.
+        val laidTaskSpans = ArrayList<TaskTimeRange>()
+        for (pending in drafts) {
+            if (pending.kind == CalendarElements.Kind.Alarm) continue
+            // A new task the Save makes ([CalendarElements.Draft.newTask]): a pathless task, a Main history unit of its
+            // own as an alarm's is — so one Save still costs at most one Ctrl+Z per stack it touched.
+            val draft =
+                if (!pending.newTask || pending.taskId != null || pending.existingId != null) pending
+                else {
+                    val title = org.example.project.scheduler.domain.TaskNaming.newTaskName(working)
+                    val made = reduce(working, SchedulerIntent.CreatePathlessTask(title))
+                    val id = made.tasks.keys.firstOrNull { it !in working.tasks } ?: continue
+                    working = made
+                    pending.copy(taskId = id, name = title)
+                }
             // A draft naming a panel that is gone (a sync removed it under the open window) is dropped
             // rather than re-added: the user was editing a thing that no longer exists.
             val index = draft.existingId?.let { id -> panels.indexOfFirst { it.id == id } } ?: -1
@@ -3183,7 +3198,13 @@ object SchedulerReducer {
                 } else {
                     allocatedId
                 }
-            val panel = calendarElementPanel(draft, existing, panelId, end)
+            val panel =
+                calendarElementPanel(draft, existing, panelId, end).let { laid ->
+                    if (existing != null || draft.kind != CalendarElements.Kind.TaskPanel) return@let laid
+                    val share = laidTaskSpans.any { it.startEpochMillis < laid.endEpochMillis && laid.startEpochMillis < it.endEpochMillis }
+                    laidTaskSpans += TaskTimeRange(laid.startEpochMillis, laid.endEpochMillis)
+                    if (share) laid.copy(tmShare = true) else laid
+                }
             val nextRaw =
                 if (index >= 0) panels.toMutableList().also { it[index] = panel }
                 else panels + panel

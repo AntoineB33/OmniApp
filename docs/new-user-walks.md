@@ -517,6 +517,41 @@ name never walks.
 | the same, knowing its name | "Just type it." | add… › type "job" in the bar: the rows go flat, "find a job" with its path › Add to the calendar |
 | something I have no task for yet | "A new one." | add… › **New task** (at the root, under Task trees) |
 
+## Two tasks at the right-click, a third an hour later
+
+User 2026-12-05: *"Add two tasks on the calendar on the position of the right-click of the user, and a third 1h after
+this position, all lasting 30 minutes."* `CalendarAddNewTasksWalkTest`.
+
+1. *"It goes on the calendar, here."* Right-click the calendar at 14:00. The menu: **edit…** (only if something is there),
+   **add…**, then the view's entries (day…, display…, lock…). *"Add."* Hover **add…**: its Search window hangs beside it.
+2. *"Tasks I don't have yet. Is there a 'new'?"* The root reads, without scrolling: **Task trees ▸**, **New task**,
+   **Restrictive periods ▸**, **Alarms ▸**, **Reminders ▸**. Click **New task**: it goes into the added elements, and the
+   actions show **Add to the calendar**.
+3. *"When? Here, it says 14:00 already."* *starts* [today] *at* 14:00:00 (the right-click; **Now** and **Right-click
+   time** beside it). *"Two of them."* The row under it, **new tasks** − 1 +: press **+** → 2.
+4. *"Half an hour."* *ends* [1] [hours ▾] *after the start*: type 30, pick **minutes**.
+5. **Add 2**. Two panels, "New task" and "New task 2", stand side by side from 14:00 to 14:30. The line under the
+   button says why they share: *tasks added together stand side by side*.
+6. *"The third, an hour later."* The window is still there, pinned by the clicks. Start's time 14:00:00 → **15:00:00**
+   (type it, or right-click the field: its steps). **new tasks** − → 1. Length still 30 minutes. **Add**: 15:00–15:30.
+   (Or right-click the calendar at 15:00 and walk 1–5 again with one task.)
+7. *"Now their names."* Right-click a panel › hover **edit…** › the task › its actions' **Name**.
+
+| Request | Thinking | Clicks |
+| --- | --- | --- |
+| two new tasks here | "New, at the top." | right-click › add… › **New task** › new tasks **+** › **Add 2** |
+| all lasting 30 minutes | "How long: by the start." | Add to the calendar › ends **30 minutes** after the start |
+| a third an hour later | "Same window, later start." | starts at **15:00:00** › new tasks **−** › **Add** |
+| two tasks I already have, together | "In my trees." | add… › Task trees ▸ … › select both › **Add 2**: side by side |
+
+*Fixed 2026-12-05:* **New task** laid nothing. Clicked, it went into the added elements, and "Add to the calendar" was
+not listed for it, or was listed with a grey "Add". A new task was made only by a double-click, which a new user does not
+try. "Add to the calendar" now makes the new tasks and lays them (`CalendarElements.Draft.newTask`, a Main unit for
+each task as an alarm's is), as many as **new tasks** says (`Placement.newTasks`). And **two tasks laid by one "Add" at
+one place left one**: the second hid the first (a task panel above another's hides it unless Shift). Things added
+together are all wanted there, so they now share the width. What was there before is hidden as ever, and a task laid
+by a later "Add" still hides it.
+
 ## Take a task out of a tree, or wipe it out
 
 User 2026-12-01: *"The user can remove a task from a task tree easily and still add it to the calendar, but completely
@@ -530,6 +565,10 @@ wiping it out should need some navigations in a tree of rows."*
 | get rid of it for good | "It's the task itself I'm done with: its own options." | Search › type its name › select it › actions: **Copy, create & delete** ▸ › **Delete** ▸ › 🗑 Delete for good (it says what goes; Ctrl+Z brings it back) |
 
 ## Known gaps, not fixed yet
+
+- **"Add to the calendar" has no "share the width" of its own**: a task laid by a second "Add" where one stands hides
+  it, as a drag does without Shift; the way to keep both is to add them together, or Shift-drag after.
+- **New tasks are made with the app's name ("New task", "New task 2")**: renamed after, from the panel or Search.
 
 - **A new user who thinks "period" reads "Restrictive periods"**: the kind's own name, said everywhere; sleep and the
   screen breaks are restrictive periods to the app, maybe not to the user.

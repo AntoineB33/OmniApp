@@ -201,6 +201,12 @@ object CalendarElements {
         val endBound: Bound = Bound.At,
         /** [Kind.TaskPanel]: the tree task the panel stands for; null for a calendar-only "New task". */
         val taskId: TaskId? = null,
+        /**
+         * [Kind.TaskPanel] with no [taskId]: **a task made at the Save** (user 2026-12-05, the calendar's "add…" › New
+         * task: *"add two tasks on the calendar on the position of the right-click"*) — a pathless task named as every
+         * new task is (`TaskNaming.newTaskName`), its panel laid here. False: a calendar-only panel, as before.
+         */
+        val newTask: Boolean = false,
         /** [Kind.TaskPanel]. */
         val pins: PanelPins = PanelPins(existence = true),
         /** [Kind.TaskPanel]: the task's resilience to `no screen` — 0 is "on screen". */

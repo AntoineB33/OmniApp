@@ -1127,7 +1127,11 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   A NEW alarm is laid by the alarms' "creation" row once it is among the added elements (`calendarDrafts` ->
   `calendarAlarmDraft`), like every other thing the action lays — never by a button of its own: "New alarm here" stood
   there whatever was added, beside a lone task too (anomaly 2026-10-07). ONE such window: a later "add…" moves it to the
-  new right-click, keeping what it holds.
+  new right-click, keeping what it holds. **The tasks' "New task" row lays NEW tasks** (user 2026-12-05): as many as
+  "new tasks" says (`Placement.newTasks`), each made at the press by the reducer (`Draft.newTask` →
+  `CreatePathlessTask`, a Main unit as an alarm's), so a creation row the action lists is one it lays
+  (`calendarLaysCreation`). **Task panels laid by one press share the width where they overlap** (`tmShare` on the later
+  ones): added together, they are all wanted there. What stood there before is hidden as a placement hides it.
 
 ### Task panels
 

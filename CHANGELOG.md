@@ -11,6 +11,18 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### The calendar's "add…" lays new tasks, side by side — 2026-12-05
+
+- User: *"Add two tasks on the calendar on the position of the right-click of the user, and a third 1h after this
+  position, all lasting 30 minutes"* — a new user's walk (`docs/new-user-walks.md`, `CalendarAddNewTasksWalkTest`).
+- "add…" › **New task** laid nothing: "Add to the calendar" was not listed for that row alone (`actionsFor`, now
+  `calendarLaysCreation`), and its "Add" stayed grey (`calendarDrafts` dropped the row). It now makes the new tasks at
+  the press, pathless, named as every new task is (`CalendarElements.Draft.newTask`, the reducer's `CreatePathlessTask`,
+  a Main unit), as many as the new **new tasks − n +** row says (`Placement.newTasks`, stored as `placeNewTasks`, absent
+  = 1 — an older configuration decodes with one).
+- Task panels laid by ONE "Add" share the width where they overlap (`TaskPanel.tmShare` on the later ones), instead of
+  the later hiding the earlier. A later "Add" still hides what stands there (the Shift rule).
+
 ### A pose at a screen is held at the line, a task at the chip — 2026-12-05
 
 - User (account 3): a 15min break placed right of the now line was pushed by the line and drawn as inactivity — *"Isn't

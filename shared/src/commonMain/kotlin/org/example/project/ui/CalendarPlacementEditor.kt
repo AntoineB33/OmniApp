@@ -119,6 +119,16 @@ internal fun CalendarPlacementEditor(
             }
             InstantButtons { at -> write { it.copy(startMillis = at) } }
         }
+        // User 2026-12-05 (*"Add two tasks on the calendar on the position of the right-click"*): the tasks' "New task" row
+        // lays new tasks, side by side — how many is said here, in two presses rather than a field to type in.
+        if (added.any { it.kind == SearchDomain.Kind.Creation && (it as? SearchDomain.ItemResult)?.id == SearchDomain.Kind.Task.name }) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                NoteText("new tasks", color = MaterialTheme.colorScheme.onSurface)
+                FrameButton("−", enabled = placement.newTasks > 1) { write { it.copy(newTasks = it.newTasks - 1) } }
+                Text(placement.newTasks.toString(), style = MaterialTheme.typography.bodyMedium)
+                FrameButton("+", enabled = placement.newTasks < SearchDomain.MAX_NEW_TASKS) { write { it.copy(newTasks = it.newTasks + 1) } }
+            }
+        }
         // User rule 2026-10-18: the time of day an added element has of its own, the day chosen kept.
         val own = SearchDomain.elementTimesOfDay(state, added, nowMillis(), tz)
         if (own.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -184,7 +194,7 @@ internal fun CalendarPlacementEditor(
         // User rule 2026-10-11: a screen break longer than its name implies cannot be laid where it reaches the future.
         val violation = if (refused) null else SearchDomain.placementBreakViolation(state, added, start, end, nowMillis())
         val blocked = refused || violation != null
-        val drafts = if (blocked) emptyList() else SearchDomain.calendarDrafts(state, added, start, endMillis = end)
+        val drafts = if (blocked) emptyList() else SearchDomain.calendarDrafts(state, added, start, endMillis = end, newTasks = placement.newTasks)
         // A timer is put on the clock to end there (it has no start on the calendar to give).
         val timers = if (blocked) emptyList() else SearchDomain.calendarTimerIntents(state, added, start, nowMillis())
         val timerCount = (timers.firstOrNull() as? SchedulerIntent.SetTimers)?.let { set ->
@@ -201,7 +211,7 @@ internal fun CalendarPlacementEditor(
             when {
                 refused -> "NOT ADDED — the end has to be after the start."
                 violation != null -> "NOT ADDED — $violation"
-                else -> "A task's panel and a period end there; a tag and a ring are at the start."
+                else -> "A task's panel and a period end there; a tag and a ring are at the start. Tasks added together stand side by side."
             },
             style = if (blocked) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelSmall,
             color = if (blocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
