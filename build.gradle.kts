@@ -71,7 +71,7 @@ tasks.register("checkChange") {
     if (androidSdkDir != null) dependsOn(":shared:compileAndroidMain", ":androidApp:compileDebugKotlin")
     // The start-up check times a launch on a COPY of the release database, so it only runs where there is one.
     val releaseDb = File(System.getProperty("user.home"), ".omniapp-release/scheduler-state.db")
-    if (releaseDb.isFile) dependsOn(":shared:startupCheck")
+    if (releaseDb.isFile) dependsOn(":shared:startupCheck", ":shared:specCheck")
     // Plain values only below: the configuration cache cannot carry the script's own objects into an action.
     val androidSkipped = androidSdkDir == null
     val startupSkipped = !releaseDb.isFile

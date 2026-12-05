@@ -256,3 +256,37 @@ val startupCheck by tasks.registering(Test::class) {
         }
     }
 }
+
+// `DefaultRulesOnRealAccountTest`: the calendar a real account draws ahead of now, judged against
+// `docs/scheduler/default_scheduler_rules.md` by an independent checker (`spec/DefaultRulesOracle.kt`). On a COPY of the
+// release DB (or `-PspecDb=<path>`), like `startupCheck`; `-PspecHours=` for the window (48 by default). Headless.
+val specCheck by tasks.registering(Test::class) {
+    group = "verification"
+    description = "Checks the calendar a real account draws against docs/scheduler/default_scheduler_rules.md, on a DB copy."
+    val testCompilation = kotlin.jvm().compilations.getByName("test")
+    testClassesDirs = testCompilation.output.classesDirs
+    classpath = files(testCompilation.output.allOutputs, testCompilation.runtimeDependencyFiles)
+    dependsOn("jvmTestClasses")
+    filter { includeTestsMatching("org.example.project.spec.DefaultRulesOnRealAccountTest") }
+    val source =
+        File(
+            providers.gradleProperty("specDb").orNull
+                ?: (System.getProperty("user.home") + "/.omniapp-release/scheduler-state.db"),
+        )
+    val copyDir = layout.buildDirectory.dir("spec-check").get().asFile
+    systemProperty("omniapp.specCheckDir", copyDir.absolutePath)
+    systemProperty("omniapp.stateDir", copyDir.absolutePath)
+    providers.gradleProperty("specHours").orNull?.let { systemProperty("omniapp.specHours", it) }
+    maxHeapSize = "4g"
+    testLogging { showStandardStreams = true }
+    outputs.upToDateWhen { false }
+    doFirst {
+        require(source.isFile) { "no database at $source (pass -PspecDb=<path>)" }
+        copyDir.deleteRecursively()
+        copyDir.mkdirs()
+        for (suffix in listOf("", "-wal")) {
+            val f = File(source.path + suffix)
+            if (f.isFile) f.copyTo(File(copyDir, "scheduler-state.db$suffix"), overwrite = true)
+        }
+    }
+}

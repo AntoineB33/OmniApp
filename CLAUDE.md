@@ -7,7 +7,7 @@ and SQLite migration included, in `CHANGELOG.md`.
 ## Commands
 
 - `./gradlew checkChange` — the one gate (README § *Test your change*): `:shared:jvmTest`, every target and app shell
-  this machine can build, and `startupCheck` where a release DB exists. A new check belongs in it.
+  this machine can build, and `startupCheck` + `specCheck` where a release DB exists. A new check belongs in it.
 - `tryDesktop` (throwaway `~/.omniapp-try`, offline unless `-Ponline`), `tryAndroid` (installs debug, never uninstalls),
   `tryWeb` — its try-it half. Keep them cross-platform and away from the release state.
 - `./gradlew :shared:jvmTest --tests "..."` — the tests a change affects, while working.
@@ -16,6 +16,10 @@ and SQLite migration included, in `CHANGELOG.md`.
   Not in `checkChange`: run it before reporting done a change to what the scheduler ANSWERS (the score, the search, the
   fill, the advance — `docs/invariants/scheduler.md` § *Simulations*), and read what it prints even when it passes.
 - `./gradlew :shared:startupCheck` — headless start-up on a copy of the release DB (never takes the screen).
+- `./gradlew :shared:specCheck` — the calendar a copy of the release DB draws, judged against
+  `docs/scheduler/default_scheduler_rules.md` by an independent checker (`jvmTest/.../spec/DefaultRulesOracle.kt`;
+  `DefaultRulesOnDefaultAccountTest` is its half in `jvmTest`). A change to what the calendar draws is not done while
+  it is red: never weaken a check to make it pass, a reading the user overrules is changed in the checker's header.
   `docs/PERFORMANCE.md` § *Start-up on a real account*.
 
 ## Agent safety: do not touch the live release app

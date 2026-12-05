@@ -11,6 +11,20 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### An independent checker of the default rules, in the gate — 2026-12-05
+
+- User: *"I keep asking AI agents to make sure [docs\scheduler\ is satisfied], but then I build the app and see in the
+  calendar that the default constraints are not respected."* Cause: the calendar is drawn by `BreakMachine`, while the
+  formal rules are implemented by `ruleline/` (off in the app); audits checked the second. `BreakRulesShadowTest`
+  compared them and asserted nothing.
+- `spec/DefaultRulesOracle.kt` reads each rule of `default_scheduler_rules.md` as written (no scheduler code in it) and
+  judges the line `DrawnLine` reads through the calls `App.kt` draws with. `DefaultRulesOnDefaultAccountTest` (jvmTest)
+  and `:shared:specCheck` (a copy of the release DB, in `checkChange` where one exists). Red on arrival, on purpose:
+  - a default account (no banked record) draws **no 20s break at all**;
+  - started in the hour before bed, it draws **no break the whole next day** (5min due at wake + 1h, 15min at wake + 2h);
+  - the real account draws a **20s break inside a 5min break** (15 in 48 h) — wrong under the reading that a planned
+    5min break is Locked (the or tie-breaker's leftmost operand); the user's to confirm.
+
 ### A 5min break due while already locked starts at the line — 2026-12-04
 
 - User: *"Check that the project satisfies docs\scheduler\, and fix it if it doesn't."* The rules changed twice since

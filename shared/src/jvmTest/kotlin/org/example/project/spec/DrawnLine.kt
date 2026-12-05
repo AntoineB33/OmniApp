@@ -1,0 +1,67 @@
+package org.example.project.spec
+
+import kotlinx.datetime.TimeZone
+import org.example.project.scheduler.domain.DynamicPeriods
+import org.example.project.scheduler.domain.FrozenScreenBreaks
+import org.example.project.scheduler.domain.PeriodKinds
+import org.example.project.scheduler.domain.SchedulerDomain
+import org.example.project.scheduler.state.SchedulerState
+import org.example.project.spec.DefaultRulesOracle.Span
+
+/**
+ * **What the calendar draws ahead of the line**, read through the very calls `App.kt`'s `deriveCalendarDisplay` makes:
+ * the environment ([SchedulerDomain.breakEnvironment]), the breaks of the line's walk ([SchedulerDomain.screenBreakPanels],
+ * mode at a screen, the banked record), and the plan's task panels. Only the INPUTS are classified here (which period is
+ * sleep, which task may be off-screen); every rule is [DefaultRulesOracle]'s.
+ *
+ * Not reproduced: past `instantAttachedEnd` the calendar takes its breaks from the far-week fill instead of the walk
+ * (App.kt's `displaySidePanels`); the walk is what it draws for any window the line's walk reaches.
+ */
+internal object DrawnLine {
+    fun of(state: SchedulerState, now: Long, until: Long, tz: TimeZone, frozen: FrozenScreenBreaks? = null): DefaultRulesOracle.Line {
+        val env = SchedulerDomain.breakEnvironment(state, now, until, tz, frozen = frozen)
+        val breaks =
+            SchedulerDomain.screenBreakPanels(state.screenBreaks, now, until, env.periods, DynamicPeriods.MODE_AT_SCREEN, env.frozen)
+                .filter { it.startEpochMillis >= now }
+        fun breaksOf(kind: String) = breaks.filter { it.periodKind == kind }.map { Span(it.startEpochMillis, it.endEpochMillis) }
+        val ahead = env.periods.filter { it.endMillis > now && it.startMillis < until }
+        fun periodsOf(vararg kinds: String) = ahead.filter { it.kind in kinds }.map { Span(it.startMillis, it.endMillis) }
+        // ("no computer unlocked" and "no phone unlocked") is Locked, so "no screen" too: where both kinds are laid.
+        val noComputer = DefaultRulesOracle.merge(periodsOf(PeriodKinds.NO_COMPUTER_UNLOCKED))
+        val noPhone = DefaultRulesOracle.merge(periodsOf(PeriodKinds.NO_PHONE_UNLOCKED))
+        val bothLocked = noComputer.flatMap { a -> noPhone.mapNotNull { b -> Span(maxOf(a.start, b.start), minOf(a.end, b.end)).takeIf { it.end > it.start } } }
+        val planTasks = SchedulerDomain.planTasksOf(state, now).associateBy { it.id }
+        fun may(id: org.example.project.scheduler.model.TaskId, kind: String) =
+            (planTasks[id]?.resilience?.get(kind) ?: PeriodKinds.defaultResilience(kind)) > 0.0
+        val tasks =
+            state.panels.filter { it.taskId != null && !it.chore && !it.isRestrictivePeriod && !it.screenBreak && it.endEpochMillis > now && it.startEpochMillis < until }
+                .map { p ->
+                    DefaultRulesOracle.TaskRun(
+                        p.title, Span(p.startEpochMillis, p.endEpochMillis),
+                        mayBeWithoutScreen = may(p.taskId!!, PeriodKinds.NO_SCREEN),
+                        mayBeInSleep = may(p.taskId!!, PeriodKinds.SLEEP),
+                    )
+                }
+        return DefaultRulesOracle.Line(
+            now = now,
+            until = until,
+            breaks20 = breaksOf(PeriodKinds.BREAK_20S),
+            breaks5 = breaksOf(PeriodKinds.BREAK_5MIN),
+            breaks15 = breaksOf(PeriodKinds.BREAK_15MIN),
+            noScreenPeriods = periodsOf(PeriodKinds.NO_SCREEN) + bothLocked,
+            sleeps = periodsOf(PeriodKinds.SLEEP),
+            beforeBeds = periodsOf(PeriodKinds.BEFORE_BED),
+            tasks = tasks,
+        )
+    }
+
+    /** One line per element drawn, for reading a violation against what is around it. */
+    fun dump(line: DefaultRulesOracle.Line, from: Long, to: Long): String {
+        val rows = ArrayList<Pair<Long, String>>()
+        fun add(name: String, l: List<Span>) = l.filter { it.end > from && it.start < to }.forEach { rows += it.start to "${DefaultRulesOracle.clock(it.start)}..${DefaultRulesOracle.clock(it.end)}  $name" }
+        add("20s break", line.breaks20); add("5min break", line.breaks5); add("15min break", line.breaks15)
+        add("no screen period", line.noScreenPeriods); add("sleep", line.sleeps); add("1h before bed", line.beforeBeds)
+        add("task", line.tasks.map { it.span })
+        return rows.sortedBy { it.first }.joinToString("\n") { "    " + it.second }
+    }
+}
