@@ -3591,7 +3591,52 @@ object SchedulerReducer {
     /** PRD §8 "Remove": delete a panel (undoable calendar delta). */
     private fun reduceRemoveTaskPanel(state: SchedulerState, id: String): SchedulerState {
         val panels = withoutPanels(state.panels, setOf(id))
-        return if (panels === state.panels) state else commitPanels(state, panels, label = "Remove panel")
+        if (panels === state.panels) return state
+        val (minted, periods) = removalPeriods(state, setOf(id))
+        return commitPanels(minted, onTop(panels + periods, periods, state), label = "Remove panel")
+    }
+
+    /**
+     * `docs/scheduler/calendar_requirements.md`: *"If the user wants to remove B at [20, 70], under the hood it actually
+     * doesn't remove B but places a period x outlined in blue with 'x -> no B'. The generated script can't remove x."*
+     * For each task block [ids] name (a panel, or an occurrence of a repeating one), a period of
+     * [PeriodKinds.noTaskKind] over its span, placed by the user (blue, [SchedulerDomain.isUserPlaced]): the fill lays B
+     * nowhere in it, and any other task where it may. Whoever placed the block — the plan or the user — it is the same
+     * edit. A period, a reminder tag or a record leaves none: they are not a task the plan lays.
+     */
+    /** [periods], the edit's newest blocks, each put above every block there is (the tm_levels: the newest edit wins). */
+    private fun onTop(panels: List<TaskPanel>, periods: List<TaskPanel>, state: SchedulerState): List<TaskPanel> =
+        periods.fold(panels) { acc, x -> TimelineLevels.placed(acc, state.hiddenPanels, x.id) }
+
+    private fun removalPeriods(state: SchedulerState, ids: Set<String>): Pair<SchedulerState, List<TaskPanel>> {
+        val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
+        var s = state
+        val out = ArrayList<TaskPanel>()
+        for (id in ids) {
+            val removed =
+                state.panels.firstOrNull { it.id == id }
+                    ?: PanelRepeats.baseIdOf(id)?.let { baseId ->
+                        val base = state.panels.firstOrNull { it.id == baseId } ?: return@let null
+                        PanelRepeats.indexOf(id)?.let { k -> PanelRepeats.occurrence(base, k, tz) }
+                    }
+                    ?: continue
+            val taskId = removed.taskId ?: continue
+            if (removed.chore || removed.isRestrictivePeriod || removed.endEpochMillis <= removed.startEpochMillis) continue
+            val (panelId, allocated) = s.allocatePanelId()
+            s = allocated
+            out +=
+                TaskPanel(
+                    id = panelId,
+                    taskId = null,
+                    title = "no " + (state.tasks[taskId]?.title ?: removed.title),
+                    startEpochMillis = removed.startEpochMillis,
+                    endEpochMillis = removed.endEpochMillis,
+                    periodKind = PeriodKinds.noTaskKind(taskId),
+                    // The user's edit: the calendar's pin box reads checked, as on a period the user drew.
+                    pins = PanelPins(existence = true),
+                )
+        }
+        return s to out
     }
 
     /**
@@ -3641,7 +3686,9 @@ object SchedulerReducer {
     /** PRD §8 "Remove" on a merged block: delete all its backing panels in one delta. */
     private fun reduceRemoveTaskPanels(state: SchedulerState, ids: List<String>): SchedulerState {
         val panels = withoutPanels(state.panels, ids.toSet())
-        return if (panels === state.panels) state else commitPanels(state, panels, label = "Remove block")
+        if (panels === state.panels) return state
+        val (minted, periods) = removalPeriods(state, ids.toSet())
+        return commitPanels(minted, onTop(panels + periods, periods, state), label = "Remove block")
     }
 
     /**

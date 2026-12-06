@@ -116,6 +116,25 @@ class DefaultRulesFuzzTest {
                 } finally {
                     SchedulerReducer.releaseEngineSeams()
                 }
+            // `calendar_requirements.md`: the user removes a block the plan laid — a period "x -> no B" is placed, and the
+            // plan made again keeps B out of it (drawn last, so a seed's past and blocks are the ones it had before).
+            if (random.nextInt(4) == 0) {
+                repeat(1 + random.nextInt(2)) {
+                    val ahead = state.panels.filter { it.auto && it.taskId != null && !it.chore && it.startEpochMillis > now }
+                    if (ahead.isEmpty()) return@repeat
+                    val b = ahead[random.nextInt(ahead.size)]
+                    log += "the user removes ${b.title} on ${at(b.startEpochMillis)}..${at(b.endEpochMillis)}"
+                    state = SchedulerReducer.reduce(state, SchedulerIntent.RemoveTaskPanel(b.id))
+                }
+                SchedulerReducer.frozenScreenBreaks = { record }
+                SchedulerReducer.scheduleHorizonEndMillis = { it + window }
+                state =
+                    try {
+                        SchedulerReducer.reduce(state, SchedulerIntent.RefreshSchedule(now, horizonCapMillis = now + window))
+                    } finally {
+                        SchedulerReducer.releaseEngineSeams()
+                    }
+            }
         }
         val banked = frozen?.breaks.orEmpty()
         fun taken(label: String) = banked.filter { it.label == label && it.startMillis < now }.map { DefaultRulesOracle.Span(it.startMillis, it.endMillis) }
@@ -147,7 +166,7 @@ class DefaultRulesFuzzTest {
             }
         val failed = lived.filter { it.violations.isNotEmpty() }
         val byRule = failed.flatMap { c -> c.violations.map { it.rule to c.seed } }.groupBy({ it.first }, { it.second })
-        println("${SEEDS.count()} pasts lived (${lived.count { c -> c.log.any { it.startsWith("the user places") } }} with a block the user placed ahead), ${failed.size} draw a line that breaks a rule")
+        println("${SEEDS.count()} pasts lived (${lived.count { c -> c.log.any { it.startsWith("the user places") } }} with a block the user placed ahead, ${lived.count { c -> c.log.any { it.startsWith("the user removes") } }} with a block removed), ${failed.size} draw a line that breaks a rule")
         for ((rule, seeds) in byRule) println("  $rule: seeds ${seeds.distinct().take(12)}")
         for (c in failed.take(3)) {
             println("\nseed ${c.seed}:\n  " + c.log.takeLast(if (TRACE) 400 else 25).joinToString("\n  "))

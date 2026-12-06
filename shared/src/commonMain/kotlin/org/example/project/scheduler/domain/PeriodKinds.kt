@@ -1,5 +1,7 @@
 package org.example.project.scheduler.domain
 
+import org.example.project.scheduler.model.TaskId
+
 /**
  * `side-dev/README.md` *Restrictive Period*: **a restrictive period is a start, an end and a KIND**, and
  * *"each task has a resilience value for each kind of restrictive period from 0 to 1. It is a multiplier for
@@ -91,6 +93,20 @@ object PeriodKinds {
 
     /** The prefix of every [breakRefusedKind]. */
     const val BREAK_REFUSED_PREFIX: String = "break refused: "
+
+    /**
+     * `docs/scheduler/calendar_requirements.md`: *"If the user wants to remove B at [20, 70], under the hood it actually
+     * doesn't remove B but places a period x outlined in blue with 'x -> no B'. The generated script can't remove x."*
+     * The kind of that period for the task B: every task may run in it ([defaultResilience] `1`) except B, whose
+     * resilience to it is `0` whatever its tree rules say ([resilienceFor] with B's id). Not a kind the user edits or
+     * picks ([isResilienceEditable], [isUserDefined]); it carries no companion.
+     */
+    fun noTaskKind(taskId: TaskId): String = "$NO_TASK_PREFIX${taskId.value}"
+
+    /** The task a [noTaskKind] period refuses, or null when [kind] is not one. */
+    fun refusedTaskOf(kind: String): String? = if (kind.startsWith(NO_TASK_PREFIX)) kind.removePrefix(NO_TASK_PREFIX) else null
+
+    const val NO_TASK_PREFIX: String = "no task: "
 
     /**
      * PRD §17's wind-down: the kind the hour before each §17 bedtime is covered by
@@ -377,7 +393,7 @@ object PeriodKinds {
      * because one locked screen is not "no screen" — what restricts there is their OVERLAP, which is a
      * [NO_SCREEN] stretch and is answered as one ([SchedulerDomain.assertedNoScreenRanges]).
      */
-    fun defaultResilience(kind: String): Double = if (isLayerKind(kind)) 1.0 else 0.0
+    fun defaultResilience(kind: String): Double = if (isLayerKind(kind) || refusedTaskOf(kind) != null) 1.0 else 0.0
 
     /**
      * **The style a kind has until the account says otherwise** — its drawing ([PeriodKindStyle]). The account's
@@ -458,7 +474,7 @@ object PeriodKinds {
      * included: the requirements say a sleep period *"allows no task (a task has a 0 resilience to it by default)"*,
      * a default and not a rule (until 2026-09-29 it could not be edited).
      */
-    fun isResilienceEditable(kind: String): Boolean = kind != INACTIVITY && kind != BREAK_20S
+    fun isResilienceEditable(kind: String): Boolean = kind != INACTIVITY && kind != BREAK_20S && refusedTaskOf(kind) == null
 
     /** A resilience is a multiplier in `[0, 1]`; anything outside is healed to the nearest bound. */
     fun clamp(value: Double): Double = if (value.isNaN()) 1.0 else value.coerceIn(0.0, 1.0)
@@ -468,19 +484,22 @@ object PeriodKinds {
      * [defaultResilience]. The single reading of a resilience map in the whole app: the plan layer, the fill,
      * the calendar and the edit window all ask through here, so none of them can invent a different default.
      */
-    fun resilienceFor(overrides: Map<String, Double>, kind: String): Double =
+    fun resilienceFor(overrides: Map<String, Double>, kind: String, taskId: TaskId? = null): Double {
+        // "x -> no B": B alone is refused ([noTaskKind]); a caller that names no task asks for the others.
+        refusedTaskOf(kind)?.let { return if (it == taskId?.value) 0.0 else 1.0 }
         // "Allows no task": an override a payload holds for it (the editor never wrote one) is not honoured.
-        if (!isResilienceEditable(kind)) 0.0 else overrides[kind]?.let { clamp(it) } ?: defaultResilience(kind)
+        return if (!isResilienceEditable(kind)) 0.0 else overrides[kind]?.let { clamp(it) } ?: defaultResilience(kind)
+    }
 
     /**
      * The product of every covering kind's resilience — `side-dev/scheduler.py` `Environment.multiplier`.
      * Overlapping periods MULTIPLY, so the strictest of them still forbids ("Multiple restrictive periods can
      * appear at a given time t").
      */
-    fun multiplier(overrides: Map<String, Double>, kinds: Collection<String>): Double {
+    fun multiplier(overrides: Map<String, Double>, kinds: Collection<String>, taskId: TaskId? = null): Double {
         var m = 1.0
         for (kind in kinds) {
-            m *= resilienceFor(overrides, kind)
+            m *= resilienceFor(overrides, kind, taskId)
             if (m <= 0.0) return 0.0
         }
         return m
@@ -544,7 +563,7 @@ object PeriodKinds {
     fun legacyInactivityFlag(kind: String): Boolean = kind == INACTIVITY
 
     /** A user-defined kind is any that is not one of the two the README names. Blank names are refused. */
-    fun isUserDefined(kind: String): Boolean = kind.isNotBlank() && kind !in BUILT_IN && kind !in BREAK_KINDS
+    fun isUserDefined(kind: String): Boolean = kind.isNotBlank() && kind !in BUILT_IN && kind !in BREAK_KINDS && refusedTaskOf(kind) == null
 
     /** Trim + collapse whitespace, so "  deep   work " and "deep work" are one kind and not two. */
     fun normalize(raw: String): String = raw.trim().split(WHITESPACE).filter { it.isNotEmpty() }.joinToString(" ")

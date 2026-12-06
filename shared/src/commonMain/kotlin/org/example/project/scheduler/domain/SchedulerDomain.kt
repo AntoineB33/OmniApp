@@ -5382,7 +5382,7 @@ object SchedulerDomain {
      * it; this overload exists only so a caller asking it of many tasks reads the kinds once.
      */
     fun taskResilienceIn(state: SchedulerState, taskId: TaskId, kinds: Set<String>): Double =
-        PeriodKinds.multiplier(state.tasks[taskId]?.resilience.orEmpty(), kinds)
+        PeriodKinds.multiplier(state.tasks[taskId]?.resilience.orEmpty(), kinds, taskId)
 
     /**
      * A task's resilience multiplier **at the now-line** — [taskResilienceIn] over [restrictiveKindsAt].
@@ -5697,7 +5697,16 @@ object SchedulerDomain {
      * [placedRefusing]); [isUserPlaced] stays the outline's and the pin box's question.
      */
     fun isUsersEdit(panel: TaskPanel): Boolean =
-        isUserPlaced(panel) || (PanelRepeats.isOccurrence(panel) && !panel.auto && !panel.chore && !panel.screenBreak && !panel.sleep)
+        isPinnedByUser(panel) &&
+            (isUserPlaced(panel) || (PanelRepeats.isOccurrence(panel) && !panel.auto && !panel.chore && !panel.screenBreak && !panel.sleep))
+
+    /**
+     * The pin box checked (`calendar_requirements.md`: a block the user unpins is no longer outlined in blue and the
+     * generated script can remove it): a task panel's [TaskPanel.pinned], its existence pin. A period is always pinned
+     * here: its pin is not persisted (the codec rebuilds [TaskPanel.pins] from `pinned`, which a period never carries),
+     * so unpinning one does not outlive a reload — open, `docs/scheduler_compliance.md` § *calendar_requirements*.
+     */
+    fun isPinnedByUser(panel: TaskPanel): Boolean = panel.isRestrictivePeriod || panel.pinned
 
     /**
      * PRD §8: **what a block's outline says — WHERE THE USER SAID IT.** The one reading behind every outline
@@ -5769,7 +5778,9 @@ object SchedulerDomain {
         // What the hole rule laid where a dragged block had stood is nobody's statement: no outline (anomaly
         // 2026-10-10, *"an 'Inactivity' blue outlined block filling the vacated time interval"*).
         panel.tmFill -> PanelOutline.None
-        isUserPlaced(panel) -> PanelOutline.User
+        // `calendar_requirements.md`: *"If the user unpins a block outlined in blue, it is not outlined in blue anymore
+        // and the generated script can remove it."*
+        isUserPlaced(panel) -> if (isPinnedByUser(panel)) PanelOutline.User else PanelOutline.None
         panel.isRestrictivePeriod -> PanelOutline.Pattern
         else -> PanelOutline.None
     }

@@ -312,7 +312,9 @@ class SchedulerCalendarTest {
         assertEquals(1, SchedulerDomain.groupSameTaskPanelsForDisplay(added.panels).size)
         val newest = added.panels.single { it.id != "panel/0" }
         val removed = SchedulerReducer.reduce(added, SchedulerIntent.RemoveTaskPanel(newest.id))
-        assertEquals(s.panels, removed.panels)
+        // `calendar_requirements.md`: the removal places "x -> no A" over the removed block; the neighbour is untouched.
+        assertEquals(s.panels, removed.panels.filterNot { it.restrictiveKind == PeriodKinds.noTaskKind(a) })
+        assertEquals(listOf(30 * MIN to 60 * MIN), removed.panels.filter { it.restrictiveKind == PeriodKinds.noTaskKind(a) }.map { it.startEpochMillis to it.endEpochMillis })
     }
 
     // ----- §8 same-task display grouping (auto sessions shown as one block) --------------------
@@ -416,7 +418,12 @@ class SchedulerCalendarTest {
             panels = listOf(autoPanel("auto/0", a, 0, 45 * MIN), autoPanel("auto/1", a, 45 * MIN, 90 * MIN)),
         )
         val removed = SchedulerReducer.reduce(s, SchedulerIntent.RemoveTaskPanels(listOf("auto/0", "auto/1")))
-        assertTrue(removed.panels.isEmpty())
+        assertTrue(removed.panels.none { it.taskId != null })
+        // `calendar_requirements.md`: each removed block leaves "x -> no A" over its span.
+        assertEquals(
+            listOf(0L to 45 * MIN, 45 * MIN to 90 * MIN),
+            removed.panels.filter { it.restrictiveKind == PeriodKinds.noTaskKind(a) }.map { it.startEpochMillis to it.endEpochMillis }.sortedBy { it.first },
+        )
     }
 
     @Test

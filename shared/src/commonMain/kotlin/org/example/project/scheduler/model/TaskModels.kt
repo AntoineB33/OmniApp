@@ -138,7 +138,7 @@ data class Task(
     val lastTreePath: List<String> = emptyList(),
 ) {
     /** This task's multiplier inside a period of [kind]; see [PeriodKinds.resilienceFor]. */
-    fun resilienceFor(kind: String): Double = PeriodKinds.resilienceFor(resilience, kind)
+    fun resilienceFor(kind: String): Double = PeriodKinds.resilienceFor(resilience, kind, id)
 
     /**
      * Whether this task needs a screen — a **derived** reading of [resilience], never stored beside it: a

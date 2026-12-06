@@ -9699,7 +9699,7 @@ object SearchDomain {
      * no panel the add's reducer could be seen to remove. Every other row passes.
      */
     fun calendarTaskStandsIn(state: SchedulerState, result: Result, kindsAt: Set<String>): Boolean =
-        result !is TaskResult || state.tasks[result.taskId]?.let { PeriodKinds.multiplier(it.resilience, kindsAt) > 0.0 } != false
+        result !is TaskResult || state.tasks[result.taskId]?.let { PeriodKinds.multiplier(it.resilience, kindsAt, it.id) > 0.0 } != false
 
     /** Whether a timer started now can end at [atMillis]: ahead of the clock, and no further than its longest run. */
     private fun timerCanEndAt(atMillis: Long, nowMillis: Long): Boolean =

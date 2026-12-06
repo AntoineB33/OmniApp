@@ -1,0 +1,109 @@
+package org.example.project.spec
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.datetime.TimeZone
+import org.example.project.scheduler.domain.DynamicPeriods
+import org.example.project.scheduler.domain.SchedulerDomain.PanelOutline
+import org.example.project.scheduler.domain.PeriodKinds
+import org.example.project.scheduler.domain.SchedulerDomain
+import org.example.project.scheduler.model.PanelPins
+import org.example.project.scheduler.model.SleepSchedule
+import org.example.project.scheduler.state.SchedulerIntent
+import org.example.project.scheduler.state.SchedulerReducer
+import org.example.project.scheduler.state.SchedulerState
+
+/**
+ * `docs/scheduler/calendar_requirements.md`:
+ *  - *"If the user wants to remove B at [20, 70], under the hood it actually doesn't remove B but places a period x
+ *    outlined in blue with 'x -> no B'. The generated script can't remove x [20, 70]."*
+ *  - *"If the user unpins a block outlined in blue, it is not outlined in blue anymore and the generated script can
+ *    remove it."*
+ */
+class RemovalPeriodTest {
+    private val day = 86_400_000L
+    private val h = 3_600_000L
+    private val t0 = 1_900_800_000_000L / day * day
+    private val now = t0 + 9 * h
+
+    private fun planned(state: SchedulerState): SchedulerState {
+        val env = SchedulerDomain.breakEnvironment(state, now, now + 3 * day, TimeZone.UTC)
+        val first = SchedulerDomain.stepScreenBreaks(state.screenBreaks, null, now, env.periods, DynamicPeriods.MODE_AT_SCREEN).record
+        SchedulerReducer.frozenScreenBreaks = { first }
+        SchedulerReducer.scheduleHorizonEndMillis = { it + 3 * day }
+        val zone = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+        return try {
+            SchedulerReducer.reduce(state, SchedulerIntent.RefreshSchedule(now, horizonCapMillis = now + 3 * day))
+        } finally {
+            SchedulerReducer.releaseEngineSeams()
+            java.util.TimeZone.setDefault(zone)
+        }
+    }
+
+    private fun account(): SchedulerState {
+        DefaultRulesOracle.zone = java.time.ZoneOffset.UTC
+        val state = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
+        return SchedulerReducer.reduce(state, SchedulerIntent.SetCellTitle(state.lists[state.rootListId]!!.cellIds[0], "Work"))
+    }
+
+    @Test
+    fun removing_a_block_the_plan_laid_places_a_blue_period_the_plan_keeps_it_out_of() {
+        var state = planned(account())
+        val work = state.tasks.entries.first { it.value.title == "Work" }.key
+        val removed = state.panels.first { it.taskId == work && it.auto && it.startEpochMillis > now + h }
+        state = SchedulerReducer.reduce(state, SchedulerIntent.RemoveTaskPanel(removed.id))
+        val x = state.panels.single { it.periodKind == PeriodKinds.noTaskKind(work) }
+        assertEquals(removed.startEpochMillis to removed.endEpochMillis, x.startEpochMillis to x.endEpochMillis, "x is not over B's span")
+        assertEquals(PanelOutline.User, SchedulerDomain.panelOutline(x), "x is not outlined in blue")
+        assertEquals("no Work", x.title)
+
+        // The generated script runs again: x stays, and B is nowhere in it.
+        state = planned(state)
+        assertTrue(state.panels.any { it.id == x.id }, "the plan removed x")
+        val inX = state.panels.filter { it.taskId == work && it.endEpochMillis > x.startEpochMillis && it.startEpochMillis < x.endEpochMillis }
+        assertTrue(inX.isEmpty(), "B laid again in x: $inX")
+        // …and only there: the rest of the day is planned as before.
+        val after = state.panels.filter { it.taskId == work && it.startEpochMillis >= x.endEpochMillis && it.startEpochMillis < x.endEpochMillis + 3 * h }
+        assertTrue(after.isNotEmpty(), "nothing planned in the three hours after x: ${state.panels.filter { it.taskId == work }.map { DefaultRulesOracle.clock(it.startEpochMillis) + ".." + DefaultRulesOracle.clock(it.endEpochMillis) + " auto=" + it.auto }}")
+        val env = SchedulerDomain.breakEnvironment(state, now, now + 3 * day, TimeZone.UTC)
+        val record = SchedulerDomain.stepScreenBreaks(state.screenBreaks, null, now, env.periods, DynamicPeriods.MODE_AT_SCREEN).record
+        val broken = DefaultRulesOracle.check(DrawnLine.of(state, now, now + 3 * day, TimeZone.UTC, record)).filter { it.rule.startsWith("a removed task") }
+        assertTrue(broken.isEmpty(), broken.joinToString(", "))
+    }
+
+    @Test
+    fun removing_a_block_the_user_placed_places_x_too() {
+        var state = account()
+        val work = state.tasks.entries.first { it.value.title == "Work" }.key
+        state = SchedulerReducer.reduce(state, SchedulerIntent.AddTaskPanel(work, "Work", now + 2 * h, now + 3 * h, PanelPins(existence = true)))
+        val placed = state.panels.single { it.taskId == work }
+        state = SchedulerReducer.reduce(state, SchedulerIntent.RemoveTaskPanel(placed.id))
+        assertTrue(state.panels.none { it.id == placed.id }, "the block is still there")
+        val x = state.panels.single { it.periodKind == PeriodKinds.noTaskKind(work) }
+        assertEquals(now + 2 * h to now + 3 * h, x.startEpochMillis to x.endEpochMillis)
+        // Every other task may run in x: the period refuses B alone.
+        assertEquals(0.0, state.tasks.getValue(work).resilienceFor(x.restrictiveKind))
+        assertEquals(1.0, PeriodKinds.resilienceFor(emptyMap(), x.restrictiveKind, org.example.project.scheduler.model.TaskId("another")))
+        // Saved and loaded (and so synced) as any period the user drew: no new field, its kind names B.
+        val loaded = org.example.project.scheduler.persistence.SchedulerStateCodec.decode(org.example.project.scheduler.persistence.SchedulerStateCodec.encode(state))!!
+        val back = loaded.panels.single { it.id == x.id }
+        assertEquals(x.restrictiveKind, back.restrictiveKind)
+        assertEquals(PanelOutline.User, SchedulerDomain.panelOutline(back))
+        assertTrue(PeriodKinds.noTaskKind(work) !in loaded.allPeriodKinds, "x's kind offered among the kinds the user picks")
+    }
+
+    @Test
+    fun an_unpinned_block_is_not_blue_and_not_the_users_edit() {
+        var state = account()
+        val work = state.tasks.entries.first { it.value.title == "Work" }.key
+        state = SchedulerReducer.reduce(state, SchedulerIntent.AddTaskPanel(work, "Work", now + 2 * h, now + 3 * h, PanelPins(existence = true)))
+        val placed = state.panels.single { it.taskId == work }
+        assertEquals(PanelOutline.User, SchedulerDomain.panelOutline(placed))
+        val unpinned = placed.copy(pinned = false, pins = PanelPins())
+        assertEquals(PanelOutline.None, SchedulerDomain.panelOutline(unpinned), "an unpinned block is still outlined in blue")
+        assertTrue(!SchedulerDomain.isUsersEdit(unpinned), "an unpinned block is still read as the user's edit")
+        state = SchedulerReducer.reduce(state, SchedulerIntent.RemoveTaskPanel(placed.id))
+    }
+}

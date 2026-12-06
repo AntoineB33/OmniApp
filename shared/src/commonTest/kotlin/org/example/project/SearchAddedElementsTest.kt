@@ -658,7 +658,10 @@ class SearchAddedElementsTest {
         var removed = s
         SearchDomain.blockRemoveIntents(s, blocks).forEach { removed = SchedulerReducer.reduce(removed, it) }
         assertEquals(emptyList(), SearchDomain.blocksOfAdded(removed, added, TimeZone.UTC))
-        assertEquals(listOf("Banana"), removed.panels.map { it.title })
+        // (`calendar_requirements.md`: Apple's removal leaves the period "x -> no Apple" over its span; the period
+        // removed leaves none.)
+        assertEquals(listOf("Banana", "no Apple"), removed.panels.map { it.title }.sorted())
+        assertEquals(PeriodKinds.noTaskKind(apple), removed.panels.single { it.title == "no Apple" }.restrictiveKind)
         assertEquals(emptyList(), SearchDomain.blockRemoveIntents(s, emptyList()))
         // Which blocks are picked is the window's own, kept with its configuration.
         val config = SearchDomain.Config(pickedBlocks = setOf(panel.id, period.id))

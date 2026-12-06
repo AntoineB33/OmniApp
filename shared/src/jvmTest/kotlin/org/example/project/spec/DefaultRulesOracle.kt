@@ -93,6 +93,16 @@ internal object DefaultRulesOracle {
          * Null: only the anchors at or after `now` are read.
          */
         val past: Past? = null,
+        /**
+         * `calendar_requirements.md`: the periods "x -> no B" the user's removals placed, each with the task B it refuses
+         * (its id, as [TaskRun.taskId]).
+         */
+        val removals: List<Pair<String, Span>> = emptyList(),
+        /**
+         * Where no task of the plan may run at all (a removal "x -> no B" of the one task there is): `minimize
+         * "inactivity"` is reached as much as possible, and there it cannot be — no task is asked of the line there.
+         */
+        val nobody: List<Span> = emptyList(),
     )
 
     /**
@@ -111,6 +121,7 @@ internal object DefaultRulesOracle {
         val mayBeWithoutScreen: Boolean,
         val mayBeInSleep: Boolean,
         val byUser: Boolean = false,
+        val taskId: String = "",
         val mayBeBeforeBed: Boolean = mayBeWithoutScreen,
         val refuses: Set<String> = emptySet(),
     )
@@ -353,6 +364,14 @@ internal object DefaultRulesOracle {
             if (!own) out += Violation("1h before bed placed by no rule (reserved)", b.start, "${clock(b.start)}..${clock(b.end)} is not the hour before a sleep")
         }
 
+        // ---- `calendar_requirements.md`: "x -> no B" — B is nowhere in a period the user's removal placed ----------
+        for ((refused, x) in line.removals) {
+            for (r in line.tasks.filter { it.taskId == refused }) {
+                val o = minOf(x.end, r.span.end, line.until) - maxOf(x.start, r.span.start, line.now)
+                if (o > TOLERANCE_MILLIS) out += Violation("a removed task laid again (x -> no B)", maxOf(x.start, r.span.start), "\"${r.title}\" ${clock(r.span.start)}..${clock(r.span.end)} overlaps its removal ${clock(x.start)}..${clock(x.end)}")
+            }
+        }
+
         // ---- the tree rules: a task refused "no screen" (or sleep) is not planned in it ---------------------------
         for (r in line.tasks) {
             if (r.span.end <= line.now || r.span.start >= line.until) continue
@@ -372,7 +391,7 @@ internal object DefaultRulesOracle {
         // ---- the chip at a screen: on a task, never in what was laid Locked ahead ---------------------------------
         val lineRuns = line.lineRuns
         if (lineRuns != null && line.anyTask) {
-            val named = merge(lineRuns + all20)
+            val named = merge(lineRuns + all20 + line.nobody)
             for (l in locked) {
                 val span = Span(maxOf(l.start, line.now), minOf(l.end, line.until))
                 if (span.length <= TOLERANCE_MILLIS) continue

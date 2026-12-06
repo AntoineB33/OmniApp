@@ -604,6 +604,16 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
 
 ### Pins and the hand
 
+- **REMOVING A TASK BLOCK LEAVES A BLUE PERIOD "no B"** (`docs/scheduler/calendar_requirements.md`, 2026-12-06): *"under
+  the hood it actually doesn't remove B but places a period x outlined in blue with 'x -> no B'. The generated script
+  can't remove x."* `SchedulerReducer.removalPeriods`, from both remove intents (the bin, the Search window's remove):
+  a period of `PeriodKinds.noTaskKind(B)` over the block's span, titled "no <B>", in the same undo unit. Whoever placed
+  the block. Every other task may run in it; B's resilience to it is `0`, read by id (`PeriodKinds.resilienceFor(…,
+  taskId)` — every resilience question that names a task passes its id). Not a kind the user picks or edits.
+- **AN UNPINNED TASK BLOCK IS NOT BLUE** (same file: *"If the user unpins a block outlined in blue, it is not outlined
+  in blue anymore and the generated script can remove it"*): `SchedulerDomain.isPinnedByUser` — `panelOutline` and
+  `isUsersEdit` (what the rules give way to) read it. A period is read as pinned: its pin is not persisted.
+
 - **NOTHING ON THE CALENDAR WEARS A CHECK BOX.** The pin box is gone (with `SetPanelPinned`, its only intent):
   on a period it could only ever state a fact, and on a task panel it was a second control on a surface whose
   marks are otherwise all read-only. `pins.existence` is unchanged and has two ways in — the edit window and

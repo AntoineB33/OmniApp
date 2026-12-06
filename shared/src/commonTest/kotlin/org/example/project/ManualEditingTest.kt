@@ -153,7 +153,24 @@ class ManualEditingTest {
             val newest = added.panels.filter(TimelineLevels::participates).maxBy { it.tmLevel }
             assertTrue(newest.tmOrigin.isBlank() && added.panels.none { it.tmOrigin == newest.id }, told("a block just placed is whole and on top"))
             val removed = SchedulerReducer.reduce(added, SchedulerIntent.RemoveTaskPanel(newest.id))
-            assertEquals(before, line(removed), told("add [$from,$to) then remove"))
+            // `docs/scheduler/calendar_requirements.md` (2026-12-06; the rule quoted above left the requirements on
+            // 2026-11-12): removing a task B places a period "x -> no B" over it, on top. A period removed leaves none.
+            val b = newest.taskId
+            if (b == null) {
+                assertEquals(before, line(removed), told("add [$from,$to) then remove"))
+            } else {
+                val x = removed.panels.singleOrNull { it.restrictiveKind == PeriodKinds.noTaskKind(b) && it.startEpochMillis == t0 + from * SLOT && it.endEpochMillis == t0 + to * SLOT }
+                assertNotNull(x, told("add [$from,$to) then remove: no period x -> no B"))
+                // Where nothing stood under it, x (on top, the newest) hides nothing: the line is what it was, and x.
+                val under = start.panels.filter(TimelineLevels::participates).any { it.endEpochMillis > x.startEpochMillis && it.startEpochMillis < x.endEpochMillis } ||
+                    start.hiddenPanels.any { it.panel.endEpochMillis > x.startEpochMillis && it.panel.startEpochMillis < x.endEpochMillis }
+                if (!under) {
+                    val xKey = listOf(PeriodKinds.noTaskKind(b), x.startEpochMillis, x.endEpochMillis)
+                    val withoutX = line(removed).toMutableList()
+                    withoutX[0] = (withoutX[0] as List<*>).filterNot { (it as List<*>).take(3) == xKey }
+                    assertEquals(before, withoutX, told("add [$from,$to) then remove"))
+                }
+            }
 
             // Moved, then moved back — one block, or two, put back in either order: the line is what it was.
             val shown = start.panels.filter(TimelineLevels::participates)

@@ -178,7 +178,7 @@ object DynamicPeriods {
             val block = blockAt(millis)
             for (task in tasks) {
                 if (block != null && block.taskId != task.id) continue
-                if (PeriodKinds.multiplier(task.resilience, kindsHere) > 0.0) return true
+                if (PeriodKinds.multiplier(task.resilience, kindsHere, task.id) > 0.0) return true
             }
             return false
         }

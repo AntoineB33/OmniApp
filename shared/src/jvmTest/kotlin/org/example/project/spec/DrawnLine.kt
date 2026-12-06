@@ -34,7 +34,7 @@ internal object DrawnLine {
         val bothLocked = noComputer.flatMap { a -> noPhone.mapNotNull { b -> Span(maxOf(a.start, b.start), minOf(a.end, b.end)).takeIf { it.end > it.start } } }
         val planTasks = SchedulerDomain.planTasksOf(state, now).associateBy { it.id }
         fun may(id: org.example.project.scheduler.model.TaskId, kind: String) =
-            PeriodKinds.resilienceFor(planTasks[id]?.resilience ?: emptyMap(), kind) > 0.0
+            PeriodKinds.resilienceFor(planTasks[id]?.resilience ?: emptyMap(), kind, id) > 0.0
         // The plan as the calendar draws it (`displayWorkPlanPanels`): a run held at the line is absent until the line
         // reaches it, and a break cuts what it refuses.
         // (with every occurrence of a block the user set repeating: the calendar draws them, `PanelRepeats.expand`)
@@ -50,6 +50,7 @@ internal object DrawnLine {
                         mayBeWithoutScreen = withoutScreen,
                         mayBeInSleep = may(p.taskId!!, PeriodKinds.SLEEP),
                         byUser = SchedulerDomain.isUsersEdit(p),
+                        taskId = p.taskId!!.value,
                         mayBeBeforeBed = may(p.taskId!!, PeriodKinds.BEFORE_BED),
                         refuses = listOf(DynamicPeriods.LABEL_20S, DynamicPeriods.LABEL_5MIN, DynamicPeriods.LABEL_15MIN)
                             .filter { !withoutScreen || !may(p.taskId!!, DynamicPeriods.breakKind(it)) }.toSet(),
@@ -70,6 +71,10 @@ internal object DrawnLine {
                 state.panels.filter { it.taskId != null }.flatMap { it.heldAtLine }.map { Span(it.startEpochMillis, it.endEpochMillis) },
             anyTask = planTasks.isNotEmpty() && state.automaticSchedule,
             past = past,
+            removals = ahead.mapNotNull { p -> PeriodKinds.refusedTaskOf(p.kind)?.let { it to Span(p.startMillis, p.endMillis) } },
+            // (a removal of the only task the plan has)
+            nobody = ahead.filter { p -> PeriodKinds.refusedTaskOf(p.kind)?.let { b -> planTasks.keys.all { it.value == b } } == true }
+                .map { Span(it.startMillis, it.endMillis) },
         )
     }
 

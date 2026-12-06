@@ -11,6 +11,19 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### Removing a block leaves a blue period "no B"; an unpinned block is not blue — 2026-12-06
+
+- `docs/scheduler/calendar_requirements.md` (new, the user's): removing a task block B now places a blue period
+  "x -> no B" over its span (`SchedulerReducer.removalPeriods`, kind `PeriodKinds.noTaskKind`), which the plan keeps and
+  keeps B out of; before, the block was deleted and the next plan could lay it straight back. Every other task may run
+  in x. Resilience questions that name a task now pass its id (`PeriodKinds.resilienceFor`/`multiplier`).
+- An unpinned task block is no longer drawn blue nor read as the user's edit (`SchedulerDomain.isPinnedByUser`). A
+  period's pin is not persisted, so periods are read as pinned (open).
+- The checker reads `x -> no B` and asks no task of the line where no task may run; `DefaultRulesFuzzTest` removes
+  blocks (364 of 3000 pasts). `RemovalPeriodTest`.
+- No stored shape changed (x is a period with a kind). Deploy: a client rebuild (`scripts\account3-deploy-windows.bat`);
+  no Supabase change.
+
 ### The night gives way to a block the user placed in it — 2026-12-06
 
 - `docs/scheduler/scheduler_requirements.md` R96 (*"Edits from the user … win over what is on the line"*) with the default

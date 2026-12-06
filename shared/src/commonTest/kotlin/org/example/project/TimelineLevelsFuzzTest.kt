@@ -227,6 +227,11 @@ class TimelineLevelsFuzzTest {
                         log += "remove ${whatOf(panel)} ${panel.id}"
                         state = SchedulerReducer.reduce(state, SchedulerIntent.RemoveTaskPanel(panel.id))
                         nextStack = without(stack, panel)
+                        // `docs/scheduler/calendar_requirements.md`: removing B places a period "x -> no B" over it, the
+                        // newest block (on the top level).
+                        if (panel.taskId != null && !panel.isRestrictivePeriod) {
+                            nextStack = nextStack + Placed(PeriodKinds.noTaskKind(panel.taskId!!), allSlotsOf(t0, panel), false, newest())
+                        }
                     }
                     else -> {
                         val back = past.removeLastOrNull()

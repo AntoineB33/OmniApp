@@ -34,7 +34,7 @@ data class PlanTask(
     val credits: Map<TaskId, Double> = emptyMap(),
 ) {
     /** This task's multiplier inside a period of [kind]; see [PeriodKinds.resilienceFor]. */
-    fun resilienceFor(kind: String): Double = PeriodKinds.resilienceFor(resilience, kind)
+    fun resilienceFor(kind: String): Double = PeriodKinds.resilienceFor(resilience, kind, id)
 }
 
 /** A pre-placed piece of timeline. [taskId] `null` = owned by nobody, so it excludes everyone equally. */
@@ -94,7 +94,7 @@ data class PlanWindow(
             if (kinds.isEmpty()) return PlanWindow(startMillis, endMillis)
             val mult = HashMap<TaskId, Double>()
             for (t in tasks) {
-                val m = PeriodKinds.multiplier(t.resilience, kinds)
+                val m = PeriodKinds.multiplier(t.resilience, kinds, t.id)
                 if (m < 1.0) mult[t.id] = m
             }
             return PlanWindow(startMillis, endMillis, mult, kinds.toSet())

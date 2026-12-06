@@ -230,6 +230,20 @@ occurrence (`SchedulerDomain.isUsersEdit`; `a_users_repeating_block_is_theirs_on
 | D40 | ⏳ | "inactivity" ↔ no Tasks |
 | D41, D42 | ⏳ | the start state: Locked and inactivity on (−∞, +∞), not a user edit — the fresh-start fix of 2026-12-05 |
 
+## N. `calendar_requirements.md` (added by the user 2026-12-06)
+
+Rows: K1–K3 · **Read with:** R73, R78, R96, R103–R106, C18. Asked: *"If I choose anything from docs\scheduler\ …"*; the
+user answered the R78 question (unpinned blocks) by writing this file.
+
+R106's *"Now the line is empty again"* is read as being about the elements the edits and the rules placed (A and its
+consequence B): the period x is how the edit "remove A" is held, not an element a rule placed.
+
+| Row | Verdict | Evidence / question |
+| --- | --- | --- |
+| K1 the user adds A: a user edit, blue, never removed by the script | ✅ | `isUserPlaced` + pinned → blue (`panelOutline`); the fill keeps pinned panels; the rules give way to it (§ L, `isUsersEdit`) |
+| K2 removing B places a blue period x "x -> no B", never removed by the script | ✅ 2026-12-06 | `SchedulerReducer.removalPeriods`: a period of `PeriodKinds.noTaskKind(B)` over B's span, in the removal's own undo unit; B's resilience to it is `0`, every other task's `1`; the fill keeps every period. `RemovalPeriodTest`; `DefaultRulesFuzzTest` removes blocks in a quarter of the pasts with a task (364 of 3000), and the checker reads `x -> no B`. Applies to a task block; removing a period, a reminder tag or a record places none (open: what "no" a period's removal would state) |
+| K3 an unpinned blue block is not blue, and the script can remove it | ✅ for task blocks · ⏳ for periods | `isPinnedByUser`: a task panel unpinned is not blue and not the user's edit (the fill already cuts it). A period's pin is not persisted (the codec rebuilds `pins` from `pinned`), so a period cannot be unpinned for good yet |
+
 ## M. `consequences.md`
 
 C1–C34 are answers the requirements already imply (C1): each is read with the group named here and judged by it, never
