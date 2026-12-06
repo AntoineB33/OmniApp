@@ -250,7 +250,12 @@ object BreakMachine {
      * What the rules make of the due [d] of [label]: where its break starts ([start], null for none), and whether that
      * "none" is final ([spent]: the due leaves the state, [prune]) — the check to roll back decided at the line.
      */
-    private class Decision(val start: Long?, val spent: Boolean = false)
+    private class Decision(
+        val start: Long?,
+        val spent: Boolean = false,
+        /** No break now, but the due stays though it is behind the line: what decides it may still give way ([decide]). */
+        val pending: Boolean = false,
+    )
 
     /** Where the due [d] of [label] starts, or null where a break already meets it or the rules place none. */
     private fun placeOf(state: State, label: String, d: Long, chains: List<Span>, specs: List<Spec>): Long? =
@@ -267,6 +272,18 @@ object BreakMachine {
             val end = activesOf(state).maxOfOrNull { it.endMillis }
             if (ss != null && end != null && end - ss >= DynamicPeriods.STRETCH_LONG_MILLIS && d > ss && d <= end) return Decision(null)
         }
+        // The left side once more, on a line back at a screen inside a break that runs into a known no-screen period ahead
+        // (a 20s break taken at the return, the night laid after it): the line's stretch goes on through the break into
+        // that period, so it is 15 minutes or more — nothing is placed while the break lasts. Not spent: where the break
+        // ends at a screen the stretch has ended short and the due stands again (2026-12-05, `DefaultRulesFuzzTest`).
+        if (label != LABEL_20S && state.baseMode == MODE_AT_SCREEN) {
+            val ss = state.stretchStart
+            val end = activesOf(state).maxOfOrNull { it.endMillis }
+            val ahead = end?.let { chainAt(chains, it) }
+            if (ss != null && ss < d && ahead != null && ahead.startMillis <= end && ahead.endMillis - ss >= DynamicPeriods.STRETCH_LONG_MILLIS) {
+                return Decision(null, pending = true)
+            }
+        }
         // t: *"from the right as close as possible to i at least <gap> after it"* — and never behind the chip.
         val q = handDue(state, label, maxOf(d, at))
         // Its `where not Locked at x`: mode 2 is the hold ([fallDue]); a 5min or a 15min break the line is in is Locked
@@ -277,14 +294,32 @@ object BreakMachine {
         // t − ε is the chip itself.
         val behind = d < at && q == at
         // *"Check to roll back"*: `if Locked just before t` — a lock that starts exactly at t leaves the break at t.
-        val period = (if (behind) lockAt(state, at, chains) else lockAt(state, q - 1, chains)) ?: return Decision(q)
+        // The left side's window is closed at t, `(i, i + gap]`: a lock of 15 minutes or more starting exactly at t is in it,
+        // so nothing is placed (the roll back's *"a lock starting exactly at t leaves the break at t"* is read only once
+        // the left side holds — 2026-12-05, `DefaultRulesFuzzTest`). Decided where the line gets there, as below.
+        if (!behind && q == d && q <= at && state.baseMode != MODE_AT_SCREEN) {
+            val fromT = lockAt(state, q, chains)?.takeIf { it.startMillis == q && it.endMillis - q >= DynamicPeriods.STRETCH_LONG_MILLIS }
+            if (fromT != null) {
+                val lived = at - q >= DynamicPeriods.STRETCH_LONG_MILLIS
+                return Decision(null, spent = lived, pending = !lived)
+            }
+        }
+        // (a 5min or 15min break the line is in is Locked too, as for the 20s break: a pose due inside one rolls back to it)
+        val period =
+            (if (behind) lockAt(state, at, chains) else lockAt(state, q - 1, chains))
+                ?: activesOf(state).firstOrNull { (it.label == LABEL_5MIN || it.label == LABEL_15MIN) && it.startMillis <= q - 1 && q - 1 < it.endMillis }
+                    ?.let { Span(it.startMillis, it.endMillis) }
+                ?: return Decision(q)
         val start = period.startMillis
         // The left side, `no ("no screen" for ≥ 15min) on (i, i + gap)`: a lock of 15 minutes or more that started
         // inside the window places nothing — its own end anchors the next due. Decided where the line gets there
         // ([nextEventMillis] arms `q`): a line still at a screen there has the period given way, and the break falls at
         // `q` (account 3, 2026-11-30: never pulled back to the period's start, which the line left at a screen).
-        if (start < d && period.endMillis - start >= DynamicPeriods.STRETCH_LONG_MILLIS) {
-            return if (start <= at && state.baseMode != MODE_AT_SCREEN) Decision(null, spent = q <= at) else Decision(q)
+        // Spent only once the line has LIVED the 15 minutes: a period laid ahead of it may still give way to a return to a
+        // screen, and the rules then read a shorter lock — the due stands again, behind the chip (2026-12-05).
+        if (start <= d && period.endMillis - start >= DynamicPeriods.STRETCH_LONG_MILLIS) {
+            val lived = at - start >= DynamicPeriods.STRETCH_LONG_MILLIS
+            return if (start <= at && state.baseMode != MODE_AT_SCREEN) Decision(null, spent = q <= at && lived, pending = !lived) else Decision(q)
         }
         // The period's one break of this label meets every due of it falling there.
         if (state.taken[label] == start) return Decision(null)
@@ -371,13 +406,14 @@ object BreakMachine {
         val at = state.atMillis
         val ss = state.stretchStart?.takeIf { state.baseMode == MODE_AWAY }
         val chain = chainAt(chains, t)
+        // The line's own stretch starts at [ss]: what a known period laid before it gave way to the line at a screen there
+        // (2026-12-05, `DefaultRulesFuzzTest`: a 12-minute lock in the night read as the night from its start).
         if (ss != null && t in ss..at) {
             val here = chainAt(chains, at)
-            val start = minOf(ss, here?.startMillis ?: ss, chain?.startMillis ?: ss)
-            return Span(start, maxOf(at, here?.endMillis ?: at))
+            return Span(ss, maxOf(at, here?.endMillis ?: at))
         }
         if (chain == null) return null
-        if (ss != null && chain.startMillis <= at) return Span(minOf(ss, chain.startMillis), chain.endMillis)
+        if (ss != null && chain.startMillis <= at) return Span(ss, chain.endMillis)
         val ls = state.lastStretchStart
         val le = state.lastStretchEnd
         if (ls != null && le != null && chain.startMillis <= le && chain.endMillis >= ls) {
@@ -421,7 +457,9 @@ object BreakMachine {
             if (next <= s.atMillis) break
             s = s.copy(atMillis = next)
         }
-        return if (toMillis > s.atMillis) s.copy(atMillis = toMillis) else s
+        // The dues the line has lived out on the way leave at its end too, where no event fired: a due left pending by a
+        // lock is spent once the lock has lasted 15 minutes ([decide]), and a device asleep through the lock steps once.
+        return if (toMillis > s.atMillis) prune(s.copy(atMillis = toMillis), chains, specs) else s
     }
 
     /** Everything due at the line's own instant, applied until nothing more is. */
@@ -455,7 +493,7 @@ object BreakMachine {
         val out = all.mapValues { (label, list) ->
             list.filter { d ->
                 val decision = decide(state, label, d, chains, specs)
-                !decision.spent && (d > state.atMillis || decision.start != null)
+                !decision.spent && (d > state.atMillis || decision.start != null || decision.pending)
             }.also { if (it.size != list.size) changed = true }
         }
         return if (changed || state.dues == null) state.withDues(out) else state
@@ -872,7 +910,12 @@ object BreakMachine {
             // a period starting at the line's own instant is ahead of it).
             val cuts = modeBoundaries.filter { it >= s.atMillis && it < untilMillis }.distinct().sorted()
             for (cut in cuts) {
-                s = advance(s, cut, chains, specs, events, policy)
+                // The mode at `cut` is the new one: what falls due exactly there falls in it (a 20s break due at the first
+                // instant of the hour before bed is not placed in it — `where not Locked at x`, 2026-12-05).
+                s = advance(s, cut - 1, chains, specs, events, policy)
+                // The dues the line lived out in the old mode leave first (a due left pending by a lock is spent once the
+                // lock has lasted 15 minutes — [decide] — and a predicted line crosses a night with no step inside it).
+                if (cut > s.atMillis) s = prune(s.copy(atMillis = cut), chains, specs)
                 s = switchMode(s, modeAhead(cut), chains, specs, events, policy)
                 collect()
             }

@@ -7,8 +7,9 @@ package org.example.project.spec
  * same way here.
  *
  * It judges the FUTURE only, `[now, until)`: an interval behind the now line always satisfies the rules (the generated
- * script cannot change it, `consequences.md`). A rule's anchor in the past is not checked (the first break of each kind
- * ahead); each placement the rules derive from an anchor at or after `now` is.
+ * script cannot change it, `consequences.md`). Given the lived past ([Line.past]), a rule anchored behind the chip is
+ * checked too — the first break of each kind ahead; without it, only the placements derived from anchors at or after
+ * `now` are.
  *
  * The readings the file leaves to interpretation, made explicit so the user can overrule them:
  *  - **Locked ahead**: the generated script places a no-screen period that is not a 20s break as "no computer unlocked"
@@ -22,6 +23,18 @@ package org.example.project.spec
  *    (`"not on computer" … if a 20s break is at the chip`) may be there. So a line still at a screen when it reaches
  *    something Locked ahead is not in it, and `minimize "inactivity"` (the first goal) wants it on a task: the plan must
  *    name one for that line ([Line.lineRuns]) wherever a task can be (the account has one, [Line.anyTask]).
+ *  - **A 5min or 15min break owed at a chip at a screen** (its t behind the chip, no break taken since): the chip at a
+ *    screen has no "no screen", so the break is held at the line and taken where the line next leaves the screen — the
+ *    first Locked stretch ahead (a 5min break owed with a 15min break there gives way to it).
+ *  - **A rule reads the line without its own placement** (*"… without what is there only because of its own right side
+ *    for this p, directly or through other rules"*): a left side is read without the break its anchor places, and a
+ *    5min break is not cancelled by a 15min break that was rolled back into that very 5min break.
+ *  - **The windows are closed at their right end**, `(p, p + 1h]`: a stretch of 15 minutes of "no screen" starting
+ *    exactly at t (the night at 22:00 for a due at 22:00) is in the window, so nothing is due.
+ *  - **The chip at a screen is not Locked**, whatever was laid around it: the lived stretch of "no screen" ends at the
+ *    chip, unless a break running at the chip carries it on into what is laid ahead.
+ *  - **A due behind the chip** was answered in the lived past (not judged) when, since its anchor, a break of its kind
+ *    started (or a 15min one, for a 5min due) or a stretch ended or lived 15 minutes; otherwise it is owed (above).
  *  - Positions are milliseconds; two positions within [TOLERANCE_MILLIS] are the same (the app works in whole seconds).
  */
 internal object DefaultRulesOracle {
@@ -59,7 +72,18 @@ internal object DefaultRulesOracle {
         val lineRuns: List<Span>? = null,
         /** Whether the account has a task that could run at a screen at all (else inactivity is the only answer). */
         val anyTask: Boolean = false,
+        /**
+         * The line behind the chip, when it is known (a lived case): the anchors of the first break of each kind ahead.
+         * Null: only the anchors at or after `now` are read.
+         */
+        val past: Past? = null,
     )
+
+    /**
+     * What the line held behind the chip from [from]: the stretches Locked by the mode rules (every device locked) and the
+     * breaks taken. Before [from] is the start state, Locked on (−∞, [from]) — so give it as one span in [locked].
+     */
+    class Past(val from: Long, val locked: List<Span>, val breaks20: List<Span>, val breaks5: List<Span>, val breaks15: List<Span>)
 
     data class TaskRun(val title: String, val span: Span, val mayBeWithoutScreen: Boolean, val mayBeInSleep: Boolean)
 
@@ -78,10 +102,37 @@ internal object DefaultRulesOracle {
 
     fun check(line: Line): List<Violation> {
         val out = ArrayList<Violation>()
+        val past = line.past
+        // Ahead of the chip: what the calendar draws (every known no-screen period is Locked, the header's reading).
         val locked = merge(line.noScreenPeriods + line.sleeps + line.beforeBeds + line.breaks5 + line.breaks15)
         val noScreen = merge(locked + line.breaks20)
+        // The whole line the rules read: the lived past (when given) and the drawing ahead.
+        val all20 = merge((past?.breaks20 ?: emptyList()) + line.breaks20)
+        val all5 = merge((past?.breaks5 ?: emptyList()) + line.breaks5)
+        val all15 = merge((past?.breaks15 ?: emptyList()) + line.breaks15)
+        // The chip is at a screen ([DrawnLine]): a period laid around it is Locked only right of it, so the stretch lived
+        // behind the chip ends there.
+        // (a period laid from the chip's own instant too; a break drawn from it is the chip's — the line enters it there)
+        fun clipped(spans: List<Span>) = spans.mapNotNull { if (it.start > line.now) it else Span(line.now + 1, it.end).takeIf { s -> s.end > s.start } }
+        fun clippedPeriods(breaks: List<Span>) =
+            merge(clipped(merge(line.noScreenPeriods + line.sleeps + line.beforeBeds)) + breaks)
+        val lockedAll = merge(clippedPeriods(line.breaks5 + line.breaks15) + (past?.let { it.locked + it.breaks5 + it.breaks15 } ?: emptyList()))
+        val noScreenAll = merge(lockedAll + all20)
+        // `"The rules hold all at once: a rule reads the line … without what is there only because of its own right side
+        // for this p"`: "no screen" without the break [own] drawn ahead (the one a rule places for the anchor it reads).
+        fun noScreenWithout(own: Span?): List<Span> =
+            if (own == null) noScreenAll else
+            merge(
+                clippedPeriods((line.breaks5 + line.breaks15).filter { it != own }) +
+                    (past?.let { it.locked + it.breaks5 + it.breaks15 } ?: emptyList()) + all20,
+            )
         // "Locked just before x": Locked on some (y, x).
-        fun lockedJustBefore(x: Long) = locked.firstOrNull { it.start < x && x <= it.end }
+        fun lockedJustBefore(x: Long) = lockedAll.firstOrNull { it.start < x && x <= it.end }
+        // Where a line at a screen at the chip next leaves it (the first Locked stretch ahead): a 5min or 15min break owed
+        // at the chip is held at the line until there (the header's reading of the mode rules at the chip).
+        fun leavesTheScreen() = locked.firstOrNull { it.end > line.now }?.let { maxOf(it.start, line.now) }
+        // A stretch after the anchor [p] that has answered a due behind the chip: ended there, or lived 15 minutes there.
+        fun answers(s: Span, p: Long) = s.end > p && s.start < line.now && (s.end <= line.now || line.now - maxOf(s.start, p) >= MIN15)
         // A break the window shows whole: started at or after now, ended before until.
         fun whole(s: Span) = s.start >= line.now && s.end <= line.until
 
@@ -91,103 +142,133 @@ internal object DefaultRulesOracle {
         }
 
         // ---- the 20s rule ---------------------------------------------------------------------------------------
-        // `end of ("20s break" for ≥ 20s) and no ("20s break" for ≥ 20s) on (p, p + 20min] →
+        // `(−∞ or end of ("20s break" for ≥ 20s)) and no ("20s break" for ≥ 20s) on (p, p + 20min] →
         //   let t = first x ≥ p + 20min for "20s break" from x where not Locked at x; "20s break" from t`
         run {
-            val runs = merge(line.breaks20).filter { it.length >= S20 - TOLERANCE_MILLIS }
+            val runs = all20.filter { it.length >= S20 - TOLERANCE_MILLIS }
             fun expectedAfter(p: Long): Long {
                 var x = p + MIN20
-                while (true) x = locked.firstOrNull { x in it }?.end ?: return x
+                // (the chip is at a screen: not Locked, whatever was laid around it — the header's reading)
+                while (true) x = lockedAll.firstOrNull { x in it && x != line.now }?.end ?: return x
             }
             // The chain from the past: whatever its last anchor p ≤ now (`−∞` included, which places the first one right
             // of the chip, `consequences.md`), the next 20s break starts no later than the first x ≥ now + 20min that is
             // not Locked.
             val latest = expectedAfter(line.now)
-            if (latest + S20 <= line.until && runs.none { it.start <= latest + TOLERANCE_MILLIS }) {
-                out += Violation("20s break due (chain from the past)", latest, "no 20s break by ${clock(latest)}; first drawn: ${runs.firstOrNull()?.let { clock(it.start) } ?: "none in the window"}")
+            if (latest + S20 <= line.until && runs.none { it.end > line.now && it.start <= latest + TOLERANCE_MILLIS }) {
+                out += Violation("20s break due (chain from the past)", latest, "no 20s break by ${clock(latest)}; first drawn: ${line.breaks20.firstOrNull()?.let { clock(it.start) } ?: "none in the window"}")
             }
-            for ((k, b) in runs.withIndex()) {
-                val p = b.end
-                if (p < line.now) continue
-                val next = runs.getOrNull(k + 1)
-                if (next != null && next.start <= p + MIN20 + TOLERANCE_MILLIS) {
-                    if (!near(next.start, expectedAfter(p))) {
-                        out += Violation("20s break placed by no rule (reserved)", next.start, "${minutes(next.start - p)} min after the previous 20s break ended; the rule asks ${minutes(expectedAfter(p) - p)} min")
+            // With the past known, the first anchor is the last 20s break behind the chip, or −∞ before the lived past.
+            val anchors: List<Long?> = (if (past != null) listOf<Long?>(null) else emptyList()) + runs.map { it.end }
+            for (p in anchors) {
+                if (p != null && p < line.now && runs.any { it.end > p && it.end <= line.now }) continue
+                val next = runs.firstOrNull { p == null || it.start >= p }
+                if (next != null && next.end <= line.now) continue // placed in the lived past: it answered for itself
+                // (−∞: the first x not Locked, from the start of the lived past)
+                val due = if (p == null) expectedAfter(past!!.from - MIN20) else expectedAfter(p)
+                // A due behind the chip is placed at its right (`consequences.md`): the chip is not Locked, it is at a screen.
+                val t = if (next != null && next.start < line.now) due else maxOf(due, line.now)
+                if (p != null && next != null && next.start <= p + MIN20 + TOLERANCE_MILLIS) {
+                    if (!near(next.start, t)) {
+                        out += Violation("20s break placed by no rule (reserved)", next.start, "${minutes(next.start - p)} min after the previous 20s break ended; the rule asks ${minutes(t - p)} min")
                     }
                     continue
                 }
-                val t = expectedAfter(p)
                 if (t + S20 > line.until) continue
                 if (next == null || !near(next.start, t)) {
-                    out += Violation("20s break due at t", t, "20s break ended at ${clock(p)}; rule wants the next at ${clock(t)}, drawn ${next?.let { clock(it.start) } ?: "none"}")
+                    out += Violation("20s break due at t", t, "${p?.let { "20s break ended at ${clock(it)}" } ?: "i = −∞"}; rule wants the next at ${clock(t)}, drawn ${next?.let { clock(it.start) } ?: "none"}")
                 }
             }
         }
 
+        // (the 15min rule first: the 5min rule's `if "15min break" at u` reads what it places)
+        val throughFive = ArrayList<Long>()
+        // ---- the 15min rule -------------------------------------------------------------------------------------
+        // `end of ("no screen" for ≥ 15min) and no ("no screen" for ≥ 15min) on (p, p + 2h] →
+        //   let t = first x ≥ p + 2h for "15min break" from x;
+        //   if Locked just before t then let u = first x ≥ l(Locked, t) …; "15min break" from u else "15min break" from t`
+        run {
+            val stretches = noScreenAll.filter { it.length >= MIN15 }
+            val expected = ArrayList<Long>()
+            for (s in stretches) {
+                val p = s.end
+                if (p < line.now && past == null) continue
+                val t = p + H2
+                val lock = if (t < line.now) null else lockedJustBefore(t)
+                val at = if (t < line.now) leavesTheScreen() ?: continue else if (lock != null) maxOf(lock.start, line.now) else t
+                // The left side, read without the break this anchor places ([noScreenWithout]).
+                val own = line.breaks15.firstOrNull { near(it.start, at) }
+                val sw = if (own == null) stretches else noScreenWithout(own).filter { it.length >= MIN15 }
+                if (sw.any { it.start > p && it.start <= p + H2 }) continue
+                if (t < line.now && (sw.any { answers(it, p) } || all15.any { it.start > p && it.start < line.now })) continue
+                if (at + MIN15 > line.until) continue
+                expected += at
+                // A 15min break rolled back into a 5min break is there through that 5min break: the 5min rule reads the line
+                // without it (`… without what is there only because of its own right side …, directly or through other rules`).
+                if (lock != null && line.breaks5.any { near(it.start, lock.start) }) throughFive += at
+                if (line.breaks15.none { near(it.start, at) }) {
+                    out += Violation("15min break due", at, "no-screen stretch ended at ${clock(p)}; rule wants a 15min break at ${clock(at)}${if (t < line.now) " (owed since ${clock(t)}, held at the line)" else if (lock != null) " (rolled back to the lock starting ${clock(lock.start)})" else ""}; nearest drawn: ${nearest(line.breaks15, at)}")
+                }
+            }
+            val first = if (past != null) stretches.lastOrNull { it.end <= line.now }?.end ?: past.from else stretches.firstOrNull { it.end >= line.now }?.end
+            if (first != null) {
+                for (b in line.breaks15.filter { it.start > first && it.start >= line.now && it.end <= line.until }) {
+                    if (expected.none { near(it, b.start) }) out += Violation("15min break placed by no rule (reserved)", b.start, "drawn at ${clock(b.start)}")
+                }
+            }
+        }
         // ---- the 5min rule --------------------------------------------------------------------------------------
         // `(end of ("5min break" for ≥ 5min) or end of ("no screen" for ≥ 15min)) and no (… or …) on (p, p + 1h] →
         //   let t = first x ≥ p + 1h for "5min break" from x;
         //   if Locked just before t then let u = first x ≥ l(Locked, t) …; if "15min break" at u then nothing else "5min break" from u
         //   else "5min break" from t`
         val expected5 = ArrayList<Long>()
+        // `if "15min break" at u then nothing` — one there through the 5min break at u itself is not read.
+        fun cancels(u: Long) = all15.any { (near(it.start, u) || u in it) && throughFive.none { x -> near(x, it.start) && near(x, u) } }
         run {
-            val qualifying = merge(merge(line.breaks5).filter { it.length >= MIN5 - TOLERANCE_MILLIS } + noScreen.filter { it.length >= MIN15 })
+            val runs5 = all5.filter { it.length >= MIN5 - TOLERANCE_MILLIS }
+            val qualifying = merge(runs5 + noScreenAll.filter { it.length >= MIN15 })
             // (each run of either kind is a stretch: their ends are the anchors)
-            val anchors = (merge(line.breaks5).filter { it.length >= MIN5 - TOLERANCE_MILLIS } + noScreen.filter { it.length >= MIN15 }).map { it.end }.distinct().sorted()
+            val anchors = (runs5 + noScreenAll.filter { it.length >= MIN15 }).map { it.end }.distinct().sorted()
             for (p in anchors) {
-                if (p < line.now) continue
-                // `no (…) on (p, p + 1h]` — a stretch that runs on past p (a 5min break inside a longer no-screen stretch
-                // has no end at p) or starts in the window.
-                // (A stretch starting AT p + 1h is the one this rule places there: the rule reads the line without it.)
-                if (qualifying.any { it.end > p && it.start < p + H1 - TOLERANCE_MILLIS }) continue
+                if (p < line.now && past == null) continue
                 val t = p + H1
-                val lock = lockedJustBefore(t)
                 val at: Long? =
-                    if (lock != null) {
-                        val u = maxOf(lock.start, line.now)
-                        if (line.breaks15.any { near(it.start, u) || u in it }) null else u
+                    if (t < line.now) {
+                        // Owed at a chip at a screen since t: held at the line, taken where the line leaves the screen.
+                        val u = leavesTheScreen() ?: continue
+                        if (cancels(u)) null else u
                     } else {
-                        t
+                        val lock = lockedJustBefore(t)
+                        if (lock != null) {
+                            val u = maxOf(lock.start, line.now)
+                            if (cancels(u)) null else u
+                        } else {
+                            t
+                        }
                     }
                 if (at == null) continue
+                // The left side, read without the break this anchor places ([noScreenWithout]):
+                val own = line.breaks5.firstOrNull { near(it.start, at) }
+                val q = if (own == null) qualifying else merge(runs5.filter { it != own } + noScreenWithout(own).filter { it.length >= MIN15 })
+                // `no (…) on (p, p + 1h]` — a stretch that runs on past p (a 5min break inside a longer no-screen stretch
+                // has no end at p) or starts in the window.
+                if (q.any { it.end > p && it.start <= p + H1 }) continue
+                // A due behind the chip that a stretch after it answered (a held break taken, a lock: its end is a later
+                // anchor, or one that has lived 15 minutes behind the chip) was met in the lived past, which is not judged;
+                // only one nothing has answered since is owed.
+                // (a 5min break taken since, or a 15min one, which a 5min break gives way to, answers it too)
+                if (t < line.now && (q.any { answers(it, p) } || (all5 + all15).any { it.start > p && it.start < line.now })) continue
                 if (at + MIN5 > line.until) continue
                 expected5 += at
                 if (line.breaks5.none { near(it.start, at) }) {
-                    out += Violation("5min break due", at, "stretch ended at ${clock(p)}; rule wants a 5min break at ${clock(at)}${if (lock != null) " (rolled back to the lock starting ${clock(lock.start)})" else ""}; nearest drawn: ${nearest(line.breaks5, at)}")
+                    out += Violation("5min break due", at, "stretch ended at ${clock(p)}; rule wants a 5min break at ${clock(at)}${if (t < line.now) " (owed since ${clock(t)}, held at the line)" else if (lockedJustBefore(t) != null) " (rolled back to the lock starting ${clock(lockedJustBefore(t)!!.start)})" else ""}; nearest drawn: ${nearest(line.breaks5, at)}")
                 }
             }
-            val firstAnchor = anchors.firstOrNull { it >= line.now }
+            val firstAnchor = if (past != null) anchors.lastOrNull { it <= line.now } ?: past.from else anchors.firstOrNull { it >= line.now }
             if (firstAnchor != null) {
-                for (b in line.breaks5.filter { it.start > firstAnchor && it.end <= line.until }) {
+                for (b in line.breaks5.filter { it.start > firstAnchor && it.start >= line.now && it.end <= line.until }) {
                     if (expected5.none { near(it, b.start) }) out += Violation("5min break placed by no rule (reserved)", b.start, "drawn at ${clock(b.start)}")
-                }
-            }
-        }
-
-        // ---- the 15min rule -------------------------------------------------------------------------------------
-        // `end of ("no screen" for ≥ 15min) and no ("no screen" for ≥ 15min) on (p, p + 2h] →
-        //   let t = first x ≥ p + 2h for "15min break" from x;
-        //   if Locked just before t then let u = first x ≥ l(Locked, t) …; "15min break" from u else "15min break" from t`
-        run {
-            val stretches = noScreen.filter { it.length >= MIN15 }
-            val expected = ArrayList<Long>()
-            for (s in stretches) {
-                val p = s.end
-                if (p < line.now) continue
-                if (stretches.any { it.start > p && it.start < p + H2 - TOLERANCE_MILLIS }) continue
-                val t = p + H2
-                val lock = lockedJustBefore(t)
-                val at = if (lock != null) maxOf(lock.start, line.now) else t
-                if (at + MIN15 > line.until) continue
-                expected += at
-                if (line.breaks15.none { near(it.start, at) }) {
-                    out += Violation("15min break due", at, "no-screen stretch ended at ${clock(p)}; rule wants a 15min break at ${clock(at)}${if (lock != null) " (rolled back to the lock starting ${clock(lock.start)})" else ""}; nearest drawn: ${nearest(line.breaks15, at)}")
-                }
-            }
-            val first = stretches.firstOrNull { it.end >= line.now }?.end
-            if (first != null) {
-                for (b in line.breaks15.filter { it.start > first && it.end <= line.until }) {
-                    if (expected.none { near(it, b.start) }) out += Violation("15min break placed by no rule (reserved)", b.start, "drawn at ${clock(b.start)}")
                 }
             }
         }
@@ -203,7 +284,8 @@ internal object DefaultRulesOracle {
                 out += Violation("1h before bed before sleep", want.start, "sleep at ${clock(s.start)}: only ${minutes(covered)} of 60 min before it is \"1h before bed\"")
             }
         }
-        for (b in bed.filter { it.start >= line.now && it.end <= line.until }) {
+        // (one ending at the window's end: its sleep, if any, is beyond the window)
+        for (b in bed.filter { it.start >= line.now && it.end < line.until - TOLERANCE_MILLIS }) {
             val own = sleeps.any { it.start >= b.end - TOLERANCE_MILLIS && it.start - H1 <= b.start + TOLERANCE_MILLIS }
             if (!own) out += Violation("1h before bed placed by no rule (reserved)", b.start, "${clock(b.start)}..${clock(b.end)} is not the hour before a sleep")
         }
@@ -227,7 +309,7 @@ internal object DefaultRulesOracle {
         // ---- the chip at a screen: on a task, never in what was laid Locked ahead ---------------------------------
         val lineRuns = line.lineRuns
         if (lineRuns != null && line.anyTask) {
-            val named = merge(lineRuns + line.breaks20)
+            val named = merge(lineRuns + all20)
             for (l in locked) {
                 val span = Span(maxOf(l.start, line.now), minOf(l.end, line.until))
                 if (span.length <= TOLERANCE_MILLIS) continue

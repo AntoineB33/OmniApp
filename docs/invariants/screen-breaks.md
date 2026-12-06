@@ -63,8 +63,11 @@ persisted keys.
     (`BreakMachine.historyDues`), one is due at the line and taken at the first position not all locked.
   - **The start state** (*"start: not user edit: 'no computer unlocked', 'no phone unlocked' … on (−∞, +∞)"*): with
     no record at all on the runtime's step (`frozen == null` in `stepScreenBreaks`, the record's one writer; a reader with no record — `breakMachineAt`, a test — seeds nothing, nor the 20s break of −∞), the line before its first moment is one
-    stretch of "no screen" from `BreakMachine.START_OF_LINE` — ended there at a screen (a 5min break an hour on, a 15min
-    one two hours on), still going on away. A record that exists but holds no pose anchor makes no pose due.
+    stretch of "no screen" from `BreakMachine.START_OF_LINE`, every device locked: the machine starts there in mode 2
+    and the step switches it to the line's mode, as at any return to a screen — so the 20s break of −∞ due at the first
+    moment continues the stretch, which ends where that break ends (a 5min break an hour after it, a 15min one two hours
+    after; until 2026-12-05 the stretch ended at the first moment, 20 s early, found by `DefaultRulesFuzzTest`); still
+    going on away. A record that exists but holds no pose anchor makes no pose due.
   - *"as close as possible … to the 'now line' chip"*: a due is taken at `max(due, line)`. Breaks of different kinds may
     OVERLAP (`State.active` + `State.others`): a 5min and a 15min break due at one instant both start there. A due falling
     in a break of its own kind, or at its end, is met by it.
@@ -95,13 +98,24 @@ persisted keys.
     `BreakMachineTest.a_line_staying_at_a_screen_into_a_long_no_screen_period_takes_each_pose_at_its_due`). A long
     period has no `taken` break: it never pulls one. Until 2026-11-30 the pull below put both poses at the start of
     every night.
+    **Read on the line as lived** (2026-12-05, found by `DefaultRulesFuzzTest`): a mode-2 stretch starts where the line
+    left the screen (`periodAt`), never at the start of a night the line was at a screen in (that part gave way); and a
+    due it holds back is spent only once the line has LIVED 15 minutes of it (`Decision.pending` until then, kept by
+    `prune`, which also runs at the end of every `advance` and at each boundary of a prediction): a lock shorter than
+    that, the night ahead giving way to a return to a screen, leaves the due standing behind the chip — owed. A break
+    running at the chip into a known period (a 20s break at the return, the night after it) carries the stretch on, so
+    the due waits while it runs. **The window is closed at t**, `(i, i + gap]`: a period of 15 minutes or more starting
+    exactly at t places nothing either (`start <= d`).
   - **Nor inside a running 15 minutes of breaks** (`placeOf`, 2026-11-30): a 5min break due while a 15min break runs
     (the line's stretch of breaks lasting 15 minutes) has that "no screen" in its window — none is placed; the
     stretch's end anchors the next. Two kinds still overlap where they fall due at ONE instant.
   - **The check to roll back** (`BreakMachine.decide`, `default_scheduler_rules.md` as of 2026-12-04): if L ("no
     computer unlocked" and "no phone unlocked") is **just before t** — a lock starting exactly at t leaves the break at
     t — the break starts at p = `max(period start, line)`, and nothing is checked again there (no window, no user
-    edit). A **5min** break is then cancelled only if a 15min break is at p, one already running there included
+    edit). A 5min or 15min break the line is in is L too (user 2026-12-05): a pose due inside one rolls back to it, and a
+    15min break rolled back into a 5min one does not cancel that 5min break (it is there through it — the rules read the
+    line without what is there only because of a rule's own right side). A prediction switches the mode at a period's
+    edge BEFORE firing what is due there: a 20s break due at the first instant of the hour before bed is not laid in it. A **5min** break is then cancelled only if a 15min break is at p, one already running there included
     (`fifteenAt`; user 2026-12-02: *"since the 15min break ends up at now line, the 5min break that also ends up at now
     line is canceled"*). One still locked just before p (the lock started behind the chip: due while already locked)
     is **not** cancelled: it starts at the line, the now line excluded from it (`consequences.md`; until 2026-12-04 it

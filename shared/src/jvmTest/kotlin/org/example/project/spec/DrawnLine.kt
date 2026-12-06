@@ -18,7 +18,7 @@ import org.example.project.spec.DefaultRulesOracle.Span
  * (App.kt's `displaySidePanels`); the walk is what it draws for any window the line's walk reaches.
  */
 internal object DrawnLine {
-    fun of(state: SchedulerState, now: Long, until: Long, tz: TimeZone, frozen: FrozenScreenBreaks? = null): DefaultRulesOracle.Line {
+    fun of(state: SchedulerState, now: Long, until: Long, tz: TimeZone, frozen: FrozenScreenBreaks? = null, past: DefaultRulesOracle.Past? = null): DefaultRulesOracle.Line {
         val env = SchedulerDomain.breakEnvironment(state, now, until, tz, frozen = frozen)
         val breaks =
             SchedulerDomain.screenBreakPanels(state.screenBreaks, now, until, env.periods, DynamicPeriods.MODE_AT_SCREEN, env.frozen)
@@ -59,6 +59,7 @@ internal object DrawnLine {
             lineRuns = drawn.filter { it.taskId != null && !it.isRestrictivePeriod && !it.screenBreak }.map { Span(it.startEpochMillis, it.endEpochMillis) } +
                 state.panels.filter { it.taskId != null }.flatMap { it.heldAtLine }.map { Span(it.startEpochMillis, it.endEpochMillis) },
             anyTask = planTasks.isNotEmpty() && state.automaticSchedule,
+            past = past,
         )
     }
 

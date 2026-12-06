@@ -25,6 +25,55 @@ Check here before assuming the code matches the docs.
   its engine only on exit. No stored shape changed. Deploy: none needed (test-visible only; ships with the next client
   rebuild).
 
+### Rules taken in from another device abandon the run they replace — 2026-12-06
+
+- `docs/scheduler/scheduler_requirements.md`: *"If the generator is called to run again while it is already running, the
+  previous run is cancelled"*. `SchedulerEngine.adoptRules` cancelled the run's job but left its generation current, so
+  a fill already inside its reduction finished, lost the compare-and-set to the adopted rules, and the view model reduced
+  it again — on those rules: a re-plan over the elected device's plan. It now calls `abandonRunningPlan()`, as every
+  other launch does. `AdoptionAbandonsTheRunInFlightTest` holds the fill inside its reduction, takes rules in, lets it go
+  before the engine's other coroutines run: without the fix two re-plans land on the adopted rules.
+- The rest of the generated-script part judged in `docs/scheduler_compliance.md`; open for the user: resuming a run
+  after a program sleep (every wake restarts it), the run's snapshot (it reads the live state), an unpinned block cut by
+  the next re-plan.
+
+### The rule engine reads the rules all at once, and "can be chosen" against every rule — 2026-12-06
+
+- Reading `default_scheduler_rules.md` with the rule engine (`ruleline/Timed.kt`, a port of
+  `C:\code\line_manager\scripts\timed.py`) against all four files of `docs/scheduler/` showed three gaps, fixed in the
+  reference first, then the golden regenerated and the port matched to it:
+  - **All at once** (requirements: "the rules hold all at once … directly or through other rules"): a decision was never
+    revisited, so a 5min break and a 15min break both rolled back to one lock's start were both kept (consequences.md:
+    "A 15min break moved to p removes any 5min break at p"). Now, once the sweep ends, an instance whose reason the line
+    does not keep is vetoed and the sweep reruns. "Keep" is read on the line the rules give *without* that instance:
+    a 15min break rolled back onto a 5min break by the lock that 5min break makes leaves both.
+  - **"where possible"** placed "1h before bed" over a user edit removing "no screen" (recording a contradiction);
+    it now places it only where it can be chosen.
+  - **"first x ≥ a for R"** checked only user edits and durations, so a break landed on a task its tree rule keeps off
+    "no screen"; "R can be chosen" now means breaking no rule, through the closure.
+- Golden: 14 of 250 random cases changed, each checked by hand; three fixed cases added (`scripts/ruleline-golden.py`).
+  The reference generates it in ~2 min instead of ~30 s (the counterfactual sweeps and the closure probes).
+- The app does not run this engine (only the optional seed `RuleEngineBridge`, off): what it draws is unchanged.
+
+### default_scheduler_rules.md asked of 10,000 random pasts — 2026-12-05
+
+- User: *"Make sure docs\scheduler\ is guaranteed to be strictly and mathematically satisfied."* `DefaultRulesFuzzTest`
+  lives a random past through the engine's own step (`stepScreenBreaks`) — screen sessions and locks of seconds to a
+  night, a device asleep through some locks — and judges the calendar drawn ahead with `DefaultRulesOracle`, which now
+  also reads the lived past (`Line.past`), so the first break of each kind ahead is checked against its anchor behind
+  the chip (it was not). 500 pasts in `jvmTest`; `-PspecSeeds=<n>` for more, `-PspecSeed=<n>` to trace one. Found and
+  fixed in `BreakMachine` (each fix changes what the calendar draws):
+  - a fresh account: the start state's "no screen" runs on through the first 20s break, so the first 5min and 15min
+    breaks fell 20 s early;
+  - a lock in the night read as the night from its start, its due dropped for good: back at a screen after less than
+    15 minutes, the 5min/15min break owed was never drawn (now pending until the lock has lasted 15 minutes);
+  - while a 20s break at the return runs into the night ahead, no pose is drawn at the chip;
+  - a 20s break was drawn at the first instant of the hour before bed (a prediction fired before switching mode);
+  - a pose due inside a running 5min or 15min break was not rolled back to it (seconds);
+  - a pose due exactly where a night starts was placed there: the left side's window is closed at t.
+  And in the fill: a line back at a screen inside a running pose is held on a task (the mode-1 branch now covers the
+  pose the line is in). Two tests that encoded the old answers follow the rules. No stored shape changed.
+
 ### An incoherent goal is ignored, not the whole scheduler — 2026-12-05
 
 - User: *"If one optimization goal is incoherent (for the presence ratio target they don't sum up to 1 for instance),

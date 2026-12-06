@@ -1408,10 +1408,27 @@ private fun present(vals: TimedLine, kind: String): IntervalSet {
     return out
 }
 
+/** A line as a key: what it holds, not which map holds it. */
+private fun content(vals: TimedLine): List<Triple<String, Rational, String>> =
+    vals.flatMap { (k, by) -> by.filter { it.value.isNotEmpty() }.map { (v, g) -> Triple(k, v, g.toString()) } }
+        .sortedWith(compareBy<Triple<String, Rational, String>>({ it.first }, { it.second }, { it.third }))
+
 private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val claims: List<Claim>, val now: Pos, val horizon: Pos) {
-    val placed = ArrayList<Placement>()
-    val contradictions = ArrayList<Contradiction>()
-    val decisions = ArrayList<TimedDecision>()
+    var placed = ArrayList<Placement>()
+    var contradictions = ArrayList<Contradiction>()
+    var decisions = ArrayList<TimedDecision>()
+
+    /** Instances whose reason the whole line does not keep ([run]). */
+    private var vetoed = HashSet<Instance>()
+
+    /** Inside the test of "where possible": its placements wait. */
+    private var choosing = false
+
+    /** (kind, value, s, the line) -> what "where possible" can choose there. */
+    private val chosen = HashMap<List<Any>, IntervalSet>()
+
+    /** The line -> where it breaks something ([breaks]). */
+    private val broken = HashMap<List<Any>, IntervalSet>()
     private val memo = ArrayList<Triple<Formula, TimedLine, IntervalSet>>()
 
     fun regionOf(f: Formula, vals: TimedLine): IntervalSet {
@@ -1537,10 +1554,11 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
 
     fun execute(node: Rhs?, env: Map<String, Pos>, vals: TimedLine, comp: Interval?, rule: TimedRule?): List<Out> = when (node) {
         null -> emptyList()
-        is Places -> node.items.map { p ->
+        is Places -> node.items.mapNotNull { p ->
             var s = where(p, env, vals, comp)
             if (node.clip) s = s - forbidden(p.kind, p.value)
-            if (node.possible) s = s - IntervalSet.upTo(now)
+            if (node.possible && choosing) return@mapNotNull null
+            if (node.possible) s = choosable(p.kind, p.value, s - IntervalSet.upTo(now), vals)
             Out(p.kind, p.value, s, node.clip)
         }
         is RAnd -> node.parts.flatMap { execute(it, env, vals, comp, rule) }
@@ -1565,6 +1583,59 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
             if (t.isInfinite) emptyList() else execute(node.body, env + (node.v to t), vals, comp, rule)
         }
         NoPlacement -> emptyList()
+    }
+
+    /** Where vals, closed by the rules, breaks a rule or contradicts a user edit. */
+    fun breaks(vals: TimedLine): IntervalSet = broken.getOrPut(listOf(choosing, content(vals))) { breaksUncached(vals) }
+
+    private fun breaksUncached(vals: TimedLine): IntervalSet {
+        val kept = contradictions
+        contradictions = ArrayList()
+        try {
+            close(vals, record = true)
+            var out = NONE_SET
+            for (c in contradictions) out = out or c.where
+            return out
+        } finally {
+            contradictions = kept
+        }
+    }
+
+    /**
+     * The positions of s where kind at value can be chosen (requirements: "R where possible" places R only at its
+     * positions where it can be chosen: R, with everything the rules then require because of it, on the line without
+     * breaking a rule). Each piece of s is put on the line alone, the other "where possible" placements left out while
+     * it is tried; where that breaks something it did not break before, the piece is cut there, or dropped when what
+     * breaks lies outside it.
+     */
+    fun choosable(kind: String, value: Rational, s: IntervalSet, vals: TimedLine): IntervalSet {
+        if (s.isEmpty) return s
+        val key = listOf(kind, value, s.toString(), content(vals))
+        return chosen.getOrPut(key) { choosableUncached(kind, value, s, vals) }
+    }
+
+    private fun choosableUncached(kind: String, value: Rational, s: IntervalSet, vals: TimedLine): IntervalSet {
+        choosing = true
+        try {
+            val before = breaks(vals)
+            var out = NONE_SET
+            val todo = ArrayDeque(s.intervals)
+            repeat(STEPS) {
+                if (todo.isEmpty()) return out
+                val piece = IntervalSet.of(todo.removeFirst())
+                val (after, refused) = addOn(vals, kind, value, piece)
+                val bad = (breaks(after) - before) or refused or (piece and forbidden(kind, value))
+                if (bad.isEmpty) {
+                    out = out or piece
+                } else {
+                    val rest = piece - bad
+                    if (rest != piece) todo.addAll(rest.intervals)
+                }
+            }
+            throw TimedError("'where possible' finds no choice in $STEPS steps")
+        } finally {
+            choosing = false
+        }
     }
 
     /**
@@ -1695,22 +1766,21 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
                     return t + ((touching.last().hi + Pos.EPS + Pos.EPS) - start)
                 }
             }
-            val before = vals
-            val after = close(addOn(before, kind, value, s).first)
-            for ((k2, by) in after) for ((v2, g) in by) {
-                val new = g - (before[k2]?.get(v2) ?: NONE_SET)
-                val bad = if (new.isNotEmpty()) new and forbidden(k2, v2) else NONE_SET
-                if (bad.isNotEmpty()) {
-                    val jump = (bad.sup() + Pos.EPS) - start
-                    return t + (if (jump > Pos.EPS) jump else Pos.EPS)
-                }
+            // R can be chosen when, with everything the rules then require because of it, it breaks no rule and no user
+            // edit (requirements: "first x ≥ a for R where C")
+            val (after, refused) = addOn(vals, kind, value, s)
+            val bad = (breaks(after) - breaks(vals)) or refused or (s and forbidden(kind, value))
+            if (bad.isNotEmpty()) {
+                val jump = (bad.sup() + Pos.EPS) - start
+                return t + (if (jump > Pos.EPS) jump else Pos.EPS)
             }
         }
         return t
     }
 
-    fun windowsHold(rule: TimedRule, env: Map<String, Pos>, vals: TimedLine, key: Instance): Boolean {
-        val own = placed.any { it.owner == key }
+    /** [ownPlaced]: whether vals holds what this instance placed (by default, whether it placed anything). */
+    fun windowsHold(rule: TimedRule, env: Map<String, Pos>, vals: TimedLine, key: Instance, ownPlaced: Boolean? = null): Boolean {
+        val own = ownPlaced ?: placed.any { it.owner == key }
         var excluded: TimedLine? = null
         for (w in rule.windows) {
             if (w.excludeSelf && own && excluded == null) excluded = line(without = key)
@@ -1728,8 +1798,66 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
         return true
     }
 
+    /**
+     * The sweep, then the whole line read again: an instance whose reason the line it ends in does not keep — its left
+     * side gone, or its windows not met by what the other rules placed — is vetoed and the sweep runs again without it
+     * (requirements: "the rules hold all at once": a rule reads the line that meets all of them, what the other rules
+     * place included, except what is there only because of its own right side).
+     */
     fun run(): TimedResult {
+        repeat(64) {
+            placed = ArrayList()
+            contradictions = ArrayList()
+            decisions = ArrayList()
+            val instances = sweep()
+            val vals = line()
+            val lost = HashSet<Instance>()
+            for ((key, ri) in instances) {
+                val (rule, iv) = ri
+                if (placed.none { it.owner == key }) continue
+                val comps = regionOf(rule.base, vals).intervals
+                if (iv === MINUS_INF_COMP) {
+                    if (comps.any { it.lo < now }) lost.add(key)
+                    continue
+                }
+                if (iv !in comps || !windowsHold(rule, env(iv), vals, key)) {
+                    // what is there only because of this instance's right side, through other rules too, is not read:
+                    // the line the rules give without it is (requirements: "directly or through other rules")
+                    val without = lineVetoing(vetoed + key)
+                    if (iv !in regionOf(rule.base, without).intervals || !windowsHold(rule, env(iv), without, key, ownPlaced = false)) lost.add(key)
+                }
+            }
+            if (lost.isEmpty()) return result()
+            vetoed.addAll(lost)
+        }
+        throw TimedError("the rules do not settle on one line")
+    }
+
+    /** The line the sweep gives with these instances vetoed (the evaluator's own state kept). */
+    private fun lineVetoing(veto: Set<Instance>): TimedLine {
+        val kept = listOf(placed, contradictions, decisions, vetoed)
+        placed = ArrayList()
+        contradictions = ArrayList()
+        decisions = ArrayList()
+        vetoed = HashSet(veto)
+        try {
+            sweep()
+            return line()
+        } finally {
+            @Suppress("UNCHECKED_CAST")
+            run {
+                placed = kept[0] as ArrayList<Placement>
+                contradictions = kept[1] as ArrayList<Contradiction>
+                decisions = kept[2] as ArrayList<TimedDecision>
+                vetoed = kept[3] as HashSet<Instance>
+            }
+        }
+    }
+
+    /** The instances decided, one at a time by increasing decision time: key -> (rule, interval). */
+    private fun sweep(): Map<Instance, Pair<TimedRule, Interval>> {
         val done = HashSet<Instance>()
+        val instances = LinkedHashMap<Instance, Pair<TimedRule, Interval>>()
         var ended = false
         for (step in 0 until STEPS) {
             val vals = line()
@@ -1745,7 +1873,7 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
                 for ((i, iv) in comps.withIndex()) {
                     val minus = iv === MINUS_INF_COMP
                     val key = if (minus) Instance(n, Pos.NEG_INF, Pos.NEG_INF) else Instance(n, iv.lo, right(iv))
-                    if (key in done) continue
+                    if (key in done || key in vetoed) continue
                     val env = env(iv)
                     var due: Pos
                     if (minus) {
@@ -1773,6 +1901,7 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
             val (key, due) = best.third
             val rule = rules.scheduling[n]
             done.add(key)
+            instances[key] = rule to iv
             val minus = iv === MINUS_INF_COMP
             decisions.add(TimedDecision(rule.label, if (minus) Pos.NEG_INF else iv.lo, if (minus) Pos.NEG_INF else right(iv), due))
             for (o in execute(rule.rhs, env(iv), vals, iv, rule)) {
@@ -1790,6 +1919,10 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
             }
         }
         if (!ended) throw TimedError("the sweep does not end")
+        return instances
+    }
+
+    private fun result(): TimedResult {
         val line = line(record = true)
         val out = placed.map { Placed(it.label, it.kind, it.value, it.where) }.toMutableList()
         var base: TimedLine = LinkedHashMap(baseLine)

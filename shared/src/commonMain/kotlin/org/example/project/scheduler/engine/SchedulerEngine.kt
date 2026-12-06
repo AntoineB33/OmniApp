@@ -3016,9 +3016,16 @@ class SchedulerEngine(
         )
     }
 
-    /** Take the elected device's rules in: what this device's own re-plan would have been, without the search. */
-    private fun adoptRules(rules: PeerMessage.Rules, keepHead: Boolean) {
-        progressivePlan?.cancel()
+    /**
+     * Take the elected device's rules in: what this device's own re-plan would have been, without the search.
+     *
+     * The run in flight is ABANDONED, not only cancelled (`docs/scheduler/scheduler_requirements.md`: *"the previous
+     * run is cancelled"*): a fill already inside its reduction finishes on the plan thread, loses the compare-and-set
+     * to the adopted rules, and the view model reduces its intent again — on the adopted rules. Only the generation
+     * stops that second reduction (`AdoptionAbandonsTheRunInFlightTest`, 2026-12-06).
+     */
+    internal fun adoptRules(rules: PeerMessage.Rules, keepHead: Boolean) {
+        abandonRunningPlan()
         lastRescheduleMillis = clock.nowMillis()
         val placements =
             rules.placements.map { p ->

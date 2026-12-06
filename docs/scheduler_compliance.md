@@ -1,0 +1,226 @@
+# Does the app satisfy `docs/scheduler/`? — the ledger
+
+Asked 2026-12-05 (*"Make sure docs\scheduler\ is guaranteed to be strictly and mathematically satisfied"*). Every
+non-empty line of the three files is a row: **R** = `scheduler_requirements.md`, **D** = `default_scheduler_rules.md`,
+**C** = `consequences.md`, numbered by line. `docs/scheduler/` itself is never edited here.
+
+**How a row is judged** (user 2026-12-06: *"make sure they are not isolated from the context"*): rows are grouped by the
+mechanism their sentences describe together. Each group lists the sentences that bound it (**read with**, from all
+three files), and a row's verdict is for its sentence **as those bound it** (`C22`: *"Read the sentences of the
+requirements together before calling one a flaw"*). A verdict says what would change it.
+
+**Verdicts:** ✅ satisfied (evidence given) · ❌ broken (evidence given) · ⚠️ needs the user's reading (the question is
+given; no smaller reading is chosen silently) · ⏳ not yet judged. Done = every row ✅.
+
+**Status: 0 of 163 rows ✅** (R 91, D 39, C 33) · 0 ❌ · 2 ⚠️ (R75, R76) · 20 satisfied on the drawing only (D13–D32,
+waiting on F) · the rest ⏳. Last updated 2026-12-06.
+
+**Scope and method, corrected 2026-12-06** (user: *"I don't think check each sentence separately is a good idea"*, and
+*"you didn't read docs\scheduler\consequences.md?"*): the scope is **all four files** of `docs/scheduler/` —
+`default_scheduler_rules_english_draft.md` was missing from the rows below. They are read as one system, a mechanism at
+a time; a disagreement with `consequences.md` means the reading of the other files is wrong (it adds no information).
+The tables further down stay as the coverage index; the verdicts are given per mechanism, in the sections that follow.
+
+### The rule language (requirements 35–49, the default rules) — engine, 2026-12-06
+
+`ruleline/Timed.kt` (port of `C:\code\line_manager\scripts\timed.py`) reads every line of the rules file. Fixed in the
+reference, then the port (`CHANGELOG.md` 2026-12-06): the rules read all at once (C13, and its reverse through other
+rules), "where possible" and "first x … R can be chosen" against every rule. **The app does not run this engine**: what
+the calendar draws is still judged by the hand-copied `spec/DefaultRulesOracle.kt`. Open: whether the sleep formula fits
+the syntax; whether `BreakMachine` handles C13, "where possible" and the tree rules as the engine now does; the user's
+edits as edits (order, newer wins, an older one applying again — requirements 103–105) are not modelled by the engine.
+
+### The generated script (requirements 73–81, read with 83–92, 96–106, 114–115) — 2026-12-06
+
+The model in the app: **the line** = the calendar's panels and records, and the breaks banked; **the generator** = a plan
+run (`SchedulerEngine.runProgressiveStages`), publishing stage by stage; **the generated script** = the stored plan (with
+its repeating part, `ScheduleCycle`), and the breaks recomputed from the line at each draw (the user's reading of
+R75/R76: a pure function of the line counts, *"if it is the generated script that satisfies all the constraints and
+reach for the optimization goals nearly instantly"*).
+
+| What | Verdict | Evidence / question |
+| --- | --- | --- |
+| R79 "the previous run is cancelled" — another device's rules taken in | ✅ fixed 2026-12-06 | `adoptRules` cancelled the run's job without abandoning its generation: a fill inside its reduction lost the compare-and-set to the adopted rules and the view model reduced it again, on them — a re-plan over the rules just taken in. Now `abandonRunningPlan()`. `AdoptionAbandonsTheRunInFlightTest` fails without the fix (`run Replan` twice after the adoption), passes with it |
+| R79 — every other launch | ✅ | `dispatchProgressivePlan` and `planHeld` cancel first; the calendar-horizon watcher starts nothing while a run is active |
+| R79 the start state: "run the generator once as soon as possible" | ✅ | a fresh account runs at once where the next 10 s hold a fillable gap, else after the 2 s debounce (server quota) |
+| R77 never change the left of the chip | ✅ (read) | `fillScheduleUninstrumented` keeps every panel ended at the line; a panel the line is inside keeps its elapsed head, only the tail is re-planned |
+| R73 who writes the line | ✅ (read) | plan runs, adopted rules, the unrolled cycle = the script; presses, timers, edits = the user; mode switches and screen-state records = mode rules; a run cut at a device sleep found on wake = what the chip met moving continuously (R3); the server's Inactivity bands = syncing (R126). No other writer found |
+| R81 resume a run after a program sleep | ❌ / ⚠️ | at every wake the engine walks the line over the sleep and then asks a new plan from scratch (`sweepNowLineTo` → `requestReschedule`), cancelling the run in flight. R79 allows a restart when the generator is called again — but it is called at every wake, so nothing ever resumes. **Question:** must the run in flight resume (and be restarted only when the wake changed what it plans for)? |
+| R115 the run's snapshot of the line and the chip | ⚠️ | a run reads the live state and the clock at every stage, not a snapshot taken when it started. A rule change abandons it anyway, so the difference is time passing, records banked and device state. **Question:** is this a departure, or the same answer? |
+| R78 never remove an element the user added | ⚠️ | blocks the user places are pinned; one the user UNPINS is cut by the next re-plan (`fillScheduleUninstrumented`: "unpinning is what makes the scheduler stop seeing it"). **Question:** is unpinning the user's edit removing it, or must it stay? |
+| R75/R76 the breaks drawn ahead are a script | ⏳ | the stability property — drawn at t₁, lived as drawn to t₂, drawn again: the same after t₂ — is not tested yet |
+
+---
+
+## A. The line, its elements, the chip
+
+Rows: R1, R3, R4, R6–R10, R12, R14, R16–R23 · **Read with:** R39 (±∞), R64, C23 (undefined concepts limit nothing),
+C30 (a discrete optimizer wrapped in a real line is allowed), C17.
+
+| Row | Verdict | Evidence / question |
+| --- | --- | --- |
+| R1 | ⏳ | |
+| R3 | ⏳ | the continuous chip after a sleep: `FrozenScreenBreaks.lineMillis`, `catchUpAfterNotRunning` to read |
+| R4, R6–R10 | ⏳ | element types, percentages, one type once per position |
+| R12 | ⏳ | modes, finitely many transitions, given externally |
+| R14, R16–R23 | ⏳ | percentage rules: where (if anywhere) the app has them |
+
+## B. The rule language and how a set of rules is read
+
+Rows: R25–R27, R29–R33, R35–R49, R53, R54, R56, R57, R59, R61, R64, R71 · **Read with:** C6, C20, C22, C23, C26, C27,
+C32 (an ultra-fast engine for the default rules and an unoptimized one for user rules satisfies the requirements),
+D1–D42 (the one rule set the app must run fast).
+
+| Row | Verdict | Evidence / question |
+| --- | --- | --- |
+| R25–R49 | ⏳ | the app's default-rule engine is hand-written (`BreakMachine`, the fill); `scheduler/ruleline/` is the formal engine, not run by the app (only an optional seed, `RuleEngineBridge.search`, off by default). C32 allows the split only if the formal one runs user rules at all |
+| R43 | ⏳ | rules read all at once, each without its own placement: the checker's reading (`DefaultRulesOracle` header) |
+| R44 | ⏳ | `reserved:` is about the generated script: depends on F |
+| R53–R61 | ⏳ | or tie-breaker, ε / δ |
+| R64, R71 | ⏳ | infinities; refusing an unsatisfiable rule set |
+
+## C. Determinism
+
+Rows: R51 · **Read with:** R83 (q), R89, C24, `docs/invariants/scheduler.md` § *The best score* ("plans may differ per
+device").
+
+| Row | Verdict | Evidence / question |
+| --- | --- | --- |
+| R51 | ⏳ | same input + logic + resources ⇒ same result, randomness only in optimization |
+
+## D. Modes and the mode rules at the chip
+
+Rows: R66, R68, R69, R121–R124, R127 · **Read with:** D9, D10, D12, D34, C5, C9, C19, C28 (the mode can combine every
+device), R96 (mode switches are user edits that win), R114.
+
+| Row | Verdict | Evidence / question |
+| --- | --- | --- |
+| R66, R68, R69 | ⏳ | a mode rule acts only at the chip |
+| R121–R124 | ⏳ | the four elements at the chip, from every logged-in device |
+| R127 | ⏳ | |
+
+## E. Who writes the line
+
+Rows: R73, R77, R78 · **Read with:** R66 (mode rules: at the chip only), R75, R79, R96, R103–R106 (the user's edits),
+R114 (calculations are instantaneous), R115, R117 (memory managers), R126 (syncing may correct the past), C25 (the past
+always satisfies), C27 (user edit, mode rule or generated script let the element rules act), C34.
+
+Writers found so far (2026-12-06; to be classified against the five R73 allows, as bounded above):
+
+- the engine's own dispatches (`SchedulerEngine.kt`): `RefreshSchedule`, `ExtendSchedule`, `AdoptScheduleRules`
+  (publish a plan), `SwitchTpMode` (on a mode change), `AdvanceSchedule` (banks elapsed runs as records),
+  `ReportDeviceSleep` (cuts the run in progress at a sleep found on wake), `MaterializePastSleep` (keeps the planned
+  sleep the away line passed through), `RecordAtScreenCrossing` (a period given way to a line at a screen),
+  `SettleWorkUnderMovedBreak` (after the user moves a break), `RecordConductedBreak` (at the user's press),
+  `ForceTaskSwitch` / `RulesAlternative` (the user's press), `TimerRang`, `MadeIn`, `RecordNotification`;
+- the break machine's banked record (`SchedulerDomain.stepScreenBreaks`), written as the line moves;
+- the server's `derive_pauses` (past Inactivity bands, from every device's sessions) — R73's "syncing between devices"
+  and R126 likely allow it;
+- the breaks ahead are computed when the calendar draws (`App.kt` → `SchedulerDomain.screenBreakPanels` →
+  `BreakMachine.predictExpected`), not stored: see F.
+
+| Row | Verdict | Evidence / question |
+| --- | --- | --- |
+| R73 | ⏳ | classify every writer above |
+| R77 | ⏳ | the fill keeps what is behind the chip? (`fillScheduleUninstrumented`, `isRegeneratedPanel`) |
+| R78 | ⏳ | user elements never removed: `isRegeneratedPanel` (`SchedulerDomain.kt:5582`) keeps non-auto panels; a user run HIDDEN under a banked break (`SettleWorkUnderMovedBreak`, `HiddenPanel`) to judge against R105 |
+
+## F. The generated script and the rules generator
+
+Rows: R75, R76, R79, R81, R83, R115 · **Read with:** R44, R73, R77, R78, R86–R92 (the two schedulers are generators,
+C29), R114, C3, C4, C24, C25, C33.
+
+| Row | Verdict | Evidence / question |
+| --- | --- | --- |
+| R75, R76 | ⏳ | **The user's reading (2026-12-06):** what the app computes from the line, the mode and the rules — the breaks recomputed at each draw (R114: an instantaneous calculation), the fill's stored plan for the tasks — counts as the generated script, *"of course if it is the generated script that satisfies all the constraints and reach for the optimization goals nearly instantly"*. So these rows are ✅ only when both hold, for the breaks AND the plan: (1) every constraint (groups L, E, I) and (2) the goals (D7) reached for nearly instantly (C4: no fixed limit, but the display must not wait on it). Evidence so far: (1) for the breaks drawn, `DefaultRulesFuzzTest` / `specCheck`; (2) not measured yet. |
+| R79 | ⏳ | first part: the start state as one instruction to run the generator — to read. "If the generator is called to run again while it is already running, the previous run is cancelled and the new one starts": ✅ candidate — `SchedulerEngine.kt` `abandonRunningPlan()` cancels the run in flight before each launch (`runProgressiveStages`); to confirm every launch path goes through it |
+| R81 | ⏳ | resuming a run after a program sleep: nothing found yet that resumes (a wake seems to re-plan from scratch) — to read |
+| R83 | ⏳ | q: `docs/invariants/scheduler.md`, the run's work budget |
+| R115 | ⏳ | a run's snapshot of the line and the chip at its start; a published script applied without reverting the display |
+
+## G. The two schedulers and their paces
+
+Rows: R85–R87, R89, R91, R92 · **Read with:** R83, C4 ("almost instantly" has no time limit), C24, C29, C32, C33.
+
+| Row | Verdict | Evidence / question |
+| --- | --- | --- |
+| R85–R87 | ⏳ | instantaneous scheduler over `i_c` / `i_r` (every open calendar's window); big scheduler to ∞ |
+| R89 | ⏳ | progressive publishing; `t_def` pace (10 s, then +10 min per 10 s); the big scheduler never changes [now, t_def] |
+| R91, R92 | ⏳ | the default rules keep both paces; "ultra optimized" |
+
+## H. The probability finder
+
+Rows: R94 · **Read with:** R83, C3.
+
+| Row | Verdict | Evidence / question |
+| --- | --- | --- |
+| R94 | ⏳ | |
+
+## I. The user's edits
+
+Rows: R96–R100, R103–R111 · **Read with:** R73, R78, R114, D41, D42, C7, C13, C18 (the start state is not a user edit),
+C27.
+
+| Row | Verdict | Evidence / question |
+| --- | --- | --- |
+| R96–R100 | ⏳ | edits win; fewest older elements changed; refused with a pop-up when not computable in reasonable time |
+| R103–R105 | ⏳ | the line from every edit in order; newer wins; an older edit applies again when the contradiction goes |
+| R106–R111 | ⏳ | a rule's consequence of an edit leaves with its reason |
+
+## J. Instantaneous calculation, and memory
+
+Rows: R114, R115 (also F), R117 · **Read with:** R73, R89, C24.
+
+| Row | Verdict | Evidence / question |
+| --- | --- | --- |
+| R114 | ⏳ | a slow edit shown as if instantaneous, the display going on meanwhile |
+| R117 | ⏳ | deteriorating the least useful data first; pop-ups offering alternatives |
+
+## K. Syncing and collected information
+
+Rows: R126, R127 · **Read with:** R73, C28, C34.
+
+| Row | Verdict | Evidence / question |
+| --- | --- | --- |
+| R126 | ⏳ | retroactive correction from another device's data |
+
+## L. The default rules
+
+Rows: D1–D5, D7, D9, D10, D12–D42 · **Read with:** R36–R49 (how they are read), R66, R121–R124, C5–C21, C34; F (who
+places a reserved element).
+
+What is established (2026-12-05): the breaks, the periods and the plan the calendar DRAWS satisfy D12–D39 as the
+independent checker reads them (`spec/DefaultRulesOracle.kt`, its readings in its header): 10,000 random pasts
+(`DefaultRulesFuzzTest`), four fixed cases (`DefaultRulesOnDefaultAccountTest`), the release account over 48 h
+(`:shared:specCheck`). That is about the drawing only — not who wrote it (E, F), not D39's "the generated script places
+E only where …" (F), not the goals beyond "a line at a screen is on a task".
+
+**Open, 2026-12-06 — one `specCheck` red not reproduced.** At 12:00:40 (release account, a 5min break the live app was
+running drawn 12:00:33–12:05:33 at the line) the checker found the next 20s break of the chain drawn 14 s late (due
+12:20:33, drawn 12:20:47; every later one chained right from it). The rerun at 12:10 was green; the copy it read was
+overwritten, so the moment cannot be replayed. Two readings of where the line was, 14 s apart, anchored the drawing and
+the chain. Not known whether HEAD before the 2026-12-05 `BreakMachine` changes does the same. To find: a fixed-now case
+with a 5min/15min break taken at the line and a record written a few seconds before the plan (`DefaultRulesFuzzTest`
+does not draw a break in progress at the line).
+
+| Row | Verdict | Evidence / question |
+| --- | --- | --- |
+| D1–D5 | ⏳ | the givens: tasks, tree rules, sleep formula, presence ratios, minimum times |
+| D7 | ⏳ | goals: `minimize "inactivity"` ≫ (presence ratios, minimum times) — the score (`docs/scheduler_score.md`) |
+| D9, D10, D12 | ⏳ | Locked; the chip; "no screen" ↔ … |
+| D13–D32 | ✅ on the drawing (D16–D32 as read by the checker) · ⏳ on the mechanism (F) | `DefaultRulesFuzzTest`, `specCheck`; the readings in `DefaultRulesOracle`'s header are the user's to overrule |
+| D33–D37 | ⏳ | implications to "no screen" / "not on …" |
+| D38 | ⏳ | "1h before bed" before each sleep "where possible" — checked on the drawing |
+| D39 | ⏳ | reserved — depends on F |
+| D40 | ⏳ | "inactivity" ↔ no Tasks |
+| D41, D42 | ⏳ | the start state: Locked and inactivity on (−∞, +∞), not a user edit — the fresh-start fix of 2026-12-05 |
+
+## M. `consequences.md`
+
+C1–C34 are answers the requirements already imply (C1): each is read with the group named here and judged by it, never
+as an extra rule. C3, C4, C22–C24, C30–C33: reading rules, applied to every group. C5–C21, C34: L. C25, C27: E. C28: D.
+C29: F, G.
+
+| Row | Verdict | Evidence / question |
+| --- | --- | --- |
+| C1–C34 | ⏳ | judged with their group |

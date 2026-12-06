@@ -191,6 +191,9 @@ tasks.whenTaskAdded {
 // A test run makes no sound and shows no notification (`TestAudio`); what it would have played is written here.
 tasks.withType<Test>().configureEach {
     systemProperty("omniapp.silentAudio", layout.buildDirectory.file("silenced-audio.log").get().asFile.path)
+    // `DefaultRulesFuzzTest` on one seed, its whole drawing printed (`-PspecSeed=<n>`).
+    providers.gradleProperty("specSeed").orNull?.let { systemProperty("omniapp.specSeed", it) }
+    providers.gradleProperty("specSeeds").orNull?.let { systemProperty("omniapp.specSeeds", it) }
 }
 
 // `checkChange`'s longest step: the suite in several test JVMs at once — a quarter of the cores, at most four

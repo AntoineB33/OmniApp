@@ -1334,6 +1334,19 @@ def main_timed():
         return {"set": "extra", "items": items, "claims": claims, "now": now, "horizon": now + T.choice([100, 300])}
 
     cases = [default_case() for _ in range(CASES // 2)] + [extra_case() for _ in range(CASES // 3)]
+    # Two fixed cases (2026-12-06), after the random ones so these keep their draws. The rules hold all at once: a
+    # 15min break moved to the start of a short lock removes the 5min break moved there before it (consequences.md:
+    # "A 15min break moved to p removes any 5min break at p"). "where possible" places the hour before bed only where
+    # it can be chosen: not where the user removed the "no screen" it requires.
+    lock = ["no computer unlocked", "no phone unlocked"]
+    cases.append({"set": "default", "now": -H, "horizon": 4 * H, "claims": [],
+                  "items": [(k, -28 * 60, 0, 100) for k in lock] + [("5min break", 50 * 60, 55 * 60, 100)] + [(k, 113 * 60, 123 * 60, 100) for k in lock]})
+    cases.append({"set": "default", "now": 0, "horizon": 20 * H, "claims": [("no screen", 34200, 10 * H, None)],
+                  "items": [("sleep", 10 * H, 18 * H, 100)]})
+    # The reverse: a 15min break rolled back onto a 5min break by the lock that 5min break makes is there only because
+    # of the 5min rule's right side, through other rules: both stay (requirements: "directly or through other rules").
+    cases.append({"set": "default", "now": 0, "horizon": 2 * H, "claims": [],
+                  "items": [("15min break", -4803, -3903, 100), ("no screen", -4803, -3903, 100), ("5min break", -617, -317, 100), ("no screen", -617, -317, 100)]})
     out = []
     for c in cases:
         rules = {"default": default, "tasks": tasks}.get(c["set"], extra)

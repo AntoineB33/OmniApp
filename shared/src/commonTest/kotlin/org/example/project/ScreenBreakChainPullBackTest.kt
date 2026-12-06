@@ -163,20 +163,23 @@ class ScreenBreakChainPullBackTest {
         val lock = listOf(Span(line, 90 * MIN))
         val s = BreakMachine.initial(line, specs).copy(active = running, stretchStart = 65 * MIN, dues = mapOf(DynamicPeriods.LABEL_5MIN to listOf(60 * MIN)))
         assertEquals(null, BreakMachine.dueOf(s, DynamicPeriods.LABEL_5MIN, lock, specs))
-        // No lock at t: no roll back, so nothing checks the 15min break — the 5min break starts at the line.
-        assertEquals(line, BreakMachine.dueOf(s, DynamicPeriods.LABEL_5MIN, emptyList(), specs))
+        // No device lock at t: the running 15min break is Locked itself (user 2026-12-05), so the roll back still reaches
+        // it, and the 5min break is cancelled all the same (until 2026-12-05 it started at the line).
+        assertEquals(null, BreakMachine.dueOf(s, DynamicPeriods.LABEL_5MIN, emptyList(), specs))
     }
 
     @Test
     fun a_fresh_start_is_locked_since_minus_infinity() {
         // `default_scheduler_rules.md` *"start"*: every device locked on (−∞, +∞), and the 20s break's `i` = −∞. A first
-        // moment at a screen: a 20s break at once, a 5min break an hour on, a 15min one two hours on.
+        // moment at a screen: a 20s break at once, which the stretch of "no screen" from −∞ runs on through — a 5min break
+        // an hour after it ends, a 15min one two hours after (2026-12-05: not after the first moment, 20 s early).
         val t0 = 1_700_000_000_000L
         val step = SchedulerDomain.stepScreenBreaks(SchedulerDomain.DEFAULT_SCREEN_BREAKS, null, t0, emptyList(), MODE_AT_SCREEN)
         assertEquals(listOf(DynamicPeriods.LABEL_20S to t0), step.events.filterIsInstance<Event.Started>().map { it.label to it.startMillis })
-        val dues = BreakMachine.duesOf(step.record.machine!!)
-        assertEquals(listOf(t0 + HOUR), dues[DynamicPeriods.LABEL_5MIN])
-        assertEquals(listOf(t0 + 2 * HOUR), dues[DynamicPeriods.LABEL_15MIN])
+        val next = SchedulerDomain.stepScreenBreaks(SchedulerDomain.DEFAULT_SCREEN_BREAKS, step.record, t0 + MIN, emptyList(), MODE_AT_SCREEN)
+        val dues = BreakMachine.duesOf(next.record.machine!!)
+        assertEquals(listOf(t0 + 20 * SEC + HOUR), dues[DynamicPeriods.LABEL_5MIN])
+        assertEquals(listOf(t0 + 20 * SEC + 2 * HOUR), dues[DynamicPeriods.LABEL_15MIN])
         // A first moment locked: the 20s break is held, and no pose is due while the lock from −∞ goes on.
         val locked = SchedulerDomain.stepScreenBreaks(SchedulerDomain.DEFAULT_SCREEN_BREAKS, null, t0, emptyList(), MODE_AWAY)
         assertEquals(DynamicPeriods.LABEL_20S, locked.record.machine!!.drag?.label)
