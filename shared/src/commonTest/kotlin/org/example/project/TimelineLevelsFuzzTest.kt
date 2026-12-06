@@ -169,9 +169,10 @@ class TimelineLevelsFuzzTest {
             fun moved(stack: List<Placed>, panel: TaskPanel, to: Set<Int>, share: Boolean): List<Placed> {
                 val old = allSlotsOf(t0, panel)
                 val shift = to.min() - old.min()
-                return stack.map {
-                    if (it.block != panel.tmBlockId) it
-                    else it.copy(
+                // `docs/scheduler/`: *"the newer one wins"* — the block positioned is the newest edit: top of the stack.
+                val (mine, others) = stack.partition { it.block == panel.tmBlockId }
+                return others + mine.map {
+                    it.copy(
                         // Moved, both ends by as much: the whole block moves. Resized: the piece is its new span.
                         slots = if (shift != 0 && to.size == old.size) it.slots.mapTo(HashSet()) { s -> s + shift } else it.slots - old + to,
                         share = it.what.startsWith("task:") && share,

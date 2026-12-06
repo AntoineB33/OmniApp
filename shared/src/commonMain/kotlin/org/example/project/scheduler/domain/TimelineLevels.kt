@@ -15,8 +15,8 @@ import org.example.project.scheduler.model.TaskTimeRange
  * original place, the state of the line is the same as before the move."* — the model of `line_manager.py`: the
  * elements stacked in the order they were placed, the rules read off that stack, never written into it.
  *
- * The blocks a hand placed each stand on a level ([TaskPanel.tmLevel]), given once, when the block is placed: above
- * every block there is ([placed]); a move keeps it. [settle] is the overlap: the blocks are applied from the highest
+ * The blocks a hand placed each stand on a level ([TaskPanel.tmLevel]), given when the block is placed, above every
+ * block there is ([placed]), and again whenever a hand moves, resizes or shares it ([raised]): the newest edit wins. [settle] is the overlap: the blocks are applied from the highest
  * level down, and the part of one that cannot share its stretch with what is already applied is HIDDEN ([HiddenPanel])
  * rather than cut away — so it is back the moment what stood over it has gone. Nothing is ever destroyed by placing a
  * block, and nothing about the stack depends on where a block has been.
@@ -27,8 +27,8 @@ import org.example.project.scheduler.model.TaskTimeRange
  * period says nothing new, so that part of it is hidden too (*"the included block loses its blue/orange outlines"*).
  * The same holds of a task panel under a panel of its own task. And a task panel above another task's panel hides it
  * unless it was positioned to share the width (Shift, [TaskPanel.tmShare]); two on ONE level — every panel placed
- * before the levels existed — go on sharing the width. Which of the two is above is the order they were placed in: a
- * task panel dragged onto one placed after it goes under it.
+ * before the levels existed — go on sharing the width. Which of the two is above is the order of the edits that
+ * positioned them: a task panel dragged onto another goes over it (`docs/scheduler/`: *"the newer one wins"*).
  *
  * The bottom level is the scheduler's: what it lays is derived around the timeline this leaves, by every fill, so it
  * needs no piece kept here. Pure — the reducer's calendar commit is the one caller.
@@ -53,12 +53,9 @@ object TimelineLevels {
 
     /**
      * [panels] with the block [id] — one a hand has just PLACED — on a level above every other block there is, shown
-     * or hidden, wherever it stands. The levels are the order the blocks were placed in (`line_manager.py`'s z-index,
-     * fixed at creation), so a block that is MOVED keeps the level it was given and this is never asked of it:
-     * *"If the user moves some elements, then moves them back to
-     * their original place, the state of the line is the same as before the move"*, which a block raised over what it
-     * was moved onto could not be. Above EVERY block, not only the ones it overlaps: moved later onto a block placed
-     * before it, it stays above that one too.
+     * or hidden, wherever it stands: the newest edit wins (`docs/scheduler/scheduler_requirements.md`). A block a hand
+     * later moves, resizes or sets to share is the newest edit again ([raised]). Above EVERY block, not only the ones
+     * it overlaps.
      */
     fun placed(panels: List<TaskPanel>, hidden: List<HiddenPanel>, id: String): List<TaskPanel> {
         val block = panels.firstOrNull { it.id == id }?.takeIf(::participates) ?: return panels
@@ -67,6 +64,36 @@ object TimelineLevels {
         for (piece in hidden) if (!piece.record && piece.panel.tmBlockId != id) top = maxOf(top, piece.panel.tmLevel)
         if (block.tmLevel == top + 1) return panels
         return panels.map { if (it.id == id) it.copy(tmLevel = top + 1) else it }
+    }
+
+    /**
+     * [panels] and [hidden] with every piece of the block [blockId] — shown or hidden — on one level above every other
+     * block there is. A block a hand has just MOVED, RESIZED or set to share the width: `docs/scheduler/scheduler_requirements.md`,
+     * *"The line is computed from all the user's edits, kept in the order they were made … Where edits contradict each
+     * other … the newer one wins"* — the edit that positions a block is the newest of all, so it is above every block
+     * placed or positioned before it. The very lists where the block is already alone on the top level.
+     */
+    fun raised(panels: List<TaskPanel>, hidden: List<HiddenPanel>, blockId: String): Settled {
+        var top = 0
+        var mine = Int.MIN_VALUE
+        var alone = true
+        for (p in panels) if (participates(p)) {
+            if (p.tmBlockId == blockId) mine = maxOf(mine, p.tmLevel) else top = maxOf(top, p.tmLevel)
+        }
+        for (h in hidden) if (!h.record) {
+            if (h.panel.tmBlockId == blockId) mine = maxOf(mine, h.panel.tmLevel) else top = maxOf(top, h.panel.tmLevel)
+        }
+        for (p in panels) if (participates(p) && p.tmBlockId == blockId && p.tmLevel != top + 1) alone = false
+        for (h in hidden) if (!h.record && h.panel.tmBlockId == blockId && h.panel.tmLevel != top + 1) alone = false
+        if (mine == Int.MIN_VALUE || alone) return Settled(panels, hidden)
+        val level = top + 1
+        return Settled(
+            panels.map { if (participates(it) && it.tmBlockId == blockId && it.tmLevel != level) it.copy(tmLevel = level) else it },
+            hidden.map { h ->
+                if (h.record || h.panel.tmBlockId != blockId || h.panel.tmLevel == level) h
+                else h.copy(panel = h.panel.copy(tmLevel = level))
+            },
+        )
     }
 
     /**

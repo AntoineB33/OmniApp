@@ -22,16 +22,15 @@ import org.example.project.scheduler.state.SchedulerState
 import org.example.project.time.AppClock
 
 /**
- * *
- * *"If the user adds an element, then removes it, the state of the line is the same as before the addition. If the
- * user moves some elements, then moves them back to their original place, the state of the line is the same as before
- * the move."*
+ * `docs/scheduler/scheduler_requirements.md`: *"The line is computed from all the user's edits, kept in the order they
+ * were made … Where edits contradict each other, directly or through the rules, the newer one wins. An older edit gives
+ * way only where, and as long as, it contradicts newer ones"*, with `docs/scheduler/calendar_requirements.md`'s removal.
  *
- * The model is `line_manager.py`'s: the elements are stacked in the order they were placed (a z-index fixed at
- * creation, [TimelineLevels.placed]), a block moves whole ([TimelineLevels.carried]), and the rules are read off that
- * stack. Asked here of random calendars, at random, and then of the three things a move leaves behind it that are not
- * the stack: the hole rule's fill behind the line, an occurrence taken out of a repeating period, a night taken out of
- * the Sleep schedule.
+ * The blocks are stacked in the order of the edits that positioned them ([TimelineLevels.placed],
+ * [TimelineLevels.raised]), a block moves whole ([TimelineLevels.carried]), and the rules are read off that stack.
+ * Asked here of random calendars, at random, and then of the three things a move leaves behind it that are not the
+ * stack: the hole rule's fill behind the line, an occurrence taken out of a repeating period, a night taken out of the
+ * Sleep schedule.
  */
 class ManualEditingTest {
     private val MIN = 60_000L
@@ -102,6 +101,15 @@ class ManualEditingTest {
         val hiddenWork = s.hiddenPanels.filter { it.record }.map { Triple(it.panel.taskId, it.panel.startEpochMillis, it.panel.endEpochMillis) }.sortedBy { it.toString() }
         return listOf(blocks, others, records, hiddenWork, s.sleep?.skippedWakeEpochDays, s.sleep?.skippedBeforeBedEpochDays)
     }
+
+    /** Where each block stands, whole — its pieces shown and hidden together — and whether it shares the width. */
+    private fun blockSpans(s: SchedulerState): Map<String, Pair<List<TaskTimeRange>, String>> =
+        (s.panels.filter(TimelineLevels::participates) + s.hiddenPanels.filterNot { it.record }.map { it.panel })
+            .groupBy { it.tmBlockId }
+            .mapValues { (_, pieces) ->
+                SchedulerDomain.mergeOccupied(pieces.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }) to
+                    (whatOf(pieces.first()) + if (pieces.first().tmShare) " shared" else "")
+            }
 
     /** A random calendar of blocks laid, moved, resized and removed, ahead of the line. */
     private fun randomCalendar(random: Random, t0: Long, steps: Int): SchedulerState {
@@ -194,18 +202,26 @@ class ManualEditingTest {
             if (random.nextBoolean()) back.reverse()
             // (A block wholly hidden by the other one's move cannot be taken by the hand: nothing to ask of it.)
             for ((block, shift) in back) if (!drag(block, shift)) return@withClock
-            assertEquals(before, line(s), told("moved ${moving.map { it.tmBlockId }} and back"))
+            // `docs/scheduler/scheduler_requirements.md` (the rule "moved back, the line is what it was" left it on
+            // 2026-11-12): "the newer one wins" — every block stands where it stood, whole, and the ones put back are
+            // the newest edits, on top in the order they were put back.
+            assertEquals(blockSpans(start), blockSpans(s), told("moved ${moving.map { it.tmBlockId }} and back: a block is not where it was"))
+            val top = (s.panels.filter(TimelineLevels::participates).map { it.tmBlockId to it.tmLevel } +
+                s.hiddenPanels.filterNot { it.record }.map { it.panel.tmBlockId to it.panel.tmLevel })
+                .groupBy({ it.first }, { it.second }).mapValues { (_, l) -> l.max() }
+                .entries.sortedBy { it.value }.map { it.key }.takeLast(back.size)
+            assertEquals(back.map { it.first }, top, told("moved ${moving.map { it.tmBlockId }} and back: the blocks put back are not on top"))
         }
     }
 
     @Test
-    fun added_then_removed_or_moved_then_moved_back_the_line_is_what_it_was() {
+    fun added_then_removed_or_moved_then_moved_back() {
         for (seed in 1..400) live(seed)
     }
 
     @Test
-    fun a_block_moved_away_and_back_is_where_it_was_in_the_stack() {
-        // `line_manager.py`'s third proof: X then Y laid on one spot, Y on top; X moved away and back — Y stays on top.
+    fun a_block_moved_away_and_back_is_the_newest_edit() {
+        // X then Y laid on one spot, Y on top; X moved away and back is the newest edit, so X is on top.
         val t0 = (1_800_000_000_000L / DAY) * DAY
         withClock(t0 - DAY) {
             var s = account()
@@ -223,12 +239,16 @@ class ManualEditingTest {
             assertTrue(away.hiddenPanels.isEmpty())
             val y = away.panels.single { it.taskId == s.task("A") }
             val back = SchedulerReducer.reduce(away, SchedulerIntent.UpdateTaskPanel(y.id, y.taskId, y.title, t0 + 10 * HOUR, t0 + 12 * HOUR, pins))
-            assertEquals(listOf(10L to 11L), shownOf(back, "A"), "B, placed after A, is still above it")
-            assertEquals(before, line(back))
-            // And dragged onto B from elsewhere, A goes under it: the levels are the order the blocks were placed in.
+            // `docs/scheduler/scheduler_requirements.md`: "the newer one wins" — put back, A is the newest edit, over B.
+            assertEquals(listOf(10L to 12L), shownOf(back, "A"), "A, put back after B was placed, is above it")
+            assertEquals(listOf(12L to 13L), shownOf(back, "B"))
+            // And dragged onto B from elsewhere, A goes over it, B back whole once A leaves.
             val onto = SchedulerReducer.reduce(away, SchedulerIntent.UpdateTaskPanel(y.id, y.taskId, y.title, t0 + 11 * HOUR, t0 + 13 * HOUR, pins))
-            assertEquals(emptyList(), shownOf(onto, "A"))
-            assertEquals(listOf(11L to 13L), shownOf(onto, "B"))
+            assertEquals(listOf(11L to 13L), shownOf(onto, "A"))
+            assertEquals(emptyList(), shownOf(onto, "B"))
+            val z = onto.panels.single { it.taskId == s.task("A") }
+            val off = SchedulerReducer.reduce(onto, SchedulerIntent.UpdateTaskPanel(z.id, z.taskId, z.title, t0 + 20 * HOUR, t0 + 22 * HOUR, pins))
+            assertEquals(listOf(11L to 13L), shownOf(off, "B"))
         }
     }
 

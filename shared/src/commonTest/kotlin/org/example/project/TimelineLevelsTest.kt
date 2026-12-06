@@ -196,6 +196,27 @@ class TimelineLevelsTest {
     }
 
     @Test
+    fun a_block_dragged_onto_one_placed_after_it_goes_over_it() {
+        // `docs/scheduler/scheduler_requirements.md`: "The line is computed from all the user's edits, kept in the order
+        // they were made … Where edits contradict each other … the newer one wins." A placed first, B placed after; A
+        // dragged onto B is the newest edit, so A is shown and B hidden under it — and B is back once A leaves.
+        val start = account().panel("A", h(14), h(15)).panel("B", h(10), h(12))
+        val a = start.panels.single { it.taskId == start.task("A") }
+        val over = SchedulerReducer.reduce(start, SchedulerIntent.UpdateTaskPanel(a.id, a.taskId, a.title, h(11), h(12), pins))
+        assertEquals(listOf(h(11) to h(12)), over.spansOfTask("A"))
+        assertEquals(listOf(h(10) to h(11)), over.spansOfTask("B"))
+        // Resizing B over A is newer still: B wins where they meet.
+        val b = over.panels.single { it.taskId == start.task("B") }
+        val grown = SchedulerReducer.reduce(over, SchedulerIntent.UpdateTaskPanel(b.id, b.taskId, b.title, h(10), h(13), pins))
+        assertEquals(listOf(h(10) to h(13)), grown.spansOfTask("B"))
+        assertEquals(emptyList(), grown.spansOfTask("A"))
+        val bNow = grown.panels.single { it.taskId == start.task("B") }
+        val away = SchedulerReducer.reduce(grown, SchedulerIntent.UpdateTaskPanel(bNow.id, bNow.taskId, bNow.title, h(16), h(19), pins))
+        assertEquals(listOf(h(11) to h(12)), away.spansOfTask("A"))
+        assertEquals(listOf(h(16) to h(19)), away.spansOfTask("B"))
+    }
+
+    @Test
     fun work_banked_under_a_period_laid_over_the_past_is_hidden_and_back_when_the_period_leaves() {
         // "The schedule at t < now line never changes" — a period laid
         // over worked time does not destroy the work.

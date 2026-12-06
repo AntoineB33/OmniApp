@@ -2850,7 +2850,7 @@ object SchedulerReducer {
      * The tm_levels ([TimelineLevels]), for one calendar edit: [panels] — what the edit makes of [origin]'s — once the
      * levels are applied from top to bottom over the stretches the edit touched ([TimelineLevels.settle]). The block
      * the hand positioned ([positionedId]) is first put above every block there is if it has just been PLACED
-     * ([TimelineLevels.placed]); a block moved keeps its level. The answer's state carries the hidden levels and the ids
+     * ([TimelineLevels.placed]), and raised there again when it is moved, resized or set to share ([TimelineLevels.raised]). The answer's state carries the hidden levels and the ids
      * it allocated; its panels are still the caller's to commit.
      */
     private fun settleLevels(
@@ -2861,16 +2861,24 @@ object SchedulerReducer {
     ): Pair<SchedulerState, List<TaskPanel>> {
         if (edited === origin.panels && working.hiddenPanels === origin.hiddenPanels) return working to edited
         val was = origin.panels.associateBy { it.id }
-        // a block is given its level when it is PLACED — when it was
-        // no block on a level before this edit ([TimelineLevels.placed]) — and keeps it through every move; moved, it
-        // moves as the one element it is, every piece the levels cut it into with it ([TimelineLevels.carried]).
+        // a block is given the top level when it is PLACED ([TimelineLevels.placed]) and again whenever it is
+        // positioned ([TimelineLevels.raised]); moved, it moves as the one element it is, every piece the levels cut it
+        // into with it ([TimelineLevels.carried]).
         val before = positionedId?.let { was[it] }?.takeIf(TimelineLevels::participates)
         val after = positionedId?.let { id -> edited.firstOrNull { it.id == id } }
         val stack =
             when {
                 positionedId == null || after == null -> TimelineLevels.Settled(edited, working.hiddenPanels)
                 before == null -> TimelineLevels.Settled(TimelineLevels.placed(edited, working.hiddenPanels, positionedId), working.hiddenPanels)
-                else -> TimelineLevels.carried(edited, working.hiddenPanels, before, after)
+                else ->
+                    // `docs/scheduler/scheduler_requirements.md`: *"Where edits contradict each other … the newer one
+                    // wins"*: a block moved, resized or set to share is the newest edit, so it is raised above every block.
+                    TimelineLevels.carried(edited, working.hiddenPanels, before, after).let { c ->
+                        val positioned =
+                            before.startEpochMillis != after.startEpochMillis || before.endEpochMillis != after.endEpochMillis ||
+                                before.tmShare != after.tmShare
+                        if (positioned) TimelineLevels.raised(c.panels, c.hidden, before.tmBlockId) else c
+                    }
             }
         val panels = stack.panels
         val now = panels.associateBy { it.id }

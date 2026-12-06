@@ -781,17 +781,18 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   block is positioned at t_r, then what was there before is added at t_r to the lowest tm_level where nothing is at
   t_r. What is in the timeline is the result of the overlap of those tm_levels, applying them from top to bottom,
   ignoring those that are incompatible with the higher tm_levels."*
-  - **Every block a hand placed stands on a level** (`TaskPanel.tmLevel`), given ONCE, when it is placed: above every
+  - **Every block a hand placed stands on a level** (`TaskPanel.tmLevel`), given when it is placed: above every
     block there is (`TimelineLevels.placed`, asked by `settleLevels` of a block that was on no level before the edit —
     laid, an auto panel or a Sleep window edited by hand, an occurrence taken out of its pattern, a record pinned).
-    **A move or a resize never changes it**: the levels are the order the blocks were placed in — `line_manager.py`'s
-    z-index fixed at creation — so a block dragged onto one placed after it goes UNDER it.
-  - **MANUAL EDITING IS UNDONE BY THE INVERSE EDIT** (2026-10-17:
-    *"If the user adds an element, then removes it, the state of the line is the same as before the addition. If the
-    user moves some elements, then moves them back to their original place, the state of the line is the same as
-    before the move."*; `ManualEditingTest`, `TimelineLevelsFuzzTest`). What has to hold for that:
-    - **No raise on a move** (above). Raising a moved block over what it landed on (`TimelineLevels.raised`, until
-      2026-10-17) made moved-and-moved-back a different stack.
+    **A move, a resize or a Shift-share raises it there again** (`TimelineLevels.raised`, 2026-12-06):
+    `docs/scheduler/scheduler_requirements.md`, *"The line is computed from all the user's edits, kept in the order they
+    were made … the newer one wins"* — the edit that positions a block is the newest, so a block dragged onto another
+    goes OVER it, and a block moved away and back is on top of what it overlapped (ADR 0018, decision 4, the user's
+    2026-10-22: *"a moved block lands on top"*). `TimelineLevelsTest.a_block_dragged_onto_one_placed_after_it_goes_over_it`.
+  - **Undo and removal** (`ManualEditingTest`, `TimelineLevelsFuzzTest`). The 2026-10-17 rule *"If the user moves some
+    elements, then moves them back to their original place, the state of the line is the same as before the move"*
+    left the requirements on 2026-11-12, and with it the rule that a move keeps its level; a block put back stands
+    where it stood, whole, as the newest edit. What still has to hold:
     - **A block is one element, and moves whole** (`TimelineLevels.carried`): where a positioning moves both ends of a
       block's piece by the same amount, every other piece of the block — shown or hidden — moves with it, and what the
       hand says of sharing the width (Shift) it says of the whole block. A piece moved alone would stand on its own
