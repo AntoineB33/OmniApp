@@ -1924,6 +1924,8 @@ class SchedulerEngine(
         val coveredSpans =
             if (atScreenSpans.isEmpty()) listOf(TaskTimeRange(sleepStart, sleepEnd))
             else SchedulerDomain.subtractRegions(listOf(TaskTimeRange(sleepStart, sleepEnd)), atScreenSpans)
+        // The run in flight, if any, waits for the landing, and the step it was in is dropped (R81, [holdRunThroughSleep]).
+        holdRunThroughSleep()
         // How far the rules reached before the sleep is reported: the report drops the plan's runs inside it, and a flip
         // of the journey lays the rules' answer for its path out to here ([layHeldModePlan]).
         journeyPlanFrontMillis =
@@ -1955,6 +1957,10 @@ class SchedulerEngine(
             sweepNowLineTo(sleepStart, sleepEnd, DynamicPeriods.MODE_AWAY, awaySpans, atScreenSpans)
         } finally {
             journeyPlanFrontMillis = null
+            // (a walk that never landed lets a held run go on all the same)
+            sleptRun = null
+            wakeGate?.complete(Unit)
+            wakeGate = null
         }
     }
 
@@ -2068,8 +2074,9 @@ class SchedulerEngine(
         } finally {
             sweepMode = previous
         }
-        // The landing: the line is back in the live mode, whose plan applies from the arrival on.
-        if (mode != null) requestReschedule(local = true)
+        // The landing: the line is back in the live mode, whose plan applies from the arrival on. A run the program slept
+        // in resumes there; otherwise the landing re-plans.
+        if (mode != null && !resumeAfterSleep(toMillis)) requestReschedule(local = true)
         if (widened) {
             Diagnostics.log(
                 "now-line swept ${(toMillis - fromMillis) / 60_000}min in $steps step(s) " +
@@ -2636,6 +2643,67 @@ class SchedulerEngine(
         planGeneration++
         progressivePlan?.cancel()
         progressivePlan = null
+        storedRun = null
+        sleptRun = null
+    }
+
+    /** The run of the stored state in flight ([dispatchProgressivePlan]), or null. */
+    @Volatile
+    private var storedRun: PlanInput? = null
+
+    /**
+     * `docs/scheduler/scheduler_requirements.md`: *"The rules generator must be able to resume its run after a program
+     * sleep"* — the run that was in flight when the program slept, held at [wakeGate] while the line is walked through
+     * the sleep, and resumed where the line lands ([resumeAfterSleep]). Null when no run slept.
+     */
+    @Volatile
+    private var sleptRun: PlanInput? = null
+
+    /** Where a run that slept waits for the landing ([PlanInput.awaitWake]); null when nothing waits. */
+    @Volatile
+    private var wakeGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    /**
+     * The program slept: the run in flight, if any, is held until the line has been walked to the clock. The step it
+     * was in was asked for a line the chip has left — its answer would write behind the chip (*"A generated script must
+     * never change the left side of the chip"*) — so it is dropped: the run gets a new generation, which the reducer
+     * abandons the old one's fill for ([SchedulerReducer.planAbandoned]), and the run redoes that step from the line.
+     */
+    private fun holdRunThroughSleep() {
+        val run = storedRun ?: return
+        if (progressivePlan?.isActive != true) return
+        if (wakeGate == null) wakeGate = kotlinx.coroutines.CompletableDeferred()
+        planGeneration++
+        run.generation = planGeneration
+        sleptRun = run
+    }
+
+    /**
+     * **The landing of a wake, with a run in flight: it resumes** (R81) instead of a run from scratch. The line lands
+     * in the mode it is in: where that is the other class of the plan the journey walked, the rules' answer for it is
+     * laid from the landing and the big scheduler is asked again later — what a flip does while the program runs
+     * ([switchTpModePlan]). Then the run goes on from where it reached, at the pace the interruption leaves (*"If the
+     * program gets interrupted, this pace can be adjusted"*). False when no run slept: the landing re-plans.
+     */
+    private fun resumeAfterSleep(landingMillis: Long): Boolean {
+        val run = sleptRun
+        sleptRun = null
+        val gate = wakeGate
+        wakeGate = null
+        try {
+            if (run == null || storedRun !== run || progressivePlan?.isActive != true || !vm.state.value.automaticSchedule) return false
+            val live = planTpModeNow(landingMillis)
+            if (SchedulerDomain.tpModeFlipChangesPlan(heldPlanMode, live)) {
+                layHeldModePlan(landingMillis, heldPlanMode, live)
+                armFlipReplan()
+            }
+            heldPlanMode = live
+            lastRescheduleMillis = landingMillis
+            Diagnostics.log("the run in flight when the program slept resumes at the landing")
+            return true
+        } finally {
+            gate?.complete(Unit)
+        }
     }
 
     /**
@@ -2760,7 +2828,15 @@ class SchedulerEngine(
         if (replan) flipReplan?.cancel()?.also { flipReplan = null }
         val generation = planGeneration
         runLead = lead
-        progressivePlan = scope.launch { runProgressiveStages(StoredPlan(generation), replan, seeds) }
+        val run = StoredPlan(generation)
+        storedRun = run
+        progressivePlan = scope.launch {
+            try {
+                runProgressiveStages(run, replan, seeds)
+            } finally {
+                if (storedRun === run) storedRun = null
+            }
+        }
     }
 
     /**
@@ -2784,10 +2860,19 @@ class SchedulerEngine(
      * would leave ([HeldInput]). ONE loop of stages runs either ([runProgressiveStages]): a held block is not a second
      * scheduler, it is another input.
      */
-    private abstract inner class PlanInput(val generation: Long) {
+    private abstract inner class PlanInput(generation: Long) {
+        /**
+         * The generation its next step is stamped with. A run of the stored state is handed a new one where the program
+         * slept in the middle of it ([resumeAfterSleep]): the step it was in is dropped, and the run goes on.
+         */
+        @Volatile
+        var generation: Long = generation
         abstract val state: SchedulerState
         abstract suspend fun run(intent: SchedulerIntent)
         abstract fun stage(horizonEndMillis: Long)
+
+        /** Suspends while the line is walked through a sleep the run is to resume after ([sleptRun]). */
+        open suspend fun awaitWake() {}
 
         /** A stage is found: the elected device tells the others. */
         open fun published(index: Int) {}
@@ -2796,8 +2881,15 @@ class SchedulerEngine(
     /** The stored state: its sets of rules are applied to it ([runPlan]) and, where this device leads, published. */
     private inner class StoredPlan(generation: Long) : PlanInput(generation) {
         override val state: SchedulerState get() = vm.state.value
-        override suspend fun run(intent: SchedulerIntent) = runPlan(intent)
+        override suspend fun run(intent: SchedulerIntent) {
+            val stamped = generation
+            // (a step dropped because the program slept in it found nothing: there is nothing to re-read breaks from)
+            runPlan(intent, rebuild = { stamped == generation })
+        }
         override fun stage(horizonEndMillis: Long) = stageSink(horizonEndMillis)
+        override suspend fun awaitWake() {
+            wakeGate?.await()
+        }
         override fun published(index: Int) {
             runLead?.let { coordinator?.publish(rulesMessage(it.election, index)) }
         }
@@ -2809,7 +2901,6 @@ class SchedulerEngine(
      * required pace. See [dispatchProgressivePlan].
      */
     private suspend fun runProgressiveStages(target: PlanInput, replan: Boolean, seeds: List<List<RulePlacement>> = emptyList()) {
-        val generation = target.generation
         var stage = PROGRESSIVE_FIRST_STAGE_MILLIS
         var first = true
         var index = 0
@@ -2879,17 +2970,25 @@ class SchedulerEngine(
         // The plan this run replaces still competes with the first step's search ([planInForce], as a seed).
         val replaced = if (first && replan) SchedulerDomain.planInForce(target.state, reached) else emptyList()
         if (first && replan) {
+            target.awaitWake()
+            val generation = target.generation
             val now = clock.nowMillis()
             val cap = now + SchedulerDomain.FIRST_DEFINITIVE_MILLIS
             // § *Two paces*: the instant scheduler schedules [now, now + 10 s].
             target.run(SchedulerIntent.RefreshSchedule(now, cap, 0L, seeds, generation, instant = true, keepPrevious = true))
-            target.stage(cap)
-            reached = cap
-            publishStep(index, last = false)
+            // (dropped because the program slept in it: the landing laid the rules for the line, and the steps go on)
+            if (target.generation == generation) {
+                target.stage(cap)
+                reached = cap
+                publishStep(index, last = false)
+                index++
+            }
             first = false
-            index++
         }
         while (true) {
+            // R81: a run the program slept in waits here for the line to be walked to the clock, and resumes.
+            target.awaitWake()
+            val generation = target.generation
             val now = clock.nowMillis()
             val goal = scheduleHorizonEndMillis(now)
             // A step that placed nothing (nothing may run there, or there is nothing to run) is certain and costs
@@ -2912,6 +3011,12 @@ class SchedulerEngine(
             lastPlanSearch = null
             val mark = TimeSource.Monotonic.markNow()
             target.run(intent)
+            // The program slept in this step: its answer was for a line the chip has left, and it was dropped. Done
+            // again from the line once the run resumes; the work spent on it is not counted.
+            if (target.generation != generation) {
+                stage = PROGRESSIVE_FIRST_STAGE_MILLIS
+                continue
+            }
             target.stage(capOrNull ?: goal)
             val search = lastPlanSearch
             // The device's speed is what its OWN passes cost: the search spends whatever it was granted.
@@ -3097,11 +3202,11 @@ class SchedulerEngine(
      * in-line re-plans (`ForceTaskSwitch`, `ForceTaskStart`, a sleep-schedule edit) are direct answers to a
      * press and must land in the state before the press returns.
      */
-    private suspend fun runPlan(intent: SchedulerIntent) {
+    private suspend fun runPlan(intent: SchedulerIntent, rebuild: () -> Boolean = { true }) {
         val dispatcher = planDispatcher
         if (dispatcher == null) vm.dispatch(intent) else withContext(dispatcher) { vm.dispatch(intent) }
         // A set of rules the scheduler FOUND (a mode flip lays one already held, which is not a run of it).
-        if (intent !is SchedulerIntent.SwitchTpMode) rebuildBreaksFromHistory()
+        if (intent !is SchedulerIntent.SwitchTpMode && rebuild()) rebuildBreaksFromHistory()
     }
 
     /**

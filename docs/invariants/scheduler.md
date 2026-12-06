@@ -589,6 +589,14 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   `docs/scheduler_score.md` § *After a mode flip*; until then the policy stood until the next rule change). A journey plans nothing at all: it lays the rules held for its
   mode and unrolls their repetition (`screen-breaks.md`, 2026-09-30). (The idle check at the line re-planned too
   until 2026-09-29; it now only reports, `screen-breaks.md`.)
+- **A run the program slept in RESUMES at the landing** (`docs/scheduler/scheduler_requirements.md`: *"The rules
+  generator must be able to resume its run after a program sleep"*, 2026-12-06). `reportTimeGap` first holds the run
+  in flight (`holdRunThroughSleep`): it gets a new generation, so the step it was in — asked for a line the chip has
+  since left — is abandoned by the reducer and writes nothing behind the chip, and it waits at `wakeGate`. At the
+  landing (`resumeAfterSleep`) the line's mode is treated as a live flip (its plan laid from the landing, the flip's
+  delayed re-plan armed, only where the class changes), and the run goes on: it redoes the dropped step from the line
+  and steps on at its pace, reach and work budget. Only a landing with no run in flight re-plans from scratch.
+  `RunResumesAfterSleepTest`.
 - **"Who is present" is asked when a re-plan is due, and at no other time.** No presence timer, no poll: the probe,
   the one-second reply window and the ten-second rules deadline are one-shot waits after that event. Adding a
   heartbeat to "know earlier" is the timer-driven traffic CLAUDE.md forbids, and it buys nothing the deadline does
