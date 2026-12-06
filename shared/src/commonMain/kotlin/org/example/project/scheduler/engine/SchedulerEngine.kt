@@ -2478,6 +2478,66 @@ class SchedulerEngine(
         scope.launch { refreshDerivedPausesNow() }.join()
     }
 
+    /** Where the last derive of the account's pauses reached ([refreshDerivedPausesNow]); null before the first one. */
+    private var lastDeriveUntilMillis: Long? = null
+
+    /** The first instant two derives of the account's pauses disagree at, no later than [previousUntil]; null with no previous one. */
+    private fun firstChangeOf(previous: List<TaskTimeRange>, next: List<TaskTimeRange>, previousUntil: Long?): Long? {
+        previousUntil ?: return null
+        val a = SchedulerDomain.mergeOccupied(previous)
+        val b = SchedulerDomain.mergeOccupied(next)
+        val changed = (SchedulerDomain.subtractRegions(a, b) + SchedulerDomain.subtractRegions(b, a)).minOfOrNull { it.startEpochMillis }
+        return minOf(changed ?: previousUntil, previousUntil)
+    }
+
+    /**
+     * `docs/scheduler/scheduler_requirements.md`: *"one line per account"*, *"Delays in syncing between devices can modify
+     * data retroactively"*. **The breaks behind the line from [fromMillis] are walked again from what every device
+     * shares** ([SchedulerDomain.replayScreenBreaks]: the state's periods and the account's [pauses], nothing this
+     * device observed alone), so every device holds the same past once it holds the same inputs. The record is
+     * persisted at once; nothing is announced (it is history); the machine is armed again from where the walk left it.
+     */
+    private suspend fun replayPastBreaks(fromMillis: Long, now: Long, pauses: List<TaskTimeRange>) {
+        val record = _frozenBreaks.value ?: return
+        val state = vm.state.value
+        val mode = machineMode(now)
+        // (a week walked again is tens of milliseconds: off the thread that may owe a frame)
+        val step =
+            withContext(Dispatchers.Default) {
+                val env = SchedulerDomain.breakEnvironment(state, fromMillis, now, tz, mode = mode, frozen = record, tasks = emptyList())
+                SchedulerDomain.replayScreenBreaks(state.screenBreaks, record, fromMillis, now, env.periods, pauses, mode)
+            }
+        // The Sleep behind the line, from what every device shares too: the schedule's windows the account was away in.
+        state.sleep?.let { sleep ->
+            val slept = SchedulerDomain.intersectRegions(SchedulerDomain.sleepRegions(sleep, fromMillis, now, tz), SchedulerDomain.mergeOccupied(pauses))
+            vm.dispatch(SchedulerIntent.MaterializePastSleep(slept, within = TaskTimeRange(fromMillis, now)))
+        }
+        // …and what the line crossed at a screen of the periods that give way there.
+        vm.dispatch(SchedulerIntent.RecordAtScreenCrossing(fromMillis, now, accountPauses = pauses))
+        // The line moved the record meanwhile: the next derive walks it again.
+        if (step.record == record || _frozenBreaks.value !== record) return
+        _frozenBreaks.value = step.record
+        // The stretches this line deduced from then on were its own reading of the mode: the account's replaces them.
+        lineStretches = lineStretches.filter { it.endEpochMillis <= fromMillis }
+        nextBreakTriggerMillis = Long.MIN_VALUE
+        presenceDirty = true
+        breakMachineRearmed.update { it + 1 }
+        if (step.added.isNotEmpty() || step.removed.isNotEmpty()) {
+            Diagnostics.log(
+                "screen-break history walked again from ${Diagnostics.formatInstant(fromMillis)} (the account's pauses): " +
+                    "banked ${step.added.joinToString { "${it.label} @${Diagnostics.formatInstant(it.startMillis)}" }}; " +
+                    "un-banked ${step.removed.joinToString { "${it.label} @${Diagnostics.formatInstant(it.startMillis)}" }}",
+            )
+        }
+        lastFrozenPersistRealMillis = SystemAppClock.nowMillis()
+        runCatching {
+            frozenBreakStore?.saveFrozenScreenBreaks(
+                step.added, step.record.untilMillis, step.record.lineMillis,
+                now - SchedulerDomain.SCREEN_BREAK_HISTORY_RETENTION_MILLIS, step.removed, step.record.machine,
+            )
+        }.onFailure { Diagnostics.log("screen-break history: could not persist (${it.message})") }
+    }
+
     private suspend fun refreshDerivedPausesNow() {
         // Freshen the open session up to `now` so its trailing gap is genuinely empty while active.
         freshenOpenSession()
@@ -2488,7 +2548,14 @@ class SchedulerEngine(
             "pauses refreshed [local] window=${Diagnostics.formatInstant(since)} → " +
                 "${Diagnostics.formatInstant(until)}; inactivity: ${Diagnostics.formatRanges(pauses)}",
         )
+        val previous = _inactivityGaps.value
+        val previousUntil = lastDeriveUntilMillis
         _inactivityGaps.value = pauses
+        lastDeriveUntilMillis = until
+        // The account's pauses are what every device shares: the past is walked again from the first instant they say
+        // something new — at the latest from the last derive, since the line walked what follows it in this device's own
+        // mode ([replayPastBreaks]).
+        replayPastBreaks(firstChangeOf(previous, pauses, previousUntil) ?: since, until, pauses)
         // The freshly-derived pauses now cover any pause this device observed locally: retire the live
         // "Inactivity" tail once a session is open again. While still inactive the tail stays, so the band
         // keeps growing between derives.

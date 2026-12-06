@@ -731,7 +731,8 @@ object SchedulerReducer {
                     if (it.automaticSchedule == intent.enabled) it else it.copy(automaticSchedule = intent.enabled)
                 }
             is SchedulerIntent.RecordAtScreenCrossing ->
-                SchedulerDomain.withAtScreenCrossing(state, intent.fromMillis, intent.untilMillis)
+                intent.accountPauses?.let { SchedulerDomain.atScreenCrossingsOfAccount(state, intent.fromMillis, intent.untilMillis, it) }
+                    ?: SchedulerDomain.withAtScreenCrossing(state, intent.fromMillis, intent.untilMillis)
             is SchedulerIntent.SetMinimumTimeWeight ->
                 minimumTimeWeightOf(intent.weight).let { weight ->
                     settingsUnit(state, "Minimum time weight", coalesceKey = "setting/minimum-time-weight") {
@@ -810,7 +811,7 @@ object SchedulerReducer {
                 else settingsUnit(state, if (intent.sleepingUntilMillis != null) "Sleep" else "Work") {
                     reduceSetSleepMode(it, intent.sleepingUntilMillis)
                 }
-            is SchedulerIntent.MaterializePastSleep -> materializePastSleep(state, intent.ranges)
+            is SchedulerIntent.MaterializePastSleep -> materializePastSleep(state, intent.ranges, intent.within)
             is SchedulerIntent.ReportDeviceSleep ->
                 commitRecordChanges(
                     state,
@@ -3374,15 +3375,23 @@ object SchedulerReducer {
     ): Pair<SchedulerState, List<TaskPanel>> {
         // (Two overlapping periods of one kind used to be fused here; the lower one is now hidden under the higher by
         // the levels, so it is whole again when the other leaves — [TimelineLevels].)
-        val panels = rawPanels
-        val changed = panels.firstOrNull { it.id == changedId } ?: return state to panels
+        val stated = rawPanels.firstOrNull { it.id == changedId } ?: return state to rawPanels
+        // (when it was stated, on the panel: synced, so every device dates the crossings alike — [TaskPanel.statedAtMillis])
+        val panels =
+            if (SchedulerDomain.retractsAtScreen(stated, state.periodKindConfig)) {
+                val at = clock.nowMillis()
+                rawPanels.map { if (it.id == changedId) it.copy(statedAtMillis = at) else it }
+            } else {
+                rawPanels
+            }
+        val changed = panels.first { it.id == changedId }
         // The user has just STATED this period (drawn, moved or resized it): what a mode-1 line crossed of it before
         // is about a period that is no longer this one, and only what the line crosses from now on is taken from it
         // ([PeriodCrossing.sinceMillis]) — so a period stated over the past, rewriting history, stands whole.
         @Suppress("NAME_SHADOWING")
         val state =
             if (SchedulerDomain.retractsAtScreen(changed, state.periodKindConfig)) {
-                state.copy(periodCrossings = state.periodCrossings + (changedId to PeriodCrossing(sinceMillis = clock.nowMillis())))
+                state.copy(periodCrossings = state.periodCrossings + (changedId to PeriodCrossing(sinceMillis = changed.statedAtMillis ?: clock.nowMillis())))
             } else {
                 state
             }
@@ -5796,7 +5805,9 @@ private fun reduceSetSleepMode(state: SchedulerState, sleepingUntilMillis: Long?
 private fun materializePastSleep(
     state: SchedulerState,
     pieces: List<TaskTimeRange>,
+    within: TaskTimeRange? = null,
 ): SchedulerState {
+    if (within != null) return rematerializePastSleep(state, pieces, within)
     val real = pieces.filter { it.endEpochMillis > it.startEpochMillis }
     if (real.isEmpty()) return state
     val existing =
@@ -5823,6 +5834,30 @@ private fun materializePastSleep(
             )
     }
     return out.copy(panels = out.panels + added)
+}
+
+/**
+ * [materializePastSleep] over [within], from what every device shares: the Sleep this device materialized there (never
+ * a sleep period the user placed) gives way to [pieces] — cut at [within]'s edges, what lies outside it kept.
+ */
+private fun rematerializePastSleep(state: SchedulerState, pieces: List<TaskTimeRange>, within: TaskTimeRange): SchedulerState {
+    fun materialized(p: TaskPanel) = p.sleep && !p.id.startsWith(DERIVED_SLEEP_ID_PREFIX) && !SchedulerDomain.isUsersEdit(p)
+    val window = listOf(within)
+    val touched = state.panels.filter { materialized(it) && it.startEpochMillis < within.endEpochMillis && within.startEpochMillis < it.endEpochMillis }
+    val wanted = SchedulerDomain.intersectRegions(SchedulerDomain.mergeOccupied(pieces.filter { it.endEpochMillis > it.startEpochMillis }), window)
+    val held = SchedulerDomain.intersectRegions(SchedulerDomain.mergeOccupied(touched.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }), window)
+    if (SchedulerDomain.mergeOccupied(wanted) == held) return state
+    // What the touched panels held outside the window stays, as panels of their own.
+    var out = state.copy(panels = state.panels - touched.toSet())
+    val outside = SchedulerDomain.subtractRegions(touched.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }, window)
+    val laid = ArrayList<TaskPanel>()
+    for (piece in outside + wanted) {
+        if (piece.endEpochMillis - piece.startEpochMillis < SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS) continue
+        val (panelId, allocated) = out.allocatePanelId()
+        out = allocated
+        laid += TaskPanel(id = panelId, taskId = null, title = "Sleep", startEpochMillis = piece.startEpochMillis, endEpochMillis = piece.endEpochMillis, sleep = true)
+    }
+    return out.copy(panels = out.panels + laid)
 }
 
 /** Appends a `[start, end]` period to [taskId]'s record in a task map (PRD §8; outside Undo/Redo). */

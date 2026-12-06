@@ -589,6 +589,7 @@ object SchedulerStateCodec {
                         // it on decode rather than being silently upgraded here.
                         periodKind = it.periodKind,
                         periodUnpinned = it.periodUnpinned,
+                        statedAtMillis = it.statedAtMillis,
                         repeatEveryDays = it.repeat?.everyDays ?: 0,
                         repeatUntil = it.repeat?.untilMillis,
                         repeatSkipped = it.repeat?.skipped.orEmpty().sorted(),
@@ -1057,6 +1058,7 @@ object SchedulerStateCodec {
             conductedBreak = conductedBreak,
             periodKind = periodKind,
             periodUnpinned = periodUnpinned,
+            statedAtMillis = statedAtMillis,
             repeatEveryDays = repeat?.everyDays ?: 0,
             repeatUntil = repeat?.untilMillis,
             repeatSkipped = repeat?.skipped.orEmpty().sorted(),
@@ -1326,6 +1328,7 @@ object SchedulerStateCodec {
                         conductedBreak = it.conductedBreak,
                         periodKind = it.periodKind,
                         periodUnpinned = it.periodUnpinned,
+                        statedAtMillis = it.statedAtMillis,
                         repeat = PanelRepeat.of(it.repeatEveryDays, it.repeatUntil, it.repeatSkipped.toSet()),
                         heldAtLine = it.heldAtLine.map { r -> TaskTimeRange(r.start, r.end) },
                         tmLevel = it.tmLevel,
@@ -1739,6 +1742,7 @@ object SchedulerStateCodec {
             // kinds the README's one grey kind became ([PeriodKinds.migrateStoredKind]).
             periodKind = PeriodKinds.migrateStoredKind(periodKind, sleep),
             periodUnpinned = periodUnpinned,
+            statedAtMillis = statedAtMillis,
             repeat = PanelRepeat.of(repeatEveryDays, repeatUntil, repeatSkipped.toSet()),
             heldAtLine = heldAtLine.map { TaskTimeRange(it.start, it.end) },
             tmLevel = tmLevel,
@@ -3086,6 +3090,8 @@ private data class PersistedPanel(
     val periodKind: String = "",
     /** `calendar_requirements.md`: the user unpinned this period ([TaskPanel.periodUnpinned]); missing = pinned. */
     val periodUnpinned: Boolean = false,
+    /** When the user last stated this period ([TaskPanel.statedAtMillis]); missing = unknown (an older row). */
+    val statedAtMillis: Long? = null,
     /**
      * *"the pre-placed tasks and
      * restrictive periods can be in infinite patterns"* — [org.example.project.scheduler.model.TaskPanel.repeat],

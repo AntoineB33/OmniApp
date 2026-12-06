@@ -3000,6 +3000,34 @@ object SchedulerDomain {
         afterCrossings(state.panels, state.periodCrossings, state.periodKindConfig)
 
     /**
+     * `docs/scheduler/scheduler_requirements.md`: *"one line per account"*. **What the line crossed at a screen of each
+     * period that gives way ([retractsAtScreen]), over `[fromMillis, untilMillis)`, derived again from the account's
+     * [pauses]**: the line was at a screen wherever no pause covers it, from when the user last stated the period
+     * ([TaskPanel.statedAtMillis], synced) on. Outside the window the crossings stay as they are. Every device that
+     * holds the same pauses and panels holds the same crossings there.
+     */
+    fun atScreenCrossingsOfAccount(state: SchedulerState, fromMillis: Long, untilMillis: Long, pauses: List<TaskTimeRange>): SchedulerState {
+        if (untilMillis <= fromMillis) return state
+        val window = listOf(TaskTimeRange(fromMillis, untilMillis))
+        val config = state.periodKindConfig
+        val atScreen = subtractRegions(window, mergeOccupied(pauses))
+        var crossings = state.periodCrossings
+        val held = HashSet<String>()
+        for (panel in state.panels) {
+            if (!retractsAtScreen(panel, config)) continue
+            held += panel.id
+            val entry = crossings[panel.id] ?: org.example.project.scheduler.state.PeriodCrossing()
+            val since = maxOf(entry.sinceMillis, panel.statedAtMillis ?: Long.MIN_VALUE)
+            val crossed = intersectRegions(atScreen, listOf(TaskTimeRange(maxOf(since, panel.startEpochMillis), panel.endEpochMillis)))
+            val ranges = mergeOccupied(subtractRegions(entry.ranges, window) + crossed)
+            if (ranges != entry.ranges || since != entry.sinceMillis) crossings = crossings + (panel.id to entry.copy(sinceMillis = since, ranges = ranges))
+        }
+        val kept = if (crossings.keys.all { it in held }) crossings else crossings.filterKeys { it in held }
+        return if (kept == state.periodCrossings) state else state.copy(periodCrossings = kept)
+    }
+
+
+    /**
      * [state] once a mode-1 line has walked `[fromMillis, untilMillis)` ([SchedulerIntent.RecordAtScreenCrossing]):
      * the part of it inside each period that gives way ([retractsAtScreen]), from the instant the user last stated
      * that period on, joins what the line crossed of it. The crossings of panels the state no longer holds are
@@ -3014,7 +3042,7 @@ object SchedulerDomain {
             if (!retractsAtScreen(panel, config)) continue
             held += panel.id
             val entry = crossings[panel.id] ?: org.example.project.scheduler.state.PeriodCrossing()
-            val from = maxOf(fromMillis, entry.sinceMillis, panel.startEpochMillis)
+            val from = maxOf(fromMillis, entry.sinceMillis, panel.statedAtMillis ?: Long.MIN_VALUE, panel.startEpochMillis)
             val until = minOf(untilMillis, panel.endEpochMillis)
             if (until <= from) continue
             val merged = mergeOccupied(entry.ranges + TaskTimeRange(from, until))
@@ -4204,6 +4232,63 @@ object SchedulerDomain {
             switchedMode = mode,
             switchIndex = switchIndex,
         )
+    }
+
+    /**
+     * `docs/scheduler/scheduler_requirements.md`: *"one line per account"*, *"Delays in syncing between devices can modify
+     * data retroactively"*. **The past from [fromMillis] to [nowMillis] walked again from what every device of the
+     * account shares**, so two devices hold the same breaks behind the line once they hold the same inputs:
+     *  - the mode at each instant is the account's — every device locked inside one of [pauses] (the pauses derived
+     *    from every device's sessions), else at a screen — switched at their edges ([BreakMachine.walk]);
+     *  - the periods are the state's ([basePeriods]: the user's edits, the breaks they placed and removed, the sleep
+     *    schedule, the conducted look-aways), with nothing one device observed alone (its OS lock log, its live rest);
+     *  - the machine at [fromMillis] is rebuilt from the record before it ([startedMachine]).
+     * What was banked from [fromMillis] on is replaced by what this walk banks; the machine it ends with is switched to
+     * [liveMode], the mode the line is in now. Its events are history: none is announced.
+     */
+    fun replayScreenBreaks(
+        screenBreaks: List<ScreenBreak>,
+        frozen: FrozenScreenBreaks,
+        fromMillis: Long,
+        nowMillis: Long,
+        basePeriods: List<RestrictivePeriod>,
+        pauses: List<TaskTimeRange>,
+        liveMode: Int,
+    ): BreakStep {
+        val specs = dynamicPeriodSpecs(screenBreaks, basePeriods)
+        val floor = nowMillis - SCREEN_BREAK_HISTORY_RETENTION_MILLIS
+        // (a banked break the walk starts inside is walked again whole: the walk starts at its start)
+        var from = maxOf(fromMillis, floor)
+        while (true) {
+            val inside = frozen.breaks.filter { it.startMillis < from && from < it.endMillis }.minOfOrNull { it.startMillis } ?: break
+            from = inside
+        }
+        if (from >= nowMillis || specs.isEmpty()) return BreakStep(frozen, emptyList(), emptyList(), emptyList(), liveMode)
+        val locked = mergeOccupied(pauses.filter { it.endEpochMillis > it.startEpochMillis })
+        fun modeAt(t: Long): Int =
+            if (locked.any { it.startEpochMillis <= t && t < it.endEpochMillis }) DynamicPeriods.MODE_AWAY else DynamicPeriods.MODE_AT_SCREEN
+        val chains = BreakMachine.chainsOf(basePeriods)
+        val kept = frozen.breaks.filter { it.startMillis < from }
+        val before = FrozenScreenBreaks(kept, from, from, null)
+        val start =
+            startedMachine(specs, before, from, basePeriods, chains, modeAt(from), runtime = false).let { m ->
+                // The account's pauses before the walk are history too: the stretches of "no screen" it lived.
+                BreakMachine.absorbHistory(
+                    m, chains, specs, banked = kept,
+                    stretches = BreakMachine.chainsOfSpans(locked.filter { it.endEpochMillis <= from }.map { DynamicPeriods.Span(it.startEpochMillis, it.endEpochMillis) }),
+                    minusInfinity = false,
+                )
+            }
+        val events = ArrayList<BreakMachine.Event>()
+        val edges = locked.flatMap { listOf(it.startEpochMillis, it.endEpochMillis) }.filter { it > from && it <= nowMillis }
+        var machine = BreakMachine.walk(start, nowMillis, chains, specs, ::modeAt, edges, events)
+        machine = BreakMachine.switchMode(machine, liveMode, chains, specs, events)
+        val walked = FrozenScreenBreaks(kept, frozen.untilMillis, frozen.lineMillis, null)
+        val step = banked(walked, machine, events, nowMillis, floor)
+        // What the store is told: against what it held.
+        val old = frozen.breaks.toSet()
+        val now = step.record.breaks.toSet()
+        return BreakStep(step.record, emptyList(), added = (now - old).toList(), removed = (old - now).toList(), advancedMode = liveMode)
     }
 
     /**

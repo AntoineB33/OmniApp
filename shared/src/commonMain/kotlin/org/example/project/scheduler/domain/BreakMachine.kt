@@ -995,25 +995,10 @@ object BreakMachine {
         }
         if (modeAhead == null) {
             advance(s, untilMillis, chains, specs, events, policy)
-            collect()
         } else {
-            // The line keeps the mode it is in up to the first boundary at or ahead of it: it is where it is NOW (a line at
-            // a screen strictly inside a known no-screen period is at a screen, not away, until that period's next edge;
-            // a period starting at the line's own instant is ahead of it).
-            val cuts = modeBoundaries.filter { it >= s.atMillis && it < untilMillis }.distinct().sorted()
-            for (cut in cuts) {
-                // The mode at `cut` is the new one: what falls due exactly there falls in it (a 20s break due at the first
-                // instant of the hour before bed is not placed in it — `where not Locked at x`, 2026-12-05).
-                s = advance(s, cut - 1, chains, specs, events, policy)
-                // The dues the line lived out in the old mode leave first (a due left pending by a lock is spent once the
-                // lock has lasted 15 minutes — [decide] — and a predicted line crosses a night with no step inside it).
-                if (cut > s.atMillis) s = prune(s.copy(atMillis = cut), chains, specs)
-                s = switchMode(s, modeAhead(cut), chains, specs, events, policy)
-                collect()
-            }
-            advance(s, untilMillis, chains, specs, events, policy)
-            collect()
+            walk(s, untilMillis, chains, specs, modeAhead, modeBoundaries, events, policy, onCut = { collect() })
         }
+        collect()
         return out.values.filter { it.coveredUntilMillis > state.atMillis && it.startMillis < untilMillis }
             .sortedWith(compareBy<Placed>({ it.startMillis }, { it.label }))
     }
@@ -1022,6 +1007,38 @@ object BreakMachine {
      * The mode a line is expected to be in ahead: every device shut (mode 2) inside every known no-screen period — the
      * all-shut periods the pull reads — at a screen elsewhere.
      */
+/**
+     * **The line walked to [untilMillis] with the mode it is in at each instant** ([modeAt], switched at its [boundaries]
+     * — the edges where it may change). The line keeps the mode it is in up to the first boundary at or ahead of it;
+     * what falls due exactly at a boundary falls in the mode that starts there. Shared by the prediction ([predict]) and
+     * the past re-walked from the account's history (`SchedulerDomain.replayScreenBreaks`).
+     */
+    fun walk(
+        state: State,
+        untilMillis: Long,
+        chains: List<Span>,
+        specs: List<Spec>,
+        modeAt: (Long) -> Int,
+        boundaries: List<Long>,
+        events: MutableList<Event>?,
+        policy: Policy = Policy.HOLD,
+        onCut: () -> Unit = {},
+    ): State {
+        var s = state
+        val cuts = boundaries.filter { it >= s.atMillis && it < untilMillis }.distinct().sorted()
+        for (cut in cuts) {
+            // The mode at `cut` is the new one: what falls due exactly there falls in it (a 20s break due at the first
+            // instant of the hour before bed is not placed in it — `where not Locked at x`, 2026-12-05).
+            s = advance(s, cut - 1, chains, specs, events, policy)
+            // The dues the line lived out in the old mode leave first (a due left pending by a lock is spent once the
+            // lock has lasted 15 minutes — [decide] — and a walked line crosses a night with no step inside it).
+            if (cut > s.atMillis) s = prune(s.copy(atMillis = cut), chains, specs)
+            s = switchMode(s, modeAt(cut), chains, specs, events, policy)
+            onCut()
+        }
+        return advance(s, untilMillis, chains, specs, events, policy)
+    }
+
     fun expectedModeAt(chains: List<Span>): (Long) -> Int = { t -> if (chainAt(chains, t) != null) MODE_AWAY else MODE_AT_SCREEN }
 
     /** Where [expectedModeAt] changes: every edge of the known no-screen periods. */

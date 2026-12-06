@@ -1187,7 +1187,16 @@ sealed interface SchedulerIntent {
      * such a period, and the mode edge out of mode 1 — never per tick. The line's own history: local, not undoable,
      * not a change of the rules.
      */
-    data class RecordAtScreenCrossing(val fromMillis: Long, val untilMillis: Long) : SchedulerIntent
+    data class RecordAtScreenCrossing(
+        val fromMillis: Long,
+        val untilMillis: Long,
+        /**
+         * The account's pauses over `[fromMillis, untilMillis)` (`SchedulerEngine.replayPastBreaks`): the crossings
+         * there are derived again from them — the line was at a screen wherever no pause covers it — instead of this
+         * device's own walk (*"one line per account"*).
+         */
+        val accountPauses: List<org.example.project.scheduler.model.TaskTimeRange>? = null,
+    ) : SchedulerIntent
 
     /**
      * User rule 2026-10-06: the balance of the score's two criteria ([SchedulerState.minimumTimeWeight]), kept in its
@@ -1391,6 +1400,12 @@ sealed interface SchedulerIntent {
      */
     data class MaterializePastSleep(
         val ranges: List<org.example.project.scheduler.model.TaskTimeRange>,
+        /**
+         * The past re-derived from what every device shares (`SchedulerEngine.replayPastBreaks`, *"one line per
+         * account"*): inside it, the Sleep this device materialized from its own reading of the mode is replaced by
+         * [ranges]. Null adds [ranges] and removes nothing.
+         */
+        val within: org.example.project.scheduler.model.TaskTimeRange? = null,
     ) : SchedulerIntent
 
     /**
