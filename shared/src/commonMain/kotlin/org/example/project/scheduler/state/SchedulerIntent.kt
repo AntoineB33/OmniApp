@@ -1032,6 +1032,19 @@ sealed interface SchedulerIntent {
          * `instant`) — the first 10 seconds of a run from scratch.
          */
         val instant: Boolean = false,
+        /**
+         * `docs/scheduler/scheduler_requirements.md`, the instantaneous scheduler: *"As soon as $i_c$ has a schedule that
+         * is obviously wrong or doesn't satisfy docs\scheduler\, the instantaneous scheduler starts"* — so where the plan
+         * in force is still a legal continuation up to [horizonCapMillis] under the rules now in force, it is laid as it
+         * is ([SchedulerDomain.fillSchedule]'s `adoptedPlacements`), and only where it is not is it planned again.
+         */
+        val keepPrevious: Boolean = false,
+        /**
+         * Whether the work the line has done is banked first (the advance). The instantaneous scheduler answering a
+         * change of the rules on every device banks nothing: what it would bank, the next advance banks, and a bank on
+         * every device at every change is a server write each (`docs/invariants/server-quota.md`, `ServerQuotaTest`).
+         */
+        val bank: Boolean = true,
     ) : SchedulerIntent
 
     /**

@@ -706,7 +706,7 @@ object SchedulerReducer {
                 abandonable(state) {
                     reduceRefreshSchedule(
                         state, intent.nowMillis, intent.horizonCapMillis, intent.searchMillis, intent.seeds,
-                        intent.generation, intent.instant,
+                        intent.generation, intent.instant, keepPrevious = intent.keepPrevious, bank = intent.bank,
                     )
                 }
             is SchedulerIntent.ExtendSchedule ->
@@ -3761,11 +3761,13 @@ object SchedulerReducer {
         generation: Long = 0L,
         instant: Boolean = false,
         kind: SchedulerRunEntry.Kind = SchedulerRunEntry.Kind.Replan,
+        keepPrevious: Boolean = false,
+        bank: Boolean = true,
     ): SchedulerState {
         // Superseded before it even got the CPU (a burst of edits, a stage queued behind a longer one):
         // stop before the advance rather than at the first checkpoint inside the search.
         if (abandoned(generation)) throw PlanAbandoned()
-        val advanced = commitRecordChanges(state, advanceSchedule(state, nowMillis, noScreenEvidence()))
+        val advanced = if (bank) commitRecordChanges(state, advanceSchedule(state, nowMillis, noScreenEvidence())) else state
         if (!advanced.automaticSchedule) return advanced
         val horizon = cappedHorizon(nowMillis, horizonCapMillis)
         val mode = tpMode()
@@ -3790,6 +3792,8 @@ object SchedulerReducer {
                 repeatBeyondMillis = repeatBeyondMillis(nowMillis),
                 extraSeeds = seeds,
                 instant = instant,
+                // The plan in force, laid as it is where it is still legal ([SchedulerIntent.RefreshSchedule.keepPrevious]).
+                adoptedPlacements = if (keepPrevious) SchedulerDomain.planInForce(advanced, nowMillis) else null,
                 searchSink = { report, cost ->
                     search = report
                     score = cost

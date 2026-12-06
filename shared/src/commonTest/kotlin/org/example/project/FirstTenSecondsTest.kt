@@ -293,7 +293,7 @@ class FirstTenSecondsTest {
     }
 
     @Test
-    fun a_rule_change_with_the_ten_seconds_covered_goes_straight_to_the_first_stage() = runTest {
+    fun a_rule_change_with_the_ten_seconds_covered_keeps_them_and_extends_from_them() = runTest {
         val scheduler = testScheduler
         val vm = TaskSchedulerViewModel(store = null, saveDispatcher = Dispatchers.Default)
         val engine =
@@ -328,7 +328,18 @@ class FirstTenSecondsTest {
         advanceTimeBy(1_001)
         runCurrent()
 
-        assertTrue(stages.isNotEmpty(), "it re-planned")
-        assertTrue(stages[0] - (at + 1_000) > TEN_S, "no ten-second stage when nothing is left to fill: ${stages[0] - at - 1_000}")
+        assertTrue(stages.size >= 2, "it re-planned: ${stages.map { it - at }}")
+        // `docs/scheduler/scheduler_requirements.md` (2026-12-06): "As soon as i_c has a schedule that is obviously wrong
+        // or doesn't satisfy docs\scheduler\, the instantaneous scheduler starts", and "t_def is initialized to
+        // t_start + 10s … The big scheduler doesn't change the schedule in [now; t_def]": the instantaneous scheduler's
+        // ten seconds come first — at the change itself — and the big scheduler's steps extend them.
+        assertEquals(at + TEN_S, stages[0], "the instantaneous scheduler answers the change at once: ${stages.map { it - at }}")
+        // Task A still satisfies the rules there, so the ten seconds keep it: the line is not switched to anything.
+        assertTrue(
+            vm.state.value.panels.any { it.auto && it.taskId == id && it.startEpochMillis <= at && it.endEpochMillis >= at + TEN_S },
+            "the plan in force is kept where it is still legal",
+        )
+        val first = stages.drop(1).first { it > at + 1_000 + TEN_S }
+        assertTrue(first >= at + 1_000 + TEN_S + 10 * 60_000L - 1_000, "the big scheduler's first step reaches t_start + 10 s + 10 min: ${first - at}")
     }
 }

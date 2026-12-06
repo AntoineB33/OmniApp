@@ -754,17 +754,22 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
     back to ten minutes as soon as one places a task. Without it, an account the plan cannot reach far walked every ten
     minutes to the goal at every refill.
   - **Past the front the calendar shows the instant schedule** (`display-hot-path.md`).
-- **First 10 s** (requirements § *Progressive Calculation*, 2026-10-03). Before the first stage of a re-plan from
-  scratch, `dispatchProgressivePlan` asks `SchedulerDomain.firstSecondsGapFillable`: do the next
-  `FIRST_DEFINITIVE_MILLIS` (10 s) of the schedule on screen hold a stretch no task panel covers — a panel the old
-  rules derived for a task no longer schedulable covering none — where some schedulable task's resilience is not 0?
-  If so it publishes a `RefreshSchedule` capped at now + 10 s with no search, at once; every stage after it is an
-  `ExtendSchedule`, so those 10 s are definitive, and the seeds compete in the first of those instead. Where the
-  next 10 s are covered (the usual priority edit), nothing extra runs. When the run starts is the next
-  bullet's. Extensions (`replan = false`) and the reducer's in-line re-plans (already synchronous) do not take it.
-  `FirstTenSecondsTest` (the stages are read through `SchedulerEngine.stageSink`).
-  **Those ten seconds are the instant schedule's** (§ *Two paces*, 2026-11-11: *"the instantaneous scheduler schedules
-  … [now, now + 10 s]"*): `RefreshSchedule(instant = true)`.
+- **First 10 s: the instantaneous scheduler, at every run from scratch** (`docs/scheduler/scheduler_requirements.md`,
+  2026-12-06: *"$t_{def}$ is initialized to $t_{start}$ + 10s … The big scheduler doesn't change the schedule in [now;
+  $t_{def}$]"* and *"As soon as $i_c$ has a schedule that is obviously wrong or doesn't satisfy docs\scheduler\, the
+  instantaneous scheduler starts"*). The first act of every run from scratch is `RefreshSchedule(instant = true,
+  keepPrevious = true)` capped at now + `FIRST_DEFINITIVE_MILLIS`: the plan in force is laid AS IT IS where it is still a
+  legal continuation over those ten seconds under the rules now in force (`SchedulerDomain.planInForce` → the fill's
+  `adoptedPlacements`), planned again by the instant policy where it is not; the rest of the old plan goes, so every
+  calendar window past them shows the instant schedule under the new rules. The big scheduler's steps are
+  `ExtendSchedule`s from there — the first reaching $t_{start}$ + 10 s + 10 min — and the plan replaced competes with
+  the first one's search as a seed. **The same stage runs AT the change** on the device the change was made on
+  (`SchedulerEngine.instantStageNow`, before the debounce and the election; it banks nothing, `bank = false`). A
+  device that RECEIVES the change waits for the elected device's rules: answering there too put `ServerQuotaTest` at
+  526 MB of 512 (2026-12-06). Until 2026-12-06 only a fillable gap took the ten seconds, and a covered line went
+  straight to a first step that re-planned from the line after a search of up to seven seconds: it rewrote
+  [now, $t_{start}$ + 10 s] and the seconds the chip had lived during the search. `FirstTenSecondsTest`.
+  `firstSecondsGapFillable` still decides whether the run starts at once on this device, without the debounce.
   **The check reads the periods as the rules give them at the line in the line's mode** (anomaly 2026-10-07): a
   period that gives way to a mode-1 line (`retractsAtLine`: it is or carries "no screen" — the schedule's Sleep
   window) restricts nothing over those ten seconds, exactly as the fill holds a task at such a line. Read as stored

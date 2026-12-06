@@ -6046,6 +6046,14 @@ object SchedulerDomain {
      *   before stopping there ([InstantSegment]). What the user stated is shown once.
      * [cache] keeps the plans across windows: scrolling back shows what was shown, it is not planned again.
      */
+    /** The runs of the plan in force that end after [nowMillis], in order, as the rules placed them. */
+    fun planInForce(state: SchedulerState, nowMillis: Long): List<org.example.project.scheduler.model.RulePlacement> =
+        state.panels.asSequence()
+            .filter { isPlanRun(it) && it.endEpochMillis > nowMillis }
+            .sortedBy { it.startEpochMillis }
+            .map { org.example.project.scheduler.model.RulePlacement(it.taskId!!, it.startEpochMillis, it.endEpochMillis, it.alternativeTaskId, it.alternativeSpans) }
+            .toList()
+
     fun instantDisplayPlan(
         state: SchedulerState,
         nowMillis: Long,
@@ -6836,11 +6844,7 @@ object SchedulerDomain {
         // extension keeps its head and has nothing of its own to compete with.
         val previousPlan =
             if (keepExistingUntilMillis != null || adoptedPlacements != null) emptyList()
-            else state.panels.asSequence()
-                .filter { isPlanRun(it) && it.endEpochMillis > nowMillis }
-                .sortedBy { it.startEpochMillis }
-                .map { org.example.project.scheduler.model.RulePlacement(it.taskId!!, it.startEpochMillis, it.endEpochMillis, it.alternativeTaskId, it.alternativeSpans) }
-                .toList()
+            else planInForce(state, nowMillis)
         val seeds = (listOf(previousPlan) + extraSeeds).filter { it.isNotEmpty() }
 
         val filled =

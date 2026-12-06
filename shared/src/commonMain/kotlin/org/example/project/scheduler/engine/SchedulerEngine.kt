@@ -2565,9 +2565,9 @@ class SchedulerEngine(
             // pace running from them (no wait, no election: either would spend the ten seconds the next ten minutes
             // are owed in).
             //
-            // Where the next ten seconds are covered, nothing is owed "almost instantly": *"the calendar stays with
-            // the previous set of rules, until the scheduler finds one"* (§ *Use of the set of rules output*). There
-            // the run waits [RESCHEDULE_DEBOUNCE_MILLIS] for the changes to stop — the one limit (§ *Strict
+            // Where the next ten seconds are covered, the instantaneous scheduler still answers at once (below,
+            // [instantStageNow]: the rules changed, so the plan in force may break them), and the big scheduler's run
+            // waits [RESCHEDULE_DEBOUNCE_MILLIS] for the changes to stop — the one limit (§ *Strict
             // Requirements*, exception 2), and it is the server's: every run that is applied banks the work done up
             // to it, a write the account's traffic budget counts (`docs/invariants/server-quota.md`,
             // `ServerQuotaTest`: a run at every change put the projected egress at 531 MB of 512).
@@ -2579,6 +2579,14 @@ class SchedulerEngine(
                 !pulled && vm.state.value.automaticSchedule &&
                     SchedulerDomain.firstSecondsGapFillable(vm.state.value, clock.nowMillis(), tpModeNow())
             if (!owedNow) {
+                // `docs/scheduler/scheduler_requirements.md` (2026-12-06): *"As soon as $i_c$ has a schedule that is
+                // obviously wrong or doesn't satisfy docs\scheduler\, the instantaneous scheduler starts. When it
+                // runs, it almost instantly publishes a generated script so that $i_r$ has a scheduler that … satisfies
+                // docs\scheduler\\"*. The rules just changed, so the plan in force may no longer satisfy them: the
+                // instantaneous scheduler answers at once, here, before the debounce and the election — it keeps the
+                // ten seconds where they are still legal, plans them again where not, and lets go of the rest of the
+                // old plan, so every calendar window past them shows the instant schedule under the new rules.
+                if (vm.state.value.automaticSchedule && !pulled) instantStageNow()
                 // …and then ONE device of the account runs it (`docs/invariants/scheduler.md` § *One device plans*):
                 // a run on every device banks the same work on every device, and each banking is sent.
                 delay(RESCHEDULE_DEBOUNCE_MILLIS)
@@ -2605,6 +2613,23 @@ class SchedulerEngine(
      */
     @Volatile
     private var planGeneration: Long = 0L
+
+    /**
+     * The instantaneous scheduler on its own (`docs/scheduler/scheduler_requirements.md`, *There are two schedulers*):
+     * the next ten seconds, the plan in force kept where it is still legal ([SchedulerIntent.RefreshSchedule.keepPrevious]),
+     * no search. A run of the big scheduler asked afterwards abandons it like any other run in flight.
+     */
+    private fun instantStageNow() {
+        abandonRunningPlan()
+        val generation = planGeneration
+        progressivePlan =
+            scope.launch {
+                val now = clock.nowMillis()
+                val cap = now + SchedulerDomain.FIRST_DEFINITIVE_MILLIS
+                runPlan(SchedulerIntent.RefreshSchedule(now, cap, 0L, emptyList(), generation, instant = true, keepPrevious = true, bank = false))
+                stageSink(cap)
+            }
+    }
 
     /** Stop whatever is being planned, as abruptly as the fill's own checkpoints allow. */
     private fun abandonRunningPlan() {
@@ -2843,11 +2868,21 @@ class SchedulerEngine(
         // there are tasks that can be scheduled in those gaps. If so, then almost instantly, a new set of rules
         // is returned and the first 10 seconds are definitive."* — the FIRST act of every run from scratch: ten
         // seconds of rules, no search. Every stage after it extends it.
-        if (first && replan && SchedulerDomain.firstSecondsGapFillable(target.state, reached, tpModeNow())) {
+        //
+        // `docs/scheduler/scheduler_requirements.md` (2026-12-06): *"$t_{def}$ is initialized to $t_{start}$ + 10s … The
+        // big scheduler doesn't change the schedule in [now; $t_{def}$]"*. So EVERY run from scratch starts with the
+        // instantaneous scheduler's ten seconds, and the big scheduler's steps extend from there: where the plan in
+        // force is still legal over them it is kept as it is ([SchedulerIntent.RefreshSchedule.keepPrevious]); where it
+        // is not, or there is a gap a task can fill, they are planned again. Until 2026-12-06 only a fillable gap took
+        // them, and a covered line went straight to a first step that re-planned from the line after a search of up to
+        // seven seconds — rewriting [now, t_start + 10 s], and with it the seconds the chip had lived meanwhile.
+        // The plan this run replaces still competes with the first step's search ([planInForce], as a seed).
+        val replaced = if (first && replan) SchedulerDomain.planInForce(target.state, reached) else emptyList()
+        if (first && replan) {
             val now = clock.nowMillis()
             val cap = now + SchedulerDomain.FIRST_DEFINITIVE_MILLIS
             // § *Two paces*: the instant scheduler schedules [now, now + 10 s].
-            target.run(SchedulerIntent.RefreshSchedule(now, cap, 0L, seeds, generation, instant = true))
+            target.run(SchedulerIntent.RefreshSchedule(now, cap, 0L, seeds, generation, instant = true, keepPrevious = true))
             target.stage(cap)
             reached = cap
             publishStep(index, last = false)
@@ -2870,7 +2905,10 @@ class SchedulerEngine(
                 if (searchUseful && searchPause.searchThisStep()) stageSearchMillis(span, q()) else 0L
             val intent =
                 if (first && replan) SchedulerIntent.RefreshSchedule(now, capOrNull, searchMillis, seeds, generation)
-                else SchedulerIntent.ExtendSchedule(now, capOrNull, searchMillis, generation, if (seedsPending) seeds else emptyList())
+                else SchedulerIntent.ExtendSchedule(
+                    now, capOrNull, searchMillis, generation,
+                    if (seedsPending) seeds + listOf(replaced).filter { it.isNotEmpty() } else emptyList(),
+                )
             lastPlanSearch = null
             val mark = TimeSource.Monotonic.markNow()
             target.run(intent)
