@@ -35,6 +35,9 @@ package org.example.project.spec
  *    chip, unless a break running at the chip carries it on into what is laid ahead.
  *  - **A due behind the chip** was answered in the lived past (not judged) when, since its anchor, a break of its kind
  *    started (or a 15min one, for a 5min due) or a stretch ended or lived 15 minutes; otherwise it is owed (above).
+ *  - **A break running at the chip is on the line whole** (the line runs from −∞, its past included): a 20s break
+ *    started 6 s before the chip is one 20 s break, so its end anchors the next due — not now ([DrawnLine] hands it in
+ *    with its real start; 2026-12-06, `specCheck` judged the next 20s break 14 s late against now + 20 min).
  *  - Positions are milliseconds; two positions within [TOLERANCE_MILLIS] are the same (the app works in whole seconds).
  */
 internal object DefaultRulesOracle {

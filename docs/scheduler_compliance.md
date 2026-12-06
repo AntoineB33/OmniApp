@@ -195,13 +195,19 @@ independent checker reads them (`spec/DefaultRulesOracle.kt`, its readings in it
 (`:shared:specCheck`). That is about the drawing only — not who wrote it (E, F), not D39's "the generated script places
 E only where …" (F), not the goals beyond "a line at a screen is on a task".
 
-**Open, 2026-12-06 — one `specCheck` red not reproduced.** At 12:00:40 (release account, a 5min break the live app was
-running drawn 12:00:33–12:05:33 at the line) the checker found the next 20s break of the chain drawn 14 s late (due
-12:20:33, drawn 12:20:47; every later one chained right from it). The rerun at 12:10 was green; the copy it read was
-overwritten, so the moment cannot be replayed. Two readings of where the line was, 14 s apart, anchored the drawing and
-the chain. Not known whether HEAD before the 2026-12-05 `BreakMachine` changes does the same. To find: a fixed-now case
-with a 5min/15min break taken at the line and a record written a few seconds before the plan (`DefaultRulesFuzzTest`
-does not draw a break in progress at the line).
+**Resolved, 2026-12-06 — the `specCheck` red at 12:00:40.** The next 20s break was judged 14 s late (due 12:20:33, drawn
+12:20:47). The drawing was right: a 20s break ran at the chip, from 12:00:27, and `DrawnLine` dropped every break started
+before the chip, so the checker read `end of ("20s break" for ≥ 20s)` on a line cut at now and anchored the chain on now.
+The line runs from −∞, its past included: a break running at the chip is now handed in whole (`DrawnLine`, the
+checker's header). `DefaultRulesOnDefaultAccountTest.from_inside_a_{20s,5min,15min}_break` reproduce it (the first two
+failed on the old checker).
+
+**Open — "can be chosen" against a user edit is not checked on the drawing.** R42: `first x … for R` and `where possible`
+take only an R that *"can be chosen"*, i.e. breaks no rule and removes nothing a generated script must not remove (R78:
+what the user added). The checker places every due at the first x not Locked and never reads the user's edits, so on an
+account with user-placed blocks (a task whose tree rule forbids "no screen", a removed break) it would call a
+correctly deferred break late, and it cannot tell whether the drawing defers it at all. The release account had no
+user-placed panel around the 12:00 case (all `auto`). To do: hand the user's edits to the checker and read R42 there.
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |

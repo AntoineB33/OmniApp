@@ -22,7 +22,9 @@ internal object DrawnLine {
         val env = SchedulerDomain.breakEnvironment(state, now, until, tz, frozen = frozen)
         val breaks =
             SchedulerDomain.screenBreakPanels(state.screenBreaks, now, until, env.periods, DynamicPeriods.MODE_AT_SCREEN, env.frozen)
-                .filter { it.startEpochMillis >= now }
+                // A break running at the chip is on the line whole (the line runs from −∞, its past included): its end is
+                // the next due's anchor, `end of ("20s break" for ≥ 20s)` (2026-12-06, `specCheck` at 12:00).
+                .filter { it.endEpochMillis > now }
         fun breaksOf(kind: String) = breaks.filter { it.periodKind == kind }.map { Span(it.startEpochMillis, it.endEpochMillis) }
         val ahead = env.periods.filter { it.endMillis > now && it.startMillis < until }
         fun periodsOf(vararg kinds: String) = ahead.filter { it.kind in kinds }.map { Span(it.startMillis, it.endMillis) }

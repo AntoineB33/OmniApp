@@ -11,6 +11,14 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### The spec checker reads a break running at the chip whole — 2026-12-06
+
+- `specCheck` once judged the next 20s break 14 s late on the release account (12:00:40: due 12:20:33, drawn 12:20:47).
+  The drawing was right: a 20s break was running at the chip, and `DrawnLine` dropped every break started before the
+  chip, so `DefaultRulesOracle` anchored the chain on now instead of that break's end (`end of ("20s break" for ≥ 20s)`;
+  the line runs from −∞, its past included). Breaks crossing the chip are now handed in whole.
+  `DefaultRulesOnDefaultAccountTest.from_inside_a_{20s,5min,15min}_break`. Test code only: no deploy needed.
+
 ### A cancelled engine gives the reducer seams back at once — 2026-12-05
 
 - `SyncFingerprintGateTest.an_auto_banked_record_does_not_push_but_a_manual_record_edit_does` failed in the full
