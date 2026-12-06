@@ -150,30 +150,28 @@ persisted keys.
     `lineMillis` beside the front is where the line last was: an engine that starts far past it walks the line there
     in mode 2 (below). The front is written on a 20-s real-time cadence (`persistFront`), a transition at once.
   - **A banked break and recorded work never overlap**: work is recorded minus every banked break refusing its task.
-  - **A break is put by hand, behind the line or ahead of it** (anomaly 2026-10-06, user rule 2026-10-07 *"Any block
-    can be dragged, it then gets a blue outline"*; requirements' exception 1 — *"When the user … wants to rewrite
-    history"*; `SchedulerDomain.placeBreakByHand`, `SchedulerEngine.placeBreakByHand`, `MovedPastBreakTest`). ONE rule
-    for both sides, and a break stays what it is — this device's break history and the machine the line carries,
-    never a panel (a panel would sync to devices that each banked their own):
-    - **put behind the line** it was taken there: banked `byHand` (`screen_break_history.by_hand`, schema v18 /
-      `17.sqm`), whatever it was before; refused over another banked break. The work recorded under it that it
-      refuses is HIDDEN (`HiddenPanel`), never stripped, and given back where it USED to stand
-      (`SettleWorkUnderMovedBreak` → `settleRecords`, the funnel a period laid over the past goes through; outside
-      Undo/Redo). Nothing is chosen to fill the place it left (2026-12-04, `docs/scheduler/`: the line behind the chip
-      is changed only by the user's edit and what it contradicts — `FillVacatedBreak` and `ClearWorkUnderBankedBreak`
-      are gone);
-    - **put ahead of the line** it is `BreakMachine.HandPlaced(label, from, to)` on the machine (`State.placed`,
-      persisted with the front): `dueOf` reads it (`handDue`) — an occurrence due in `[from, to)` waits for `to`, one
-      due in `]to, from]` is due at `to` — so the machine lays none of that role where it was picked up, and takes it
-      where it was put (`Event.Started.byHand`, banked as the user's). Spent when an occurrence of the label starts.
-      The pull, the chain rule and the modes apply to it as to any due: a line at a screen still drags a pose;
-    - **put across the line** it stays on its side, against the line. The break the line is IN or DRAGS is the line's
-      own and is never moved.
-    The engine is still the record's one writer: it persists at once, rebuilds the bars from the history that leaves
-    (`rebuildBreaksFromHistory` — a 15 min break moved an hour back is owed an hour sooner), re-arms the machine and
-    asks for a re-plan through `requestReschedule`. **The blue outline rides the panel id** (`HAND_BREAK_ID_MARK`,
-    `isHandPlacedScreenBreak`, read by `panelOutline`), for the reason the dragged mark does. Not an Undo unit: the
-    record is local-only and outside the history — drag it back.
+  - **A break the user placed** (2026-12-06, `docs/scheduler/calendar_requirements.md`: a drag *"removes A and place x
+    where A no longer is, and places A in the new position"*; *"one line per account"*; `DraggedBreakTest`,
+    `UserPlacedBreakTest`). A break dragged on the calendar — behind the line or ahead of it — or added from the Search
+    window is the **user's period of the break's kind** (`calendarMoveOf` → `DragBlock(AddRestrictivePeriod)`), and the
+    drag leaves "x -> no <break>" where it no longer is. Both are ordinary user edits: in the state, synced, one Undo
+    unit, blue. The machine reads them through the one funnel of the markers (`SchedulerDomain.breakRefusals` →
+    `dynamicPeriodSpecs`):
+    - `Spec.placed` (`PeriodKinds.breakPlacedKind`): **the line enters the user's break at its start** whatever the
+      rules say (`BreakMachine.placedAt`, armed by `nextEventMillis`, entered before a due at the same instant), so it
+      meets its label's due (`no "5min break" … on (p, p + 1h]`) and its end anchors the next, as any break of the label.
+      `Active.byUser` / `Event.Started.byUser`: never banked (the period is the record) and never drawn as the
+      machine's (`predict` skips it). Behind the line, history reads it as a banked break (`withPlaced`, for
+      `absorbHistory` and `rebuildFromHistory`).
+    - `Spec.removed` (`PeriodKinds.breakRemovedKind`, from a removal of the break's own kind): a banked break there
+      is no more — in the machine's history (`withPlaced`) and on the calendar (`takenScreenBreakPanels(panels)`), on
+      every device whatever each banked. `Spec.refused` (the same removal) keeps the machine from laying one there.
+    - The break the line is in, or holds at itself, is the line's own: its band is not `movable`.
+    - The work recorded under a break put over the past is cut where it refuses the task, in the drag's unit
+      (`stripRecordsUnderPeriod`, one Ctrl+Z gives it back). Nothing fills the place it left.
+    - Gone with it (2026-12-06): `SchedulerDomain.placeBreakByHand`, `SchedulerEngine.placeBreakByHand`,
+      `SettleWorkUnderMovedBreak`, the machine's reading of `State.placed` (`BreakMachine.HandPlaced` is kept so an
+      older row decodes, and read no more). A break banked `byHand` by an older build is still drawn blue.
 - **History rewritten behind the line is a trigger, never a tick** (`SchedulerEngine.absorbBreakHistory`): a pause the
   devices observed late (`noScreenEvidence`, the swept cover of a wake) raises the bars the machine carries where it
   stands — it never MOVES the machine (moving it to the clock before a journey made the journey's steps all fall

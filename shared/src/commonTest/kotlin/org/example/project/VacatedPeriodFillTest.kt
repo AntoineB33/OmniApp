@@ -76,38 +76,46 @@ class VacatedPeriodFillTest {
         assertTrue(inactivity(move(s3, other, 14.0, 15.0)).isEmpty(), "different edges: no inactivity laid either")
     }
 
+    /** A banked screen break dragged on the calendar from [from] to [to] (`calendarMoveOf`: the user's period of its kind). */
+    private fun dragBreak(s: SchedulerState, from: TaskTimeRange, to: TaskTimeRange) =
+        SchedulerReducer.reduce(
+            s,
+            SchedulerIntent.DragBlock(
+                SchedulerIntent.AddRestrictivePeriod(PeriodKinds.BREAK_15MIN, to.startEpochMillis, to.endEpochMillis),
+                listOf(from, TaskTimeRange(minOf(from.startEpochMillis, to.startEpochMillis), maxOf(from.endEpochMillis, to.endEpochMillis))),
+            ),
+        )
+
     /**
      * `docs/scheduler/` (2026-12-04): the place a dragged screen break left is NOT filled — the engine may not write behind
-     * the chip, and nothing older stood there to come back.
+     * the chip; the user's removal "no <break>" is all that stands there.
      */
     @Test
     fun the_hole_a_dragged_break_leaves_is_not_filled() {
         val (s0, work) = oneTask()
         val s1 = withRecord(s0, work, span(8.0, 10.0), span(10.25, 12.0))
-        val s2 = SchedulerReducer.reduce(s1, SchedulerIntent.SettleWorkUnderMovedBreak(emptyList(), listOf(span(10.0, 10.25))))
+        val s2 = dragBreak(s1, span(10.0, 10.25), span(14.0, 14.25))
         assertTrue(inactivity(s2).isEmpty(), "no period chosen for it")
         assertEquals(listOf(span(8.0, 10.0), span(10.25, 12.0)), s2.tasks.getValue(work).record.sortedBy { it.startEpochMillis })
+        assertEquals(
+            listOf(span(10.0, 14.0)),
+            s2.panels.filter { it.restrictiveKind == PeriodKinds.noPeriodKind(PeriodKinds.BREAK_15MIN) }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) },
+        )
     }
 
     /**
-     * `docs/scheduler/`: an older element gives way only where, and as long as, it contradicts a newer one. A break the
-     * user drags over recorded work HIDES the work it refuses; dragged away again, the work is back as it was.
+     * `docs/scheduler/`: a break the user drags over recorded work takes it away where the break refuses the task, in the
+     * drag's own unit: one Ctrl+Z gives it back.
      */
     @Test
-    fun a_break_dragged_over_work_hides_it_and_dragged_away_gives_it_back() {
+    fun a_break_dragged_over_work_takes_it_and_undo_gives_it_back() {
         val (s0, work) = oneTask()
-        val s1 = withRecord(s0, work, span(8.0, 12.0))
-        val label = SchedulerDomain.breakLabelOfKind(PeriodKinds.BREAK_15MIN)!!
-        val over = org.example.project.scheduler.domain.BankedBreak(label, at(10.0), at(10.25), byHand = true)
-        val s2 = SchedulerReducer.reduce(s1, SchedulerIntent.SettleWorkUnderMovedBreak(listOf(over), listOf(span(10.0, 10.25))))
+        val s1 = withRecord(s0, work, span(8.0, 12.0)).copy(focusedWindow = org.example.project.scheduler.state.HistoryWindow.Calendar)
+        val s2 = dragBreak(s1, span(14.0, 14.25), span(10.0, 10.25))
         assertEquals(listOf(span(8.0, 10.0), span(10.25, 12.0)), s2.tasks.getValue(work).record.sortedBy { it.startEpochMillis })
-        assertEquals(listOf(span(10.0, 10.25)), s2.hiddenPanels.map { TaskTimeRange(it.panel.startEpochMillis, it.panel.endEpochMillis) })
-
-        val away = over.copy(startMillis = at(14.0), endMillis = at(14.25))
-        val s3 = SchedulerReducer.reduce(s2, SchedulerIntent.SettleWorkUnderMovedBreak(listOf(away), listOf(span(10.0, 10.25), span(14.0, 14.25))))
+        val s3 = SchedulerReducer.reduce(s2, SchedulerIntent.Undo)
         assertEquals(listOf(span(8.0, 12.0)), s3.tasks.getValue(work).record, "given back, joined to what it was cut from")
-        assertTrue(s3.hiddenPanels.isEmpty())
-        assertTrue(inactivity(s3).isEmpty())
+        assertTrue(s3.panels.none { it.restrictiveKind == PeriodKinds.BREAK_15MIN })
     }
 
 }

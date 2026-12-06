@@ -948,10 +948,11 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   funnel as `StripNoScreenRecords` (`stripRecords`, now taking the predicate rather than an `onScreenOnly`
   flag), applied at once rather than at the next engine start; in the period's own unit (`withStrippedRecordsInUnit`), so one Ctrl+Z brings the stripped work back. A **dragged** period re-applies it only where the period is the **user's** — a fill-laid break or
   sleep band moving is not the user saying they were not working.
-- **ANY BLOCK CAN BE DRAGGED — EXCEPT A SCREEN BREAK AHEAD OF THE LINE — AND IT THEN GETS A BLUE OUTLINE**
-  (`docs/scheduler_input_requirements.md`, removed 2026-10-17; 2026-10-10: *"All blocks can be dragged, except screen breaks at t > now
-  line"*: the band's `movable` and `calendarMoveOf` both refuse a break that has not wholly elapsed; user rule 2026-10-07; anomaly 2026-10-06 *"I
-  tried to drag a past 15min screen break but I couldn't"*). The blocks that had no object behind them — a screen
+- **ANY BLOCK CAN BE DRAGGED — A SCREEN BREAK AHEAD OF THE LINE TOO — AND IT THEN GETS A BLUE OUTLINE**
+  (`docs/scheduler/calendar_requirements.md`; the exception for breaks ahead of the line came from
+  `docs/scheduler_input_requirements.md`, removed 2026-10-17, and went 2026-12-06; user rule 2026-10-07; anomaly
+  2026-10-06 *"I tried to drag a past 15min screen break but I couldn't"*). Only the break the line is in, or holds at
+  itself, is not the hand's: it is the line's own. The blocks that had no object behind them — a screen
   break, the Sleep band, the hour before bed — were the exception list; there is none now:
   - **One gesture**: `Modifier.periodBoxGesture`, the period box's own (a double click whose second press is held and
     dragged; a resize from a grab strip), worn by `PeriodSegmentGesture` (period boxes, and the Sleep band, which is
@@ -967,13 +968,16 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
     leaves its alarm) and the period is laid by `reduceAddRestrictivePeriod`, the panel a fill had laid for that
     night leaving in the same unit. Two units, both in the CALENDAR history: one Ctrl+Z takes the period away, the
     next gives the night back. A Sleep window the past recorded (a stored panel) goes through `UpdateTaskPanel`,
-    which makes it the user's `sleep` period. A **screen break** is not the state's: `App` hands it to
-    `SchedulerEngine.placeBreakByHand` (`screen-breaks.md` § *A break is put by hand*).
+    which makes it the user's `sleep` period. A **screen break** dragged (behind the line or ahead of it) becomes the
+    user's period of the break's kind where it is released (`AddRestrictivePeriod` in a `DragBlock`, so "no <break>"
+    over where it no longer is) — synced as any edit; the machine reads it as that break (`screen-breaks.md` § *A
+    break the user placed*).
   - **What stands where it was is never the period again**: the schedule lays no window (and no hour before bed) for
-    a skipped night; the machine lays no break of that role between where one was picked up and where it was put.
+    a skipped night; the "no <break>" a dragged break leaves keeps the machine from laying its role there, and hides
+    a break banked there (on every device, whatever each banked).
   - Whether a break band may be held is asked AT THE PRESS (`movable`: not the one the line is in or drags), never
     read in composition — a read of the line there would recompose every past column with it.
-  - `DraggedSleepWindowTest`, `MovedPastBreakTest`. Open: a dragged Sleep window has no hour before bed of its own
+  - `DraggedSleepWindowTest`, `DraggedBreakTest`. Open: a dragged Sleep window has no hour before bed of its own
     (that hour is derived from the schedule's windows only); the wake alarm and the quota's nights still read the
     schedule's hours for a skipped night.
 - **THE SEARCH WINDOW'S "DRAG ON THE CALENDAR" HOLDS BLOCKS FROM ANOTHER WINDOW** (user rule 2026-10-07;

@@ -491,21 +491,6 @@ sealed interface SchedulerIntent {
     ) : SchedulerIntent
 
     /**
-     * **A screen break the user dragged moved over [windows]** (where it stood and where it stands): the recorded work
-     * under a banked break that refuses its task is HIDDEN ([org.example.project.scheduler.model.HiddenPanel]), never
-     * stripped, and is given back wherever no such break stands any more — the same funnel as a period the user lays
-     * over the past (`settleRecords`). `docs/scheduler/`: an older element gives way only where, and as long as, it
-     * contradicts a newer one. Nothing is chosen to fill the place the break left (2026-12-04: the vacated-break fill,
-     * user rule 2026-10-07, is gone — the engine may not write behind the chip). [banked] is the break record after
-     * the move (`SchedulerEngine.placeBreakByHand`, local-only, not in the state). Outside the Undo/Redo history, like
-     * the break's own move.
-     */
-    data class SettleWorkUnderMovedBreak(
-        val banked: List<org.example.project.scheduler.domain.BankedBreak>,
-        val windows: List<org.example.project.scheduler.model.TaskTimeRange>,
-    ) : SchedulerIntent
-
-    /**
      * `side-dev/README.md`: **define a new kind of restrictive period.** Raised by the task edit window's
      * `+`, which is where the user meets the kinds in the first place.
      *

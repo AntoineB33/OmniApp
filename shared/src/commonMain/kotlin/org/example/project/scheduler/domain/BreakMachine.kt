@@ -88,6 +88,8 @@ object BreakMachine {
         val held: Boolean = false,
         /** A "Look away now" the app is conducting: recorded as its own panel, so it is never banked. */
         val conducted: Boolean = false,
+        /** One the user placed ([Spec.placed]): their period, drawn and synced as such, so it is never banked. */
+        val byUser: Boolean = false,
     )
 
     /** The 20s break a mode-2 line holds at itself: `]now line; now line + d]`, due since [dueMillis]. */
@@ -95,9 +97,8 @@ object BreakMachine {
     data class Drag(val label: String, val dueMillis: Long, val members: List<String> = listOf(label))
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"Edits from the user … win over what is on the line"*, ahead of the
-     * line — **a break the user dragged on the calendar**: the occurrence of [label] the rules put at [fromMillis] stands at
-     * [toMillis] instead ([handDue]). Kept until an occurrence of the label starts at or after the earlier of the two.
+     * A break the user dragged ahead of the line, as builds before 2026-12-06 kept it on this device's machine. Read no
+     * more — a dragged break is now the user's synced period of its kind ([Spec.placed]); kept so an older row decodes.
      */
     @Serializable
     data class HandPlaced(val label: String, val fromMillis: Long, val toMillis: Long)
@@ -126,7 +127,7 @@ object BreakMachine {
         /** The last stretch the line was covered for: a stretch resumed at its end is the same one. */
         val lastStretchStart: Long? = null,
         val lastStretchEnd: Long? = null,
-        /** The breaks ahead of the line a hand placed ([HandPlaced]). */
+        /** Read no more ([HandPlaced]); kept so an older row decodes. */
         val placed: List<HandPlaced> = emptyList(),
         /** Per label: its one due — the latest `i` plus its gap — while no break has met it. Null in a row an older build wrote. */
         val dues: Map<String, List<Long>>? = null,
@@ -146,10 +147,10 @@ object BreakMachine {
             val startMillis: Long,
             val endMillis: Long,
             val conducted: Boolean = false,
-            /** It started where a hand put it ([HandPlaced]): banked as the user's. */
-            val byHand: Boolean = false,
             /** It was held at the line ([Owed]) until the line left the screen: it was announced when it fell due. */
             val fromDrag: Boolean = false,
+            /** The user placed it ([Spec.placed]): their period, never banked nor drawn as the machine's. */
+            val byUser: Boolean = false,
         ) : Event {
             override val atMillis: Long get() = startMillis
         }
@@ -231,6 +232,10 @@ object BreakMachine {
     fun nextEventMillis(state: State, chains: List<Span>, specs: List<Spec>, policy: Policy = Policy.HOLD): Long? {
         var next: Long? = activesOf(state).minOfOrNull { it.endMillis }
         for (spec in specs) {
+            // A break the user placed ahead: the line enters it at its start ([placedAt]).
+            spec.placed.firstOrNull { it.startMillis > state.atMillis }?.let { if (next == null || it.startMillis < next!!) next = it.startMillis }
+        }
+        for (spec in specs) {
             // A due that places nothing is still armed where it falls, so the line drops it there ([prune]) — not later,
             // under a mode that would have placed it.
             val due = dueOf(state, spec.label, chains, specs)
@@ -294,7 +299,7 @@ object BreakMachine {
         // t: *"from the right as close as possible to i at least <gap> after it"* — and never behind the chip, and where the
         // break can be chosen ([chosenFrom]: past a block the user placed that refuses it).
         val spec = specs.firstOrNull { it.label == label }
-        val q = chosenFrom(spec, handDue(state, label, maxOf(d, at)))
+        val q = chosenFrom(spec, maxOf(d, at))
         // Its `where not Locked at x`: mode 2 is the hold ([fallDue]); a 5min or a 15min break the line is in is Locked
         // too (the generated script lays a no-screen period that is not a 20s break as "no computer unlocked" and "no
         // phone unlocked", the or tie-breaker's leftmost operand — user 2026-12-05), so t is where the last of them ends.
@@ -428,35 +433,6 @@ object BreakMachine {
     }
 
     /**
-     * [due] — where the rules put [label] — as the user's hand moved it ([State.placed]): an occurrence due in
-     * `[from, to)` of a placement that moved it LATER waits for `to`; one due in `]to, from]` of a placement that moved
-     * it EARLIER is due at `to`, while the line has not passed it.
-     */
-    private fun handDue(state: State, label: String, due: Long): Long {
-        if (state.placed.isEmpty()) return due
-        var q = due
-        for (p in state.placed) {
-            if (p.label != label) continue
-            if (p.toMillis > p.fromMillis) {
-                if (q >= p.fromMillis - HAND_PLACED_TOLERANCE_MILLIS && q < p.toMillis) q = p.toMillis
-            } else if (p.toMillis >= state.atMillis && q > p.toMillis && q <= p.fromMillis + HAND_PLACED_TOLERANCE_MILLIS) {
-                q = p.toMillis
-            }
-        }
-        return q
-    }
-
-    /** How far from where it was picked up an occurrence may fall due and still be the one a hand moved ([handDue]). */
-    private const val HAND_PLACED_TOLERANCE_MILLIS: Long = 1_000L
-
-    /** [state] once an occurrence of [label] started at [x]: the placements it answered are spent. */
-    private fun spent(state: State, label: String, x: Long): State {
-        if (state.placed.isEmpty()) return state
-        val kept = state.placed.filterNot { it.label == label && minOf(it.fromMillis, it.toMillis) <= x + HAND_PLACED_TOLERANCE_MILLIS }
-        return if (kept.size == state.placed.size) state else state.copy(placed = kept)
-    }
-
-    /**
      * The all-shut period containing [t]: a known one ahead ([chains], half-open), grown by the line's own stretch while
      * the line is in mode 2 (every device shut), or by the last stretch it continues. Null outside every one.
      */
@@ -532,6 +508,13 @@ object BreakMachine {
                 s = prune(endOne(s, ending, byLabel, chains, events), chains, specs)
                 continue
             }
+            // A break the user placed is there whatever the rules say: the line enters it, and it meets its label's due
+            // (`no "5min break" … on (p, p + 1h]`) — before a due falling at the same instant is asked of.
+            val placed = specs.firstNotNullOfOrNull { spec -> placedAt(s, spec)?.let { spec to it } }
+            if (placed != null) {
+                s = prune(enter(s, placed.first, placed.second.startMillis, chains, events, conducted = false, byLabel = byLabel, until = placed.second.endMillis), chains, specs)
+                continue
+            }
             // Due now, longest first (each starts here; the order only decides which is banked first).
             val first =
                 specs.filter { spec -> dueOf(s, spec.label, chains, specs)?.let { it <= x } == true }
@@ -581,7 +564,21 @@ object BreakMachine {
         return enter(state, spec, x, chains, events, conducted = false, byLabel = byLabel)
     }
 
-    /** The line enters a break at its own instant: banked, and the line is covered while it lasts. */
+    /**
+     * The break of [spec] the user placed that the line is in and has not entered yet, or null: `[start, end)` holding the
+     * line, with no break of the label the line is in started there.
+     */
+    private fun placedAt(state: State, spec: Spec): Span? {
+        if (spec.placed.isEmpty()) return null
+        val x = state.atMillis
+        val u = spec.placed.firstOrNull { it.startMillis <= x && x < it.endMillis } ?: return null
+        return u.takeIf { activesOf(state).none { a -> a.label == spec.label && a.startMillis == u.startMillis } }
+    }
+
+    /**
+     * The line enters a break at its own instant: banked, and the line is covered while it lasts. [until] is the end of one
+     * the user placed ([Spec.placed]), which lasts as they placed it.
+     */
     private fun enter(
         state: State,
         spec: Spec,
@@ -590,9 +587,13 @@ object BreakMachine {
         events: MutableList<Event>?,
         conducted: Boolean,
         byLabel: Map<String, Spec>,
+        until: Long? = null,
     ): State {
         val active =
-            Active(spec.label, start, start + spec.durationMillis, listOf(spec.label), held = state.baseMode == MODE_AT_SCREEN, conducted = conducted)
+            Active(
+                spec.label, start, until ?: (start + spec.durationMillis), listOf(spec.label), held = state.baseMode == MODE_AT_SCREEN,
+                conducted = conducted, byUser = until != null,
+            )
         // A break is "no screen": it starts the line's stretch — or CONTINUES the last one, when it starts where that one
         // ended (the 20s break taken on return from a night). Then the anchors that stretch's end made are withdrawn: the
         // stretch had not ended, it ends with this break.
@@ -606,8 +607,7 @@ object BreakMachine {
                 s = s.withDues(d.mapValues { (label, list) -> val made = byLabel[label]?.let { end + it.cadenceMillis }; if ((label == LABEL_5MIN || label == LABEL_15MIN) && made != null) list - made else list })
             }
         }
-        val byHand = state.placed.any { it.label == spec.label && kotlin.math.abs(it.toMillis - start) <= HAND_PLACED_TOLERANCE_MILLIS }
-        s = spent(s, spec.label, start)
+        s = s
             .withDrags(dragsOf(state).filter { it.label != spec.label })
             .copy(stretchStart = stretch)
             .withActives(activesOf(state) + active)
@@ -616,7 +616,12 @@ object BreakMachine {
         s = s.withDues(d - spec.label)
         val key = periodAt(s, s.atMillis, chains)?.startMillis ?: stretch
         s = s.copy(taken = s.taken + (spec.label to key))
-        events?.add(Event.Started(spec.label, active.startMillis, active.endMillis, conducted, byHand, fromDrag = spec.label != LABEL_20S && dragged(state, spec.label)))
+        events?.add(
+            Event.Started(
+                spec.label, active.startMillis, active.endMillis, conducted,
+                fromDrag = spec.label != LABEL_20S && dragged(state, spec.label), byUser = active.byUser,
+            ),
+        )
         return s
     }
 
@@ -834,6 +839,7 @@ object BreakMachine {
     ): State {
         val x = state.atMillis
         val byLabel = specs.associateBy { it.label }
+        val banked = withPlaced(banked, specs, x)
         val history = historyDues(x, byLabel, banked, dynamic, stretches, chains, state.stretchStart, minusInfinity)
         val last = lastEnds(x, banked, dynamic)
         val carried = duesOf(state)
@@ -890,12 +896,28 @@ object BreakMachine {
         stretches: List<Span> = emptyList(),
     ): State {
         val byLabel = specs.associateBy { it.label }
+        val banked = withPlaced(banked, specs, state.atMillis)
         val history = historyDues(state.atMillis, byLabel, banked, dynamic, stretches, chains, state.stretchStart)
         // (a due a break the line is in meets stays met)
         val inBreak = activesOf(state)
         val dues = history.mapValues { (label, list) -> list.filter { d -> inBreak.none { it.label == label && d <= it.endMillis } } }
         return keepDrag(state.withDues(dues), chains)
     }
+
+    /**
+     * [banked] and the breaks the user placed ([Spec.placed]) that started at or before [x]: history holds both — theirs
+     * is their period rather than a banked row, and anchors and meets dues as any break of its label.
+     */
+    private fun withPlaced(banked: List<BankedBreak>, specs: List<Spec>, x: Long): List<BankedBreak> {
+        if (specs.all { it.placed.isEmpty() && it.removed.isEmpty() }) return banked
+        val byLabel = specs.associateBy { it.label }
+        // A banked break the user removed (a "no B" of its kind over it — the break dragged away) is no more.
+        val kept = banked.filterNot { b -> byLabel[b.label]?.let { removedOver(it, b.startMillis, b.endMillis) } == true }
+        return kept + specs.flatMap { spec -> spec.placed.filter { it.startMillis <= x }.map { BankedBreak(spec.label, it.startMillis, it.endMillis) } }
+    }
+
+    /** Does a removal of [spec]'s break ([Spec.removed]) cover part of `[start, end)`? */
+    fun removedOver(spec: Spec, start: Long, end: Long): Boolean = spec.removed.any { it.startMillis < end && start < it.endMillis }
 
     internal fun chainsOfSpans(spans: List<Span>): List<Span> {
         val out = ArrayList<Span>()
@@ -934,8 +956,6 @@ object BreakMachine {
         val startMillis: Long,
         val endMillis: Long,
         val openStart: Boolean = false,
-        /** It stands where a hand put it ([HandPlaced]). */
-        val byHand: Boolean = false,
     ) {
         val coveredFromMillis: Long get() = if (openStart) startMillis + 1 else startMillis
         val coveredUntilMillis: Long get() = if (openStart) endMillis + 1 else endMillis
@@ -960,7 +980,7 @@ object BreakMachine {
     ): List<Placed> {
         val byLabel = specs.associateBy { it.label }
         val out = LinkedHashMap<Triple<String, Long, Boolean>, Placed>()
-        for (a in activesOf(state)) out[Triple(a.label, a.startMillis, false)] = Placed(a.label, a.startMillis, a.endMillis)
+        for (a in activesOf(state)) if (!a.byUser) out[Triple(a.label, a.startMillis, false)] = Placed(a.label, a.startMillis, a.endMillis)
         var s = state
         for (d in dragsOf(s)) {
             val len = byLabel[d.label]?.durationMillis ?: 0L
@@ -969,7 +989,7 @@ object BreakMachine {
         val events = ArrayList<Event>()
         fun collect() {
             for (e in events) {
-                if (e is Event.Started && !e.conducted) out[Triple(e.label, e.startMillis, false)] = Placed(e.label, e.startMillis, e.endMillis, byHand = e.byHand)
+                if (e is Event.Started && !e.conducted && !e.byUser) out[Triple(e.label, e.startMillis, false)] = Placed(e.label, e.startMillis, e.endMillis)
             }
             events.clear()
         }

@@ -3928,7 +3928,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 pastSidePanelsMemo.get(
                     listOf(
                         nowMillis, visibleSpanStartMillis, visibleSpanEndMillis,
-                        displayState.screenBreaks, displayFrozenBreaks,
+                        displayState.screenBreaks, displayFrozenBreaks, displayState.panels,
                     ),
                 ) {
                     Perf.measure("display.pastSidePanels") {
@@ -3940,6 +3940,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                 visibleSpanStartMillis,
                                 minOf(nowMillis - 1, visibleSpanEndMillis),
                                 frozen = displayFrozenBreaks,
+                                panels = displayState.panels,
                             )
                         }
                     }
@@ -5371,10 +5372,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                                 )
                                         ) {
                                             is CalendarMove.Dispatch -> dispatchFromCalendar(searchId, move.intent)
-                                            // A screen break is no panel but this device's own break history and the
-                                            // machine the line carries, which are the engine's to rewrite.
-                                            is CalendarMove.Break ->
-                                                engine.placeBreakByHand(move.kind, move.fromStartMillis, move.fromEndMillis, move.newStartMillis)
                                             null -> Unit
                                         }
                                     },
@@ -6269,9 +6266,6 @@ private fun repeatDaysOf(panels: List<TaskPanel>, entryId: String?): Int {
 internal sealed interface CalendarMove {
     /** A change of the state. */
     data class Dispatch(val intent: SchedulerIntent) : CalendarMove
-
-    /** A screen break put by hand: the engine's (`SchedulerEngine.placeBreakByHand`). */
-    data class Break(val kind: String, val fromStartMillis: Long, val fromEndMillis: Long, val newStartMillis: Long) : CalendarMove
 }
 
 internal fun calendarMoveOf(
@@ -6305,10 +6299,18 @@ internal fun calendarMoveOf(
                     ),
                 )
             }
-        // `docs/scheduler_input_requirements.md`: *"All blocks can be dragged, except screen breaks at t > now line"*.
+        // `docs/scheduler/calendar_requirements.md`: a break dragged — behind the line or ahead of it — is removed where
+        // it no longer is ("x -> no <break>") and placed where it is released: the user's period of the break's kind,
+        // synced as any edit, which the break machine reads as that break (`DynamicPeriods.Spec.placed`).
         block.screenBreak ->
-            if (block.fullEndMillis > nowMillis) null
-            else CalendarMove.Break(block.breakKind, block.fullStartMillis, block.fullEndMillis, newStart)
+            block.breakKind.takeIf { it in PeriodKinds.BREAK_KINDS }?.let { kind ->
+                CalendarMove.Dispatch(
+                    SchedulerIntent.DragBlock(
+                        SchedulerIntent.AddRestrictivePeriod(kind, newStart, newEnd),
+                        swept.ifEmpty { listOf(org.example.project.scheduler.model.TaskTimeRange(block.fullStartMillis, block.fullEndMillis)) },
+                    ),
+                )
+            }
         else ->
             commitBoundsIntent(
                 block, block.taskId, block.title, newStart, newEnd, SchedulerDomain.pinsAfterHandPlacement(block.pins), allowOverlap,
@@ -6328,21 +6330,10 @@ internal fun calendarMovePreview(
     nowMillis: Long,
 ): Pair<SchedulerState, org.example.project.scheduler.domain.FrozenScreenBreaks?> {
     var shown = state.copy(automaticSchedule = false)
-    var breaks = frozen
+    val breaks = frozen
     for (move in moves) {
         when (move) {
             is CalendarMove.Dispatch -> shown = SchedulerReducer.reduce(shown, move.intent)
-            is CalendarMove.Break -> {
-                val label = SchedulerDomain.breakLabelOfKind(move.kind) ?: continue
-                val step =
-                    SchedulerDomain.placeBreakByHand(breaks, label, move.fromStartMillis, move.fromEndMillis, move.newStartMillis, nowMillis)
-                        ?: continue
-                breaks = step.record
-                shown =
-                    SchedulerReducer.reduce(
-                        shown, SchedulerIntent.SettleWorkUnderMovedBreak(step.record.breaks, SchedulerDomain.movedBreakWindows(step)),
-                    )
-            }
         }
     }
     // Nothing is PLANNED here: this state is an input, and the scheduler runs on it ([SchedulerEngine.planHeld]).

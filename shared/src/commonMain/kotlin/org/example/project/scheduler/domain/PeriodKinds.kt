@@ -95,6 +95,27 @@ object PeriodKinds {
     const val BREAK_REFUSED_PREFIX: String = "break refused: "
 
     /**
+     * **Where the user placed a screen break of [label]** (`calendar_requirements.md`: a block the user adds or drags is
+     * theirs, of its own kind): the kind of the marker periods `SchedulerDomain.breakEnvironment` lays over a period of
+     * the break's kind the user placed. Read by the break machine alone ([DynamicPeriods.Spec.placed]): the line enters
+     * that break there, as any break of the label. Nothing else reads it, and nothing draws it (the period is drawn).
+     */
+    fun breakPlacedKind(label: String): String = "$BREAK_PLACED_PREFIX$label"
+
+    /** The prefix of every [breakPlacedKind]. */
+    const val BREAK_PLACED_PREFIX: String = "break placed: "
+
+    /**
+     * **Where the user removed a screen break of [label]** — a period "x -> no B" of the break's own kind
+     * (`calendar_requirements.md`; a break dragged leaves one where it no longer is). Read by the break machine alone
+     * ([DynamicPeriods.Spec.removed]): a break banked there is no more, in history as on the calendar.
+     */
+    fun breakRemovedKind(label: String): String = "$BREAK_REMOVED_PREFIX$label"
+
+    /** The prefix of every [breakRemovedKind]. */
+    const val BREAK_REMOVED_PREFIX: String = "break removed: "
+
+    /**
      * `docs/scheduler/calendar_requirements.md`: *"If the user wants to remove B at [20, 70], under the hood it actually
      * doesn't remove B but places a period x outlined in blue with 'x -> no B'. The generated script can't remove x."*
      * The kind of that period for the task B: every task may run in it ([defaultResilience] `1`) except B, whose
@@ -582,7 +603,7 @@ object PeriodKinds {
 
     /** A user-defined kind is any that is not one of the two the README names. Blank names are refused. */
     fun isUserDefined(kind: String): Boolean = kind.isNotBlank() && kind !in BUILT_IN && kind !in BREAK_KINDS && !isRemovalKind(kind) &&
-        !kind.startsWith(BREAK_REFUSED_PREFIX)
+        !kind.startsWith(BREAK_REFUSED_PREFIX) && !kind.startsWith(BREAK_PLACED_PREFIX) && !kind.startsWith(BREAK_REMOVED_PREFIX)
 
     /** Trim + collapse whitespace, so "  deep   work " and "deep work" are one kind and not two. */
     fun normalize(raw: String): String = raw.trim().split(WHITESPACE).filter { it.isNotEmpty() }.joinToString(" ")

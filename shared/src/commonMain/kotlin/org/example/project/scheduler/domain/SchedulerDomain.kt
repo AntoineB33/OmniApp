@@ -3207,14 +3207,25 @@ object SchedulerDomain {
             // `docs/scheduler/calendar_requirements.md`: a period B removed leaves "x -> no B". Where B is a break's own
             // kind, that break is not chosen in x; where B is "no screen", neither break that implies it (the 5min and
             // 15min: "5min break → no screen"). The 20s break implies "not on computer" and "not on phone", not "no screen".
+            // `calendar_requirements.md`: a period of a break's kind the user placed (added, or a break dragged) is that
+            // break on the line — the machine enters it there ([DynamicPeriods.Spec.placed]).
+            if (p.isRestrictivePeriod && p.restrictiveKind in PeriodKinds.BREAK_KINDS && !p.screenBreak && p.endEpochMillis > p.startEpochMillis && isUsersEdit(p)) {
+                return@flatMap listOfNotNull(
+                    breakLabelOfKind(p.restrictiveKind)?.let { RestrictivePeriod(p.startEpochMillis, p.endEpochMillis, PeriodKinds.breakPlacedKind(it), p.title) },
+                )
+            }
             PeriodKinds.refusedPeriodOf(p.restrictiveKind)?.let { refused ->
                 if (!p.isRestrictivePeriod || p.endEpochMillis <= p.startEpochMillis || !isUsersEdit(p)) return@flatMap emptyList()
-                return@flatMap listOf(DynamicPeriods.LABEL_20S, DynamicPeriods.LABEL_5MIN, DynamicPeriods.LABEL_15MIN)
+                val labels = listOf(DynamicPeriods.LABEL_20S, DynamicPeriods.LABEL_5MIN, DynamicPeriods.LABEL_15MIN)
+                return@flatMap labels
                     .filter { label ->
                         refused == DynamicPeriods.breakKind(label) ||
                             (refused == PeriodKinds.NO_SCREEN && label != DynamicPeriods.LABEL_20S)
                     }
-                    .map { RestrictivePeriod(p.startEpochMillis, p.endEpochMillis, PeriodKinds.breakRefusedKind(it), p.title) }
+                    .map { RestrictivePeriod(p.startEpochMillis, p.endEpochMillis, PeriodKinds.breakRefusedKind(it), p.title) } +
+                    // ("no B" of the break's own kind: a break banked there is no more — [DynamicPeriods.Spec.removed])
+                    labels.filter { refused == DynamicPeriods.breakKind(it) }
+                        .map { RestrictivePeriod(p.startEpochMillis, p.endEpochMillis, PeriodKinds.breakRemovedKind(it), p.title) }
             }
             val task = p.taskId?.let { tasks[it] }
             if (task == null || p.chore || p.isRestrictivePeriod || p.endEpochMillis <= p.startEpochMillis || !isUsersEdit(p)) return@flatMap emptyList()
@@ -4302,7 +4313,8 @@ object SchedulerDomain {
         for (e in events) {
             when (e) {
                 is BreakMachine.Event.Started ->
-                    if (!e.conducted) bank(BankedBreak(e.label, e.startMillis, e.endMillis, byHand = e.byHand))
+                    // (one the user placed is their period, drawn and synced as such: nothing to bank)
+                    if (!e.conducted && !e.byUser) bank(BankedBreak(e.label, e.startMillis, e.endMillis))
                 else -> Unit
             }
         }
@@ -4386,7 +4398,6 @@ object SchedulerDomain {
                     indexOfTitle[title] ?: 0, title, p.coveredFromMillis, p.coveredUntilMillis,
                     dragged = p.openStart,
                     kind = DynamicPeriods.breakKind(p.label),
-                    byHand = p.byHand,
                 )
             }
             .sortedBy { it.startEpochMillis }
@@ -4475,8 +4486,16 @@ object SchedulerDomain {
         fromMillis: Long,
         toMillis: Long,
         frozen: FrozenScreenBreaks?,
+        /**
+         * The panels over the window: a break banked under a user's "no B" of its own kind (the break dragged away —
+         * `calendar_requirements.md`) is no more, on every device whatever each banked ([breakRefusals]' removed markers).
+         */
+        panels: List<TaskPanel> = emptyList(),
     ): List<TaskPanel> {
         if (toMillis < fromMillis || frozen == null) return emptyList()
+        val removals =
+            breakRefusals(panels.filter { it.endEpochMillis > fromMillis && it.startEpochMillis <= toMillis && PeriodKinds.isRemovalKind(it.restrictiveKind) }, emptyMap())
+                .filter { it.kind.startsWith(PeriodKinds.BREAK_REMOVED_PREFIX) }
         val titleOfLabel = dynamicPeriodTitles(screenBreaks)
         val indexOfTitle = screenBreaks.withIndex().associate { (i, side) -> side.title to i }
         // Asked on every display tick over a record of up to 90 days (`docs/invariants/display-hot-path.md`: bounded
@@ -4494,7 +4513,11 @@ object SchedulerDomain {
         for (k in lo until breaks.size) {
             val b = breaks[k]
             if (b.startMillis > toMillis) break
-            if (b.endMillis > fromMillis && b.endMillis > b.startMillis) inWindow += b
+            if (b.endMillis > fromMillis && b.endMillis > b.startMillis &&
+                removals.none { it.kind == PeriodKinds.breakRemovedKind(b.label) && it.startMillis < b.endMillis && b.startMillis < it.endMillis }
+            ) {
+                inWindow += b
+            }
         }
         return inWindow
             .map { banked ->
@@ -4531,6 +4554,13 @@ object SchedulerDomain {
                 cadenceMillis = side.intervalMillis,
                 // Where it cannot be chosen ([breakRefusals]), merged and sorted.
                 refused = BreakMachine.chainsOfSpans(periods.filter { it.kind == kind }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) }),
+                // Where the user placed it, and removed it ([breakRefusals] too), merged and sorted.
+                placed = PeriodKinds.breakPlacedKind(label).let { placedKind ->
+                    BreakMachine.chainsOfSpans(periods.filter { it.kind == placedKind }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) })
+                },
+                removed = PeriodKinds.breakRemovedKind(label).let { removedKind ->
+                    BreakMachine.chainsOfSpans(periods.filter { it.kind == removedKind }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) })
+                },
             )
         }
     }
@@ -5186,79 +5216,6 @@ object SchedulerDomain {
     private fun bankedBreakPanel(banked: BankedBreak): TaskPanel =
         TaskPanel("banked", null, banked.label, banked.startMillis, banked.endMillis, screenBreak = true,
             periodKind = DynamicPeriods.breakKind(banked.label))
-
-    /**
-     * Where a break put by hand ([placeBreakByHand]) moved the banked record: the spans it banked and un-banked — what
-     * `SchedulerIntent.SettleWorkUnderMovedBreak` settles the work over.
-     */
-    fun movedBreakWindows(step: BreakStep): List<TaskTimeRange> =
-        (step.added + step.removed).map { TaskTimeRange(it.startMillis, it.endMillis) }
-
-    /**
-     * its first exception — *"When the user or a program wants to
-     * rewrite history"* — and its mirror ahead of the line: **the screen break of the role [label] standing over
-     * `[fromStartMillis, fromEndMillis)` is put by hand to start at [newStartMillis]**, its length kept (*"A screen
-     * break period lasts as long as its name implies"*). The ONE rule behind a break dragged on the calendar, whichever
-     * side of the line it was on and whichever side it is put:
-     *  - **put behind the line** it is a break that was taken there: banked ([BankedBreak.byHand]), whatever it was
-     *    before (a banked break is un-banked where it stood). Refused over another banked break — two breaks are
-     *    never taken at once;
-     *  - **put ahead of the line** it is where that occurrence stands instead ([BreakMachine.HandPlaced]): the machine
-     *    lays none of that role between the place it left and the place it was given, and takes it there. A banked
-     *    break put ahead is un-banked: it has not been taken yet;
-     *  - **put across the line** it stays on the side it came from, against the line.
-     *
-     * Null — nothing changes — for the break the line is in or drags (the line's own), one this record does not know,
-     * and a move that leaves it where it was. What was banked and un-banked is told for the store; the bars are the
-     * caller's to rebuild from the history this leaves ([rebuildScreenBreaksFromHistory]).
-     */
-    fun placeBreakByHand(
-        frozen: FrozenScreenBreaks?,
-        label: String,
-        fromStartMillis: Long,
-        fromEndMillis: Long,
-        newStartMillis: Long,
-        nowMillis: Long,
-    ): BreakStep? {
-        val record = frozen ?: return null
-        val length = fromEndMillis - fromStartMillis
-        if (length <= 0L) return null
-        val banked = record.breaks.firstOrNull { it.startMillis == fromStartMillis && it.endMillis == fromEndMillis && it.label == label }
-        val wasPast = banked != null
-        // The break the line is in (banked, not ended) or drags (`]line, line + d]`, not banked) is the line's own.
-        if (banked != null && banked.endMillis > nowMillis) return null
-        if (banked == null && fromStartMillis <= nowMillis) return null
-        val start =
-            when {
-                newStartMillis + length <= nowMillis || newStartMillis >= nowMillis -> newStartMillis
-                wasPast -> nowMillis - length
-                else -> nowMillis
-            }
-        if (start == fromStartMillis) return null
-        val others = if (banked != null) record.breaks - banked else record.breaks
-        if (start + length <= nowMillis) {
-            val moved = BankedBreak(label, start, start + length, byHand = true)
-            if (others.any { it.startMillis < moved.endMillis && moved.startMillis < it.endMillis }) return null
-            return BreakStep(
-                record.copy(breaks = (others + moved).sortedBy { it.startMillis }),
-                emptyList(),
-                added = listOf(moved),
-                removed = listOfNotNull(banked),
-            )
-        }
-        // Ahead of the line: the machine's to take there. Without a machine nothing ahead is placed at all.
-        val machine = record.machine ?: return null
-        // A break put again takes the place of its own placement: it is still the occurrence the rules put at `from`.
-        val again = machine.placed.firstOrNull { it.label == label && it.toMillis == fromStartMillis }
-        val from = again?.fromMillis ?: if (wasPast) nowMillis else fromStartMillis
-        val placed = machine.placed.filterNot { it === again } + BreakMachine.HandPlaced(label, from, start)
-        return BreakStep(
-            record.copy(breaks = others, machine = machine.copy(placed = placed)),
-            emptyList(),
-            added = emptyList(),
-            removed = listOfNotNull(banked),
-        )
-    }
 
     /** The role ([DynamicPeriods] label) of the break whose period kind is [kind], or null where it is none of the three. */
     fun breakLabelOfKind(kind: String): String? =

@@ -146,7 +146,16 @@ object DynamicPeriods {
      * be chosen"* — *"without removing what a generated script must not remove"*, R78: what the user added. A block the
      * user placed of a task whose tree rules refuse this break is one ([SchedulerDomain.breakEnvironment]).
      */
-    data class Spec(val label: String, val durationMillis: Long, val cadenceMillis: Long, val refused: List<Span> = emptyList())
+    data class Spec(
+        val label: String,
+        val durationMillis: Long,
+        val cadenceMillis: Long,
+        val refused: List<Span> = emptyList(),
+        /** The breaks of this label the user placed ([PeriodKinds.breakPlacedKind]), merged and sorted: the line enters each. */
+        val placed: List<Span> = emptyList(),
+        /** Where the user removed this label's break ([PeriodKinds.breakRemovedKind]), merged and sorted. */
+        val removed: List<Span> = emptyList(),
+    )
 
     /** A half-open `[startMillis, endMillis)` span of the timeline. */
     data class Span(val startMillis: Long, val endMillis: Long) {

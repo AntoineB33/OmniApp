@@ -572,8 +572,6 @@ object SchedulerReducer {
             // committed as the advance commits the records it banks.
             is SchedulerIntent.RecordConductedBreak -> commitRecordChanges(state, reduceRecordConductedBreak(state, intent))
             is SchedulerIntent.PlaceDerivedPeriod -> reducePlaceDerivedPeriod(state, intent)
-            is SchedulerIntent.SettleWorkUnderMovedBreak ->
-                settleRecords(state, state.panels, intent.windows, intent.banked)
             is SchedulerIntent.AddPeriodKind -> settingsUnit(state, "New period") { reduceAddPeriodKind(it, intent.kind) }
             is SchedulerIntent.RemovePeriodKind -> settingsUnit(state, "Delete period") { reduceRemovePeriodKind(it, intent.kind) }
             is SchedulerIntent.SetPeriodDrawing -> settingsUnit(state, "Period drawing") { reduceSetPeriodDrawing(it, intent.kind, intent.drawing) }
@@ -3107,6 +3105,8 @@ object SchedulerReducer {
         /** The id of the panel this period takes the place of, leaving in the same unit ([reducePlaceDerivedPeriod]). */
         replacing: String? = null,
         label: String = "Add period",
+        /** The state the gesture started from, where [state] already holds a step of it ([reduceDragBlock]). */
+        origin: SchedulerState? = null,
     ): SchedulerState {
         val kind = PeriodKinds.normalize(intent.kind)
         if (kind.isBlank()) return state
@@ -3137,8 +3137,8 @@ object SchedulerReducer {
         val laid = resolvedPanels.firstOrNull { it.id == panelId } ?: panel
         // Where it was is left as it is (2026-12-04, `docs/scheduler/`: behind the chip only the user's edit, and what it
         // contradicts, change the line — the hole rule of 2026-10-07 that filled it from its edges is gone).
-        val committed = commitPanels(resolved, resolvedPanels, label = label, levelsBefore = state)
-        return withStrippedRecordsInUnit(state, committed) { stripRecordsUnderPeriod(it, laid) }
+        val committed = commitPanels(resolved, resolvedPanels, label = label, historyBefore = origin?.panels, levelsBefore = origin ?: state)
+        return withStrippedRecordsInUnit(origin ?: state, committed) { stripRecordsUnderPeriod(it, laid) }
     }
 
     /**
@@ -3717,6 +3717,11 @@ object SchedulerReducer {
                     val kind = PeriodKinds.normalize(move.kind)
                     (PeriodKinds.noPeriodKind(kind) to "no " + PeriodKinds.periodTitle(kind)) to TaskTimeRange(move.startEpochMillis, move.endEpochMillis)
                 }
+                // A screen break the rules placed, dragged: the user's period of its kind where it is released.
+                is SchedulerIntent.AddRestrictivePeriod -> {
+                    val kind = PeriodKinds.normalize(move.kind)
+                    (PeriodKinds.noPeriodKind(kind) to "no " + PeriodKinds.periodTitle(kind)) to span(move.startEpochMillis, move.endEpochMillis)
+                }
                 else -> null to null
             }
         val leaving =
@@ -3738,6 +3743,7 @@ object SchedulerReducer {
                 is SchedulerIntent.UpdateTaskPanel -> reduceUpdateTaskPanel(laid, move, gestureOrigin = state)
                 is SchedulerIntent.ReplaceTaskPanels -> reduceReplaceTaskPanels(laid, move, origin = state)
                 is SchedulerIntent.PinRecordAsPanel -> reducePinRecord(laid, move, origin = state)
+                is SchedulerIntent.AddRestrictivePeriod -> reduceAddRestrictivePeriod(laid, move, label = "Move break", origin = state)
                 else -> laid
             }
         // A move that does nothing (the block is gone) leaves nothing either.

@@ -7952,11 +7952,12 @@ private fun DayColumn(
                             held = breakSegments.firstOrNull { it.records.singleOrNull()?.let(::calendarBlockKey) == key },
                             drag = periodDrag,
                             onDragChange = { periodDrag = it },
-                            // `docs/scheduler_input_requirements.md`: *"All blocks can be dragged, except screen breaks
-                            // at t > now line"* — only a break the line has left behind is the hand's to move.
+                            // `docs/scheduler/calendar_requirements.md`: any block can be dragged, a break behind the
+                            // line or ahead of it — it becomes the user's period of its kind (`calendarMoveOf`). The
+                            // break the line is in, or holds at itself, is the line's own.
                             movable = {
                                 val now = compositionNowMillis.value
-                                marker.fullEndMillis <= now &&
+                                (marker.fullEndMillis <= now || marker.fullStartMillis > now) &&
                                     marker.entryId?.endsWith(SchedulerDomain.DRAGGED_BREAK_ID_SUFFIX) != true
                             },
                             atLine = periodAtLine,

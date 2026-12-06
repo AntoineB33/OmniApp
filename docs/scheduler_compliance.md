@@ -111,7 +111,7 @@ Writers found so far (2026-12-06; to be classified against the five R73 allows, 
   (publish a plan), `SwitchTpMode` (on a mode change), `AdvanceSchedule` (banks elapsed runs as records),
   `ReportDeviceSleep` (cuts the run in progress at a sleep found on wake), `MaterializePastSleep` (keeps the planned
   sleep the away line passed through), `RecordAtScreenCrossing` (a period given way to a line at a screen),
-  `SettleWorkUnderMovedBreak` (after the user moves a break), `RecordConductedBreak` (at the user's press),
+  `RecordConductedBreak` (at the user's press),
   `ForceTaskSwitch` / `RulesAlternative` (the user's press), `TimerRang`, `MadeIn`, `RecordNotification`;
 - the break machine's banked record (`SchedulerDomain.stepScreenBreaks`), written as the line moves;
 - the server's `derive_pauses` (past Inactivity bands, from every device's sessions) — R73's "syncing between devices"
@@ -123,7 +123,7 @@ Writers found so far (2026-12-06; to be classified against the five R73 allows, 
 | --- | --- | --- |
 | R73 | ⏳ | classify every writer above |
 | R77 | ⏳ | the fill keeps what is behind the chip? (`fillScheduleUninstrumented`, `isRegeneratedPanel`) |
-| R78 | ⏳ | user elements never removed: `isRegeneratedPanel` (`SchedulerDomain.kt:5582`) keeps non-auto panels; a user run HIDDEN under a banked break (`SettleWorkUnderMovedBreak`, `HiddenPanel`) to judge against R105 |
+| R78 | ⏳ | user elements never removed: `isRegeneratedPanel` (`SchedulerDomain.kt:5582`) keeps non-auto panels; a break the user drags is their period of its kind (`DragBlock`, 2026-12-06), synced, read by the machine as that break |
 
 ## F. The generated script and the rules generator
 
