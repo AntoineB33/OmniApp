@@ -80,21 +80,15 @@ class PastConvergesTest {
     }
 
     @Test
-    fun the_sleep_a_device_froze_gives_way_to_the_accounts_inside_the_window_and_the_users_stays() {
-        val mine = TaskPanel("panel/1", null, "Sleep", h(1.0), h(9.0), sleep = true)
+    fun the_sleep_the_account_was_away_in_is_added_to_what_a_device_froze_and_the_users_stays() {
+        val mine = TaskPanel("panel/1", null, "Sleep", h(1.0), h(3.0), sleep = true)
         val users = TaskPanel("panel/2", null, "Sleep", h(13.0), h(14.0), periodKind = "sleep", pins = PanelPins(existence = true))
         val before = SchedulerState.empty().copy(panels = listOf(mine, users), nextPanelCounter = 3)
-        // The account was away 2:00–7:00 only (another device was in use before and after): from 4:00 on, that is the past.
-        val after = SchedulerReducer.reduce(
-            before,
-            SchedulerIntent.MaterializePastSleep(listOf(TaskTimeRange(h(4.0), h(7.0))), within = TaskTimeRange(h(4.0), h(18.0))),
-        )
-        val sleeps = after.panels.filter { it.sleep && it.periodKind != "sleep" }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }.sortedBy { it.startEpochMillis }
-        assertEquals(listOf(TaskTimeRange(h(1.0), h(4.0)), TaskTimeRange(h(4.0), h(7.0))), sleeps, "kept before the window, the account's inside it")
-        assertTrue(after.panels.contains(users), "a sleep period the user placed is theirs")
-        // Asked again with the same inputs, nothing changes.
-        val again = SchedulerReducer.reduce(after, SchedulerIntent.MaterializePastSleep(listOf(TaskTimeRange(h(4.0), h(7.0))), within = TaskTimeRange(h(4.0), h(18.0))))
-        assertTrue(again === after)
+        val after = SchedulerReducer.reduce(before, SchedulerIntent.MaterializePastSleep(listOf(TaskTimeRange(h(2.0), h(7.0)))))
+        val sleeps = after.panels.filter { it.sleep }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }.sortedBy { it.startEpochMillis }
+        assertEquals(listOf(TaskTimeRange(h(1.0), h(3.0)), TaskTimeRange(h(3.0), h(7.0))), sleeps, "what it froze kept, the account's added")
+        assertTrue(after.panels.contains(users))
+        assertTrue(SchedulerReducer.reduce(after, SchedulerIntent.MaterializePastSleep(listOf(TaskTimeRange(h(2.0), h(7.0))))) === after, "asked again, nothing changes")
     }
 
     /** A "no screen" period the user stated at 9:00 over 8:00–16:00. */
@@ -105,8 +99,8 @@ class PastConvergesTest {
 
     @Test
     fun what_the_line_crossed_of_a_period_is_the_same_on_the_device_that_stated_it_and_on_another() {
-        // The editing device dated it locally and walked 9:00–13:00 at a screen; the other walked nothing of it.
-        val editing = withPeriod(mapOf("panel/1" to PeriodCrossing(sinceMillis = h(9.0), ranges = listOf(TaskTimeRange(h(9.0), h(13.0))))))
+        // The editing device dated it locally and walked 9:00–10:00 at a screen; the other walked nothing of it.
+        val editing = withPeriod(mapOf("panel/1" to PeriodCrossing(sinceMillis = h(9.0), ranges = listOf(TaskTimeRange(h(9.0), h(10.0))))))
         val other = withPeriod(emptyMap())
         val pauses = listOf(TaskTimeRange(h(10.0), h(12.0)))
         fun derived(s: SchedulerState) =

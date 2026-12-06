@@ -1924,6 +1924,18 @@ class SchedulerEngine(
         val coveredSpans =
             if (atScreenSpans.isEmpty()) listOf(TaskTimeRange(sleepStart, sleepEnd))
             else SchedulerDomain.subtractRegions(listOf(TaskTimeRange(sleepStart, sleepEnd)), atScreenSpans)
+        // A device unlocked is a device active, the app running or not: the account's pauses ([refreshDerivedPausesNow]),
+        // which every device walks its past from, learn it as a session of this device's.
+        if (atScreenSpans.isNotEmpty()) {
+            scope.launch {
+                activeSessionMutex.withLock {
+                    val realNow = SystemAppClock.nowMillis()
+                    atScreenSpans.filter { it.endEpochMillis > it.startEpochMillis }.forEach {
+                        persistSessionLocked(ActiveSessionRecord(activeSessionDeviceId, it.startEpochMillis, it.endEpochMillis, realNow, sessionKind))
+                    }
+                }
+            }
+        }
         // The run in flight, if any, waits for the landing, and the step it was in is dropped (R81, [holdRunThroughSleep]).
         holdRunThroughSleep()
         // How far the rules reached before the sleep is reported: the report drops the plan's runs inside it, and a flip
@@ -2481,13 +2493,18 @@ class SchedulerEngine(
     /** Where the last derive of the account's pauses reached ([refreshDerivedPausesNow]); null before the first one. */
     private var lastDeriveUntilMillis: Long? = null
 
-    /** The first instant two derives of the account's pauses disagree at, no later than [previousUntil]; null with no previous one. */
-    private fun firstChangeOf(previous: List<TaskTimeRange>, next: List<TaskTimeRange>, previousUntil: Long?): Long? {
-        previousUntil ?: return null
-        val a = SchedulerDomain.mergeOccupied(previous)
-        val b = SchedulerDomain.mergeOccupied(next)
-        val changed = (SchedulerDomain.subtractRegions(a, b) + SchedulerDomain.subtractRegions(b, a)).minOfOrNull { it.startEpochMillis }
-        return minOf(changed ?: previousUntil, previousUntil)
+    /** The first instant two derives of the account's pauses disagree at, before [previousUntil]; null where they agree. */
+    private fun firstChangeOf(previous: List<TaskTimeRange>, next: List<TaskTimeRange>, previousUntil: Long, since: Long): Long? {
+        // Over what both derives saw: the window's left edge moves on with the clock, and what it leaves is no change.
+        val shared = listOf(TaskTimeRange(since, previousUntil))
+        fun seen(ranges: List<TaskTimeRange>) =
+            SchedulerDomain.intersectRegions(SchedulerDomain.mergeOccupied(ranges.filter { it.endEpochMillis > it.startEpochMillis }), shared)
+                .filter { it.endEpochMillis > it.startEpochMillis }
+        val a = seen(previous)
+        val b = seen(next)
+        return (SchedulerDomain.subtractRegions(a, b) + SchedulerDomain.subtractRegions(b, a))
+            .filter { it.endEpochMillis > it.startEpochMillis }
+            .minOfOrNull { it.startEpochMillis }
     }
 
     /**
@@ -2497,10 +2514,14 @@ class SchedulerEngine(
      * device observed alone), so every device holds the same past once it holds the same inputs. The record is
      * persisted at once; nothing is announced (it is history); the machine is armed again from where the walk left it.
      */
-    private suspend fun replayPastBreaks(fromMillis: Long, now: Long, pauses: List<TaskTimeRange>) {
+    private suspend fun replayPastBreaks(fromMillis: Long, until: Long, pauses: List<TaskTimeRange>) {
         val record = _frozenBreaks.value ?: return
+        val live = record.machine ?: return
+        // Up to where the line is, never past it: what lies ahead of it is the line's to enter, and to announce.
+        val now = minOf(until, live.atMillis)
+        if (now <= fromMillis) return
         val state = vm.state.value
-        val mode = machineMode(now)
+        val mode = live.baseMode
         // (a week walked again is tens of milliseconds: off the thread that may owe a frame)
         val step =
             withContext(Dispatchers.Default) {
@@ -2510,17 +2531,20 @@ class SchedulerEngine(
         // The Sleep behind the line, from what every device shares too: the schedule's windows the account was away in.
         state.sleep?.let { sleep ->
             val slept = SchedulerDomain.intersectRegions(SchedulerDomain.sleepRegions(sleep, fromMillis, now, tz), SchedulerDomain.mergeOccupied(pauses))
-            vm.dispatch(SchedulerIntent.MaterializePastSleep(slept, within = TaskTimeRange(fromMillis, now)))
+            // (added to what this device froze, never in place of it: a lock only this device saw — the session it left
+            // open as the process ended — is not in the account's pauses yet)
+            vm.dispatch(SchedulerIntent.MaterializePastSleep(slept))
         }
         // …and what the line crossed at a screen of the periods that give way there.
         vm.dispatch(SchedulerIntent.RecordAtScreenCrossing(fromMillis, now, accountPauses = pauses))
         // The line moved the record meanwhile: the next derive walks it again.
-        if (step.record == record || _frozenBreaks.value !== record) return
+        // The same breaks behind the line: the past agrees, and the machine the line carries stays as it is.
+        if (step.added.isEmpty() && step.removed.isEmpty()) return
+        if (_frozenBreaks.value !== record) return
         _frozenBreaks.value = step.record
         // The stretches this line deduced from then on were its own reading of the mode: the account's replaces them.
         lineStretches = lineStretches.filter { it.endEpochMillis <= fromMillis }
         nextBreakTriggerMillis = Long.MIN_VALUE
-        presenceDirty = true
         breakMachineRearmed.update { it + 1 }
         if (step.added.isNotEmpty() || step.removed.isNotEmpty()) {
             Diagnostics.log(
@@ -2553,9 +2577,15 @@ class SchedulerEngine(
         _inactivityGaps.value = pauses
         lastDeriveUntilMillis = until
         // The account's pauses are what every device shares: the past is walked again from the first instant they say
-        // something new — at the latest from the last derive, since the line walked what follows it in this device's own
-        // mode ([replayPastBreaks]).
-        replayPastBreaks(firstChangeOf(previous, pauses, previousUntil) ?: since, until, pauses)
+        // something new ([replayPastBreaks]) — the whole window at the first derive, then only where a derive changed
+        // what an earlier one said. Where they agree the line's own reading stands: near the line the account's
+        // sessions are still the devices' claims, and walking it again there would only undo what the line just did.
+        // A pause the derive's window starts inside says nothing of before the window, nor of whether it is a pause or
+        // no session known yet (an account with none reads as one pause): the walk starts where it ends.
+        val known = pauses.filter { it.startEpochMillis <= since }.maxOfOrNull { it.endEpochMillis } ?: since
+        val changedAt = if (previousUntil == null) since else firstChangeOf(previous, pauses, previousUntil, since)
+        // (with no store of sessions there is nothing the account shares: no pause known is not a week at a screen)
+        if (activeSessionStore != null && changedAt != null) replayPastBreaks(maxOf(changedAt, known), until, pauses)
         // The freshly-derived pauses now cover any pause this device observed locally: retire the live
         // "Inactivity" tail once a session is open again. While still inactive the tail stays, so the band
         // keeps growing between derives.

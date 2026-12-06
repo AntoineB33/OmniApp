@@ -1400,12 +1400,6 @@ sealed interface SchedulerIntent {
      */
     data class MaterializePastSleep(
         val ranges: List<org.example.project.scheduler.model.TaskTimeRange>,
-        /**
-         * The past re-derived from what every device shares (`SchedulerEngine.replayPastBreaks`, *"one line per
-         * account"*): inside it, the Sleep this device materialized from its own reading of the mode is replaced by
-         * [ranges]. Null adds [ranges] and removes nothing.
-         */
-        val within: org.example.project.scheduler.model.TaskTimeRange? = null,
     ) : SchedulerIntent
 
     /**

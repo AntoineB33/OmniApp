@@ -148,10 +148,11 @@ persisted keys.
     off the ones drawn and banked.
   - **LOCAL-ONLY, pruned at 90 days** (the requirements' exception 2): `screen_break_history` / `screen_break_front`. Local, but the
     same on every device of the account once they hold the same inputs: each derive of the account's pauses walks the
-    record again from the first instant they changed (`SchedulerDomain.replayScreenBreaks`, `BreakMachine.walk` — the
+    record again from the first instant they changed, up to the line (`SchedulerDomain.replayScreenBreaks`, `BreakMachine.walk` — the
     loop the prediction uses — in the account's mode: every device locked inside a pause, else at a screen; periods
     from the state alone, no device's own lock log). Its events are history, never announced; computed off the UI
-    thread (~35 ms for a week), applied only if the line did not move the record meanwhile (else the next derive does).
+    thread (~35 ms for a week), applied only if it banks other breaks than the record holds (else nothing is touched or
+    re-published) and the line did not move the record meanwhile (else the next derive does).
     The line between two derives still banks from this device's own mode (persistence.md § *The line's own past*).
     `lineMillis` beside the front is where the line last was: an engine that starts far past it walks the line there
     in mode 2 (below). The front is written on a 20-s real-time cadence (`persistFront`), a transition at once.

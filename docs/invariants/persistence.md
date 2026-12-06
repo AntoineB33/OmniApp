@@ -31,12 +31,20 @@ The rule is in `CLAUDE.md` § *State: authoritative vs. derived*; this is the wh
   line per account"*, *"Delays in syncing between devices can modify data retroactively"*): the banked screen breaks,
   the materialized past Sleep (`sleep = true` panels) and `periodCrossings` are kept on this device, never synced, but
   each derive of the account's pauses (`SchedulerEngine.refreshDerivedPausesNow`) walks them again from the first
-  instant the pauses changed — at the latest from the last derive — out of shared inputs only: the state (the user's
-  edits, the breaks they placed and removed, the sleep schedule) and the pauses
-  (`SchedulerEngine.replayPastBreaks` → `SchedulerDomain.replayScreenBreaks`, `MaterializePastSleep(within)`,
-  `RecordAtScreenCrossing(accountPauses)`). Between two derives the line writes them from this device's own reading of
-  the mode; the next derive replaces that. When a period was stated is synced on the panel
-  (`TaskPanel.statedAtMillis`), so the crossings are dated alike everywhere. `PastConvergesTest`.
+  instant the pauses changed inside the window both derives saw (the whole window at the first derive; nothing where
+  two derives agree, since near the line the sessions are still the devices' claims and the line's reading stands),
+  never before the end of a pause the derive's window starts inside — up to where the line is, never past it, out of shared inputs only:
+  the state (the user's edits, the breaks they placed and removed, the sleep schedule) and the pauses
+  (`SchedulerEngine.replayPastBreaks` → `SchedulerDomain.replayScreenBreaks`, `MaterializePastSleep`,
+  `RecordAtScreenCrossing(accountPauses)`). The breaks are replaced only when the walk banks other ones (the machine
+  the line carries is kept otherwise: a replay that changes nothing must publish nothing, `ServerQuotaTest`); what the
+  line banked at or past the walk's end is kept. The past Sleep and the crossings are ADDED to what this device froze,
+  never put in its place: a lock only this device saw is not in the account's pauses yet. A device with no store of
+  sessions knows no pause and walks nothing again. Stretches the OS lock history shows the device unlocked while the
+  app was not running are this device's sessions (`reportTimeGap(atScreenSpans)`): a device unlocked is a device
+  active, and the account learns it. Between two derives the line writes them from this device's own reading of the
+  mode. When a period was stated is synced on the panel (`TaskPanel.statedAtMillis`, stamped each time the user
+  states it), so the crossings are dated alike everywhere. `PastConvergesTest`.
 - The one deliberate exception: the state is replayable from history units, but history is bounded
   (`MAX_HISTORY_UNITS`), so the entity rows stay authoritative.
 - Authoritative state syncs as **one row per entity** and each History Unit as **one row**; the units are shared by

@@ -3003,14 +3003,14 @@ object SchedulerDomain {
      * `docs/scheduler/scheduler_requirements.md`: *"one line per account"*. **What the line crossed at a screen of each
      * period that gives way ([retractsAtScreen]), over `[fromMillis, untilMillis)`, derived again from the account's
      * [pauses]**: the line was at a screen wherever no pause covers it, from when the user last stated the period
-     * ([TaskPanel.statedAtMillis], synced) on. Outside the window the crossings stay as they are. Every device that
-     * holds the same pauses and panels holds the same crossings there.
+     * ([TaskPanel.statedAtMillis], synced) on — joined to what this device's own line crossed there (a stretch only it
+     * saw at a screen is not in the pauses yet). Every device that holds the same pauses and panels holds at least the
+     * same crossings, and the same once each device's sessions are in the pauses.
      */
     fun atScreenCrossingsOfAccount(state: SchedulerState, fromMillis: Long, untilMillis: Long, pauses: List<TaskTimeRange>): SchedulerState {
         if (untilMillis <= fromMillis) return state
-        val window = listOf(TaskTimeRange(fromMillis, untilMillis))
         val config = state.periodKindConfig
-        val atScreen = subtractRegions(window, mergeOccupied(pauses))
+        val atScreen = subtractRegions(listOf(TaskTimeRange(fromMillis, untilMillis)), mergeOccupied(pauses))
         var crossings = state.periodCrossings
         val held = HashSet<String>()
         for (panel in state.panels) {
@@ -3019,7 +3019,8 @@ object SchedulerDomain {
             val entry = crossings[panel.id] ?: org.example.project.scheduler.state.PeriodCrossing()
             val since = maxOf(entry.sinceMillis, panel.statedAtMillis ?: Long.MIN_VALUE)
             val crossed = intersectRegions(atScreen, listOf(TaskTimeRange(maxOf(since, panel.startEpochMillis), panel.endEpochMillis)))
-            val ranges = mergeOccupied(subtractRegions(entry.ranges, window) + crossed)
+            // (joined to what this device's line crossed: a stretch at a screen only it saw is not in the pauses yet)
+            val ranges = mergeOccupied(entry.ranges + crossed)
             if (ranges != entry.ranges || since != entry.sinceMillis) crossings = crossings + (panel.id to entry.copy(sinceMillis = since, ranges = ranges))
         }
         val kept = if (crossings.keys.all { it in held }) crossings else crossings.filterKeys { it in held }
@@ -4284,7 +4285,10 @@ object SchedulerDomain {
         var machine = BreakMachine.walk(start, nowMillis, chains, specs, ::modeAt, edges, events)
         machine = BreakMachine.switchMode(machine, liveMode, chains, specs, events)
         val walked = FrozenScreenBreaks(kept, frozen.untilMillis, frozen.lineMillis, null)
-        val step = banked(walked, machine, events, nowMillis, floor)
+        val walkedStep = banked(walked, machine, events, nowMillis, floor)
+        // What the line banked from where the walk stops on is the line's: kept as it is.
+        val ahead = frozen.breaks.filter { it.startMillis >= nowMillis }
+        val step = walkedStep.copy(record = walkedStep.record.copy(breaks = (walkedStep.record.breaks.filter { it.startMillis < nowMillis } + ahead).sortedBy { it.startMillis }))
         // What the store is told: against what it held.
         val old = frozen.breaks.toSet()
         val now = step.record.breaks.toSet()
