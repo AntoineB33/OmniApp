@@ -195,6 +195,8 @@ class RepeatingPanelsTest {
                     pins = PanelPins(existence = true), repeat = PanelRepeat(1),
                 ),
             ),
+            // (the counter past the panel this fixture writes by hand: a removal mints its "x -> no B")
+            nextPanelCounter = 1,
         )
         val third = assertNotNull(PanelRepeats.occurrence(s.panels.single(), 3, TimeZone.currentSystemDefault()))
         // Saved from the edit window with another cadence, thirty minutes later and an hour and a half long: the
@@ -228,9 +230,10 @@ class RepeatingPanelsTest {
         assertNotNull(PanelRepeats.occurrence(kept, 4, TimeZone.currentSystemDefault()))
         assertEquals(
             setOf(3L, 5L),
-            SchedulerReducer.reduce(removed, SchedulerIntent.RemoveTaskPanels(listOf("repeat/panel/0/5"))).panels.single().repeat?.skipped,
+            SchedulerReducer.reduce(removed, SchedulerIntent.RemoveTaskPanels(listOf("repeat/panel/0/5"))).panels.single { it.id == "panel/0" }.repeat?.skipped,
         )
-        assertTrue(SchedulerReducer.reduce(removed, SchedulerIntent.RemoveTaskPanel("panel/0")).panels.isEmpty())
+        // (each removal leaves its "x -> no B" over the span removed, `calendar_requirements.md`)
+        assertTrue(SchedulerReducer.reduce(removed, SchedulerIntent.RemoveTaskPanel("panel/0")).panels.all { PeriodKinds.refusedPeriodOf(it.restrictiveKind) != null })
         // A period laid with a pattern carries it.
         val laid = SchedulerReducer.reduce(twoTasks(), SchedulerIntent.AddRestrictivePeriod(PeriodKinds.NO_SCREEN, NOW, NOW + HOUR, 7))
         assertEquals(PanelRepeat(7), laid.panels.single { it.isRestrictivePeriod }.repeat)

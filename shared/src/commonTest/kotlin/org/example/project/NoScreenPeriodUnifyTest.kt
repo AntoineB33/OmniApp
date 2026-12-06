@@ -86,7 +86,7 @@ class NoScreenPeriodUnifyTest {
     }
 
     @Test
-    fun a_period_added_inside_another_stands_in_it_and_the_wider_one_is_whole_again_without_it() = withClock {
+    fun a_period_added_inside_another_stands_in_it_and_removing_it_leaves_no_b_over_its_stretch() = withClock {
         // (At the reducer's clock: a hidden piece more than 90 days behind the line is not kept.)
         var s = SchedulerReducer.reduce(SchedulerState.empty(), SchedulerIntent.AddRestrictivePeriod(PeriodKinds.NO_SCREEN, NOW, NOW + 4 * HOUR))
         val wide = noScreenPeriods(s).single()
@@ -97,6 +97,12 @@ class NoScreenPeriodUnifyTest {
         )
         val inner = noScreenPeriods(s).single { span(it) == (NOW + HOUR to NOW + 2 * HOUR) && it.tmBlockId != wide.id }
         s = SchedulerReducer.reduce(s, SchedulerIntent.RemoveTaskPanel(inner.id))
+        // `calendar_requirements.md`: removing B places "x -> no B" over it, the newest edit — so the wider "no screen"
+        // stands only where x is not (it is whole underneath: removing x gives it back).
+        assertEquals(listOf(NOW to NOW + HOUR, NOW + 2 * HOUR to NOW + 4 * HOUR), noScreenPeriods(s).map(::span))
+        val x = s.panels.single { it.restrictiveKind == PeriodKinds.noPeriodKind(PeriodKinds.NO_SCREEN) }
+        assertEquals(NOW + HOUR to NOW + 2 * HOUR, span(x))
+        s = SchedulerReducer.reduce(s, SchedulerIntent.RemoveTaskPanel(x.id))
         assertEquals(NOW to NOW + 4 * HOUR, span(noScreenPeriods(s).single()))
         assertEquals(wide.id, noScreenPeriods(s).single().id)
     }

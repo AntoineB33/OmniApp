@@ -658,9 +658,11 @@ class SearchAddedElementsTest {
         var removed = s
         SearchDomain.blockRemoveIntents(s, blocks).forEach { removed = SchedulerReducer.reduce(removed, it) }
         assertEquals(emptyList(), SearchDomain.blocksOfAdded(removed, added, TimeZone.UTC))
-        // (`calendar_requirements.md`: Apple's removal leaves the period "x -> no Apple" over its span; the period
-        // removed leaves none.)
-        assertEquals(listOf("Banana", "no Apple"), removed.panels.map { it.title }.sorted())
+        // (`calendar_requirements.md`: Apple's removal leaves the period "x -> no Apple" over its span, and the period's
+        // removal "x -> no <period>" over its own.)
+        val noPeriod = removed.panels.single { PeriodKinds.refusedPeriodOf(it.restrictiveKind) != null }
+        assertEquals(period.startMillis to period.endMillis, noPeriod.startEpochMillis to noPeriod.endEpochMillis)
+        assertEquals(listOf("Banana", "no Apple"), (removed.panels - noPeriod).map { it.title }.sorted())
         assertEquals(PeriodKinds.noTaskKind(apple), removed.panels.single { it.title == "no Apple" }.restrictiveKind)
         assertEquals(emptyList(), SearchDomain.blockRemoveIntents(s, emptyList()))
         // Which blocks are picked is the window's own, kept with its configuration.
@@ -731,7 +733,9 @@ class SearchAddedElementsTest {
         assertEquals(third.startMillis + HOUR, moved.panels.single { it.id == SearchDomain.blockIdAfterEdit(r, third) }.startEpochMillis)
         var cut = r
         SearchDomain.blockRemoveIntents(r, listOf(week[2]), from, TimeZone.UTC).forEach { cut = SchedulerReducer.reduce(cut, it) }
-        assertEquals(setOf(2L), cut.panels.single().repeat?.skipped)
+        assertEquals(setOf(2L), cut.panels.single { it.id == "panel/7" }.repeat?.skipped)
+        // (and the occurrence removed leaves "x -> no B" over its span, `calendar_requirements.md`)
+        assertEquals(week[2].startMillis to week[2].endMillis, cut.panels.single { it.restrictiveKind == PeriodKinds.noPeriodKind(PeriodKinds.NO_SCREEN) }.let { it.startEpochMillis to it.endEpochMillis })
 
         // Anomaly 2026-10-11: "The date/time of the start/end of a block doesn't update as it gets changed in the
         // calendar." Dragged ON THE CALENDAR, the checked night is a period of the user's under another id: the
