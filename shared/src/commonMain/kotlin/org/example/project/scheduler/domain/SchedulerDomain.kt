@@ -2710,11 +2710,23 @@ object SchedulerDomain {
     fun placedRefusing(state: SchedulerState, kind: String, fromMillis: Long, toMillis: Long, timeZone: TimeZone): List<TaskTimeRange> =
         mergeOccupied(
             PanelRepeats.expand(state.panels, fromMillis, toMillis, timeZone).filter {
-                it.taskId != null && !it.chore && !it.isRestrictivePeriod && it.endEpochMillis > it.startEpochMillis &&
-                    it.endEpochMillis > fromMillis && it.startEpochMillis < toMillis &&
-                    isUsersEdit(it) && periodRefuses(state.tasks, it.taskId, kind)
+                it.endEpochMillis > it.startEpochMillis && it.endEpochMillis > fromMillis && it.startEpochMillis < toMillis &&
+                    !it.chore && isUsersEdit(it) &&
+                    if (it.isRestrictivePeriod) removalRefusesKind(it.restrictiveKind, kind, state.periodKindConfig)
+                    else it.taskId != null && periodRefuses(state.tasks, it.taskId, kind)
             }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) },
         )
+
+    /**
+     * Whether a period of [removalKind] — the "x -> no B" of a period B removed ([PeriodKinds.noPeriodKind],
+     * `docs/scheduler/calendar_requirements.md`) — refuses an element of [kind]: B's own kind, and, where B is "no
+     * screen", every kind that is or carries it (*"sleep → no screen"*, *"1h before bed → no screen"*: a night there
+     * would bring back the "no screen" the user removed).
+     */
+    fun removalRefusesKind(removalKind: String, kind: String, config: PeriodKindConfig): Boolean {
+        val refused = PeriodKinds.refusedPeriodOf(removalKind) ?: return false
+        return refused == kind || (refused == PeriodKinds.NO_SCREEN && config.isOrImpliesNoScreen(kind))
+    }
 
     /**
      * The nights whose Sleep window the hand moved out of the schedule, by wake day, to where the period it became
@@ -3192,6 +3204,18 @@ object SchedulerDomain {
      */
     fun breakRefusals(panels: List<TaskPanel>, tasks: Map<TaskId, Task>): List<RestrictivePeriod> =
         panels.flatMap { p ->
+            // `docs/scheduler/calendar_requirements.md`: a period B removed leaves "x -> no B". Where B is a break's own
+            // kind, that break is not chosen in x; where B is "no screen", neither break that implies it (the 5min and
+            // 15min: "5min break → no screen"). The 20s break implies "not on computer" and "not on phone", not "no screen".
+            PeriodKinds.refusedPeriodOf(p.restrictiveKind)?.let { refused ->
+                if (!p.isRestrictivePeriod || p.endEpochMillis <= p.startEpochMillis || !isUsersEdit(p)) return@flatMap emptyList()
+                return@flatMap listOf(DynamicPeriods.LABEL_20S, DynamicPeriods.LABEL_5MIN, DynamicPeriods.LABEL_15MIN)
+                    .filter { label ->
+                        refused == DynamicPeriods.breakKind(label) ||
+                            (refused == PeriodKinds.NO_SCREEN && label != DynamicPeriods.LABEL_20S)
+                    }
+                    .map { RestrictivePeriod(p.startEpochMillis, p.endEpochMillis, PeriodKinds.breakRefusedKind(it), p.title) }
+            }
             val task = p.taskId?.let { tasks[it] }
             if (task == null || p.chore || p.isRestrictivePeriod || p.endEpochMillis <= p.startEpochMillis || !isUsersEdit(p)) return@flatMap emptyList()
             val withoutScreen = task.resilienceFor(PeriodKinds.NO_SCREEN) > 0.0

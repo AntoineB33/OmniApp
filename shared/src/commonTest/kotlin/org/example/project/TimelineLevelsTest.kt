@@ -111,8 +111,10 @@ class TimelineLevelsTest {
         assertTrue(whole.panels.none { it.taskId != null })
         assertEquals(listOf(task.id), whole.hiddenPanels.map { it.id })
         val gone = SchedulerReducer.reduce(whole, SchedulerIntent.RemoveTaskPanel(whole.panels.single().id))
-        assertEquals(listOf(task.id), gone.panels.map { it.id })
+        assertEquals(listOf(task.id), gone.panels.filter { it.taskId != null }.map { it.id })
         assertEquals(listOf(h(10) to h(12)), gone.spansOfTask("A"))
+        // (`calendar_requirements.md`: the period removed leaves "x -> no B" over its stretch, which refuses no task.)
+        assertEquals(listOf(h(9) to h(13)), gone.spansOf(PeriodKinds.noPeriodKind(PeriodKinds.INACTIVITY)))
     }
 
     @Test
@@ -125,9 +127,11 @@ class TimelineLevelsTest {
         val after = SchedulerReducer.reduce(two, SchedulerIntent.UpdateTaskPanel(edited.id, null, edited.title, h(9), h(12), pins))
         assertEquals(listOf(h(9) to h(12), h(12) to h(13)), after.spansOf(PeriodKinds.NO_SCREEN))
         assertTrue(after.panels.all(SchedulerDomain::isUserPlaced), "both are outlined as the user's")
-        // The other period is whole underneath: with the edited one gone it is 11h-13h again.
+        // The other period is whole underneath, but removing the edited one places "x -> no B" over 9h-12h
+        // (`calendar_requirements.md`), the newest edit: the other one stands only where x is not, 12h-13h.
         val gone = SchedulerReducer.reduce(after, SchedulerIntent.RemoveTaskPanel(edited.id))
-        assertEquals(listOf(h(11) to h(13)), gone.spansOf(PeriodKinds.NO_SCREEN))
+        assertEquals(listOf(h(12) to h(13)), gone.spansOf(PeriodKinds.NO_SCREEN))
+        assertEquals(listOf(h(9) to h(12)), gone.spansOf(PeriodKinds.noPeriodKind(PeriodKinds.NO_SCREEN)))
     }
 
     @Test

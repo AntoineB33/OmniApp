@@ -24,7 +24,8 @@ import org.example.project.scheduler.model.TaskTimeRange
  * **Incompatible** is the one question the override rule has always asked ([SchedulerDomain.periodRefuses]) — a
  * period and a task panel cannot share a stretch where the period, or a period the account's combination rules bring
  * with it there ([PeriodKindConfig.closeRegions]), refuses the task — plus one more: under a period of its own kind a
- * period says nothing new, so that part of it is hidden too (*"the included block loses its blue/orange outlines"*).
+ * period says nothing new, so that part of it is hidden too (*"the included block loses its blue/orange outlines"*);
+ * nor does a period stand where the other of it and a removal "x -> no B" refusing it is above.
  * The same holds of a task panel under a panel of its own task. And a task panel above another task's panel hides it
  * unless it was positioned to share the width (Shift, [TaskPanel.tmShare]); two on ONE level — every panel placed
  * before the levels existed — go on sharing the width. Which of the two is above is the order of the edits that
@@ -227,7 +228,13 @@ object TimelineLevels {
                     SchedulerDomain.subtractRegions(whole, refusing + over)
                 } else {
                     // A period: hidden under a period of its own kind, and wherever it would refuse a task above it.
-                    val own = SchedulerDomain.subtractRegions(whole, periods[kind].orEmpty())
+                    // Also under a removal "x -> no B" that refuses it, and, being such a removal, under a newer period it
+                    // refuses (`calendar_requirements.md`: the newer edit wins, [SchedulerDomain.removalRefusesKind]).
+                    val above =
+                        periods.filterKeys { k ->
+                            k == kind || SchedulerDomain.removalRefusesKind(k, kind, config) || SchedulerDomain.removalRefusesKind(kind, k, config)
+                        }.values.flatten()
+                    val own = SchedulerDomain.subtractRegions(whole, above)
                     val over = taskRuns.filter { run -> own.any { it.startEpochMillis < run.span.endEpochMillis && run.span.startEpochMillis < it.endEpochMillis } }
                     if (own.isEmpty() || over.isEmpty()) own
                     else {

@@ -3612,7 +3612,9 @@ object SchedulerReducer {
      * For each task block [ids] name (a panel, or an occurrence of a repeating one), a period of
      * [PeriodKinds.noTaskKind] over its span, placed by the user (blue, [SchedulerDomain.isUserPlaced]): the fill lays B
      * nowhere in it, and any other task where it may. Whoever placed the block — the plan or the user — it is the same
-     * edit. A period, a reminder tag or a record leaves none: they are not a task the plan lays.
+     * edit. For each PERIOD B (2026-12-06: the file names no kind of block), a period of [PeriodKinds.noPeriodKind]: the
+     * rules that lay B's kind give way to it. Readings: removing a removal's own period x takes the removal back and
+     * leaves no "no x"; a reminder tag and a record (the past's work, [SchedulerIntent.RemoveRecordPeriod]) leave none.
      */
     /** [periods], the edit's newest blocks, each put above every block there is (the tm_levels: the newest edit wins). */
     private fun onTop(panels: List<TaskPanel>, periods: List<TaskPanel>, state: SchedulerState): List<TaskPanel> =
@@ -3630,18 +3632,29 @@ object SchedulerReducer {
                         PanelRepeats.indexOf(id)?.let { k -> PanelRepeats.occurrence(base, k, tz) }
                     }
                     ?: continue
-            val taskId = removed.taskId ?: continue
-            if (removed.chore || removed.isRestrictivePeriod || removed.endEpochMillis <= removed.startEpochMillis) continue
+            if (removed.chore || removed.endEpochMillis <= removed.startEpochMillis) continue
+            // B a task block: "no B" refuses that task. B a period: "no B" refuses that period's kind. B a removal's own
+            // period x: removing it takes the removal back, with no "no x" (a reading, see the doc above).
+            val periodKind = removed.restrictiveKind.takeIf { removed.isRestrictivePeriod }
+            val (kind, title) =
+                when {
+                    periodKind != null ->
+                        if (PeriodKinds.isRemovalKind(periodKind) || periodKind.startsWith(PeriodKinds.BREAK_REFUSED_PREFIX)) continue
+                        else PeriodKinds.noPeriodKind(periodKind) to "no " + removed.title.ifBlank { PeriodKinds.periodTitle(periodKind) }
+                    removed.taskId != null ->
+                        PeriodKinds.noTaskKind(removed.taskId) to "no " + (state.tasks[removed.taskId]?.title ?: removed.title)
+                    else -> continue
+                }
             val (panelId, allocated) = s.allocatePanelId()
             s = allocated
             out +=
                 TaskPanel(
                     id = panelId,
                     taskId = null,
-                    title = "no " + (state.tasks[taskId]?.title ?: removed.title),
+                    title = title,
                     startEpochMillis = removed.startEpochMillis,
                     endEpochMillis = removed.endEpochMillis,
-                    periodKind = PeriodKinds.noTaskKind(taskId),
+                    periodKind = kind,
                     // The user's edit: the calendar's pin box reads checked, as on a period the user drew.
                     pins = PanelPins(existence = true),
                 )

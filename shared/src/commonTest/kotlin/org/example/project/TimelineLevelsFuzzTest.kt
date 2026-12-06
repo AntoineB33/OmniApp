@@ -112,6 +112,8 @@ class TimelineLevelsFuzzTest {
                         above.none { it.what.startsWith("task:") && (it.what == entry.what || !it.share) }
                 } else {
                     entry.what !in periods &&
+                        // (a removal "x -> no B" and a period it refuses: the one above wins)
+                        periods.none { SchedulerDomain.removalRefusesKind(it, entry.what, state.periodKindConfig) || SchedulerDomain.removalRefusesKind(entry.what, it, state.periodKindConfig) } &&
                         above.none { it.what.startsWith("task:") && refused(it.what, periods + entry.what) }
                 }
             if (ok) {
@@ -230,8 +232,11 @@ class TimelineLevelsFuzzTest {
                         nextStack = without(stack, panel)
                         // `docs/scheduler/calendar_requirements.md`: removing B places a period "x -> no B" over it, the
                         // newest block (on the top level).
+                        // A period removed leaves "x -> no B" too (one that is itself a removal leaves none).
                         if (panel.taskId != null && !panel.isRestrictivePeriod) {
                             nextStack = nextStack + Placed(PeriodKinds.noTaskKind(panel.taskId!!), allSlotsOf(t0, panel), false, newest())
+                        } else if (panel.isRestrictivePeriod && !PeriodKinds.isRemovalKind(panel.restrictiveKind)) {
+                            nextStack = nextStack + Placed(PeriodKinds.noPeriodKind(panel.restrictiveKind), allSlotsOf(t0, panel), false, newest())
                         }
                     }
                     else -> {

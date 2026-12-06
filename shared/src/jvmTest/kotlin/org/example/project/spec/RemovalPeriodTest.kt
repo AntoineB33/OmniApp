@@ -95,6 +95,42 @@ class RemovalPeriodTest {
     }
 
     @Test
+    fun removing_a_period_places_x_and_the_rules_lay_nothing_of_its_kind_there() {
+        // `calendar_requirements.md` names no kind of block: B a period, "x -> no B" refuses B's kind. Here B is a "no
+        // screen" period the user drew over tonight's bedtime: removed, neither the night, nor the hour before bed, nor a
+        // 5min or 15min break (each "→ no screen") is laid in x.
+        var state = planned(account())
+        val night = SchedulerDomain.projectedSleepPeriods(state, now, now + day, TimeZone.UTC).first { it.kind == PeriodKinds.SLEEP }
+        val from = night.startMillis - 2 * h
+        val to = night.startMillis + 2 * h
+        state = SchedulerReducer.reduce(state, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.NO_SCREEN, from, to))
+        val drawn = state.panels.single { it.isRestrictivePeriod && it.restrictiveKind == PeriodKinds.NO_SCREEN && it.startEpochMillis == from }
+        state = SchedulerReducer.reduce(state, SchedulerIntent.RemoveTaskPanel(drawn.id))
+        assertTrue(state.panels.none { it.id == drawn.id }, "the period is still there")
+        val x = state.panels.single { it.restrictiveKind == PeriodKinds.noPeriodKind(PeriodKinds.NO_SCREEN) }
+        assertEquals(from to to, x.startEpochMillis to x.endEpochMillis)
+        assertEquals(PanelOutline.User, SchedulerDomain.panelOutline(x), "x is not outlined in blue")
+        assertEquals("no " + drawn.title, x.title)
+        // Every task may run in it: it says nothing of tasks.
+        assertEquals(1.0, state.tasks.values.first { it.title == "Work" }.resilienceFor(x.restrictiveKind))
+        assertTrue(x.restrictiveKind !in state.allPeriodKinds, "x's kind offered among the kinds the user picks")
+
+        state = planned(state)
+        val rest = SchedulerDomain.projectedSleepPeriods(state, now, now + day, TimeZone.UTC)
+            .filter { it.kind == PeriodKinds.SLEEP || it.kind == PeriodKinds.BEFORE_BED || it.kind == PeriodKinds.NO_SCREEN }
+        assertTrue(rest.none { it.startMillis < to && from < it.endMillis }, "the night laid in x: ${rest.map { DefaultRulesOracle.clock(it.startMillis) + ".." + DefaultRulesOracle.clock(it.endMillis) + " " + it.kind }}")
+        assertTrue(rest.any { it.kind == PeriodKinds.SLEEP && it.startMillis == to }, "the night does not resume at x's end")
+        val env = SchedulerDomain.breakEnvironment(state, now, now + 3 * day, TimeZone.UTC)
+        val record = SchedulerDomain.stepScreenBreaks(state.screenBreaks, null, now, env.periods, DynamicPeriods.MODE_AT_SCREEN).record
+        val broken = DefaultRulesOracle.check(DrawnLine.of(state, now, now + 3 * day, TimeZone.UTC, record))
+        assertTrue(broken.isEmpty(), broken.joinToString(", "))
+
+        // Removing x takes the removal back (a reading): no "no x" is placed.
+        state = SchedulerReducer.reduce(state, SchedulerIntent.RemoveTaskPanel(x.id))
+        assertTrue(state.panels.none { it.isRestrictivePeriod && PeriodKinds.isRemovalKind(it.restrictiveKind) }, "a removal of x placed something")
+    }
+
+    @Test
     fun an_unpinned_block_is_not_blue_and_not_the_users_edit() {
         var state = account()
         val work = state.tasks.entries.first { it.value.title == "Work" }.key

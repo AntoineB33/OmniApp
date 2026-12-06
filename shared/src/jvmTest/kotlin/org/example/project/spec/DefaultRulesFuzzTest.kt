@@ -106,6 +106,26 @@ class DefaultRulesFuzzTest {
                 state = SchedulerReducer.reduce(state, SchedulerIntent.AddTaskPanel(work, "Work", from, to, org.example.project.scheduler.model.PanelPins(existence = true)))
             }
         }
+        // `calendar_requirements.md` for a PERIOD (2026-12-06): the user draws a period of a kind the rules lay and removes
+        // it — a period "x -> no B" is placed over it, and nothing of that kind (for "no screen", nothing that implies
+        // it) is laid there by the rules any more. Not over another no-screen period of the past's (above).
+        if (random.nextInt(4) == 0) {
+            val kinds = with(org.example.project.scheduler.domain.PeriodKinds) { listOf(NO_SCREEN, SLEEP, BEFORE_BED, BREAK_5MIN, BREAK_15MIN, BREAK_20S) }
+            val nights = SchedulerDomain.projectedSleepPeriods(state, now, now + window, TimeZone.UTC)
+            val laid = SchedulerDomain.breakEnvironment(state, now, now + window, TimeZone.UTC).periods.filter { p ->
+                org.example.project.scheduler.domain.PeriodKinds.coversNoScreen(p.kind) &&
+                    nights.none { it.startMillis == p.startMillis && it.endMillis == p.endMillis }
+            }
+            val from = now + random.nextLong(30 * hour) / sec * sec
+            val to = from + (1 + random.nextInt(240)) * min
+            if (laid.none { it.startMillis < to && from < it.endMillis }) {
+                val kind = kinds[random.nextInt(kinds.size)]
+                log += "the user draws and removes a \"$kind\" period on ${at(from)}..${at(to)}"
+                state = SchedulerReducer.reduce(state, SchedulerIntent.AddRestrictivePeriod(kind, from, to))
+                val drawn = state.panels.last { it.isRestrictivePeriod && it.restrictiveKind == kind && it.startEpochMillis == from }
+                state = SchedulerReducer.reduce(state, SchedulerIntent.RemoveTaskPanel(drawn.id))
+            }
+        }
         if (withTask) {
             val record = frozen
             SchedulerReducer.frozenScreenBreaks = { record }
@@ -166,7 +186,7 @@ class DefaultRulesFuzzTest {
             }
         val failed = lived.filter { it.violations.isNotEmpty() }
         val byRule = failed.flatMap { c -> c.violations.map { it.rule to c.seed } }.groupBy({ it.first }, { it.second })
-        println("${SEEDS.count()} pasts lived (${lived.count { c -> c.log.any { it.startsWith("the user places") } }} with a block the user placed ahead, ${lived.count { c -> c.log.any { it.startsWith("the user removes") } }} with a block removed), ${failed.size} draw a line that breaks a rule")
+        println("${SEEDS.count()} pasts lived (${lived.count { c -> c.log.any { it.startsWith("the user places") } }} with a block the user placed ahead, ${lived.count { c -> c.log.any { it.startsWith("the user removes") } }} with a block removed, ${lived.count { c -> c.log.any { it.startsWith("the user draws and removes") } }} with a period removed), ${failed.size} draw a line that breaks a rule")
         for ((rule, seeds) in byRule) println("  $rule: seeds ${seeds.distinct().take(12)}")
         for (c in failed.take(3)) {
             println("\nseed ${c.seed}:\n  " + c.log.takeLast(if (TRACE) 400 else 25).joinToString("\n  "))

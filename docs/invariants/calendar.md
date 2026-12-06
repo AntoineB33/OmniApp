@@ -610,6 +610,14 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   a period of `PeriodKinds.noTaskKind(B)` over the block's span, titled "no <B>", in the same undo unit. Whoever placed
   the block. Every other task may run in it; B's resilience to it is `0`, read by id (`PeriodKinds.resilienceFor(…,
   taskId)` — every resilience question that names a task passes its id). Not a kind the user picks or edits.
+- **REMOVING A PERIOD LEAVES "no B" TOO** (same sentence, B being any element): a period of kind K removed places
+  `PeriodKinds.noPeriodKind(K)` ("no period: K", titled "no <title>"); a removal itself, a break-refused marker and a
+  chore leave none. The rules never lay K there, nor a kind that carries K when K is "no screen"
+  (`SchedulerDomain.removalRefusesKind`, one funnel: `placedRefusing` for what the fill lays, `breakRefusals` for the
+  breaks — "no no-screen" refuses the 5min and 15min breaks, not the 20s one, which is not "no screen"). On the levels
+  it is a period like another: of it and a period it refuses, the one above wins (`TimelineLevels.settle`). It refuses
+  no task (`resilienceFor` = 1). A break it moves past its end stays owed there even if a stretch of "no screen" ends
+  inside it (`BreakMachine.stretchDues`: the rule fired at its own anchor).
 - **AN UNPINNED BLOCK IS NOT BLUE, AND THE PLAN MAY REMOVE IT** (same file: *"If the user unpins a block outlined in
   blue, it is not outlined in blue anymore and the generated script can remove it"*): `SchedulerDomain.isPinnedByUser`
   — `panelOutline` and `isUsersEdit` (what the rules give way to) read it. A task block's pin is `pinned`; a period's

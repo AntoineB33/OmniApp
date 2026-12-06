@@ -656,7 +656,13 @@ object BreakMachine {
         val out = dues.toMutableMap()
         for (label in listOf(LABEL_5MIN, LABEL_15MIN)) {
             val spec = byLabel[label] ?: continue
-            out[label] = out[label].orEmpty() + (b + spec.cadenceMillis)
+            // A due that fell before this stretch began ([a] outside its window `(p, p + gap]`, so its rule fired) and is
+            // still owed because it could not be chosen there ([chosenFrom]: a period the user removed, a block that
+            // refuses it) keeps its break: the rule places it at the first x past what refuses it, and the newer anchor
+            // does not move it later. Its break then meets this anchor's due too (`no (…) on (b, b + gap]`), or falls at
+            // the same x. (2026-12-06, `DefaultRulesFuzzTest`: a 15min break inside a removed 5min-break period.)
+            val owed = out[label]?.maxOrNull()
+            out[label] = if (owed != null && owed < a && chosenFrom(spec, owed) > owed) listOf(owed) else out[label].orEmpty() + (b + spec.cadenceMillis)
         }
         return out
     }

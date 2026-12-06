@@ -75,6 +75,20 @@ internal object DrawnLine {
             // (a removal of the only task the plan has)
             nobody = ahead.filter { p -> PeriodKinds.refusedTaskOf(p.kind)?.let { b -> planTasks.keys.all { it.value == b } } == true }
                 .map { Span(it.startMillis, it.endMillis) },
+            // (the user's own removals only: a "no B" the user unpinned is the script's to remove, `calendar_requirements.md`)
+            periodRemovals = state.panels.filter { it.isRestrictivePeriod && SchedulerDomain.isUsersEdit(it) && it.endEpochMillis > now && it.startEpochMillis < until }
+                .mapNotNull { p ->
+                    PeriodKinds.refusedPeriodOf(p.restrictiveKind)?.let { kind ->
+                        // The rules' names for the app's kinds.
+                        val named = when (kind) {
+                            PeriodKinds.BREAK_20S -> "20s break"
+                            PeriodKinds.BREAK_5MIN -> "5min break"
+                            PeriodKinds.BREAK_15MIN -> "15min break"
+                            else -> kind
+                        }
+                        named to Span(p.startEpochMillis, p.endEpochMillis)
+                    }
+                },
         )
     }
 

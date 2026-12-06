@@ -51,6 +51,11 @@ package org.example.project.spec
  *    which the hour implies). A night a user's run is placed in gives way to it (R96: *"edits from the user win over
  *    what is on the line"*; `task >0% → no "no screen"` and `"sleep" → "no screen"`): each stretch of "sleep" is read
  *    as it is drawn, so where a night resumes after the run is a left edge `l` with its own hour before it.
+ *  - **A period removed** (`calendar_requirements.md`: removing B places "x -> no B", which the generated script can't
+ *    remove) is a user's edit like a run refusing B: nothing of B's kind is laid in x, nor, where B is "no screen",
+ *    anything implying it (the 20s break is "not on computer", not "no screen": a "no screen" removal does not refuse
+ *    it). A break that cannot be chosen there moves past x, and its rule, fired at its own p, still places it there
+ *    even if a later stretch ends inside x — each p is read on its own.
  *  - Positions are milliseconds; two positions within [TOLERANCE_MILLIS] are the same (the app works in whole seconds).
  */
 internal object DefaultRulesOracle {
@@ -103,6 +108,12 @@ internal object DefaultRulesOracle {
          * "inactivity"` is reached as much as possible, and there it cannot be — no task is asked of the line there.
          */
         val nobody: List<Span> = emptyList(),
+        /**
+         * `calendar_requirements.md` for a PERIOD B removed: the periods "x -> no B", each with the kind B it refuses
+         * ("no screen", "sleep", "1h before bed" — the app's `before bed` —, or a break's kind: "20s break", "5min
+         * break", "15min break").
+         */
+        val periodRemovals: List<Pair<String, Span>> = emptyList(),
     )
 
     /**
@@ -176,7 +187,13 @@ internal object DefaultRulesOracle {
         fun whole(s: Span) = s.start >= line.now && s.end <= line.until
         // R42's "can be chosen", against the user's edits (the header): the first y ≥ x where a break of [label], [d] long,
         // overlaps no run the user placed of a task refusing it.
-        val userRuns = line.tasks.filter { it.byUser && it.refuses.isNotEmpty() }
+        // A removal "x -> no B" of a period of a break's kind, or of "no screen" (which the 5min and 15min breaks imply),
+        // is a user's edit the break cannot be chosen in either: read as a run the user placed refusing those labels.
+        val removalRuns = line.periodRemovals.mapNotNull { (refused, x) ->
+            val labels = listOf("20s", "5min", "15min").filter { refused == "$it break" || (refused == "no screen" && it != "20s") }.toSet()
+            labels.takeIf { it.isNotEmpty() }?.let { TaskRun("no $refused", x, mayBeWithoutScreen = true, mayBeInSleep = true, byUser = true, refuses = it) }
+        }
+        val userRuns = line.tasks.filter { it.byUser && it.refuses.isNotEmpty() } + removalRuns
         fun chosenFrom(label: String, d: Long, x: Long): Long {
             var y = x
             while (true) y = userRuns.firstOrNull { label in it.refuses && it.span.start < y + d && y < it.span.end }?.span?.end ?: return y
@@ -345,7 +362,10 @@ internal object DefaultRulesOracle {
         val sleeps = merge(line.sleeps)
         val bed = merge(line.beforeBeds)
         // Where the hour cannot be chosen: a run the user placed that refuses it.
-        val noHour = merge(line.tasks.filter { it.byUser && (!it.mayBeBeforeBed || !it.mayBeWithoutScreen) }.map { it.span })
+        val noHour = merge(
+            line.tasks.filter { it.byUser && (!it.mayBeBeforeBed || !it.mayBeWithoutScreen) }.map { it.span } +
+                line.periodRemovals.filter { it.first == "before bed" || it.first == "no screen" }.map { it.second },
+        )
         for (s in sleeps) {
             val want = Span(s.start - H1, s.start)
             if (want.start < line.now || s.start > line.until) continue
@@ -369,6 +389,22 @@ internal object DefaultRulesOracle {
             for (r in line.tasks.filter { it.taskId == refused }) {
                 val o = minOf(x.end, r.span.end, line.until) - maxOf(x.start, r.span.start, line.now)
                 if (o > TOLERANCE_MILLIS) out += Violation("a removed task laid again (x -> no B)", maxOf(x.start, r.span.start), "\"${r.title}\" ${clock(r.span.start)}..${clock(r.span.end)} overlaps its removal ${clock(x.start)}..${clock(x.end)}")
+            }
+        }
+
+        // ---- `calendar_requirements.md` for a period: "x -> no B" — nothing of B's kind is laid in x, and where B is
+        // "no screen", nothing that implies it either ("sleep", "1h before bed", "5min break", "15min break" → "no screen").
+        for ((refused, x) in line.periodRemovals) {
+            val laid = buildList {
+                if (refused == "sleep" || refused == "no screen") addAll(sleeps.map { "sleep" to it })
+                if (refused == "before bed" || refused == "no screen") addAll(merge(line.beforeBeds).map { "1h before bed" to it })
+                if (refused == "5min break" || refused == "no screen") addAll(merge(line.breaks5).map { "5min break" to it })
+                if (refused == "15min break" || refused == "no screen") addAll(merge(line.breaks15).map { "15min break" to it })
+                if (refused == "20s break") addAll(merge(line.breaks20).map { "20s break" to it })
+            }
+            for ((what, b) in laid) {
+                val o = minOf(x.end, b.end, line.until) - maxOf(x.start, b.start, line.now)
+                if (o > TOLERANCE_MILLIS) out += Violation("a removed period laid again (x -> no B)", maxOf(x.start, b.start), "$what ${clock(b.start)}..${clock(b.end)} overlaps the removal of \"$refused\" ${clock(x.start)}..${clock(x.end)}")
             }
         }
 

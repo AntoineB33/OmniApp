@@ -109,6 +109,23 @@ object PeriodKinds {
     const val NO_TASK_PREFIX: String = "no task: "
 
     /**
+     * `docs/scheduler/calendar_requirements.md` for a PERIOD B of kind [kind]: removing it places a period x "x -> no B"
+     * of this kind over its span. Every task may run in it ([resilienceFor] `1`: it says nothing of tasks); what it
+     * refuses is [kind] itself, so the rules that lay that kind give way to it — the night and the hour before bed
+     * ([SchedulerDomain.placedRefusing]), the screen breaks ([SchedulerDomain.breakRefusals]) — and, for "no screen",
+     * everything that carries it. Not a kind the user edits or picks; it carries no companion.
+     */
+    fun noPeriodKind(kind: String): String = "$NO_PERIOD_PREFIX$kind"
+
+    /** The period kind a [noPeriodKind] period refuses, or null when [kind] is not one. */
+    fun refusedPeriodOf(kind: String): String? = if (kind.startsWith(NO_PERIOD_PREFIX)) kind.removePrefix(NO_PERIOD_PREFIX) else null
+
+    const val NO_PERIOD_PREFIX: String = "no period: "
+
+    /** Whether [kind] is a removal's "x -> no B" ([noTaskKind], [noPeriodKind]). */
+    fun isRemovalKind(kind: String): Boolean = refusedTaskOf(kind) != null || refusedPeriodOf(kind) != null
+
+    /**
      * PRD §17's wind-down: the kind the hour before each §17 bedtime is covered by
      * ([org.example.project.scheduler.domain.SchedulerDomain.beforeBedPanels]). Built in because the sleep
      * schedule lays periods of it by itself — the user can no more delete it than they can delete "no task
@@ -474,7 +491,7 @@ object PeriodKinds {
      * included: the requirements say a sleep period *"allows no task (a task has a 0 resilience to it by default)"*,
      * a default and not a rule (until 2026-09-29 it could not be edited).
      */
-    fun isResilienceEditable(kind: String): Boolean = kind != INACTIVITY && kind != BREAK_20S && refusedTaskOf(kind) == null
+    fun isResilienceEditable(kind: String): Boolean = kind != INACTIVITY && kind != BREAK_20S && !isRemovalKind(kind)
 
     /** A resilience is a multiplier in `[0, 1]`; anything outside is healed to the nearest bound. */
     fun clamp(value: Double): Double = if (value.isNaN()) 1.0 else value.coerceIn(0.0, 1.0)
@@ -487,6 +504,7 @@ object PeriodKinds {
     fun resilienceFor(overrides: Map<String, Double>, kind: String, taskId: TaskId? = null): Double {
         // "x -> no B": B alone is refused ([noTaskKind]); a caller that names no task asks for the others.
         refusedTaskOf(kind)?.let { return if (it == taskId?.value) 0.0 else 1.0 }
+        if (refusedPeriodOf(kind) != null) return 1.0
         // "Allows no task": an override a payload holds for it (the editor never wrote one) is not honoured.
         return if (!isResilienceEditable(kind)) 0.0 else overrides[kind]?.let { clamp(it) } ?: defaultResilience(kind)
     }
@@ -563,7 +581,8 @@ object PeriodKinds {
     fun legacyInactivityFlag(kind: String): Boolean = kind == INACTIVITY
 
     /** A user-defined kind is any that is not one of the two the README names. Blank names are refused. */
-    fun isUserDefined(kind: String): Boolean = kind.isNotBlank() && kind !in BUILT_IN && kind !in BREAK_KINDS && refusedTaskOf(kind) == null
+    fun isUserDefined(kind: String): Boolean = kind.isNotBlank() && kind !in BUILT_IN && kind !in BREAK_KINDS && !isRemovalKind(kind) &&
+        !kind.startsWith(BREAK_REFUSED_PREFIX)
 
     /** Trim + collapse whitespace, so "  deep   work " and "deep work" are one kind and not two. */
     fun normalize(raw: String): String = raw.trim().split(WHITESPACE).filter { it.isNotEmpty() }.joinToString(" ")
