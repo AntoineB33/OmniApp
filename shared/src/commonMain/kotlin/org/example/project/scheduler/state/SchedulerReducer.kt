@@ -3210,7 +3210,13 @@ object SchedulerReducer {
                     allocatedId
                 }
             val panel =
-                calendarElementPanel(draft, existing, panelId, end).let { laid ->
+                // An edit of a block the user holds or the script placed makes it the user's, pinned — unless the edit is
+                // what switches its existence pin off ([SchedulerDomain.pinsAfterEdit]).
+                calendarElementPanel(
+                    if (existing == null || draft.kind != CalendarElements.Kind.TaskPanel) draft
+                    else draft.copy(pins = SchedulerDomain.pinsAfterEdit(SchedulerDomain.pinsOf(existing), draft.pins)),
+                    existing, panelId, end,
+                ).let { laid ->
                     if (existing != null || draft.kind != CalendarElements.Kind.TaskPanel) return@let laid
                     val share = laidTaskSpans.any { it.startEpochMillis < laid.endEpochMillis && laid.startEpochMillis < it.endEpochMillis }
                     laidTaskSpans += TaskTimeRange(laid.startEpochMillis, laid.endEpochMillis)
@@ -3288,6 +3294,8 @@ object SchedulerReducer {
                     // PRD §8: a period the user drew is a pre-placed thing, so the pin box reads checked —
                     // `pinned` itself stays false ([derivePinned]'s overload says why).
                     pins = PanelPins(existence = true),
+                    // `calendar_requirements.md`: edited, a period the user had unpinned is pinned again (blue).
+                    periodUnpinned = false,
                     auto = false,
                     tmFill = false,
                 )
@@ -3792,16 +3800,20 @@ object SchedulerReducer {
     ): SchedulerState {
         if (intent.weights.isEmpty()) return state
         var changed = false
+        var working = state
         val updated = state.panels.map { panel ->
             val w = intent.weights[panel.id]
             if (w != null && w != panel.layoutWeight) {
                 changed = true
-                panel.copy(layoutWeight = w)
+                // `calendar_requirements.md`: the width is the block's, so an edit of it — the user's from then on.
+                val (panelId, allocated) = if (panel.auto) working.allocatePanelId() else panel.id to working
+                working = allocated
+                madeTheUsers(panel).copy(id = panelId, layoutWeight = w)
             } else {
                 panel
             }
         }
-        return if (changed) commitPanels(state, updated, label = "Resize widths") else state
+        return if (changed) commitPanels(working, updated, label = "Resize widths") else state
     }
 
     /**

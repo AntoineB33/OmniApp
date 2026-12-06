@@ -10398,12 +10398,14 @@ object SearchDomain {
         }
         val nextTask = taskId ?: panel.taskId
         val nextTitle = title ?: panel.title
-        val nextPins = pins ?: SchedulerDomain.pinsOf(panel)
+        val askedPins = pins ?: SchedulerDomain.pinsOf(panel)
+        // An edit of the block makes it the user's, pinned — unless it is its existence pin that is switched off.
+        val nextPins = SchedulerDomain.pinsAfterEdit(SchedulerDomain.pinsOf(panel), askedPins)
         val start = startMillis ?: panel.startEpochMillis
         val end = endMillis ?: panel.endEpochMillis
         val repeatNow = panel.repeat?.everyDays ?: 0
         val unchanged =
-            nextTask == panel.taskId && nextTitle == panel.title && nextPins == SchedulerDomain.pinsOf(panel) && start == panel.startEpochMillis &&
+            nextTask == panel.taskId && nextTitle == panel.title && askedPins == SchedulerDomain.pinsOf(panel) && start == panel.startEpochMillis &&
                 end == panel.endEpochMillis && (repeatEveryDays == null || repeatEveryDays == repeatNow)
         if (unchanged || end <= start) return null
         return SchedulerIntent.UpdateTaskPanel(panel.id, nextTask, nextTitle, start, end, nextPins, repeatEveryDays = repeatEveryDays)

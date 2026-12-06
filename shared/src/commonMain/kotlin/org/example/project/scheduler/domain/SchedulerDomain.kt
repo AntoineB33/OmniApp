@@ -5935,6 +5935,17 @@ object SchedulerDomain {
         if (pins.existence) pins else pins.copy(existence = true)
 
     /**
+     * `docs/scheduler/calendar_requirements.md`: *"When a user edits an interval of an element, it becomes outlined in
+     * blue"* — **the pins an edit of a block leaves it with**, out of the pins it had ([before]) and the ones the edit
+     * states ([asked]): its existence pin on, whatever else is edited (its task, its repetition, another pin, a bound),
+     * unless the existence pin is itself what the edit switches — *"If the user unpins a block outlined in blue, it is not
+     * outlined in blue anymore"*. The one reading of it for every edit that is not a hand placement
+     * ([pinsAfterHandPlacement]).
+     */
+    fun pinsAfterEdit(before: PanelPins, asked: PanelPins): PanelPins =
+        if (asked.existence != before.existence) asked else asked.copy(existence = true)
+
+    /**
      * PRD §9 Scheduling: regenerate the auto schedule — **the continuation with the best score**
      * (`docs/scheduler_score.md`), or as close to it as the budget allows.
      * Every **non-pinned** panel in the window `[now, horizonMillis]` is cut and replaced; the only panels

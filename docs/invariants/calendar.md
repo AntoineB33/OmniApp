@@ -1059,6 +1059,11 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   the checked blocks" row (`AddedAction.BlockCategories`, `SchedulerIntent.SetPanelsCategory`: one calendar unit, the
   block re-id'd out of `auto/` and pinned); the hover bubble names them under the block's times
   (`CalendarRecord.categories`, the union over a merged block). A label only: nothing the scheduler answers reads them.
+  **Every edit, one rule** (`SchedulerDomain.pinsAfterEdit`, `EditMakesBlueTest` drives each on a script block and on
+  an unpinned one): a drag or resize (`pinsAfterHandPlacement`), the "Blocks on the calendar" fields, the "Checked
+  blocks" rows (task, repeat, another pin, open bounds — `SearchDomain.blockPanelIntent`), the element window's Save
+  (a period's `periodUnpinned` cleared), the overlap width (`SetPanelWeights`, an auto block re-id'd), a category. The
+  one edit that leaves a block un-outlined is switching its existence pin off.
 
 ### The right-click menu
 
