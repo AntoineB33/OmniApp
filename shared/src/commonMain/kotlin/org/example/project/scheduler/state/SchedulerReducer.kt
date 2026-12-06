@@ -3049,8 +3049,8 @@ object SchedulerReducer {
      * would enter it there as a block owned by nobody, on top of the period it already is.
      *
      * Its `pins.existence` is still set (and shown, checked, by the calendar's pin box): a period the user
-     * drew is a pre-placed thing, it is simply pre-placed as a period. The box is not a switch there — the
-     * way to make the scheduler stop seeing a period is to remove it.
+     * drew is a pre-placed thing, it is simply pre-placed as a period. Switched off, it is
+     * [TaskPanel.periodUnpinned] (`calendar_requirements.md`: the generated script may then remove it).
      */
     private fun derivePinned(pins: PanelPins, panel: TaskPanel): Boolean =
         derivePinned(pins) && !panel.isRestrictivePeriod
@@ -3496,6 +3496,8 @@ object SchedulerReducer {
                 endEpochMillis = end,
                 pinned = derivePinned(intent.pins, existing),
                 pins = intent.pins,
+                // `calendar_requirements.md`: a period's existence pin switched off is the generated script's to remove.
+                periodUnpinned = existing.isRestrictivePeriod && !intent.pins.existence,
                 auto = false,
                 // Placed by hand, it holds nowhere "only at the line" any more ([TaskPanel.heldAtLine] is a fill's).
                 heldAtLine = emptyList(),

@@ -904,6 +904,14 @@ data class TaskPanel(
     /** PRD §8 pin switches: the four independent pin dimensions (see [PanelPins]); drives [pinned]. */
     val pins: PanelPins = PanelPins(),
     /**
+     * `docs/scheduler/calendar_requirements.md`: *"If the user unpins a block outlined in blue, it is not outlined in
+     * blue anymore and the generated script can remove it."* — **the user switched this PERIOD's existence pin off.**
+     * A period never carries [pinned] (it reaches the scheduler by its kind), and the periods the app lays itself
+     * carry no pins at all, so a period's pin is this flag, read through [SchedulerDomain.isPinnedByUser] and shown
+     * through [SchedulerDomain.pinsOf]. False (pinned) by default: every period an older build wrote was pinned.
+     */
+    val periodUnpinned: Boolean = false,
+    /**
      * `side-dev/README.md` § *Restrictive Period*: **the KIND of restrictive period this panel is**, or blank
      * when the panel is not one (a task panel, a reminder tag).
      *

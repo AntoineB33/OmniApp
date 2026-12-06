@@ -10377,12 +10377,12 @@ object SearchDomain {
         }
         val nextTask = taskId ?: panel.taskId
         val nextTitle = title ?: panel.title
-        val nextPins = pins ?: panel.pins
+        val nextPins = pins ?: SchedulerDomain.pinsOf(panel)
         val start = startMillis ?: panel.startEpochMillis
         val end = endMillis ?: panel.endEpochMillis
         val repeatNow = panel.repeat?.everyDays ?: 0
         val unchanged =
-            nextTask == panel.taskId && nextTitle == panel.title && nextPins == panel.pins && start == panel.startEpochMillis &&
+            nextTask == panel.taskId && nextTitle == panel.title && nextPins == SchedulerDomain.pinsOf(panel) && start == panel.startEpochMillis &&
                 end == panel.endEpochMillis && (repeatEveryDays == null || repeatEveryDays == repeatNow)
         if (unchanged || end <= start) return null
         return SchedulerIntent.UpdateTaskPanel(panel.id, nextTask, nextTitle, start, end, nextPins, repeatEveryDays = repeatEveryDays)

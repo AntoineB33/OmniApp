@@ -242,7 +242,7 @@ consequence B): the period x is how the edit "remove A" is held, not an element 
 | --- | --- | --- |
 | K1 the user adds A: a user edit, blue, never removed by the script | ✅ | `isUserPlaced` + pinned → blue (`panelOutline`); the fill keeps pinned panels; the rules give way to it (§ L, `isUsersEdit`) |
 | K2 removing B places a blue period x "x -> no B", never removed by the script | ✅ 2026-12-06 | `SchedulerReducer.removalPeriods`: a period of `PeriodKinds.noTaskKind(B)` over B's span, in the removal's own undo unit; B's resilience to it is `0`, every other task's `1`; the fill keeps every period. `RemovalPeriodTest`; `DefaultRulesFuzzTest` removes blocks in a quarter of the pasts with a task (364 of 3000), and the checker reads `x -> no B`. Applies to a task block; removing a period, a reminder tag or a record places none (open: what "no" a period's removal would state) |
-| K3 an unpinned blue block is not blue, and the script can remove it | ✅ for task blocks · ⏳ for periods | `isPinnedByUser`: a task panel unpinned is not blue and not the user's edit (the fill already cuts it). A period's pin is not persisted (the codec rebuilds `pins` from `pinned`), so a period cannot be unpinned for good yet |
+| K3 an unpinned blue block is not blue, and the script can remove it | ✅ | `isPinnedByUser`: a task block unpinned is not blue and not the user's edit, and the fill cuts it. A period's pin is `periodUnpinned` (persisted, missing = pinned); unpinned, the fill cuts it ahead of the line (`isUnpinnedUsersPeriod`). `RemovalPeriodTest` |
 
 ## M. `consequences.md`
 

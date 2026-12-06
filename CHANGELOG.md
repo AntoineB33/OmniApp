@@ -11,6 +11,13 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### An unpinned period is not blue and the plan removes it — 2026-12-06
+
+`calendar_requirements.md` K3 for periods. A period's existence pin is now `TaskPanel.periodUnpinned`, persisted in
+`PersistedPanel.periodUnpinned` (a payload without it decodes pinned, as every period was). Switched off (the Search
+window's Pins action), the period loses its blue outline, stops being the user's edit, enters the scheduling signature,
+and the fill cuts it ahead of the line (its elapsed head kept). Replaces "the box is not a switch on a period".
+
 ### Removing a block leaves a blue period "no B"; an unpinned block is not blue — 2026-12-06
 
 - `docs/scheduler/calendar_requirements.md` (new, the user's): removing a task block B now places a blue period

@@ -588,6 +588,7 @@ object SchedulerStateCodec {
                         // was written, and a panel that only carries a legacy flag goes on being healed from
                         // it on decode rather than being silently upgraded here.
                         periodKind = it.periodKind,
+                        periodUnpinned = it.periodUnpinned,
                         repeatEveryDays = it.repeat?.everyDays ?: 0,
                         repeatUntil = it.repeat?.untilMillis,
                         repeatSkipped = it.repeat?.skipped.orEmpty().sorted(),
@@ -1055,6 +1056,7 @@ object SchedulerStateCodec {
             inactivity = inactivity,
             conductedBreak = conductedBreak,
             periodKind = periodKind,
+            periodUnpinned = periodUnpinned,
             repeatEveryDays = repeat?.everyDays ?: 0,
             repeatUntil = repeat?.untilMillis,
             repeatSkipped = repeat?.skipped.orEmpty().sorted(),
@@ -1323,6 +1325,7 @@ object SchedulerStateCodec {
                         inactivity = it.inactivity,
                         conductedBreak = it.conductedBreak,
                         periodKind = it.periodKind,
+                        periodUnpinned = it.periodUnpinned,
                         repeat = PanelRepeat.of(it.repeatEveryDays, it.repeatUntil, it.repeatSkipped.toSet()),
                         heldAtLine = it.heldAtLine.map { r -> TaskTimeRange(r.start, r.end) },
                         tmLevel = it.tmLevel,
@@ -1735,6 +1738,7 @@ object SchedulerStateCodec {
             // than re-deriving it at every read: the two legacy names, and `sleep` telling apart the two
             // kinds the README's one grey kind became ([PeriodKinds.migrateStoredKind]).
             periodKind = PeriodKinds.migrateStoredKind(periodKind, sleep),
+            periodUnpinned = periodUnpinned,
             repeat = PanelRepeat.of(repeatEveryDays, repeatUntil, repeatSkipped.toSet()),
             heldAtLine = heldAtLine.map { TaskTimeRange(it.start, it.end) },
             tmLevel = tmLevel,
@@ -3080,6 +3084,8 @@ private data class PersistedPanel(
      * of the flags exactly as it always has.
      */
     val periodKind: String = "",
+    /** `calendar_requirements.md`: the user unpinned this period ([TaskPanel.periodUnpinned]); missing = pinned. */
+    val periodUnpinned: Boolean = false,
     /**
      * *"the pre-placed tasks and
      * restrictive periods can be in infinite patterns"* — [org.example.project.scheduler.model.TaskPanel.repeat],

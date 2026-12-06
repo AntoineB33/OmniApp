@@ -610,9 +610,12 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   a period of `PeriodKinds.noTaskKind(B)` over the block's span, titled "no <B>", in the same undo unit. Whoever placed
   the block. Every other task may run in it; B's resilience to it is `0`, read by id (`PeriodKinds.resilienceFor(…,
   taskId)` — every resilience question that names a task passes its id). Not a kind the user picks or edits.
-- **AN UNPINNED TASK BLOCK IS NOT BLUE** (same file: *"If the user unpins a block outlined in blue, it is not outlined
-  in blue anymore and the generated script can remove it"*): `SchedulerDomain.isPinnedByUser` — `panelOutline` and
-  `isUsersEdit` (what the rules give way to) read it. A period is read as pinned: its pin is not persisted.
+- **AN UNPINNED BLOCK IS NOT BLUE, AND THE PLAN MAY REMOVE IT** (same file: *"If the user unpins a block outlined in
+  blue, it is not outlined in blue anymore and the generated script can remove it"*): `SchedulerDomain.isPinnedByUser`
+  — `panelOutline` and `isUsersEdit` (what the rules give way to) read it. A task block's pin is `pinned`; a period's
+  is `TaskPanel.periodUnpinned` (persisted, missing = pinned: periods the app lays carry no pins), shown and edited
+  through `SchedulerDomain.pinsOf`. The fill cuts an unpinned task block, and an unpinned period the user placed
+  (`isUnpinnedUsersPeriod`), ahead of the line; the elapsed head stays.
 
 - **NOTHING ON THE CALENDAR WEARS A CHECK BOX.** The pin box is gone (with `SetPanelPinned`, its only intent):
   on a period it could only ever state a fact, and on a task panel it was a second control on a surface whose

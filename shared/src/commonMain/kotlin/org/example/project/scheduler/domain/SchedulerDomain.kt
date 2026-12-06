@@ -5702,11 +5702,22 @@ object SchedulerDomain {
 
     /**
      * The pin box checked (`calendar_requirements.md`: a block the user unpins is no longer outlined in blue and the
-     * generated script can remove it): a task panel's [TaskPanel.pinned], its existence pin. A period is always pinned
-     * here: its pin is not persisted (the codec rebuilds [TaskPanel.pins] from `pinned`, which a period never carries),
-     * so unpinning one does not outlive a reload — open, `docs/scheduler_compliance.md` § *calendar_requirements*.
+     * generated script can remove it): a task panel's [TaskPanel.pinned], its existence pin; a period's
+     * [TaskPanel.periodUnpinned], the only pin a period carries.
      */
-    fun isPinnedByUser(panel: TaskPanel): Boolean = panel.isRestrictivePeriod || panel.pinned
+    fun isPinnedByUser(panel: TaskPanel): Boolean = if (panel.isRestrictivePeriod) !panel.periodUnpinned else panel.pinned
+
+    /** The pins a panel SHOWS and an edit starts from: a period's existence pin is [isPinnedByUser]'s. */
+    fun pinsOf(panel: TaskPanel): PanelPins =
+        if (panel.isRestrictivePeriod) panel.pins.copy(existence = isPinnedByUser(panel)) else panel.pins
+
+    /**
+     * **A period the generated script may remove** (`calendar_requirements.md`): one the user placed and then
+     * unpinned. The fill cuts it ahead of the line like an unpinned task block ([fillSchedule]); every other period
+     * is kept, whatever its kind.
+     */
+    fun isUnpinnedUsersPeriod(panel: TaskPanel): Boolean =
+        panel.isRestrictivePeriod && panel.periodUnpinned && isUserPlaced(panel)
 
     /**
      * PRD §8: **what a block's outline says — WHERE THE USER SAID IT.** The one reading behind every outline
@@ -6518,7 +6529,7 @@ object SchedulerDomain {
                 else ->
                     // `side-dev/README.md`: EVERY restrictive period is kept, whatever its kind — the two
                     // built-in ones and the account's own alike, read through the single [TaskPanel.restrictiveKind].
-                    isSchedulerFixed(panel) || panel.chore || panel.isRestrictivePeriod ||
+                    isSchedulerFixed(panel) || panel.chore || (panel.isRestrictivePeriod && !isUnpinnedUsersPeriod(panel)) ||
                         panel.endEpochMillis <= nowMillis ||
                         // Beyond the horizon only what the fill does NOT own survives. An AUTO panel there is
                         // the previous plan's, laid under rules this fill may have replaced: kept, it sat in
@@ -6559,6 +6570,10 @@ object SchedulerDomain {
                     elapsedHeadIds += headId
                     panel.copy(id = headId, endEpochMillis = nowMillis, auto = true)
                 }
+
+                // A period the user unpinned that the line stands in: its elapsed head is the frozen past.
+                isUnpinnedUsersPeriod(panel) && panel.startEpochMillis < nowMillis && panel.endEpochMillis > nowMillis ->
+                    panel.copy(endEpochMillis = nowMillis)
 
                 else -> null
             }
@@ -7165,6 +7180,8 @@ object SchedulerDomain {
             // indistinguishable from a task panel — so re-kinding one re-plans nothing.
             result = 31 * result + panel.restrictiveKind.hashCode()
             result = 31 * result + (if (panel.pinned) 1 else 0)
+            // A period the user unpinned is the plan's to remove (`calendar_requirements.md`): the plan is made again.
+            if (panel.periodUnpinned) result = 31 * result + 7
             // Its pattern: a period or a block that starts or stops recurring restricts the plan differently.
             result = 31 * result + (panel.repeat?.hashCode() ?: 0)
         }

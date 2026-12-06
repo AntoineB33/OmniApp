@@ -104,6 +104,40 @@ class RemovalPeriodTest {
         val unpinned = placed.copy(pinned = false, pins = PanelPins())
         assertEquals(PanelOutline.None, SchedulerDomain.panelOutline(unpinned), "an unpinned block is still outlined in blue")
         assertTrue(!SchedulerDomain.isUsersEdit(unpinned), "an unpinned block is still read as the user's edit")
-        state = SchedulerReducer.reduce(state, SchedulerIntent.RemoveTaskPanel(placed.id))
+        // Unpinned by the switch, the generated script removes it (it lays its own blocks where the score says).
+        state = SchedulerReducer.reduce(state, SchedulerIntent.UpdateTaskPanel(placed.id, work, "Work", placed.startEpochMillis, placed.endEpochMillis, PanelPins()))
+        assertEquals(PanelOutline.None, SchedulerDomain.panelOutline(state.panels.single { it.id == placed.id }))
+        state = planned(state)
+        assertTrue(state.panels.none { it.id == placed.id }, "the generated script kept the unpinned block")
+    }
+
+    @Test
+    fun an_unpinned_period_is_not_blue_survives_a_reload_and_the_generated_script_removes_it() {
+        var state = account()
+        state = SchedulerReducer.reduce(state, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.NO_SCREEN, now + 2 * h, now + 3 * h))
+        state = SchedulerReducer.reduce(state, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.NO_SCREEN, now + 5 * h, now + 6 * h))
+        val (kept, period) = state.panels.filter { it.isRestrictivePeriod }.sortedBy { it.startEpochMillis }.let { it[1] to it[0] }
+        assertEquals(PanelOutline.User, SchedulerDomain.panelOutline(period))
+        assertTrue(SchedulerDomain.pinsOf(period).existence, "a period the user drew does not show its pin")
+
+        // The pin switched off (the Search window's Pins action: `SearchDomain.blockPanelIntent`).
+        state = SchedulerReducer.reduce(state, SchedulerIntent.UpdateTaskPanel(period.id, null, period.title, period.startEpochMillis, period.endEpochMillis, SchedulerDomain.pinsOf(period).copy(existence = false)))
+        val unpinned = state.panels.single { it.id == period.id }
+        assertEquals(PanelOutline.None, SchedulerDomain.panelOutline(unpinned), "an unpinned period is still outlined in blue")
+        assertTrue(!SchedulerDomain.isUsersEdit(unpinned))
+        assertTrue(!SchedulerDomain.pinsOf(unpinned).existence)
+
+        // Saved and loaded: still unpinned; a payload written before the flag (none on the wire) is pinned.
+        val codec = org.example.project.scheduler.persistence.SchedulerStateCodec
+        val json = codec.encode(state)
+        assertTrue(codec.decode(json)!!.panels.single { it.id == period.id }.periodUnpinned, "unpinning lost on reload")
+        val before = json.replace("\"periodUnpinned\":true,", "").replace(",\"periodUnpinned\":true", "")
+        assertTrue(before != json, "the flag is not on the wire")
+        assertEquals(PanelOutline.User, SchedulerDomain.panelOutline(codec.decode(before)!!.panels.single { it.id == period.id }))
+
+        // The generated script removes it; the period still pinned stays.
+        state = planned(state)
+        assertTrue(state.panels.none { it.id == period.id }, "the generated script kept the unpinned period")
+        assertTrue(state.panels.any { it.id == kept.id }, "the generated script removed a pinned period")
     }
 }

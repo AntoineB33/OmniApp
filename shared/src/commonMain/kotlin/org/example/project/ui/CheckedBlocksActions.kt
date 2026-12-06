@@ -81,9 +81,9 @@ internal fun CheckedBlocksActionEditor(
         SearchDomain.AddedAction.BlockPins -> {
             val pinned = tasks + periods
             if (pinned.isEmpty()) return NoteText("No checked block is a task's or a period's.")
-            fun shared(of: (PanelPins) -> Boolean) = pinned.all { of(it.second.pins) }
+            fun shared(of: (PanelPins) -> Boolean) = pinned.all { of(SchedulerDomain.pinsOf(it.second)) }
             fun set(change: (PanelPins) -> PanelPins) =
-                pinned.forEach { (block, panel) -> SearchDomain.blockPanelIntent(state, block, pins = change(panel.pins))?.let(onIntent) }
+                pinned.forEach { (block, panel) -> SearchDomain.blockPanelIntent(state, block, pins = change(SchedulerDomain.pinsOf(panel)))?.let(onIntent) }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 PinSwitchRow("Existence", shared { it.existence }) { on -> set { it.copy(existence = on) } }
                 PinSwitchRow("Position", shared { it.position }) { on -> set { it.copy(position = on) } }
