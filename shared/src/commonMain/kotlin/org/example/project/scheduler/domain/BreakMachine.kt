@@ -57,9 +57,16 @@ import org.example.project.scheduler.domain.DynamicPeriods.Spec
  *   there ([takeHeldPoses]); a held 5min break is cancelled by a held 15min one. Only under [Policy.HOLD] (the line's
  *   walk); the plan's probable path ([Policy.TAKE_POSES]) takes each pose where it falls.
  *
+ * - *"first x … for R"* takes only an R that **can be chosen** (`scheduler_requirements.md` R42, written 2026-12-03:
+ *   *"without removing what a generated script must not remove"*, R78: what the user added): a break never starts where
+ *   it would overlap a block the user placed of a task that refuses it ([Spec.refused], [chosenFrom]) — t, the 20s
+ *   break's skip past the breaks it is in, the roll back's `u` and a held break taken at the line all move past the
+ *   block. A 5min break cancelled by a 15min break AHEAD of the line stays pending until the line gets there: that 15min
+ *   break may still place nothing ([decide]).
+ *
  * ### What it is not
- * It reads no task, no pre-placed block and no emptiness. The environment it reads is the no-screen periods alone
- * ([chainsOf]), for the pull; the line's own cover is the state.
+ * It reads no task the plan laid and no emptiness. The environment it reads is the no-screen periods ([chainsOf]), for
+ * the pull, and the blocks the user placed that refuse a break ([Spec.refused]); the line's own cover is the state.
  */
 object BreakMachine {
 
@@ -284,12 +291,21 @@ object BreakMachine {
                 return Decision(null, pending = true)
             }
         }
-        // t: *"from the right as close as possible to i at least <gap> after it"* — and never behind the chip.
-        val q = handDue(state, label, maxOf(d, at))
+        // t: *"from the right as close as possible to i at least <gap> after it"* — and never behind the chip, and where the
+        // break can be chosen ([chosenFrom]: past a block the user placed that refuses it).
+        val spec = specs.firstOrNull { it.label == label }
+        val q = chosenFrom(spec, handDue(state, label, maxOf(d, at)))
         // Its `where not Locked at x`: mode 2 is the hold ([fallDue]); a 5min or a 15min break the line is in is Locked
         // too (the generated script lays a no-screen period that is not a 20s break as "no computer unlocked" and "no
         // phone unlocked", the or tie-breaker's leftmost operand — user 2026-12-05), so t is where the last of them ends.
-        if (label == LABEL_20S) return Decision(lockedByBreakUntil(state, q) ?: q)
+        if (label == LABEL_20S) {
+            var y = q
+            while (true) {
+                val z = chosenFrom(spec, lockedByBreakUntil(state, y) ?: y)
+                if (z == y) return Decision(y)
+                y = z
+            }
+        }
         // A due behind the chip: t is at the right of the chip, its first position now + ε (`consequences.md`), so its
         // t − ε is the chip itself.
         val behind = d < at && q == at
@@ -323,14 +339,33 @@ object BreakMachine {
         }
         // The period's one break of this label meets every due of it falling there.
         if (state.taken[label] == start) return Decision(null)
-        // *"the first position p of the break is from the right as close as possible to the start of this period"*.
-        val p = maxOf(at, start)
+        // *"the first position p of the break is from the right as close as possible to the start of this period"* — where
+        // it can be chosen (`let u = first x ≥ l(Locked, t) for "5min break" from x`).
+        val p = chosenFrom(spec, maxOf(at, start))
         // `if "15min break" at u then nothing`: the 5min break is cancelled.
-        if (label == LABEL_5MIN && fifteenAt(state, p, chains, specs)) return Decision(null, spent = q <= at)
+        // One ahead of the line is decided where the line gets there, as the left side is: the 15min break there may still
+        // place nothing (its own left side, read on arrival), and then the 5min break stands (2026-12-06: a block the user
+        // placed into the night moved both to its end, and the 5min break was dropped for a 15min break that never came).
+        if (label == LABEL_5MIN && fifteenAt(state, p, chains, specs)) return Decision(null, spent = q <= at && p <= at, pending = p > at)
         // `else if Locked just before u then "5min break" from u and no "5min break" at chip` (the lock started behind
         // the chip, or the due is behind it): not cancelled — it starts at the line, which is excluded from it. And
         // nothing is checked again there.
         return Decision(p)
+    }
+
+    /**
+     * **R42's "can be chosen"** (`scheduler_requirements.md`: *"first x … for R"* takes only an R that *"can be chosen"*,
+     * *"without removing what a generated script must not remove"*): the first y ≥ [x] where a break of [spec], its whole
+     * duration, overlaps none of the spans it cannot be chosen in ([Spec.refused]: a block the user placed of a task that
+     * refuses it, `SchedulerDomain.breakRefusals`). [x] itself where nothing refuses it.
+     */
+    fun chosenFrom(spec: Spec?, x: Long): Long {
+        if (spec == null || spec.refused.isEmpty()) return x
+        var y = x
+        while (true) {
+            val r = spec.refused.firstOrNull { it.startMillis < y + spec.durationMillis && y < it.endMillis } ?: return y
+            y = r.endMillis
+        }
     }
 
     /**
@@ -630,16 +665,20 @@ object BreakMachine {
         if (after == MODE_AT_SCREEN && before != MODE_AT_SCREEN) {
             // The 20s break mode 2 was holding is taken here: the line never left "no screen", the stretch goes on into it.
             val spec20 = byLabel[LABEL_20S]
-            s = if (held20 != null && spec20 != null) {
+            s = if (held20 != null && spec20 != null && chosenFrom(spec20, x) == x) {
                 enter(s.withDrags(others + held20), spec20, x, chains, events, conducted = false, byLabel = byLabel)
             } else {
-                endStretch(s.withDrags(others), byLabel)
+                // (one a block the user placed refuses here falls due again at the line: [decide] starts it past the block)
+                endStretch(s.withDrags(others), byLabel).let { if (held20 != null) it.addDue(LABEL_20S, x, byLabel) else it }
             }
         } else {
             if (after != MODE_AT_SCREEN && before == MODE_AT_SCREEN) s = s.copy(stretchStart = s.stretchStart ?: x)
             // Out of mode 2, the 20s break it held is taken.
             val spec20 = byLabel[LABEL_20S]
-            if (held20 != null && effectiveMode(s) != MODE_AWAY && spec20 != null) s = enter(s, spec20, x, chains, events, false, byLabel)
+            if (held20 != null && effectiveMode(s) != MODE_AWAY && spec20 != null) {
+                s = if (chosenFrom(spec20, x) == x) enter(s, spec20, x, chains, events, false, byLabel)
+                else s.withDrags(dragsOf(s).filter { it.label != LABEL_20S }).addDue(LABEL_20S, x, byLabel)
+            }
         }
         return fire(s, chains, specs, events, policy)
     }
@@ -653,14 +692,18 @@ object BreakMachine {
         if (poses.isEmpty()) return state
         val x = state.atMillis
         var s = state.copy(stretchStart = state.stretchStart ?: x)
+        // A held pose that cannot be chosen here (a block the user placed refuses it, [chosenFrom]) is not taken: it falls
+        // due again at the line, and [decide] starts it where it can be chosen.
+        fun deferred(st: State, label: String): State = st.withDrags(dragsOf(st).filter { it.label != label }).addDue(label, x, byLabel)
         val fifteen = byLabel[LABEL_15MIN]?.takeIf { poses.any { it.label == LABEL_15MIN } }
-        if (fifteen != null) {
+        if (fifteen != null && chosenFrom(fifteen, x) == x) {
             s = enter(s, fifteen, x, chains, events, false, byLabel)
             s = s.withDrags(dragsOf(s).filter { it.label != LABEL_5MIN }).let { it.withDues(duesOf(it) - LABEL_5MIN) }
-        } else {
-            val five = byLabel[poses.first().label] ?: return s
-            s = enter(s, five, x, chains, events, false, byLabel)
+            return s
         }
+        if (fifteen != null) s = deferred(s, LABEL_15MIN)
+        val five = byLabel[LABEL_5MIN]?.takeIf { poses.any { it.label == LABEL_5MIN } } ?: return s
+        s = if (chosenFrom(five, x) == x) enter(s, five, x, chains, events, false, byLabel) else deferred(s, LABEL_5MIN)
         return s
     }
 
@@ -825,7 +868,7 @@ object BreakMachine {
         return keepDrag(state.withDues(dues), chains)
     }
 
-    private fun chainsOfSpans(spans: List<Span>): List<Span> {
+    internal fun chainsOfSpans(spans: List<Span>): List<Span> {
         val out = ArrayList<Span>()
         for (s in spans.filter { it.endMillis > it.startMillis }.sortedBy { it.startMillis }) {
             val prev = out.lastOrNull()

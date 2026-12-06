@@ -89,6 +89,74 @@ class DefaultRulesOnDefaultAccountTest {
         assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default_scheduler_rules.md (printed above)")
     }
 
+    /**
+     * A block the user placed for the account's one task over [blockFrom, blockTo) (offsets from midnight), the plan made
+     * from [nowOffsetMillis]: R42's "first x … for R" takes only an R that can be chosen, and a break overlapping the
+     * user's block of a task whose tree rules refuse it would remove what a generated script must not remove (R78) — the
+     * breaks due inside it move to where they can be chosen.
+     */
+    private fun checkWithUserBlock(nowOffsetMillis: Long, blockFrom: Long, blockTo: Long) {
+        DefaultRulesOracle.zone = java.time.ZoneOffset.UTC
+        val t0 = 1_900_800_000_000L / day * day
+        val now = t0 + nowOffsetMillis
+        var state = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
+        state = SchedulerReducer.reduce(state, SchedulerIntent.SetCellTitle(state.lists[state.rootListId]!!.cellIds[0], "Work"))
+        val work = state.tasks.entries.first { it.value.title == "Work" }.key
+        state = SchedulerReducer.reduce(state, SchedulerIntent.AddTaskPanel(work, "Work", t0 + blockFrom, t0 + blockTo, org.example.project.scheduler.model.PanelPins(existence = true)))
+        val env = SchedulerDomain.breakEnvironment(state, now, now + 3 * day, TimeZone.UTC)
+        val first = SchedulerDomain.stepScreenBreaks(state.screenBreaks, null, now, env.periods, DynamicPeriods.MODE_AT_SCREEN).record
+        SchedulerReducer.frozenScreenBreaks = { first }
+        SchedulerReducer.scheduleHorizonEndMillis = { it + 3 * day }
+        val zone = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+        state =
+            try {
+                SchedulerReducer.reduce(state, SchedulerIntent.RefreshSchedule(now, horizonCapMillis = now + 3 * day))
+            } finally {
+                SchedulerReducer.releaseEngineSeams()
+                java.util.TimeZone.setDefault(zone)
+            }
+        val line = DrawnLine.of(state, now, now + 3 * day, TimeZone.UTC, first)
+        assertTrue(line.tasks.any { it.byUser }, "the user's block is drawn")
+        val violations = DefaultRulesOracle.check(line)
+        println("default account from ${DefaultRulesOracle.clock(now)} UTC, the user's block ${DefaultRulesOracle.clock(t0 + blockFrom)}..${DefaultRulesOracle.clock(t0 + blockTo)}:\n" + DefaultRulesOracle.report(violations))
+        println("  drawn:\n" + DrawnLine.dump(line, now, t0 + blockTo + 30 * 60_000))
+        assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default_scheduler_rules.md (printed above)")
+    }
+
+    @Test
+    fun a_users_block_across_the_20s_and_5min_dues() = checkWithUserBlock(9 * 3_600_000L, 9 * 3_600_000L + 10 * 60_000, 10 * 3_600_000L + 30 * 60_000)
+
+    @Test
+    fun a_users_block_across_the_15min_due() = checkWithUserBlock(9 * 3_600_000L, 10 * 3_600_000L + 50 * 60_000, 11 * 3_600_000L + 40 * 60_000)
+
+    /**
+     * A block the user placed from 21:15 into the night (22:00) moves the 5min break due at 21:17 and the 15min break due
+     * at 22:17 to its end, 23:15 (R42). The 15min one places nothing there (its window holds the night's start), so the
+     * 5min one is not cancelled by it: it starts at 23:15 (`let u = first x ≥ l(Locked, t) for "5min break" from x`).
+     * Judged on the breaks alone: that the night does not give way to the block is R96's, open
+     * (`docs/scheduler_compliance.md` § L).
+     */
+    @Test
+    fun a_users_block_into_the_night_keeps_the_5min_break_at_its_end() {
+        DefaultRulesOracle.zone = java.time.ZoneOffset.UTC
+        val h = 3_600_000L
+        val t0 = 1_900_800_000_000L / day * day
+        var state = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
+        state = SchedulerReducer.reduce(state, SchedulerIntent.SetCellTitle(state.lists[state.rootListId]!!.cellIds[0], "Work"))
+        val work = state.tasks.entries.first { it.value.title == "Work" }.key
+        val blockEnd = t0 + 23 * h + 15 * 60_000
+        state = SchedulerReducer.reduce(state, SchedulerIntent.AddTaskPanel(work, "Work", t0 + 21 * h + 15 * 60_000, blockEnd, org.example.project.scheduler.model.PanelPins(existence = true)))
+        val now = t0 + 9 * h
+        val env = SchedulerDomain.breakEnvironment(state, now, now + 3 * day, TimeZone.UTC)
+        val first = SchedulerDomain.stepScreenBreaks(state.screenBreaks, null, now, env.periods, DynamicPeriods.MODE_AT_SCREEN).record
+        val line = DrawnLine.of(state, now, now + 3 * day, TimeZone.UTC, first)
+        println(DrawnLine.dump(line, t0 + 20 * h, t0 + 24 * h))
+        assertTrue(line.breaks5.any { it.start == blockEnd }, "no 5min break at the block's end, ${DefaultRulesOracle.clock(blockEnd)}")
+        assertTrue(line.breaks15.none { it.start == blockEnd }, "a 15min break at the block's end, whose window holds the night's start")
+        assertTrue((line.breaks20 + line.breaks5 + line.breaks15).none { it.start < blockEnd && it.end > t0 + 21 * h + 15 * 60_000 }, "a break inside the user's block")
+    }
+
     @Test
     fun from_inside_a_20s_break() = checkInside("20s", 6_000L)
 

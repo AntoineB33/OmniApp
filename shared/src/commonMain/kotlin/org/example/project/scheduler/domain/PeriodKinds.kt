@@ -82,6 +82,17 @@ object PeriodKinds {
     const val NO_SCREEN: String = "no screen"
 
     /**
+     * **Where a screen break of [label] cannot be chosen** (R42, R78): the kind of the marker periods
+     * `SchedulerDomain.breakEnvironment` lays over a block the user placed of a task that refuses the break. Read by the
+     * break machine alone ([SchedulerDomain.dynamicPeriodSpecs] -> [DynamicPeriods.Spec.refused]); it covers nothing, no
+     * task is asked about it, and nothing draws it.
+     */
+    fun breakRefusedKind(label: String): String = "$BREAK_REFUSED_PREFIX$label"
+
+    /** The prefix of every [breakRefusedKind]. */
+    const val BREAK_REFUSED_PREFIX: String = "break refused: "
+
+    /**
      * PRD §17's wind-down: the kind the hour before each §17 bedtime is covered by
      * ([org.example.project.scheduler.domain.SchedulerDomain.beforeBedPanels]). Built in because the sleep
      * schedule lays periods of it by itself — the user can no more delete it than they can delete "no task

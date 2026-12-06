@@ -815,6 +815,8 @@ class SchedulerEngine(
      */
     private class BreakInputs(
         val panels: List<org.example.project.scheduler.model.TaskPanel>,
+        // The tasks' resilience says which breaks a block the user placed refuses ([SchedulerDomain.breakRefusals]).
+        val tasks: Any?,
         val sleep: Any?,
         val styles: Any?,
         val combinations: Any?,
@@ -826,7 +828,7 @@ class SchedulerEngine(
         val validUntilMillis: Long,
     ) {
         fun holdsFor(state: SchedulerState, evidence: List<TaskTimeRange>, nowMillis: Long): Boolean =
-            panels === state.panels && sleep === state.sleep && styles === state.periodKindStyles &&
+            panels === state.panels && tasks === state.tasks && sleep === state.sleep && styles === state.periodKindStyles &&
                 combinations === state.periodCombinations && screenBreaks === state.screenBreaks && this.evidence === evidence && nowMillis < validUntilMillis
     }
 
@@ -3102,14 +3104,15 @@ class SchedulerEngine(
         // of here, where the new set of rules made it due.
         nextBreakTriggerMillis = Long.MIN_VALUE
         advanceBreaks(now, machineMode(now))
-        val chains = breakInputsAt(now, machineMode(now)).chains
+        val inputs = breakInputsAt(now, machineMode(now))
+        val chains = inputs.chains
         val record = _frozenBreaks.value ?: return
         val before = record.machine ?: return
         val state = vm.state.value
         val dynamic = state.panels.filter { it.conductedBreak }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
         val rebuilt =
             SchedulerDomain.rebuildScreenBreaksFromHistory(
-                state.screenBreaks, record, _noScreenEvidence.value + lineStretches, chains, dynamic,
+                state.screenBreaks, record, _noScreenEvidence.value + lineStretches, chains, dynamic, inputs.specs,
             )
                 ?: return
         if (rebuilt === record) return
@@ -3301,23 +3304,24 @@ class SchedulerEngine(
             )
         val inputs =
             BreakInputs(
-                state.panels, state.sleep, state.periodKindStyles, state.periodCombinations, state.screenBreaks, evidence,
+                state.panels, state.tasks, state.sleep, state.periodKindStyles, state.periodCombinations, state.screenBreaks, evidence,
                 env.periods,
                 org.example.project.scheduler.domain.BreakMachine.chainsOf(env.periods),
-                SchedulerDomain.dynamicPeriodSpecs(state.screenBreaks),
+                SchedulerDomain.dynamicPeriodSpecs(state.screenBreaks, env.periods),
                 now + BREAK_INPUTS_REACH_MILLIS / 2,
             )
         breakInputs = inputs
         // The server is owed the breaks' dues when what the breaks are PLACED BY changed (the periods, the breaks'
-        // own configuration, what the devices observed) — not each time the plan's own task panels were rewritten:
-        // the break machine reads no task, and the scheduler runs from scratch at every change of its input
+        // own configuration, what the devices observed, the blocks the USER placed that refuse a break) — not each time
+        // the plan's own task panels were rewritten: the break machine reads no task the plan laid (only the user's
+        // blocks, as marker periods, [SchedulerDomain.breakRefusals]), and the scheduler runs from scratch at every change of its input
         // which must not be a request per run
         // (`docs/invariants/server-quota.md`).
         if (held == null || held.periods != inputs.periods || held.specs != inputs.specs || held.evidence !== evidence) {
             presenceDirty = true
         }
         nextBreakTriggerMillis = Long.MIN_VALUE
-        if (held == null || held.evidence !== evidence) absorbBreakHistory(inputs.chains)
+        if (held == null || held.evidence !== evidence) absorbBreakHistory(inputs.chains, inputs.specs)
         return inputs
     }
 
@@ -3325,12 +3329,12 @@ class SchedulerEngine(
      * A history rewrite ([SchedulerDomain.absorbScreenBreakHistory]): the stretches of "no screen" the devices observed
      * behind the machine the line carries raise its bars, where it stands, and its next trigger is armed again.
      */
-    private fun absorbBreakHistory(chains: List<DynamicPeriods.Span>) {
+    private fun absorbBreakHistory(chains: List<DynamicPeriods.Span>, specs: List<DynamicPeriods.Spec>) {
         val record = _frozenBreaks.value ?: return
         val at = record.machine?.atMillis ?: return
         val absorbed =
             SchedulerDomain.absorbScreenBreakHistory(
-                vm.state.value.screenBreaks, record, _noScreenEvidence.value.filter { it.endEpochMillis <= at }, chains,
+                vm.state.value.screenBreaks, record, _noScreenEvidence.value.filter { it.endEpochMillis <= at }, chains, specs = specs,
             )
         if (absorbed != record) {
             _frozenBreaks.value = absorbed

@@ -202,12 +202,19 @@ The line runs from −∞, its past included: a break running at the chip is now
 checker's header). `DefaultRulesOnDefaultAccountTest.from_inside_a_{20s,5min,15min}_break` reproduce it (the first two
 failed on the old checker).
 
-**Open — "can be chosen" against a user edit is not checked on the drawing.** R42: `first x … for R` and `where possible`
-take only an R that *"can be chosen"*, i.e. breaks no rule and removes nothing a generated script must not remove (R78:
-what the user added). The checker places every due at the first x not Locked and never reads the user's edits, so on an
-account with user-placed blocks (a task whose tree rule forbids "no screen", a removed break) it would call a
-correctly deferred break late, and it cannot tell whether the drawing defers it at all. The release account had no
-user-placed panel around the 12:00 case (all `auto`). To do: hand the user's edits to the checker and read R42 there.
+**Done 2026-12-06 — "can be chosen" against the user's blocks (R42, R78).** The checker reads, for each task run, whether
+the user placed it and which breaks its task refuses (`DrawnLine`, its header), and every `first x … for R` of the three
+break rules moves past such a block. It found the calendar putting breaks inside the user's blocks (the machine read no
+block); `BreakMachine` now does the same (`Spec.refused`, `chosenFrom`; `screen-breaks.md`). Cases:
+`DefaultRulesOnDefaultAccountTest.a_users_block_across_*`, `a_users_block_into_the_night_keeps_the_5min_break_at_its_end`,
+and `DefaultRulesFuzzTest` places 1–3 blocks in a third of the pasts with a task (72 of 500).
+
+**Open — R96 against the periods the rules laid.** *"Edits from the user win over what is on the line"*: a block the user
+places into the night (sleep, "no screen") should have the night give way where it stands (`task >0% → no "no screen"`).
+Ahead of the line the calendar keeps the night whole over the block; the checker reports it
+(`task refused "no screen" planned in it`, seeds of `DefaultRulesFuzzTest` when its blocks may overlap the night). The
+fuzz keeps its blocks out of the laid periods until this is done; `scheduler.md` § *a rule-laid period gives way* does it
+for the line and behind it only. Also open: a repeating block's occurrences are not read as the user's.
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |

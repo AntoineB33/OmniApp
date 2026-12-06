@@ -11,6 +11,21 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### A break is not chosen inside a block the user placed that refuses it — 2026-12-06
+
+- `docs/scheduler/scheduler_requirements.md` R42 (user, 2026-12-03): *"first x … for R"* takes only an R that *"can be
+  chosen"*, *"without removing what a generated script must not remove"* (R78: what the user added). The break machine
+  read no block, so the calendar drew 20s, 5min and 15min breaks inside a block the user placed of a task refusing them
+  (every task refuses the 20s break: its kind is not editable). Now a break due there starts at the block's end
+  (`SchedulerDomain.breakRefusals` → marker periods → `DynamicPeriods.Spec.refused` → `BreakMachine.chosenFrom`).
+  Reverses the outcome of 2026-10-08's "never exempt a placed panel from a break", made under the older requirements
+  (`scheduler.md` reworded).
+- A 5min break cancelled by a 15min break ahead of the line now stays pending until the line gets there: a block running
+  into the night moved both to its end, the 15min one placed nothing there, and the 5min one had been dropped.
+- The spec checker reads "can be chosen" against the user's blocks (`DrawnLine`, `DefaultRulesOracle`), with fixed cases
+  and blocks in the fuzz test. Open: the night giving way to a block placed in it (R96).
+- Deploy: a client rebuild (`scriptsccount3-deploy-windows.bat`); no Supabase change. No stored shape changed.
+
 ### The spec checker reads a break running at the chip whole — 2026-12-06
 
 - `specCheck` once judged the next 20s break 14 s late on the release account (12:00:40: due 12:20:33, drawn 12:20:47).

@@ -86,6 +86,21 @@ class DefaultRulesFuzzTest {
         }
         val now = t
         val window = 2 * day
+        // Blocks the user placed ahead of the chip (R42, R78: a break cannot be chosen where it would remove one whose task
+        // refuses it): drawn after the past, so a seed's past is the one it lived before they were added. Only where no
+        // known no-screen period lies: what a block does to the periods the rules laid (the night giving way to it) is
+        // R96's, not yet done (`docs/scheduler_compliance.md` § L) — a block there is judged by its own fixed case.
+        if (withTask && random.nextInt(3) == 0) {
+            val work = state.tasks.entries.first { it.value.title == "Work" }.key
+            val laid = SchedulerDomain.breakEnvironment(state, now, now + window, TimeZone.UTC).periods.filter { org.example.project.scheduler.domain.PeriodKinds.coversNoScreen(it.kind) }
+            repeat(1 + random.nextInt(3)) {
+                val from = now + random.nextLong(30 * hour) / sec * sec
+                val to = from + (1 + random.nextInt(180)) * min
+                if (laid.any { it.startMillis < to && from < it.endMillis }) return@repeat
+                log += "the user places Work on ${at(from)}..${at(to)}"
+                state = SchedulerReducer.reduce(state, SchedulerIntent.AddTaskPanel(work, "Work", from, to, org.example.project.scheduler.model.PanelPins(existence = true)))
+            }
+        }
         if (withTask) {
             val record = frozen
             SchedulerReducer.frozenScreenBreaks = { record }
@@ -119,14 +134,15 @@ class DefaultRulesFuzzTest {
         val zone = java.util.TimeZone.getDefault()
         // The reducer lays the nights in the device's zone: the cases are read in UTC, so the device is in UTC.
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
-        val failed =
+        val lived =
             try {
-                SEEDS.map(::live).filter { it.violations.isNotEmpty() }
+                SEEDS.map(::live)
             } finally {
                 java.util.TimeZone.setDefault(zone)
             }
+        val failed = lived.filter { it.violations.isNotEmpty() }
         val byRule = failed.flatMap { c -> c.violations.map { it.rule to c.seed } }.groupBy({ it.first }, { it.second })
-        println("${SEEDS.count()} pasts lived, ${failed.size} draw a line that breaks a rule")
+        println("${SEEDS.count()} pasts lived (${lived.count { c -> c.log.any { it.startsWith("the user places") } }} with a block the user placed ahead), ${failed.size} draw a line that breaks a rule")
         for ((rule, seeds) in byRule) println("  $rule: seeds ${seeds.distinct().take(12)}")
         for (c in failed.take(3)) {
             println("\nseed ${c.seed}:\n  " + c.log.takeLast(if (TRACE) 400 else 25).joinToString("\n  "))

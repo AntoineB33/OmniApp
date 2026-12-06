@@ -3076,7 +3076,8 @@ object SchedulerDomain {
             restrictivePeriodsOf(standing, state.periodKindConfig) +
                 projectedSleepPeriods(state, nowMillis, maxOf(nowMillis, untilMillis), timeZone) +
                 listOfNotNull(liveRestPeriod(live)) +
-                observedNoScreenPeriods(noScreenEvidence)
+                observedNoScreenPeriods(noScreenEvidence) +
+                breakRefusals(panels, state.tasks)
         return BreakEnvironment(periods, preplacedBlocks(panels), tasks, frozen)
     }
 
@@ -3127,6 +3128,25 @@ object SchedulerDomain {
         if (env.tasks.isEmpty() || !DynamicPeriods.Base(periods, env.blocks, env.tasks).anybodyAt(nowMillis)) return null
         return listOf("idle", nextAuto)
     }
+
+    /**
+     * **Where a screen break cannot be chosen** (`docs/scheduler/scheduler_requirements.md` R42: *"first x … for R"* takes
+     * only an R that *"can be chosen"*, *"without removing what a generated script must not remove"*; R78: what the user
+     * added): over each block the user placed ([isUserPlaced]) of a task whose tree rules refuse a break — its resilience
+     * to the break's own kind, or to the "no screen" every break implies, is `0` (`task >0% → no …`) — a marker period of
+     * [PeriodKinds.breakRefusedKind] for that break's label. The break machine reads them as [DynamicPeriods.Spec.refused]
+     * ([dynamicPeriodSpecs]): a break due inside such a block starts at its end. A 20s break's kind is not editable, so
+     * every task refuses it; a 5min or 15min break is refused unless the task was given a resilience to it.
+     */
+    fun breakRefusals(panels: List<TaskPanel>, tasks: Map<TaskId, Task>): List<RestrictivePeriod> =
+        panels.flatMap { p ->
+            val task = p.taskId?.let { tasks[it] }
+            if (task == null || p.chore || p.isRestrictivePeriod || p.endEpochMillis <= p.startEpochMillis || !isUserPlaced(p)) return@flatMap emptyList()
+            val withoutScreen = task.resilienceFor(PeriodKinds.NO_SCREEN) > 0.0
+            listOf(DynamicPeriods.LABEL_20S, DynamicPeriods.LABEL_5MIN, DynamicPeriods.LABEL_15MIN)
+                .filter { !withoutScreen || task.resilienceFor(DynamicPeriods.breakKind(it)) <= 0.0 }
+                .map { RestrictivePeriod(p.startEpochMillis, p.endEpochMillis, PeriodKinds.breakRefusedKind(it), p.title) }
+        }
 
     /** The pre-placed tasks as the recurrence bars read them: every fixed task block ([isSchedulerFixed]). */
     fun preplacedBlocks(panels: List<TaskPanel>): List<PlanBlock> =
@@ -3949,7 +3969,7 @@ object SchedulerDomain {
         basePeriods: List<RestrictivePeriod>,
         mode: Int,
     ): BreakMachine.State {
-        val specs = dynamicPeriodSpecs(screenBreaks)
+        val specs = dynamicPeriodSpecs(screenBreaks, basePeriods)
         val chains = BreakMachine.chainsOf(basePeriods)
         // The machine the line carries, read at an instant a hair behind it (the engine moved it on a clock read a few
         // milliseconds later than the caller's) is still the line's: predicting from a fresh one there would place every
@@ -4067,7 +4087,7 @@ object SchedulerDomain {
         chains: List<DynamicPeriods.Span> = BreakMachine.chainsOf(basePeriods),
     ): BreakStep {
         val floor = nowMillis - SCREEN_BREAK_HISTORY_RETENTION_MILLIS
-        val specs = dynamicPeriodSpecs(screenBreaks)
+        val specs = dynamicPeriodSpecs(screenBreaks, basePeriods)
         if (frozen != null && frozen.untilMillis > nowMillis) {
             return BreakStep(frozen, emptyList(), emptyList(), emptyList(), mode)
         }
@@ -4104,7 +4124,7 @@ object SchedulerDomain {
     ): BreakStep {
         val step = stepScreenBreaks(screenBreaks, frozen, nowMillis, basePeriods, mode)
         val machine = step.record.machine ?: return step
-        val specs = dynamicPeriodSpecs(screenBreaks)
+        val specs = dynamicPeriodSpecs(screenBreaks, basePeriods)
         val events = ArrayList(step.events)
         val conducted = BreakMachine.conduct(machine, BreakMachine.chainsOf(basePeriods), specs, events)
         return banked(frozen, conducted, events, nowMillis, nowMillis - SCREEN_BREAK_HISTORY_RETENTION_MILLIS).copy(
@@ -4126,10 +4146,11 @@ object SchedulerDomain {
         /** The no-screen periods at the line ([BreakMachine.chainsOf]): what the drag is re-derived under. */
         chains: List<DynamicPeriods.Span>,
         dynamic: List<TaskTimeRange> = emptyList(),
+        /** The breaks with where each cannot be chosen ([dynamicPeriodSpecs] over the periods [chains] came from). */
+        specs: List<DynamicPeriods.Spec> = dynamicPeriodSpecs(screenBreaks),
     ): FrozenScreenBreaks? {
         val record = frozen ?: return null
         val machine = record.machine ?: return record
-        val specs = dynamicPeriodSpecs(screenBreaks)
         val absorbed =
             BreakMachine.absorbHistory(
                 machine,
@@ -4154,10 +4175,11 @@ object SchedulerDomain {
         /** The no-screen periods at the line ([BreakMachine.chainsOf]): what the drag is re-derived under. */
         chains: List<DynamicPeriods.Span>,
         dynamic: List<TaskTimeRange> = emptyList(),
+        /** The breaks with where each cannot be chosen ([dynamicPeriodSpecs] over the periods [chains] came from). */
+        specs: List<DynamicPeriods.Spec> = dynamicPeriodSpecs(screenBreaks),
     ): FrozenScreenBreaks? {
         val record = frozen ?: return null
         val machine = record.machine ?: return record
-        val specs = dynamicPeriodSpecs(screenBreaks)
         val rebuilt =
             BreakMachine.rebuildFromHistory(
                 BreakMachine.withSpecs(machine, specs),
@@ -4303,7 +4325,7 @@ object SchedulerDomain {
         mode: Int = DynamicPeriods.MODE_AT_SCREEN,
         frozen: FrozenScreenBreaks? = null,
     ): List<TaskPanel> {
-        val specs = dynamicPeriodSpecs(screenBreaks)
+        val specs = dynamicPeriodSpecs(screenBreaks, basePeriods)
         if (specs.isEmpty() || horizonMillis < nowMillis) return emptyList()
         val machine = breakMachineAt(screenBreaks, frozen, nowMillis, basePeriods, mode)
         val placed = BreakMachine.predictExpected(machine, horizonMillis + 1, BreakMachine.chainsOf(basePeriods), specs)
@@ -4331,7 +4353,7 @@ object SchedulerDomain {
         mode: Int,
         frozen: FrozenScreenBreaks?,
     ): List<TaskPanel> {
-        val specs = dynamicPeriodSpecs(screenBreaks)
+        val specs = dynamicPeriodSpecs(screenBreaks, basePeriods)
         if (specs.isEmpty() || horizonMillis < nowMillis) return emptyList()
         val machine = breakMachineAt(screenBreaks, frozen, nowMillis, basePeriods, mode)
         val placed =
@@ -4413,14 +4435,18 @@ object SchedulerDomain {
      * "20s", the longest its "15min" — so the debug fast-break override (which retimes the durations and
      * nothing else) keeps working, and so does an account whose breaks were retitled.
      */
-    fun dynamicPeriodSpecs(screenBreaks: List<ScreenBreak>): List<DynamicPeriods.Spec> {
+    fun dynamicPeriodSpecs(screenBreaks: List<ScreenBreak>, periods: List<RestrictivePeriod> = emptyList()): List<DynamicPeriods.Spec> {
         val valid = screenBreaks.filter { isValidScreenBreak(it) }
         if (valid.isEmpty()) return emptyList()
         return valid.sortedBy { it.durationMillis }.mapIndexed { i, side ->
+            val label = DYNAMIC_BAR_LABELS.getOrNull(i) ?: side.title
+            val kind = PeriodKinds.breakRefusedKind(label)
             DynamicPeriods.Spec(
-                label = DYNAMIC_BAR_LABELS.getOrNull(i) ?: side.title,
+                label = label,
                 durationMillis = side.durationMillis,
                 cadenceMillis = side.intervalMillis,
+                // Where it cannot be chosen ([breakRefusals]), merged and sorted.
+                refused = BreakMachine.chainsOfSpans(periods.filter { it.kind == kind }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) }),
             )
         }
     }
@@ -4974,7 +5000,7 @@ object SchedulerDomain {
                     it.title.isNotBlank() && it.key.isNotBlank()
             }.associate { it.title to it.key }
         if (keyOfTitle.isEmpty()) return emptyList()
-        val specs = dynamicPeriodSpecs(screenBreaks)
+        val specs = dynamicPeriodSpecs(screenBreaks, basePeriods)
         val titleOfLabel = dynamicPeriodTitles(screenBreaks)
         val machine = breakMachineAt(screenBreaks, frozen, nowMillis, basePeriods, mode)
         // A pose a line at a screen holds is OWED ([BreakMachine.Event.Owed]): it is the whole of what the rules say until

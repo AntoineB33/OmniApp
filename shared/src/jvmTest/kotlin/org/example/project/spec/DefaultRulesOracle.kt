@@ -38,6 +38,11 @@ package org.example.project.spec
  *  - **A break running at the chip is on the line whole** (the line runs from −∞, its past included): a 20s break
  *    started 6 s before the chip is one 20 s break, so its end anchors the next due — not now ([DrawnLine] hands it in
  *    with its real start; 2026-12-06, `specCheck` judged the next 20s break 14 s late against now + 20 min).
+ *  - **"can be chosen" against the user's edits** (R42: *"first x … for R"* takes only an R that *"can be chosen"*,
+ *    *"without removing what a generated script must not remove"*, R78: what the user added): a break of a label cannot
+ *    start where it would overlap a run the user placed of a task whose tree rules refuse that break
+ *    ([TaskRun.refuses]: `task >0% → no "no screen"`, or no break of that kind); the first x moves past the run. The
+ *    app's own "no task in a 5min break's first minute" is not in `docs/scheduler/` and is not read here.
  *  - Positions are milliseconds; two positions within [TOLERANCE_MILLIS] are the same (the app works in whole seconds).
  */
 internal object DefaultRulesOracle {
@@ -88,7 +93,18 @@ internal object DefaultRulesOracle {
      */
     class Past(val from: Long, val locked: List<Span>, val breaks20: List<Span>, val breaks5: List<Span>, val breaks15: List<Span>)
 
-    data class TaskRun(val title: String, val span: Span, val mayBeWithoutScreen: Boolean, val mayBeInSleep: Boolean)
+    /**
+     * A run of a task: who, where, its task's tree rules ([mayBeWithoutScreen], [mayBeInSleep], the break labels it
+     * [refuses]), and whether the user placed it ([byUser]) — what a generated script must not remove (R78).
+     */
+    data class TaskRun(
+        val title: String,
+        val span: Span,
+        val mayBeWithoutScreen: Boolean,
+        val mayBeInSleep: Boolean,
+        val byUser: Boolean = false,
+        val refuses: Set<String> = emptySet(),
+    )
 
     data class Violation(val rule: String, val atMillis: Long, val detail: String)
 
@@ -138,6 +154,13 @@ internal object DefaultRulesOracle {
         fun answers(s: Span, p: Long) = s.end > p && s.start < line.now && (s.end <= line.now || line.now - maxOf(s.start, p) >= MIN15)
         // A break the window shows whole: started at or after now, ended before until.
         fun whole(s: Span) = s.start >= line.now && s.end <= line.until
+        // R42's "can be chosen", against the user's edits (the header): the first y ≥ x where a break of [label], [d] long,
+        // overlaps no run the user placed of a task refusing it.
+        val userRuns = line.tasks.filter { it.byUser && it.refuses.isNotEmpty() }
+        fun chosenFrom(label: String, d: Long, x: Long): Long {
+            var y = x
+            while (true) y = userRuns.firstOrNull { label in it.refuses && it.span.start < y + d && y < it.span.end }?.span?.end ?: return y
+        }
 
         // ---- `"20s break" → "20s break" on [l, l + 20s]` (and the 5min, 15min ones) --------------------------------
         for ((rule, list, d) in listOf(Triple("20s break lasts 20s", line.breaks20, S20), Triple("5min break lasts 5min", line.breaks5, MIN5), Triple("15min break lasts 15min", line.breaks15, MIN15))) {
@@ -151,8 +174,13 @@ internal object DefaultRulesOracle {
             val runs = all20.filter { it.length >= S20 - TOLERANCE_MILLIS }
             fun expectedAfter(p: Long): Long {
                 var x = p + MIN20
-                // (the chip is at a screen: not Locked, whatever was laid around it — the header's reading)
-                while (true) x = lockedAll.firstOrNull { x in it && x != line.now }?.end ?: return x
+                // (the chip is at a screen: not Locked, whatever was laid around it — the header's reading), and where the
+                // break can be chosen (R42)
+                while (true) {
+                    val y = chosenFrom("20s", S20, lockedAll.firstOrNull { x in it && x != line.now }?.end ?: x)
+                    if (y == x) return x
+                    x = y
+                }
             }
             // The chain from the past: whatever its last anchor p ≤ now (`−∞` included, which places the first one right
             // of the chip, `consequences.md`), the next 20s break starts no later than the first x ≥ now + 20min that is
@@ -196,9 +224,9 @@ internal object DefaultRulesOracle {
             for (s in stretches) {
                 val p = s.end
                 if (p < line.now && past == null) continue
-                val t = p + H2
+                val t = if (p + H2 < line.now) p + H2 else chosenFrom("15min", MIN15, p + H2)
                 val lock = if (t < line.now) null else lockedJustBefore(t)
-                val at = if (t < line.now) leavesTheScreen() ?: continue else if (lock != null) maxOf(lock.start, line.now) else t
+                val at = chosenFrom("15min", MIN15, if (t < line.now) leavesTheScreen() ?: continue else if (lock != null) maxOf(lock.start, line.now) else t)
                 // The left side, read without the break this anchor places ([noScreenWithout]).
                 val own = line.breaks15.firstOrNull { near(it.start, at) }
                 val sw = if (own == null) stretches else noScreenWithout(own).filter { it.length >= MIN15 }
@@ -235,16 +263,16 @@ internal object DefaultRulesOracle {
             val anchors = (runs5 + noScreenAll.filter { it.length >= MIN15 }).map { it.end }.distinct().sorted()
             for (p in anchors) {
                 if (p < line.now && past == null) continue
-                val t = p + H1
+                val t = if (p + H1 < line.now) p + H1 else chosenFrom("5min", MIN5, p + H1)
                 val at: Long? =
                     if (t < line.now) {
                         // Owed at a chip at a screen since t: held at the line, taken where the line leaves the screen.
-                        val u = leavesTheScreen() ?: continue
+                        val u = chosenFrom("5min", MIN5, leavesTheScreen() ?: continue)
                         if (cancels(u)) null else u
                     } else {
                         val lock = lockedJustBefore(t)
                         if (lock != null) {
-                            val u = maxOf(lock.start, line.now)
+                            val u = chosenFrom("5min", MIN5, maxOf(lock.start, line.now))
                             if (cancels(u)) null else u
                         } else {
                             t

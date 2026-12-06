@@ -34,17 +34,23 @@ internal object DrawnLine {
         val bothLocked = noComputer.flatMap { a -> noPhone.mapNotNull { b -> Span(maxOf(a.start, b.start), minOf(a.end, b.end)).takeIf { it.end > it.start } } }
         val planTasks = SchedulerDomain.planTasksOf(state, now).associateBy { it.id }
         fun may(id: org.example.project.scheduler.model.TaskId, kind: String) =
-            (planTasks[id]?.resilience?.get(kind) ?: PeriodKinds.defaultResilience(kind)) > 0.0
+            PeriodKinds.resilienceFor(planTasks[id]?.resilience ?: emptyMap(), kind) > 0.0
         // The plan as the calendar draws it (`displayWorkPlanPanels`): a run held at the line is absent until the line
         // reaches it, and a break cuts what it refuses.
         val drawn = SchedulerDomain.atLine(state.panels, breaks, now, state.screenBreaks, state.tasks)
         val tasks =
             drawn.filter { it.taskId != null && !it.chore && !it.isRestrictivePeriod && !it.screenBreak && it.endEpochMillis > now && it.startEpochMillis < until }
                 .map { p ->
+                    // The tree rules of a run's task as `default_scheduler_rules.md` reads them (`task A >0% → no …`): a break
+                    // is refused where the task's resilience to the break's own kind, or to the "no screen" it implies, is 0.
+                    val withoutScreen = may(p.taskId!!, PeriodKinds.NO_SCREEN)
                     DefaultRulesOracle.TaskRun(
                         p.title, Span(p.startEpochMillis, p.endEpochMillis),
-                        mayBeWithoutScreen = may(p.taskId!!, PeriodKinds.NO_SCREEN),
+                        mayBeWithoutScreen = withoutScreen,
                         mayBeInSleep = may(p.taskId!!, PeriodKinds.SLEEP),
+                        byUser = SchedulerDomain.isUserPlaced(p),
+                        refuses = listOf(DynamicPeriods.LABEL_20S, DynamicPeriods.LABEL_5MIN, DynamicPeriods.LABEL_15MIN)
+                            .filter { !withoutScreen || !may(p.taskId!!, DynamicPeriods.breakKind(it)) }.toSet(),
                     )
                 }
         return DefaultRulesOracle.Line(

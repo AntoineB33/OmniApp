@@ -781,8 +781,12 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
     given a resilience to the kind stands IN the band; a run the rules laid takes nothing from it. **It gives way
     where the panel STANDS, not over its stored span** (`placedTasksOutsideBreaks`): a screen break admits no task
     (the requirements), so a placed panel is retracted under one it has no resilience to — the calendar draws the
-    hole — and behind that break the band still stands. Never exempt a placed panel from a break: tried
-    2026-10-08, it contradicted the requirements and was withdrawn the same day.
+    hole — and behind that break the band still stands. Never exempt a placed panel from a break that is there: tried
+    2026-10-08, it contradicted the requirements of the time and was withdrawn the same day. Since R42 (2026-12-03, *"R
+    can be chosen … without removing what a generated script must not remove"*) a break is not CHOSEN inside a placed
+    panel whose task refuses it — it starts at the panel's end (`screen-breaks.md` § *A break is not chosen inside a
+    block the user placed*); the retraction still holds for a break that is there all the same (one the user conducted or
+    moved, one banked before the block was placed).
 - **The record bank reads a rule-laid "no screen" period AS THE LINE LEFT IT** (anomaly 2026-10-08;
   `SchedulerReducer.atScreenEvidence`, `noScreenRangesFor`, `NoScreenEvidenceTest`). A period a rule laid that is or
   carries "no screen" — the sleep schedule's window, the hour before bed — gives way to a mode-1 line (§ *A mode-1

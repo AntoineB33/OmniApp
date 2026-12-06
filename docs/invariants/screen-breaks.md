@@ -201,6 +201,25 @@ persisted keys.
     its bar re-publishes the pose windows.
 - **A materialized break is never an input to its own placement.** `restrictivePeriodsOf` drops `screenBreak` panels.
 
+### A break is not chosen inside a block the user placed that refuses it
+
+- `docs/scheduler/scheduler_requirements.md` R42 (user, 2026-12-03): *"first x … for R"* takes only an R that *"can be
+  chosen"* — *"without removing what a generated script must not remove"* — and R78: a generated script never removes
+  what the user added. So a break due inside a block the user placed (`SchedulerDomain.isUserPlaced`) of a task whose
+  tree rules refuse it (resilience `0` to the break's kind or to "no screen"; the 20s break's kind is not editable, so
+  every task refuses it) starts where the block ends — after the breaks it is in, for a 20s break; at the first position
+  past the block from the lock's start, for a rolled-back 5min or 15min break (2026-12-06).
+- **One funnel**: `SchedulerDomain.breakEnvironment` lays a marker period of `PeriodKinds.breakRefusedKind(label)` over
+  each such block (`breakRefusals`); `dynamicPeriodSpecs(screenBreaks, periods)` reads them into `DynamicPeriods.Spec.refused`,
+  so every caller that hands the machine its periods hands it the refusals too. The markers cover no "no screen" (the
+  pull ignores them) and nothing else reads them. The engine's compiled inputs are re-made when the tasks change (a
+  resilience edit changes what a block refuses).
+- **A 5min break cancelled by a 15min break ahead of the line stays pending** until the line gets there: the 15min
+  break may place nothing on arrival (its window holds a lock's start), and then the 5min break stands
+  (`DefaultRulesOnDefaultAccountTest.a_users_block_into_the_night_keeps_the_5min_break_at_its_end`).
+- Repeating occurrences of a block are not `isUserPlaced` and are not read (open). What a block does to the periods the
+  rules laid ahead (the night giving way to it, R96) is not done yet (`docs/scheduler_compliance.md` § L).
+
 ### The modes
 
 - **The `t_p` mode is TWO QUESTIONS, asked in order, and BOTH are about the ACCOUNT** (`SchedulerDomain.tpMode`, the

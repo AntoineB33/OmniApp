@@ -140,8 +140,13 @@ object DynamicPeriods {
             else -> "unknown"
         }
 
-    /** One of the three: a label, how long it lasts, and its own recurrence bar. */
-    data class Spec(val label: String, val durationMillis: Long, val cadenceMillis: Long)
+    /**
+     * One of the three: a label, how long it lasts, its own recurrence bar, and the spans where it cannot be chosen
+     * ([refused], sorted): `docs/scheduler/scheduler_requirements.md` R42, *"first x … for R"* takes only an R that *"can
+     * be chosen"* — *"without removing what a generated script must not remove"*, R78: what the user added. A block the
+     * user placed of a task whose tree rules refuse this break is one ([SchedulerDomain.breakEnvironment]).
+     */
+    data class Spec(val label: String, val durationMillis: Long, val cadenceMillis: Long, val refused: List<Span> = emptyList())
 
     /** A half-open `[startMillis, endMillis)` span of the timeline. */
     data class Span(val startMillis: Long, val endMillis: Long) {
