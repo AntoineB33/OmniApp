@@ -266,6 +266,11 @@ data class CalendarRecord(
      * a green task-record block. Interactions on a merged block act on all of these at once.
      */
     val entryIds: List<String> = emptyList(),
+    /**
+     * `docs/scheduler/calendar_requirements.md`: the categories the interval(s) of this block carry, by title
+     * ([org.example.project.scheduler.model.TaskPanel.categoryIds]) — a label the hover bubble names.
+     */
+    val categories: List<String> = emptyList(),
     val taskId: TaskId? = null,
     /** PRD §9 whether the backing panel is pinned (seeds the edit-window pin toggle). */
     val pinned: Boolean = false,
@@ -384,6 +389,11 @@ data class PlacedRecord(
     val entryId: String? = null,
     /** PRD §8 same-task merge: every backing panel id of this (possibly merged) block. See [CalendarRecord.entryIds]. */
     val entryIds: List<String> = emptyList(),
+    /**
+     * `docs/scheduler/calendar_requirements.md`: the categories the interval(s) of this block carry, by title
+     * ([org.example.project.scheduler.model.TaskPanel.categoryIds]) — a label the hover bubble names.
+     */
+    val categories: List<String> = emptyList(),
     val taskId: TaskId? = null,
     val pinned: Boolean = false,
     /** PRD §8 the backing panel's four pin dimensions; seeds the edit-window switches. */
@@ -534,6 +544,7 @@ fun recordsForDay(
             manual = record.manual,
             entryId = record.entryId,
             entryIds = record.entryIds,
+            categories = record.categories,
             taskId = record.taskId,
             pinned = record.pinned,
             pins = record.pins,
@@ -8896,7 +8907,9 @@ private fun panelBubbleSection(r: PlacedRecord, tz: TimeZone, times: String? = n
             r.inactivity -> CalendarBubbleSection.Kind.Inactivity
             else -> CalendarBubbleSection.Kind.Task
         }
-    return CalendarBubbleSection(kind, underHoverTitle(r), times ?: placedTimeRange(r, tz), r.taskId)
+    // `calendar_requirements.md`: the categories this interval carries, under its times.
+    val line = (times ?: placedTimeRange(r, tz)) + if (r.categories.isEmpty()) "" else "\n" + r.categories.joinToString(", ")
+    return CalendarBubbleSection(kind, underHoverTitle(r), line, r.taskId)
 }
 
 /**

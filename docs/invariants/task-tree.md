@@ -14,6 +14,13 @@ second copy of it on a kind of element.
   "Add a parent" with the categories alone to pick. A task keeps `categoryIds` and its sub-list: `ElementTree.parentIntents`
   routes a task under a task to `AddTaskPath` / `RemoveTaskPath` and a task under a category to `SetTasksCategory`, and every
   other link is one `SetElementLinks`. Categories on another element count for no rule of priority.
+- **An interval of an element carries a category itself** (`docs/scheduler/calendar_requirements.md`: *"Any interval of
+  element can be associated with a category"*; user 2026-12-06: a label, nothing the scheduler reads). A calendar block's
+  categories are `TaskPanel.categoryIds`, read as its parents (`ElementTree.parentsOf`/`parentIndex`/`childrenOf` on
+  `CalendarBlock/<panel id>`, `blockKey`), so "Add a category" on a block routes to `SetPanelsCategory` as a task under a
+  category routes to `SetTasksCategory` — never an `ElementLink` beside it. A task cell category labels no interval.
+  Giving or taking one is an EDIT of the interval, which makes it the user's (`madeTheUsers`, the next rule's blue).
+  `PanelCategoryTest`.
 - **`ElementTree.canLink` is the one rule of what may be a child of what.** Nothing is its own parent, nor the parent of what
   stands above it. A task has task children alone (the tree's `canAddUnder`), and may itself be a child of another kind of
   element. Nothing is a child of a task cell category. A "creation" row is a command, no element. A new refusal goes there.

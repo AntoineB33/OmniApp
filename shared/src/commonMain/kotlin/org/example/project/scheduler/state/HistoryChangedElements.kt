@@ -312,6 +312,14 @@ val Delta.categoriesGiven: List<Pair<String, String>>
             is TreeAndMdDelta -> addAll(delta.tree.categoriesGiven)
             is CompositeDelta -> delta.parts.forEach { addAll(it.categoriesGiven) }
             is SettingsDelta -> delta.tree?.let(::ofTree)
+            // An interval given a category ([org.example.project.scheduler.model.TaskPanel.categoryIds]).
+            is PanelDelta ->
+                for ((id, after) in delta.changes.after) {
+                    val before = delta.changes.before[id]?.categoryIds.orEmpty()
+                    for (category in after.categoryIds - before.toSet()) {
+                        add(org.example.project.scheduler.domain.ElementTree.blockKey(id) to org.example.project.scheduler.domain.ElementTree.categoryKey(category))
+                    }
+                }
             is ElementLinksDelta ->
                 for ((id, link) in delta.changes.after) {
                     if (id in delta.changes.before) continue

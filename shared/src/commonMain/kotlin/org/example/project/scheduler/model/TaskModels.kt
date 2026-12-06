@@ -919,6 +919,15 @@ data class TaskPanel(
      */
     val statedAtMillis: Long? = null,
     /**
+     * `docs/scheduler/calendar_requirements.md`: *"Any interval of element can be associated with a category."* The
+     * categories THIS interval carries, beside its element's own ([Task.categoryIds] is every interval of the task). A
+     * label: it changes nothing the scheduler answers (user 2026-12-06). Giving one is an edit of the interval, so it is
+     * the user's from then on (*"When a user edits an interval of an element, it becomes outlined in blue"*). Read as the
+     * block's parents by [org.example.project.scheduler.domain.ElementTree]; an id the account no longer holds is ignored.
+     * Synced with the panel; kept by a move, a resize and a re-id, which copy the panel.
+     */
+    val categoryIds: List<CategoryId> = emptyList(),
+    /**
      * `side-dev/README.md` § *Restrictive Period*: **the KIND of restrictive period this panel is**, or blank
      * when the panel is not one (a task panel, a reminder tag).
      *

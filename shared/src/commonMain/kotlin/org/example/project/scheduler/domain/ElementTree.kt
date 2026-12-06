@@ -44,6 +44,12 @@ object ElementTree {
 
     private fun taskIdOf(key: String): TaskId? = TaskId(idOf(key)).takeIf { kindOf(key) == Kind.Task }
 
+    /** The panel a calendar block's key names (`calendar_requirements.md`: an interval of an element); null for any other key. */
+    private fun panelIdOf(key: String): String? = idOf(key).takeIf { kindOf(key) == Kind.CalendarBlock }
+
+    /** The key of the calendar block [panelId] is: an interval of an element, a child of the categories it carries. */
+    fun blockKey(panelId: String): String = Kind.CalendarBlock.name + "/" + panelId
+
     fun categoryKey(id: org.example.project.scheduler.model.CategoryId): String = Kind.Category.name + "/" + id.value
 
     /** What [key]'s window can be told to add under: everything but a "creation" row, which is a command and no element. */
@@ -91,7 +97,9 @@ object ElementTree {
         }
         if (kindOf(key) != Kind.Category) return own
         val categoryId = org.example.project.scheduler.model.CategoryId(idOf(key))
-        return state.tasks.values.filter { categoryId in it.categoryIds }.sortedBy { it.title.lowercase() }.map { SearchDomain.taskKey(it.id) } + own
+        // …then the intervals carrying it ([org.example.project.scheduler.model.TaskPanel.categoryIds]), in time order.
+        val blocks = state.panels.filter { categoryId in it.categoryIds }.sortedBy { it.startEpochMillis }.map { blockKey(it.id) }
+        return state.tasks.values.filter { categoryId in it.categoryIds }.sortedBy { it.title.lowercase() }.map { SearchDomain.taskKey(it.id) } + blocks + own
     }
 
     /** The children [claudeLogs] gives a Claude Code log entry [key]: none for any other key. */
@@ -114,6 +122,10 @@ object ElementTree {
         if (kindOf(key) == Kind.Md) return (MdDomain.parentIdsOf(state.mdElements, idOf(key)).map(MdDomain::keyOf) + links).distinct()
         // User 2026-12-01: a ▾ context's parent is the context of the list it opens from ([ContextDomain.openerOf]).
         if (kindOf(key) == Kind.Context) return (listOfNotNull(ContextDomain.openerOf(idOf(key))?.let(ContextDomain::keyOf)) + links).distinct()
+        panelIdOf(key)?.let { panelId ->
+            val carried = state.panels.firstOrNull { it.id == panelId }?.categoryIds.orEmpty().map(::categoryKey)
+            return (carried + links).distinct()
+        }
         val taskId = taskIdOf(key) ?: return links
         val parents = TaskPathsDomain.places(state, taskId).map { SearchDomain.taskKey(it.second) }.distinct()
         val categories = state.tasks[taskId]?.categoryIds.orEmpty().map(::categoryKey)
@@ -129,6 +141,7 @@ object ElementTree {
         fun add(child: String, parent: String) = out.getOrPut(child, ::LinkedHashSet).add(parent)
         for ((task, parents) in TaskPathsDomain.allParents(state)) parents.forEach { add(SearchDomain.taskKey(task), SearchDomain.taskKey(it)) }
         for (task in state.tasks.values) task.categoryIds.forEach { add(SearchDomain.taskKey(task.id), categoryKey(it)) }
+        for (panel in state.panels) panel.categoryIds.forEach { add(blockKey(panel.id), categoryKey(it)) }
         for (link in state.elementLinks) add(link.child, link.parent)
         for ((child, parents) in MdDomain.parentIndex(state.mdElements)) parents.forEach { add(child, it) }
         for (context in ContextDomain.CONTEXTS) ContextDomain.openerOf(context.id)?.let { add(ContextDomain.keyOf(context.id), ContextDomain.keyOf(it)) }
@@ -196,7 +209,7 @@ object ElementTree {
         }
         if (parentKind == Kind.Category) {
             val category = state.categories.firstOrNull { it.id.value == idOf(parent) } ?: return false
-            if (childKind == Kind.Task && category.kind != CategoryKind.TaskId) return false
+            if ((childKind == Kind.Task || childKind == Kind.CalendarBlock) && category.kind != CategoryKind.TaskId) return false
             if (child in childrenOf(state, parent)) return false
         }
         return state.elementLinks.none { it.parent == parent && it.child == child }
@@ -266,7 +279,12 @@ object ElementTree {
                 }
                 else -> false
             }
-        val rest = if (inTree) kept.filter { taskIdOf(it) == null } else kept
+        // An interval under a category carries it itself ([SchedulerIntent.SetPanelsCategory]: the edit makes it the user's).
+        val blocks = if (parentKind == Kind.Category) kept.mapNotNull(::panelIdOf) else emptyList()
+        if (blocks.isNotEmpty()) {
+            out += SchedulerIntent.SetPanelsCategory(blocks, org.example.project.scheduler.model.CategoryId(idOf(parent)), on)
+        }
+        val rest = (if (inTree) kept.filter { taskIdOf(it) == null } else kept).filter { panelIdOf(it) == null || parentKind != Kind.Category }
         val next = rest.fold(state.elementLinks) { links, child -> if (on) linked(links, parent, child) else unlinked(links, parent, child) }
         if (next != state.elementLinks) out += SchedulerIntent.SetElementLinks(next)
         return out
@@ -275,7 +293,11 @@ object ElementTree {
     /** The categories [key] carries, by title: what its row says. A task's say it in their own column. */
     fun categoryTitles(state: SchedulerState): Map<String, List<String>> {
         val titles = state.categories.associate { categoryKey(it.id) to it.title }
-        return state.elementLinks.filter { it.parent in titles }.groupBy({ it.child }, { titles.getValue(it.parent) })
+        val linked = state.elementLinks.filter { it.parent in titles }.groupBy({ it.child }, { titles.getValue(it.parent) })
+        val carried = state.panels.filter { it.categoryIds.isNotEmpty() }.associate { panel ->
+            blockKey(panel.id) to panel.categoryIds.mapNotNull { titles[categoryKey(it)] }
+        }.filterValues { it.isNotEmpty() }
+        return if (carried.isEmpty()) linked else carried.entries.fold(linked) { out, (key, own) -> out + (key to (own + out[key].orEmpty()).distinct()) }
     }
 
     /**

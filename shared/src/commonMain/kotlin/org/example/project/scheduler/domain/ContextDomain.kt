@@ -122,6 +122,7 @@ object ContextDomain {
             "TimeSimPanel" to "the time simulation",
             "constrained in" to "where a task is constrained",
             "task of the blocks" to "the task of the blocks",
+            "categories of the blocks" to "the categories of the blocks",
             "md links" to "an md element's links",
             "AddedIn windows" to "the windows \"Added in window\" reads",
         ) + DROP_DOWN_SETTINGS.map { it.name to "the \"${it.label}\" field (${it.section?.label ?: "every type"})" }
@@ -151,7 +152,7 @@ object ContextDomain {
         listOf(
             "PeriodSelectorField", "AddedElementsConfigurationWindow", "picked timers", "picked chronos", "ShortcutWindowEditor",
             "calendar blocks", "dragged blocks", "PageNavButton", "CalendarElementDisplay", "sort by", "TaskCategoryCell",
-            "AddedIn windows",
+            "AddedIn windows", "categories of the blocks",
         ) + listOf(
             SearchDomain.Setting.Types, SearchDomain.Setting.ExcludedElements, SearchDomain.Setting.IncludedElements,
             SearchDomain.Setting.ParentsOf, SearchDomain.Setting.ChildrenOf, SearchDomain.Setting.InvolvementOf,

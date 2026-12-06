@@ -1681,6 +1681,18 @@ sealed interface SchedulerIntent {
     data class SetPanelWeights(val weights: Map<String, Double>) : SchedulerIntent
 
     /**
+     * `docs/scheduler/calendar_requirements.md`: *"Any interval of element can be associated with a category."* Gives
+     * [categoryId] to the intervals [panelIds] ([on]) or takes it off them ([TaskPanel.categoryIds]). An edit of each
+     * interval: *"When a user edits an interval of an element, it becomes outlined in blue"* — one the generated script
+     * placed, or one the user unpinned, is the user's and pinned from then on. One calendar unit.
+     */
+    data class SetPanelsCategory(
+        val panelIds: List<String>,
+        val categoryId: org.example.project.scheduler.model.CategoryId,
+        val on: Boolean,
+    ) : SchedulerIntent
+
+    /**
      * PRD §8 task contextual menu ("Remove") on an auto task-record block: drop the
      * `[startEpochMillis, endEpochMillis]` period from [taskId]'s record. The record lives outside the
      * Undo/Redo history (PRD §8), so this is a side effect, not an undoable delta.

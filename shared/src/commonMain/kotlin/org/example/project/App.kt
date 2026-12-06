@@ -4218,6 +4218,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     // fill's display-only continuation of it.
                     definitiveFrontMillis =
                         definitiveFrontMillis,
+                    categoryTitles = displayState.categories.associate { it.id to it.title },
                 )
                 )
                 }
@@ -6835,6 +6836,8 @@ private fun mergePanelsForDisplay(
     // calendar draws its edges blurred. The default says "everything shown is definitive", which is what a
     // caller that materialized the whole span it draws (the tests) is stating.
     definitiveFrontMillis: Long = Long.MAX_VALUE,
+    /** The account's categories by id: what an interval's [TaskPanel.categoryIds] read as on its block. */
+    categoryTitles: Map<org.example.project.scheduler.model.CategoryId, String> = emptyMap(),
 ): List<CalendarRecord> {
     // PRD §14/§15: reminder tags (zero-duration) and screen breaks (very short real durations, e.g. a 20-second
     // look-away) are NOT height-proportional blocks — drawn at scale they'd be invisible. They render on
@@ -6951,6 +6954,9 @@ private fun mergePanelsForDisplay(
                 // block merges consecutive same-task panels, so one may straddle the front, and a run whose
                 // length the front did not bound is unsettled as a whole.
                 provisional = group.any { SchedulerDomain.isProvisionalPanel(it, definitiveFrontMillis) },
+                categories =
+                    if (group.all { it.categoryIds.isEmpty() }) emptyList()
+                    else group.flatMap { it.categoryIds }.distinct().mapNotNull(categoryTitles::get),
             )
         }
     // The sleep windows render as their own labeled band behind the task blocks (drawn first). The caller has already

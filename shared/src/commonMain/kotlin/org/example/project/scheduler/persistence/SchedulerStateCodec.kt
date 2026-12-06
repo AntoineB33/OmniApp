@@ -590,6 +590,7 @@ object SchedulerStateCodec {
                         periodKind = it.periodKind,
                         periodUnpinned = it.periodUnpinned,
                         statedAtMillis = it.statedAtMillis,
+                        panelCategoryIds = it.categoryIds.map(CategoryId::value),
                         repeatEveryDays = it.repeat?.everyDays ?: 0,
                         repeatUntil = it.repeat?.untilMillis,
                         repeatSkipped = it.repeat?.skipped.orEmpty().sorted(),
@@ -1059,6 +1060,7 @@ object SchedulerStateCodec {
             periodKind = periodKind,
             periodUnpinned = periodUnpinned,
             statedAtMillis = statedAtMillis,
+            panelCategoryIds = categoryIds.map(CategoryId::value),
             repeatEveryDays = repeat?.everyDays ?: 0,
             repeatUntil = repeat?.untilMillis,
             repeatSkipped = repeat?.skipped.orEmpty().sorted(),
@@ -1329,6 +1331,7 @@ object SchedulerStateCodec {
                         periodKind = it.periodKind,
                         periodUnpinned = it.periodUnpinned,
                         statedAtMillis = it.statedAtMillis,
+                        categoryIds = it.panelCategoryIds.distinct().map(::CategoryId),
                         repeat = PanelRepeat.of(it.repeatEveryDays, it.repeatUntil, it.repeatSkipped.toSet()),
                         heldAtLine = it.heldAtLine.map { r -> TaskTimeRange(r.start, r.end) },
                         tmLevel = it.tmLevel,
@@ -1743,6 +1746,7 @@ object SchedulerStateCodec {
             periodKind = PeriodKinds.migrateStoredKind(periodKind, sleep),
             periodUnpinned = periodUnpinned,
             statedAtMillis = statedAtMillis,
+            categoryIds = panelCategoryIds.distinct().map(::CategoryId),
             repeat = PanelRepeat.of(repeatEveryDays, repeatUntil, repeatSkipped.toSet()),
             heldAtLine = heldAtLine.map { TaskTimeRange(it.start, it.end) },
             tmLevel = tmLevel,
@@ -3092,6 +3096,8 @@ private data class PersistedPanel(
     val periodUnpinned: Boolean = false,
     /** When the user last stated this period ([TaskPanel.statedAtMillis]); missing = unknown (an older row). */
     val statedAtMillis: Long? = null,
+    /** The categories this interval carries ([TaskPanel.categoryIds]); missing = none (an older row). */
+    val panelCategoryIds: List<String> = emptyList(),
     /**
      * *"the pre-placed tasks and
      * restrictive periods can be in infinite patterns"* — [org.example.project.scheduler.model.TaskPanel.repeat],

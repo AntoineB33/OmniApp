@@ -829,6 +829,7 @@ object SchedulerReducer {
             is SchedulerIntent.PinRecordAsPanel -> reducePinRecord(state, intent)
             is SchedulerIntent.RemoveTaskPanel -> reduceRemoveTaskPanel(state, intent.id)
             is SchedulerIntent.SetPanelWeights -> reduceSetPanelWeights(state, intent)
+            is SchedulerIntent.SetPanelsCategory -> reduceSetPanelsCategory(state, intent)
             is SchedulerIntent.RemoveTaskPanels -> reduceRemoveTaskPanels(state, intent.ids)
             is SchedulerIntent.ReplaceTaskPanels -> reduceReplaceTaskPanels(state, intent)
             is SchedulerIntent.DragBlock -> reduceDragBlock(state, intent)
@@ -3802,6 +3803,43 @@ object SchedulerReducer {
         }
         return if (changed) commitPanels(state, updated, label = "Resize widths") else state
     }
+
+    /**
+     * [SchedulerIntent.SetPanelsCategory]: the category given to (or taken off) each interval, and each made the user's
+     * ([madeTheUsers]) — the edit it is. A regenerated band (a break the machine draws, the sleep window) is no panel
+     * of the state's to label.
+     */
+    private fun reduceSetPanelsCategory(state: SchedulerState, intent: SchedulerIntent.SetPanelsCategory): SchedulerState {
+        if (intent.on && state.categories.none { it.id == intent.categoryId }) return state
+        var working = state
+        val panels = state.panels.toMutableList()
+        for (id in intent.panelIds.distinct()) {
+            val index = panels.indexOfFirst { it.id == id }
+            if (index < 0) continue
+            val panel = panels[index]
+            if (panel.screenBreak || panel.sleep || PanelRepeats.isOccurrence(panel)) continue
+            if ((intent.categoryId in panel.categoryIds) == intent.on) continue
+            val categories = if (intent.on) panel.categoryIds + intent.categoryId else panel.categoryIds - intent.categoryId
+            // Out of the generated script's `auto/` namespace, as any edit of one of its blocks ([reduceUpdateTaskPanel]).
+            val (panelId, allocated) = if (panel.auto) working.allocatePanelId() else panel.id to working
+            working = allocated
+            panels[index] = madeTheUsers(panel).copy(id = panelId, categoryIds = categories)
+        }
+        if (panels == state.panels) return state
+        return commitPanels(working, panels, label = if (intent.on) "Give a category" else "Take a category off")
+    }
+
+    /**
+     * `docs/scheduler/calendar_requirements.md`: *"When a user edits an interval of an element, it becomes outlined in
+     * blue"* — [panel] as the user's and pinned ([SchedulerDomain.panelOutline]'s `User`): no longer the generated
+     * script's, its existence pin on (a period's [TaskPanel.periodUnpinned] off). A reminder tag keeps what it is.
+     */
+    private fun madeTheUsers(panel: TaskPanel): TaskPanel =
+        when {
+            panel.chore -> panel
+            panel.isRestrictivePeriod -> panel.copy(auto = false, periodUnpinned = false, pins = panel.pins.copy(existence = true), heldAtLine = emptyList())
+            else -> panel.copy(auto = false, pins = panel.pins.copy(existence = true), pinned = true, heldAtLine = emptyList())
+        }
 
     /** PRD §8 "Remove" on a merged block: delete all its backing panels in one delta. */
     private fun reduceRemoveTaskPanels(state: SchedulerState, ids: List<String>): SchedulerState {

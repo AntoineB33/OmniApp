@@ -6645,6 +6645,12 @@ object SearchDomain {
         BlockRepeat(null, "Repeat every (days)"),
         BlockOpenBounds(null, "Open bounds (∞)"),
         BlockReminderTag(null, "Reminder tag"),
+        /**
+         * `docs/scheduler/calendar_requirements.md`: *"Any interval of element can be associated with a category."* The
+         * categories the checked blocks carry ([org.example.project.scheduler.model.TaskPanel.categoryIds]), given or taken
+         * off each ([SchedulerIntent.SetPanelsCategory]: the edit makes it the user's).
+         */
+        BlockCategories(null, "Categories of the checked blocks"),
         ClearList(null, "Remove every element from the list"),
         /**
          * An added CREATION row (user rule 2026-10-04): a Search window on every element of the kind the row makes —
@@ -8573,6 +8579,7 @@ object SearchDomain {
             AddedAction.BlockRepeat -> "repeat every days pattern recurs"
             AddedAction.BlockOpenBounds -> "open bound infinite past future period"
             AddedAction.BlockReminderTag -> "reminder tag done checked pinned"
+            AddedAction.BlockCategories -> "categories category label interval give take off"
             AddedAction.TaskRelationDrop -> "strike off remove weight table row"
             AddedAction.DeepCopyMaxDepth -> "deep copy maximum depth levels"
             AddedAction.DeepCopyWholeSubtree -> "deep copy entire sub-tree unlimited"
@@ -9023,7 +9030,7 @@ object SearchDomain {
     val BLOCK_EDIT_ACTIONS: List<AddedAction>
         get() = listOf(
             AddedAction.BlockTask, AddedAction.BlockPins, AddedAction.BlockRepeat, AddedAction.BlockOpenBounds,
-            AddedAction.BlockReminderTag,
+            AddedAction.BlockReminderTag, AddedAction.BlockCategories,
         )
 
     /**
@@ -10168,10 +10175,24 @@ object SearchDomain {
     ): List<CalendarBlock> {
         val owners = blockOwners(added).toSet()
         if (owners.isEmpty()) return emptyList()
-        val placed = calendarBlocks(state, timeZone).filter { it.owner in owners }
+        val placed = (calendarBlocks(state, timeZone).filter { it.owner in owners } + scriptBlocks(state, owners)).sortedBy { it.startMillis }
         if (patternsFrom == null || patternsUntil == null) return placed
         return (placed + patternBlocks(state, owners, patternsFrom, patternsUntil, timeZone)).distinctBy { it.id }.sortedBy { it.startMillis }
     }
+
+    /**
+     * `docs/scheduler/calendar_requirements.md`: *"When a user edits an interval of an element, it becomes outlined in
+     * blue"* — so an interval the generated script placed can be edited too, and **the blocks of [owners] the script
+     * placed** are listed beside the user's: a task's runs ahead of the line (bounded by the plan's reach). Edited (moved,
+     * given a category…) one is the user's from then on ([SchedulerIntent.SetPanelsCategory], [blockEditIntent]).
+     */
+    fun scriptBlocks(state: SchedulerState, owners: Set<String>): List<CalendarBlock> =
+        state.panels.mapNotNull { panel ->
+            if (!panel.auto || panel.chore || panel.screenBreak || panel.sleep || panel.isRestrictivePeriod) return@mapNotNull null
+            val taskId = panel.taskId ?: return@mapNotNull null
+            val owner = taskKey(taskId).takeIf { it in owners } ?: return@mapNotNull null
+            CalendarBlock(panel.id, owner, state.tasks[taskId]?.title?.ifBlank { null } ?: panel.title, panel.startEpochMillis, panel.endEpochMillis)
+        }
 
     /**
      * Anomaly 2026-10-11 (*"In the Sleep period actions … I see only one block. Since it is a pattern that repeats

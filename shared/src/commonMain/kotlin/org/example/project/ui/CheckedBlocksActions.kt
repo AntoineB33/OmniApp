@@ -132,6 +132,36 @@ internal fun CheckedBlocksActionEditor(
                 }
             }
         }
+        SearchDomain.AddedAction.BlockCategories -> {
+            // The intervals the state holds as panels: an occurrence of a pattern, a night of a rule are no panel to label.
+            val labelled = panels.filter { (_, panel) -> state.panels.any { it.id == panel.id } }
+            if (labelled.isEmpty()) return NoteText("No checked block is an interval the calendar holds.")
+            val ids = labelled.map { it.second.id }
+            val carriedByAll = state.categories.filter { c -> labelled.all { c.id in it.second.categoryIds } }.mapTo(HashSet()) { it.id.value }
+            val carried = state.categories.filter { c -> labelled.any { c.id in it.second.categoryIds } }
+            var open by remember { mutableStateOf(false) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box {
+                    FrameButton("Choose…") { open = !open }
+                    val categories = state.categories.filter { it.kind == org.example.project.scheduler.model.CategoryKind.TaskId }
+                        .sortedWith(compareBy({ it.id.value !in carriedByAll }, { it.title.lowercase() }))
+                    OptionSearchMenu(
+                        "categories of the blocks",
+                        open = open,
+                        onDismiss = { open = false },
+                        options = SearchOptions(
+                            options = categories.map { it.id.value to it.title },
+                            checked = carriedByAll,
+                            onClick = { key ->
+                                // Carried by every checked block: taken off them all; else given to those without it.
+                                onIntent(SchedulerIntent.SetPanelsCategory(ids, org.example.project.scheduler.model.CategoryId(key), on = key !in carriedByAll))
+                            },
+                        ),
+                    )
+                }
+                Text(carried.joinToString(", ") { it.title }.ifEmpty { "(none)" })
+            }
+        }
         else -> Unit
     }
 }

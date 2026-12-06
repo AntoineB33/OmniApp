@@ -1052,6 +1052,14 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   those closures** — and re-keying the modifier instead is not the fix: it cancels the gesture in flight,
   leaving `dragPreview` set and the scroll lock held.
 
+- **AN EDIT OF AN INTERVAL MAKES IT THE USER'S** (`docs/scheduler/calendar_requirements.md`: *"When a user edits an
+  interval of an element, it becomes outlined in blue"*). So the blocks the generated script placed are listed in
+  "Blocks on the calendar" beside the user's (`SearchDomain.scriptBlocks`, a task's runs ahead of the line), and editing
+  one — its span, its task, its categories — makes it the user's and pinned. **Its categories** are the "Categories of
+  the checked blocks" row (`AddedAction.BlockCategories`, `SchedulerIntent.SetPanelsCategory`: one calendar unit, the
+  block re-id'd out of `auto/` and pinned); the hover bubble names them under the block's times
+  (`CalendarRecord.categories`, the union over a merged block). A label only: nothing the scheduler answers reads them.
+
 ### The right-click menu
 
 - **"add…" AND "edit…" SHOW THEIR SEARCH WINDOW WHEN HOVERED** (user rule 2026-11-21: *"Right-clicking in the calendar
