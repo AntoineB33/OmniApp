@@ -11,6 +11,28 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### The night gives way to a block the user placed in it — 2026-12-06
+
+- `docs/scheduler/scheduler_requirements.md` R96 (*"Edits from the user … win over what is on the line"*) with the default
+  rules' `task >0% → no "no screen"` and `"sleep" → "no screen"`: a block the user placed in the night, ahead of the
+  line, now has the night (sleep, the hour before bed, their "no screen") cut where it stands
+  (`SchedulerDomain.placedRefusing`, read by `projectedSleepPeriods`, so by the break machine's environment). The
+  calendar already drew the band cut (`retractOverAtScreenPast`); the machine and the checker read it whole, so breaks
+  were anchored on a night that was not there.
+- `"sleep" → "1h before bed" on [l − 1h, l) where possible`: where the night resumes after the block is a left edge `l`,
+  with its hour before it (`beforeBedPanels(state, …)`, ids `before-bed/<day>@<start>`); a night whose bedtime a block
+  covers has no hour before the bedtime.
+- `consequences.md` (*"A 15min break moved to p removes any 5min break at p"*): a block that moves both to its end keeps
+  the 15min one only (`BreakMachine.fifteenMovedTo`). Both cancellations of a 5min break by a 15min break are now spent
+  only once that 15min break has started: at the line, before its mode is read, a 15min break may still give way to a
+  night resuming in its window, and the 5min break stood nowhere (`DefaultRulesFuzzTest` seed 297).
+- A block the user set repeating is theirs on every occurrence (R78, `SchedulerDomain.isUsersEdit`): the night gives
+  way to each and no break is chosen inside any.
+- The checker: "where possible" against the user's blocks, C13, a 15min break rolled back into a 5min break read out of
+  that 5min break's left side, the hours of two stretches of one night that touch. The fuzz test now places blocks in
+  the nights too (92 of 500 pasts with a block).
+- Deploy: a client rebuild (`scripts\account3-deploy-windows.bat`); no Supabase change. No stored shape changed.
+
 ### A break is not chosen inside a block the user placed that refuses it — 2026-12-06
 
 - `docs/scheduler/scheduler_requirements.md` R42 (user, 2026-12-03): *"first x … for R"* takes only an R that *"can be
@@ -24,7 +46,7 @@ Check here before assuming the code matches the docs.
   into the night moved both to its end, the 15min one placed nothing there, and the 5min one had been dropped.
 - The spec checker reads "can be chosen" against the user's blocks (`DrawnLine`, `DefaultRulesOracle`), with fixed cases
   and blocks in the fuzz test. Open: the night giving way to a block placed in it (R96).
-- Deploy: a client rebuild (`scriptsccount3-deploy-windows.bat`); no Supabase change. No stored shape changed.
+- Deploy: a client rebuild (`scripts\account3-deploy-windows.bat`); no Supabase change. No stored shape changed.
 
 ### The spec checker reads a break running at the chip whole — 2026-12-06
 

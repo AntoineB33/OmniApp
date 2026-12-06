@@ -2660,9 +2660,61 @@ object SchedulerDomain {
         return if (moved.isEmpty()) scheduled else (moved + scheduled).sortedBy { it.startEpochMillis }
     }
 
-    /** [beforeBedPanels] of [state]'s schedule, the nights whose window was dragged included. */
-    fun beforeBedPanels(state: SchedulerState, fromMillis: Long, toMillis: Long, timeZone: TimeZone): List<TaskPanel> =
-        beforeBedPanels(state.sleep, fromMillis, toMillis, timeZone, movedSleepWindowStarts(state))
+    /**
+     * [beforeBedPanels] of [state]'s schedule, the nights whose window was dragged included — and **the hour before
+     * each stretch of a night that resumes after a block the user placed in it** (`default_scheduler_rules.md`:
+     * `"sleep" → "1h before bed" on [l − 1h, l) where possible`). The night gives way to the block
+     * ([placedRefusing], R96: *"edits from the user win over what is on the line"*), so where it resumes is a left
+     * edge `l` of "sleep" like its bedtime is. Where the block itself stands the hour cannot be chosen; the readers
+     * cut it there as they cut the night ([projectedSleepPeriods], the calendar's [retractOverAtScreenPast]).
+     */
+    fun beforeBedPanels(state: SchedulerState, fromMillis: Long, toMillis: Long, timeZone: TimeZone): List<TaskPanel> {
+        val hours = beforeBedPanels(state.sleep, fromMillis, toMillis, timeZone, movedSleepWindowStarts(state))
+        val length = beforeBedMillis(state.sleep)
+        if (length <= 0L || toMillis <= fromMillis) return hours
+        val placed = placedRefusing(state, PeriodKinds.SLEEP, fromMillis - MILLIS_PER_DAY, toMillis + length + MILLIS_PER_DAY, timeZone)
+        if (placed.isEmpty()) return hours
+        // A night whose bedtime a block covers starts where the block ends: its hour is read from there, not from the
+        // bedtime (no "sleep" starts at the bedtime any more).
+        val windows = sleepPanels(state.sleep, fromMillis, toMillis + length, timeZone)
+        val covered =
+            windows.filter { w -> placed.any { it.startEpochMillis <= w.startEpochMillis && w.startEpochMillis < it.endEpochMillis } }
+                .map { BEFORE_BED_PANEL_ID_PREFIX + it.id.removePrefix("sleep/") }.toSet()
+        val resumed =
+            windows.flatMap { window ->
+                if (placed.none { it.startEpochMillis < window.endEpochMillis && window.startEpochMillis < it.endEpochMillis }) return@flatMap emptyList()
+                subtractRegions(listOf(TaskTimeRange(window.startEpochMillis, window.endEpochMillis)), placed)
+                    .filter { it.startEpochMillis > window.startEpochMillis && it.startEpochMillis > fromMillis && it.startEpochMillis - length < toMillis }
+                    .map {
+                        TaskPanel(
+                            id = BEFORE_BED_PANEL_ID_PREFIX + window.id.removePrefix("sleep/") + "@" + it.startEpochMillis,
+                            taskId = null,
+                            title = BEFORE_BED_PANEL_TITLE,
+                            startEpochMillis = it.startEpochMillis - length,
+                            endEpochMillis = it.startEpochMillis,
+                            periodKind = PeriodKinds.BEFORE_BED,
+                        )
+                    }
+            }
+        if (resumed.isEmpty() && covered.isEmpty()) return hours
+        return (hours.filter { it.id !in covered } + resumed).sortedBy { it.startEpochMillis }
+    }
+
+    /**
+     * **Where a period of [kind] the rules lay gives way to the user** (R96: *"edits from the user win over what is on
+     * the line"*): the blocks the user placed ([isUserPlaced]) whose task refuses [kind] ([periodRefuses]) — its tree
+     * rules say `task >0% → no [kind]`, and the block is the user's edit, the period a rule's. The night and its hour
+     * ([projectedSleepPeriods], [beforeBedPanels]) are cut there, as the calendar cuts them
+     * ([retractOverAtScreenPast]).
+     */
+    fun placedRefusing(state: SchedulerState, kind: String, fromMillis: Long, toMillis: Long, timeZone: TimeZone): List<TaskTimeRange> =
+        mergeOccupied(
+            PanelRepeats.expand(state.panels, fromMillis, toMillis, timeZone).filter {
+                it.taskId != null && !it.chore && !it.isRestrictivePeriod && it.endEpochMillis > it.startEpochMillis &&
+                    it.endEpochMillis > fromMillis && it.startEpochMillis < toMillis &&
+                    isUsersEdit(it) && periodRefuses(state.tasks, it.taskId, kind)
+            }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) },
+        )
 
     /**
      * The nights whose Sleep window the hand moved out of the schedule, by wake day, to where the period it became
@@ -3141,7 +3193,7 @@ object SchedulerDomain {
     fun breakRefusals(panels: List<TaskPanel>, tasks: Map<TaskId, Task>): List<RestrictivePeriod> =
         panels.flatMap { p ->
             val task = p.taskId?.let { tasks[it] }
-            if (task == null || p.chore || p.isRestrictivePeriod || p.endEpochMillis <= p.startEpochMillis || !isUserPlaced(p)) return@flatMap emptyList()
+            if (task == null || p.chore || p.isRestrictivePeriod || p.endEpochMillis <= p.startEpochMillis || !isUsersEdit(p)) return@flatMap emptyList()
             val withoutScreen = task.resilienceFor(PeriodKinds.NO_SCREEN) > 0.0
             listOf(DynamicPeriods.LABEL_20S, DynamicPeriods.LABEL_5MIN, DynamicPeriods.LABEL_15MIN)
                 .filter { !withoutScreen || task.resilienceFor(DynamicPeriods.breakKind(it)) <= 0.0 }
@@ -3916,13 +3968,21 @@ object SchedulerDomain {
         toMillis: Long,
         timeZone: TimeZone,
     ): List<RestrictivePeriod> {
+        // Each cut where a block the user placed refuses it ([placedRefusing], R96): the night is a rule's, the block
+        // the user's edit. With its companions taken from what is left, the "no screen" goes with it.
+        fun givenWay(spans: List<TaskTimeRange>, kind: String): List<TaskTimeRange> {
+            val placed = placedRefusing(state, kind, fromMillis - MILLIS_PER_DAY, toMillis + MILLIS_PER_DAY, timeZone)
+            return if (placed.isEmpty()) spans else subtractRegions(spans, placed)
+        }
         val own =
-            sleepRegions(state.sleep, fromMillis, toMillis, timeZone).map {
+            givenWay(sleepRegions(state.sleep, fromMillis, toMillis, timeZone), PeriodKinds.SLEEP).map {
                 // The user's Sleep schedule, so `manual` ([isUserStated]: orange).
                 RestrictivePeriod(it.startEpochMillis, it.endEpochMillis, PeriodKinds.SLEEP, SLEEP_PANEL_TITLE, manual = true)
             } +
-                beforeBedPanels(state, fromMillis, toMillis, timeZone).map {
-                    RestrictivePeriod(it.startEpochMillis, it.endEpochMillis, it.restrictiveKind, it.title, manual = true)
+                beforeBedPanels(state, fromMillis, toMillis, timeZone).flatMap { hour ->
+                    givenWay(listOf(TaskTimeRange(hour.startEpochMillis, hour.endEpochMillis)), hour.restrictiveKind).map {
+                        RestrictivePeriod(it.startEpochMillis, it.endEpochMillis, hour.restrictiveKind, hour.title, manual = true)
+                    }
                 }
         return own + companionPeriods(own, state.periodKindConfig)
     }
@@ -5628,6 +5688,16 @@ object SchedulerDomain {
      */
     fun isUserPlaced(panel: TaskPanel): Boolean =
         !panel.auto && !panel.chore && !isRegeneratedPanel(panel)
+
+    /**
+     * **An element the user added** (`scheduler_requirements.md` R78: *"never … remove elements added by the user"*;
+     * R96: *"edits from the user … win over what is on the line"*): a panel the user placed ([isUserPlaced]) or an
+     * occurrence of one the user set repeating ([PanelRepeats.isOccurrence]) — the repeat is the user's edit, each
+     * occurrence an element it adds. What the rules give way to and never choose a break inside ([breakRefusals],
+     * [placedRefusing]); [isUserPlaced] stays the outline's and the pin box's question.
+     */
+    fun isUsersEdit(panel: TaskPanel): Boolean =
+        isUserPlaced(panel) || (PanelRepeats.isOccurrence(panel) && !panel.auto && !panel.chore && !panel.screenBreak && !panel.sleep)
 
     /**
      * PRD §8: **what a block's outline says — WHERE THE USER SAID IT.** The one reading behind every outline

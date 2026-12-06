@@ -37,7 +37,8 @@ internal object DrawnLine {
             PeriodKinds.resilienceFor(planTasks[id]?.resilience ?: emptyMap(), kind) > 0.0
         // The plan as the calendar draws it (`displayWorkPlanPanels`): a run held at the line is absent until the line
         // reaches it, and a break cuts what it refuses.
-        val drawn = SchedulerDomain.atLine(state.panels, breaks, now, state.screenBreaks, state.tasks)
+        // (with every occurrence of a block the user set repeating: the calendar draws them, `PanelRepeats.expand`)
+        val drawn = SchedulerDomain.atLine(org.example.project.scheduler.domain.PanelRepeats.expand(state.panels, now - SchedulerDomain.DYNAMIC_PLACEMENT_LOOKBACK_MILLIS, until, tz), breaks, now, state.screenBreaks, state.tasks)
         val tasks =
             drawn.filter { it.taskId != null && !it.chore && !it.isRestrictivePeriod && !it.screenBreak && it.endEpochMillis > now && it.startEpochMillis < until }
                 .map { p ->
@@ -48,7 +49,8 @@ internal object DrawnLine {
                         p.title, Span(p.startEpochMillis, p.endEpochMillis),
                         mayBeWithoutScreen = withoutScreen,
                         mayBeInSleep = may(p.taskId!!, PeriodKinds.SLEEP),
-                        byUser = SchedulerDomain.isUserPlaced(p),
+                        byUser = SchedulerDomain.isUsersEdit(p),
+                        mayBeBeforeBed = may(p.taskId!!, PeriodKinds.BEFORE_BED),
                         refuses = listOf(DynamicPeriods.LABEL_20S, DynamicPeriods.LABEL_5MIN, DynamicPeriods.LABEL_15MIN)
                             .filter { !withoutScreen || !may(p.taskId!!, DynamicPeriods.breakKind(it)) }.toSet(),
                     )

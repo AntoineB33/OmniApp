@@ -138,23 +138,68 @@ class DefaultRulesOnDefaultAccountTest {
      * (`docs/scheduler_compliance.md` § L).
      */
     @Test
-    fun a_users_block_into_the_night_keeps_the_5min_break_at_its_end() {
+    /**
+     * A block the user placed across bedtime (21:15–23:15, the night from 22:30): the night gives way to it (R96) and
+     * starts at its end, with no hour before bed inside it; the 15min break due inside the block is moved to its end,
+     * and the 5min one moved there gives way to it (C13).
+     */
+    fun a_users_block_across_bedtime_has_the_night_start_at_its_end() = blockInTheNight(21 * 60 + 15, 23 * 60 + 15) { line, blockEnd ->
+        assertTrue(line.breaks15.any { it.start == blockEnd }, "no 15min break at the block's end")
+        assertTrue(line.breaks5.none { it.start == blockEnd }, "a 5min break beside the 15min one at the block's end (C13)")
+    }
+
+    /**
+     * A block the user placed two hours into the night's sleep (02:07:05–04:07:05, `DefaultRulesFuzzTest` seed 297): the
+     * night gives way and resumes at its end. The 5min break due an hour after the night's first part is moved to the
+     * block's end; the 15min break due two hours after it is not placed, the night resuming in its window (`(p, p + 2h]`).
+     */
+    @Test
+    fun a_users_block_inside_the_night_has_the_5min_break_at_its_end() = blockInTheNight(24 * 60 + 2 * 60 + 7, 24 * 60 + 4 * 60 + 7, 5) { line, blockEnd ->
+        assertTrue(line.breaks5.any { it.start == blockEnd }, "no 5min break at the block's end, ${DefaultRulesOracle.clock(blockEnd)}")
+        assertTrue(line.breaks15.none { it.start == blockEnd }, "a 15min break at the block's end, whose window holds the night's resuming")
+    }
+
+    /**
+     * A block the user set repeating every day (R78: each occurrence is an element the user added): the night gives way
+     * to every occurrence, and no break is chosen inside any of them.
+     */
+    @Test
+    fun a_users_repeating_block_is_theirs_on_every_day() = blockInTheNight(24 * 60 + 2 * 60 + 7, 24 * 60 + 4 * 60 + 7, 5, everyDays = 1) { line, blockEnd ->
+        for (k in 1..2) {
+            val end = blockEnd + k * day
+            val start = end - 2 * 3_600_000L
+            assertTrue(line.tasks.any { it.byUser && it.span.start == start && it.span.end == end }, "occurrence $k is not drawn as the user's")
+            assertTrue(line.sleeps.none { it.start < end && it.end > start }, "the night stands over occurrence $k")
+            assertTrue((line.breaks20 + line.breaks5 + line.breaks15).none { it.start < end && it.end > start }, "a break inside occurrence $k")
+        }
+    }
+
+    private fun blockInTheNight(fromMinute: Int, toMinute: Int, seconds: Int = 0, everyDays: Int = 0, more: (DefaultRulesOracle.Line, Long) -> Unit) {
         DefaultRulesOracle.zone = java.time.ZoneOffset.UTC
         val h = 3_600_000L
         val t0 = 1_900_800_000_000L / day * day
         var state = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
         state = SchedulerReducer.reduce(state, SchedulerIntent.SetCellTitle(state.lists[state.rootListId]!!.cellIds[0], "Work"))
         val work = state.tasks.entries.first { it.value.title == "Work" }.key
-        val blockEnd = t0 + 23 * h + 15 * 60_000
-        state = SchedulerReducer.reduce(state, SchedulerIntent.AddTaskPanel(work, "Work", t0 + 21 * h + 15 * 60_000, blockEnd, org.example.project.scheduler.model.PanelPins(existence = true)))
+        val blockStart = t0 + fromMinute * 60_000L + seconds * 1000L
+        val blockEnd = t0 + toMinute * 60_000L + seconds * 1000L
+        state = SchedulerReducer.reduce(state, SchedulerIntent.AddTaskPanel(work, "Work", blockStart, blockEnd, org.example.project.scheduler.model.PanelPins(existence = true)))
+        if (everyDays > 0) {
+            state = state.copy(panels = state.panels.map { if (it.taskId == work && it.startEpochMillis == blockStart) it.copy(repeat = org.example.project.scheduler.model.PanelRepeat(everyDays)) else it })
+        }
         val now = t0 + 9 * h
         val env = SchedulerDomain.breakEnvironment(state, now, now + 3 * day, TimeZone.UTC)
         val first = SchedulerDomain.stepScreenBreaks(state.screenBreaks, null, now, env.periods, DynamicPeriods.MODE_AT_SCREEN).record
         val line = DrawnLine.of(state, now, now + 3 * day, TimeZone.UTC, first)
-        println(DrawnLine.dump(line, t0 + 20 * h, t0 + 24 * h))
-        assertTrue(line.breaks5.any { it.start == blockEnd }, "no 5min break at the block's end, ${DefaultRulesOracle.clock(blockEnd)}")
-        assertTrue(line.breaks15.none { it.start == blockEnd }, "a 15min break at the block's end, whose window holds the night's start")
-        assertTrue((line.breaks20 + line.breaks5 + line.breaks15).none { it.start < blockEnd && it.end > t0 + 21 * h + 15 * 60_000 }, "a break inside the user's block")
+        println(DrawnLine.dump(line, blockStart - 4 * h, blockEnd + 2 * h))
+        // (no plan is made here, so the line at a screen names no task: that rule is not what this case is about)
+        val broken = DefaultRulesOracle.check(line).filterNot { it.rule.startsWith("a line at a screen") }
+        assertTrue(broken.isEmpty(), broken.joinToString(", "))
+        assertTrue(line.sleeps.any { it.start == blockEnd }, "the night does not start at the block's end, ${DefaultRulesOracle.clock(blockEnd)}")
+        assertTrue(line.sleeps.none { it.start < blockEnd && it.end > blockStart }, "the night stands over the user's block")
+        assertTrue(line.beforeBeds.none { it.start < blockEnd && it.end > blockStart }, "an hour before bed over the user's block")
+        assertTrue((line.breaks20 + line.breaks5 + line.breaks15).none { it.start < blockEnd && it.end > blockStart }, "a break inside the user's block")
+        more(line, blockEnd)
     }
 
     @Test

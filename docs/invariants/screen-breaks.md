@@ -214,11 +214,19 @@ persisted keys.
   so every caller that hands the machine its periods hands it the refusals too. The markers cover no "no screen" (the
   pull ignores them) and nothing else reads them. The engine's compiled inputs are re-made when the tasks change (a
   resilience edit changes what a block refuses).
-- **A 5min break cancelled by a 15min break ahead of the line stays pending** until the line gets there: the 15min
-  break may place nothing on arrival (its window holds a lock's start), and then the 5min break stands
-  (`DefaultRulesOnDefaultAccountTest.a_users_block_into_the_night_keeps_the_5min_break_at_its_end`).
-- Repeating occurrences of a block are not `isUserPlaced` and are not read (open). What a block does to the periods the
-  rules laid ahead (the night giving way to it, R96) is not done yet (`docs/scheduler_compliance.md` § L).
+- **A 5min break cancelled by a 15min break stays pending until that 15min break has STARTED** — ahead of the line, and
+  at the line too, before the mode there is read: the 15min break may place nothing after all (its window holds a lock's
+  start: a night resuming at the block's end), and then the 5min break stands
+  (`DefaultRulesOnDefaultAccountTest.a_users_block_inside_the_night_has_the_5min_break_at_its_end`).
+- **A 15min break moved to p removes any 5min break at p** (`consequences.md`): where a block moves both to its end, the
+  5min break gives way (`BreakMachine.fifteenMovedTo`: the 15min break's due is before p, a span refusing it ends at p).
+- **The night gives way to the block** (R96; `SchedulerDomain.placedRefusing`): the sleep window and the hour before bed
+  ahead of the line are cut where a block the user placed refuses them (`projectedSleepPeriods`), so the machine anchors
+  on the night as drawn; where the night resumes after the block, its hour before bed is laid before it, where possible
+  (`beforeBedPanels(state, …)`). `a_users_block_across_bedtime_has_the_night_start_at_its_end`.
+- **A block the user set repeating is theirs on every occurrence** (R78): `SchedulerDomain.isUsersEdit` — what the
+  rules give way to and choose no break inside — reads the occurrences ([`PanelRepeats`]) as the user's; `isUserPlaced`
+  stays the outline's and the pin box's question.
 
 ### The modes
 

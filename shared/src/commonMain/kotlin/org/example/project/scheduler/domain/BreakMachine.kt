@@ -325,7 +325,16 @@ object BreakMachine {
             (if (behind) lockAt(state, at, chains) else lockAt(state, q - 1, chains))
                 ?: activesOf(state).firstOrNull { (it.label == LABEL_5MIN || it.label == LABEL_15MIN) && it.startMillis <= q - 1 && q - 1 < it.endMillis }
                     ?.let { Span(it.startMillis, it.endMillis) }
-                ?: return Decision(q)
+                ?: return if (label == LABEL_5MIN && d < q && spec?.refused.orEmpty().any { it.endMillis == q } && fifteenMovedTo(state, q, chains, specs)) {
+                    // `consequences.md`: *"A 15min break moved to p removes any 5min break at p"* — a block the user placed
+                    // moved both to its end. Spent only once that 15min break has started: until then it may still give
+                    // way (a night resuming at p is in its window, read where the line leaves the screen), and the 5min
+                    // break stands (2026-12-06, `DefaultRulesFuzzTest` seed 297).
+                    val started = activesOf(state).any { it.label == LABEL_15MIN && it.startMillis == q }
+                    Decision(null, spent = started, pending = !started)
+                } else {
+                    Decision(q)
+                }
         val start = period.startMillis
         // The left side, `no ("no screen" for ≥ 15min) on (i, i + gap)`: a lock of 15 minutes or more that started
         // inside the window places nothing — its own end anchors the next due. Decided where the line gets there
@@ -346,7 +355,12 @@ object BreakMachine {
         // One ahead of the line is decided where the line gets there, as the left side is: the 15min break there may still
         // place nothing (its own left side, read on arrival), and then the 5min break stands (2026-12-06: a block the user
         // placed into the night moved both to its end, and the 5min break was dropped for a 15min break that never came).
-        if (label == LABEL_5MIN && fifteenAt(state, p, chains, specs)) return Decision(null, spent = q <= at && p <= at, pending = p > at)
+        // Spent only once that 15min break has started: at the line, before the mode there is read, it may still give
+        // way (the line leaving the screen into a night that resumes at p has it in its window — 2026-12-06, seed 297).
+        if (label == LABEL_5MIN && fifteenAt(state, p, chains, specs)) {
+            val started = activesOf(state).any { it.label == LABEL_15MIN && p in it.startMillis..it.endMillis }
+            return Decision(null, spent = q <= at && p <= at && started, pending = !(q <= at && p <= at && started))
+        }
         // `else if Locked just before u then "5min break" from u and no "5min break" at chip` (the lock started behind
         // the chip, or the due is behind it): not cancelled — it starts at the line, which is excluded from it. And
         // nothing is checked again there.
@@ -387,6 +401,15 @@ object BreakMachine {
      * A 15min break is at [p] (*"ends up at p"*, user 2026-12-02: one already running there counts): one the line is in,
      * or the next one the rules put on `[start, start + 15min]` (closed: *"a '15min break' lasts 15 minutes"*).
      */
+    private fun fifteenMovedTo(state: State, p: Long, chains: List<Span>, specs: List<Spec>): Boolean {
+        if (activesOf(state).any { it.label == LABEL_15MIN && it.startMillis == p }) return true
+        val spec = specs.firstOrNull { it.label == LABEL_15MIN } ?: return false
+        // Moved there: its due is before p, and a span refusing it ends at p ([chosenFrom] put it there).
+        val due = duesOf(state)[LABEL_15MIN].orEmpty().firstOrNull { placeOf(state, LABEL_15MIN, it, chains, specs) != null } ?: return false
+        val start = placeOf(state, LABEL_15MIN, due, chains, specs) ?: return false
+        return start == p && maxOf(due, state.atMillis) < p && spec.refused.any { it.endMillis == p }
+    }
+
     private fun fifteenAt(state: State, p: Long, chains: List<Span>, specs: List<Spec>): Boolean {
         if (activesOf(state).any { it.label == LABEL_15MIN && p in it.startMillis..it.endMillis }) return true
         val spec = specs.firstOrNull { it.label == LABEL_15MIN } ?: return false

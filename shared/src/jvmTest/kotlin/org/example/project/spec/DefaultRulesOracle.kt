@@ -43,6 +43,14 @@ package org.example.project.spec
  *    start where it would overlap a run the user placed of a task whose tree rules refuse that break
  *    ([TaskRun.refuses]: `task >0% → no "no screen"`, or no break of that kind); the first x moves past the run. The
  *    app's own "no task in a 5min break's first minute" is not in `docs/scheduler/` and is not read here.
+ *  - **A 15min break moved to p removes any 5min break at p** (C13): where a 5min break moved past a block the user
+ *    placed lands on a 15min break moved there — past that block too, or rolled back to the lock that starts at its end —
+ *    the 5min rule's `"5min break" from t` gives way to it, as its Locked branch does.
+ *  - **"where possible" against the user's edits** (same sentences): `"sleep" → "1h before bed" on [l − 1h, l) where
+ *    possible` asks the hour only where no run the user placed refuses it ([TaskRun.mayBeBeforeBed], or "no screen",
+ *    which the hour implies). A night a user's run is placed in gives way to it (R96: *"edits from the user win over
+ *    what is on the line"*; `task >0% → no "no screen"` and `"sleep" → "no screen"`): each stretch of "sleep" is read
+ *    as it is drawn, so where a night resumes after the run is a left edge `l` with its own hour before it.
  *  - Positions are milliseconds; two positions within [TOLERANCE_MILLIS] are the same (the app works in whole seconds).
  */
 internal object DefaultRulesOracle {
@@ -103,6 +111,7 @@ internal object DefaultRulesOracle {
         val mayBeWithoutScreen: Boolean,
         val mayBeInSleep: Boolean,
         val byUser: Boolean = false,
+        val mayBeBeforeBed: Boolean = mayBeWithoutScreen,
         val refuses: Set<String> = emptySet(),
     )
 
@@ -139,10 +148,10 @@ internal object DefaultRulesOracle {
         val noScreenAll = merge(lockedAll + all20)
         // `"The rules hold all at once: a rule reads the line … without what is there only because of its own right side
         // for this p"`: "no screen" without the break [own] drawn ahead (the one a rule places for the anchor it reads).
-        fun noScreenWithout(own: Span?): List<Span> =
+        fun noScreenWithout(own: Span?, vararg also: Span): List<Span> =
             if (own == null) noScreenAll else
             merge(
-                clippedPeriods((line.breaks5 + line.breaks15).filter { it != own }) +
+                clippedPeriods((line.breaks5 + line.breaks15).filter { it != own && it !in also }) +
                     (past?.let { it.locked + it.breaks5 + it.breaks15 } ?: emptyList()) + all20,
             )
         // "Locked just before x": Locked on some (y, x).
@@ -214,6 +223,9 @@ internal object DefaultRulesOracle {
 
         // (the 15min rule first: the 5min rule's `if "15min break" at u` reads what it places)
         val throughFive = ArrayList<Long>()
+        // C13: *"A 15min break moved to p removes any 5min break at p"* — the 15min breaks a user's block moved to its end.
+        val moved15 = ArrayList<Long>()
+        val judged15 = ArrayList<Long>()
         // ---- the 15min rule -------------------------------------------------------------------------------------
         // `end of ("no screen" for ≥ 15min) and no ("no screen" for ≥ 15min) on (p, p + 2h] →
         //   let t = first x ≥ p + 2h for "15min break" from x;
@@ -234,9 +246,13 @@ internal object DefaultRulesOracle {
                 if (t < line.now && (sw.any { answers(it, p) } || all15.any { it.start > p && it.start < line.now })) continue
                 if (at + MIN15 > line.until) continue
                 expected += at
+                judged15 += at
                 // A 15min break rolled back into a 5min break is there through that 5min break: the 5min rule reads the line
                 // without it (`… without what is there only because of its own right side …, directly or through other rules`).
                 if (lock != null && line.breaks5.any { near(it.start, lock.start) }) throughFive += at
+                // C13 reads any move: past a user's run that refuses it, or rolled back to a lock (not one into a 5min break,
+                // which is there through that very break).
+                else if (t >= line.now && !near(at, p + H2)) moved15 += at
                 if (line.breaks15.none { near(it.start, at) }) {
                     out += Violation("15min break due", at, "no-screen stretch ended at ${clock(p)}; rule wants a 15min break at ${clock(at)}${if (t < line.now) " (owed since ${clock(t)}, held at the line)" else if (lock != null) " (rolled back to the lock starting ${clock(lock.start)})" else ""}; nearest drawn: ${nearest(line.breaks15, at)}")
                 }
@@ -275,13 +291,23 @@ internal object DefaultRulesOracle {
                             val u = chosenFrom("5min", MIN5, maxOf(lock.start, line.now))
                             if (cancels(u)) null else u
                         } else {
-                            t
+                            // C13: a 5min break moved to t gives way to a 15min break moved there (a 15min break moved to
+                            // p removes any 5min break at p).
+                            // (one whose anchor is behind the window the line starts at is not judged here: a drawn one
+                            // starting where a run that refuses it ends was moved there all the same)
+                            val moved = !near(t, p + H1)
+                            val fifteen = moved15.any { m -> near(m, t) } ||
+                                (line.breaks15.any { near(it.start, t) } && judged15.none { near(it, t) } &&
+                                    userRuns.any { "15min" in it.refuses && near(it.span.end, t) })
+                            t.takeUnless { moved && fifteen }
                         }
                     }
                 if (at == null) continue
                 // The left side, read without the break this anchor places ([noScreenWithout]):
                 val own = line.breaks5.firstOrNull { near(it.start, at) }
-                val q = if (own == null) qualifying else merge(runs5.filter { it != own } + noScreenWithout(own).filter { it.length >= MIN15 })
+                // (and without a 15min break rolled back into this very 5min break: it is there only because of it)
+                val through = line.breaks15.filter { b -> near(b.start, at) && throughFive.any { near(it, b.start) } }.toTypedArray()
+                val q = if (own == null) qualifying else merge(runs5.filter { it != own } + noScreenWithout(own, *through).filter { it.length >= MIN15 })
                 // `no (…) on (p, p + 1h]` — a stretch that runs on past p (a 5min break inside a longer no-screen stretch
                 // has no end at p) or starts in the window.
                 if (q.any { it.end > p && it.start <= p + H1 }) continue
@@ -307,17 +333,23 @@ internal object DefaultRulesOracle {
         // ---- `"sleep" → "1h before bed" on [l − 1h, l) where possible`, and "1h before bed" is reserved ------------
         val sleeps = merge(line.sleeps)
         val bed = merge(line.beforeBeds)
+        // Where the hour cannot be chosen: a run the user placed that refuses it.
+        val noHour = merge(line.tasks.filter { it.byUser && (!it.mayBeBeforeBed || !it.mayBeWithoutScreen) }.map { it.span })
         for (s in sleeps) {
             val want = Span(s.start - H1, s.start)
             if (want.start < line.now || s.start > line.until) continue
             val covered = bed.sumOf { maxOf(0L, minOf(it.end, want.end) - maxOf(it.start, want.start)) }
-            if (covered < want.length - TOLERANCE_MILLIS) {
+            val impossible = noHour.sumOf { maxOf(0L, minOf(it.end, want.end) - maxOf(it.start, want.start)) }
+            if (covered < want.length - impossible - TOLERANCE_MILLIS) {
                 out += Violation("1h before bed before sleep", want.start, "sleep at ${clock(s.start)}: only ${minutes(covered)} of 60 min before it is \"1h before bed\"")
             }
         }
         // (one ending at the window's end: its sleep, if any, is beyond the window)
+        // (the hours of two stretches of one night — before it, and before where it resumes after a user's run — may
+        // touch: each part of a drawn hour must be the hour before some stretch's start)
+        val hours = merge(sleeps.map { Span(it.start - H1, it.start) })
         for (b in bed.filter { it.start >= line.now && it.end < line.until - TOLERANCE_MILLIS }) {
-            val own = sleeps.any { it.start >= b.end - TOLERANCE_MILLIS && it.start - H1 <= b.start + TOLERANCE_MILLIS }
+            val own = hours.any { it.start <= b.start + TOLERANCE_MILLIS && b.end <= it.end + TOLERANCE_MILLIS }
             if (!own) out += Violation("1h before bed placed by no rule (reserved)", b.start, "${clock(b.start)}..${clock(b.end)} is not the hour before a sleep")
         }
 

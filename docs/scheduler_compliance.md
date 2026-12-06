@@ -209,12 +209,14 @@ block); `BreakMachine` now does the same (`Spec.refused`, `chosenFrom`; `screen-
 `DefaultRulesOnDefaultAccountTest.a_users_block_across_*`, `a_users_block_into_the_night_keeps_the_5min_break_at_its_end`,
 and `DefaultRulesFuzzTest` places 1–3 blocks in a third of the pasts with a task (72 of 500).
 
-**Open — R96 against the periods the rules laid.** *"Edits from the user win over what is on the line"*: a block the user
-places into the night (sleep, "no screen") should have the night give way where it stands (`task >0% → no "no screen"`).
-Ahead of the line the calendar keeps the night whole over the block; the checker reports it
-(`task refused "no screen" planned in it`, seeds of `DefaultRulesFuzzTest` when its blocks may overlap the night). The
-fuzz keeps its blocks out of the laid periods until this is done; `scheduler.md` § *a rule-laid period gives way* does it
-for the line and behind it only. Also open: a repeating block's occurrences are not read as the user's.
+**Done 2026-12-06 — R96 against the night the rules laid.** A block the user places into the night has the sleep
+window, the hour before bed and their "no screen" cut where it stands, ahead of the line too
+(`SchedulerDomain.placedRefusing` → `projectedSleepPeriods`, the machine's environment); where the night resumes, its
+hour before bed is laid before it where possible. With it: C13 (*"A 15min break moved to p removes any 5min break at
+p"*) in the machine and the checker, and a 5min break cancelled by a 15min break only once that one has started. The fuzz
+places blocks in the nights (92 of 500 pasts). **Still open:** a block over a "no screen" period the user drew, or one a
+past left ahead — two user edits, so R103–R105's order (§ I). A block the user set repeating is theirs on every
+occurrence (`SchedulerDomain.isUsersEdit`; `a_users_repeating_block_is_theirs_on_every_day`).
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
