@@ -3767,6 +3767,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 puts.mapNotNull { held ->
                     calendarMoveOf(
                         schedulerState, held.block, held.range.startEpochMillis, held.range.endEpochMillis, held.allowOverlap, at, tz,
+                        swept = calendarElementDrag.sweptOf(held.block),
                     )
                 },
                 at,
@@ -5364,7 +5365,10 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                         // same moves on a copy of the state.
                                         when (
                                             val move =
-                                                calendarMoveOf(schedulerState, block, newStart, newEnd, allowOverlap, nowMillis, tz)
+                                                calendarMoveOf(
+                                                    schedulerState, block, newStart, newEnd, allowOverlap, nowMillis, tz,
+                                                    swept = calendarElementDrag.sweptOf(block),
+                                                )
                                         ) {
                                             is CalendarMove.Dispatch -> dispatchFromCalendar(searchId, move.intent)
                                             // A screen break is no panel but this device's own break history and the
@@ -6278,6 +6282,11 @@ internal fun calendarMoveOf(
     allowOverlap: Boolean,
     nowMillis: Long,
     tz: TimeZone,
+    /**
+     * The spans the block stood on while held ([org.example.project.ui.CalendarElementDrag.sweptOf]): a drag removes
+     * A wherever it no longer is — "x -> no A" there ([SchedulerIntent.DragBlock]).
+     */
+    swept: List<org.example.project.scheduler.model.TaskTimeRange> = emptyList(),
 ): CalendarMove? =
     when {
         // PRD §8/§18: a ring dragged on the calendar restates its alarm's time (or the instant its timer ends at) —
@@ -6303,7 +6312,7 @@ internal fun calendarMoveOf(
         else ->
             commitBoundsIntent(
                 block, block.taskId, block.title, newStart, newEnd, SchedulerDomain.pinsAfterHandPlacement(block.pins), allowOverlap,
-            )?.let(CalendarMove::Dispatch)
+            )?.let { move -> CalendarMove.Dispatch(if (swept.isEmpty()) move else SchedulerIntent.DragBlock(move, swept)) }
     }
 
 /**

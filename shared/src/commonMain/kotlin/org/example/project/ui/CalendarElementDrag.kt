@@ -62,7 +62,52 @@ class CalendarElementDrag {
     data class Held(val block: PlacedRecord, val range: TaskTimeRange, val allowOverlap: Boolean)
 
     /** The block a day column holds by its own gesture, or null. */
-    var heldInCalendar: Held? by mutableStateOf(null)
+    var heldInCalendar: Held?
+        get() = heldState
+        set(value) {
+            // A column lets go AFTER its release is committed: what was swept is read by that release, then forgotten.
+            if (value == null) heldState?.let { forget(it.block) }
+            else sweep(value.block, value.range)
+            heldState = value
+        }
+    private var heldState: Held? by mutableStateOf(null)
+
+    /**
+     * `docs/scheduler/calendar_requirements.md`: *"each new position of the mouse under the hood actually removes A and
+     * place x where A no longer is, and places A in the new position."* **The spans each held block has stood on since
+     * the press**, where it was at rest included, by [calendarDragKey]: the release leaves "x -> no A" over them outside
+     * the span it is released on ([org.example.project.scheduler.state.SchedulerIntent.DragBlock]). Two positions read
+     * one after the other are joined by what lies between them — the pointer went through it, read or not.
+     */
+    private val swept = mutableMapOf<String, MutableList<TaskTimeRange>>()
+
+    /** Where each held block stood when last read, by [calendarDragKey]. */
+    private val lastAt = mutableMapOf<String, TaskTimeRange>()
+
+    private fun sweep(block: PlacedRecord, range: TaskTimeRange) {
+        val key = calendarDragKey(block)
+        val rest = TaskTimeRange(block.fullStartMillis, block.fullEndMillis)
+        val spans = swept.getOrPut(key) { mutableListOf(rest) }
+        val last = lastAt[key] ?: rest
+        if (last == range) return
+        lastAt[key] = range
+        spans += TaskTimeRange(minOf(last.startEpochMillis, range.startEpochMillis), maxOf(last.endEpochMillis, range.endEpochMillis))
+        // (bounded: the steps are merged as they come)
+        if (spans.size > 64) {
+            val merged = SchedulerDomain.mergeOccupied(spans)
+            spans.clear()
+            spans += merged
+        }
+    }
+
+    private fun forget(block: PlacedRecord) {
+        val key = calendarDragKey(block)
+        swept.remove(key)
+        lastAt.remove(key)
+    }
+
+    /** The spans [block] has swept since the press ([swept]); empty for a block not held. */
+    fun sweptOf(block: PlacedRecord): List<TaskTimeRange> = swept[calendarDragKey(block)].orEmpty().toList()
 
     /**
      * User rule 2026-10-11: **a field of another window waiting for an instant picked on the calendar** — *"a button
@@ -81,6 +126,7 @@ class CalendarElementDrag {
 
     /** The press: hold [held], chosen at [atMillis] — the instant the pointer stands for. False where there is none. */
     fun begin(held: List<PlacedRecord>, atMillis: Long): Boolean {
+        held.forEach(::forget)
         anchorMillis = atMillis
         deltaMillis = 0L
         blocks = held
@@ -108,21 +154,25 @@ class CalendarElementDrag {
             val moved = draggedBlockBounds(block, edge = null, delta, armed = false, others = emptyList(), refusingBreaks(block, breaks, refuses))
             val at = if (kind == null) moved else atLine(kind, moved)
             at?.let { block to it }
-        }
+        }.onEach { (block, at) -> sweep(block, at) }
     }
 
     /** The release: every held block is committed where it is put ([targets]), each through the blocks' one funnel. */
     fun release() {
         val puts = targets()
-        cancel()
+        val held = blocks
+        blocks = emptyList()
+        deltaMillis = 0L
         puts.forEach { (block, at) ->
             // A period is free to overlap anything; a task panel keeps the width it had.
             commitBounds(block, at.startEpochMillis, at.endEpochMillis, !isTaskPanelRecord(block))
         }
+        held.forEach(::forget)
     }
 
     /** The press ended without a release (the gesture was cancelled): nothing moves. */
     fun cancel() {
+        blocks.forEach(::forget)
         blocks = emptyList()
         deltaMillis = 0L
     }

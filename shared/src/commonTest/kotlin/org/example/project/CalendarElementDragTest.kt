@@ -186,4 +186,21 @@ class CalendarElementDragTest {
         assertEquals(listOf("chore/r1/0"), held(SearchDomain.CalendarDragTargets(reminderIds = setOf("r1")), 10.4))
         assertEquals(listOf("a"), held(SearchDomain.CalendarDragTargets(periodKinds = setOf("kind a")), 10.5))
     }
+
+    /**
+     * `docs/scheduler/calendar_requirements.md`: each position of the mouse removes A where it no longer is. A block a
+     * column holds remembers every span it stood on since the press, where it rested included, and what lies between
+     * two positions read one after the other (the pointer went through it), until it is let go.
+     */
+    @Test
+    fun a_held_block_remembers_the_spans_it_swept_until_it_is_let_go() {
+        val drag = CalendarElementDrag()
+        fun span(from: Double, to: Double) = org.example.project.scheduler.model.TaskTimeRange(at(from), at(to))
+        drag.heldInCalendar = CalendarElementDrag.Held(periodA, span(10.5, 11.5), allowOverlap = true)
+        drag.heldInCalendar = CalendarElementDrag.Held(periodA, span(13.0, 14.0), allowOverlap = true)
+        assertEquals(listOf(span(10.0, 11.0), span(10.0, 11.5), span(10.5, 14.0)), drag.sweptOf(periodA))
+        assertTrue(drag.sweptOf(periodB).isEmpty())
+        drag.heldInCalendar = null
+        assertTrue(drag.sweptOf(periodA).isEmpty(), "let go, nothing is remembered")
+    }
 }

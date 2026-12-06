@@ -1654,6 +1654,20 @@ sealed interface SchedulerIntent {
      * task/title/bounds/[pinned] — so interacting with the merged block treats the whole visible span as
      * one decision. The result is normalized with the same-task merge on commit. Recorded as one delta.
      */
+    /**
+     * `docs/scheduler/calendar_requirements.md`: *"If the user wants to drag A from [0, 10] with the mouse, then each new
+     * position of the mouse under the hood actually removes A and place x where A no longer is, and places A in the new
+     * position. The real business logic can be different to be more optimized, but the result must be equivalent."*
+     *
+     * [move] puts the block where the hand released it; [swept] is every span the block stood over while it was held,
+     * the one it started from included. The equivalent result: [move], and a period "x -> no A" over what [swept] covers
+     * outside the released span — what each step's removal leaves and no later step's A stands over.
+     */
+    data class DragBlock(
+        val move: SchedulerIntent,
+        val swept: List<org.example.project.scheduler.model.TaskTimeRange>,
+    ) : SchedulerIntent
+
     data class ReplaceTaskPanels(
         val removeIds: List<String>,
         val taskId: TaskId?,

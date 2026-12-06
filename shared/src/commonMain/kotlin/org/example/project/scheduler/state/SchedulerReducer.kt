@@ -832,6 +832,7 @@ object SchedulerReducer {
             is SchedulerIntent.SetPanelWeights -> reduceSetPanelWeights(state, intent)
             is SchedulerIntent.RemoveTaskPanels -> reduceRemoveTaskPanels(state, intent.ids)
             is SchedulerIntent.ReplaceTaskPanels -> reduceReplaceTaskPanels(state, intent)
+            is SchedulerIntent.DragBlock -> reduceDragBlock(state, intent)
             is SchedulerIntent.RemoveRecordPeriod -> reduceRemoveRecordPeriod(state, intent)
             is SchedulerIntent.FocusWindow -> reduceFocusWindow(state, intent.window, intent.instance)
             is SchedulerIntent.MadeIn -> reduceMadeIn(state, intent)
@@ -3563,6 +3564,8 @@ object SchedulerReducer {
     private fun reducePinRecord(
         state: SchedulerState,
         intent: SchedulerIntent.PinRecordAsPanel,
+        /** The state the gesture started from, where [state] already holds a step of it ([reduceDragBlock]). */
+        origin: SchedulerState? = null,
     ): SchedulerState {
         val sourceTask = state.tasks[intent.recordTaskId] ?: return state
         val sourceRange = TaskTimeRange(intent.recordStartEpochMillis, intent.recordEndEpochMillis)
@@ -3595,7 +3598,9 @@ object SchedulerReducer {
             )
         // A block placed: above every block there is ([TimelineLevels.placed]).
         val placed = TimelineLevels.placed(allocated.panels + panel, allocated.hiddenPanels, panelId)
-        return commitPanels(allocated, placed, label = "Pin record", records = records)
+        return commitPanels(
+            allocated, placed, label = "Pin record", records = records, historyBefore = origin?.panels, levelsBefore = origin,
+        )
     }
 
     /** PRD §8 "Remove": delete a panel (undoable calendar delta). */
@@ -3632,19 +3637,39 @@ object SchedulerReducer {
                         PanelRepeats.indexOf(id)?.let { k -> PanelRepeats.occurrence(base, k, tz) }
                     }
                     ?: continue
-            if (removed.chore || removed.endEpochMillis <= removed.startEpochMillis) continue
-            // B a task block: "no B" refuses that task. B a period: "no B" refuses that period's kind. B a removal's own
-            // period x: removing it takes the removal back, with no "no x" (a reading, see the doc above).
-            val periodKind = removed.restrictiveKind.takeIf { removed.isRestrictivePeriod }
-            val (kind, title) =
-                when {
-                    periodKind != null ->
-                        if (PeriodKinds.isRemovalKind(periodKind) || periodKind.startsWith(PeriodKinds.BREAK_REFUSED_PREFIX)) continue
-                        else PeriodKinds.noPeriodKind(periodKind) to "no " + removed.title.ifBlank { PeriodKinds.periodTitle(periodKind) }
-                    removed.taskId != null ->
-                        PeriodKinds.noTaskKind(removed.taskId) to "no " + (state.tasks[removed.taskId]?.title ?: removed.title)
-                    else -> continue
-                }
+            if (removed.endEpochMillis <= removed.startEpochMillis) continue
+            val (kind, title) = removalOf(state, removed) ?: continue
+            val (minted, xs) = removalPanels(s, kind, title, listOf(TaskTimeRange(removed.startEpochMillis, removed.endEpochMillis)))
+            s = minted
+            out += xs
+        }
+        return s to out
+    }
+
+    /**
+     * The kind and title of the period "x -> no B" a removal of [removed] leaves ([removalPeriods], [reduceDragBlock]):
+     * B a task block, "no B" refuses that task; B a period, that period's kind. Null where a removal leaves none: a
+     * reminder tag, and a removal's own period x (removing it takes the removal back, with no "no x").
+     */
+    private fun removalOf(state: SchedulerState, removed: TaskPanel): Pair<String, String>? {
+        if (removed.chore) return null
+        val periodKind = removed.restrictiveKind.takeIf { removed.isRestrictivePeriod }
+        return when {
+            periodKind != null ->
+                if (PeriodKinds.isRemovalKind(periodKind) || periodKind.startsWith(PeriodKinds.BREAK_REFUSED_PREFIX)) null
+                else PeriodKinds.noPeriodKind(periodKind) to "no " + removed.title.ifBlank { PeriodKinds.periodTitle(periodKind) }
+            removed.taskId != null ->
+                PeriodKinds.noTaskKind(removed.taskId) to "no " + (state.tasks[removed.taskId]?.title ?: removed.title)
+            else -> null
+        }
+    }
+
+    /** One period "x -> no B" of [kind] over each of [spans], the user's (blue), with the ids they took. */
+    private fun removalPanels(state: SchedulerState, kind: String, title: String, spans: List<TaskTimeRange>): Pair<SchedulerState, List<TaskPanel>> {
+        var s = state
+        val out = ArrayList<TaskPanel>(spans.size)
+        for (span in spans) {
+            if (span.endEpochMillis <= span.startEpochMillis) continue
             val (panelId, allocated) = s.allocatePanelId()
             s = allocated
             out +=
@@ -3652,14 +3677,71 @@ object SchedulerReducer {
                     id = panelId,
                     taskId = null,
                     title = title,
-                    startEpochMillis = removed.startEpochMillis,
-                    endEpochMillis = removed.endEpochMillis,
+                    startEpochMillis = span.startEpochMillis,
+                    endEpochMillis = span.endEpochMillis,
                     periodKind = kind,
                     // The user's edit: the calendar's pin box reads checked, as on a period the user drew.
                     pins = PanelPins(existence = true),
                 )
         }
         return s to out
+    }
+
+    /**
+     * `docs/scheduler/calendar_requirements.md`, a block dragged with the mouse ([SchedulerIntent.DragBlock]): each new
+     * position removes A — "x -> no A" where A no longer is — and places A there. The equivalent result, in ONE unit:
+     * the periods "x -> no A" over what the block swept outside the span it was released on, each laid as the edits were
+     * made (before the A placed last, which is the newest), then the move. The swept spans that the released A stands on
+     * carry no x: every step's A there is newer than any removal there, and the last one is never removed.
+     */
+    private fun reduceDragBlock(state: SchedulerState, intent: SchedulerIntent.DragBlock): SchedulerState {
+        val move = intent.move
+        val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
+        fun panelOf(id: String): TaskPanel? =
+            state.panels.firstOrNull { it.id == id }
+                ?: PanelRepeats.baseIdOf(id)?.let { baseId ->
+                    val base = state.panels.firstOrNull { it.id == baseId } ?: return@let null
+                    PanelRepeats.indexOf(id)?.let { k -> PanelRepeats.occurrence(base, k, tz) }
+                }
+        fun span(start: Long, end: Long) = TaskTimeRange(start, maxOf(end, start + SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS))
+        val (removal, released) =
+            when (move) {
+                is SchedulerIntent.UpdateTaskPanel ->
+                    panelOf(move.id)?.let { removalOf(state, it) } to span(move.startEpochMillis, move.endEpochMillis)
+                is SchedulerIntent.ReplaceTaskPanels ->
+                    move.removeIds.firstNotNullOfOrNull { panelOf(it) }?.let { removalOf(state, it) } to span(move.startEpochMillis, move.endEpochMillis)
+                is SchedulerIntent.PinRecordAsPanel ->
+                    (PeriodKinds.noTaskKind(move.recordTaskId) to "no " + (state.tasks[move.recordTaskId]?.title ?: move.title)) to
+                        span(move.startEpochMillis, move.endEpochMillis)
+                is SchedulerIntent.PlaceDerivedPeriod -> {
+                    val kind = PeriodKinds.normalize(move.kind)
+                    (PeriodKinds.noPeriodKind(kind) to "no " + PeriodKinds.periodTitle(kind)) to TaskTimeRange(move.startEpochMillis, move.endEpochMillis)
+                }
+                else -> null to null
+            }
+        val leaving =
+            if (removal == null || released == null) emptyList()
+            else SchedulerDomain.subtractRegions(SchedulerDomain.mergeOccupied(intent.swept), listOf(released))
+                .filter { it.endEpochMillis > it.startEpochMillis }
+        if (removal == null || leaving.isEmpty()) return reduce(state, move)
+        if (move is SchedulerIntent.PlaceDerivedPeriod) {
+            // (that drag is already two units — the rule's occurrence skipped, the period laid; the removals are a third)
+            val moved = reduce(state, move)
+            if (moved === state) return state
+            val (minted, xs) = removalPanels(moved, removal.first, removal.second, leaving)
+            return commitPanels(minted, onTop(minted.panels + xs, xs, minted), label = "Move period")
+        }
+        val (minted, xs) = removalPanels(state, removal.first, removal.second, leaving)
+        val laid = minted.copy(panels = onTop(minted.panels + xs, xs, minted))
+        val after =
+            when (move) {
+                is SchedulerIntent.UpdateTaskPanel -> reduceUpdateTaskPanel(laid, move, gestureOrigin = state)
+                is SchedulerIntent.ReplaceTaskPanels -> reduceReplaceTaskPanels(laid, move, origin = state)
+                is SchedulerIntent.PinRecordAsPanel -> reducePinRecord(laid, move, origin = state)
+                else -> laid
+            }
+        // A move that does nothing (the block is gone) leaves nothing either.
+        return if (after === laid) state else after
     }
 
     /**
@@ -3721,6 +3803,8 @@ object SchedulerReducer {
     private fun reduceReplaceTaskPanels(
         state: SchedulerState,
         intent: SchedulerIntent.ReplaceTaskPanels,
+        /** The state the gesture started from, where [state] already holds a step of it ([reduceDragBlock]). */
+        origin: SchedulerState? = null,
     ): SchedulerState {
         val end = maxOf(intent.endEpochMillis, intent.startEpochMillis + SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS)
         val idSet = intent.removeIds.toSet()
@@ -3752,7 +3836,7 @@ object SchedulerReducer {
         val (resolved, resolvedPanels) =
             resolveScreenOverrides(allocated, allocated.panels + panel, panelId, placed = replaced.isEmpty())
         // (The unit starts from the panels the block replaces, so one Ctrl+Z gives them back.)
-        return commitPanels(resolved, resolvedPanels, label = "Edit panel", historyBefore = state.panels, levelsBefore = state)
+        return commitPanels(resolved, resolvedPanels, label = "Edit panel", historyBefore = (origin ?: state).panels, levelsBefore = origin ?: state)
     }
 
     /**
