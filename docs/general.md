@@ -6,7 +6,7 @@ A search window can be called a pop-up, if it isn't associated to a tab in the s
 The left-side menu is a search window, with some particularities (margins for the rows, a button to hide or show it etc...).
 
 # window attributes
-Every search window is composed of three search windows inside of them: the search result section, the action section, and the added elements list section.
+Every search window is associated to two other search windows embedded on its right side, making it three sections: the search result section (the rows of the window), the action section, and the added elements list section.
 Every window is associated to another search window called its search configuration window.
 Every window is resizable and movable.
 Every list has a vertical scrollbar when not every row can fit.
@@ -22,6 +22,9 @@ Example of a search configuration: every element that have an ordered list of ro
 A button or input field can summon a window that appears sticking to it, the caller.
 There is a button called the search configuration button. It is a button that opens the search configuration window associated to the window of its row.
 The caller defines the search configuration of the window it summons. The user can change it.
+
+# sections
+When a window is one of the two other sections of a window, the section defines its search configuration. For example, in the default search configuration of a window A that is the added elements list section of the window W, we can find the filter for only the rows the user added from W, and a search bar row at the top.
 
 # user search navigation
 On the app, the user can get any row they want, displayed the way they want, very easily.
