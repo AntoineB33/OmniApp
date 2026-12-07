@@ -5824,8 +5824,8 @@ object SchedulerDomain {
 
         /**
          * One of the three DYNAMIC restrictive periods (`side-dev/README.md` § *3 Dynamic Restrictive
-         * Period*) — the 20 s look-away and the two rest poses, whether projected by the recurrence bars
-         * ([TaskPanel.screenBreak]) or conducted and recorded ([TaskPanel.conductedBreak]). Drawn GREY.
+         * Period*) — the 20 s look-away and the two rest poses the rules place ([TaskPanel.screenBreak]). A
+         * look-away the user pressed for ([TaskPanel.conductedBreak]) is their edit, [User]. Drawn GREY.
          */
         Dynamic,
     }
@@ -5855,7 +5855,11 @@ object SchedulerDomain {
      */
     fun panelOutline(panel: TaskPanel): PanelOutline = when {
         isHandPlacedScreenBreak(panel) -> PanelOutline.User
-        panel.screenBreak || panel.conductedBreak -> PanelOutline.Dynamic
+        // "Look away now" is the user's edit (`calendar_requirements.md`: *"When a user edits an interval of an element,
+        // it becomes outlined in blue"*): the press adds a "20s break" on [press, press + 20 s], which nothing but the
+        // user may place there (R73). Unpinned, it is no longer blue, like any block of the user's.
+        panel.conductedBreak -> if (isPinnedByUser(panel)) PanelOutline.User else PanelOutline.None
+        panel.screenBreak -> PanelOutline.Dynamic
         // What the hole rule laid where a dragged block had stood is nobody's statement: no outline (anomaly
         // 2026-10-10, *"an 'Inactivity' blue outlined block filling the vacated time interval"*).
         panel.tmFill -> PanelOutline.None

@@ -47,6 +47,21 @@ exhaustive: the rows still ⏳ were not judged.
   takes is not judged here (an estimate only: the app's line is stored panels, the engine's is the reduction of edits,
   so it likely touches what is persisted and synced).
 
+**Fixed later on 2026-12-07:**
+
+- **R117, this device's memory limit** ✅ (`073bdc81`, `DeviceForgettingTest`).
+- **K3 + calendar line 8, the "look away now" press** ✅. The press adds a "20s break" on [press, press + 20 s], and
+  only the user may place it there (R73), so it is the user's edit. The code already read it so (`isUsersEdit`), but it
+  was drawn grey. It is now blue, and not blue once unpinned
+  (`CalendarPanelOutlineTest.a_pressed_look_away_is_the_users_edit_and_blue`).
+
+**Satisfied under one reading:**
+
+- **R103, "minus those the user decided to permanently delete"** ✅. Undoing edits and then making a new one drops the
+  undone edits for good (`SchedulerReducer.dropsRedoOf`): the line is computed without them, and nothing brings them
+  back. Nothing in `docs/scheduler/` asks to delete an arbitrary older edit. This changes if the user reads R103 as
+  requiring that.
+
 **Found satisfied** (each was first reported as a gap on 2026-12-07, and the check below withdrew it):
 
 - **R103–R105, one case** ✅. A block of a task refusing "no screen", then a "no screen" period drawn inside it (newer: the

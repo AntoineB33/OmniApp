@@ -240,17 +240,18 @@ class CalendarPanelOutlineTest {
     }
 
     @Test
-    fun a_conducted_break_is_dynamic_and_not_something_the_user_drew() {
-        // "Look away now" records one of the three as a period that really happened. It is `auto = false`
-        // and carries the user's own press, so without the dynamic answer coming FIRST it would read as a
-        // hand-drawn inactivity period and wear the blue outline.
+    fun a_pressed_look_away_is_the_users_edit_and_blue() {
+        // `calendar_requirements.md`: "When a user edits an interval of an element, it becomes outlined in blue." The
+        // "look away now" press adds a "20s break" on [press, press + 20 s]: only the user places it there (R73), so it
+        // is drawn as theirs, and unpinning it takes the blue off as for any block of the user's.
         val s = SchedulerReducer.reduce(
             SchedulerState.empty(),
             SchedulerIntent.RecordConductedBreak("look 20 feet away", NOW, NOW + 20_000),
         )
         val conducted = s.panels.single { it.conductedBreak }
-        assertTrue(SchedulerDomain.isUserPlaced(conducted), "nothing about the panel says the app laid it")
-        assertEquals(SchedulerDomain.PanelOutline.Dynamic, SchedulerDomain.panelOutline(conducted))
+        assertTrue(SchedulerDomain.isUsersEdit(conducted))
+        assertEquals(SchedulerDomain.PanelOutline.User, SchedulerDomain.panelOutline(conducted))
+        assertEquals(SchedulerDomain.PanelOutline.None, SchedulerDomain.panelOutline(conducted.copy(periodUnpinned = true)))
     }
 
     /** A displayed block, as the calendar builds one. */
