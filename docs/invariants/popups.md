@@ -89,6 +89,8 @@ window, a period's, a category's, a notice — is the same thing with the same m
   Still windows of their own: the per-object windows a template row opens (its weights, relative priority, edit task,
   category, deep copy — a Search window acts on the account's tree, not the template's), and the debug time-simulation
   panel, which is no window of the app.
+- **A notice is a Search window** (`docs/general.md`; `MessagePopup`, `NoticeIsASearchWindowTest`): in its frame, a
+  Search window whose rows are what it says and "OK" (a click closes it), with its bar's ▾. A long message grows its row.
 - **The blank row ending a list of children shows a POP-UP, never a window** (user rule 2026-11-25: *"instead of opening a
   new window with a tab in the system tray, open a pop-up window. Add the arrow indicating that a pop-up window will appear
   when hovered over."*; `ChildSearchPopup`, `HoverPopupRow`'s `ask`). Hovered it shows the Search window of what can be

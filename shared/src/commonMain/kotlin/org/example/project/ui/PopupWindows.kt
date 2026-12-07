@@ -470,6 +470,7 @@ fun TransientPopupLayer(
 @Composable
 fun MessagePopup(message: String, onDismiss: () -> Unit, id: String = "Notice") {
     val frame = rememberWindowFrameState(id)
+    val latestDismiss by rememberUpdatedState(onDismiss)
     TransientPopupLayer(frame.id) {
         AppWindowFrame(
             title = "Notice",
@@ -480,14 +481,50 @@ fun MessagePopup(message: String, onDismiss: () -> Unit, id: String = "Notice") 
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
         ) {
-            Column(
-                Modifier.fillMaxWidth().weight(1f).verticalScrollWithBar(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.End,
-            ) {
-                Text(text = message, style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = onDismiss) { Text("OK") }
-            }
+            // docs/general.md: the UI is rows and the Search windows showing them — the notice is a Search window whose
+            // rows are what it says and its "OK", with its own search configuration window (its bar's ▾).
+            NoticeSearch(id, message) { latestDismiss() }
         }
     }
 }
+
+/** The rows of a notice ([MessagePopup]): what it says, then "OK", which closes it. */
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.NoticeSearch(id: String, message: String, onOk: () -> Unit) {
+    val listId = embeddedSearchId("notice:$id")
+    val opened = org.example.project.scheduler.domain.SearchDomain.OPTION_SEARCH
+    var config by remember(listId) { mutableStateOf(opened) }
+    var splits by rememberKeptParts(listId, EMBEDDED_SEARCH_SPLITS)
+    val nothing = remember { org.example.project.scheduler.state.SchedulerState.empty() }
+    val options = SearchOptions(
+        options = listOf(NOTICE_MESSAGE_ROW to message, NOTICE_OK_ROW to "OK"),
+        checked = null,
+        onClick = { row -> if (row == NOTICE_OK_ROW) onOk() },
+        listName = "Notice",
+    )
+    RegisterEmbeddedSearch(listId, "Notice", config, open = true, saved = false, set = { config = it }, parts = splits)
+    androidx.compose.runtime.CompositionLocalProvider(LocalArrowOwner provides listId) {
+        SearchWindow(
+            state = nothing,
+            openers = OPTION_OPENERS,
+            onStartTaskNow = {},
+            onGoToTaskTree = { _, _ -> },
+            onDeepCopyCell = {},
+            actionHandlers = OPTION_HANDLERS,
+            onIntent = {},
+            onDismiss = onOk,
+            config = config,
+            onConfigChange = { config = it },
+            splits = splits,
+            onSplitsChange = { splits = it },
+            embedded = true,
+            openedConfig = opened,
+            options = options,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+        )
+    }
+}
+
+/** The ids of a notice's two rows ([NoticeSearch]). */
+internal const val NOTICE_MESSAGE_ROW: String = "message"
+internal const val NOTICE_OK_ROW: String = "ok"

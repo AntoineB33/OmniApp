@@ -124,7 +124,7 @@ import org.example.project.scheduler.state.windowSelectionKey
 import org.example.project.scheduler.ui.TaskCellMenuActions
 import org.example.project.scheduler.ui.ADD_REPLACING_LABEL
 
-/** Every row of the result list has this one height, whatever it holds (PRD §7 *Search*). */
+/** The standard height of a row of a Search window: the least it has, a row whose content needs more growing from it. */
 internal val RESULT_ROW_HEIGHT: Dp = 34.dp
 
 /** Every row's kind section is this one width, so the names line up whatever the kinds (fits "restrictive period"). */
@@ -4399,11 +4399,12 @@ internal fun logEntryColor(kind: SearchDomain.Kind): Color? =
     }
 
 @Composable
-internal fun resultRowModifier(selected: Boolean, inSelection: Boolean = false, grows: Boolean = false): Modifier =
+internal fun resultRowModifier(selected: Boolean, inSelection: Boolean = false): Modifier =
     Modifier
         .fillMaxWidth()
-        // A row carrying a control of several rows (a configuration's search bars) grows with it, from the one height.
-        .then(if (grows) Modifier.heightIn(min = RESULT_ROW_HEIGHT) else Modifier.height(RESULT_ROW_HEIGHT))
+        // docs/general.md: *"A row can vary in height, from standard row height to higher."* A text too long for its
+        // room wraps and its row grows (no text is cut, CLAUDE.md), as a row carrying a control of several rows does.
+        .heightIn(min = RESULT_ROW_HEIGHT)
         // Said to accessibility, and to the tests that read which rows show as selected.
         .semantics { this.selected = selected }
         .then(selectionLook(selected, inSelection))
@@ -5241,7 +5242,7 @@ internal fun ItemResultRow(
         // the indent stands outside the row's background and selection outline, as a task cell's does.
         // Anomaly 2026-11-19: the guide-lines of the levels it hangs from, as a tree cell has ([nestingGuideLines]).
         modifier = Modifier.nestingGuideLines(depth, NESTING_STEP, itemArrowCenter(item.kind, kindWidth))
-            .padding(start = NESTING_STEP * depth).then(resultRowModifier(selected, inSelection, grows = trailing != null))
+            .padding(start = NESTING_STEP * depth).then(resultRowModifier(selected, inSelection))
             .then(if (outlined) Modifier.addedOutline() else Modifier)
             .then(if (warning != null) Modifier.background(MaterialTheme.colorScheme.errorContainer) else Modifier)
             .then(if (enabled) Modifier else Modifier.alpha(0.38f))
