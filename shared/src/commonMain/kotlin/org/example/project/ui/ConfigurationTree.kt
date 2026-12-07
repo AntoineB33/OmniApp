@@ -417,9 +417,6 @@ internal fun ConfigurationTreeWindow(
  */
 private const val LOOKED_INTO_DWELL_MS = 800L
 
-/** How deep the arrows go: each opens the configuration of the pop-up it stands in, which has its own arrow. */
-internal const val MAX_TREE_DEPTH = 3
-
 /**
  * The tree from its root: one pop-up per level. A category hovered shows its children in a pop-up of their own, hung from
  * its row at its left, else its right, else below, else above ([MenuSide.SUBMENU]) — so a pop-up never changes size or

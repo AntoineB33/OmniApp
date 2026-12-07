@@ -1757,15 +1757,15 @@ fun SearchWindow(
                 // A window drawn inside another names its ▾ after its own id where it has one (user 2026-12-05,
                 // [EmbeddedSearchRequest.id]), else its ▾ window keeps its own state ([ArrowSearches]).
                 // A ▾ pop-up's arrow opens the configurations of the pop-up's own search, one level down, named after it
-                // ([SearchTreeList.arrowDepth]), as far as [MAX_TREE_DEPTH].
-                if (treeList == null || treeList.arrowDepth <= MAX_TREE_DEPTH) {
-                    androidx.compose.runtime.CompositionLocalProvider(LocalArrowOwner provides if (embedded && treeList == null) embeddedId else LocalArrowOwner.current) {
-                        ConfigurationTreeArrow(
-                            state, config, openedConfig, onConfigChange, nowMillis, windows, claudeLogs, onPickOnCalendar,
-                            depth = treeList?.arrowDepth ?: 0,
-                            relevant = relevantSettings,
-                        )
-                    }
+                // ([SearchTreeList.arrowDepth]) — at every depth: docs/general.md, *"Every window is associated to another
+                // search window called its search configuration window"*, a ▾ window included. Nothing deeper is built
+                // until that ▾ is opened.
+                androidx.compose.runtime.CompositionLocalProvider(LocalArrowOwner provides if (embedded && treeList == null) embeddedId else LocalArrowOwner.current) {
+                    ConfigurationTreeArrow(
+                        state, config, openedConfig, onConfigChange, nowMillis, windows, claudeLogs, onPickOnCalendar,
+                        depth = treeList?.arrowDepth ?: 0,
+                        relevant = relevantSettings,
+                    )
                 }
                 }
                 if (LocalPopupFarSide.current == FarSide.Left) barArrow()
