@@ -11,6 +11,12 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### Right-click actions for links in md notes — 2026-12-08
+
+In an md note's edit field, the right-click menu now offers **Link an existing note** and **Create a child note**.
+Both reuse the existing md-link picker, so a plain link remains a link and the child action writes `[[>Name]]`, whose
+parent relationship is derived from the note text.
+
 ### The user gives rules in the formal syntax, and the plan obeys them — 2026-12-07
 
 R25–R49, R53–R61, R64, R66, R71 (user 2026-12-07: *"Any rule in syntax"*). The calendar's settings have a **Rules** field

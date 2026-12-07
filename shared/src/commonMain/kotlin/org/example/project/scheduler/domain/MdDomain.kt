@@ -145,6 +145,13 @@ object MdDomain {
         return OpenLink(start, nameStart, child, text.substring(nameStart, caret))
     }
 
+    /** [text] with an open plain (`[[`) or child (`[[>`) link inserted at [caret], and the caret after its marker. */
+    fun startLink(text: String, caret: Int, child: Boolean): Pair<String, Int> {
+        val at = caret.coerceIn(0, text.length)
+        val marker = if (child) "[[>" else "[["
+        return (text.substring(0, at) + marker + text.substring(at)) to (at + marker.length)
+    }
+
     /**
      * [text] with the open [link] at [caret] completed to [name] and closed (its `]]` written unless it follows already),
      * and the caret after it.

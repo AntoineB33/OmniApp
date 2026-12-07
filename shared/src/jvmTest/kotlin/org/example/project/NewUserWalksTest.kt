@@ -43,6 +43,7 @@ class NewUserWalksTest {
         Walk("what is on my calendar tomorrow at 3 pm", listOf("Which elements", "Date & calendar"), Setting.CalendarAt),
         Walk("the tasks with no parent task", listOf("Which elements", "By parent or child"), Setting.NoParentOfKinds),
         Walk("the subtasks of Work", listOf("Which elements", "By parent or child"), Setting.ChildrenOf),
+        Walk("the child notes of Home", listOf("Which elements", "By parent or child"), Setting.ChildrenOf),
         Walk("the subtasks of Work, looked for under Tasks", listOf("Tasks & targets", "Tasks"), Setting.ChildrenOf),
         // Two steps across types: the day a timer ran, from its history; then the alarms changed that day.
         Walk("the alarms changed on a day a timer ran, step 1", listOf("App & history", "History"), Setting.HistoryChangedElementSetting),

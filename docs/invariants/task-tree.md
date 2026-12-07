@@ -105,8 +105,10 @@ child of the other."* (`MdDomain`, `MdElementTest`).
   `completeLink`, `MdLinkPopup`). While the caret stands in a link not yet closed on its line, a Search window of every md
   element but this one hangs from the field (which keeps the caret), its creation row first, narrowed to those whose name
   holds what is typed after the brackets. A pick writes its name (its title, else its id) and `]]`; the creation row makes
-  an md element of the typed name and links it, both in ONE History Unit. Sent away (Escape, a press outside), it stays
-  away until another link is begun.
+  an md element of the typed name and links it, both in ONE History Unit. In edit mode, the field's right-click menu also
+  offers **Link an existing note** (begins `[[`) and **Create a child note** (begins `[[>`); the same picker then inserts
+  the chosen link or creates the typed child. Sent away (Escape, a press outside), it stays away until another link is
+  begun.
 - **"Ask Claude Code"** (`AddedAction.MdAskClaude`, user rule 2026-11-21): the press writes every md element into the
   device's md folder (`<state dir>/md`, a file each named by its title, `MdDomain.fileNames`, so a `[[Title]]` names a
   file beside it) with a `CLAUDE.md` guide — how links read, the added md elements as where to start, the graph as the

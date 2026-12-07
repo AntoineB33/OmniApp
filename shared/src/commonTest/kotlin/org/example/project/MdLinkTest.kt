@@ -57,6 +57,23 @@ class MdLinkTest {
     }
 
     @Test
+    fun starting_a_link_from_the_editor_keeps_the_caret_and_child_marker() {
+        val (plain, plainCaret) = MdDomain.startLink("See projects", 4, child = false)
+        assertEquals("See [[projects", plain)
+        assertEquals(6, plainCaret)
+        assertEquals(false, MdDomain.openLinkAt(plain, plainCaret)?.child)
+
+        val (childDraft, childCaret) = MdDomain.startLink("# Home", 6, child = true)
+        assertEquals("# Home[[>", childDraft)
+        val named = childDraft.substring(0, childCaret) + "Health" + childDraft.substring(childCaret)
+        val open = MdDomain.openLinkAt(named, childCaret + "Health".length)!!
+        assertTrue(open.child)
+        val (linked, _) = MdDomain.completeLink(named, childCaret + "Health".length, open, "Health")
+        val parent = home.copy(text = linked)
+        assertEquals(listOf(key(health)), ElementTree.childrenOf(state.copy(mdElements = listOf(parent, health)), key(parent)))
+    }
+
+    @Test
     fun the_folder_claude_code_opens_in_holds_every_md_file_and_a_guide_to_the_graph() {
         val clash = MdElement("md-5", "# Home: v2?")
         val dup = MdElement("md-6", "# Home")

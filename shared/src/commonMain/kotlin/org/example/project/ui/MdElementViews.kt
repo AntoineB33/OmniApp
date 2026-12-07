@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -35,9 +37,11 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupProperties
 import org.example.project.scheduler.domain.MdDomain
 import org.example.project.scheduler.domain.MdElement
 import org.example.project.scheduler.domain.SearchDomain
+import org.example.project.scheduler.ui.contextMenuModifier
 import org.example.project.scheduler.platform.claudeCodeOpensHere
 import org.example.project.scheduler.platform.openClaudeCodeOn
 import org.example.project.scheduler.state.SchedulerState
@@ -173,11 +177,19 @@ internal fun MdBlock(
     if (editing) {
         val focus = remember { FocusRequester() }
         var hadFocus by remember { mutableStateOf(false) }
+        var linkMenuOpen by remember(md.id) { mutableStateOf(false) }
         val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
         // User rule 2026-11-25: the link being written at the caret, and the one whose pop-up was sent away (by where it starts).
         val link = if (value.selection.collapsed) MdDomain.openLinkAt(draft, value.selection.start) else null
         var dismissed by remember(md.id) { mutableStateOf<Int?>(null) }
         if (link == null && dismissed != null) dismissed = null
+        val insertOpenLink: (Boolean) -> Unit = { child ->
+            val (text, caret) = MdDomain.startLink(draft, value.selection.start, child)
+            value = TextFieldValue(text, TextRange(caret))
+            onText(text)
+            dismissed = null
+            linkMenuOpen = false
+        }
         Box(modifier) {
         OutlinedTextField(
             value = value,
@@ -196,8 +208,26 @@ internal fun MdBlock(
                 .focusRequester(focus).onFocusChanged { f ->
                     if (f.isFocused) hadFocus = true
                     else if (hadFocus) editing = false
-                },
+                }
+                .then(contextMenuModifier(enabled = true, key = md.id to "md-edit", pass = PointerEventPass.Initial) { linkMenuOpen = true }),
         )
+        AppDropdownMenu(
+            expanded = linkMenuOpen,
+            onDismissRequest = { linkMenuOpen = false },
+            properties = PopupProperties(focusable = false),
+            atPointer = true,
+        ) {
+            DropdownMenuItem(
+                text = { Text("Link an existing note") },
+                onClick = { insertOpenLink(false) },
+            )
+            if (onLinkNew != null) {
+                DropdownMenuItem(
+                    text = { Text("Create a child note") },
+                    onClick = { insertOpenLink(true) },
+                )
+            }
+        }
         if (link != null && dismissed != link.start) {
             // Keyed by the link: once it is closed (or another is begun) this pop-up is gone with it.
             androidx.compose.runtime.key(link.start) {

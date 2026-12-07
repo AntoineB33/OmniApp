@@ -110,6 +110,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isCtrlPressed as pointerCtrlPressed
@@ -3547,15 +3548,16 @@ internal fun contextMenuModifier(
      * right-click; the rule is about the click, not about the menu.
      */
     onSelect: (() -> Unit)? = null,
+    pass: PointerEventPass = PointerEventPass.Main,
     onOpen: () -> Unit,
 ): Modifier {
     if (!enabled && onSelect == null) return Modifier
-    return Modifier.pointerInput(key, enabled, onSelect == null) {
+    return Modifier.pointerInput(key, enabled, onSelect == null, pass) {
         awaitPointerEventScope {
             while (true) {
-                var press = awaitPointerEvent()
+                var press = awaitPointerEvent(pass)
                 while (press.type != PointerEventType.Press) {
-                    press = awaitPointerEvent()
+                    press = awaitPointerEvent(pass)
                 }
                 // A right-click the percentage column already answered arrives here with its changes
                 // consumed: that column's menu REPLACES the cell's, so the row must let it pass. (That

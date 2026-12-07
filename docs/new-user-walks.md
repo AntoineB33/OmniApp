@@ -3,12 +3,12 @@
 User 2026-11-28: *"I want proper tree architectures to ensure very intuitive navigation for a new user to easily and
 rapidly get to the element they want. They don't know in advance where to look, and they don't necessarily read fast."*
 
-Each walk is a request a new user makes, what they think at each step, and what they hover and set. Every walk starts
+Each Search-window walk is a request a new user makes, what they think at each step, and what they hover and set. Every walk starts
 the same way: **Search** in the left-side menu (*"lists are made there"*), then the **▾** beside the bar (*"the options
 must be behind the arrow"*). The root reads: Recent, Currently on, Find by text, Which elements, Order, Display, Tasks &
 targets, Calendar, Alarms timers & alerts, App & history, Other pages.
 
-`NewUserWalksTest` holds every walk below as data (the request, the categories hovered, the configuration set) and fails
+`NewUserWalksTest` holds every Search-window walk below as data (the request, the categories hovered, the configuration set) and fails
 when one stops leading there, or when a top category has no walk. A request the tree cannot answer is fixed in the tree
 first, then added to the test and here.
 
@@ -194,6 +194,19 @@ more than 11 rows. `TaskActionsTreeTest` holds every walk below.
 *Fixed 2026-11-28:* alarm 21 rows, quota and reminder 19, restrictive period and timer 18 — past the 15 a node may
 hold. A creation row ("New alarm") keeps its few default rows flat, as the default configuration's group does. The
 calendar's own right-click menu (edit…, add…, day…, display…, lock…) was already short and is unchanged.
+
+## Markdown notes
+
+Starting in the edit field described in the request, the user clicks where the link should go (setting the caret), then
+right-clicks there. The menu says how to link without requiring them to know `[[...]]` syntax; the existing picker still
+does the choosing and child-link semantics. The creation/link flow is covered by `MdEditorContextMenuTest` and
+`MdLinkTest`; the later Search walk reuses the tested **Children of** setting.
+
+| Request | Thinking | Clicks |
+| --- | --- | --- |
+| link this note to an existing note called "Projects" | "I want a connection. Right-click where it should go." | click the note field at the insertion point › right-click there › **Link an existing note** › click **Projects** in the md links list |
+| make a new "Book appointment" note under the current note | "It belongs under this note, so use the child-note action." | click the note field at the insertion point › right-click there › **Create a child note** › type "Book appointment" at the caret › click **New md element “Book appointment”** in the md links list |
+| find "Book appointment" later, when I only remember its parent | "I know where I put it: ask for that note's children." | left-side menu **Search** › open the **▾** › Which elements › **Types** › choose only Markdown elements › open the **▾** again › Which elements › By parent or child › **Children of** › choose the current note › read the Book appointment result |
 
 ## Categories, whatever the type
 
