@@ -11,6 +11,13 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### A device a change arrives at draws the new rules at once — 2026-12-07
+
+R86 on the receiving device: checked, no code change. A pulled snapshot holds no generated plan, so every calendar window
+draws the instant schedule of the new rules from the line until the elected device's rules arrive. Laying its own ten
+seconds there was tried again (only where the held plan was wrong) and costs 526 MB of 512 in `ServerQuotaTest`.
+`PulledChangeTest`.
+
 ### A run of the scheduler plans on a snapshot — 2026-12-07
 
 R115. Once the instant ten seconds are laid, a run keeps a snapshot of the state, the chip and the line's seams, and

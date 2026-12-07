@@ -2690,6 +2690,13 @@ class SchedulerEngine(
                 // instantaneous scheduler answers at once, here, before the debounce and the election — it keeps the
                 // ten seconds where they are still legal, plans them again where not, and lets go of the rest of the
                 // old plan, so every calendar window past them shows the instant schedule under the new rules.
+                //
+                // A change that ARRIVED from another device needs no answer here to keep $i_c$ right: a pulled snapshot
+                // carries no generated plan (derived, stripped from the wire), so this device holds nothing ahead of
+                // the line and every calendar window draws the instant schedule under the rules the change brings
+                // ([SchedulerDomain.instantDisplayPlan], from the line on) until the elected device's rules arrive.
+                // Laying ten seconds of its own here made each device bank a head the elected device's differed from,
+                // and send it (`ServerQuotaTest`: 526 MB of 512, 2026-12-06 and 2026-12-07). `PulledChangeTest`.
                 if (vm.state.value.automaticSchedule && !pulled) instantStageNow()
                 // …and then ONE device of the account runs it (`docs/invariants/scheduler.md` § *One device plans*):
                 // a run on every device banks the same work on every device, and each banking is sent.

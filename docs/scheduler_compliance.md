@@ -144,8 +144,8 @@ Rows: R85–R87, R89, R91, R92 · **Read with:** R83, C4 ("almost instantly" has
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
-| R85–R87 | ⏳ | instantaneous scheduler over `i_c` / `i_r` (every open calendar's window); big scheduler to ∞ |
-| R89 | ⏳ | progressive publishing; `t_def` pace (10 s, then +10 min per 10 s); the big scheduler never changes [now, t_def] |
+| R85–R87 | ✅ | the instantaneous scheduler answers a change of the rules at once on the device it was made on (`instantStageNow`: the ten seconds kept where legal, the rest of the old plan let go, so every open window past them draws the instant schedule of the new rules); a device the change arrives at holds no plan of the old rules (stripped from the wire) and draws the same from the line (`PulledChangeTest`); time passing, a flip (`SwitchTpMode`) and the windows opened change no rule. The big scheduler runs to the stored-run budget (`RunReachTest`). `FirstTenSecondsTest` |
+| R89 | ✅ | every run from scratch starts with the instant ten seconds; the big scheduler's steps are extensions from there (never [now, t_def]), the first reaching t_start + 10 s + 10 min, each step's search paced to the ten seconds (`pacedStepSearchMillis`). `FirstTenSecondsTest`, `RunSnapshotTest`, `SchedulerFillTest.progressive_stages_never_rewrite_what_an_earlier_stage_made_definitive` |
 | R91, R92 | ⏳ | the default rules keep both paces; "ultra optimized" |
 
 ## H. The probability finder

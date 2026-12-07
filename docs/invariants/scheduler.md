@@ -772,9 +772,13 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   calendar window past them shows the instant schedule under the new rules. The big scheduler's steps are
   `ExtendSchedule`s from there — the first reaching $t_{start}$ + 10 s + 10 min — and the plan replaced competes with
   the first one's search as a seed. **The same stage runs AT the change** on the device the change was made on
-  (`SchedulerEngine.instantStageNow`, before the debounce and the election; it banks nothing, `bank = false`). A
-  device that RECEIVES the change waits for the elected device's rules: answering there too put `ServerQuotaTest` at
-  526 MB of 512 (2026-12-06). Until 2026-12-06 only a fillable gap took the ten seconds, and a covered line went
+  (`SchedulerEngine.instantStageNow`, before the debounce and the election; it banks nothing, `bank = false`). **A
+  device that RECEIVES the change lays nothing, and its $i_c$ is already right**: a pulled snapshot carries no
+  generated plan (derived, stripped from the wire), so it holds nothing of the old rules' plan ahead of the line and
+  every calendar window draws the instant schedule of the new rules from the line on (`instantDisplayPlan`, front =
+  the line) until the elected device's rules arrive (`PulledChangeTest`). Laying ten seconds there too made each device
+  bank a head the elected device's differed from, and send it: `ServerQuotaTest` at 526 MB of 512 (2026-12-06, and
+  again 2026-12-07 with the answer asked only where the held plan was wrong, which never held one). Until 2026-12-06 only a fillable gap took the ten seconds, and a covered line went
   straight to a first step that re-planned from the line after a search of up to seven seconds: it rewrote
   [now, $t_{start}$ + 10 s] and the seconds the chip had lived during the search. `FirstTenSecondsTest`.
   `firstSecondsGapFillable` still decides whether the run starts at once on this device, without the debounce.
