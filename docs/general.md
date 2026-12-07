@@ -1,0 +1,28 @@
+# UI components
+The UI of the app is composed of rows (or elements), search windows that display those rows, and a system tray.
+
+# types of windows
+A search window can be called a pop-up, if it isn't associated to a tab in the system tray of the app.
+The left-side menu is a search window, with some particularities (margins for the rows, a button to hide or show it etc...).
+
+# window attributes
+Every search window is composed of three search windows inside of them: the search result section, the action section, and the added elements list section.
+Every window is associated to another search window called its search configuration window.
+Every window is resizable and movable.
+Every list has a vertical scrollbar when not every row can fit.
+
+# row attributes
+A row has an id and can show buttons of different kinds, check boxes, input fields, texts, images, graphs...
+A row can vary in height.
+The same row id can be displayed in several search windows at the same time.
+Some rows are search configuration elements. If the window of the row is the search configuration window of another window A, then the state of the search configuration row defines the search configuration of A. The state of a search configuration row is the state of its check-boxes, buttons and input fields. Thus, two search configuration rows with the same id in two different search windows can have a different state. A search configuration can filter, sort, change the display of the rows, add horizontal-line separators etc...
+Example of a search configuration: every element that have an ordered list of row children with an expansion button set to expanded will have them showing beneath them, each shifted to the right more than the expanded row, and the parent of the highest row supposed to be shown in full height is frozen at the top in standard height.
+
+# caller
+A button or input field can summon a window that appears sticking to it, the caller.
+There is a button called the search configuration button. It is a button that opens the search configuration window associated to the window of its row.
+The caller defines the search configuration of the window it summons. The user can change it.
+
+# user search navigation
+On the app, the user can get any row they want, displayed the way they want, very easily.
+A new user would find out how to do it easily thanks to search configurations that produce a very intuitive navigation.

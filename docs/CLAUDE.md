@@ -1,0 +1,1 @@
+Don't change anything in general.md or scheduler\, unless specifically told.
