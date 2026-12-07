@@ -317,13 +317,11 @@ internal fun TaskTreeView(
         last
     }
 
-    // THE PINNED PARENT ROW. At the top of the viewport, the direct parent of the row appearing right below a
-    // band of one normal row height is drawn over that band, so the user always sees what the rows under it
-    // belong to. Only when the parent's own row has started to leave the top: a parent still fully
-    // on screen needs no copy. A multi-line parent shows its last [TASK_ROW_MIN_HEIGHT] only, the part that
-    // sits just above its children. Read off the bands the rows already report, so it follows the scroll with
-    // no layout of its own, over the rows already drawn (bounded by the expanded tree), and stops at the
-    // first row below the band.
+    // THE PINNED PARENT ROW (docs/general.md): the direct parent of the highest row whose top is at or under the
+    // viewport's top is drawn over a band of one normal row height there, so the user always sees what the rows
+    // under it belong to. A multi-line parent shows its last [TASK_ROW_MIN_HEIGHT] only, the part that sits just
+    // above its children. Read off the bands the rows already report, so it follows the scroll with no layout of
+    // its own, over the rows already drawn (bounded by the expanded tree).
     val rowHeightPx = with(LocalDensity.current) { TASK_ROW_MIN_HEIGHT.toPx() }
     val pinnedRow by remember(rowHeightPx) {
         derivedStateOf {

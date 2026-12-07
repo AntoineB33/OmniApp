@@ -666,25 +666,20 @@ the child"*):
 
 ### The pinned parent row
 
-At the top of the viewport, the **direct parent** of the row appearing right below a band of one normal row
-height (`TASK_ROW_MIN_HEIGHT`) is drawn over that band, and only once the parent's own row has started to leave
-the top. A multi-line parent shows its **bottom** band only. All of this lives in `TaskTreeView`, so all three
-drawings have it.
+User requirement (`docs/general.md`, 2026-12-07): *"the parent of the highest row that has its upper bound at or under
+the upper bound of the scrolling window is frozen at the top in standard row height."* The row read is the first whose
+TOP is at or under the viewport's top — a row the top cuts is not it, however much of it still shows; its direct parent
+is drawn over a band of one normal row height (`TASK_ROW_MIN_HEIGHT`) at the top. A multi-line parent shows its
+**bottom** band only. All of this lives in `TaskTreeView`, so all three drawings have it.
 
 - **ONE row, by ONE function, in every list of the app** (`pinnedParent`, `PinnedParent.kt`; anomaly 2026-11-19:
-  *"both 'Calendar: Calendar' and 'Calendar' are showing on the top … The correct behavior is shown in the children of
-  the 'AI' task element, where only one element is stuck at the top"*). The Search window's result list and actions
-  section read it through `pinnedListRow`: an item is its head (hanging under the nearest item above
-  of a smaller depth: an action under its group) and, when taller, its content (hanging under its head: an open
-  action's fields, an open element's children). They had pinned a CHAIN — every open row above, then the open one —
-  a second rule beside the tree's. Never stack the ancestors again. `PinnedParentTest`.
+  *"both 'Calendar: Calendar' and 'Calendar' are showing on the top"*). The Search window's result list and actions
+  section read it through `pinnedListRow`: an item is ONE row however tall (an open action with its fields), hanging
+  under the nearest item above of a smaller depth (an action under its group) — except an item that **holds rows**
+  (`holdsRows`: an expanded task row's sub-tree, an element opened by its arrow, the "Children" action's trees), whose
+  rows hang under its head and count while any of them is under the top. Never stack the ancestors. `PinnedParentTest`.
 - **A menu's folder is the parent of its items** (`MenuSearchRows`' depth): it is pinned over them as a tree row is,
   drawn by the menu's own row, a press scrolling back to it.
-
-- **"Right below" is the first row whose bottom lies past the band**, so a row the band half covers still counts.
-  It is never the first *fully* visible row. When a parent row straddles the band, the first fully visible row is
-  that parent's child, so the copy pinned the straddling row itself. The row showing under the copy was then
-  labelled with its own title instead of its parent's.
 
 - **The parent is read off `SchedulerDomain.visibleRows`, never off a child's via.** A via names the parent
   cell but not that cell's own via, and the root row is no via at all.

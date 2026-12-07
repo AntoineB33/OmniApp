@@ -1916,11 +1916,13 @@ fun SearchWindow(
                                     val id = (results.getOrNull(i) as? SearchDomain.ItemResult)?.id
                                     actionRows?.byKey?.get(id)?.depth ?: menuList?.byKey?.get(id)?.depth
                                 },
-                                pinnable = { i ->
+                                // docs/general.md: rows shown beneath an expanded row count as rows; an open action's
+                                // fields are its own row's (a tall row), save the "Children" action's trees.
+                                holdsRows = { i ->
                                     when (val row = results.getOrNull(i)) {
                                         is SearchDomain.TaskResult -> row.taskId in expandedTasks && row.taskId != resultNestedPin
                                         is SearchDomain.ItemResult ->
-                                            actionRows?.byKey?.get(row.id)?.let { it.open && it.action != null }
+                                            actionRows?.byKey?.get(row.id)?.let { it.open && it.action == SearchDomain.AddedAction.TaskChildren }
                                                 // An element opened by its arrow, its children under it (anomaly 2026-11-16, the same rule).
                                                 ?: (actionRows == null && RESULT_SURFACE + resultKey(row) in expandedElements)
                                         else -> false
