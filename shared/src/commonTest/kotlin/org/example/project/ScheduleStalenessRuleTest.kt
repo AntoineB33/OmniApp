@@ -123,7 +123,7 @@ class ScheduleStalenessRuleTest {
             override fun nowMillis(): Long = T0 + scheduler.currentTime
         }
         val vm = TaskSchedulerViewModel(initial = seeded, store = null, saveDispatcher = Dispatchers.Default)
-        val h = Harness(SchedulerEngine(vm = vm, clock = clock, scope = backgroundScope, deviceKind = DeviceKind.Desktop, screenActive = { true }), vm)
+        val h = Harness(SchedulerEngine(vm = vm, clock = clock, scope = backgroundScope, deviceKind = DeviceKind.Desktop, screenActive = { true }, runReachMillis = 3 * HOUR), vm)
         h.engine.start()
         advanceTimeBy(HOUR)
         runCurrent()

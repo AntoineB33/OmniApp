@@ -43,6 +43,12 @@ class RestartKeepsPlanTest {
 
     private val HOUR = 60L * 60 * 1_000
 
+    // A run bounded to three hours: with no bound one walks ten-minute steps to `now + 168 h` (measured 2026-12-07:
+    // 14-50 s a case, every jstack sample in the ExtendSchedule fills of that walk), which crossed `runTest`'s
+    // one-minute timeout under the gate's four forks. What is pinned here is WHEN and WHAT the engine plans near the
+    // line, not how far.
+    private val RUN_REACH_MILLIS = 3 * 60 * 60_000L
+
     private class Harness(val engine: SchedulerEngine, val vm: TaskSchedulerViewModel, val scope: CoroutineScope)
 
     private fun TestScope.harness(initial: SchedulerState = SchedulerState.empty()): Harness {
@@ -58,6 +64,7 @@ class RestartKeepsPlanTest {
             scope = scope,
             deviceKind = DeviceKind.Desktop,
             screenActive = { true },
+            runReachMillis = RUN_REACH_MILLIS,
         )
         return Harness(engine, vm, scope)
     }

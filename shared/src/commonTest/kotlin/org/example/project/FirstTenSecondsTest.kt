@@ -35,6 +35,12 @@ class FirstTenSecondsTest {
     /** T0 is 22:13 UTC, inside the default sleep window; twelve hours later is 10:13, a waking hour. */
     private val DAY_OFFSET = 12 * 3_600_000L
 
+    // A run bounded to three hours: with no bound one walks ten-minute steps to `now + 168 h` (measured 2026-12-07:
+    // 14-50 s a case, every jstack sample in the ExtendSchedule fills of that walk), which crossed `runTest`'s
+    // one-minute timeout under the gate's four forks. What is pinned here is WHEN and WHAT the engine plans near the
+    // line, not how far.
+    private val RUN_REACH_MILLIS = 3 * 60 * 60_000L
+
     private fun withTask(): SchedulerState {
         val s = SchedulerState.empty()
         return SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds.first(), "Task A"))
@@ -129,6 +135,7 @@ class FirstTenSecondsTest {
                 tz = TimeZone.UTC,
                 deviceKind = DeviceKind.Desktop,
                 screenActive = { true },
+                runReachMillis = RUN_REACH_MILLIS,
             )
         val stages = mutableListOf<Long>()
         engine.stageSink = { stages += it }
@@ -185,6 +192,7 @@ class FirstTenSecondsTest {
                 tz = TimeZone.UTC,
                 deviceKind = DeviceKind.Desktop,
                 screenActive = { true },
+                runReachMillis = RUN_REACH_MILLIS,
             )
         val stages = mutableListOf<Long>()
         engine.stageSink = { stages += it }
@@ -245,6 +253,7 @@ class FirstTenSecondsTest {
                 tz = TimeZone.UTC,
                 deviceKind = DeviceKind.Desktop,
                 screenActive = { true },
+                runReachMillis = RUN_REACH_MILLIS,
             )
         val stages = mutableListOf<Long>()
         engine.heldStageSink = { stages += it }
@@ -306,6 +315,7 @@ class FirstTenSecondsTest {
                 tz = TimeZone.UTC,
                 deviceKind = DeviceKind.Desktop,
                 screenActive = { true },
+                runReachMillis = RUN_REACH_MILLIS,
             )
         val stages = mutableListOf<Long>()
         engine.stageSink = { stages += it }
