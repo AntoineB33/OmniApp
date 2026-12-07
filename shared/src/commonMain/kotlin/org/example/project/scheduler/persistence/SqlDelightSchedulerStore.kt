@@ -20,10 +20,17 @@ import org.example.project.scheduler.persistence.db.SchedulerDatabase
  * yet (a fresh install still offline, or a pre-v9 DB migrated while signed out); the first guest account
  * adopts it via [adoptUnclaimedAccountData].
  */
-class SqlDelightSchedulerStore(private val database: SchedulerDatabase) :
+class SqlDelightSchedulerStore(
+    private val database: SchedulerDatabase,
+    /** The driver [database] runs on, for [usedBytes]; null where the caller did not hand it in (nothing is measured). */
+    private val driver: app.cash.sqldelight.db.SqlDriver? = null,
+) :
     SchedulerStore, SyncMetaStore, WindowPlacementStore, DeviceSleepGapStore, ActiveSessionStore,
-    SleepScanCheckpointStore, DeclaredAwayStore, NetworkModeStore, ServerChoiceStore, FrozenScreenBreakStore, ClaudeLogStore {
+    SleepScanCheckpointStore, DeclaredAwayStore, NetworkModeStore, ServerChoiceStore, FrozenScreenBreakStore, ClaudeLogStore,
+    DeviceUsageStore {
     private val queries = database.schedulerQueries
+
+    override fun usedBytes(): Long? = driver?.let(::sqliteLiveBytes)
 
     /** The account whose partition [load]/[save] read and write: the signed-in user, else "unclaimed". */
     private fun activeAccountId(): String =

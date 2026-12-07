@@ -654,7 +654,60 @@ open class SchedulerSyncEngine(
          * written before end-to-end encryption: the next reconcile re-sends everything ([rowReconcile]).
          */
         val sealed: Boolean = false,
+        /**
+         * What THIS device forgot of the account's history at its own memory limit ([DeviceForgetting]), as a
+         * [ForgottenRows.Marker] — local, never sent. A pull does not bring those rows back ([rowReconcile]). Absent from a
+         * base written before 2026-12-07: nothing forgotten.
+         */
+        val deviceForgotten: String? = null,
+        /** When this device last forgot ([deviceForgotten]), on the server's clock: a row edited after it comes back. */
+        val deviceForgottenAt: Long = 0L,
     )
+
+    /**
+     * `server-quota.md` § *Near the limit, the server forgets*: *"A device's own limit forgets on its own side the same
+     * way."* This device forgets [plan]'s rows: the base forgets them in the same step, so the next reconcile sends no
+     * tombstone for them (they are not deleted, only not kept here), and [apply] takes them out of the local state —
+     * both under the reconcile's lock, so no reconcile sees one without the other.
+     */
+    suspend fun forgetLocally(plan: DeviceForgetting.Plan, apply: () -> Unit) {
+        mutex.withLock {
+            val m = meta()
+            val base = rowBase(m)
+            val before = ForgottenRows.marker(base.deviceForgotten)
+            val marker =
+                ForgottenRows.Marker(
+                    untilMillis = maxOf(before?.untilMillis ?: 0L, plan.untilMillis),
+                    rows = (before?.rows ?: 0L) + plan.keys.size,
+                    bytes = (before?.bytes ?: 0L) + plan.bytes,
+                )
+            val kept = EntityRows.split(base.rows).filterKeys { it !in plan.keys }
+            val dates = rowEditedAt(m)
+            for (key in plan.keys) dates.remove(dateKey(key))
+            setMeta(
+                m.copy(
+                    baseSnapshot =
+                        encodeBase(
+                            base.copy(
+                                rows = EntityRows.join(kept),
+                                // A push whose answer was lost writes its rows again as this device holds them: a row
+                                // forgotten here would go as a tombstone.
+                                pending = base.pending.filterNot { EntityRows.Key(it[0], it[1]) in plan.keys },
+                                deviceForgotten = json.encodeToString(ForgottenRows.Marker.serializer(), marker),
+                                deviceForgottenAt = clock() + client.serverClockOffsetMillis,
+                            ),
+                        ),
+                    rowEditedAt = encodeDates(dates),
+                ),
+            )
+            apply()
+            // What the forget took out is no edit of this device's.
+            notedRows = localSnapshot?.let { rowHashes(it().statePayload) }
+        }
+    }
+
+    /** The instant this device last edited the row [key], where it knows one — what [DeviceForgetting] dates it by. */
+    fun editedAtOf(key: EntityRows.Key): Long? = rowEditedAt(meta())[dateKey(key)]
 
     /** The history the server forgot for this account, as last pulled ([ForgottenRows]); null when nothing was. */
     private val _forgotten = kotlinx.coroutines.flow.MutableStateFlow<ForgottenRows.Marker?>(null)
@@ -752,6 +805,20 @@ open class SchedulerSyncEngine(
                 }
             }
             _forgotten.value = marker
+            // What THIS device forgot at its own limit ([forgetLocally]) is not taken back by a full read: a row it covers
+            // that this device no longer holds, unchanged since the forget, stays out. An incremental read returns only
+            // what another device changed since the last pull, so what it brings is newer than this device knew: kept,
+            // as is a row a full read shows edited after the forget. (A peer's edit made between this device's last pull
+            // and its forget, first heard of by a full read, stays forgotten here; the server keeps it.)
+            val mine = ForgottenRows.marker(base.deviceForgotten)
+            if (full && mine != null) {
+                val editedAt = HashMap<EntityRows.Key, Long?>()
+                for (row in pulled) editedAt[EntityRows.Key(row.kind, row.entityId)] = row.editedAt
+                for (key in ForgottenRows.coveredKeys(remoteRows, mine)) {
+                    if (key in local || key in baseRows) continue
+                    if ((editedAt[key] ?: Long.MIN_VALUE) <= base.deviceForgottenAt) remoteRows.remove(key)
+                }
+            }
             base = base.copy(forgotten = forgotten)
             val remotePayload = EntityRows.join(remoteRows)
             // ADR 0018 stage 6: where both sides changed a row, the newer edit wins — each side's date, on the server's

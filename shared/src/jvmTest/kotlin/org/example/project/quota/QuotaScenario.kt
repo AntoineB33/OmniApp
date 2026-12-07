@@ -52,7 +52,14 @@ class QuotaScenario(private val test: TestScope, val server: FakeSupabase, val t
     /** Each account's content key, shared by its devices. */
     private val accountKeys = HashMap<String, String>()
 
-    inner class Device(val id: String, val userId: String, initial: SchedulerState, kind: DeviceKind) {
+    inner class Device(
+        val id: String,
+        val userId: String,
+        initial: SchedulerState,
+        kind: DeviceKind,
+        /** How full this device's database reads to its memory limit manager; null: the in-memory store's own pages. */
+        usedBytes: (() -> Long?)? = null,
+    ) {
         var active = true
         private val store =
             SqlDelightSchedulerStore(SchedulerDatabase(JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY, Properties(), SchedulerDatabase.Schema)))
@@ -68,7 +75,12 @@ class QuotaScenario(private val test: TestScope, val server: FakeSupabase, val t
         val vm =
             TaskSchedulerViewModel(
                 initial = initial,
-                store = store,
+                store =
+                    if (usedBytes == null) store
+                    else object : org.example.project.scheduler.persistence.SchedulerStore by store,
+                        org.example.project.scheduler.persistence.DeviceUsageStore {
+                        override fun usedBytes(): Long? = usedBytes()
+                    },
                 saveDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(test.testScheduler),
                 syncEngine = sync,
                 startupLogin = { null },

@@ -2177,8 +2177,8 @@ private fun ServerChoiceFields(title: String, host: MenuControlHost) {
 /**
  * User rule 2026-11-03: **the memory limits**, in megabytes: the project database's — never above a tenth of the free
  * tier, whatever is typed ([ServerBudget.serverLimitOf]) — and this device's. Written on each number typed. The project's
- * is the limit `forget_old_history` forgets from (`server-quota.md` § *Near the limit*); this device's bounds nothing yet,
- * and the note under the fields says both.
+ * is the limit `forget_old_history` forgets from (`server-quota.md` § *Near the limit*); this device's is the one its own
+ * memory limit manager forgets from (`DeviceForgetting`), and the note under the fields says both.
  */
 @Composable
 private fun MemoryLimitsFields(title: String, host: MenuControlHost) {
@@ -2191,7 +2191,7 @@ private fun MemoryLimitsFields(title: String, host: MenuControlHost) {
         MegabyteField("This device", host.state.deviceDatabaseLimitBytes) { host.onSetDatabaseLimits(null, it) }
         Text(
             // `server-quota.md` § *Near the limit, the server forgets*: the project's limit is read by `forget_old_history`.
-            "From 90 % of the project's limit, the server forgets its oldest history, once a day. This device's limit is not applied yet.",
+            "From 90 % of a limit, its database forgets its oldest history down to 70 %: the server once a day, this device after a write. History is a calendar block ended over 30 days ago, or a task no cell holds and its sub-list, untouched for 30 days. What this device forgets stays on the server.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

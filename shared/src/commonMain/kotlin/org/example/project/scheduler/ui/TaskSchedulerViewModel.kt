@@ -23,6 +23,8 @@ import org.example.project.perf.Perf
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.persistence.PersistedSnapshot
 import org.example.project.scheduler.persistence.SchedulerStateCodec
+import org.example.project.scheduler.persistence.DeviceUsageStore
+import org.example.project.scheduler.sync.DeviceForgetting
 import org.example.project.scheduler.persistence.SchedulerStore
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
@@ -470,6 +472,9 @@ class TaskSchedulerViewModel(
                     syncPending = false
                     markDirtyIfAuthoritativeChanged()
                 }
+                // The write is what can fill this device's database: read how full it is now, at the write's own event —
+                // after the edit it carries is flagged for the push, which the forget never stands in for.
+                forgetAtDeviceLimit()
             }
     }
 
@@ -652,6 +657,71 @@ class TaskSchedulerViewModel(
         } else if (publishedSleep != sleepingUntilMillis) {
             publishSleepMode(sleepingUntilMillis)
         }
+    }
+
+    /**
+     * `docs/scheduler/scheduler_requirements.md`: *"To not hit memory limits, information gets deteriorated or removed,
+     * starting from the most useless data."* — **this device's memory limit manager**, run after each write
+     * ([scheduleSave]). From 90 % of this device's limit ([SchedulerState.deviceDatabaseLimitBytes]) it forgets the
+     * account's oldest history down to 70 % ([DeviceForgetting]: the server's rule, on this device's own database).
+     * With sync, the sync base forgets the same rows under the reconcile's lock ([SchedulerSyncEngine.forgetLocally]), so
+     * nothing is sent as a deletion; without, only the state does. A store that cannot say how full it is forgets nothing.
+     */
+    /** Until when a full database with nothing old enough to forget is not looked at again ([forgetAtDeviceLimit]). */
+    @kotlin.concurrent.Volatile
+    private var nothingToForgetUntil: Long = Long.MIN_VALUE
+
+    private suspend fun forgetAtDeviceLimit() {
+        val usage = store as? DeviceUsageStore ?: return
+        val used = usage.usedBytes() ?: return
+        val current = _state.value
+        // Below the threshold, the one read above is the whole cost of a write.
+        if (!DeviceForgetting.due(used, current.deviceDatabaseLimitBytes)) return
+        val now = SchedulerReducer.clock.nowMillis()
+        // Full, with nothing old enough to forget: the history only gets older with time, so it is looked at again an
+        // hour of writes later rather than at every write (each look encodes the whole state).
+        if (now < nothingToForgetUntil) return
+        val plan =
+            DeviceForgetting.plan(
+                SchedulerStateCodec.encodeSnapshot(current).statePayload, used, current.deviceDatabaseLimitBytes,
+                now, editedAt = { key -> syncEngine?.editedAtOf(key) },
+            )
+        if (plan == null) {
+            nothingToForgetUntil = now + DeviceForgetting.RETRY_MILLIS
+            org.example.project.scheduler.platform.Diagnostics.log(
+                "device memory: ${used / 1_000_000} MB of ${current.deviceDatabaseLimitBytes / 1_000_000} MB, no history old enough to forget",
+            )
+            return
+        }
+        val forget = {
+            while (true) {
+                val before = _state.value
+                val after = forgotten(before, plan) ?: break
+                if (_state.compareAndSet(before, after)) break
+            }
+            store?.save(SchedulerStateCodec.encodeSnapshot(_state.value))
+            // The sync fingerprint is left alone: setting it here would mark as pushed an edit made meanwhile. The next
+            // reconcile finds the forgotten rows gone from the base as well, so it sends nothing for them.
+        }
+        val engine = syncEngine
+        if (engine != null) engine.forgetLocally(plan) { forget() } else forget()
+        org.example.project.scheduler.platform.Diagnostics.log(
+            "device memory: ${used / 1_000_000} MB of ${current.deviceDatabaseLimitBytes / 1_000_000} MB, forgot ${plan.keys.size} row(s) of history before ${plan.untilMillis}",
+        )
+    }
+
+    /**
+     * [state] without [plan]'s rows, read back as a load reads a payload — every heal the codec makes for a state a
+     * forget leaves (a sub-tree cut in its middle, as the server's forget leaves one) — with what is this device's alone
+     * kept as it is: its history, its view, an edit in progress. Null when the payload does not decode.
+     */
+    private fun forgotten(state: SchedulerState, plan: DeviceForgetting.Plan): SchedulerState? {
+        val snapshot = SchedulerStateCodec.encodeSnapshot(state)
+        val decoded =
+            SchedulerStateCodec.decodeSnapshot(snapshot.copy(statePayload = DeviceForgetting.without(snapshot.statePayload, plan.keys)))
+                ?: return null
+        val prepared = prepareLoadedState(decoded.copy(histories = state.histories).withLocalViewStateFrom(state))
+        return state.editSession?.takeIf { it.cellId in prepared.cells }?.let { prepared.copy(editSession = it) } ?: prepared
     }
 
     /** Decodes a pulled remote snapshot, prepares it like a fresh load, swaps it in, and mirrors it locally. */

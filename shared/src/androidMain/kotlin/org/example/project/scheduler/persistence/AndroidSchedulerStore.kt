@@ -13,7 +13,7 @@ actual fun createDefaultSchedulerStore(): SchedulerStore? {
     val ctx = AndroidSchedulerStoreHolder.context ?: return null
     // AndroidSqliteDriver creates/migrates the schema from PRAGMA user_version automatically.
     val driver = AndroidSqliteDriver(SchedulerDatabase.Schema, ctx, "scheduler-state.db")
-    val store = SqlDelightSchedulerStore(SchedulerDatabase(driver))
+    val store = SqlDelightSchedulerStore(SchedulerDatabase(driver), driver)
     migrateLegacyJson(ctx, store)
     return store
 }

@@ -74,7 +74,7 @@ actual fun createDefaultSchedulerStore(): SchedulerStore? {
             connectionProperties(),
             SchedulerDatabase.Schema,
         )
-    val store = SqlDelightSchedulerStore(SchedulerDatabase(driver))
+    val store = SqlDelightSchedulerStore(SchedulerDatabase(driver), driver)
     migrateLegacyJson(dir, store)
     return store
 }

@@ -11,6 +11,21 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### This device's memory limit is applied — 2026-12-07
+
+R117 (*"To not hit memory limits, information gets deteriorated or removed, starting from the most useless data"*). The
+Settings page's "This device" limit was stored and never read. Now, after each write, the view model reads how full the
+device's database is (SQLite's live pages, `DeviceUsageStore`) and, from 90 % of the limit, forgets the account's oldest
+history down to 70 % (`DeviceForgetting`): the server's rule (`forget_old_history`) on this device — a calendar block
+ended over 30 days ago, a task no cell holds and its sub-tree, untouched for 30 days, oldest first. With sync, the sync
+base forgets the same rows under the reconcile's lock (`SchedulerSyncEngine.forgetLocally`), so no deletion is sent, and
+a full read (after six days without a pull) does not bring them back unless edited after the forget
+(`RowBase.deviceForgotten`/`deviceForgottenAt`, local); an incremental read only returns another device's newer edits, which
+come back. The forget runs after the write's edit is flagged for the push, and leaves the sync fingerprint alone: a first
+version set it and swallowed that edit (the device then never pushed, nor sent its session). The history units
+(1000 per category) and the Claude Code logs keep their own bounds and are not forgotten by it. `DeviceForgettingTest`,
+`DeviceForgettingSyncTest`. No migration: `RowBase` lives in `sync_meta`'s JSON, a missing field is nothing forgotten.
+
 ### The formal engine reads the user's rules: the "or", R64, mode and percentage rules, refusal — 2026-12-07
 
 The first step toward running any rule the user writes in the syntax (user, 2026-12-07: *"Any rule in syntax"*). The

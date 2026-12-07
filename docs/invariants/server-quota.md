@@ -97,7 +97,11 @@ limit, and nothing here may exceed it.
   it renamed, a one-off the year then repeated.
 - **What the server forgot is not a deletion** (`sync-and-accounts.md` § *Conflicts are MERGED*): a device holding those
   rows keeps them and does not push them back unless it edits them, and a device without them shows the "not remembered"
-  row. A device's own limit forgets on its own side the same way.
+  row. A device's own limit forgets on its own side the same way — BUILT 2026-12-07: `DeviceForgetting` (the same
+  predicate, `ForgottenRows.coveredKeys`, from 90 % of `deviceDatabaseLimitBytes` down to 70 %, read after each write
+  off SQLite's live pages), and `SchedulerSyncEngine.forgetLocally` takes the rows out of the sync base in the same
+  step, so the forget sends no tombstone; a full read leaves them out unless edited after the forget
+  (`deviceForgottenAt`, server clock), an incremental read brings only newer edits (`DeviceForgettingSyncTest`).
 - **What is forgotten, and how full each database is, is said on the Settings page** with the current usage of the
   Supabase free tier and a refresh button (an asked request, never a poll; sent even while the device works offline,
   user rule 2026-11-04, `sync-and-accounts.md` § *Working offline*). BUILT 2026-11-03: the settings page's menu
