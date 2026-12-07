@@ -5749,6 +5749,8 @@ object SearchDomain {
         CalendarDisplay("Calendar display"),
         PlanTimeLimit("Allocated resources (q)"),
         MinimumTimeWeight("Minimum time weight"),
+        /** The user's rules in the formal syntax (`UserRules`). */
+        UserRules("Rules"),
         SupabaseUsage("Supabase free tier"),
         MemoryLimits("Memory limits"),
         Server("Server"),
@@ -5778,6 +5780,7 @@ object SearchDomain {
             AddedAction.CalendarDisplayControl to AppSettingEntry.CalendarDisplay,
             AddedAction.PlanTimeLimitControl to AppSettingEntry.PlanTimeLimit,
             AddedAction.MinimumTimeWeightControl to AppSettingEntry.MinimumTimeWeight,
+            AddedAction.UserRulesControl to AppSettingEntry.UserRules,
             AddedAction.SupabaseUsageControl to AppSettingEntry.SupabaseUsage,
             AddedAction.MemoryLimitsControl to AppSettingEntry.MemoryLimits,
             AddedAction.ServerControl to AppSettingEntry.Server,
@@ -5800,6 +5803,7 @@ object SearchDomain {
             AppSettingEntry.CalendarDisplay -> "how the calendar is drawn"
             AppSettingEntry.PlanTimeLimit -> "how much the scheduler searches: 0 the fastest run, 1 the best plan the pace allows"
             AppSettingEntry.MinimumTimeWeight -> "the minimum times' weight in the score"
+            AppSettingEntry.UserRules -> state.userRules.lines().count { it.isNotBlank() }.let { if (it == 0) "none" else "$it lines" }
             AppSettingEntry.SupabaseUsage -> "the server's usage, read on Refresh"
             AppSettingEntry.MemoryLimits -> "the project database's and this device's"
             AppSettingEntry.Server -> "the Supabase project this device syncs with"
@@ -6888,6 +6892,8 @@ object SearchDomain {
         CalendarScreenBreaks(Kind.Calendar, "Screen breaks"),
         CalendarPlanTimeLimit(Kind.Calendar, "Allocated resources (q)"),
         CalendarMinimumTimeWeight(Kind.Calendar, "Minimum time weight"),
+        /** The user's rules in the formal syntax (`docs/scheduler/scheduler_requirements.md` R25–R49, `UserRules`). */
+        CalendarRules(Kind.Calendar, "Rules"),
         CalendarSleepSchedule(Kind.Calendar, "Sleep schedule"),
         SoundVolume(Kind.AppSetting, "Global volume"),
         /** The voice's and the notifications' switches ([AppSettingEntry.Voice], [AppSettingEntry.Notifications]). */
@@ -6992,6 +6998,7 @@ object SearchDomain {
         CalendarDisplayControl(Kind.AppSetting, "Display"),
         PlanTimeLimitControl(Kind.AppSetting, "Allocated resources (q)"),
         MinimumTimeWeightControl(Kind.AppSetting, "Minimum time weight"),
+        UserRulesControl(Kind.AppSetting, "Rules"),
         SupabaseUsageControl(Kind.AppSetting, "Supabase free tier"),
         MemoryLimitsControl(Kind.AppSetting, "Memory limits"),
         ServerControl(Kind.AppSetting, "Server"),

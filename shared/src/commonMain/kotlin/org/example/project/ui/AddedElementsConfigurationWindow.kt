@@ -1121,6 +1121,7 @@ internal val ACTION_MENU_CONTROLS: Map<SearchDomain.AddedAction, MenuControl> =
         SearchDomain.AddedAction.CalendarDisplayControl to MenuControl.CalendarDisplay,
         SearchDomain.AddedAction.PlanTimeLimitControl to MenuControl.PlanTimeLimit,
         SearchDomain.AddedAction.MinimumTimeWeightControl to MenuControl.MinimumTimeWeight,
+        SearchDomain.AddedAction.UserRulesControl to MenuControl.UserRules,
         SearchDomain.AddedAction.SupabaseUsageControl to MenuControl.SupabaseUsage,
         SearchDomain.AddedAction.MemoryLimitsControl to MenuControl.MemoryLimits,
         SearchDomain.AddedAction.ServerControl to MenuControl.Server,
@@ -1137,6 +1138,7 @@ internal val CALENDAR_ACTION_CONTROLS: Map<SearchDomain.AddedAction, MenuControl
         SearchDomain.AddedAction.CalendarScreenBreaks to MenuControl.ScreenBreaks,
         SearchDomain.AddedAction.CalendarPlanTimeLimit to MenuControl.PlanTimeLimit,
         SearchDomain.AddedAction.CalendarMinimumTimeWeight to MenuControl.MinimumTimeWeight,
+        SearchDomain.AddedAction.CalendarRules to MenuControl.UserRules,
         SearchDomain.AddedAction.CalendarSleepSchedule to MenuControl.SleepSchedule,
     )
 
@@ -1287,6 +1289,7 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.AutoScheduleControl, SearchDomain.AddedAction.RemindersControl,
         SearchDomain.AddedAction.ScreenBreaksControl, SearchDomain.AddedAction.CalendarDisplayControl,
         SearchDomain.AddedAction.PlanTimeLimitControl, SearchDomain.AddedAction.MinimumTimeWeightControl,
+        SearchDomain.AddedAction.UserRulesControl,
         SearchDomain.AddedAction.SupabaseUsageControl, SearchDomain.AddedAction.MemoryLimitsControl,
         SearchDomain.AddedAction.ServerControl,
         ->
@@ -1311,6 +1314,7 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.CalendarAutoSchedule, SearchDomain.AddedAction.CalendarReminders,
         SearchDomain.AddedAction.CalendarScreenBreaks, SearchDomain.AddedAction.CalendarPlanTimeLimit,
         SearchDomain.AddedAction.CalendarMinimumTimeWeight, SearchDomain.AddedAction.CalendarSleepSchedule,
+        SearchDomain.AddedAction.CalendarRules,
         ->
             CALENDAR_ACTION_CONTROLS[action]?.let { control ->
                 LocalMenuControlHost.current?.let { host -> MenuControlItem(control, null, host) }

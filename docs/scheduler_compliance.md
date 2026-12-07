@@ -23,7 +23,7 @@ code's behaviour and a test that was run**, never on a comment, an ADR, `docs/in
 ledger (all written by agents). The ✅ rows of earlier dates were **not** re-checked by this review. It is not
 exhaustive: the rows still ⏳ were not judged.
 
-**Not satisfied:**
+**Not satisfied** (both fixed later the same day, see below):
 
 - **R94, the probability finder** ❌. *"The 'probability finder' program is used to find probability rules in the mode
   transitions pattern."* Nothing in the app learns from the mode transitions: the mode expected ahead is a fixed
@@ -54,6 +54,21 @@ exhaustive: the rows still ⏳ were not judged.
   only the user may place it there (R73), so it is the user's edit. The code already read it so (`isUsersEdit`), but it
   was drawn grey. It is now blue, and not blue once unpinned
   (`CalendarPanelOutlineTest.a_pressed_look_away_is_the_users_edit_and_blue`).
+
+- **R25–R49, R53–R61, R64, R66, R71, the user can give a rule** ✅ with the limits below. The calendar's settings
+  have a "Rules" field; a set is stored as an account setting (synced, undoable) only if the app takes it, else the
+  notice of a refused edit says why (does not parse, names an element that is neither a task's title nor a period
+  kind, or no line satisfies it: R71). Before every plan and for the break machine, the formal engine reads the rules
+  on the line (the user's blocks and removals as claims, the periods, the planned runs, the chip and its mode), and what
+  they require reaches the planner as periods, "no B" periods and pre-placed blocks; the fill reads them again on what it
+  planned until it stops moving, three passes at most (R43). C32 allows the split: hand-written engine for the default
+  rules, formal one for the user's. `UserRulesTest`. **Limits:** an element must exist in the app; R91 (the paces
+  adapting to a hard set) is only the three passes; R96's pop-up for an edit that cannot be computed in reasonable time
+  is not shown (an edit is never refused for its cost). Each changes if the user reads them as required.
+- **R94, the probability finder** ✅. `ModeProbability` fits `ruleline.ProbabilityFinder` on the account's mode
+  transitions (its no-screen stretches over a month) and learns each mode's usual length; after a flip, the re-plan
+  waits `(1 − q)` of that length (at most two hours), so at a low `q` a line flipping back and forth costs one run
+  (`SchedulerDomain.flipReplanDueMillis`). How the finder helps is not defined by R94 (C23). `ModeProbabilityTest`.
 
 **Satisfied under one reading:**
 

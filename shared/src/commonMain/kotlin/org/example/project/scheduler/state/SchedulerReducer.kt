@@ -740,6 +740,15 @@ object SchedulerReducer {
                         if (weight == it.minimumTimeWeight) it else it.copy(minimumTimeWeight = weight)
                     }
                 }
+            is SchedulerIntent.SetUserRules -> {
+                val text = intent.text.trim().let { if (it.isEmpty()) "" else it + '\n' }
+                val refused = if (text == state.userRules) null else org.example.project.scheduler.domain.UserRules.check(state, text)
+                if (refused != null) {
+                    state.copy(categoryRuleError = refused)
+                } else {
+                    settingsUnit(state, "Rules") { if (it.userRules == text) it else it.copy(userRules = text) }
+                }
+            }
             is SchedulerIntent.SetDatabaseLimits ->
                 settingsUnit(state, "Memory limits", coalesceKey = "setting/memory-limits") {
                     it.copy(

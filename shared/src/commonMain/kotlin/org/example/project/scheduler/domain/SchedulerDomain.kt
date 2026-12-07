@@ -2232,14 +2232,28 @@ object SchedulerDomain {
      * flapping between the mode classes never keeps the big scheduler busy more than `q` of the time — no sooner than the
      * last run from scratch's own work ([lastRunWorkMillis], ended at [lastRunEndedAtMillis]) times `(1−q)/q` after it
      * ended. Never later than [FLIP_REPLAN_MAX_MILLIS] after the flip: the script always asks again.
+     *
+     * R94, the probability finder ([ModeProbability]): [usualModeLengthMillis] is how long the mode flipped into usually
+     * lasts, learned from the account's mode transitions. The run waits `(1 − q)` of it after the flip, so with a low `q`
+     * it is spent once the new mode is likely to hold rather than on a mode about to flip back; at `q = 1` it waits nothing.
      */
-    fun flipReplanDueMillis(flipAtMillis: Long, q: Double, lastRunEndedAtMillis: Long?, lastRunWorkMillis: Long): Long {
-        val byFlip = flipAtMillis + flipReplanDelayMillis(q)
-        if (lastRunEndedAtMillis == null || lastRunWorkMillis <= 0L) return byFlip
+    fun flipReplanDueMillis(
+        flipAtMillis: Long,
+        q: Double,
+        lastRunEndedAtMillis: Long?,
+        lastRunWorkMillis: Long,
+        usualModeLengthMillis: Long? = null,
+    ): Long {
         val share = if (q.isNaN()) 0.0 else q.coerceIn(0.0, 1.0)
+        val byFlip = flipAtMillis + flipReplanDelayMillis(q)
+        val byFinder =
+            usualModeLengthMillis?.takeIf { it > 0L }
+                ?.let { minOf(flipAtMillis + (it * (1.0 - share)).toLong(), flipAtMillis + FLIP_REPLAN_MAX_MILLIS) }
+                ?: byFlip
+        if (lastRunEndedAtMillis == null || lastRunWorkMillis <= 0L) return maxOf(byFlip, byFinder)
         val rest = if (share <= 0.0) FLIP_REPLAN_MAX_MILLIS else (lastRunWorkMillis * (1.0 - share) / share).toLong()
         val byDuty = minOf(lastRunEndedAtMillis + rest, flipAtMillis + FLIP_REPLAN_MAX_MILLIS)
-        return maxOf(byFlip, byDuty)
+        return maxOf(byFlip, byDuty, byFinder)
     }
 
     /** The scale of [flipReplanDelayMillis]: five minutes at `q = 0.5`. */
@@ -3165,12 +3179,18 @@ object SchedulerDomain {
         val standing =
             panels.filterNot { (it.sleep && it.id.startsWith("sleep/")) || it.id.startsWith(BEFORE_BED_PANEL_ID_PREFIX) }
         val live = liveRest?.takeUnless { it.ongoing && mode == DynamicPeriods.MODE_AT_SCREEN }
-        val periods =
+        val base =
             restrictivePeriodsOf(standing, state.periodKindConfig) +
                 projectedSleepPeriods(state, nowMillis, maxOf(nowMillis, untilMillis), timeZone) +
                 listOfNotNull(liveRestPeriod(live)) +
                 observedNoScreenPeriods(noScreenEvidence) +
                 breakRefusals(panels, state.tasks)
+        // The user's rules hold with the default ones (R43): what they place is on the line the machine reads, with the
+        // companions its kind carries, as a period drawn there would be.
+        val ruled =
+            if (state.userRules.isBlank()) emptyList()
+            else UserRules.outputs(state, userRulesItems(state, panels, base, nowMillis, untilMillis), nowMillis, untilMillis, mode).periods
+        val periods = if (ruled.isEmpty()) base else base + ruled + companionPeriods(ruled, state.periodKindConfig)
         return BreakEnvironment(periods, preplacedBlocks(panels), tasks, frozen)
     }
 
@@ -6085,16 +6105,34 @@ object SchedulerDomain {
         // Only the fill itself is measured: describing it is a diagnostic the two plan reductions ask for,
         // and folding its cost into `scheduler.fillSchedule` would misreport what a re-plan costs a user
         // (CLAUDE.md — the section is how the re-plan cost is checked rather than assumed).
+        fun fillOnce(planned: List<TaskPanel>): List<TaskPanel> =
+            fillScheduleUninstrumented(
+                state, nowMillis, timeZone, liveRest, noScreenEvidence, horizonMillis,
+                keepExistingUntilMillis, tpMode, if (rulesSink == null) null else ({ ruleState = it }), cycleSink,
+                adoptedPlacements, adoptedCycle, searchBudget = searchBudget, extraSeeds = extraSeeds,
+                searchSink = searchSink, repeatBeyondMillis = repeatBeyondMillis, frozenBreaks = frozenBreaks,
+                idleSink = idleSink, unrollOnly = unrollOnly, instant = instant,
+                noPast = noPast, lineBranches = lineBranches, userRulesPlanned = planned,
+            )
         val panels =
             Perf.measure("scheduler.fillSchedule") {
-                fillScheduleUninstrumented(
-                    state, nowMillis, timeZone, liveRest, noScreenEvidence, horizonMillis,
-                    keepExistingUntilMillis, tpMode, if (rulesSink == null) null else ({ ruleState = it }), cycleSink,
-                    adoptedPlacements, adoptedCycle, searchBudget = searchBudget, extraSeeds = extraSeeds,
-                    searchSink = searchSink, repeatBeyondMillis = repeatBeyondMillis, frozenBreaks = frozenBreaks,
-                    idleSink = idleSink, unrollOnly = unrollOnly, instant = instant,
-                    noPast = noPast, lineBranches = lineBranches,
-                )
+                var out = fillOnce(emptyList())
+                // The user's rules hold all at once (R43): they also read what the plan placed. Each pass reads the
+                // plan the last one returned, until what the rules require of it stops moving ([USER_RULES_PASSES]:
+                // C32, the user's rules run unoptimized). An account without any does one pass, as it always did.
+                if (state.userRules.isNotBlank()) {
+                    for (pass in 1 until USER_RULES_PASSES) {
+                        val planned = out.filter { it.auto && it.taskId != null && !it.isRestrictivePeriod && it.endEpochMillis > nowMillis }
+                        val next = fillOnce(planned)
+                        if (next.map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) } ==
+                            out.map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) }
+                        ) {
+                            break
+                        }
+                        out = next
+                    }
+                }
+                out
             }
         // The returned set of rules is read off what the fill RETURNED, here, rather than collected inside
         // it: the fill has several exits and a rule list assembled at one of them would be a second, partial
@@ -6563,6 +6601,49 @@ object SchedulerDomain {
      * on every one of its exits — CLAUDE.md's rule is that a re-plan happens on a rule change and never on a
      * tick, and this section is how that is checked rather than assumed.
      */
+    /** How many times a fill may read the user's rules on the plan it made ([fillSchedule]). */
+    const val USER_RULES_PASSES: Int = 3
+
+    /** How far back the user's rules read the line: a day, so `l` of what crosses the chip is found. */
+    private const val USER_RULES_LOOKBACK_MILLIS: Long = 24L * 60 * 60 * 1000
+
+    /**
+     * The line as the user's rules read it ([UserRules.Item]): the task blocks (by their task's title) and the periods
+     * (by their element's name) over a day back to [untilMillis]. A "no B" a removal left is the user's `no "B"`.
+     */
+    private fun userRulesItems(
+        state: SchedulerState,
+        panels: List<TaskPanel>,
+        periods: List<RestrictivePeriod>,
+        nowMillis: Long,
+        untilMillis: Long,
+    ): List<UserRules.Item> {
+        val from = nowMillis - USER_RULES_LOOKBACK_MILLIS
+        val out = ArrayList<UserRules.Item>()
+        for (panel in panels) {
+            val id = panel.taskId ?: continue
+            if (panel.isRestrictivePeriod || panel.chore || panel.endEpochMillis <= from || panel.startEpochMillis >= untilMillis) continue
+            val title = state.tasks[id]?.title ?: continue
+            out += UserRules.Item(title, panel.startEpochMillis, panel.endEpochMillis, usersEdit = isUsersEdit(panel))
+        }
+        for (p in periods) {
+            if (p.endMillis <= from || p.startMillis >= untilMillis) continue
+            val refusedTask = PeriodKinds.refusedTaskOf(p.kind)
+            val refusedPeriod = PeriodKinds.refusedPeriodOf(p.kind)
+            out +=
+                when {
+                    refusedTask != null -> {
+                        val title = state.tasks[org.example.project.scheduler.model.TaskId(refusedTask)]?.title ?: continue
+                        UserRules.Item(title, p.startMillis, p.endMillis, usersEdit = true, present = false)
+                    }
+                    refusedPeriod != null ->
+                        UserRules.Item(UserRules.elementOfKind(refusedPeriod), p.startMillis, p.endMillis, usersEdit = true, present = false)
+                    else -> UserRules.Item(UserRules.elementOfKind(p.kind), p.startMillis, p.endMillis, usersEdit = p.manual)
+                }
+        }
+        return out.sortedWith(compareBy({ it.startMillis }, { it.element }, { it.endMillis }))
+    }
+
     private fun fillScheduleUninstrumented(
         stateIn: SchedulerState,
         nowMillis: Long,
@@ -6588,6 +6669,8 @@ object SchedulerDomain {
         idleSink: ((List<TaskTimeRange>) -> Unit)? = null,
         noPast: Boolean = false,
         lineBranches: Boolean = true,
+        /** The runs the last pass planned, for the user's rules to read ([UserRules]); empty on the first. */
+        userRulesPlanned: List<TaskPanel> = emptyList(),
     ): List<TaskPanel> {
         val horizon = maxOf(horizonMillis, nowMillis)
         // `docs/scheduler/scheduler_requirements.md`: the pre-placed tasks and restrictive periods can be in infinite patterns.
@@ -6833,13 +6916,19 @@ object SchedulerDomain {
                         ),
                     )
             }
+        // The user's rules (`UserRules`): read on the line as this fill sees it, what they require joins the periods and
+        // the pre-placed blocks — the generated script's, laid again at every plan, never stored.
+        val userRuleOutputs =
+            if (state.userRules.isBlank()) UserRules.Outputs()
+            else UserRules.outputs(state, userRulesItems(state, kept + userRulesPlanned, periodOwn, nowMillis, searchEnd), nowMillis, searchEnd, tpMode)
+        val periodOwnAndRules = periodOwn + userRuleOutputs.periods
         val standingRestrictions =
             (
-                periodOwn +
+                periodOwnAndRules +
                     // The companions each period's kind carries, and — the layers' own definition — a
                     // computer-layer period overlapping a phone-layer one IS a no-screen period. Taken in the one
                     // place ([companionPeriods]).
-                    companionPeriods(periodOwn, state.periodKindConfig)
+                    companionPeriods(periodOwnAndRules, state.periodKindConfig)
                 ).filter { it.kind.isNotEmpty() && it.endMillis > it.startMillis }
         // **mode 1**: the line is at a screen, so a
         // period saying nobody is does not cover it — it gives up everything from the line to its own end
@@ -6888,6 +6977,7 @@ object SchedulerDomain {
                 .filter { isSchedulerFixed(it) && !it.chore && !it.isRestrictivePeriod }
                 .filter { it.endEpochMillis > scoreFrom && it.startEpochMillis < searchEnd }
                 .map { PlanBlock(it.taskId, it.startEpochMillis, it.endEpochMillis) }
+                .plus(userRuleOutputs.blocks.asSequence())
                 .filter { it.endMillis > it.startMillis }
                 .sortedBy { it.startMillis }
                 .toList()
@@ -7286,6 +7376,8 @@ object SchedulerDomain {
         // The balance of the score's two criteria: another balance is another best plan (an account at the default
         // hashes as it always did).
         if (state.minimumTimeWeight != DEFAULT_MINIMUM_TIME_WEIGHT) result = 31 * result + state.minimumTimeWeight.hashCode()
+        // The user's rules: another set is another plan (an account without any hashes as it always did).
+        if (state.userRules.isNotBlank()) result = 31 * result + state.userRules.hashCode()
         return result
     }
 

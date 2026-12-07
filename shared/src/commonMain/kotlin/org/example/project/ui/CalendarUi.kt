@@ -1915,6 +1915,8 @@ class MenuControlHost(
     val onSetDisplayMode: (CalendarDisplayMode) -> Unit,
     val onSetPlanTimeLimit: (Double?) -> Unit,
     val onSetMinimumTimeWeight: (Double) -> Unit,
+    /** The user's rules ([MenuControl.UserRules]). */
+    val onSetUserRules: (String) -> Unit = {},
     val onSetSleepSchedule: (org.example.project.scheduler.model.SleepSchedule) -> Unit,
     val onSetSoundVolume: (Double) -> Unit,
     /** User rule 2026-10-18: every sound of the app off on this device, or back on. */
@@ -2007,6 +2009,7 @@ internal fun MenuControlItem(control: MenuControl, title: String?, host: MenuCon
         MenuControl.CalendarDisplay -> CalendarDisplayModeField(host.displayMode, host.onSetDisplayMode, label = title ?: control.title)
         MenuControl.PlanTimeLimit -> PlanResourcesField(host.state.planResources, host.onSetPlanTimeLimit, label = title ?: control.title)
         MenuControl.MinimumTimeWeight -> MinimumTimeWeightField(host.state.minimumTimeWeight, host.onSetMinimumTimeWeight, label = title ?: control.title)
+        MenuControl.UserRules -> UserRulesField(host.state.userRules, host.onSetUserRules, label = title ?: control.title)
         MenuControl.SleepSchedule ->
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(title ?: control.title, style = MaterialTheme.typography.labelMedium)
@@ -4560,6 +4563,41 @@ private fun MinimumTimeWeightField(weight: Double, onChange: (Double) -> Unit, l
             color = CalColors.muted,
             modifier = Modifier.padding(start = 4.dp),
         )
+    }
+}
+
+/**
+ * **The user's rules** (`docs/scheduler/scheduler_requirements.md` R25–R49, `UserRules`): the set written in the formal
+ * syntax, edited as text and applied by its button — never while it is typed, since a half-written rule does not
+ * parse. A set the app refuses is not applied: the notice says why, and the text stays as typed to be corrected.
+ */
+@Composable
+private fun UserRulesField(rules: String, onApply: (String) -> Unit, label: String = "Rules") {
+    var draft by remember { mutableStateOf(rules) }
+    // Written from elsewhere (another device, an undo): read it again.
+    var seen by remember { mutableStateOf(rules) }
+    if (seen != rules) {
+        seen = rules
+        draft = rules
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            singleLine = false,
+            minLines = 3,
+            label = { Text(label) },
+            modifier = Modifier.fillMaxWidth().leaveFocusOnOutsidePress(),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "One rule per line, as in docs/scheduler: - \"Gym\" → \"no screen\" on [l, l + 1h]",
+                style = MaterialTheme.typography.labelSmall,
+                color = CalColors.muted,
+                modifier = Modifier.weight(1f).padding(start = 4.dp),
+            )
+            TextButton(onClick = { onApply(draft) }, enabled = draft.trim() != rules.trim()) { Text("Apply") }
+        }
     }
 }
 

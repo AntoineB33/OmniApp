@@ -111,4 +111,12 @@ class FormalRulesTest {
         val repo = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "docs/scheduler").isDirectory }
         assertEquals(null, refusal(parseFormal(java.io.File(repo, "docs/scheduler/default_scheduler_rules.md").readText())))
     }
+
+    /** R37: `no "B"` is B 0% — a requirement of absence, reported even where nothing is there to take away. */
+    @Test
+    fun an_absence_a_rule_requires_is_reported() {
+        val res = run("- \"A\" → no \"B\" on [l + 1s, l + 2s]\n", listOf(TimedItem("A", Pos.of(0), Pos.of(1), hundred)))
+        assertEquals(listOf("B [1, 2]"), res.absent.map { "${it.kind} ${it.where}" })
+        assertEquals(emptyList(), res.placed.map { it.kind })
+    }
 }

@@ -1,0 +1,121 @@
+package org.example.project.spec
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.datetime.TimeZone
+import org.example.project.scheduler.domain.DynamicPeriods
+import org.example.project.scheduler.domain.SchedulerDomain
+import org.example.project.scheduler.domain.UserRules
+import org.example.project.scheduler.model.SleepSchedule
+import org.example.project.scheduler.persistence.SchedulerStateCodec
+import org.example.project.scheduler.state.SchedulerIntent
+import org.example.project.scheduler.state.SchedulerReducer
+import org.example.project.scheduler.state.SchedulerState
+
+/**
+ * The user gives rules in the formal syntax (`docs/scheduler/scheduler_requirements.md` R25–R49; user 2026-12-07:
+ * *"Any rule in syntax"*), and the plan obeys them (`UserRules`). C32: they run on the formal engine, the default rules
+ * on the hand-written one.
+ */
+class UserRulesTest {
+    private val day = 86_400_000L
+    private val h = 3_600_000L
+    private val t0 = 1_900_800_000_000L / day * day
+    private val now = t0 + 9 * h
+
+    private fun planned(state: SchedulerState): SchedulerState {
+        val env = SchedulerDomain.breakEnvironment(state, now, now + day, TimeZone.UTC)
+        val first = SchedulerDomain.stepScreenBreaks(state.screenBreaks, null, now, env.periods, DynamicPeriods.MODE_AT_SCREEN).record
+        SchedulerReducer.frozenScreenBreaks = { first }
+        SchedulerReducer.scheduleHorizonEndMillis = { it + day }
+        val zone = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+        return try {
+            SchedulerReducer.reduce(state, SchedulerIntent.RefreshSchedule(now, horizonCapMillis = now + day))
+        } finally {
+            SchedulerReducer.releaseEngineSeams()
+            java.util.TimeZone.setDefault(zone)
+        }
+    }
+
+    /** One task, "Work", and a kind of period of the user's, "gym", drawn on [now + 2 h, now + 3 h]. */
+    private fun account(): SchedulerState {
+        var state = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
+        state = SchedulerReducer.reduce(state, SchedulerIntent.SetCellTitle(state.lists[state.rootListId]!!.cellIds[0], "Work"))
+        state = SchedulerReducer.reduce(state, SchedulerIntent.AddPeriodKind("gym"))
+        return SchedulerReducer.reduce(state, SchedulerIntent.AddRestrictivePeriod("gym", now + 2 * h, now + 3 * h))
+    }
+
+    private fun workIn(state: SchedulerState, from: Long, until: Long) =
+        state.panels.filter { p -> state.tasks[p.taskId]?.title == "Work" && p.endEpochMillis > from && p.startEpochMillis < until }
+
+    @Test
+    fun a_rule_placing_a_period_plans_as_that_period_drawn() {
+        val rules = "- \"gym\" → \"no screen\" on [l + 1h, l + 2h]"
+        val state = SchedulerReducer.reduce(account(), SchedulerIntent.SetUserRules(rules))
+        assertNull(state.categoryRuleError)
+        assertEquals(rules + "\n", state.userRules)
+        // What the rule requires: "no screen" the hour after the gym.
+        val out = UserRules.outputs(state, listOf(UserRules.Item("gym", now + 2 * h, now + 3 * h, true)), now, now + day, DynamicPeriods.MODE_AT_SCREEN)
+        assertEquals(
+            listOf(Triple(org.example.project.scheduler.domain.PeriodKinds.NO_SCREEN, now + 3 * h, now + 4 * h)),
+            out.periods.map { Triple(it.kind, it.startMillis, it.endMillis) },
+        )
+        // The plan reads it as the same period drawn there (a line at a screen gives "no screen" ahead of it up as it
+        // gives up a drawn one: `SchedulerDomain.retractedAtLineSpans`).
+        val drawn =
+            SchedulerReducer.reduce(
+                account(),
+                SchedulerIntent.AddRestrictivePeriod(org.example.project.scheduler.domain.PeriodKinds.NO_SCREEN, now + 3 * h, now + 4 * h),
+            )
+        fun work(s: SchedulerState) = workIn(s, now, now + day).map { it.startEpochMillis to it.endEpochMillis }
+        assertEquals(work(planned(drawn)), work(planned(state)))
+    }
+
+    @Test
+    fun a_rule_refusing_a_task_keeps_that_task_out() {
+        val state = SchedulerReducer.reduce(account(), SchedulerIntent.SetUserRules("- \"gym\" → no \"Work\" on [l + 1h, l + 2h]"))
+        assertNull(state.categoryRuleError)
+        val with = planned(state)
+        assertEquals(emptyList(), workIn(with, now + 3 * h + 1, now + 4 * h - 1).map { "${it.startEpochMillis - now}..${it.endEpochMillis - now}" })
+    }
+
+    @Test
+    fun a_set_the_app_cannot_take_is_refused_with_a_notice_and_the_rules_stay() {
+        val base = SchedulerReducer.reduce(account(), SchedulerIntent.SetUserRules("- \"gym\" → no \"Work\""))
+        for (bad in listOf(
+            "- \"gym\" → → \"Work\"", // does not parse
+            "- \"gym\" → \"Swimming\"", // names an element the app cannot place
+            "- \"X\" → no \"gym\"\n- no \"X\" → no \"gym\"\n- no \"gym\" → \"Work\"\n- no \"gym\" → no \"Work\"", // R71: no line satisfies it
+        )) {
+            val after = SchedulerReducer.reduce(base, SchedulerIntent.SetUserRules(bad))
+            assertNotNull(after.categoryRuleError, "not refused: $bad")
+            assertEquals(base.userRules, after.userRules, "a refused set was stored: $bad")
+        }
+    }
+
+    @Test
+    fun the_rules_are_an_undoable_setting_saved_and_loaded() {
+        val state = SchedulerReducer.reduce(account(), SchedulerIntent.SetUserRules("- \"gym\" → no \"Work\""))
+        val loaded = SchedulerStateCodec.decode(SchedulerStateCodec.encode(state))!!
+        assertEquals(state.userRules, loaded.userRules)
+        val undone = SchedulerReducer.reduce(state, SchedulerIntent.Undo)
+        assertEquals("", undone.userRules)
+        // A payload written before the rules existed loads with none.
+        val old = SchedulerStateCodec.encode(account())
+        assertTrue("userRules" !in old || "\"userRules\":\"\"" in old)
+        assertEquals("", SchedulerStateCodec.decode(old.replace(",\"userRules\":\"\"", ""))!!.userRules)
+    }
+
+    @Test
+    fun the_spec_names_of_the_screen_elements_are_the_apps_kinds() {
+        val state = account()
+        assertEquals(org.example.project.scheduler.domain.PeriodKinds.BREAK_5MIN, UserRules.kindOfElement(state, "5min break"))
+        assertEquals(org.example.project.scheduler.domain.PeriodKinds.BEFORE_BED, UserRules.kindOfElement(state, "1h before bed"))
+        assertEquals("gym", UserRules.kindOfElement(state, "gym"))
+        assertNull(UserRules.kindOfElement(state, "Swimming"))
+    }
+}

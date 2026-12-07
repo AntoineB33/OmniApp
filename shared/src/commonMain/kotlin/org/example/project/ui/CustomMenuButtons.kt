@@ -197,6 +197,8 @@ enum class MenuControl(val title: String) {
     CalendarDisplay("Display"),
     PlanTimeLimit("Allocated resources (q)"),
     MinimumTimeWeight("Minimum time weight"),
+    /** The user's rules in the formal syntax (`UserRules`): a text, applied with its button, refused with a notice. */
+    UserRules("Rules"),
     SleepSchedule("Sleep"),
     SoundVolume("Global volume"),
     /** Where the Claude Code logs are read from (user rule 2026-10-18) — the Claude Code logs page's menu has it. */

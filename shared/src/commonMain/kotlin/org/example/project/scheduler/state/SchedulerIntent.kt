@@ -1236,6 +1236,13 @@ sealed interface SchedulerIntent {
     data class SetMinimumTimeWeight(val weight: Double) : SchedulerIntent
 
     /**
+     * The user's rules in the formal syntax ([SchedulerState.userRules], `UserRules`). A set the app refuses (R71: it
+     * does not parse, names an element the app cannot place, or no line satisfies it) is not stored: the rules stay as
+     * they were and the notice says why ([SchedulerState.categoryRuleError], the one notice of a refused edit).
+     */
+    data class SetUserRules(val text: String) : SchedulerIntent
+
+    /**
      * User rule 2026-11-03: the memory limits of the Settings page — the project database's (an account setting, synced,
      * clamped to a tenth of the free tier) and this device's (this device's setting). A null leaves that one as it is.
      */

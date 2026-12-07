@@ -11,8 +11,8 @@ A port of `C:\code\line_manager\scripts` (the requirements' whole model), layer 
 `modes.py`, `Script.kt` = `script.py`, `ScriptText.kt` = `script_text.py`, `Watch.kt` = `watch.py`, `Score.kt` = `score.py`, `ScoreSearch.kt` = `score_search.py`, `RatioPlan.kt` =
 `ratio_plan.py`, `Instant.kt` = `instant.py`, `Pace.kt` = `pace.py`, `Probability.kt` = `probability.py`, `Generator.kt` =
 `generator.py`, `Simulation.kt` = `simulation.py`, `Timed.kt` = `timed.py` (the default rules' formal syntax, `docs/scheduler/default_scheduler_rules.md`); `PyNum.kt` and `PyRandom.kt` are Python's numbers and `random`. Plan and order: `docs/adr/0018-the-line-is-the-reduction-of-its-edits.md`
-§ *2026-11-28*. The app reaches it only through `domain/RuleEngineBridge.kt` (an optional seed of the fill, off, and
-`RuleEngineShadowTest`).
+§ *2026-11-28*. The app reaches it through `domain/UserRules.kt` (the user's rules, read before every plan and by the break
+machine) and `domain/RuleEngineBridge.kt` (an optional seed of the fill, off, and `RuleEngineShadowTest`).
 
 **The reference is gone (user, 2026-12-07: `C:\code\line_manager` deleted).** This directory is now the engine itself,
 judged against `docs/scheduler/` only. The golden files stay as regression tests of what was ported and can no longer be

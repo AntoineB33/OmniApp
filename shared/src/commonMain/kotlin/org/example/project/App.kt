@@ -4867,6 +4867,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         },
                         onSetDatabaseLimits = { server, device -> vm.dispatch(inMenu(SchedulerIntent.SetDatabaseLimits(server, device))) },
                         onSetMinimumTimeWeight = { vm.dispatch(inMenu(SchedulerIntent.SetMinimumTimeWeight(it))) },
+                        onSetUserRules = { vm.dispatch(inMenu(SchedulerIntent.SetUserRules(it))) },
                         onSetSleepSchedule = { vm.dispatch(inMenu(SchedulerIntent.SetSleepSchedule(it, today.toEpochDays().toLong()))) },
                         onSetSoundVolume = { vm.dispatch(inMenu(SchedulerIntent.SetSoundVolume(it))) },
                         claudeLogs = claudeLogs,

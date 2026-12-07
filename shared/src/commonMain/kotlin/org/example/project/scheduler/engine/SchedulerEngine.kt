@@ -2800,7 +2800,7 @@ class SchedulerEngine(
             val live = planTpModeNow(landingMillis)
             if (SchedulerDomain.tpModeFlipChangesPlan(heldPlanMode, live)) {
                 layHeldModePlan(landingMillis, heldPlanMode, live)
-                armFlipReplan()
+                armFlipReplan(live)
             }
             heldPlanMode = live
             lastRescheduleMillis = landingMillis
@@ -3967,7 +3967,7 @@ class SchedulerEngine(
                 // Only an arrival in mode 1 or 2 under the other's plan changes it: a switch to mode 3 changes nothing
                 // (user rule 2026-10-08), and so does coming back from it into the mode the plan is for.
                 if (from == null || !planFlipPending) return@collect
-                switchTpModePlan()
+                switchTpModePlan(mode)
             }
     }
 
@@ -3980,7 +3980,7 @@ class SchedulerEngine(
      * (user rule 2026-11-18, [SchedulerIntent.SwitchTpMode]): the flip LAYS it — re-planning here rewrote a schedule
      * already published as definitive with a search whose answer depends on the time it is given.
      */
-    private fun switchTpModePlan() {
+    private fun switchTpModePlan(mode: Int) {
         val now = clock.nowMillis()
         if (!vm.state.value.automaticSchedule) {
             requestReschedule(now, local = true)
@@ -3988,7 +3988,7 @@ class SchedulerEngine(
         }
         lastRescheduleMillis = now
         scope.launch { runPlan(SchedulerIntent.SwitchTpMode(now)) }
-        armFlipReplan()
+        armFlipReplan(mode)
     }
 
     /** The wait after a flip before the big scheduler runs again ([armFlipReplan]); null when none is armed. */
@@ -4001,9 +4001,12 @@ class SchedulerEngine(
      * since the last run arms the wait and later flips do not push it back: a line flapping between the classes still
      * gets its run. Any re-plan from scratch that starts meanwhile answers it ([dispatchProgressivePlan] disarms it).
      */
-    private fun armFlipReplan() {
+    private fun armFlipReplan(mode: Int) {
         if (flipReplan?.isActive == true) return
-        val due = SchedulerDomain.flipReplanDueMillis(clock.nowMillis(), vm.state.value.planQ(), lastRunEndedAtMillis, lastRunWorkMillis)
+        val now = clock.nowMillis()
+        // R94: how long the mode flipped into usually lasts, from the account's own transitions ([ModeProbability]).
+        val usual = org.example.project.scheduler.domain.ModeProbability.usualLengthMillis(_noScreenEvidence.value, now, mode)
+        val due = SchedulerDomain.flipReplanDueMillis(now, vm.state.value.planQ(), lastRunEndedAtMillis, lastRunWorkMillis, usual)
         flipReplan = scope.launch {
             while (clock.nowMillis() < due) sleepUntil(due)
             flipReplan = null

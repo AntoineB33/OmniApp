@@ -730,6 +730,7 @@ object SchedulerStateCodec {
             shortcutBindings = shortcutBindings.toPersistedRows(),
             // `side-dev/README.md`: the kinds of restrictive period this account has defined.
             periodKinds = periodKinds,
+            userRules = userRules,
             // The period edit window's overrides, one entry per kind (so one sync row per kind), sorted by kind so
             // one setting has exactly one encoding. `folded` says the kind's companions are in the rules below.
             periodKindStyles =
@@ -1484,6 +1485,7 @@ object SchedulerStateCodec {
             // and a payload holding one would otherwise pass `isUserDefined` and turn into an account-defined
             // kind that duplicates a built-in.
             periodKinds = decodedPeriodKinds(),
+            userRules = userRules,
             // A payload written before the period edit window had these holds none: every kind at its default.
             // Heals what an older or hand-edited payload may hold — a style for a kind the account does not
             // have, a companion naming one, a kind named as its own companion, a drawing this build does not
@@ -1999,6 +2001,8 @@ private data class PersistedState(
     val shortcutBindings: List<PersistedShortcutBinding> = emptyList(),
     // `side-dev/README.md` § Restrictive Period: the account's own period kinds; absent ⇒ none.
     val periodKinds: List<String> = emptyList(),
+    // The user's rules in the formal syntax (2026-12-07): none for a payload written before them.
+    val userRules: String = "",
     // The period edit window's companions + drawing per kind (overrides only); absent ⇒ every kind at its default.
     val periodKindStyles: List<PersistedPeriodKindStyle> = emptyList(),
     // The period edit window's combination rules; absent ⇒ the defaults (every payload written before 2026-09-30).
@@ -3672,6 +3676,7 @@ internal object SettingEntries {
             put("automaticSchedule", s.automaticSchedule.toString())
             put("soundVolume", s.soundVolume.toString())
             put("minimumTimeWeight", s.minimumTimeWeight.toString())
+            put("userRules", s.userRules)
             put("serverDatabaseLimitBytes", s.serverDatabaseLimitBytes.toString())
             put("deviceDatabaseLimitBytes", s.deviceDatabaseLimitBytes.toString())
             put("soundMuted", s.soundMuted.toString())
@@ -3754,6 +3759,7 @@ internal object SettingEntries {
             "automaticSchedule" -> s.copy(automaticSchedule = value.toBoolean())
             "soundVolume" -> s.copy(soundVolume = value.toDouble())
             "minimumTimeWeight" -> s.copy(minimumTimeWeight = value.toDouble())
+            "userRules" -> s.copy(userRules = value)
             "serverDatabaseLimitBytes" ->
                 s.copy(serverDatabaseLimitBytes = org.example.project.scheduler.domain.ServerBudget.serverLimitOf(value.toLong()))
             "deviceDatabaseLimitBytes" ->

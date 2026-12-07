@@ -1361,6 +1361,15 @@ data class SchedulerState(
      */
     val periodKinds: List<String> = emptyList(),
     /**
+     * **The user's rules** (`docs/scheduler/scheduler_requirements.md` R25–R49; `default_scheduler_rules.md`'s
+     * `given: TreeRules, rules`): a set of rules written in the formal syntax, read by the formal engine before every
+     * plan ([org.example.project.scheduler.domain.UserRules]). Empty: none. Only a set the app accepts is ever stored
+     * (R71: an impossible set is refused).
+     *
+     * Authoritative user-authored data: persisted, synced, an account setting and an Undo/Redo unit (`SettingsDelta`).
+     */
+    val userRules: String = "",
+    /**
      * The **period edit window**'s per-kind setting: the **drawing** it wears on the calendar
      * ([org.example.project.scheduler.domain.PeriodKindStyle]). OVERRIDES only, like [shortcutBindings]: a kind
      * absent here is at [PeriodKinds.defaultStyle], so a built-in kind nobody edited costs nothing. Read it

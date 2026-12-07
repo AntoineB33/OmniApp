@@ -1595,7 +1595,17 @@ data class Contradiction(val label: String, val kind: String, val where: Interva
 
 data class TimedDecision(val label: String, val l: Pos, val r: Pos, val due: Pos)
 
-data class TimedResult(val line: TimedLine, val placed: List<Placed>, val contradictions: List<Contradiction>, val decisions: List<TimedDecision>)
+data class TimedResult(
+    val line: TimedLine,
+    val placed: List<Placed>,
+    val contradictions: List<Contradiction>,
+    val decisions: List<TimedDecision>,
+    /**
+     * Where a rule requires an element ABSENT (`no "B"`, B 0%): what a planner reading the result must keep out. [placed]
+     * holds only what is present; an absence on a line that holds nothing there changes no position of [line].
+     */
+    val absent: List<Placed> = emptyList(),
+)
 
 private data class Instance(val rule: Int, val l: Pos, val r: Pos)
 
@@ -1625,6 +1635,9 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
 
     var placed = ArrayList<Placement>()
     var contradictions = ArrayList<Contradiction>()
+
+    /** The scheduling rules' `no "B"` requirements ([TimedResult.absent]). */
+    private var absences = ArrayList<Placed>()
     var decisions = ArrayList<TimedDecision>()
 
     /** Instances whose reason the whole line does not keep ([run]). */
@@ -2242,6 +2255,7 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
             placed = ArrayList()
             contradictions = ArrayList()
             decisions = ArrayList()
+            absences = ArrayList()
             val instances = sweep()
             val vals = line()
             val lost = HashSet<Instance>()
@@ -2268,8 +2282,9 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
 
     /** The line the sweep gives with these instances vetoed (the evaluator's own state kept). */
     private fun lineVetoing(veto: Set<Instance>): TimedLine {
-        val kept = listOf(placed, contradictions, decisions, vetoed)
+        val kept = listOf(placed, contradictions, decisions, vetoed, absences)
         placed = ArrayList()
+        absences = ArrayList()
         contradictions = ArrayList()
         decisions = ArrayList()
         vetoed = HashSet(veto)
@@ -2283,6 +2298,7 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
                 contradictions = kept[1] as ArrayList<Contradiction>
                 decisions = kept[2] as ArrayList<TimedDecision>
                 vetoed = kept[3] as HashSet<Instance>
+                absences = kept[4] as ArrayList<Placed>
             }
         }
     }
@@ -2342,6 +2358,7 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
                 if (o.value.sign == 0) {
                     val bad = o.where and present(vals, o.kind)
                     if (bad.isNotEmpty()) contradictions.add(Contradiction(rule.label, o.kind, bad))
+                    absences.add(Placed(rule.label, o.kind, o.value, o.where))
                     continue
                 }
                 if (!o.clipped) {
@@ -2360,11 +2377,13 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
         val out = placed.map { Placed(it.label, it.kind, it.value, it.where) }.toMutableList()
         var base: TimedLine = LinkedHashMap(baseLine)
         for (p in placed) base = addOn(base, p.kind, p.value, p.where).first
+        val absent = ArrayList(absences)
         for (rule in closureRules) {
             val got = LinkedHashMap<Pair<String, Rational>, IntervalSet>()
             for (comp in closureComps(rule, line)) {
                 for (o in execute(rule.rhs, env(comp), line, comp, rule)) {
                     if (o.value.sign != 0) got[o.kind to o.value] = (got[o.kind to o.value] ?: NONE_SET) or o.where
+                    else if (o.where.isNotEmpty()) absent.add(Placed(rule.label, o.kind, o.value, o.where))
                 }
             }
             for ((kv, s0) in got) {
@@ -2372,7 +2391,7 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
                 if (s.isNotEmpty()) out.add(Placed(rule.label, kv.first, kv.second, s))
             }
         }
-        return TimedResult(line, out, contradictions, decisions)
+        return TimedResult(line, out, contradictions, decisions, absent)
     }
 
     private fun before(a: Triple<Pos, Int, Pos>, b: Triple<Pos, Int, Pos>): Boolean {

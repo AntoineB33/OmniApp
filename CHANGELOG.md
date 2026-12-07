@@ -11,6 +11,28 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### The user gives rules in the formal syntax, and the plan obeys them — 2026-12-07
+
+R25–R49, R53–R61, R64, R66, R71 (user 2026-12-07: *"Any rule in syntax"*). The calendar's settings have a **Rules** field
+(`MenuControl.UserRules`): a set written as `docs/scheduler/` writes rules, applied by its button
+(`SchedulerIntent.SetUserRules`). Stored in `SchedulerState.userRules`, an account setting: persisted, synced as its own
+field row (no migration), an Undo/Redo unit; a payload without it loads with none. A set the app cannot take is refused
+and the rules stay as they were, with the notice of a refused edit (`categoryRuleError`): it does not parse, it names an
+element that is neither a task's title nor a period kind, or no line satisfies it (`ruleline.refusal`, R71).
+
+`consequences.md` C32: the default rules stay on the hand-written engine, the user's run on the formal one
+(`UserRules`, unoptimized). Before every plan, and for the break machine, the user's rules are read against the line —
+the user's blocks and removals as claims (R96), the periods, the planned runs, the chip in its mode — and what they
+require is handed over in the forms the planner already reads: a period of a kind, a "no B" period for `no "B"` (the one
+a removal leaves), a pre-placed block for a task. The fill reads the rules again on the plan it made, up to three passes,
+until it stops moving (R43). Never stored: laid again at every plan. The engine now reports absences too
+(`TimedResult.absent`): a `no "B"` on a line with no B there changed nothing it returned. Re-plans on a change of the
+rules (`schedulingSignature`). `UserRulesTest`, `FormalRulesTest.an_absence_a_rule_requires_is_reported`.
+
+Not covered: an element a rule names must exist in the app (a task title or a period kind); the user's rules read the
+breaks only where the fill hands them in (the break machine reads the rules' periods, not the reverse); `ruleline`'s
+paces do not adapt to a hard set (R91) beyond the three passes.
+
 ### This device's memory limit is applied — 2026-12-07
 
 R117 (*"To not hit memory limits, information gets deteriorated or removed, starting from the most useless data"*). The
