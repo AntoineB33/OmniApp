@@ -885,6 +885,24 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   reduced), `ScheduleStalenessRuleTest` that the engine still runs for a rewritten record, and `startupCheck` makes
   the edits — the typed start of a night included — on the copy of the release DB with the edit itself holding the UI thread ≤ 1 s (10–90 ms measured alone) and what it sets off ≤ 1.5 s afterwards.
 
+### The run's snapshot
+
+- **A RUN OF THE BIG SCHEDULER PLANS ON A SNAPSHOT; ITS STEPS ARE LAID ON THE LIVE STATE** (requirements, 2026-12-07:
+  *"When the rules generator starts, it takes a snapshot of the current state of the line and the chip's position, and
+  uses it to compute the generated script"* and *"when a new generated script is published, it is applied and doesn't
+  revert the display"*; `RunSnapshotTest`). The instant scheduler's ten seconds are laid on the live state (an
+  instantaneous calculation). Then `SchedulerEngine.StoredPlan.takeSnapshot` keeps the state, the chip (the clock
+  then) and what the reducer's seams said of the line (`SchedulerIntent.PlanLine`: the live rest, the no-screen
+  evidence, the banked breaks, the mode). Every step is an `ExtendSchedule` asked at that chip, with that line, reduced
+  on the snapshot off the live state; what it changed of the generated panels (`isRegeneratedPanel`) is published by
+  `SchedulerIntent.PublishPlanStep`: from the clock on only (a panel it took away keeps what the chip lived of it), never
+  over a generated panel the live state keeps (cut around it), the cycle and idle stretches the step's. Records banked,
+  device state and time passing during a run reach none of its steps; a change of the rules abandons the run.
+  - **A program sleep takes the snapshot again** where the line lands (R81: the run resumes on the line it landed on).
+  - **The held input** (a block held on the calendar) was already a copy, and is unchanged.
+  - Until 2026-12-07 each step read `vm.state.value` and the clock, and was reduced against the live state inside the
+    compare-and-set, so a lost race searched again against the newer state.
+
 ### The rule state is the question; the set of rules is the answer
 
 `docs/scheduler/scheduler_requirements.md` names two different things and they must never be reported under one name:

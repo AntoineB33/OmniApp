@@ -11,6 +11,13 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### A run of the scheduler plans on a snapshot — 2026-12-07
+
+R115. Once the instant ten seconds are laid, a run keeps a snapshot of the state, the chip and the line's seams, and
+asks every step at that chip, reduced off the live state; `SchedulerIntent.PublishPlanStep` lays what a step changed of
+the generated panels from the clock on, never over the live line's own. Before, each step re-read the live state and the
+clock and was reduced inside the compare-and-set. A program sleep takes the snapshot again. `RunSnapshotTest`.
+
 ### An unpinned period is not blue and the plan removes it — 2026-12-06
 
 `calendar_requirements.md` K3 for periods. A period's existence pin is now `TaskPanel.periodUnpinned`, persisted in

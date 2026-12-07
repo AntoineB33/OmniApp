@@ -415,6 +415,8 @@ class TaskSchedulerViewModel(
             // Materializes more of the SAME plan as the horizon rolls (see SchedulerIntent.ExtendSchedule) —
             // derived panels only, exactly like the two above.
             is SchedulerIntent.ExtendSchedule,
+            // A step a run found on its snapshot, laid on the live state — derived panels, like the extension it is.
+            is SchedulerIntent.PublishPlanStep,
             // Another device's answer to the same rules — derived panels, exactly like a local re-plan.
             is SchedulerIntent.AdoptScheduleRules,
             // The rules already found for the other mode class, laid at a flip — derived panels, like a re-plan.

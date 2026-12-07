@@ -711,9 +711,10 @@ object SchedulerReducer {
                 abandonable(state) {
                     reduceExtendSchedule(
                         state, intent.nowMillis, intent.horizonCapMillis, intent.searchMillis, intent.generation,
-                        intent.seeds, intent.unrollOnly,
+                        intent.seeds, intent.unrollOnly, intent.line,
                     )
                 }
+            is SchedulerIntent.PublishPlanStep -> reducePublishPlanStep(state, intent)
             is SchedulerIntent.AdoptScheduleRules -> reduceAdoptScheduleRules(state, intent)
             is SchedulerIntent.SwitchTpMode -> reduceSwitchTpMode(state, intent.nowMillis, intent.untilMillis)
             is SchedulerIntent.AdvanceSchedule ->
@@ -4280,13 +4281,16 @@ object SchedulerReducer {
         generation: Long = 0L,
         seeds: List<List<RulePlacement>> = emptyList(),
         unrollOnly: Boolean = false,
+        line: SchedulerIntent.PlanLine? = null,
     ): SchedulerState {
         if (abandoned(generation)) throw PlanAbandoned()
-        val advanced = commitRecordChanges(state, advanceSchedule(state, nowMillis, noScreenEvidence()))
+        // A run's snapshot reads the line as it was when the run took it, not the seams as they read now.
+        val evidence = line?.noScreenEvidence ?: noScreenEvidence()
+        val advanced = commitRecordChanges(state, advanceSchedule(state, nowMillis, evidence))
         if (!advanced.automaticSchedule) return advanced
         val materializedUntil = SchedulerDomain.firstFreeMoment(advanced.panels, nowMillis)
         val horizon = cappedHorizon(nowMillis, horizonCapMillis)
-        val mode = tpMode()
+        val mode = line?.tpMode ?: tpMode()
         var rules = SchedulerRunRules.EMPTY
         var cycle: ScheduleCycle? = null
         var idle: List<TaskTimeRange> = emptyList()
@@ -4296,9 +4300,9 @@ object SchedulerReducer {
             SchedulerDomain.fillSchedule(
                 advanced,
                 nowMillis,
-                liveRest = liveRestGap(),
-                noScreenEvidence = noScreenEvidence(),
-                frozenBreaks = frozenScreenBreaks(),
+                liveRest = if (line != null) line.liveRest else liveRestGap(),
+                noScreenEvidence = evidence,
+                frozenBreaks = if (line != null) line.frozenBreaks else frozenScreenBreaks(),
                 tpMode = mode,
                 horizonMillis = horizon,
                 keepExistingUntilMillis = materializedUntil,
@@ -4320,6 +4324,60 @@ object SchedulerReducer {
         val result = extended
         if (generation >= 0L) recordRun(SchedulerRunEntry.Kind.Extension, nowMillis, mode, horizon, result, rules, search, score)
         return result
+    }
+
+    /**
+     * `docs/invariants/scheduler.md` § *The run's snapshot*: a step a run found on its snapshot, laid on the live state
+     * — *"applied and doesn't revert the display"*. Only what the step CHANGED of the generated panels
+     * ([SchedulerDomain.isRegeneratedPanel]) is laid, and only from the chip on: the live line keeps what it lived
+     * since the snapshot (its records, its own panels behind the chip), the user's panels and whatever the live state
+     * changed itself. A panel the step adds never lies over a generated panel the live state keeps: it is cut around
+     * it. The cycle and the idle stretches are the step's.
+     */
+    private fun reducePublishPlanStep(state: SchedulerState, intent: SchedulerIntent.PublishPlanStep): SchedulerState {
+        if (abandoned(intent.generation)) return state
+        val now = intent.nowMillis
+        val before = intent.before.panels.filter(SchedulerDomain::isRegeneratedPanel).toHashSet()
+        val after = intent.after.panels.filter(SchedulerDomain::isRegeneratedPanel).toHashSet()
+        val removed = before.filter { it !in after && it.endEpochMillis > now }.toHashSet()
+        val added = intent.after.panels.filter { it in after && it !in before && it.endEpochMillis > now }
+        val cycleSame = intent.after.scheduleCycle == intent.before.scheduleCycle
+        val idleSame = intent.after.plannedIdle == intent.before.plannedIdle
+        if (removed.isEmpty() && added.isEmpty() && cycleSame && idleSame) return state
+        // A panel the step took away keeps what of it lies behind the chip: the past is the line's, not the step's.
+        val kept = state.panels.mapNotNull { p ->
+            when {
+                p !in removed -> p
+                p.startEpochMillis < now -> p.copy(endEpochMillis = now)
+                else -> null
+            }
+        }
+        val keptIds = kept.mapTo(HashSet()) { it.id }
+        val taken = kept.filter { SchedulerDomain.isRegeneratedPanel(it) && it.endEpochMillis > now && !it.isRestrictivePeriod }
+            .map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
+        var counter = 0
+        fun freshId(id: String): String {
+            if (id !in keptIds) return id.also { keptIds += it }
+            while ("$id/$counter" in keptIds) counter++
+            return "$id/$counter".also { keptIds += it }
+        }
+        val laid = added.flatMap { p ->
+            val from = maxOf(p.startEpochMillis, now)
+            val pieces =
+                if (p.isRestrictivePeriod) listOf(TaskTimeRange(from, p.endEpochMillis))
+                else SchedulerDomain.subtractRegions(listOf(TaskTimeRange(from, p.endEpochMillis)), taken)
+            pieces.filter { it.endEpochMillis > it.startEpochMillis }.map { piece ->
+                if (piece.startEpochMillis == p.startEpochMillis && piece.endEpochMillis == p.endEpochMillis) p.copy(id = freshId(p.id))
+                else p.copy(id = freshId(p.id), startEpochMillis = piece.startEpochMillis, endEpochMillis = piece.endEpochMillis)
+            }
+        }
+        // In the order of the step's own plan, so a run that met no change of the live line publishes exactly it.
+        val order = HashMap<String, Int>(intent.after.panels.size * 2).also { m -> intent.after.panels.forEachIndexed { i, p -> m.putIfAbsent(p.id, i) } }
+        return state.copy(
+            panels = (kept + laid).sortedBy { order[it.id] ?: Int.MAX_VALUE },
+            scheduleCycle = intent.after.scheduleCycle,
+            plannedIdle = intent.after.plannedIdle,
+        )
     }
 
     /**

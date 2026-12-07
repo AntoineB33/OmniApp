@@ -2772,6 +2772,7 @@ class SchedulerEngine(
         if (wakeGate == null) wakeGate = kotlinx.coroutines.CompletableDeferred()
         planGeneration++
         run.generation = planGeneration
+        (run as? StoredPlan)?.resnap = true
         sleptRun = run
     }
 
@@ -2973,15 +2974,71 @@ class SchedulerEngine(
 
         /** A stage is found: the elected device tells the others. */
         open fun published(index: Int) {}
+
+        /**
+         * The run's snapshot is taken: from here its steps are planned on it ([StoredPlan]). The chip's position in it,
+         * which every step is asked at; null while the steps read the live state.
+         */
+        open fun takeSnapshot(): Long? = null
+
+        /** What the snapshot holds of the line beside the state, read by every step in place of the live seams. */
+        open val line: SchedulerIntent.PlanLine? get() = null
     }
 
-    /** The stored state: its sets of rules are applied to it ([runPlan]) and, where this device leads, published. */
+    /**
+     * The stored state: its sets of rules are applied to it ([runPlan]) and, where this device leads, published.
+     *
+     * `docs/scheduler/scheduler_requirements.md`: *"When the rules generator starts, it takes a snapshot of the current
+     * state of the line and the chip's position, and uses it to compute the generated script"* and *"when a new
+     * generated script is published, it is applied and doesn't revert the display"* (`docs/invariants/scheduler.md`
+     * § *The run's snapshot*). The instant scheduler's ten seconds are laid on the live state (an instantaneous
+     * calculation); then the run takes its [snapshot] — the state, the chip ([snapshotNow]) and the line's seams
+     * ([line]) — and every step is reduced on it, off the live state, and published as what it changed
+     * ([SchedulerIntent.PublishPlanStep]). Records banked, device state and time passing during the run reach none of
+     * its steps; a change of the rules abandons the run. A program sleep takes a new one ([resnap], R81: the line the
+     * run resumes on is the one it landed on).
+     */
     private inner class StoredPlan(generation: Long) : PlanInput(generation) {
-        override val state: SchedulerState get() = vm.state.value
+        @Volatile
+        private var snapshot: SchedulerState? = null
+        private var snapshotNow: Long = 0L
+        private var snapshotLine: SchedulerIntent.PlanLine? = null
+
+        /** The program slept in the run: the snapshot is taken again where the line lands. */
+        @Volatile
+        var resnap: Boolean = false
+
+        override val state: SchedulerState get() = snapshot ?: vm.state.value
+        override val line: SchedulerIntent.PlanLine? get() = snapshotLine
+
+        override fun takeSnapshot(): Long {
+            resnap = false
+            snapshotNow = clock.nowMillis()
+            snapshot = vm.state.value
+            snapshotLine =
+                SchedulerIntent.PlanLine(
+                    liveRest = SchedulerReducer.liveRestGap(),
+                    noScreenEvidence = SchedulerReducer.noScreenEvidence(),
+                    frozenBreaks = SchedulerReducer.frozenScreenBreaks(),
+                    tpMode = SchedulerReducer.tpMode(),
+                )
+            return snapshotNow
+        }
+
         override suspend fun run(intent: SchedulerIntent) {
             val stamped = generation
-            // (a step dropped because the program slept in it found nothing: there is nothing to re-read breaks from)
-            runPlan(intent, rebuild = { stamped == generation })
+            val basis = snapshot
+            if (basis == null) {
+                // (a step dropped because the program slept in it found nothing: there is nothing to re-read breaks from)
+                runPlan(intent, rebuild = { stamped == generation })
+                return
+            }
+            val dispatcher = planDispatcher
+            val next = if (dispatcher == null) SchedulerReducer.reduce(basis, intent) else withContext(dispatcher) { SchedulerReducer.reduce(basis, intent) }
+            // Abandoned (the same instance), or the program slept in it: nothing of it is published.
+            if (next === basis || stamped != generation) return
+            snapshot = next
+            runPlan(SchedulerIntent.PublishPlanStep(basis, next, clock.nowMillis(), stamped), rebuild = { stamped == generation })
         }
         override fun stage(horizonEndMillis: Long) = stageSink(horizonEndMillis)
         override suspend fun awaitWake() {
@@ -3082,11 +3139,17 @@ class SchedulerEngine(
             }
             first = false
         }
+        // `docs/invariants/scheduler.md` § *The run's snapshot*: the big scheduler's steps are planned on the line as
+        // it is now, the ten seconds laid — the chip where it stands now ([PlanInput.takeSnapshot]).
+        var chip = target.takeSnapshot()
         while (true) {
             // R81: a run the program slept in waits here for the line to be walked to the clock, and resumes.
             target.awaitWake()
+            if (target is StoredPlan && target.resnap) chip = target.takeSnapshot()
             val generation = target.generation
             val now = clock.nowMillis()
+            // The chip the step is asked at: the snapshot's, or the clock where the steps read the live state.
+            val at = chip ?: now
             val goal = scheduleHorizonEndMillis(now)
             // A step that placed nothing (nothing may run there, or there is nothing to run) is certain and costs
             // nothing to look at: the next reaches [emptySkip] further, doubling while they stay empty, back to the
@@ -3102,8 +3165,9 @@ class SchedulerEngine(
             val intent =
                 if (first && replan) SchedulerIntent.RefreshSchedule(now, capOrNull, searchMillis, seeds, generation)
                 else SchedulerIntent.ExtendSchedule(
-                    now, capOrNull, searchMillis, generation,
+                    at, capOrNull, searchMillis, generation,
                     if (seedsPending) seeds + listOf(replaced).filter { it.isNotEmpty() } else emptyList(),
+                    line = target.line,
                 )
             lastPlanSearch = null
             val mark = TimeSource.Monotonic.markNow()

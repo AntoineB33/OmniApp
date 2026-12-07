@@ -1069,6 +1069,37 @@ sealed interface SchedulerIntent {
          * extension lays nothing.
          */
         val unrollOnly: Boolean = false,
+        /**
+         * `docs/scheduler/scheduler_requirements.md`: *"When the rules generator starts, it takes a snapshot of the current
+         * state of the line and the chip's position, and uses it to compute the generated script."* What the line was
+         * when the run took its snapshot, besides the state: read in place of the reducer's live seams. Null outside a
+         * run's snapshot (the journey's unroll, a test).
+         */
+        val line: PlanLine? = null,
+    ) : SchedulerIntent
+
+    /**
+     * What a run's snapshot holds of the line beside the state (`docs/invariants/scheduler.md` § *The run's snapshot*):
+     * the reducer's seams as they read when the run took it.
+     */
+    data class PlanLine(
+        val liveRest: org.example.project.scheduler.domain.SchedulerDomain.LiveRest?,
+        val noScreenEvidence: List<org.example.project.scheduler.model.TaskTimeRange>,
+        val frozenBreaks: org.example.project.scheduler.domain.FrozenScreenBreaks?,
+        val tpMode: Int,
+    )
+
+    /**
+     * `docs/scheduler/scheduler_requirements.md`: *"when a new generated script is published, it is applied and doesn't
+     * revert the display"*. A step of a run found on its snapshot ([before] → [after]) laid on the live state: what the
+     * step changed of the generated panels, from [nowMillis] on — never behind the chip, and never over the live line's
+     * own. Derived state only: never synced, never a History Unit.
+     */
+    data class PublishPlanStep(
+        val before: SchedulerState,
+        val after: SchedulerState,
+        val nowMillis: Long,
+        val generation: Long = 0L,
     ) : SchedulerIntent
 
     /**

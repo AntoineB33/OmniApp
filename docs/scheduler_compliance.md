@@ -46,7 +46,7 @@ reach for the optimization goals nearly instantly"*).
 | R77 never change the left of the chip | ✅ (read) | `fillScheduleUninstrumented` keeps every panel ended at the line; a panel the line is inside keeps its elapsed head, only the tail is re-planned |
 | R73 who writes the line | ✅ (read) | plan runs, adopted rules, the unrolled cycle = the script; presses, timers, edits = the user; mode switches and screen-state records = mode rules; a run cut at a device sleep found on wake = what the chip met moving continuously (R3); the server's Inactivity bands = syncing (R126). No other writer found |
 | R81 resume a run after a program sleep | ❌ / ⚠️ | at every wake the engine walks the line over the sleep and then asks a new plan from scratch (`sweepNowLineTo` → `requestReschedule`), cancelling the run in flight. R79 allows a restart when the generator is called again — but it is called at every wake, so nothing ever resumes. **Question:** must the run in flight resume (and be restarted only when the wake changed what it plans for)? |
-| R115 the run's snapshot of the line and the chip | ⚠️ | a run reads the live state and the clock at every stage, not a snapshot taken when it started. A rule change abandons it anyway, so the difference is time passing, records banked and device state. **Question:** is this a departure, or the same answer? |
+| R115 the run's snapshot of the line and the chip | ✅ | since 2026-12-07 a run takes a snapshot (state, chip, the line's seams) once the instant ten seconds are laid, plans every step on it and publishes what each step changed from the chip on (`PublishPlanStep`). `RunSnapshotTest`; `docs/invariants/scheduler.md` § *The run's snapshot* |
 | R78 never remove an element the user added | ⚠️ | blocks the user places are pinned; one the user UNPINS is cut by the next re-plan (`fillScheduleUninstrumented`: "unpinning is what makes the scheduler stop seeing it"). **Question:** is unpinning the user's edit removing it, or must it stay? |
 | R75/R76 the breaks drawn ahead are a script | ⏳ | the stability property — drawn at t₁, lived as drawn to t₂, drawn again: the same after t₂ — is not tested yet |
 
@@ -136,7 +136,7 @@ C29), R114, C3, C4, C24, C25, C33.
 | R79 | ⏳ | first part: the start state as one instruction to run the generator — to read. "If the generator is called to run again while it is already running, the previous run is cancelled and the new one starts": ✅ candidate — `SchedulerEngine.kt` `abandonRunningPlan()` cancels the run in flight before each launch (`runProgressiveStages`); to confirm every launch path goes through it |
 | R81 | ⏳ | resuming a run after a program sleep: nothing found yet that resumes (a wake seems to re-plan from scratch) — to read |
 | R83 | ⏳ | q: `docs/invariants/scheduler.md`, the run's work budget |
-| R115 | ⏳ | a run's snapshot of the line and the chip at its start; a published script applied without reverting the display |
+| R115 | ✅ | the run's snapshot (`StoredPlan.takeSnapshot`) and the publish from the chip on (`PublishPlanStep`); `RunSnapshotTest` |
 
 ## G. The two schedulers and their paces
 
