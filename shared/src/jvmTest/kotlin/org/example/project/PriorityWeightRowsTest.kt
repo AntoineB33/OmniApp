@@ -118,9 +118,31 @@ class PriorityWeightRowsTest {
         val scene = onEdt {
             ImageComposeScene(900, 600, density = Density(1f)) {
                 androidx.compose.material3.MaterialTheme {
-                    val popups = org.example.project.ui.rememberTemplateWeightsPopups(account) {}
-                    has = popups.has(cell)
-                    popups.draw(cell)
+                    var rootConfig by remember { mutableStateOf(SearchDomain.Config()) }
+                    val arrowSearches =
+                        remember {
+                            ArrowSearches(
+                                read = { rootConfig.inside },
+                                write = { _, inside -> rootConfig = rootConfig.copy(inside = inside) },
+                            )
+                        }
+                    CompositionLocalProvider(
+                        LocalArrowSearches provides arrowSearches,
+                        LocalArrowOwner provides "Search",
+                        LocalArrowRoot provides "Search",
+                    ) {
+                        val popups =
+                            org.example.project.ui.rememberTemplateWeightsPopups(
+                                account,
+                                {},
+                                nowMillis = { 0L },
+                                windows = { emptyList() },
+                                claudeLogs = { ClaudeLogCatalog.EMPTY },
+                                onPickOnCalendar = { _, _ -> { _ -> } },
+                            )
+                        has = popups.has(cell)
+                        popups.draw(cell)
+                    }
                 }
             }
         }
@@ -135,6 +157,7 @@ class PriorityWeightRowsTest {
         }
         assertTrue(has, "the cell's table is known")
         assertTrue("Cancel" in texts && "default" in texts, "the table drawn: $texts")
+        assertTrue("▾" in texts, "the special pop-up has its own search-configuration control: $texts")
         assertTrue("Priority weights" !in texts, "no header: $texts")
     }
 

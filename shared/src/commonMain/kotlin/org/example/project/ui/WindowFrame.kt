@@ -1391,14 +1391,16 @@ class ObjectWindows<T : Any>(
     }
 
     internal fun duplicate(of: Window) {
-        add(Window(newNumber(), of.subject, duplicated = true))
+        add(Window(newNumber(), of.subject, duplicated = true), copiedFrom = of)
     }
 
-    private fun add(window: Window) {
+    private fun add(window: Window, copiedFrom: Window? = null) {
         windows.add(window)
         val frameId = window.frameId ?: return
         val key = window.menuKey ?: return
-        memory?.opened(frameId, key, window.cascade)
+        val sourceFrameId = copiedFrom?.frameId
+        if (sourceFrameId == null) memory?.opened(frameId, key, window.cascade)
+        else memory?.duplicated(frameId, sourceFrameId, key, window.cascade)
     }
 }
 
@@ -1412,6 +1414,10 @@ interface ObjectWindowMemory {
 
     /** A window opened afresh, at [offset]: its row starts over, open, naming [menuKey]. */
     fun opened(frameId: String, menuKey: String, offset: Offset)
+
+    /** A duplicate starts with the source window's saved configuration. */
+    fun duplicated(frameId: String, sourceFrameId: String, menuKey: String, offset: Offset) =
+        opened(frameId, menuKey, offset)
 
     /** The window moved on to another object (its "+ New …"): the row names [menuKey] now. */
     fun retargeted(frameId: String, menuKey: String)
@@ -1483,6 +1489,9 @@ interface WindowChromeMemory {
 }
 
 val LocalWindowChromeMemory = staticCompositionLocalOf<WindowChromeMemory?> { null }
+
+/** A window's own search-configuration button, supplied by its owner. */
+val LocalWindowConfigurationControl = staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
 
 /**
  * Where something drawn over every window stands, in ROOT coordinates — the lateral menu's collapse toggle. A
@@ -1570,6 +1579,7 @@ fun AppWindowFrame(
 ) {
     val host = LocalWindowFrameHost.current
     val density = LocalDensity.current
+    val windowConfigurationControl = LocalWindowConfigurationControl.current
     // A copy closes, moves and raises ITSELF — the caller's wiring is the original's ([WindowInstance.copy]).
     val instance = LocalWindowInstance.current
     val copy = instance?.copy
@@ -1733,7 +1743,10 @@ fun AppWindowFrame(
                     windowId = state.id,
                     canMinimize = canMinimize,
                     onHeadHeight = { headHeight[0] = it },
-                    headTrailing = headTrailing,
+                    headTrailing = {
+                        windowConfigurationControl?.invoke()
+                        headTrailing()
+                    },
                 )
             } },
         ) {

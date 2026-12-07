@@ -23,7 +23,12 @@ import org.example.project.scheduler.ui.TASK_EDIT_FRAME_ID
  *
  * Kept, like every user-made button, on the device only ([CustomMenuButton.windowId] holds [encode]).
  */
-data class ObjectWindowKey(val kind: Kind, val id: String, val template: Boolean = false) {
+data class ObjectWindowKey(
+    val kind: Kind,
+    val id: String,
+    val template: Boolean = false,
+    val searchConfig: String? = null,
+) {
     /**
      * [noun] is what a button made from such a window calls it, after the object's name ([buttonTitle]).
      * [frameBase] is the window's frame id before its number (`TaskEdit#3`): the id its placement row is kept
@@ -47,7 +52,10 @@ data class ObjectWindowKey(val kind: Kind, val id: String, val template: Boolean
         ReminderDefaults("default reminder", REMINDER_DEFAULTS_FRAME_ID),
     }
 
-    fun encode(): String = PREFIX + kind.name + ":" + (if (template) TEMPLATE else LIVE) + ":" + id
+    fun encode(): String = searchConfig?.let { config ->
+        val tree = if (template) TEMPLATE else LIVE
+        "$VERSIONED_PREFIX${kind.name}:$tree:${id.length}:$id:${config.length}:$config"
+    } ?: PREFIX + kind.name + ":" + (if (template) TEMPLATE else LIVE) + ":" + id
 
     /**
      * Whether the object is still there in [state] — the account's, projected onto the default sub-tree for a
@@ -106,21 +114,50 @@ data class ObjectWindowKey(val kind: Kind, val id: String, val template: Boolean
             setOf(Kind.TaskEdit, Kind.CategoryEdit, Kind.PeriodKindEdit, Kind.Alarm, Kind.Timer, Kind.Chrono, Kind.Reminder)
 
         private const val PREFIX = "object:"
+        private const val VERSIONED_PREFIX = "object:v2:"
         private const val TEMPLATE = "template"
         private const val LIVE = "live"
 
         /** [encode]'s reverse; null for anything else — a lateral-menu window's frame id, or a kind this build lacks. */
         fun decode(key: String): ObjectWindowKey? {
+            if (key.startsWith(VERSIONED_PREFIX)) {
+                var position = VERSIONED_PREFIX.length
+                fun nextField(): String? {
+                    val separator = key.indexOf(':', position)
+                    if (separator < 0) return null
+                    return key.substring(position, separator).also { position = separator + 1 }
+                }
+
+                val kindName = nextField() ?: return null
+                val kind = Kind.entries.firstOrNull { it.name == kindName } ?: return null
+                val template = when (nextField()) {
+                    TEMPLATE -> true
+                    LIVE -> false
+                    else -> return null
+                }
+                val idLength = nextField()?.toIntOrNull()?.takeIf { it >= 0 } ?: return null
+                if (idLength >= key.length - position) return null
+                val idEnd = position + idLength
+                if (key[idEnd] != ':') return null
+                val id = key.substring(position, idEnd)
+                position = idEnd + 1
+                val configLength = nextField()?.toIntOrNull()?.takeIf { it >= 0 } ?: return null
+                if (key.length - position != configLength) return null
+                return ObjectWindowKey(kind, id, template, key.substring(position))
+            }
             if (!key.startsWith(PREFIX)) return null
-            val parts = key.removePrefix(PREFIX).split(":", limit = 3)
-            if (parts.size != 3) return null
-            val kind = Kind.entries.firstOrNull { it.name == parts[0] } ?: return null
-            val template = when (parts[1]) {
+            val body = key.removePrefix(PREFIX)
+            val kindEnd = body.indexOf(':')
+            if (kindEnd < 0) return null
+            val treeEnd = body.indexOf(':', kindEnd + 1)
+            if (treeEnd < 0) return null
+            val kind = Kind.entries.firstOrNull { it.name == body.substring(0, kindEnd) } ?: return null
+            val template = when (body.substring(kindEnd + 1, treeEnd)) {
                 TEMPLATE -> true
                 LIVE -> false
                 else -> return null
             }
-            return ObjectWindowKey(kind, parts[2], template)
+            return ObjectWindowKey(kind, body.substring(treeEnd + 1), template)
         }
     }
 }

@@ -1587,6 +1587,7 @@ internal fun PriorityWeightWindow(
     // User rule 2026-12-01: an account's table is the "Priority weights" action's rows ([priorityWeightSubRows]); this
     // window is the default sub-tree's alone.
     val list = state.lists[listId] ?: return
+    val popupConfigurationControl = org.example.project.ui.LocalWindowConfigurationControl.current
     val taskHues = rememberTaskHues(state, TaskHueMemo.account)
     val taskColors = remember(taskHues) { TaskPalette.sheetColors(taskHues) }
     val optionalTaskIds = list.optionalTaskIds
@@ -1665,6 +1666,11 @@ internal fun PriorityWeightWindow(
         }
     val content: @Composable () -> Unit = {
         Column(Modifier.padding(16.dp)) {
+            if (popup && popupConfigurationControl != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    popupConfigurationControl()
+                }
+            }
             // `fill = false` so a short table keeps the window short; the Cancel bar below always shows.
             Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.Top) {
                 // The table takes the remaining width and scrolls if it is wider/taller than the window,

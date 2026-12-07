@@ -993,11 +993,39 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
 
                     override fun opened(frameId: String, menuKey: String, offset: Offset) =
                         updatePlacementById(frameId) {
-                            WindowPlacement(x = offset.x, y = offset.y, visible = true, config = menuKey)
+                            val priorConfig = it.config?.let(ObjectWindowKey::decode)?.searchConfig
+                            val key = ObjectWindowKey.decode(menuKey)?.let { opened ->
+                                opened.copy(searchConfig = opened.searchConfig ?: priorConfig)
+                            }
+                            WindowPlacement(
+                                x = offset.x,
+                                y = offset.y,
+                                visible = true,
+                                config = key?.encode() ?: menuKey,
+                            )
+                        }
+
+                    override fun duplicated(frameId: String, sourceFrameId: String, menuKey: String, offset: Offset) =
+                        updatePlacementById(frameId) {
+                            val searchConfig =
+                                placements[sourceFrameId]?.config?.let(ObjectWindowKey::decode)?.searchConfig
+                            val key = ObjectWindowKey.decode(menuKey)?.copy(searchConfig = searchConfig)
+                            WindowPlacement(
+                                x = offset.x,
+                                y = offset.y,
+                                visible = true,
+                                config = key?.encode() ?: menuKey,
+                            )
                         }
 
                     override fun retargeted(frameId: String, menuKey: String) =
-                        updatePlacementById(frameId) { it.copy(config = menuKey) }
+                        updatePlacementById(frameId) {
+                            val priorConfig = it.config?.let(ObjectWindowKey::decode)?.searchConfig
+                            val key = ObjectWindowKey.decode(menuKey)?.let { opened ->
+                                opened.copy(searchConfig = opened.searchConfig ?: priorConfig)
+                            }
+                            it.copy(config = key?.encode() ?: menuKey)
+                        }
 
                     override fun moved(frameId: String, offset: Offset, size: Size) =
                         updatePlacementById(frameId) {
@@ -1599,7 +1627,20 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // at startup, reopened under the [number] it had. The one reading of a key, for the ☆ buttons and the
         // restore alike.
         fun openObjectWindow(key: ObjectWindowKey, number: Int? = null) {
-            fun <T : Any> ObjectWindows<T>.openOn(subject: T) = if (number == null) open(subject) else restore(number, subject)
+            fun <T : Any> ObjectWindows<T>.openOn(subject: T) {
+                if (number != null) {
+                    restore(number, subject)
+                    return
+                }
+                open(subject)
+                val config = key.searchConfig?.let(SearchDomain.Config::decode) ?: return
+                val opened = open.firstOrNull { it.subject == subject } ?: return
+                val frameId = opened.frameId ?: return
+                updatePlacementById(frameId) { placement ->
+                    val objectKey = placement.config?.let(ObjectWindowKey::decode) ?: key
+                    placement.copy(config = objectKey.copy(searchConfig = config.encode()).encode())
+                }
+            }
             // An element's own window is gone (user rule 2026-10-01): its ☆ opens the Search window holding it, and a
             // window of it that was open when the app last stopped does not come back.
             fun search(kind: SearchDomain.Kind) { if (number == null) openElementSearch(kind, key.id) }
@@ -1704,13 +1745,21 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             // A window opened takes its configuration's default sorting while it follows it (user rule 2026-10-30).
             // User rule 2026-11-25: a window opened on nothing takes its context's default ([ContextDomain.SEARCH_WINDOW]).
             searchConfigs[id] ?: SearchDomain.withDefaultSort(
-                SearchDomain.Config.decode(placements[id]?.config)
+                SearchDomain.Config.decode(
+                    placements[id]?.config?.let(ObjectWindowKey::decode)?.searchConfig ?: placements[id]?.config,
+                )
                     ?: org.example.project.scheduler.domain.ContextDomain.configOf(vm.state.value, org.example.project.scheduler.domain.ContextDomain.SEARCH_WINDOW),
             )
                 .also {
                     searchConfigs[id] = it
                     searchOpenedConfigs[id] = it
                 }
+        fun storeSearchConfig(id: String, config: SearchDomain.Config) {
+            updatePlacementById(id) { placement ->
+                val objectKey = placement.config?.let(ObjectWindowKey::decode)
+                placement.copy(config = objectKey?.copy(searchConfig = config.encode())?.encode() ?: config.encode())
+            }
+        }
         // User rule 2026-11-20: by bar ([ExternalKeys.searchText]), whether the user did something else than typing in it
         // since its last keystroke (pressed or scrolled anywhere, moved the caret, left the bar, walked its history).
         // Absent reads as yes: a press or a scroll anywhere empties it ([TransientMenuHost.onActivity]). Not state: the
@@ -1734,7 +1783,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             val config = SearchDomain.withLostCallersDropped(if (follow) SearchDomain.withDefaultSortFollowed(before, edited) else edited)
             if (config == before) return
             searchConfigs[id] = config
-            updatePlacementById(id) { it.copy(config = config.encode()) }
+            storeSearchConfig(id, config)
             // User rule 2026-11-20: each change of the bar's text alone is a unit of its own — Ctrl+Z goes back a
             // character at a time — holding that text and nothing else of the window, so the bar's pin (↑ / ↓ in it,
             // `SchedulerReducer.searchTextStep`) moves the text alone. It starts a run when the user did something else
@@ -1806,7 +1855,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             val config = SearchDomain.withLostCallersDropped(before.copy(inside = inside))
             if (config == before) return
             searchConfigs[id] = config
-            updatePlacementById(id) { it.copy(config = config.encode()) }
+            storeSearchConfig(id, config)
             val typedIn = SearchDomain.insideTypedIn(before.inside, inside)
             // User rule 2026-11-20: a keystroke in the bar of a window drawn inside is a unit of its text alone, as in
             // the window's own bar (one code for every Search window's bar).
@@ -2305,7 +2354,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 FloatingWindow.Search -> searchConfigOf(frameId).encode()
                 FloatingWindow.ConfigSearch, FloatingWindow.AddedConfig -> configSearchOf(frameId).encode()
                 FloatingWindow.Calendar -> calendarConfigOf(frameId).encode()
-                else -> null
+                else -> placements[frameId]?.config?.let(ObjectWindowKey::decode)?.searchConfig
             }
         // A button made before buttons kept a configuration (2026-09-26) is given one ONCE, here at startup, from
         // its window's row as it stands — and never again read off the live window. Reading it at every click (as
@@ -2570,7 +2619,9 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // The Search window a configurations window ([FloatingWindow.ConfigSearch], [FloatingWindow.AddedConfig])
         // lists and edits: the one it was opened from — or the original, once that copy is closed.
         fun configTargetOf(configId: String): String =
-            configSearchOf(configId).target.takeIf { it in windowCopies } ?: FloatingWindow.Search.name
+            configSearchOf(configId).target.takeIf { target ->
+                target in windowCopies || placements[target]?.config?.let(ObjectWindowKey::decode) != null
+            } ?: FloatingWindow.Search.name
         // User rule 2026-10-18: **a Search window opened from a Search window is linked to it** — what a row opened, an
         // action's "New", "Search every element of the kind", "Blocks on the calendar", "Search its tasks" open. Which
         // window asked is SAID, never guessed: a Search window (and its Added elements configurations window) is handed
@@ -2997,7 +3048,8 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             val kind = lateralWindowOf(key)
             // Named after what it opens — a new window of that kind, not this copy of it.
             val name = objectKey?.buttonTitle(schedulerState) ?: kind?.title ?: title
-            val (added, id) = CustomMenuButtons.added(menuButtons, key, name, windowConfigOf(key))
+            val savedConfig = frameId?.let(::windowConfigOf) ?: windowConfigOf(key)
+            val (added, id) = CustomMenuButtons.added(menuButtons, key, name, savedConfig)
             // Anomaly 2026-11-21 (*"I save a window that has the search result and the added elements list sections
             // hidden, but when I click the created button, it opens the window with both sections showing"*): the button
             // keeps the window as it stands when it is made, not only once updated — its layout, its sections, its open rows.
@@ -3093,7 +3145,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             val saved = CustomMenuButtons.decodeLayout(button.layout)
             var asked: String? = null
             ObjectWindowKey.decode(button.windowId)?.let { key ->
-                openObjectWindow(key)
+                openObjectWindow(key.copy(searchConfig = button.config ?: key.searchConfig))
             } ?: run {
                 val kind = lateralWindowOf(button.windowId) ?: return
                 // User rule 2026-11-05: a "match the whole state" button brings back only a window that is all it keeps
@@ -3290,6 +3342,43 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 )
             }
             return open + closed + types + mapped
+        }
+        fun objectWindowSearchConfigOf(id: String, opened: SearchDomain.Config): SearchDomain.Config {
+            val saved =
+                placements[id]?.config?.let(ObjectWindowKey::decode)?.searchConfig?.let(SearchDomain.Config::decode)
+            val config = saved ?: opened
+            searchConfigs[id] = config
+            if (id !in searchOpenedConfigs) searchOpenedConfigs[id] = config
+            if (saved == null) storeSearchConfig(id, config)
+            return config
+        }
+        @Composable
+        fun ObjectWindowSearchConfiguration(
+            id: String,
+            state: SchedulerState,
+            opened: SearchDomain.Config,
+            onPickOnCalendar: (SearchDomain.BoxBound) -> Unit,
+            content: @Composable () -> Unit,
+        ) {
+            val config = objectWindowSearchConfigOf(id, opened)
+            CompositionLocalProvider(
+                org.example.project.ui.LocalArrowSearches provides arrowSearches,
+                org.example.project.ui.LocalArrowOwner provides id,
+                org.example.project.ui.LocalArrowRoot provides id,
+                org.example.project.ui.LocalWindowConfigurationControl provides {
+                    org.example.project.ui.ConfigurationTreeArrow(
+                        state = state,
+                        config = config,
+                        openedConfig = opened,
+                        onConfigChange = { setSearchConfig(id, it) },
+                        nowMillis = clock::nowMillis,
+                        windows = searchWindowEntries(),
+                        claudeLogs = claudeLogs,
+                        onPickOnCalendar = onPickOnCalendar,
+                    )
+                },
+                content = content,
+            )
         }
         // PRD §7 Search, a "creation" row (user spec 2026-09-26): a new element of [kind], made the way that kind's
         // own "+ New …" makes it — through the same intents and the account's default configuration — and opened in
@@ -3757,6 +3846,22 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // disappear disappears, what comes with them moves alongside, and all of it is back as they move on, because
         // every step starts again from the stored state.
         val calendarElementDrag = remember { org.example.project.ui.CalendarElementDrag() }
+        fun pickBoxBoundOnCalendarWithConfig(
+            read: () -> SearchDomain.Config,
+            write: (SearchDomain.Config) -> Unit,
+            back: (String) -> Unit,
+        ): (SearchDomain.BoxBound) -> Unit = { which ->
+            val returnTo = windowFrames.focusedId
+                ?: error("Cannot pick a search-window date bound without an active window.")
+            calendarElementDrag.instantPick = { millis: Long ->
+                val current = read()
+                write(current.copy(filters = SearchDomain.withBoxBound(current.filters, which, millis)))
+                back(returnTo)
+            }
+            openNewWindow(FloatingWindow.Calendar)
+        }
+        fun pickBoxBoundOnCalendar(target: String, back: (String) -> Unit): (SearchDomain.BoxBound) -> Unit =
+            pickBoxBoundOnCalendarWithConfig({ searchConfigOf(target) }, { setSearchConfig(target, it) }, back)
         val heldTargets = if (calendarElementDrag.blocks.isEmpty()) emptyList() else calendarElementDrag.targets()
         val heldInCalendar = calendarElementDrag.heldInCalendar
         fun previewOf(puts: List<org.example.project.ui.CalendarElementDrag.Held>): Pair<SchedulerState, org.example.project.scheduler.domain.FrozenScreenBreaks?> {
@@ -5020,7 +5125,17 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     org.example.project.ui.LocalDefaultSubtreeContent provides {
                         var treeFocused by remember { mutableStateOf(false) }
                         // User 2026-12-01: a template row's percentage opens its table in a pop-up window stuck to it.
-                        val templateWeights = org.example.project.ui.rememberTemplateWeightsPopups(popupStateOf(true), popupDispatchOf(true))
+                        val templateWeights =
+                            org.example.project.ui.rememberTemplateWeightsPopups(
+                                popupStateOf(true),
+                                popupDispatchOf(true),
+                                nowMillis = clock::nowMillis,
+                                windows = { searchWindowEntries() },
+                                claudeLogs = { claudeLogs },
+                                onPickOnCalendar = { read, write ->
+                                    pickBoxBoundOnCalendarWithConfig(read, write) { windowFrames.present(it) }
+                                },
+                            )
                         CompositionLocalProvider(org.example.project.ui.LocalWeightsPopup provides templateWeights) {
                         org.example.project.ui.DefaultSubtreeTree(
                             state = schedulerState,
@@ -5082,18 +5197,30 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         if (popupState.lists[listId] == null) {
                             close()
                         } else {
-                            PriorityWeightWindow(
-                                state = popupState,
-                                listId = listId,
-                                // The template's shares are its own (defaultSubtreePriorities), so the chart
-                                // beside the table reads the tree the window was opened from.
-                                priorities =
-                                    if (template) schedulerState.defaultSubtreePriorities()
-                                    else SchedulerDomain.absoluteTaskPriorities(schedulerState),
-                                onIntent = popupDispatch,
-                                onDismiss = { close() },
-                                modifier = Modifier.align(Alignment.Center),
-                            )
+                            val frameId = w.frameId ?: return@ObjectWindowsHost
+                            val opened =
+                                popupState.tasks.values.firstOrNull { it.childListId == listId }?.id?.value
+                                    ?.let { SearchDomain.elementSearchConfig(SearchDomain.Kind.Task, it) }
+                                    ?: SearchDomain.Config()
+                            ObjectWindowSearchConfiguration(
+                                frameId,
+                                popupState,
+                                opened,
+                                pickBoxBoundOnCalendar(frameId) { windowFrames.present(frameId) },
+                            ) {
+                                PriorityWeightWindow(
+                                    state = popupState,
+                                    listId = listId,
+                                    // The template's shares are its own (defaultSubtreePriorities), so the chart
+                                    // beside the table reads the tree the window was opened from.
+                                    priorities =
+                                        if (template) schedulerState.defaultSubtreePriorities()
+                                        else SchedulerDomain.absoluteTaskPriorities(schedulerState),
+                                    onIntent = popupDispatch,
+                                    onDismiss = { close() },
+                                    modifier = Modifier.align(Alignment.Center),
+                                )
+                            }
                         }
                     }
 
@@ -5107,10 +5234,32 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         if (popupState.cells[cellId]?.taskId == null) {
                             close()
                         } else {
+                            val frameId = w.frameId ?: return@ObjectWindowsHost
+                            val opened =
+                                popupState.cells[cellId]?.taskId?.value
+                                    ?.let { SearchDomain.elementSearchConfig(SearchDomain.Kind.Task, it) }
+                                    ?: SearchDomain.Config()
                             // User 2026-12-01: a chain cell's percentage opens its sub-list's weights in a pop-up window.
                             val chainWeights =
-                                if (template) org.example.project.ui.rememberTemplateWeightsPopups(popupState, popupDispatch)
+                                if (template) {
+                                    org.example.project.ui.rememberTemplateWeightsPopups(
+                                        popupState,
+                                        popupDispatch,
+                                        nowMillis = clock::nowMillis,
+                                        windows = { searchWindowEntries() },
+                                        claudeLogs = { claudeLogs },
+                                        onPickOnCalendar = { read, write ->
+                                            pickBoxBoundOnCalendarWithConfig(read, write) { windowFrames.present(it) }
+                                        },
+                                    )
+                                }
                                 else org.example.project.ui.rememberAccountWeightsPopups(popupState)
+                            ObjectWindowSearchConfiguration(
+                                frameId,
+                                popupState,
+                                opened,
+                                pickBoxBoundOnCalendar(frameId) { windowFrames.present(frameId) },
+                            ) {
                             CompositionLocalProvider(org.example.project.ui.LocalWeightsPopup provides chainWeights) {
                             RelativePriorityWindow(
                                 state = popupState,
@@ -5125,6 +5274,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                 onOpenRelativePriority = { if (template) relativeWindows.open(TreeObject(it, true)) else openRelativeSearch(it) },
                                 modifier = Modifier.align(Alignment.Center),
                             )
+                            }
                             }
                         }
                     }
@@ -5142,6 +5292,14 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         if (task == null) {
                             close()
                         } else {
+                            val frameId = w.frameId ?: return@ObjectWindowsHost
+                            val opened = SearchDomain.elementSearchConfig(SearchDomain.Kind.Task, taskId.value)
+                            ObjectWindowSearchConfiguration(
+                                frameId,
+                                popupState,
+                                opened,
+                                pickBoxBoundOnCalendar(frameId) { windowFrames.present(frameId) },
+                            ) {
                             TaskEditWindow(
                                 task = task,
                                 // PRD §13: the screen switch and the schedule unit only exist for a
@@ -5182,6 +5340,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                 onAddPath = { parent -> vm.dispatch(SchedulerIntent.AddTaskPath(taskId, parent)) },
                                 onRemovePath = { cellId -> vm.dispatch(SchedulerIntent.RemoveTaskPath(cellId)) },
                             )
+                            }
                         }
                     }
 
@@ -5197,12 +5356,21 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                             // Deleted under it (from here, from a peer's sync, or by an undo).
                             close()
                         } else {
+                            val frameId = w.frameId ?: return@ObjectWindowsHost
+                            val opened = SearchDomain.elementSearchConfig(SearchDomain.Kind.Category, categoryId.value)
+                            ObjectWindowSearchConfiguration(
+                                frameId,
+                                popupState,
+                                opened,
+                                pickBoxBoundOnCalendar(frameId) { windowFrames.present(frameId) },
+                            ) {
                             CategoryEditWindow(
                                 state = popupState,
                                 categoryId = categoryId,
                                 onIntent = popupDispatch,
                                 onDismiss = { close() },
                             )
+                            }
                         }
                     }
 
@@ -5240,6 +5408,17 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         if (popupState.cells[cellId] == null) {
                             close()
                         } else {
+                            val frameId = w.frameId ?: return@ObjectWindowsHost
+                            val opened =
+                                popupState.cells[cellId]?.taskId?.value
+                                    ?.let { SearchDomain.elementSearchConfig(SearchDomain.Kind.Task, it) }
+                                    ?: SearchDomain.Config()
+                            ObjectWindowSearchConfiguration(
+                                frameId,
+                                popupState,
+                                opened,
+                                pickBoxBoundOnCalendar(frameId) { windowFrames.present(frameId) },
+                            ) {
                             DeepCopyWindow(
                                 state = popupState,
                                 // The same block "copy" takes — a deep copy of a multi-selection is
@@ -5271,6 +5450,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                 },
                                 onDismiss = { close() },
                             )
+                            }
                         }
                     }
 
@@ -5894,14 +6074,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     // User rule 2026-10-11: a bound of the boxes' window of the Search window [target] picked by a click on
                     // the calendar — the calendar takes the focus, the click is the instant, and [back] brings the asking
                     // window back. The configurations window's, and the configurations tree's (2026-11-04).
-                    fun pickBoxBoundOnCalendar(target: String, back: () -> Unit): (SearchDomain.BoxBound) -> Unit = { which ->
-                        calendarElementDrag.instantPick = { millis: Long ->
-                            val current = searchConfigOf(target)
-                            setSearchConfig(target, current.copy(filters = SearchDomain.withBoxBound(current.filters, which, millis)))
-                            back()
-                        }
-                        openNewWindow(FloatingWindow.Calendar)
-                    }
                     LateralWindow(FloatingWindow.Search, searchWindowOpen) {
                         val searchId = windowInstanceId(FloatingWindow.Search.name)
                         val searchConfig = searchConfigOf(searchId)

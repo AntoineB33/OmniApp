@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.horizontalScroll
@@ -3614,23 +3615,58 @@ internal fun rememberAccountWeightsPopups(state: SchedulerState): WeightsPopups 
  * edits sent by [onIntent].
  */
 @Composable
-internal fun rememberTemplateWeightsPopups(state: SchedulerState, onIntent: (SchedulerIntent) -> Unit): WeightsPopups {
+internal fun rememberTemplateWeightsPopups(
+    state: SchedulerState,
+    onIntent: (SchedulerIntent) -> Unit,
+    nowMillis: () -> Long,
+    windows: () -> List<SearchDomain.WindowEntry>,
+    claudeLogs: () -> org.example.project.claudelogs.ClaudeLogCatalog,
+    onPickOnCalendar: (() -> SearchDomain.Config, (SearchDomain.Config) -> Unit) -> (SearchDomain.BoxBound) -> Unit,
+): WeightsPopups {
     val latest by rememberUpdatedState(state)
     val latestIntent by rememberUpdatedState(onIntent)
+    val latestNowMillis by rememberUpdatedState(nowMillis)
+    val latestWindows by rememberUpdatedState(windows)
+    val latestClaudeLogs by rememberUpdatedState(claudeLogs)
+    val latestPickOnCalendar by rememberUpdatedState(onPickOnCalendar)
     return remember {
         WeightsPopups(
             has = { cellId -> latest.cells[cellId]?.parentListId?.let { latest.lists[it] } != null },
             draw = { cellId ->
                 val listId = latest.cells[cellId]?.parentListId
                 if (listId != null) {
-                    org.example.project.scheduler.ui.PriorityWeightWindow(
-                        state = latest,
-                        listId = listId,
-                        priorities = remember(latest.tasks, latest.cells, latest.lists) { SchedulerDomain.absoluteTaskPriorities(latest) },
-                        onIntent = { latestIntent(it) },
-                        onDismiss = {},
-                        popup = true,
-                    )
+                    val taskId = latest.cells[cellId]?.taskId
+                    val opened =
+                        remember(cellId, taskId) {
+                            taskId?.let { SearchDomain.elementSearchConfig(SearchDomain.Kind.Task, it.value) }
+                                ?: SearchDomain.Config()
+                        }
+                    val id = embeddedSearchId("priority weights of:" + cellId.value)
+                    val config = rememberInsideConfig(id, opened)
+                    CompositionLocalProvider(
+                        LocalArrowOwner provides id,
+                        LocalWindowConfigurationControl provides {
+                            ConfigurationTreeArrow(
+                                state = latest,
+                                config = config.value,
+                                openedConfig = opened,
+                                onConfigChange = { config.value = it },
+                                nowMillis = latestNowMillis,
+                                windows = latestWindows(),
+                                claudeLogs = latestClaudeLogs(),
+                                onPickOnCalendar = latestPickOnCalendar({ config.value }, { config.value = it }),
+                            )
+                        },
+                    ) {
+                        org.example.project.scheduler.ui.PriorityWeightWindow(
+                            state = latest,
+                            listId = listId,
+                            priorities = remember(latest.tasks, latest.cells, latest.lists) { SchedulerDomain.absoluteTaskPriorities(latest) },
+                            onIntent = { latestIntent(it) },
+                            onDismiss = {},
+                            popup = true,
+                        )
+                    }
                 }
             },
         )
