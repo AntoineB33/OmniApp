@@ -1,0 +1,114 @@
+package org.example.project.scheduler.ruleline
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/**
+ * A set of rules the user writes in the formal syntax (`docs/scheduler/scheduler_requirements.md` R35–R49), run by
+ * the formal engine. Each case is an example the requirements give, with the answer they give.
+ */
+class FormalRulesTest {
+    private val hundred = Rational.of(100)
+
+    private fun run(doc: String, items: List<TimedItem>, claims: List<Claim> = emptyList()): TimedResult =
+        evaluateTimed(parseFormal(doc), lineOf(items), claims, Pos.of(0))
+
+    private fun where(res: TimedResult, kind: String): String =
+        res.line[kind].orEmpty().values.fold(IntervalSet.EMPTY) { a, b -> a or b }.toString()
+
+    /** R57: "A → B or C", "B → E", "B → no E on (0, 1] of l", A on [0, 2]: B is at 0 and at 1 + ε. */
+    @Test
+    fun the_or_tie_breaker_example() {
+        val res = run(
+            "- \"A\" → \"B\" or \"C\"\n- \"B\" → \"E\"\n- \"B\" → no \"E\" on (l, l + 1s]\n",
+            listOf(TimedItem("A", Pos.of(0), Pos.of(2) + Pos.EPS, hundred)), // A on [0, 2]
+        )
+        assertEquals(emptyList(), res.contradictions.map { "${it.label} ${it.kind} ${it.where}" })
+        assertEquals("{0} U {1+ε}", where(res, "B"))
+        assertEquals(where(res, "B"), where(res, "E"))
+        assertEquals("(0, 1] U [1+2ε, 2]", where(res, "C"))
+    }
+
+    /** Where nothing interferes, the leftmost operand holds everywhere. */
+    @Test
+    fun the_leftmost_operand_where_it_can_be_chosen() {
+        val res = run("- \"A\" → \"B\" or \"C\"\n", listOf(TimedItem("A", Pos.of(0), Pos.of(2), hundred)))
+        assertEquals("[0, 2)", where(res, "B"))
+        assertEquals(IntervalSet.EMPTY.toString(), where(res, "C"))
+    }
+
+    /** R64: an interval stretching to +∞ placed at −∞ is placed on the whole line. */
+    @Test
+    fun an_interval_to_plus_infinity_placed_at_minus_infinity_is_the_whole_line() {
+        val res = run("- −∞ → \"B\" on [l, +∞)\n", emptyList())
+        assertEquals("(-inf, +inf)", where(res, "B"))
+    }
+
+    /** R66/R69: "mode 1 → D 100% & E 100%" places D and E at the chip only, and only in mode 1. */
+    @Test
+    fun a_mode_rule_acts_at_the_chip_only() {
+        val rules = parseFormal("- mode 1 → \"D\" 100% & \"E\" 100%\n")
+        val inMode1 = evaluateTimed(rules, lineOf(emptyList()), emptyList(), Pos.of(5), mode = "1")
+        assertEquals("{5}", where(inMode1, "D"))
+        assertEquals("{5}", where(inMode1, "E"))
+        val inMode2 = evaluateTimed(rules, lineOf(emptyList()), emptyList(), Pos.of(5), mode = "2")
+        assertEquals(IntervalSet.EMPTY.toString(), where(inMode2, "D"))
+        val bad = runCatching { parseFormal("- mode 1 → \"D\" on [p, p + 1s]\n") }.exceptionOrNull()
+        assertEquals(true, bad is TimedError, "a mode rule placing right of the chip is refused")
+    }
+
+    /** R96: "A → B 100% or C 100%", A and B on [1, 2], the user removes B at 1.5: B on [1, 1.5) ∪ (1.5, 2], C at 1.5. */
+    @Test
+    fun an_edit_of_the_user_wins() {
+        val res = run(
+            "- \"A\" → \"B\" 100% or \"C\" 100%\n",
+            // the line as the edit leaves it: B taken off at 1.5, the user's "no B" there kept as a claim
+            listOf(
+                TimedItem("A", Pos.of(1), Pos.of(2) + Pos.EPS, hundred),
+                TimedItem("B", Pos.of(1), Pos(Rational.of(3, 2)), hundred),
+                TimedItem("B", Pos(Rational.of(3, 2)) + Pos.EPS, Pos.of(2) + Pos.EPS, hundred),
+            ),
+            claims = listOf(Claim("B", IntervalSet.of(Interval.point(Pos(Rational.of(3, 2)))))),
+        )
+        assertEquals("{3/2}", where(res, "C"))
+    }
+
+    /** R14–R23, written as the requirements write them (user 2026-12-07: the user must be able to edit them). */
+    @Test
+    fun percentage_rules_are_read_and_held() {
+        val doc = """
+            - "A" is always 100%
+            - "B" can be:
+              - 100%
+              - 20% with other elements that have a total sum of 80%
+            - "C" can be:
+              - 100%
+              - 80% with only "B"
+        """.trimIndent() + "\n"
+        val rules = parseFormal(doc)
+        assertEquals(listOf("A", "B", "C"), rules.percent.keys.toList())
+        // B 20% with C 80%: allowed (the others sum to 80%); C 80% with only B: allowed
+        val ok = evaluateTimed(rules, lineOf(listOf(TimedItem("B", Pos.of(0), Pos.of(1), Rational.of(20)), TimedItem("C", Pos.of(0), Pos.of(1), Rational.of(80)))))
+        assertEquals(emptyList(), ok.contradictions.map { "${it.label} ${it.kind} ${it.where}" })
+        // A 50%: never allowed
+        val bad = evaluateTimed(rules, lineOf(listOf(TimedItem("A", Pos.of(0), Pos.of(1), Rational.of(50)))))
+        assertEquals(listOf("[0, 1)"), bad.contradictions.filter { it.kind == "A" }.map { it.where.toString() })
+    }
+
+    /** R71: a set no line satisfies is refused; a set some line satisfies (here the empty one) is not. */
+    @Test
+    fun an_impossible_set_is_refused() {
+        val impossible = "- \"X\" → no \"A\"\n- no \"X\" → no \"A\"\n- no \"A\" → \"B\"\n- no \"A\" → no \"B\"\n"
+        assertEquals(true, refusal(parseFormal(impossible)) != null)
+        assertEquals(null, refusal(parseFormal("- \"A\" → \"B\"\n- \"A\" → no \"B\"\n")))
+        assertEquals(null, refusal(parseFormal("- \"A\" → \"B\" or \"C\"\n- \"B\" → \"E\"\n- \"B\" → no \"E\" on (l, l + 1s]\n")))
+        assertEquals(true, refusal(parseFormal("- mode 1 → \"D\"\n- \"D\" → no \"D\"\n")) != null, "impossible in mode 1")
+    }
+
+    /** The default rules, as the document holds them, are accepted. */
+    @Test
+    fun the_default_rules_are_accepted() {
+        val repo = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "docs/scheduler").isDirectory }
+        assertEquals(null, refusal(parseFormal(java.io.File(repo, "docs/scheduler/default_scheduler_rules.md").readText())))
+    }
+}

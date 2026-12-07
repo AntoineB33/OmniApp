@@ -41,6 +41,9 @@ private val ANCHORS = listOf("p", "l", "r", "now")
 private val OPS = mapOf(">=" to ">=", "<=" to "<=", ">" to ">", "<" to "<", "=" to "=", "≥" to ">=", "≤" to "<=")
 private const val STEPS = 100000
 
+/** R59's N: consecutive ε-steps at one real coordinate before the next choice is δ further. */
+const val MAX_EPS_STEPS = 64
+
 private fun cmp(op: String, a: Rational, b: Rational): Boolean = when (op) {
     ">=" -> a >= b
     "<=" -> a <= b
@@ -346,14 +349,20 @@ private fun closureRhs(node: Rhs): Boolean = when (node) {
     else -> false
 }
 
-data class TimedRule(val label: String, val base: Formula, val windows: List<Window>, val rhs: Rhs, val text: String = "") {
-    val scheduling: Boolean get() = windows.isNotEmpty() || !closureRhs(rhs)
+data class TimedRule(
+    val label: String, val base: Formula, val windows: List<Window>, val rhs: Rhs, val text: String = "",
+    /** A mode rule (R66): read only at the chip, while the mode given from outside is this one. */
+    val mode: String? = null,
+) {
+    val scheduling: Boolean get() = mode == null && (windows.isNotEmpty() || !closureRhs(rhs))
 
     fun places(): List<Pair<String, Rational>> = placedKinds(rhs).distinct().filter { it.second.sign > 0 }
 
     override fun toString(): String {
         val left = And((if (base is And && base.parts.isEmpty()) emptyList() else listOf(base)) + windows)
-        return (if (label.isNotEmpty()) "($label) " else "") + show(if (left.parts.size != 1) left else left.parts[0]) + " → $rhs"
+        val shown = if (left.parts.isEmpty()) "" else show(if (left.parts.size != 1) left else left.parts[0])
+        val written = if (mode == null) shown else "mode $mode" + (if (shown.isEmpty()) "" else " and $shown")
+        return (if (label.isNotEmpty()) "($label) " else "") + written + " → $rhs"
     }
 }
 
@@ -748,9 +757,14 @@ class TimedRules(
     val start: List<Triple<String, String, Boolean>> = emptyList(),
     /** (formal) (name, kind of thing) the user gives */
     val given: List<Pair<String, String>> = emptyList(),
+    /** (formal) the percentage rules (R14): kind -> the percentages it can have, each with its condition. */
+    val percent: Map<String, PercentRule> = emptyMap(),
 ) {
     val closure: List<TimedRule>
     val scheduling: List<TimedRule>
+
+    /** The mode rules (R66): acting only at the chip. */
+    val modeRules: List<TimedRule>
 
     init {
         val labels = rules.map { it.label }.filter { it.isNotEmpty() }
@@ -767,8 +781,9 @@ class TimedRules(
                 )
             }
         }
-        closure = rules.filter { !it.scheduling }
+        closure = rules.filter { !it.scheduling && it.mode == null }
         scheduling = rules.filter { it.scheduling }
+        modeRules = rules.filter { it.mode != null }
     }
 }
 
@@ -1176,6 +1191,8 @@ private fun minusEps(a: PosExpr): PosExpr = when {
 
 /** One rule "left → right" of the formal syntax. [chips]: the names declared for the chip's position. */
 fun parseFormalRule(label: String, left: String, right: String, names: Map<String, Formula>, chips: Collection<String> = emptyList()): TimedRule {
+    val mm = MODE_LEFT.matchEntire(left.trim())
+    if (mm != null) return parseModeRule(label, mm.groupValues[1].trim('"'), mm.groupValues[2], right, names, chips)
     val p = FormalParser(left, names, chips)
     val lhs = p.expr()
     if (p.peek() != null) throw TimedError("unexpected ${pyRepr(p.peek()!!)} in the left side")
@@ -1197,6 +1214,174 @@ fun parseFormalRule(label: String, left: String, right: String, names: Map<Strin
     // the rule reads the line without what is there only because of its own right side
     val windows = windows0.map { Window(it.f, it.lo, it.hi, it.loClosed, it.hiClosed, it.present, true, it.every) }
     return TimedRule(label, baseF, windows, rhs, text)
+}
+
+/** '"K" is always v%' or '"K" can be: …' (the options on the line, split by "|", or below it, one "- " each). */
+private val PERCENT_LINE = Regex("""\"([^\"]+)\"\s+(is\s+always|can\s+be)\s*:?\s*(.*)""")
+
+private val PERCENT_OPTION = Regex("""(\d+(?:/\d+|\.\d+)?)\s*%(?:\s+with\s+(.+))?""")
+
+private val PERCENT_OTHERS = Regex("""(?:others|other elements(?: that have a total sum of)?)\s+(\d+(?:/\d+|\.\d+)?)\s*%""")
+
+private val PERCENT_ONLY_ITEM = Regex("""\"([^\"]+)\"(?:\s+(\d+(?:/\d+|\.\d+)?)\s*%)?""")
+
+/** R14–R23: the percentages [kind] can have, each with its condition on what else is at the same position. */
+private fun percentRule(kind: String, options: List<String>, text: String): PercentRule {
+    if (options.isEmpty()) throw TimedError("${showKind(kind)} can be: no percentage is given")
+    val out = ArrayList<PercentOption>()
+    for (o in options) {
+        val m = PERCENT_OPTION.matchEntire(o) ?: throw TimedError("a percentage is expected, not ${pyRepr(o)}")
+        val v = parseFraction(m.groupValues[1])
+        if (v.sign <= 0 || v > Rational.of(100)) throw TimedError("percentage $v not in (0, 100]")
+        val c = m.groupValues[2].trim()
+        val cond: PercentCond? = when {
+            c.isEmpty() -> null
+            PERCENT_OTHERS.matchEntire(c) != null -> PercentCond.Others(parseFraction(PERCENT_OTHERS.matchEntire(c)!!.groupValues[1]))
+            c.startsWith("only ") -> PercentCond.Only(
+                c.removePrefix("only ").split(Regex("""\s*(?:,|\band\b)\s*""")).filter { it.isNotBlank() }.map { item ->
+                    val mk = PERCENT_ONLY_ITEM.matchEntire(item.trim()) ?: throw TimedError("an element type is expected, not ${pyRepr(item)}")
+                    if (mk.groupValues[1] == kind) throw TimedError("${showKind(kind)} is listed with itself")
+                    mk.groupValues[1] to (if (mk.groupValues[2].isEmpty()) null else parseFraction(mk.groupValues[2]))
+                },
+            )
+            else -> throw TimedError("a condition 'with other elements that have a total sum of v%' or 'with only …' is expected, not ${pyRepr(c)}")
+        }
+        out.add(PercentOption(v, cond))
+    }
+    return PercentRule(kind, out, text)
+}
+
+/** "mode m" or "mode m and E" (also "&"): a mode rule's left side. */
+private val MODE_LEFT = Regex("""mode\s+("[^"]+"|[A-Za-z0-9_]+)\s*(?:(?:and|&)\s+(.+))?""")
+
+/**
+ * A mode rule (R66, R69: "mode 1 → D 100% & E 100%"): it adds or removes elements only at the position of the chip,
+ * so every placement of its right side is at p, and p is the chip.
+ */
+private fun parseModeRule(label: String, mode: String, left: String, right: String, names: Map<String, Formula>, chips: Collection<String>): TimedRule {
+    val base = if (left.isBlank()) TRUE else FormalParser(left, names, chips).let { p ->
+        val f = p.expr()
+        if (p.peek() != null) throw TimedError("unexpected ${pyRepr(p.peek()!!)} in the left side")
+        if (hasWindow(f) || f !is Atom && !pointwise(f)) throw TimedError("a mode rule reads the line at the chip only")
+        f
+    }
+    val q = FormalParser(right, names, chips)
+    val rhs = q.rhs()
+    if (q.peek() != null) throw TimedError("unexpected ${pyRepr(q.peek()!!)} in the right side")
+    checkNames(rhs, setOf("p", "l", "r", "now"))
+    if (!atChipOnly(rhs)) throw TimedError("mode $mode: a mode rule can only add or remove elements at the position of the chip")
+    val text = "mode $mode" + (if (left.isBlank()) "" else " and $left") + " → $right"
+    return TimedRule(label, base, emptyList(), rhs, text.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" "), mode)
+}
+
+/** An operand of an "or" as placements at p plus a distance: (kind, value, distance) each, or null if it is not one. */
+private fun pointItems(op: Rhs): List<Triple<String, Rational, Pos>>? {
+    val places = when (op) {
+        is Places -> listOf(op)
+        is RAnd -> op.parts.map { it as? Places ?: return null }
+        else -> return null
+    }
+    val out = ArrayList<Triple<String, Rational, Pos>>()
+    for (pl in places) {
+        if (pl.clip || pl.possible) return null
+        for (it in pl.items) {
+            val a = it.at as? Ref ?: return null
+            if (a.name != "p" || it.on != null || it.domains.isNotEmpty() || it.start || it.value.sign == 0) return null
+            out.add(Triple(it.kind, it.value, Pos(a.off, a.eps)))
+        }
+    }
+    return out
+}
+
+/** The distances written in a rule (offsets of positions, windows, durations). */
+private fun collectOffsets(x: Any?, out: MutableSet<Rational>) {
+    when (x) {
+        null -> {}
+        is Ref -> out.add(x.off)
+        is Edge -> {
+            out.add(x.off)
+            collectOffsets(x.f, out)
+            collectOffsets(x.at, out)
+        }
+        is Max -> x.parts.forEach { collectOffsets(it, out) }
+        is IfPos -> {
+            collectOffsets(x.cond, out)
+            collectOffsets(x.a, out)
+            collectOffsets(x.b, out)
+        }
+        is FirstPos -> {
+            collectOffsets(x.bound, out)
+            collectOffsets(x.rhs, out)
+            collectOffsets(x.cond, out)
+        }
+        is Span -> {
+            collectOffsets(x.lo, out)
+            collectOffsets(x.hi, out)
+        }
+        is CAt -> {
+            collectOffsets(x.f, out)
+            collectOffsets(x.at, out)
+        }
+        is CNot -> collectOffsets(x.c, out)
+        is CAnd -> x.parts.forEach { collectOffsets(it, out) }
+        is COr -> x.parts.forEach { collectOffsets(it, out) }
+        is Places -> x.items.forEach { p ->
+            collectOffsets(p.at, out)
+            collectOffsets(p.on, out)
+            p.domains.forEach { collectOffsets(it, out) }
+        }
+        is RAnd -> x.parts.forEach { collectOffsets(it, out) }
+        is ROr -> x.parts.forEach { collectOffsets(it, out) }
+        is IfC -> {
+            collectOffsets(x.cond, out)
+            collectOffsets(x.then, out)
+            collectOffsets(x.other, out)
+        }
+        is First -> {
+            collectOffsets(x.bound, out)
+            x.conds.forEach { c -> if (c is Free) collectOffsets(c.span, out) else if (c is At) collectOffsets(c.f, out) }
+            collectOffsets(x.body, out)
+        }
+        is Let -> {
+            collectOffsets(x.first, out)
+            collectOffsets(x.test, out)
+            collectOffsets(x.then, out)
+            collectOffsets(x.other, out)
+        }
+        is If -> {
+            collectOffsets(x.test, out)
+            collectOffsets(x.then, out)
+            collectOffsets(x.other, out)
+        }
+        is Bind -> {
+            collectOffsets(x.at, out)
+            collectOffsets(x.body, out)
+        }
+        is Dur -> {
+            out.add(x.d)
+            collectOffsets(x.f, out)
+        }
+        is Window -> {
+            collectOffsets(x.f, out)
+            collectOffsets(x.lo, out)
+            collectOffsets(x.hi, out)
+        }
+        is EndOf -> collectOffsets(x.f, out)
+        is Not -> collectOffsets(x.f, out)
+        is And -> x.parts.forEach { collectOffsets(it, out) }
+        is Or -> x.parts.forEach { collectOffsets(it, out) }
+        else -> {}
+    }
+}
+
+/** Every placement at p, nothing else. */
+private fun atChipOnly(node: Rhs): Boolean = when (node) {
+    is Places -> node.items.all { it.on == null && it.domains.isEmpty() && it.at == Ref("p") } && !node.possible
+    is RAnd -> node.parts.all { atChipOnly(it) }
+    is ROr -> node.parts.all { atChipOnly(it) }
+    is IfC -> atChipOnly(node.then) && atChipOnly(node.other)
+    NoPlacement -> true
+    else -> false
 }
 
 /** (arrow, left, right) of a rule text. */
@@ -1261,12 +1446,17 @@ fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List
     val items = ArrayList<String>()
     val chips = ArrayList<String>()
     var inStart = false
+    val percents = LinkedHashMap<String, Pair<String, MutableList<String>>>()
+    var inPercent: String? = null
     for (raw in normalizeFormal(text).lines()) {
         val line = raw.substringBefore("//").trimEnd()
         if (line.isBlank()) continue
         val s = line.trim()
         val indented = line[0].isWhitespace()
-        if (!indented) inStart = false
+        if (!indented) {
+            inStart = false
+            inPercent = null
+        }
         if (s.startsWith("given:")) {
             val parts = s.substring("given:".length).split(",", limit = 2).map { it.trim() }
             if (parts.size != 2 || parts[1] !in GIVEN_KINDS) {
@@ -1292,6 +1482,10 @@ fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List
             if (f.peek() != null) throw TimedError("unexpected ${pyRepr(f.peek()!!)} in the name ${m.groupValues[1]}")
             continue
         }
+        if (indented && s.startsWith("- ") && inPercent != null) {
+            percents.getValue(inPercent!!).second.add(s.substring(2).trim())
+            continue
+        }
         if (indented && s.startsWith("- ") && inStart) {
             val m2 = START_ITEM.matchEntire(s) ?: throw TimedError("'not user edit:' or 'user edit:' is expected under 'start:', not ${pyRepr(s)}")
             for (part in topSplit(m2.groupValues[2])) {
@@ -1304,6 +1498,16 @@ fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List
             val body = s.substring(2).trim()
             if (body == "start:") {
                 inStart = true
+                continue
+            }
+            val pm = PERCENT_LINE.matchEntire(body)
+            if (pm != null) {
+                val kind = pm.groupValues[1]
+                if (kind in percents) throw TimedError("two percentage rules for ${showKind(kind)}")
+                val opts = pm.groupValues[3].trim()
+                percents[kind] = body to (if (opts.isEmpty()) ArrayList() else opts.split("|").map { it.trim() }.toMutableList())
+                if (opts.isEmpty()) inPercent = kind
+                if (pm.groupValues[2].startsWith("is always") && opts.isEmpty()) throw TimedError("'is always' is followed by a percentage")
                 continue
             }
             if (body.startsWith("reserved:")) {
@@ -1337,7 +1541,9 @@ fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List
     for (r in rules) exactDuration(r)?.let { durations[it.first] = "exact" to it.second }
     val restricted = LinkedHashMap<String, List<String>>()
     for (k in reserved) restricted[k] = rules.filter { r -> r.places().any { it.first == k } }.map { it.label }
-    return TimedRules(rules, durations, restricted, goals, start, given)
+    val percent = LinkedHashMap<String, PercentRule>()
+    for ((kind, written) in percents) percent[kind] = percentRule(kind, written.second, written.first)
+    return TimedRules(rules, durations, restricted, goals, start, given, percent)
 }
 
 // ---------------------------------------------------------------- the line
@@ -1413,7 +1619,10 @@ private fun content(vals: TimedLine): List<Triple<String, Rational, String>> =
     vals.flatMap { (k, by) -> by.filter { it.value.isNotEmpty() }.map { (v, g) -> Triple(k, v, g.toString()) } }
         .sortedWith(compareBy<Triple<String, Rational, String>>({ it.first }, { it.second }, { it.third }))
 
-private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val claims: List<Claim>, val now: Pos, val horizon: Pos) {
+private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val claims: List<Claim>, val now: Pos, val horizon: Pos, val mode: String? = null) {
+    /** The rules closed over the line: the closure rules, and the mode rules of the mode at the chip. */
+    val closureRules: List<TimedRule> = rules.closure + rules.modeRules.filter { it.mode == mode }
+
     var placed = ArrayList<Placement>()
     var contradictions = ArrayList<Contradiction>()
     var decisions = ArrayList<TimedDecision>()
@@ -1524,12 +1733,61 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
         return close(vals, record)
     }
 
+    /**
+     * Where the line breaks a percentage rule (R14–R23), per kind: a position where the kind has a percentage none
+     * of its options allows with what else is there. The line is constant between its boundaries, so each piece is
+     * read at one of its positions.
+     */
+    fun percentBroken(vals: TimedLine): List<Pair<String, IntervalSet>> {
+        if (rules.percent.isEmpty()) return emptyList()
+        val bounds = HashSet<Pos>()
+        for ((_, by) in vals) for ((_, s) in by) for (iv in s.intervals) {
+            bounds.add(iv.lo)
+            bounds.add(right(iv))
+        }
+        val bs = bounds.sorted()
+        val out = LinkedHashMap<String, IntervalSet>()
+        for (n in 0 until bs.size - 1) {
+            val piece = Interval.make(bs[n], bs[n + 1] - Pos.EPS, true, true) ?: continue
+            val x = if (piece.lo.isFinite) piece.lo else piece.hi
+            val at = LinkedHashMap<String, Rational>()
+            for ((k, by) in vals) for ((v, s) in by) if (v.sign > 0 && s.contains(x)) at[k] = v
+            for ((k, pr) in rules.percent) {
+                val v = at[k] ?: continue
+                val others = at.filterKeys { it != k }
+                val ok = pr.options.any { o ->
+                    o.value == v && when (val c = o.cond) {
+                        null -> true
+                        is PercentCond.Others -> others.values.fold(Rational.ZERO) { a, b -> a + b } == c.sum
+                        is PercentCond.Only -> others.keys == c.listed.map { it.first }.toSet() &&
+                            c.listed.all { (lk, lv) -> lv == null || others[lk] == lv }
+                    }
+                }
+                if (!ok) out[k] = (out[k] ?: NONE_SET) or IntervalSet.of(piece)
+            }
+        }
+        return out.toList()
+    }
+
+    /**
+     * The instances of a closure rule: each maximal interval of its left side, and p = −∞ when the left side reads
+     * "−∞" — what it places there, an interval reaching +∞ from −∞, is the whole line (R64).
+     */
+    private fun closureComps(rule: TimedRule, vals: TimedLine): List<Interval> {
+        if (rule.mode != null) {
+            // R66: at the chip only, and only where its left side is met there
+            return if (now.isFinite && regionOf(rule.base, vals).contains(now)) listOf(Interval.point(now)) else emptyList()
+        }
+        val comps = regionOf(rule.base, vals).intervals
+        return if (minusInf(rule.base)) listOf(MINUS_INF_COMP) + comps else comps
+    }
+
     fun close(start: TimedLine, record: Boolean = false): TimedLine {
         var vals = start
         repeat(64) {
             var changed = false
-            for (rule in rules.closure) {
-                for (comp in regionOf(rule.base, vals).intervals) {
+            for (rule in closureRules) {
+                for (comp in closureComps(rule, vals)) {
                     for (o in execute(rule.rhs, env(comp), vals, comp, rule)) {
                         if (o.value.sign == 0) {
                             val bad = o.where and present(vals, o.kind)
@@ -1547,7 +1805,10 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
                     }
                 }
             }
-            if (!changed) return vals
+            if (!changed) {
+                if (record) for ((kind, where) in percentBroken(vals)) contradictions.add(Contradiction("percentage rule", kind, where))
+                return vals
+            }
         }
         throw TimedError("the rules do not settle")
     }
@@ -1643,6 +1904,16 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
      * contradicted by what it places).
      */
     fun choose(node: ROr, env: Map<String, Pos>, vals: TimedLine, comp: Interval?, rule: TimedRule?): List<Out> {
+        if (rule != null && comp != null) fixedChoice[orKey(rule, comp, node)]?.let { return it }
+        if (rule != null && !inSweep && spread(comp)) {
+            val items = node.parts.map { pointItems(it) }
+            if (items.all { it != null }) {
+                @Suppress("UNCHECKED_CAST")
+                val its = items as List<List<Triple<String, Rational, Pos>>>
+                val key = listOf(orKey(rule, comp!!, node), content(vals))
+                return swept.getOrPut(key) { sweepOr(node, its, vals, comp, rule) }
+            }
+        }
         val ops = node.parts.map { execute(it, env, vals, comp, rule) }
         var where = NONE_SET
         for (op in ops) for (o in op) where = where or o.where
@@ -1667,6 +1938,168 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
             }
         }
         return out
+    }
+
+    // ------------------------------------------------ the "or" tie-breaker, position by position (R53–R59)
+
+    /** While an "or" is swept: what it has chosen so far for one instance, read back by the rules it closes. */
+    private val fixedChoice = HashMap<String, List<Out>>()
+
+    /** (instance, the line) -> what the sweep chose. */
+    private val swept = HashMap<List<Any>, List<Out>>()
+
+    /** Inside a sweep's test: another "or" decides as before (leftmost operand not contradicting a user edit). */
+    private var inSweep = false
+
+    private fun orKey(rule: TimedRule, comp: Interval, node: ROr) = "${rule.label}@${comp.lo},${comp.hi}:$node"
+
+    /** The distances the rules are written with: where a choice can change, read from the line's boundaries. */
+    private val offsets: List<Pos> by lazy {
+        val out = LinkedHashSet<Rational>()
+        out.add(Rational.ZERO)
+        for (r in rules.rules) {
+            collectOffsets(r.base, out)
+            for (w in r.windows) collectOffsets(w, out)
+            collectOffsets(r.rhs, out)
+        }
+        out.filter { it.isFinite }.flatMap { listOf(Pos(it), Pos(-it)) }.distinct()
+    }
+
+    /**
+     * δ (R59): small in its context but significant — a hundredth of the shortest distance the rules are written with
+     * (one second when they write none).
+     */
+    private val delta: Rational by lazy {
+        val d = offsets.map { it.x.abs() }.filter { it.sign > 0 }.minOrNull() ?: Rational.of(100)
+        d / 100
+    }
+
+    /**
+     * An "or" whose operands are placements at p plus a distance, over a left side met on an interval: each position
+     * of it, the one closest to 0 first (the one to the right on a tie), takes the leftmost operand that can be chosen
+     * there — placed with what the rules then require, it breaks no rule and contradicts no user edit (R53–R57). Where
+     * the line repeats ε-steps at one coordinate more than [MAX_EPS_STEPS] times, the next choice is δ further (R59).
+     */
+    private fun sweepOr(node: ROr, items: List<List<Triple<String, Rational, Pos>>>, vals: TimedLine, comp: Interval, rule: TimedRule): List<Out> {
+        val key = orKey(rule, comp, node)
+        val whole = IntervalSet.of(comp)
+        fun outs(i: Int, s: IntervalSet): List<Out> = items[i].map { (k, v, d) -> Out(k, v, s.shift(d), false) }
+        // the positions p where an operand already holds need no choice
+        var held = NONE_SET
+        for (op in items) {
+            var ok = whole
+            for ((k, v, d) in op) ok = ok and (vals[k]?.get(v) ?: NONE_SET).shift(-d)
+            held = held or ok
+        }
+        val rest = whole - held
+        if (rest.isEmpty) return emptyList()
+        val assigned = ArrayList<Out>()
+        fun lineWith(extra: List<Out>): TimedLine {
+            var cur = vals
+            for (o in assigned + extra) cur = addOn(cur, o.kind, o.value, o.where).first
+            return cur
+        }
+        fun can(i: Int, s: IntervalSet): Boolean {
+            val add = outs(i, s)
+            if (add.any { (it.where and forbidden(it.kind, it.value)).isNotEmpty() }) return false
+            val saved = inSweep
+            inSweep = true
+            try {
+                fixedChoice[key] = ArrayList(assigned)
+                val before = breaks(lineWith(emptyList()))
+                fixedChoice[key] = assigned + add
+                var after = lineWith(emptyList())
+                for (o in add) {
+                    val (next, refused) = addOn(after, o.kind, o.value, o.where)
+                    if (refused.isNotEmpty()) return false
+                    after = next
+                }
+                return (breaks(after) - before).isEmpty
+            } finally {
+                fixedChoice.remove(key)
+                inSweep = saved
+            }
+        }
+        fun firstCan(s: IntervalSet): Int? = items.indices.firstOrNull { can(it, s) }
+        fun fallback(s: IntervalSet): Int = items.indices.firstOrNull { i -> outs(i, s).none { (it.where and forbidden(it.kind, it.value)).isNotEmpty() } } ?: 0
+        fun assign(i: Int, s: IntervalSet) {
+            if (s.isNotEmpty()) assigned.addAll(outs(i, s))
+        }
+        // one block of the first operand: the answer where nothing interferes
+        if (can(0, rest)) return outs(0, rest)
+        // the boundaries of the line, moved by the rules' distances: where a choice can change
+        fun candidates(): List<Pos> {
+            val line = lineWith(emptyList())
+            val bounds = LinkedHashSet<Pos>()
+            for ((_, by) in line) for ((_, s) in by) for (iv in s.intervals) {
+                if (iv.lo.isFinite) bounds.add(iv.lo)
+                if (iv.hi.isFinite) bounds.add(iv.hi + Pos.EPS)
+            }
+            for (iv in rest.intervals) {
+                if (iv.lo.isFinite) bounds.add(iv.lo)
+                if (iv.hi.isFinite) bounds.add(iv.hi + Pos.EPS)
+            }
+            return bounds.flatMap { b -> offsets.map { b + it } }.distinct().sorted()
+        }
+        // rightward from 0 over [0, +∞), then leftward from 0 over (-∞, 0)
+        val right = rest and IntervalSet.of(Interval.of(Pos.ZERO, Pos.INF, true, false))
+        val left = rest - right
+        for (dir in listOf(1, -1)) {
+            var todo = if (dir == 1) right else left
+            var lastX: Rational? = null
+            var epsSteps = 0
+            repeat(STEPS) {
+                if (todo.isEmpty) return@repeat
+                val x = if (dir == 1) todo.inf() else todo.sup()
+                if (x.isInfinite) {
+                    assign(fallback(todo), todo)
+                    todo = NONE_SET
+                    return@repeat
+                }
+                // the point x
+                val px = IntervalSet.of(Interval.point(x))
+                assign(firstCan(px) ?: fallback(px), px)
+                todo = todo - px
+                if (lastX == x.x) epsSteps++ else epsSteps = 0
+                lastX = x.x
+                val iv = component(todo, if (dir == 1) x + Pos.EPS else x - Pos.EPS) ?: return@repeat
+                if (epsSteps >= MAX_EPS_STEPS) {
+                    // R59: δ further, what lies between taking the operands that can be chosen as a block
+                    val gap = todo and IntervalSet.of(if (dir == 1) Interval.of(x, x + delta, false, false) else Interval.of(x - delta, x, false, false))
+                    assign(firstCan(gap) ?: fallback(gap), gap)
+                    todo = todo - gap
+                    epsSteps = 0
+                    return@repeat
+                }
+                // the stretch after x, up to the next place a choice can change
+                val cs = candidates()
+                // (a candidate ε away is inside the block tested below: only a real distance ends the stretch)
+                val c = if (dir == 1) cs.firstOrNull { it.x > x.x && it <= iv.hi } else cs.lastOrNull { it.x < x.x && it >= iv.lo }
+                val between = if (dir == 1) Interval.make(x, c ?: iv.hi, false, c == null) else Interval.make(c ?: iv.lo, x, c == null, false)
+                val stretch = if (between == null) NONE_SET else IntervalSet.of(between) and todo
+                if (stretch.isEmpty) return@repeat
+                val a = stretch.inf()
+                val b = stretch.sup()
+                if (a.x == b.x) return@repeat // ε apart: the next point is x ± ε
+                val m = when {
+                    a.isInfinite && b.isInfinite -> Pos.ZERO
+                    a.isInfinite -> Pos(b.x - Rational.ONE)
+                    b.isInfinite -> Pos(a.x + Rational.ONE)
+                    else -> Pos((a.x + b.x) / 2)
+                }
+                val i = firstCan(IntervalSet.of(Interval.point(m)))
+                if (i == null) {
+                    assign(fallback(stretch), stretch)
+                    todo = todo - stretch
+                } else if (can(i, stretch)) {
+                    assign(i, stretch)
+                    todo = todo - stretch
+                }
+                // else: the next point, ε further, decides again
+            }
+            if (todo.isNotEmpty()) throw TimedError("(${rule.label}) the 'or' finds no choice in $STEPS steps")
+        }
+        return assigned
     }
 
     private fun spread(comp: Interval?): Boolean = comp != null && comp !== MINUS_INF_COMP && comp.lo != comp.hi
@@ -1927,9 +2360,9 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
         val out = placed.map { Placed(it.label, it.kind, it.value, it.where) }.toMutableList()
         var base: TimedLine = LinkedHashMap(baseLine)
         for (p in placed) base = addOn(base, p.kind, p.value, p.where).first
-        for (rule in rules.closure) {
+        for (rule in closureRules) {
             val got = LinkedHashMap<Pair<String, Rational>, IntervalSet>()
-            for (comp in regionOf(rule.base, line).intervals) {
+            for (comp in closureComps(rule, line)) {
                 for (o in execute(rule.rhs, env(comp), line, comp, rule)) {
                     if (o.value.sign != 0) got[o.kind to o.value] = (got[o.kind to o.value] ?: NONE_SET) or o.where
                 }
@@ -1951,8 +2384,50 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
 }
 
 /** The line after the timed rules, from the chip at [now] to [horizon] (null: no end). */
-fun evaluateTimed(rules: TimedRules, line: TimedLine, claims: List<Claim> = emptyList(), now: Pos = Pos.ZERO, horizon: Pos? = null): TimedResult =
-    TimedEvaluator(rules, line, claims, now, horizon ?: Pos.INF).run()
+fun evaluateTimed(
+    rules: TimedRules, line: TimedLine, claims: List<Claim> = emptyList(), now: Pos = Pos.ZERO, horizon: Pos? = null,
+    /** The mode at the chip, given from outside (R12): its mode rules act there. */
+    mode: String? = null,
+): TimedResult = TimedEvaluator(rules, line, claims, now, horizon ?: Pos.INF, mode).run()
+
+/** How far ahead of the chip [refusal] looks for a line that breaks no rule. */
+const val REFUSAL_HORIZON_SECONDS = 86_400L
+
+/**
+ * R71: why this set is refused, or null if it is accepted. It is accepted only once a line satisfying it is found:
+ * the `start:` state, then the empty line, each closed by the rules over a day ahead of the chip, in every mode its
+ * mode rules name (and in none). Some possible sets are refused too (R71 allows it): one whose only satisfying lines
+ * are neither of those, and one that breaks a rule only beyond the day looked at is accepted by this check alone.
+ */
+fun refusal(rules: TimedRules): String? {
+    val starts = listOf(startLine(rules), lineOf(emptyList())).distinct()
+    val modes = listOf<String?>(null) + rules.modeRules.mapNotNull { it.mode }.distinct()
+    for (mode in modes) {
+        var why: String? = null
+        val found = starts.any { line ->
+            try {
+                val res = evaluateTimed(rules, line, emptyList(), Pos.ZERO, Pos.of(REFUSAL_HORIZON_SECONDS), mode)
+                if (res.contradictions.isNotEmpty()) why = res.contradictions.first().let { "(${it.label}) ${showKind(it.kind)} on ${it.where}" }
+                res.contradictions.isEmpty()
+            } catch (e: TimedError) {
+                why = e.message
+                false
+            }
+        }
+        if (!found) return "No line satisfies these rules" + (if (mode != null) " in mode $mode" else "") + (if (why != null) ": $why" else "")
+    }
+    return null
+}
+
+/** The line `start:` gives (R45), user edits or not. */
+fun startLine(rules: TimedRules): TimedLine {
+    val items = ArrayList<TimedItem>()
+    for ((kind, where, _) in rules.start) {
+        val iv = Interval.parse(where.replace("+∞", "inf").replace("-∞", "-inf").replace("∞", "inf"))
+        items.add(TimedItem(kind, iv.lo, if (iv.hi.isFinite) iv.hi + Pos.EPS else iv.hi, Rational.of(100)))
+    }
+    return lineOf(items)
+}
 
 fun showLine(vals: TimedLine): List<String> =
     vals.keys.sorted().flatMap { k -> vals.getValue(k).entries.sortedBy { it.key }.filter { it.value.isNotEmpty() }.map { (v, s) -> "${showKind(k)} $v%: $s" } }

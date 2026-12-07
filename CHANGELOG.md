@@ -11,6 +11,21 @@ Newest first within each section.
 
 Check here before assuming the code matches the docs.
 
+### The formal engine reads the user's rules: the "or", R64, mode and percentage rules, refusal — 2026-12-07
+
+The first step toward running any rule the user writes in the syntax (user, 2026-12-07: *"Any rule in syntax"*). The
+reference (`C:\code\line_manager`) was deleted by the user, so `ruleline/` is now the engine and is judged against
+`docs/scheduler/` only. The golden files are frozen. In `Timed.kt`:
+- an "or" of placements at p is decided position by position, the position closest to 0 first, taking the leftmost
+  operand that can be chosen against every rule, with ε, then δ after `MAX_EPS_STEPS` (R53–R59);
+- a rule read at −∞ is now evaluated (R64);
+- `mode m [and E] → R` acts at the chip only (R66);
+- percentage rules are written as R16–R23 write them (R14);
+- `refusal(rules)` refuses a set unless a satisfying line is found (R71).
+
+`FormalRulesTest` holds the requirements' examples. Not wired into the app yet. Still to do: goals, the cost of a week,
+and edits under a time limit (R96).
+
 ### A device a change arrives at draws the new rules at once — 2026-12-07
 
 R86 on the receiving device: checked, no code change. A pulled snapshot holds no generated plan, so every calendar window

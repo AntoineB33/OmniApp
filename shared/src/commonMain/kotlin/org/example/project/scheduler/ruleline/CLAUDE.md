@@ -14,6 +14,10 @@ A port of `C:\code\line_manager\scripts` (the requirements' whole model), layer 
 § *2026-11-28*. The app reaches it only through `domain/RuleEngineBridge.kt` (an optional seed of the fill, off, and
 `RuleEngineShadowTest`).
 
-A behaviour change starts in the reference; then `python -I scripts/ruleline-golden.py` rewrites the golden files and
-the port must reproduce them. Never edit a golden file by hand.
+**The reference is gone (user, 2026-12-07: `C:\code\line_manager` deleted).** This directory is now the engine itself,
+judged against `docs/scheduler/` only. The golden files stay as regression tests of what was ported and can no longer be
+regenerated (`scripts/ruleline-golden.py` needed the reference). A behaviour change is held by a test in `jvmTest`
+that states the requirement it reads (`FormalRulesTest`: the requirements' own examples). A golden case that the change
+makes wrong is removed with the reason given, never rewritten by hand to the new answer. Where an AI-written doc
+(`docs/invariants/line.md`, ADR 0018) disagrees with `docs/scheduler/`, `docs/scheduler/` decides.
 Verify with `./gradlew :shared:jvmTest --tests "org.example.project.scheduler.ruleline.*"`.

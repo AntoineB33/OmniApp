@@ -14,8 +14,10 @@ generator's inputs, the generator, the two schedulers and the simulation); the f
 `RuleLanguageGoldenTest`, `SolverGoldenTest`, `LineStateGoldenTest`, `ResolveGoldenTest`, `GeneratorInputsGoldenTest`,
 `LastLayerGoldenTest`, `TimedRulesGoldenTest`). The first port (`scheduler/line/`, of `reverse_logic/`) is gone: `ruleline` covers it.
 
-- **A behaviour change starts in the reference**, then `python -I scripts/ruleline-golden.py` rewrites the golden
-  files and the port is made to reproduce them; never "fix" a golden test by editing its file.
+- **The reference was deleted on 2026-12-07 (user's decision)**, so `ruleline` is the engine and `docs/scheduler/` alone
+  judges it. The golden files are frozen regression tests: they can no longer be regenerated. A behaviour change is held
+  by a `jvmTest` that names the requirement it reads (`FormalRulesTest`). A golden case the change makes wrong is
+  removed with its reason, never edited by hand to the new answer.
 - **Never add a fast path that answers differently.** An optimization is fine when the golden tests still pass
   unchanged; a shortcut that changes a tie-break (closest to 0 first, the leftmost kept, the first operand) is a
   second copy of the rule.
