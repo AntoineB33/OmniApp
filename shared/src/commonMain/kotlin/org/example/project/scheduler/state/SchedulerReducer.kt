@@ -4372,7 +4372,7 @@ object SchedulerReducer {
             }
         }
         // In the order of the step's own plan, so a run that met no change of the live line publishes exactly it.
-        val order = HashMap<String, Int>(intent.after.panels.size * 2).also { m -> intent.after.panels.forEachIndexed { i, p -> m.putIfAbsent(p.id, i) } }
+        val order = HashMap<String, Int>(intent.after.panels.size * 2).also { m -> intent.after.panels.forEachIndexed { i, p -> m.getOrPut(p.id) { i } } }
         return state.copy(
             panels = (kept + laid).sortedBy { order[it.id] ?: Int.MAX_VALUE },
             scheduleCycle = intent.after.scheduleCycle,
