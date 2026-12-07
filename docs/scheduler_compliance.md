@@ -31,16 +31,21 @@ exhaustive: the rows still ⏳ were not judged.
   `ruleline/Probability.kt` is a port no app code calls. C23 leaves what the finder finds unbounded ("probability rules"
   is not defined), not whether it exists. Changes if the user reads R94 as a description rather than a requirement.
 
-**Needs the user's reading** ⚠️ — which rules the user must be able to give:
-
-- **R25–R49, R53–R61, R71, R91, R96.** `default_scheduler_rules.md` takes `given: TreeRules, rules` from the user, and R91
-  speaks of *"when the user defines a set of rules"*. The app runs the default rules hand-written (`BreakMachine`, the
-  fill); the formal engine (`scheduler/ruleline/`) is only an optional seed, off (`ScheduleFill.Input.ruleEngine =
-  false`). The rules a user can give are the forms the app's windows offer (task resiliences, category rules,
-  period combinations). **Question:** must the user be able to give any rule written in R35–R49's syntax (then the
-  "or" tie-breaker with ε/δ, the refusal of an impossible set, the paces adapting and the refusal pop-up of R96 are
-  needed for them, and are missing), or only those forms — R71's *"Some possible sets of rules are refused too"* then
-  covering the rest?
+- **R25–R49, R53–R61, R64, R66, R71, R91, R96's pop-up: the user cannot give a rule** ❌. The user answered the question
+  of this review (2026-12-07): *"Any rule in syntax"* — the user must be able to give any rule written in R35–R49's
+  syntax (`given: TreeRules, rules` in `default_scheduler_rules.md`, R91's *"when the user defines a set of rules"*).
+  No path of the app takes a rule as text: the parsers (`ruleline/Timed.kt`: `parseFormal`, `parseDocument`,
+  `parseTimedRule`) have no caller outside `ruleline/`, and the one bridge into `ruleline/`, `RuleEngineBridge`, builds
+  a fixed rule set from the app's own data, as an optional seed that is off (`ScheduleFill.Input.ruleEngine = false`).
+  The app runs the default rules hand-written (`BreakMachine`, the fill) and takes from the user only the forms its
+  windows offer (task resiliences, category rules, period combinations). So, for a rule the user would write, none of
+  these exist in the app: reading it (R35–R49), the "or" tie-breaker with ε/δ (R53–R61), the infinities (R64), a mode
+  rule of the user's (R66), refusing an impossible set (R71; the app refuses only contradictory category rules), the
+  paces adapting to a hard set (R91), and refusing an edit not computable in reasonable time with a pop-up (R96).
+  C32 bounds what fixing it asks: the hand-written engine may stay for the default rules if an engine, unoptimized,
+  runs the user's. `ruleline/` is a port of such an engine, held to the reference by golden tests. How much wiring it
+  takes is not judged here (an estimate only: the app's line is stored panels, the engine's is the reduction of edits,
+  so it likely touches what is persisted and synced).
 
 **Found satisfied** (each was first reported as a gap on 2026-12-07, and the check below withdrew it):
 
@@ -121,11 +126,11 @@ D1–D42 (the one rule set the app must run fast).
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
-| R25–R49 | ⚠️ (review of 2026-12-07: which rules the user must be able to give) | the app's default-rule engine is hand-written (`BreakMachine`, the fill); `scheduler/ruleline/` is the formal engine, not run by the app (only an optional seed, `RuleEngineBridge.search`, off by default). C32 allows the split only if the formal one runs user rules at all |
+| R25–R49 | ❌ (review of 2026-12-07: the user cannot give a rule) | the app's default-rule engine is hand-written (`BreakMachine`, the fill); `scheduler/ruleline/` is the formal engine, not run by the app (only an optional seed, `RuleEngineBridge.search`, off by default). C32 allows the split only if the formal one runs user rules at all |
 | R43 | ⏳ | rules read all at once, each without its own placement: the checker's reading (`DefaultRulesOracle` header) |
 | R44 | ⏳ | `reserved:` is about the generated script: depends on F |
-| R53–R61 | ⚠️ | or tie-breaker, ε / δ: the same question (review of 2026-12-07) |
-| R64, R71 | ⏳ R64 · ⚠️ R71 | infinities; refusing an unsatisfiable rule set: R71 under the same question (review of 2026-12-07) |
+| R53–R61 | ❌ | or tie-breaker, ε / δ: not for a rule of the user's (review of 2026-12-07) |
+| R64, R71 | ❌ | infinities; refusing an unsatisfiable rule set: not for a rule of the user's (review of 2026-12-07) |
 
 ## C. Determinism
 
@@ -143,7 +148,7 @@ device), R96 (mode switches are user edits that win), R114.
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
-| R66, R68, R69 | ⏳ | a mode rule acts only at the chip |
+| R66, R68, R69 | ❌ R66 for a mode rule of the user's · ⏳ the rest | a mode rule acts only at the chip (review of 2026-12-07) |
 | R121–R124 | ⏳ | the four elements at the chip, from every logged-in device |
 | R127 | ⏳ | |
 
@@ -194,7 +199,7 @@ Rows: R85–R87, R89, R91, R92 · **Read with:** R83, C4 ("almost instantly" has
 | --- | --- | --- |
 | R85–R87 | ✅ | the instantaneous scheduler answers a change of the rules at once on the device it was made on (`instantStageNow`: the ten seconds kept where legal, the rest of the old plan let go, so every open window past them draws the instant schedule of the new rules); a device the change arrives at holds no plan of the old rules (stripped from the wire) and draws the same from the line (`PulledChangeTest`); time passing, a flip (`SwitchTpMode`) and the windows opened change no rule. The big scheduler runs to the stored-run budget (`RunReachTest`). `FirstTenSecondsTest` |
 | R89 | ✅ | every run from scratch starts with the instant ten seconds; the big scheduler's steps are extensions from there (never [now, t_def]), the first reaching t_start + 10 s + 10 min, each step's search paced to the ten seconds (`pacedStepSearchMillis`). `FirstTenSecondsTest`, `RunSnapshotTest`, `SchedulerFillTest.progressive_stages_never_rewrite_what_an_earlier_stage_made_definitive` |
-| R91, R92 | ⚠️ R91 · ⏳ R92 | the default rules keep both paces; "ultra optimized"; R91 under the review's question |
+| R91, R92 | ❌ R91 · ⏳ R92 | the default rules keep both paces; "ultra optimized"; R91: no rule set of the user's to adapt to (review of 2026-12-07) |
 
 ## H. The probability finder
 
@@ -211,7 +216,7 @@ C27.
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
-| R96–R100 | ⏳ · ⚠️ the pop-up | edits win; fewest older elements changed; refused with a pop-up when not computable in reasonable time (the pop-up: the review's question) |
+| R96–R100 | ⏳ · ❌ the pop-up | edits win; fewest older elements changed; refused with a pop-up when not computable in reasonable time (the pop-up: review of 2026-12-07) |
 | R103–R105 | ✅ one case (`OlderEditAppliesAgainTest`) · ⏳ the rest | the line from every edit in order; newer wins; an older edit applies again when the contradiction goes |
 | R106–R111 | ⏳ | a rule's consequence of an edit leaves with its reason |
 
