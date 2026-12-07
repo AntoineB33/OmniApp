@@ -12,8 +12,56 @@ requirements together before calling one a flaw"*). A verdict says what would ch
 **Verdicts:** ✅ satisfied (evidence given) · ❌ broken (evidence given) · ⚠️ needs the user's reading (the question is
 given; no smaller reading is chosen silently) · ⏳ not yet judged. Done = every row ✅.
 
-**Status: 0 of 163 rows ✅** (R 91, D 39, C 33) · 0 ❌ · 2 ⚠️ (R75, R76) · 20 satisfied on the drawing only (D13–D32,
-waiting on F) · the rest ⏳. Last updated 2026-12-06.
+**Status:** the counts this line gave on 2026-12-06 no longer match the tables below and are not kept; read each row's
+verdict. Last updated 2026-12-07.
+
+### Review of 2026-12-07 — what is not satisfied, and what turned out to be
+
+Asked: *"an exhaustive list of things in docs\scheduler\ not satisfied … make sure you are not misinterpreting things or
+get biased from other docs written by AI."* So every verdict below rests on **the four files of `docs/scheduler/`, the
+code's behaviour and a test that was run**, never on a comment, an ADR, `docs/invariants/` or an earlier row of this
+ledger (all written by agents). The ✅ rows of earlier dates were **not** re-checked by this review. It is not
+exhaustive: the rows still ⏳ were not judged.
+
+**Not satisfied:**
+
+- **R94, the probability finder** ❌. *"The 'probability finder' program is used to find probability rules in the mode
+  transitions pattern."* Nothing in the app learns from the mode transitions: the mode expected ahead is a fixed
+  function of the known no-screen periods (`BreakMachine.expectedModeAt`: away inside them, at a screen elsewhere).
+  `ruleline/Probability.kt` is a port no app code calls. C23 leaves what the finder finds unbounded ("probability rules"
+  is not defined), not whether it exists. Changes if the user reads R94 as a description rather than a requirement.
+
+**Needs the user's reading** ⚠️ — which rules the user must be able to give:
+
+- **R25–R49, R53–R61, R71, R91, R96.** `default_scheduler_rules.md` takes `given: TreeRules, rules` from the user, and R91
+  speaks of *"when the user defines a set of rules"*. The app runs the default rules hand-written (`BreakMachine`, the
+  fill); the formal engine (`scheduler/ruleline/`) is only an optional seed, off (`ScheduleFill.Input.ruleEngine =
+  false`). The rules a user can give are the forms the app's windows offer (task resiliences, category rules,
+  period combinations). **Question:** must the user be able to give any rule written in R35–R49's syntax (then the
+  "or" tie-breaker with ε/δ, the refusal of an impossible set, the paces adapting and the refusal pop-up of R96 are
+  needed for them, and are missing), or only those forms — R71's *"Some possible sets of rules are refused too"* then
+  covering the rest?
+
+**Found satisfied** (each was first reported as a gap on 2026-12-07, and the check below withdrew it):
+
+- **R103–R105, one case** ✅. A block of a task refusing "no screen", then a "no screen" period drawn inside it (newer: the
+  block gives way there), then the period removed (its "x -> no …" is newer still): the block applies again over its
+  whole span. `OlderEditAppliesAgainTest`. Only this case is judged; the rest of R103–R105 stays ⏳.
+- **R81** ✅ (the row below said ❌). Since `874b7cf6` a wake holds the run in flight and resumes it at the landing;
+  `RunResumesAfterSleepTest` passes (run 2026-12-07).
+- **R83, "the current generated script will trigger less frequently a new rules generator run"** ✅ as read in the code,
+  not measured. The re-plan after a mode flip waits `flipReplanDelayMillis(q)` (5 min at `q = 0.5`, longer as `q`
+  falls) and no sooner than the last run's work × `(1 − q)/q` (`flipReplanDueMillis`). The extension of the plan comes
+  every `min(1 h, reach/2)` of the line (`horizonRefillDueMillis`), independent of `q` while a run reaches 2 h or more.
+- **D12 (the ↔'s reverse) ahead of the chip** ✅ on behaviour. The app stores no "no computer unlocked" / "no phone
+  unlocked" elements under the 5min and 15min breaks it plans, but what reads the line there treats it as Locked
+  (`BreakMachine.expectedModeAt`: away inside every known no-screen period; the checker's reading, confirmed by the user
+  2026-12-05). The reading taken: an element the app never stores is present when everything that reads the line
+  answers as if it were. Changes if the user wants the elements themselves on the line.
+- **D40, "inactivity" ↔ no Tasks** ✅ on behaviour, same reading. Behind the chip C25 settles it (the past always
+  satisfies). Ahead, an "inactivity" period refuses every task, not editable (`PeriodKinds.resilienceFor`:
+  `isResilienceEditable(INACTIVITY)` is false, so `0.0`); where no task is, the app stores no "inactivity" element, and
+  the goal `minimize "inactivity"` is the fill leaving no schedulable time empty.
 
 **Scope and method, corrected 2026-12-06** (user: *"I don't think check each sentence separately is a good idea"*, and
 *"you didn't read docs\scheduler\consequences.md?"*): the scope is **all four files** of `docs/scheduler/` —
@@ -45,7 +93,7 @@ reach for the optimization goals nearly instantly"*).
 | R79 the start state: "run the generator once as soon as possible" | ✅ | a fresh account runs at once where the next 10 s hold a fillable gap, else after the 2 s debounce (server quota) |
 | R77 never change the left of the chip | ✅ (read) | `fillScheduleUninstrumented` keeps every panel ended at the line; a panel the line is inside keeps its elapsed head, only the tail is re-planned |
 | R73 who writes the line | ✅ (read) | plan runs, adopted rules, the unrolled cycle = the script; presses, timers, edits = the user; mode switches and screen-state records = mode rules; a run cut at a device sleep found on wake = what the chip met moving continuously (R3); the server's Inactivity bands = syncing (R126). No other writer found |
-| R81 resume a run after a program sleep | ❌ / ⚠️ | at every wake the engine walks the line over the sleep and then asks a new plan from scratch (`sweepNowLineTo` → `requestReschedule`), cancelling the run in flight. R79 allows a restart when the generator is called again — but it is called at every wake, so nothing ever resumes. **Question:** must the run in flight resume (and be restarted only when the wake changed what it plans for)? |
+| R81 resume a run after a program sleep | ✅ 2026-12-07 (was ❌ / ⚠️: fixed by `874b7cf6`, `RunResumesAfterSleepTest`; the text after this is the old finding) | at every wake the engine walks the line over the sleep and then asks a new plan from scratch (`sweepNowLineTo` → `requestReschedule`), cancelling the run in flight. R79 allows a restart when the generator is called again — but it is called at every wake, so nothing ever resumes. **Question:** must the run in flight resume (and be restarted only when the wake changed what it plans for)? |
 | R115 the run's snapshot of the line and the chip | ✅ | since 2026-12-07 a run takes a snapshot (state, chip, the line's seams) once the instant ten seconds are laid, plans every step on it and publishes what each step changed from the chip on (`PublishPlanStep`). `RunSnapshotTest`; `docs/invariants/scheduler.md` § *The run's snapshot* |
 | R78 never remove an element the user added | ⚠️ | blocks the user places are pinned; one the user UNPINS is cut by the next re-plan (`fillScheduleUninstrumented`: "unpinning is what makes the scheduler stop seeing it"). **Question:** is unpinning the user's edit removing it, or must it stay? |
 | R75/R76 the breaks drawn ahead are a script | ⏳ | the stability property — drawn at t₁, lived as drawn to t₂, drawn again: the same after t₂ — is not tested yet |
@@ -73,11 +121,11 @@ D1–D42 (the one rule set the app must run fast).
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
-| R25–R49 | ⏳ | the app's default-rule engine is hand-written (`BreakMachine`, the fill); `scheduler/ruleline/` is the formal engine, not run by the app (only an optional seed, `RuleEngineBridge.search`, off by default). C32 allows the split only if the formal one runs user rules at all |
+| R25–R49 | ⚠️ (review of 2026-12-07: which rules the user must be able to give) | the app's default-rule engine is hand-written (`BreakMachine`, the fill); `scheduler/ruleline/` is the formal engine, not run by the app (only an optional seed, `RuleEngineBridge.search`, off by default). C32 allows the split only if the formal one runs user rules at all |
 | R43 | ⏳ | rules read all at once, each without its own placement: the checker's reading (`DefaultRulesOracle` header) |
 | R44 | ⏳ | `reserved:` is about the generated script: depends on F |
-| R53–R61 | ⏳ | or tie-breaker, ε / δ |
-| R64, R71 | ⏳ | infinities; refusing an unsatisfiable rule set |
+| R53–R61 | ⚠️ | or tie-breaker, ε / δ: the same question (review of 2026-12-07) |
+| R64, R71 | ⏳ R64 · ⚠️ R71 | infinities; refusing an unsatisfiable rule set: R71 under the same question (review of 2026-12-07) |
 
 ## C. Determinism
 
@@ -134,8 +182,8 @@ C29), R114, C3, C4, C24, C25, C33.
 | --- | --- | --- |
 | R75, R76 | ⏳ | **The user's reading (2026-12-06):** what the app computes from the line, the mode and the rules — the breaks recomputed at each draw (R114: an instantaneous calculation), the fill's stored plan for the tasks — counts as the generated script, *"of course if it is the generated script that satisfies all the constraints and reach for the optimization goals nearly instantly"*. So these rows are ✅ only when both hold, for the breaks AND the plan: (1) every constraint (groups L, E, I) and (2) the goals (D7) reached for nearly instantly (C4: no fixed limit, but the display must not wait on it). Evidence so far: (1) for the breaks drawn, `DefaultRulesFuzzTest` / `specCheck`; (2) not measured yet. |
 | R79 | ⏳ | first part: the start state as one instruction to run the generator — to read. "If the generator is called to run again while it is already running, the previous run is cancelled and the new one starts": ✅ candidate — `SchedulerEngine.kt` `abandonRunningPlan()` cancels the run in flight before each launch (`runProgressiveStages`); to confirm every launch path goes through it |
-| R81 | ⏳ | resuming a run after a program sleep: nothing found yet that resumes (a wake seems to re-plan from scratch) — to read |
-| R83 | ⏳ | q: `docs/invariants/scheduler.md`, the run's work budget |
+| R81 | ✅ | review of 2026-12-07: the run in flight resumes at the landing (`874b7cf6`, `RunResumesAfterSleepTest`) |
+| R83 | ✅ the trigger frequency (read, not measured) · ⏳ the rest | review of 2026-12-07 |
 | R115 | ✅ | the run's snapshot (`StoredPlan.takeSnapshot`) and the publish from the chip on (`PublishPlanStep`); `RunSnapshotTest` |
 
 ## G. The two schedulers and their paces
@@ -146,7 +194,7 @@ Rows: R85–R87, R89, R91, R92 · **Read with:** R83, C4 ("almost instantly" has
 | --- | --- | --- |
 | R85–R87 | ✅ | the instantaneous scheduler answers a change of the rules at once on the device it was made on (`instantStageNow`: the ten seconds kept where legal, the rest of the old plan let go, so every open window past them draws the instant schedule of the new rules); a device the change arrives at holds no plan of the old rules (stripped from the wire) and draws the same from the line (`PulledChangeTest`); time passing, a flip (`SwitchTpMode`) and the windows opened change no rule. The big scheduler runs to the stored-run budget (`RunReachTest`). `FirstTenSecondsTest` |
 | R89 | ✅ | every run from scratch starts with the instant ten seconds; the big scheduler's steps are extensions from there (never [now, t_def]), the first reaching t_start + 10 s + 10 min, each step's search paced to the ten seconds (`pacedStepSearchMillis`). `FirstTenSecondsTest`, `RunSnapshotTest`, `SchedulerFillTest.progressive_stages_never_rewrite_what_an_earlier_stage_made_definitive` |
-| R91, R92 | ⏳ | the default rules keep both paces; "ultra optimized" |
+| R91, R92 | ⚠️ R91 · ⏳ R92 | the default rules keep both paces; "ultra optimized"; R91 under the review's question |
 
 ## H. The probability finder
 
@@ -154,7 +202,7 @@ Rows: R94 · **Read with:** R83, C3.
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
-| R94 | ⏳ | |
+| R94 | ❌ | review of 2026-12-07: no probability finder in the app |
 
 ## I. The user's edits
 
@@ -163,8 +211,8 @@ C27.
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
-| R96–R100 | ⏳ | edits win; fewest older elements changed; refused with a pop-up when not computable in reasonable time |
-| R103–R105 | ⏳ | the line from every edit in order; newer wins; an older edit applies again when the contradiction goes |
+| R96–R100 | ⏳ · ⚠️ the pop-up | edits win; fewest older elements changed; refused with a pop-up when not computable in reasonable time (the pop-up: the review's question) |
+| R103–R105 | ✅ one case (`OlderEditAppliesAgainTest`) · ⏳ the rest | the line from every edit in order; newer wins; an older edit applies again when the contradiction goes |
 | R106–R111 | ⏳ | a rule's consequence of an edit leaves with its reason |
 
 ## J. Instantaneous calculation, and memory
@@ -222,12 +270,12 @@ occurrence (`SchedulerDomain.isUsersEdit`; `a_users_repeating_block_is_theirs_on
 | --- | --- | --- |
 | D1–D5 | ⏳ | the givens: tasks, tree rules, sleep formula, presence ratios, minimum times |
 | D7 | ⏳ | goals: `minimize "inactivity"` ≫ (presence ratios, minimum times) — the score (`docs/scheduler_score.md`) |
-| D9, D10, D12 | ⏳ | Locked; the chip; "no screen" ↔ … |
+| D9, D10, D12 | ✅ D12's reverse ahead, on behaviour · ⏳ the rest | Locked; the chip; "no screen" ↔ … (review of 2026-12-07) |
 | D13–D32 | ✅ on the drawing (D16–D32 as read by the checker) · ⏳ on the mechanism (F) | `DefaultRulesFuzzTest`, `specCheck`; the readings in `DefaultRulesOracle`'s header are the user's to overrule |
 | D33–D37 | ⏳ | implications to "no screen" / "not on …" |
 | D38 | ⏳ | "1h before bed" before each sleep "where possible" — checked on the drawing |
 | D39 | ⏳ | reserved — depends on F |
-| D40 | ⏳ | "inactivity" ↔ no Tasks |
+| D40 | ✅ on behaviour | "inactivity" ↔ no Tasks (review of 2026-12-07) |
 | D41, D42 | ⏳ | the start state: Locked and inactivity on (−∞, +∞), not a user edit — the fresh-start fix of 2026-12-05 |
 
 ## N. `calendar_requirements.md` (added by the user 2026-12-06)
