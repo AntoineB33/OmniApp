@@ -125,3 +125,5 @@ To not hit memory limits, information gets deteriorated or removed, starting fro
 
 Delays in syncing between devices can modify data retroactively. For example, if the computer discovers that some time in the past flagged as "no screen" actually had a phone the user was working on, then it will correct the state of the timeline. 
 Info is collected by the app as best as it can, within the limit of each platform.
+
+The default q value is automatically adjusted for each device for the app to be lightweight.
