@@ -7,6 +7,10 @@ Newest first within each section.
 
 ---
 
+### Markdown link picker search bar is editable and synchronized — 2026-12-08
+
+The md link picker's search bar can now be edited directly; its query and the link target in the md text stay synchronized.
+
 ### Link picker follows the whole target and stays open in the editor — 2026-12-08
 
 The md link picker now searches the complete target when the caret is inside a closed link. Clicking in the editor to

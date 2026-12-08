@@ -87,6 +87,17 @@ class MdLinkTest {
     }
 
     @Test
+    fun editing_the_link_picker_query_replaces_only_the_link_target() {
+        val source = "See [[>Biological Foundation#History|background]] now"
+        val open = MdDomain.openLinkAt(source, "See [[>Biolog".length)!!
+
+        assertEquals(
+            "See [[>Other#History|background]] now" to "See [[>Other".length,
+            MdDomain.replaceLinkTarget(source, open, "Other"),
+        )
+    }
+
+    @Test
     fun the_folder_claude_code_opens_in_holds_every_md_file_and_a_guide_to_the_graph() {
         val clash = MdElement("md-5", "# Home: v2?")
         val dup = MdElement("md-6", "# Home")

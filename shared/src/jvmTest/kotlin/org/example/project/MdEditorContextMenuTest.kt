@@ -9,9 +9,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,8 +25,9 @@ import org.example.project.ui.MdBlock
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 class MdEditorContextMenuTest {
     @Test
-    fun link_popup_uses_the_whole_link_target_and_stays_open_when_caret_moves_in_the_field() {
+    fun link_popup_search_bar_is_editable_and_stays_synced_with_the_link_target() {
         val source = "[[>Biological Foundation]]"
+        var written = ""
         val content: @Composable () -> Unit = {
             MaterialTheme {
                 MdBlock(
@@ -36,7 +39,7 @@ class MdEditorContextMenuTest {
                         MdElement("md-other", "# Other"),
                     ),
                     onLinkNew = { _, _ -> },
-                    onText = {},
+                    onText = { written = it },
                 )
             }
         }
@@ -77,23 +80,29 @@ class MdEditorContextMenuTest {
             assertTrue(shown.indexOf("Biological Foundation Handbook") > creation, shown.toString())
             assertTrue("Other" !in shown, shown.toString())
 
-            val field = nodes().first { it.config.getOrNull(SemanticsProperties.EditableText)?.text == source }
-            val fieldAt = Offset(field.boundsInWindow.left + 50f, field.boundsInWindow.center.y)
-            onEdt {
-                scene.sendPointerEvent(PointerEventType.Move, fieldAt, timeMillis = ++time)
-                scene.sendPointerEvent(
-                    PointerEventType.Press,
-                    fieldAt,
-                    timeMillis = ++time,
-                    buttons = PointerButtons(isPrimaryPressed = true),
-                    button = PointerButton.Primary,
-                )
-                scene.sendPointerEvent(PointerEventType.Release, fieldAt, timeMillis = ++time, button = PointerButton.Primary)
+            assertTrue(
+                nodes().any {
+                    it.config.getOrNull(SemanticsProperties.EditableText)?.text == "Biological Foundation" &&
+                        it.config.getOrNull(SemanticsProperties.Focused) == true
+                },
+                "the popup search bar should take focus so it can be edited",
+            )
+            val search = nodes().first {
+                it.config.getOrNull(SemanticsProperties.EditableText)?.text == "Biological Foundation"
             }
+            val setText = assertNotNull(search.config.getOrNull(SemanticsActions.SetText))
+            assertTrue(setText.action?.invoke(AnnotatedString("Other")) == true)
             frames()
+            assertTrue(
+                nodes().any { it.config.getOrNull(SemanticsProperties.EditableText)?.text == "Other" },
+                "typing in the focused popup search bar should change its query",
+            )
+            assertEquals("[[>Other]]", written)
             shown = texts()
-            creation = shown.indexOf("New md element “Biological Foundation”")
-            assertTrue(creation >= 0, "clicking in the link field should keep its picker open: $shown")
+            creation = shown.indexOf("New md element “Other”")
+            assertTrue(creation >= 0, shown.toString())
+            assertTrue(shown.indexOf("Other") > creation, shown.toString())
+            assertTrue("Biological Foundation" !in shown, shown.toString())
         } finally {
             onEdt { scene.close() }
         }

@@ -584,6 +584,8 @@ fun SearchWindow(
      * no focus on appearing. Which parts it shows is [splits]' word, as for any Search window.
      */
     embedded: Boolean = false,
+    /** Focus the search bar on open even when this window is embedded in a menu. */
+    focusBarOnOpen: Boolean = false,
     /** Drawn inside another ([embedded]): its own id, its ▾'s owner ([EmbeddedSearchRequest.id]). */
     embeddedId: String? = null,
     /**
@@ -692,7 +694,7 @@ fun SearchWindow(
     // The bar holds the focus from the moment the window opens: it is where the user types.
     // A picker's is not: the caret is in the cell (`task-tree.md`: the first letters typed are never lost).
     // Nor an embedded one's: it appears inside a window the user is working in.
-    LaunchedEffect(Unit) { if (picker == null && !embedded) runCatching { fieldFocus.requestFocus() } }
+    LaunchedEffect(Unit) { if ((picker == null && !embedded) || focusBarOnOpen) runCatching { fieldFocus.requestFocus() } }
     // The task tree's rule (its selector's name field above it): while the user is in the search BAR, no row is
     // selected. ↓ or Enter there moves into the list, a click on a row does too, and ↑ on the first row goes back.
     var fieldFocused by remember { mutableStateOf(!embedded) }
@@ -3237,6 +3239,10 @@ internal fun OptionSearchMenu(
     options: SearchOptions,
     /** A query supplied by the field this menu belongs to, kept in sync as that field changes. */
     syncedQuery: String? = null,
+    /** Reports edits made in this menu's search bar to the field supplying [syncedQuery]. */
+    onSyncedQueryChange: ((String) -> Unit)? = null,
+    /** Focus the search bar when this menu opens. */
+    focusSearchBarOnOpen: Boolean = false,
     modifier: Modifier = Modifier,
     width: Dp = OPTION_MENU_WIDTH,
     /**
@@ -3322,8 +3328,10 @@ internal fun OptionSearchMenu(
         // funnel of every window of given rows, in [SearchWindow]. A build of that day kept it on no type: healed.
         val config = kept.let { if (it.kinds.isEmpty()) it.copy(kinds = keptOpened.kinds) else it }.copy(query = typed)
         val setConfig = { next: SearchDomain.Config ->
+            val queryChanged = next.query != typed
             typed = next.query
             kept = next.copy(query = "")
+            if (queryChanged) onSyncedQueryChange?.invoke(next.query)
         }
         // User rule 2026-11-27: what it shows of itself (its sections, their lines) comes back as it was left while its
         // caller is the same — this drop-down of the window it opens over, kept by its id ([rememberKeptParts]); that window
@@ -3349,6 +3357,7 @@ internal fun OptionSearchMenu(
             splits = splits,
             onSplitsChange = { splits = it },
             embedded = true,
+            focusBarOnOpen = focusSearchBarOnOpen,
             openedConfig = keptOpened,
             options = options,
             onDrop = options.onDrop?.let { drop -> { row -> (row as? SearchDomain.ItemResult)?.id?.let(drop) } },

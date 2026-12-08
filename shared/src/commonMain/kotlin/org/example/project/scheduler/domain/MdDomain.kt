@@ -166,6 +166,12 @@ object MdDomain {
         return (text.substring(0, at) + marker + text.substring(at)) to (at + marker.length)
     }
 
+    /** [text] with [link]'s target replaced by [name], preserving its closing brackets and heading or alias. */
+    fun replaceLinkTarget(text: String, link: OpenLink, name: String): Pair<String, Int> {
+        val next = text.substring(0, link.nameStart) + name + text.substring(link.nameEnd)
+        return next to (link.nameStart + name.length)
+    }
+
     /**
      * [text] with the open [link] completed to [name] and closed, replacing its whole target when it was already closed.
      */

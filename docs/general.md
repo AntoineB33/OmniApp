@@ -22,6 +22,7 @@ Whether expanded result rows show their task sub-trees or linked element childre
 # caller
 A button or input field can summon a window that appears sticking to it, the caller.
 The invoking button or field is the pop-up's caller, not the list containing that control; the pop-up remains attached to its caller.
+When a caller supplies its text as the pop-up's search query, the search bar remains editable and edits to it update that text.
 There is a button called the search configuration button. It is a button that opens the search configuration window associated to the window of its row.
 The caller defines the search configuration of the window it summons. The user can change it.
 

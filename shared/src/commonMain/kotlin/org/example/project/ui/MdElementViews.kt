@@ -186,7 +186,21 @@ internal fun MdBlock(
     val link = if (editing && value.selection.collapsed) MdDomain.openLinkAt(draft, value.selection.start) else null
     var dismissed by remember(md.id) { mutableStateOf<Int?>(null) }
     if (link == null && dismissed != null) dismissed = null
-    Box(modifier.popupOpener(linkPopupOpener, link != null && dismissed != link.start)) {
+    val linkPopupOpen = link != null && dismissed != link.start
+    Box(
+        modifier.popupOpener(linkPopupOpener, linkPopupOpen)
+            .pointerInput(linkPopupOpener, linkPopupOpen) {
+                if (linkPopupOpen) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) {
+                                linkPopupOpener.click(isOpen = true, closes = false)
+                            }
+                        }
+                    }
+                }
+            },
+    ) {
     if (editing) {
         val focus = remember { FocusRequester() }
         var hadFocus by remember { mutableStateOf(false) }
@@ -216,7 +230,7 @@ internal fun MdBlock(
                 }
                 .focusRequester(focus).onFocusChanged { f ->
                     if (f.isFocused) hadFocus = true
-                    else if (hadFocus) editing = false
+                    else if (hadFocus && link == null) editing = false
                 }
                 .then(contextMenuModifier(enabled = true, key = md.id to "md-edit", pass = PointerEventPass.Initial) { linkMenuOpen = true }),
         )
@@ -245,6 +259,13 @@ internal fun MdBlock(
                         current = md,
                         all = all,
                         typed = link.typed,
+                        onQueryChange = { query ->
+                            if (query != link.typed) {
+                                val (text, caret) = MdDomain.replaceLinkTarget(draft, link, query)
+                                value = TextFieldValue(text, TextRange(caret))
+                                onText(text)
+                            }
+                        },
                         onDismiss = { dismissed = link.start },
                         onPick = { picked ->
                             val (text, caret) = MdDomain.completeLink(draft, link, MdDomain.linkName(picked))
@@ -328,6 +349,7 @@ private fun MdLinkPopup(
     current: MdElement,
     all: List<MdElement>,
     typed: String,
+    onQueryChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onPick: (MdElement) -> Unit,
     onNew: (() -> Unit)?,
@@ -346,8 +368,10 @@ private fun MdLinkPopup(
         "md links",
         open = true,
         onDismiss = onDismiss,
-        focusable = false,
+        focusable = true,
+        focusSearchBarOnOpen = true,
         syncedQuery = typed,
+        onSyncedQueryChange = onQueryChange,
         options = SearchOptions(
             options = creation + others.map { it.id to MdDomain.linkName(it) },
             checked = null,
