@@ -82,6 +82,8 @@ object ContextDomain {
 
     /** What a named drop-down's context id starts with, before its name ([DROP_DOWNS]). */
     const val DROP_DOWN_PREFIX: String = "drop-down:"
+    const val MD_LINKS_MENU: String = "md links"
+    private const val MD_LINKS_CONTEXT: String = DROP_DOWN_PREFIX + MD_LINKS_MENU
 
     /**
      * User rule 2026-11-27 (after *"Types › Types"*: one context for every drop-down could not turn a configuration on for
@@ -123,7 +125,7 @@ object ContextDomain {
             "constrained in" to "where a task is constrained",
             "task of the blocks" to "the task of the blocks",
             "categories of the blocks" to "the categories of the blocks",
-            "md links" to "an md element's links",
+            MD_LINKS_MENU to "an md element's links",
             "AddedIn windows" to "the windows \"Added in window\" reads",
         ) + DROP_DOWN_SETTINGS.map { it.name to "the \"${it.label}\" field (${it.section?.label ?: "every type"})" }
     }
@@ -278,7 +280,10 @@ object ContextDomain {
                 SearchContext(DROP_DOWN, "default of a drop-down", SearchDomain.OPTION_SEARCH),
                 SearchContext("integers", "default of a list of integers", SearchDomain.INTEGER_SEARCH),
             ) +
-            DROP_DOWNS.map { (name, what) -> SearchContext(DROP_DOWN_PREFIX + name, "default of the drop-down of $what", SearchDomain.OPTION_SEARCH) } +
+            DROP_DOWNS.map { (name, what) ->
+                val config = if (name == MD_LINKS_MENU) SearchDomain.MD_LINK_SEARCH else SearchDomain.OPTION_SEARCH
+                SearchContext(DROP_DOWN_PREFIX + name, "default of the drop-down of $what", config)
+            } +
             SearchDomain.WINDOW_CONTEXTS.map { (id, title, config) -> SearchContext(id, title, config) } +
             FRAMES.map { (name, what, size) -> SearchContext(frameContextId(name), "default of $what", SearchDomain.Config(size = size)) }
         // User 2026-12-01 (*"A context element is associated to the context of apparition of a window"*): the ▾ of each
@@ -345,13 +350,22 @@ object ContextDomain {
      */
     fun configOf(defaults: List<ContextDefault>, id: String, categories: Map<String, List<String>> = emptyMap()): SearchDomain.Config {
         val code = context(id)?.default ?: SearchDomain.Config()
-        val base = categoryLayered(defaults, inheritedOf(defaults, id, categories), categories[id].orEmpty())
+        val base = migrateMdLinkKinds(id, categoryLayered(defaults, inheritedOf(defaults, id, categories), categories[id].orEmpty()))
         // Healed (2026-11-29): an added elements list's default the account saved before its rows came from "Added in
         // window" takes the code's three (`SearchDomain.healedAddedList`), or its change would take them away.
-        val stored = defaults.firstOrNull { it.id == id }?.let { d -> SearchDomain.Config.decode(d.config)?.let { SearchDomain.healedAddedList(d.config, it, code) } }
+        val stored = defaults.firstOrNull { it.id == id }?.let { d ->
+            SearchDomain.Config.decode(d.config)?.let { migrateMdLinkKinds(id, SearchDomain.healedAddedList(d.config, it, code)) }
+        }
             ?: return base
         return if (base === code) stored else withChange(base, code, stored)
     }
+
+    private fun migrateMdLinkKinds(id: String, config: SearchDomain.Config): SearchDomain.Config =
+        if (id == MD_LINKS_CONTEXT && SearchDomain.Kind.Option in config.kinds) {
+            config.copy(kinds = (config.kinds - SearchDomain.Kind.Option) + SearchDomain.MD_LINK_SEARCH.kinds)
+        } else {
+            config
+        }
 
     /** What [id] opens with before its own change: its parent's as the account has it ([parentOf]), else the code's. */
     private fun inheritedOf(defaults: List<ContextDefault>, id: String, categories: Map<String, List<String>> = emptyMap()): SearchDomain.Config {

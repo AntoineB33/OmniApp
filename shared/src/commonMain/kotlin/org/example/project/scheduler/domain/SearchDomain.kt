@@ -337,6 +337,9 @@ object SearchDomain {
      */
     val OPTION_SEARCH: Config by lazy { Config(kinds = setOf(Kind.Option), separators = true) }
 
+    /** The md link picker lists md elements and its separate creation command. */
+    val MD_LINK_SEARCH: Config by lazy { Config(kinds = setOf(Kind.Md, Kind.Creation), separators = true) }
+
     /**
      * User rule 2026-11-21 (*"In the down arrow of the left-side menu, in 'Currently on', there is only 'Types: option'.
      * Make sure every search window of the app always respect only what is in 'Currently on'"*): **where the rows of a

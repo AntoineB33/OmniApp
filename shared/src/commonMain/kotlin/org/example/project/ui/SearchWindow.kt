@@ -607,8 +607,8 @@ fun SearchWindow(
      */
     onSelectedAdded: ((List<String>) -> Unit)? = null,
     /**
-     * User rule 2026-11-12: **a drop-down's list** ([OptionSearchMenu]): its rows are these options ([SearchDomain.Kind.Option]),
-     * not the account's elements, a click on one ticking or picking it.
+     * User rule 2026-11-12: **a drop-down's list** ([OptionSearchMenu]): its rows are these entries, not the account's list.
+     * They are [SearchDomain.Kind.Option] unless [SearchOptions.rowKinds] gives an entry its domain kind.
      */
     options: SearchOptions? = null,
     /**
@@ -767,10 +767,10 @@ fun SearchWindow(
                 }
             }
         } else if (options != null) {
-            // User rule 2026-11-25: a menu's added entries, kept by name ([SearchDomain.optionKey]).
-            remember(config.added) {
-                config.added.filter { it.startsWith(SearchDomain.Kind.Option.name + "/") }
-                    .map { key -> key.substringAfter('/').let { SearchDomain.ItemResult(SearchDomain.Kind.Option, it, it, "") } }
+            // User rule 2026-11-25: a menu's added entries, by the key of each supplied row.
+            remember(config.added, options.options, options.rowKinds) {
+                val byKey = options.givenRows().associateBy(SearchDomain::keyOf)
+                config.added.mapNotNull(byKey::get)
             }
         } else
         remember(
@@ -796,11 +796,13 @@ fun SearchWindow(
             val integers = options.integers
             remember(integers, query) { SearchDomain.integerResults(integers.highestLabel, integers.highest, integers.count, query) }
         } else if (options != null) {
-            remember(options.options, options.checked, query, config.kinds, filters) {
-                // Its entries, by name ([SearchDomain.optionKey]): an entry's id is its place, which changes with the list.
-                val keptKeys = SearchDomain.keptListed(state, config, options.options.map { (_, name) -> SearchDomain.ItemResult(SearchDomain.Kind.Option, name, name, "") })
-                val kept = options.options.filter { (id, name) ->
-                    if (id in options.separators) config.separators && query.isBlank() else SearchDomain.optionKey(name) in keptKeys
+            remember(options.options, options.rowKinds, options.checked, query, config.kinds, filters) {
+                val givenRows = options.givenRows()
+                val rowById = options.options.mapIndexed { index, (id, _) -> id to givenRows[index] }.toMap()
+                val keptKeys = SearchDomain.keptListed(state, config, givenRows)
+                val kept = options.options.filter { (id, _) ->
+                    if (id in options.separators) config.separators && query.isBlank()
+                    else rowById[id]?.let { SearchDomain.keyOf(it) in keptKeys } == true
                 }
                 // User rule 2026-11-25: the entries its "Entries, in order" names, in that order; none set, all of them.
                 val ordered =
@@ -810,7 +812,9 @@ fun SearchWindow(
                 val shown = ordered.filterIndexed { i, (id, _) ->
                     id !in options.separators || (i > 0 && i < ordered.lastIndex && ordered[i + 1].first !in options.separators)
                 }
-                SearchDomain.optionResults(shown, query, options.checked, creates = options.onCreate != null)
+                SearchDomain.optionResults(shown, query, options.checked, creates = options.onCreate != null).map { row ->
+                    row.copy(kind = options.rowKinds[row.id] ?: row.kind)
+                }
             }
         } else
         remember(
@@ -2329,7 +2333,7 @@ fun SearchWindow(
                                 // A picker's creation row makes the cell's new task at one click, as a task row picks.
                                 // User rule 2026-11-21: an option with a pop-up of its own shows it while hovered.
                                 is SearchDomain.ItemResult -> {
-                                val hoverPopup = options?.hoverPopup?.takeIf { SearchDomain.isPickedRow(result.kind) }?.invoke(result.id)
+                                val hoverPopup = options?.hoverPopup?.invoke(result.id)
                                 // User 2026-12-05: its pop-up has an id — the menu's, then the entry's ([HoverPopupRow.keptId]).
                                 val hoverId = if (hoverPopup == null) null else LocalArrowOwner.current?.let { "$it/" + (options.elementIds[result.id] ?: result.id) }
                                 WithHoverPopup(hoverPopup, hoverId) { Column(
@@ -2338,7 +2342,7 @@ fun SearchWindow(
                                 ) {
                                     val elementKey = RESULT_SURFACE + resultKey(result)
                                     // User rule 2026-11-12: a drop-down's option — ticked or picked at a click.
-                                    val option = options?.takeIf { SearchDomain.isPickedRow(result.kind) }
+                                    val option = options
                                     val selectAll = result.id == SearchDomain.SELECT_ALL_OPTION
                                     ItemResultRow(
                                         outlined = rowOutlined,
@@ -2983,7 +2987,15 @@ class SearchOptions(
     val asGiven: androidx.compose.runtime.State<SearchOptions>? = null,
     /** User 2026-11-26: a control drawn after an option's name, on its row (the menu's "collapse" level field). */
     val trailing: ((String) -> (@Composable () -> Unit)?)? = null,
+    /** A supplied entry's Search row kind; absent entries remain ordinary options. */
+    val rowKinds: Map<String, SearchDomain.Kind> = emptyMap(),
 )
+
+internal fun SearchOptions.givenRows(): List<SearchDomain.ItemResult> =
+    options.map { (id, name) ->
+        val kind = rowKinds[id] ?: SearchDomain.Kind.Option
+        SearchDomain.ItemResult(kind, if (kind == SearchDomain.Kind.Option) name else id, name, "")
+    }
 
 /**
  * User rule 2026-11-13: **a list of integers** a [SearchOptions] gives ([SearchDomain.integerResults]): its first row
@@ -3227,8 +3239,9 @@ private val OPTION_MENU_BAR_HEIGHT = 56.dp
  * User rule 2026-11-12: *"All the drop-down menus of the app must be Search windows as well."* **The list a drop-down opens
  * is a Search window** — the very [SearchWindow], its search section alone ([EMBEDDED_SEARCH_SPLITS]: no head, no actions,
  * no added elements), its rows the drop-down's [options] ([SearchDomain.optionResults]), the bar finding among them, its
- * background menu showing its other parts. In the drop-down's own pop-up, focusable so the bar takes typing, as the
- * configurations tree's are; a fixed size, which the menu measures without asking the list.
+ * background menu showing its other parts. Supplied rows default to options; a picker may give them domain kinds. In the
+ * drop-down's own pop-up, focusable so the bar takes typing, as the configurations tree's are; a fixed size, which the
+ * menu measures without asking the list.
  */
 @Composable
 internal fun OptionSearchMenu(
@@ -3287,7 +3300,7 @@ internal fun OptionSearchMenu(
         leading = options.leading, onNearEnd = options.onNearEnd, onDrop = options.onDrop, canDrop = options.canDrop,
         disabled = options.disabled, onCreate = options.onCreate?.let(::holding), integers = options.integers,
         hoverPopup = options.hoverPopup, listName = name, separators = options.separators, elementIds = options.elementIds,
-        asGiven = givenNow, trailing = options.trailing,
+        asGiven = givenNow, trailing = options.trailing, rowKinds = options.rowKinds,
     )
     // Anomaly 2026-11-21 (*"The right-click doesn't work..."*): the ONE registration of this menu with the host that closes
     // menus on a press outside them. A caller registering the same menu again was closed by this one opening — the host
@@ -3317,7 +3330,7 @@ internal fun OptionSearchMenu(
         }
         // User rule 2026-11-13: a drop-down's list has an id — the window's it opens over, and its [name], which says
         // what list it is (written where it is called: a place in the code would change from one build to the next).
-        val listId = embeddedSearchId("list:$name")
+        val listId = embeddedSearchId("list:$name" + if (options.rowKinds.isEmpty()) "" else ":domain-rows")
         androidx.compose.runtime.CompositionLocalProvider(LocalArrowOwner provides listId) {
         // Its configuration is kept with that window ([rememberInsideConfig]) — but what is typed in its bar, which
         // finds an entry for this opening and starts empty at the next.
@@ -3386,7 +3399,9 @@ internal fun listedFromOf(
 ): SearchDomain.ListedFrom? =
     when {
         options?.integers != null -> SearchDomain.ListedFrom("the integers this field takes")
-        options != null -> options.options.map { it.second }.let { SearchDomain.ListedFrom("the entries of this menu", it.map(SearchDomain::optionKey), it) }
+        options != null -> options.givenRows().let { rows ->
+            SearchDomain.ListedFrom("the entries of this menu", rows.map(SearchDomain::keyOf), rows.map { it.name })
+        }
         menuList != null -> menuList.rows.map { it.title }.let { SearchDomain.ListedFrom("the items of the left-side menu", it.map(SearchDomain::optionKey), it) }
         // User rule 2026-11-29: the added elements list's rows are said by its own "Added in window" filter, not given.
         addedList != null -> null

@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
 import org.example.project.scheduler.domain.MdDomain
 import org.example.project.scheduler.domain.MdElement
+import org.example.project.scheduler.domain.ContextDomain
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.platform.claudeCodeOpensHere
 import org.example.project.scheduler.platform.openClaudeCodeOn
@@ -365,7 +366,7 @@ private fun MdLinkPopup(
         if (onNew == null) emptyList()
         else listOf(NEW_MD_OPTION to (if (wanted.isEmpty()) "New md element" else "New md element “$wanted”"))
     OptionSearchMenu(
-        "md links",
+        ContextDomain.MD_LINKS_MENU,
         open = true,
         onDismiss = onDismiss,
         focusable = true,
@@ -376,6 +377,10 @@ private fun MdLinkPopup(
             options = creation + others.map { it.id to MdDomain.linkName(it) },
             checked = null,
             onClick = { id -> if (id == NEW_MD_OPTION) onNew?.invoke() else byId[id]?.let(onPick) },
+            rowKinds = buildMap {
+                if (creation.isNotEmpty()) put(NEW_MD_OPTION, SearchDomain.Kind.Creation)
+                others.forEach { put(it.id, SearchDomain.Kind.Md) }
+            },
         ),
     )
 }

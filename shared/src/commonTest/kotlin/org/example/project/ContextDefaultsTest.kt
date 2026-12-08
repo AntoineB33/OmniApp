@@ -12,6 +12,9 @@ import org.example.project.scheduler.persistence.SchedulerStateCodec
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
+import org.example.project.ui.SearchOptions
+import org.example.project.ui.givenRows
+import org.example.project.ui.listedFromOf
 
 /**
  * User rule 2026-11-25: *"In the action section of a search configuration element, there is a section to show its state
@@ -50,6 +53,41 @@ class ContextDefaultsTest {
         assertEquals("kept", changed.query)
         assertTrue(changed.menuCustomizing, "its own settings kept")
         assertFalse(changed.separators, "what did not change is not copied")
+    }
+
+    @Test
+    fun md_link_picker_search_config_lists_typed_md_rows_and_creation() {
+        val context = ContextDomain.menuContextId(ContextDomain.MD_LINKS_MENU, rightClick = false)
+        val config = ContextDomain.configOf(emptyList(), context)
+        val menu = SearchOptions(
+            options = listOf("new md" to "New md element", "md-1" to "Biological Foundation"),
+            checked = null,
+            onClick = {},
+            rowKinds = mapOf(
+                "new md" to SearchDomain.Kind.Creation,
+                "md-1" to SearchDomain.Kind.Md,
+            ),
+        )
+        val rows = menu.givenRows()
+
+        assertEquals(setOf(SearchDomain.Kind.Md, SearchDomain.Kind.Creation), config.kinds)
+        assertEquals(listOf(SearchDomain.Kind.Creation, SearchDomain.Kind.Md), rows.map { it.kind })
+        assertEquals(rows.map(SearchDomain::keyOf).toSet(), SearchDomain.keptListed(SchedulerState.empty(), config, rows))
+        assertEquals(
+            rows.map(SearchDomain::keyOf),
+            listedFromOf(menu, null, null, null, null, null)?.keys,
+        )
+    }
+
+    @Test
+    fun md_link_picker_migrates_legacy_option_type_context_defaults() {
+        val context = ContextDomain.menuContextId(ContextDomain.MD_LINKS_MENU, rightClick = false)
+        val legacy = ContextDefault(context, SearchDomain.OPTION_SEARCH.copy(dropButtons = true).encode())
+
+        val config = ContextDomain.configOf(listOf(legacy), context)
+
+        assertEquals(SearchDomain.MD_LINK_SEARCH.kinds, config.kinds)
+        assertTrue(config.dropButtons)
     }
 
     @Test

@@ -7,6 +7,11 @@ Newest first within each section.
 
 ---
 
+### Markdown link picker filters md elements by their real row types — 2026-12-08
+
+The picker now supplies note rows as Markdown elements and its creation row as a creation, so the search configuration
+filters the actual row kinds rather than generic options.
+
 ### Markdown link picker search bar is editable and synchronized — 2026-12-08
 
 The md link picker's search bar can now be edited directly; its query and the link target in the md text stay synchronized.
