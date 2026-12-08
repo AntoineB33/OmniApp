@@ -68,9 +68,22 @@ class MdLinkTest {
         val named = childDraft.substring(0, childCaret) + "Health" + childDraft.substring(childCaret)
         val open = MdDomain.openLinkAt(named, childCaret + "Health".length)!!
         assertTrue(open.child)
-        val (linked, _) = MdDomain.completeLink(named, childCaret + "Health".length, open, "Health")
+        val (linked, _) = MdDomain.completeLink(named, open, "Health")
         val parent = home.copy(text = linked)
         assertEquals(listOf(key(health)), ElementTree.childrenOf(state.copy(mdElements = listOf(parent, health)), key(parent)))
+    }
+
+    @Test
+    fun a_closed_link_uses_and_replaces_its_whole_target_when_the_caret_is_inside_it() {
+        val source = "See [[>Biological Foundation]] now"
+        val caret = "See [[>Biolog".length
+        val open = MdDomain.openLinkAt(source, caret)!!
+
+        assertTrue(open.child)
+        assertEquals("Biological Foundation", open.typed)
+        val (linked, nextCaret) = MdDomain.completeLink(source, open, "Other")
+        assertEquals("See [[>Other]] now", linked)
+        assertEquals("See [[>Other]]".length, nextCaret)
     }
 
     @Test

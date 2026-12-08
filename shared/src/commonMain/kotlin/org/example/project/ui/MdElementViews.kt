@@ -179,18 +179,19 @@ internal fun MdBlock(
     var value by remember(md.id) { mutableStateOf(TextFieldValue(md.text)) }
     var displayedLayout by remember(md.id) { mutableStateOf<TextLayoutResult?>(null) }
     var lastPress by remember(md.id) { mutableStateOf<Offset?>(null) }
+    val linkPopupOpener = remember(md.id) { PopupOpener() }
     val draft = value.text
     // Another device's (or an Undo's) text reaches a block not being typed into.
     if (!editing && draft != md.text) value = TextFieldValue(md.text)
+    val link = if (editing && value.selection.collapsed) MdDomain.openLinkAt(draft, value.selection.start) else null
+    var dismissed by remember(md.id) { mutableStateOf<Int?>(null) }
+    if (link == null && dismissed != null) dismissed = null
+    Box(modifier.popupOpener(linkPopupOpener, link != null && dismissed != link.start)) {
     if (editing) {
         val focus = remember { FocusRequester() }
         var hadFocus by remember { mutableStateOf(false) }
         var linkMenuOpen by remember(md.id) { mutableStateOf(false) }
         val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-        // User rule 2026-11-25: the link being written at the caret, and the one whose pop-up was sent away (by where it starts).
-        val link = if (value.selection.collapsed) MdDomain.openLinkAt(draft, value.selection.start) else null
-        var dismissed by remember(md.id) { mutableStateOf<Int?>(null) }
-        if (link == null && dismissed != null) dismissed = null
         val insertOpenLink: (Boolean) -> Unit = { child ->
             val (text, caret) = MdDomain.startLink(draft, value.selection.start, child)
             value = TextFieldValue(text, TextRange(caret))
@@ -198,7 +199,7 @@ internal fun MdBlock(
             dismissed = null
             linkMenuOpen = false
         }
-        Box(modifier) {
+        Box {
         OutlinedTextField(
             value = value,
             onValueChange = {
@@ -239,26 +240,28 @@ internal fun MdBlock(
         if (link != null && dismissed != link.start) {
             // Keyed by the link: once it is closed (or another is begun) this pop-up is gone with it.
             androidx.compose.runtime.key(link.start) {
-                MdLinkPopup(
-                    current = md,
-                    all = all,
-                    typed = link.typed,
-                    onDismiss = { dismissed = link.start },
-                    onPick = { picked ->
-                        val (text, caret) = MdDomain.completeLink(draft, value.selection.start, link, MdDomain.linkName(picked))
-                        value = TextFieldValue(text, TextRange(caret))
-                        onText(text)
-                    },
-                    onNew = onLinkNew?.let { made ->
-                        {
-                            val id = MdDomain.mintId(all.map { it.id })
-                            val element = MdElement(id = id, text = link.typed.trim())
-                            val (text, caret) = MdDomain.completeLink(draft, value.selection.start, link, MdDomain.linkName(element))
+                OpenedBy(linkPopupOpener) {
+                    MdLinkPopup(
+                        current = md,
+                        all = all,
+                        typed = link.typed,
+                        onDismiss = { dismissed = link.start },
+                        onPick = { picked ->
+                            val (text, caret) = MdDomain.completeLink(draft, link, MdDomain.linkName(picked))
                             value = TextFieldValue(text, TextRange(caret))
-                            made(text, element)
-                        }
-                    },
-                )
+                            onText(text)
+                        },
+                        onNew = onLinkNew?.let { made ->
+                            {
+                                val id = MdDomain.mintId(all.map { it.id })
+                                val element = MdElement(id = id, text = link.typed.trim())
+                                val (text, caret) = MdDomain.completeLink(draft, link, MdDomain.linkName(element))
+                                value = TextFieldValue(text, TextRange(caret))
+                                made(text, element)
+                            }
+                        },
+                    )
+                }
             }
         }
         }
@@ -271,7 +274,7 @@ internal fun MdBlock(
             style = MaterialTheme.typography.bodyMedium,
             fontStyle = if (md.text.isEmpty()) FontStyle.Italic else null,
             onTextLayout = { displayedLayout = it },
-            modifier = modifier
+            modifier = Modifier
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
                 .pointerInput(md.id) {
                     awaitPointerEventScope {
@@ -300,6 +303,7 @@ internal fun MdBlock(
                 }
                 .padding(8.dp),
         )
+    }
     }
 }
 

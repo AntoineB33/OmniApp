@@ -23,15 +23,16 @@ import org.example.project.ui.MdBlock
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 class MdEditorContextMenuTest {
     @Test
-    fun link_popup_search_bar_tracks_the_open_link_and_lists_matching_notes_after_creation() {
+    fun link_popup_uses_the_whole_link_target_and_stays_open_when_caret_moves_in_the_field() {
+        val source = "[[>Biological Foundation]]"
         val content: @Composable () -> Unit = {
             MaterialTheme {
                 MdBlock(
-                    md = MdElement("md-current", "[[Pro"),
+                    md = MdElement("md-current", source),
                     all = listOf(
-                        MdElement("md-current", "[[Pro"),
-                        MdElement("md-project", "# Project Alpha"),
-                        MdElement("md-protractor", "# Protractor"),
+                        MdElement("md-current", source),
+                        MdElement("md-biology", "# Biological Foundation"),
+                        MdElement("md-handbook", "# Biological Foundation Handbook"),
                         MdElement("md-other", "# Other"),
                     ),
                     onLinkNew = { _, _ -> },
@@ -49,9 +50,9 @@ class MdEditorContextMenuTest {
             }
             frames()
             val text = nodes().first {
-                it.config.getOrNull(SemanticsProperties.Text)?.any { value -> value.text == "[[Pro" } == true
+                it.config.getOrNull(SemanticsProperties.Text)?.any { value -> value.text == "▸Biological Foundation" } == true
             }
-            val at = Offset(text.boundsInWindow.right - 1f, text.boundsInWindow.center.y)
+            val at = Offset(text.boundsInWindow.left + text.boundsInWindow.width * 0.34f, text.boundsInWindow.center.y)
             onEdt {
                 scene.sendPointerEvent(PointerEventType.Move, at, timeMillis = ++time)
                 scene.sendPointerEvent(
@@ -66,15 +67,33 @@ class MdEditorContextMenuTest {
             frames()
 
             assertTrue(
-                nodes().any { it.config.getOrNull(SemanticsProperties.EditableText)?.text == "Pro" },
-                "the popup search bar should mirror the open link",
+                nodes().any { it.config.getOrNull(SemanticsProperties.EditableText)?.text == "Biological Foundation" },
+                "the popup search bar should use the whole existing link target",
             )
-            val shown = texts()
-            val creation = shown.indexOf("New md element “Pro”")
+            var shown = texts()
+            var creation = shown.indexOf("New md element “Biological Foundation”")
             assertTrue(creation >= 0, shown.toString())
-            assertTrue(shown.indexOf("Project Alpha") > creation, shown.toString())
-            assertTrue(shown.indexOf("Protractor") > creation, shown.toString())
+            assertTrue(shown.indexOf("Biological Foundation") > creation, shown.toString())
+            assertTrue(shown.indexOf("Biological Foundation Handbook") > creation, shown.toString())
             assertTrue("Other" !in shown, shown.toString())
+
+            val field = nodes().first { it.config.getOrNull(SemanticsProperties.EditableText)?.text == source }
+            val fieldAt = Offset(field.boundsInWindow.left + 50f, field.boundsInWindow.center.y)
+            onEdt {
+                scene.sendPointerEvent(PointerEventType.Move, fieldAt, timeMillis = ++time)
+                scene.sendPointerEvent(
+                    PointerEventType.Press,
+                    fieldAt,
+                    timeMillis = ++time,
+                    buttons = PointerButtons(isPrimaryPressed = true),
+                    button = PointerButton.Primary,
+                )
+                scene.sendPointerEvent(PointerEventType.Release, fieldAt, timeMillis = ++time, button = PointerButton.Primary)
+            }
+            frames()
+            shown = texts()
+            creation = shown.indexOf("New md element “Biological Foundation”")
+            assertTrue(creation >= 0, "clicking in the link field should keep its picker open: $shown")
         } finally {
             onEdt { scene.close() }
         }

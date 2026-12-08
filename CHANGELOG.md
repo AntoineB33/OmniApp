@@ -7,6 +7,11 @@ Newest first within each section.
 
 ---
 
+### Link picker follows the whole target and stays open in the editor — 2026-12-08
+
+The md link picker now searches the complete target when the caret is inside a closed link. Clicking in the editor to
+move the caret no longer dismisses the picker.
+
 ### Markdown link picker search follows the open link — 2026-12-08
 
 The link picker's Search bar now mirrors the text typed inside an open `[[...]]` link, keeping matching md elements and

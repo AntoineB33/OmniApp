@@ -106,16 +106,16 @@ class SearchWindowEverywhereTest {
         val link = assertNotNull(MdDomain.openLinkAt(text, text.length))
         assertEquals("Sp", link.typed)
         assertEquals(false, link.child)
-        assertEquals("see [[Sport]]" to 13, MdDomain.completeLink(text, text.length, link, "Sport"))
+        assertEquals("see [[Sport]]" to 13, MdDomain.completeLink(text, link, "Sport"))
         val child = assertNotNull(MdDomain.openLinkAt("[[>", 3))
         assertTrue(child.child)
         assertEquals("", child.typed)
-        assertEquals("[[>Sport]]", MdDomain.completeLink("[[>", 3, child, "Sport").first)
+        assertEquals("[[>Sport]]", MdDomain.completeLink("[[>", child, "Sport").first)
         // A closed link, or one across a line, is not being written; a `]]` already after the caret is kept.
         assertNull(MdDomain.openLinkAt("[[Sport]] x", 11))
         assertNull(MdDomain.openLinkAt("[[Sp\nort", 9))
         val open = assertNotNull(MdDomain.openLinkAt("[[Sp]]", 4))
-        assertEquals("[[Sport]]", MdDomain.completeLink("[[Sp]]", 4, open, "Sport").first)
+        assertEquals("[[Sport]]", MdDomain.completeLink("[[Sp]]", open, "Sport").first)
         // An md element with no title is linked by its id.
         assertEquals("md-3", MdDomain.linkName(MdElement(id = "md-3")))
     }

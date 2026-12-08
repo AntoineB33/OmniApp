@@ -103,13 +103,15 @@ child of the other."* (`MdDomain`, `MdElementTest`).
   makes neither a parent nor a child, and neither does an association.
 - **`[[` or `[[>` typed in an md text shows the other md elements** (user rule 2026-11-25: *"there must be a pop-up window
   to show all the md files except the current one, with the md creation row at the top."*; `MdDomain.openLinkAt`,
-  `completeLink`, `MdLinkPopup`). While the caret stands in a link not yet closed on its line, a Search window of every md
-  element but this one hangs from the field (which keeps the caret), its search bar showing what is typed after the
-  brackets, and its creation row first, narrowed to those whose name holds that text. A pick writes its name (its title,
-  else its id) and `]]`; the creation row makes an md element of the typed name and links it, both in ONE History Unit.
-  In edit mode, the field's right-click menu also offers **Link an existing note** (begins `[[`) and **Create a child
-  note** (begins `[[>`); the same picker then inserts the chosen link or creates the typed child. Sent away (Escape, a
-  press outside), it stays away until another link is begun.
+  `completeLink`, `MdLinkPopup`). While the caret stands in a link on its line, a Search window of every md element but
+  this one hangs from the field (which keeps the caret), its search bar showing the whole target of a closed link even
+  when the caret is in its middle, or the text up to the caret in an unfinished link. Its creation row is first, and
+  matching md names follow. A pick replaces the link target (not just the part before the caret), preserves any heading
+  or alias, and keeps `]]`; the creation row makes an md element of that target and links it, both in ONE History Unit.
+  Clicking the field again moves the caret without dismissing the picker. In edit mode, the field's right-click menu also
+  offers **Link an existing note** (begins `[[`) and **Create a child note** (begins `[[>`); the same picker then inserts
+  the chosen link or creates the typed child. Sent away (Escape, a press outside), it stays away until another link is
+  begun.
 - **"Ask Claude Code"** (`AddedAction.MdAskClaude`, user rule 2026-11-21): the press writes every md element into the
   device's md folder (`<state dir>/md`, a file each named by its title, `MdDomain.fileNames`, so a `[[Title]]` names a
   file beside it) with a `CLAUDE.md` guide — how links read, the added md elements as where to start, the graph as the

@@ -129,10 +129,17 @@ object MdDomain {
     /**
      * User rule 2026-11-25 (*"In an md file, when writing [[ or [[>, there must be a pop-up window to show all the md files
      * except the current one, with the md creation row at the top."*): **the link being written at the caret** — `[[` (or
-     * `[[>`) before [caret] on its line, not closed before it, and what is typed after it ([typed]); [nameStart] is where
-     * the name begins. Null where the caret is in no open link.
+     * `[[>`) at [caret] on its line, not closed before it. If the link is already closed, [typed] and [nameEnd] cover
+     * the whole target even when the caret is in its middle; otherwise they cover what is typed up to the caret.
      */
-    data class OpenLink(val start: Int, val nameStart: Int, val child: Boolean, val typed: String)
+    data class OpenLink(
+        val start: Int,
+        val nameStart: Int,
+        val nameEnd: Int,
+        val closingStart: Int?,
+        val child: Boolean,
+        val typed: String,
+    )
 
     fun openLinkAt(text: String, caret: Int): OpenLink? {
         if (caret < 2 || caret > text.length) return null
@@ -140,9 +147,16 @@ object MdDomain {
         if (start < 0) return null
         val between = text.substring(start + 2, caret)
         if ('\n' in between || ']' in between || '[' in between || '|' in between || '#' in between) return null
-        val child = between.startsWith(CHILD_MARK)
+        val child = text.getOrNull(start + 2) == CHILD_MARK
         val nameStart = start + 2 + if (child) 1 else 0
-        return OpenLink(start, nameStart, child, text.substring(nameStart, caret))
+        if (caret < nameStart) return null
+        val lineEnd = text.indexOf('\n', caret).takeIf { it >= 0 } ?: text.length
+        val closingStart = text.indexOf("]]", caret).takeIf { it >= 0 && it < lineEnd }
+        val targetEnd = closingStart ?: caret
+        val nameEnd = listOf('#', '|')
+            .mapNotNull { delimiter -> text.indexOf(delimiter, nameStart).takeIf { it >= nameStart && it < targetEnd } }
+            .minOrNull() ?: targetEnd
+        return OpenLink(start, nameStart, nameEnd, closingStart, child, text.substring(nameStart, nameEnd))
     }
 
     /** [text] with an open plain (`[[`) or child (`[[>`) link inserted at [caret], and the caret after its marker. */
@@ -153,14 +167,15 @@ object MdDomain {
     }
 
     /**
-     * [text] with the open [link] at [caret] completed to [name] and closed (its `]]` written unless it follows already),
-     * and the caret after it.
+     * [text] with the open [link] completed to [name] and closed, replacing its whole target when it was already closed.
      */
-    fun completeLink(text: String, caret: Int, link: OpenLink, name: String): Pair<String, Int> {
-        val after = text.substring(caret)
-        val closing = if (after.startsWith("]]")) "" else "]]"
-        val next = text.substring(0, link.nameStart) + name + closing + after
-        return next to (link.nameStart + name.length + 2)
+    fun completeLink(text: String, link: OpenLink, name: String): Pair<String, Int> {
+        val closing = if (link.closingStart == null) "]]" else ""
+        val next = text.substring(0, link.nameStart) + name + closing + text.substring(link.nameEnd)
+        val caret = link.closingStart
+            ?.let { link.nameStart + name.length + (it - link.nameEnd) + 2 }
+            ?: (link.nameStart + name.length + 2)
+        return next to caret
     }
 
     /** The name a link to [element] is written with: its title, else its id ([resolve] reads both). */
