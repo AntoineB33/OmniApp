@@ -21,13 +21,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -41,10 +46,10 @@ import androidx.compose.ui.window.PopupProperties
 import org.example.project.scheduler.domain.MdDomain
 import org.example.project.scheduler.domain.MdElement
 import org.example.project.scheduler.domain.SearchDomain
-import org.example.project.scheduler.ui.contextMenuModifier
 import org.example.project.scheduler.platform.claudeCodeOpensHere
 import org.example.project.scheduler.platform.openClaudeCodeOn
 import org.example.project.scheduler.state.SchedulerState
+import org.example.project.scheduler.ui.contextMenuModifier
 
 /**
  * User rule 2026-11-19, the action "Md elements" of any element ([SearchDomain.AddedAction.ElementMd]): the md elements
@@ -154,10 +159,11 @@ internal fun MdAskClaudeButton(state: SchedulerState, added: List<SearchDomain.R
 }
 
 /**
- * One md element: its text drawn as markdown ([renderMarkdown]); a click turns it into its text field, which writes as it
- * is typed ([onText], one History Unit per field through its edit key) and is drawn again once it loses the focus — or
- * (user rule 2026-11-25) at the first press anywhere outside it, which a bare stretch of a window does without taking the
- * focus ([leaveOnOutsidePress]). An empty one is drawn as a line saying so, which a click edits.
+ * One md element: its text drawn as markdown ([renderMarkdown]); a click turns it into its text field at the clicked
+ * source position, which writes as it is typed ([onText], one History Unit per field through its edit key) and is drawn
+ * again once it loses the focus — or (user rule 2026-11-25) at the first press anywhere outside it, which a bare stretch
+ * of a window does without taking the focus ([leaveOnOutsidePress]). An empty one is drawn as a line saying so, which a
+ * click edits.
  */
 @Composable
 internal fun MdBlock(
@@ -171,6 +177,8 @@ internal fun MdBlock(
 ) {
     var editing by remember(md.id) { mutableStateOf(md.text.isEmpty()) }
     var value by remember(md.id) { mutableStateOf(TextFieldValue(md.text)) }
+    var displayedLayout by remember(md.id) { mutableStateOf<TextLayoutResult?>(null) }
+    var lastPress by remember(md.id) { mutableStateOf<Offset?>(null) }
     val draft = value.text
     // Another device's (or an Undo's) text reaches a block not being typed into.
     if (!editing && draft != md.text) value = TextFieldValue(md.text)
@@ -256,13 +264,40 @@ internal fun MdBlock(
         }
         LaunchedEffect(Unit) { if (md.text.isNotEmpty()) runCatching { focus.requestFocus() } }
     } else {
+        val rendered = remember(md.text) { renderMarkdownWithOffsets(md.text) }
+        val clickInset = with(LocalDensity.current) { 9.dp.toPx() }
         Text(
-            if (md.text.isEmpty()) AnnotatedString("Empty — click to write.") else renderMarkdown(md.text),
+            if (md.text.isEmpty()) AnnotatedString("Empty — click to write.") else rendered.annotated,
             style = MaterialTheme.typography.bodyMedium,
             fontStyle = if (md.text.isEmpty()) FontStyle.Italic else null,
+            onTextLayout = { displayedLayout = it },
             modifier = modifier
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
-                .clickable { editing = true }
+                .pointerInput(md.id) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.type == PointerEventType.Press || event.type == PointerEventType.Release) {
+                                lastPress = event.changes.firstOrNull()?.position
+                            }
+                        }
+                    }
+                }
+                .clickable {
+                    val layout = displayedLayout
+                    val position = lastPress
+                    lastPress = null
+                    val sourceOffsets = rendered.sourceOffsets
+                    val caret =
+                        if (layout != null && position != null && sourceOffsets.isNotEmpty()) {
+                            val displayedOffset = layout.getOffsetForPosition(position - Offset(clickInset, clickInset))
+                            sourceOffsets[displayedOffset.coerceIn(0, sourceOffsets.lastIndex)]
+                        } else {
+                            md.text.length
+                        }
+                    value = TextFieldValue(md.text, TextRange(caret))
+                    editing = true
+                }
                 .padding(8.dp),
         )
     }
@@ -308,6 +343,7 @@ private fun MdLinkPopup(
         open = true,
         onDismiss = onDismiss,
         focusable = false,
+        syncedQuery = typed,
         options = SearchOptions(
             options = creation + others.map { it.id to MdDomain.linkName(it) },
             checked = null,
@@ -321,34 +357,58 @@ private fun MdLinkPopup(
  * `*italic*` / `_italic_`, `` `code` `` and the links to other md elements, `[[Name]]` / `[[>Name]]` (a child). Whatever
  * else is drawn as it is written.
  */
-internal fun renderMarkdown(text: String): AnnotatedString =
-    buildAnnotatedString {
+internal fun renderMarkdown(text: String): AnnotatedString = renderMarkdownWithOffsets(text).annotated
+
+private data class MarkdownRender(
+    val annotated: AnnotatedString,
+    val sourceOffsets: List<Int>,
+)
+
+private fun renderMarkdownWithOffsets(text: String): MarkdownRender {
+    val sourceOffsets = ArrayList<Int>()
+    val annotated = buildAnnotatedString {
         val lines = text.lines()
+        var lineStart = 0
         lines.forEachIndexed { index, raw ->
             val heading = raw.takeWhile { it == '#' }.length.takeIf { it in 1..6 && raw.getOrNull(it) == ' ' }
             val trimmed = raw.trimStart()
             when {
                 heading != null ->
                     withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = (22 - heading * 2).coerceAtLeast(14).sp)) {
-                        inline(raw.drop(heading + 1))
+                        inline(raw.drop(heading + 1), lineStart + heading + 1, sourceOffsets)
                     }
                 trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
-                    append(" ".repeat(raw.length - trimmed.length) + "• ")
-                    inline(trimmed.drop(2))
+                    val indent = raw.length - trimmed.length
+                    appendMapped(
+                        " ".repeat(indent) + "• ",
+                        (0 until indent).map { lineStart + it } + listOf(lineStart + indent, lineStart + indent + 1),
+                        sourceOffsets,
+                    )
+                    inline(trimmed.drop(2), lineStart + indent + 2, sourceOffsets)
                 }
                 trimmed.startsWith("> ") ->
                     withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                        append("│ ")
-                        inline(trimmed.drop(2))
+                        val indent = raw.length - trimmed.length
+                        appendMapped("│ ", listOf(lineStart + indent, lineStart + indent + 1), sourceOffsets)
+                        inline(trimmed.drop(2), lineStart + indent + 2, sourceOffsets)
                     }
-                else -> inline(raw)
+                else -> inline(raw, lineStart, sourceOffsets)
             }
-            if (index < lines.lastIndex) append('\n')
+            if (index < lines.lastIndex) {
+                append('\n')
+                sourceOffsets += lineStart + raw.length
+            }
+            lineStart += raw.length
+            if (text.getOrNull(lineStart) == '\r') lineStart++
+            if (text.getOrNull(lineStart) == '\n') lineStart++
         }
     }
+    sourceOffsets += text.length
+    return MarkdownRender(annotated, sourceOffsets)
+}
 
 /** The inline marks of one line: `**bold**`, `*italic*` / `_italic_`, `` `code` ``; an unclosed mark is text. */
-private fun AnnotatedString.Builder.inline(line: String) {
+private fun AnnotatedString.Builder.inline(line: String, sourceStart: Int, sourceOffsets: MutableList<Int>) {
     var i = 0
     while (i < line.length) {
         // User rule 2026-11-21: `[[Name]]` is a link to another md element, drawn underlined; `[[>Name]]` makes it a child,
@@ -357,8 +417,22 @@ private fun AnnotatedString.Builder.inline(line: String) {
             val close = line.indexOf("]]", i + 2)
             val link = if (close > i) MdDomain.links(line.substring(i, close + 2)).singleOrNull() else null
             if (link != null) {
-                if (link.child) append("▸")
-                withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) { append(link.shown) }
+                if (link.child) appendMapped("▸", listOf(sourceStart + i), sourceOffsets)
+                val bodyStart = i + 2 + if (link.child) 1 else 0
+                val body = line.substring(bodyStart, close)
+                val pipe = body.indexOf('|')
+                val alias = if (pipe >= 0) body.substring(pipe + 1) else ""
+                val candidateStart = if (alias.isNotEmpty() && alias.trim().isNotEmpty()) bodyStart + pipe + 1 else bodyStart
+                val candidateEnd = if (candidateStart == bodyStart) {
+                    if (pipe >= 0) bodyStart + pipe else close
+                } else {
+                    close
+                }
+                val candidate = line.substring(candidateStart, candidateEnd)
+                val shownStart = candidateStart + candidate.takeWhile { it.isWhitespace() }.length
+                withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) {
+                    appendMapped(link.shown, (0 until link.shown.length).map { sourceStart + shownStart + it }, sourceOffsets)
+                }
                 i = close + 2
                 continue
             }
@@ -372,11 +446,19 @@ private fun AnnotatedString.Builder.inline(line: String) {
             }
         val end = if (mark != null) line.indexOf(mark, i + mark.length) else -1
         if (mark != null && style != null && end > i + mark.length) {
-            withStyle(style) { append(line.substring(i + mark.length, end)) }
+            val contentStart = i + mark.length
+            withStyle(style) {
+                appendMapped(line.substring(contentStart, end), (contentStart until end).map { sourceStart + it }, sourceOffsets)
+            }
             i = end + mark.length
         } else {
-            append(line[i])
+            appendMapped(line[i].toString(), listOf(sourceStart + i), sourceOffsets)
             i++
         }
     }
+}
+
+private fun AnnotatedString.Builder.appendMapped(value: String, offsets: List<Int>, sourceOffsets: MutableList<Int>) {
+    append(value)
+    sourceOffsets.addAll(offsets)
 }

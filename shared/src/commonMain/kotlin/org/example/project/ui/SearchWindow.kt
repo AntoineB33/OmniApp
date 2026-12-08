@@ -3235,6 +3235,8 @@ internal fun OptionSearchMenu(
     open: Boolean,
     onDismiss: () -> Unit,
     options: SearchOptions,
+    /** A query supplied by the field this menu belongs to, kept in sync as that field changes. */
+    syncedQuery: String? = null,
     modifier: Modifier = Modifier,
     width: Dp = OPTION_MENU_WIDTH,
     /**
@@ -3315,7 +3317,7 @@ internal fun OptionSearchMenu(
         // finds an entry for this opening and starts empty at the next.
         val keptOpened = opened.copy(dropButtons = options.onDrop != null)
         var kept by rememberInsideConfig(listId, keptOpened)
-        var typed by remember { mutableStateOf("") }
+        var typed by remember(syncedQuery) { mutableStateOf(syncedQuery.orEmpty()) }
         // User rule 2026-11-21: its entries are what it is given, said by its configuration's "Listed from" — the one
         // funnel of every window of given rows, in [SearchWindow]. A build of that day kept it on no type: healed.
         val config = kept.let { if (it.kinds.isEmpty()) it.copy(kinds = keptOpened.kinds) else it }.copy(query = typed)

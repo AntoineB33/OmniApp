@@ -7,6 +7,16 @@ Newest first within each section.
 
 ---
 
+### Markdown link picker search follows the open link — 2026-12-08
+
+The link picker's Search bar now mirrors the text typed inside an open `[[...]]` link, keeping matching md elements and
+the creation row visible together.
+
+### Clicking rendered md text places the edit caret there — 2026-12-08
+
+Entering edit mode from a rendered md element now places the caret at the clicked text position, mapping through hidden
+Markdown formatting back to its source position.
+
 ### Named task inputs in priority formulas — 2026-12-08
 
 Tasks can hold named integer inputs from 0 to 5. Their action editor exposes bounded ↑ / ↓ controls, and a Search

@@ -86,7 +86,8 @@ child of the other."* (`MdDomain`, `MdElementTest`).
   the md element alone. Found in Search by its whole text, named by its first line that says something.
 - **Every element's actions hold "Md elements"** (`AddedAction.ElementMd`, `MdElementsEditor`): the md elements associated
   with the added ones, each drawn as markdown and turned into its field by a click (`MdBlock`, written as typed, one
-  History Unit per field), its ✕ dissociating it (the md element stays); and "Add an md element", associated with them all.
+  History Unit per field); clicking rendered text puts the edit caret at the corresponding source position, across
+  markdown formatting; its ✕ dissociating it (the md element stays); and "Add an md element", associated with them all.
   An md element's own: Text, Associated with, New, Duplicate, Delete.
 - **A task has no text of its own any more.** `MdDomain.liftTaskTexts` is the one place a task's text becomes an md
   element: on decode (what an older build wrote; the id `md-task-<task id>`, so two devices lift into one row) and wherever
@@ -103,12 +104,12 @@ child of the other."* (`MdDomain`, `MdElementTest`).
 - **`[[` or `[[>` typed in an md text shows the other md elements** (user rule 2026-11-25: *"there must be a pop-up window
   to show all the md files except the current one, with the md creation row at the top."*; `MdDomain.openLinkAt`,
   `completeLink`, `MdLinkPopup`). While the caret stands in a link not yet closed on its line, a Search window of every md
-  element but this one hangs from the field (which keeps the caret), its creation row first, narrowed to those whose name
-  holds what is typed after the brackets. A pick writes its name (its title, else its id) and `]]`; the creation row makes
-  an md element of the typed name and links it, both in ONE History Unit. In edit mode, the field's right-click menu also
-  offers **Link an existing note** (begins `[[`) and **Create a child note** (begins `[[>`); the same picker then inserts
-  the chosen link or creates the typed child. Sent away (Escape, a press outside), it stays away until another link is
-  begun.
+  element but this one hangs from the field (which keeps the caret), its search bar showing what is typed after the
+  brackets, and its creation row first, narrowed to those whose name holds that text. A pick writes its name (its title,
+  else its id) and `]]`; the creation row makes an md element of the typed name and links it, both in ONE History Unit.
+  In edit mode, the field's right-click menu also offers **Link an existing note** (begins `[[`) and **Create a child
+  note** (begins `[[>`); the same picker then inserts the chosen link or creates the typed child. Sent away (Escape, a
+  press outside), it stays away until another link is begun.
 - **"Ask Claude Code"** (`AddedAction.MdAskClaude`, user rule 2026-11-21): the press writes every md element into the
   device's md folder (`<state dir>/md`, a file each named by its title, `MdDomain.fileNames`, so a `[[Title]]` names a
   file beside it) with a `CLAUDE.md` guide — how links read, the added md elements as where to start, the graph as the
