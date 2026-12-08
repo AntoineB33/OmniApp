@@ -629,6 +629,24 @@ object SchedulerReducer {
                     if (apply(state) === state) state else commitDelta(state, priorityTreeDelta(state, "Minimum length target", apply))
                 }
             }
+            is SchedulerIntent.SetTaskInput -> {
+                val inputDomain = org.example.project.scheduler.domain.TaskInputDomain
+                val name = inputDomain.normalizedName(intent.name)
+                if (inputDomain.nameProblem(name) != null || (intent.value != null && intent.value !in inputDomain.MIN_VALUE..inputDomain.MAX_VALUE)) {
+                    state
+                } else {
+                    val apply = { working: SchedulerState ->
+                        intent.taskIds.distinct().fold(working) { acc, id ->
+                            val task = acc.tasks[id] ?: return@fold acc
+                            val inputs = task.inputValues.toMutableMap()
+                            if (intent.value == null) inputs.remove(name) else inputs[name] = intent.value
+                            if (inputs == task.inputValues) acc
+                            else acc.copy(tasks = acc.tasks + (id to task.copy(inputValues = inputs)))
+                        }
+                    }
+                    if (apply(state) === state) state else commitDelta(state, priorityTreeDelta(state, "Task input", apply))
+                }
+            }
             is SchedulerIntent.SetTasksScheduleUnit -> {
                 val apply = { working: SchedulerState ->
                     intent.taskIds.distinct()

@@ -57,6 +57,20 @@ class ElementFiltersTest {
     }
 
     @Test
+    fun showing_children_of_expanded_rows_is_configurable_and_defaults_on_for_older_configs() {
+        val config = SearchDomain.Config()
+        assertTrue(config.showExpandedChildren)
+        assertTrue(Setting.ShowExpandedChildren in SearchDomain.activeSettings(config))
+        assertEquals(true, SearchDomain.settingValue(config, Setting.ShowExpandedChildren))
+
+        val hidden = config.copy(showExpandedChildren = false)
+        assertFalse(Setting.ShowExpandedChildren in SearchDomain.activeSettings(hidden))
+        assertEquals(false, SearchDomain.settingValue(hidden, Setting.ShowExpandedChildren))
+        assertEquals(hidden, SearchDomain.Config.decode(hidden.encode()))
+        assertTrue(SearchDomain.Config.decode("""{"kinds":["Task"]}""")!!.showExpandedChildren)
+    }
+
+    @Test
     fun both_stand_in_the_every_element_group_and_count_as_filters_on() {
         // About every row: no kind's own.
         assertEquals(null, Setting.ExcludedElements.section)

@@ -62,13 +62,20 @@ object PresenceEvolutions {
         } + ")"
     }
 
-    fun parsed(e: PresenceEvolution): TimeFormula.Parsed? = TimeFormula.parse(effectiveText(e), target = e.target)
+    fun parsed(e: PresenceEvolution, inputNames: Set<String> = emptySet()): TimeFormula.Parsed? =
+        TimeFormula.parse(effectiveText(e), target = e.target, inputNames = inputNames)
 
     /**
      * Its value at [atMillis] for a task whose own value ([EvolutionTarget.variable]) is [task]: null outside its
      * periods, or where it reads as no number. Not clamped.
      */
-    fun valueAt(e: PresenceEvolution, atMillis: Long, task: Double = Double.NaN): Double? = parsed(e)?.at(atMillis, task)
+    fun valueAt(
+        e: PresenceEvolution,
+        atMillis: Long,
+        task: Double = Double.NaN,
+        inputs: Map<String, Int> = emptyMap(),
+        inputNames: Set<String> = inputs.keys,
+    ): Double? = parsed(e, inputNames)?.at(atMillis, task, inputs)
 
     /** The stored evolutions of [target]. */
     fun stored(state: SchedulerState, target: EvolutionTarget): List<PresenceEvolution> =
@@ -331,8 +338,9 @@ object PresenceEvolutions {
         val out = ArrayList<Target>()
         for (e in state.presenceEvolutions) {
             if (e.target != EvolutionTarget.Presence) continue
-            val p = parsed(e) ?: continue
-            if (!p.readsTaskValue) {
+            val inputNames = e.taskIds.flatMapTo(LinkedHashSet()) { state.tasks[it]?.inputValues?.keys.orEmpty() }
+            val p = parsed(e, inputNames) ?: continue
+            if (!p.readsTaskValue && !p.readsTaskInputs) {
                 val r = p.at(atMillis) ?: continue
                 for (t in e.taskIds) {
                     if (t !in index.parents) continue
@@ -349,7 +357,8 @@ object PresenceEvolutions {
                 for (rel in relativesOf(index, e, t)) {
                     if (rel !in above) continue
                     val of = share(rel)
-                    val r = p.at(atMillis, if (of > 0.0) share(t) / of else 0.0) ?: continue
+                    val inputs = state.tasks[t]?.inputValues.orEmpty()
+                    val r = p.at(atMillis, if (of > 0.0) share(t) / of else 0.0, inputs) ?: continue
                     out += Target(t, rel, r, e.id)
                 }
             }

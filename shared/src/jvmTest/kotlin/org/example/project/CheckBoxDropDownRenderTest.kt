@@ -1,16 +1,24 @@
 package org.example.project
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.Density
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.example.project.ui.CheckBoxDropDown
+import org.example.project.ui.FieldDropdownMenuContext
+import org.example.project.ui.LocalCallerList
+import org.example.project.ui.LocalMenuSides
+import org.example.project.ui.MenuSide
 
 /**
  * User rules 2026-10-11: the check-box drop-down *"when it is long enough to be scrollable"* has a vertical scroll
@@ -75,5 +83,62 @@ class CheckBoxDropDownRenderTest {
         val whole = Probe().apply { options = (0 until 2).toList() }
         render(whole, more = false)
         assertEquals(0, whole.asked)
+    }
+
+    @Test
+    fun a_field_dropdown_uses_its_field_as_the_caller_inside_a_result_list() = onEdt<Unit> {
+        var callerList: (() -> Rect?)? = null
+        var sides: List<MenuSide>? = null
+        val scene = ImageComposeScene(width = 300, height = 200, density = Density(1f)) {
+            CompositionLocalProvider(
+                LocalCallerList provides { Rect(10f, 10f, 290f, 190f) },
+                LocalMenuSides provides MenuSide.SUBMENU,
+            ) {
+                FieldDropdownMenuContext {
+                    val currentCallerList = LocalCallerList.current
+                    val currentSides = LocalMenuSides.current
+                    SideEffect {
+                        callerList = currentCallerList
+                        sides = currentSides
+                    }
+                }
+            }
+        }
+        try {
+            repeat(3) { scene.render() }
+            assertNull(callerList?.invoke(), "the result-list bounds must not replace the field as the caller")
+            assertEquals(MenuSide.POPUP, sides)
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
+    fun a_right_click_menu_keeps_its_pointer_context() = onEdt<Unit> {
+        var callerList: (() -> Rect?)? = null
+        var sides: List<MenuSide>? = null
+        val scene = ImageComposeScene(width = 300, height = 200, density = Density(1f)) {
+            val bounds = { Rect(10f, 10f, 290f, 190f) }
+            CompositionLocalProvider(
+                LocalCallerList provides bounds,
+                LocalMenuSides provides MenuSide.SUBMENU,
+            ) {
+                FieldDropdownMenuContext(rightClick = true) {
+                    val currentCallerList = LocalCallerList.current
+                    val currentSides = LocalMenuSides.current
+                    SideEffect {
+                        callerList = currentCallerList
+                        sides = currentSides
+                    }
+                }
+            }
+        }
+        try {
+            repeat(3) { scene.render() }
+            assertEquals(Rect(10f, 10f, 290f, 190f), callerList?.invoke())
+            assertEquals(MenuSide.SUBMENU, sides)
+        } finally {
+            scene.close()
+        }
     }
 }

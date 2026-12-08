@@ -74,6 +74,21 @@ class TimeFormulaTest {
         assertNull(TimeFormula.parse("2 +", utc))
     }
 
+    @Test
+    fun named_task_inputs_are_available_to_presence_ratio_formulas() {
+        val names = setOf("progression")
+        val formula = assertNotNull(
+            TimeFormula.parse("clamp(progression / 5, 0, 1) + priority", utc, target = org.example.project.scheduler.domain.EvolutionTarget.Presence, inputNames = names),
+        )
+        assertTrue(formula.readsTaskInputs)
+        assertTrue(formula.readsTaskValue)
+        assertEquals(setOf("progression"), formula.inputReferences)
+        assertEquals(0.8, formula.at(0L, 0.2, mapOf("progression" to 3))!!, 1e-12)
+        assertNotNull(TimeFormula.problem("progression + 1", utc, target = org.example.project.scheduler.domain.EvolutionTarget.Presence))
+        assertNotNull(TimeFormula.inputNameProblem("priority"))
+        assertNull(TimeFormula.inputNameProblem("progression"))
+    }
+
     // ----- in the account ---------------------------------------------------------------------------
 
     /** "A" and "B" at the top, A's weight sliding from 3 to 1 between day 10 and day 20. */

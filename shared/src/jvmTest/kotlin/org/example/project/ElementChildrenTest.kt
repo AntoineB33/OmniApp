@@ -5,12 +5,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.example.project.quota.QuotaScenario
 import org.example.project.scheduler.domain.ElementLink
@@ -30,6 +36,7 @@ import org.example.project.ui.SearchWindow
  * children shows a blank field like a task element, but double-clicking on it will open a new Search window."* Drawn off
  * screen, in the real Search window.
  */
+@OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 class ElementChildrenTest {
 
     @Test
@@ -56,10 +63,11 @@ class ElementChildrenTest {
         opened: MutableList<String>,
         /** What each pop-up a blank row showed comes from ([SearchDomain.Config.elementSource]). */
         popups: MutableList<String?> = ArrayList(),
+        config: SearchDomain.Config = SearchDomain.Config(kinds = setOf(Kind.Chrono), query = "First"),
     ) =
         ImageComposeScene(1200, 620, density = Density(1f)) {
             var state by remember { mutableStateOf(account.copy(elementLinks = links)) }
-            var config by remember { mutableStateOf(SearchDomain.Config(kinds = setOf(Kind.Chrono), query = "First")) }
+            var config by remember { mutableStateOf(config) }
             val menus = remember { org.example.project.ui.TransientMenuHost() }
             androidx.compose.runtime.CompositionLocalProvider(
                 org.example.project.ui.LocalTransientMenuHost provides menus,
@@ -92,6 +100,74 @@ class ElementChildrenTest {
             )
             }
         }
+
+    @Test
+    fun an_expanded_element_shows_its_children_only_when_the_search_configuration_allows_them() {
+        val links = listOf(ElementLink(ElementTree.linkId("Chrono/a", "Chrono/b"), "Chrono/a", "Chrono/b"))
+
+        fun shownChild(showExpandedChildren: Boolean): Boolean {
+            val scene = onEdt {
+                scene(
+                    links,
+                    SearchSplits(expandedElements = setOf("result/Chrono/a")),
+                    {},
+                    ArrayList(),
+                    config = SearchDomain.Config(
+                        kinds = setOf(Kind.Chrono),
+                        query = "First",
+                        showExpandedChildren = showExpandedChildren,
+                    ),
+                )
+            }
+            try {
+                repeat(8) { i -> onEdt { scene.render((i + 1) * 16_000_000L) } }
+                val texts = onEdt {
+                    scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                        .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
+                }
+                return "Second" in texts
+            } finally {
+                onEdt { scene.close() }
+            }
+        }
+
+        assertTrue(shownChild(showExpandedChildren = true))
+        assertFalse(shownChild(showExpandedChildren = false))
+    }
+
+    @Test
+    fun an_expanded_task_shows_its_subtree_only_when_the_search_configuration_allows_it() {
+        val parent = account.tasks.values.first { it.title == "Area 0" }
+
+        fun shownChild(showExpandedChildren: Boolean): Boolean {
+            val scene = onEdt {
+                scene(
+                    emptyList(),
+                    SearchSplits(expandedResults = setOf(parent.id.value)),
+                    {},
+                    ArrayList(),
+                    config = SearchDomain.Config(
+                        kinds = emptySet(),
+                        filters = SearchDomain.Filters(includedElements = setOf(SearchDomain.taskKey(parent.id))),
+                        showExpandedChildren = showExpandedChildren,
+                    ),
+                )
+            }
+            try {
+                repeat(8) { i -> onEdt { scene.render((i + 1) * 16_000_000L) } }
+                val texts = onEdt {
+                    scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                        .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
+                }
+                return "Area 0 task 0" in texts
+            } finally {
+                onEdt { scene.close() }
+            }
+        }
+
+        assertTrue(shownChild(showExpandedChildren = true))
+        assertFalse(shownChild(showExpandedChildren = false))
+    }
 
     private fun doubleClick(scene: ImageComposeScene, at: Offset, start: Long) {
         var time = start * 1_000_000L

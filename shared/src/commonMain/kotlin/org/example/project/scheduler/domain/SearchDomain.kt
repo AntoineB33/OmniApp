@@ -1324,6 +1324,12 @@ object SearchDomain {
          */
         val actionsExpanded: Boolean = false,
         /**
+         * User rule 2026-12-08 ([Setting.ShowExpandedChildren]): whether an expanded result row draws its task sub-tree
+         * or its element's linked children. On by default to preserve existing windows; the row's expanded state
+         * remains local view state.
+         */
+        val showExpandedChildren: Boolean = true,
+        /**
          * User rule 2026-11-27, a search configuration ([Setting.NavigationTree], *"set to on … search configurations for
          * some contexts, so that in some contexts the elements are organized in an intuitive tree structure"*): **the rows
          * laid out as a tree to navigate** — "Recent", "Currently on", "Relevant here", "Default for this", the groups, the
@@ -1596,6 +1602,7 @@ object SearchDomain {
                     pinOpenedRows = pinOpenedRows.sorted(),
                     actionsGrouped = actionsGrouped,
                     actionsExpanded = actionsExpanded,
+                    showExpandedChildren = showExpandedChildren,
                     navigationTree = navigationTree,
                     actionSearchSortsOnly = actionSearchSortsOnly,
                     menuCustomizing = menuCustomizing,
@@ -1790,6 +1797,7 @@ object SearchDomain {
                     pinOpenedRows = stored.pinOpenedRows.toSet(),
                     actionsGrouped = stored.actionsGrouped,
                     actionsExpanded = stored.actionsExpanded,
+                    showExpandedChildren = stored.showExpandedChildren,
                     // Absent (stored before 2026-11-27): what the window's context gives ([CONFIGURATION_TREE_CONTEXT]: on).
                     navigationTree = stored.navigationTree ?: stored.context?.let { windowContextDefaults[it]?.navigationTree } ?: false,
                     actionSearchSortsOnly = stored.actionSearchSortsOnly,
@@ -2831,6 +2839,7 @@ object SearchDomain {
          * at the pace it moves (`QuotaPercentText`); after the title, the title reads "Claude:".
          */
         Progression("target progression (quota rows)"),
+        Inputs("task inputs", tasksOnly = true),
         ;
 
         companion object {
@@ -2978,6 +2987,8 @@ object SearchDomain {
         GroupByAddedElements(null, "Group by added elements"),
         /** User rule 2026-11-12: the top rows of the results open by default, not their children ([Config.actionsExpanded]). */
         ExpandResults(null, "Expand the results"),
+        /** Whether an expanded result row shows its element or task children ([Config.showExpandedChildren]). */
+        ShowExpandedChildren(null, "Show children of expanded rows"),
         /** User rule 2026-11-27: the rows laid out as a tree to navigate ([Config.navigationTree]). */
         NavigationTree(null, "Tree to navigate"),
         /** User rule 2026-11-12: the search bar sorts and hides nothing ([Config.actionSearchSortsOnly]). */
@@ -3121,7 +3132,8 @@ object SearchDomain {
     fun roleOf(setting: Setting): SettingRole? =
         when {
             setting.sorts || setting == Setting.SearchSortsOnly -> SettingRole.Sort
-            setting == Setting.GroupByAddedElements || setting == Setting.ExpandResults || setting == Setting.NavigationTree -> SettingRole.Children
+            setting == Setting.GroupByAddedElements || setting == Setting.ExpandResults || setting == Setting.ShowExpandedChildren ||
+                setting == Setting.NavigationTree -> SettingRole.Children
             setting == Setting.DropButtons || setting == Setting.CompletionList || setting == Setting.MenuCustomizing ||
                 setting == Setting.ButtonFollowsExpansion || setting == Setting.RowLayout || setting == Setting.Separators || setting == Setting.Entries ||
                 setting == Setting.RightClickChecksAlone || setting == Setting.Size || setting == Setting.AddedListMode || setting == Setting.ClickAdds ||
@@ -3171,6 +3183,7 @@ object SearchDomain {
             Setting.Entries -> config.entries
             Setting.Size -> config.size
             Setting.RowLayout -> config.rowLayout
+            Setting.ShowExpandedChildren -> config.showExpandedChildren
             Setting.RowText -> config.rowText
             else ->
                 if (setting.sorts && setting.section != null) config.sorts.filter { it.kind == setting.section }
@@ -3202,6 +3215,7 @@ object SearchDomain {
         ) + Setting.entries.filter { s -> s.sorts && s.section != null && config.sorts.any { it.kind == s.section } } + listOfNotNull(
             Setting.CompletionList.takeIf { config.completion != null },
             Setting.ExpandResults.takeIf { config.actionsExpanded },
+            Setting.ShowExpandedChildren.takeIf { config.showExpandedChildren },
             Setting.NavigationTree.takeIf { config.navigationTree },
             Setting.SearchSortsOnly.takeIf { !config.actionSearchSortsOnly },
             Setting.MenuCustomizing.takeIf { config.menuCustomizing },
@@ -3587,7 +3601,8 @@ object SearchDomain {
             node(
                 "display", "Display", "How the window and its rows are drawn, and what pressing them does.",
                 // Walked 2026-11-29 (*"customize the display of every row"*): what a row shows is display first, not "Tasks".
-                Setting.Size, Setting.RowLayout, Setting.RowText, Setting.ExpandResults, Setting.NavigationTree, Setting.GroupByAddedElements, Setting.Separators,
+                Setting.Size, Setting.RowLayout, Setting.RowText, Setting.ExpandResults, Setting.ShowExpandedChildren, Setting.NavigationTree,
+                Setting.GroupByAddedElements, Setting.Separators,
                 node(
                     "display/interaction", "Interaction & menus", "What a press, a right-click or a drag does on a row, and what a menu lists.",
                     Setting.ClickAdds, Setting.AddedListMode, Setting.MenuCustomizing, Setting.DropButtons, Setting.RightClickChecksAlone, Setting.ButtonFollowsExpansion, Setting.Entries, Setting.CompletionList,
@@ -4006,6 +4021,7 @@ object SearchDomain {
             Setting.ParentDistance -> "How far above those elements a parent stands to be listed: 1, the direct parents; 2, their parents alone…"
             Setting.GroupByAddedElements -> "The actions grouped by the added elements they act on."
             Setting.ExpandResults -> "The top rows open, showing their children, from the start."
+            Setting.ShowExpandedChildren -> "An expanded result row shows its task sub-tree or its element's linked children."
             Setting.NavigationTree ->
                 "The rows laid out as a tree to navigate: recent, on, default, by group and by type, no node holding more " +
                     "than $MAX_TREE_NODE_ROWS rows, then every row flat to find it by its name. In a list of elements: the task " +
@@ -4324,6 +4340,8 @@ object SearchDomain {
         /** New 2026-11-12: absent = the actions grouped, closed, the bar sorting ([Config.actionsGrouped]…). */
         val actionsGrouped: Boolean = true,
         val actionsExpanded: Boolean = false,
+        /** New 2026-12-08: absent from older configs = the existing behavior, showing children of expanded rows. */
+        val showExpandedChildren: Boolean = true,
         /** New 2026-11-27: absent = its context's default ([Config.navigationTree]). */
         val navigationTree: Boolean? = null,
         val actionSearchSortsOnly: Boolean = true,
@@ -6782,6 +6800,7 @@ object SearchDomain {
         TaskPriorityWeights(Kind.Task, "Priority weights"),
         TaskRelativePriority(Kind.Task, "Relative priority"),
         TaskPresenceFormula(Kind.Task, "Presence ratio target"),
+        TaskInputs(Kind.Task, "Inputs"),
         /** User rule 2026-11-16: the task's minimum length, in minutes, a formula of the instant ([TimeFormula]). */
         TaskMinimumFormula(Kind.Task, "Minimum length target"),
         /**
@@ -8243,9 +8262,9 @@ object SearchDomain {
             listOf(AddedAction.TaskMinimumTime, AddedAction.TaskMinimumFormula, AddedAction.TaskScheduleUnit),
         ),
         ActionCategory(
-            "task-priority", "Priority",
+            "task-priority", "Priority & inputs",
             listOf(
-                AddedAction.TaskRelativePriority, AddedAction.TaskPriorityWeights, AddedAction.TaskPresenceFormula,
+                AddedAction.TaskRelativePriority, AddedAction.TaskPriorityWeights, AddedAction.TaskPresenceFormula, AddedAction.TaskInputs,
                 AddedAction.TaskFulfilment, AddedAction.TaskFulfilledBy,
             ),
         ),
@@ -8609,6 +8628,7 @@ object SearchDomain {
             AddedAction.TaskRelativePriority -> "relative priority manager percentage relative to ancestor chains pins absolute priority"
             AddedAction.TaskPresenceFormula -> "presence ratio target evolutions tasks relative to parent distance time periods formula categories new"
             AddedAction.TaskMinimumFormula -> "minimum length target time periods formula evolution ramp date"
+            AddedAction.TaskInputs -> "inputs numeric integer field formula variable add remove"
             AddedAction.TaskTreeName -> "rename tree name apply"
             // User 2026-12-01: what a new user types for the name, the naming system and the token gate.
             AddedAction.TaskName -> "rename title default name back to the default name"

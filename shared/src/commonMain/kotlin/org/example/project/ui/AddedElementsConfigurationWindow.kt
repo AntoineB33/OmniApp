@@ -1633,6 +1633,8 @@ private fun AddedActionBlocks(
             }
         // --- The task edit window's sections ---------------------------------------------------------
         SearchDomain.AddedAction.TaskAddUnder -> AddUnderEditor(state, taskIds, run)
+        SearchDomain.AddedAction.TaskInputs ->
+            TaskInputsEditor(state, taskIds) { run(SearchDomain.AddedCommand.Raw(it)) }
         SearchDomain.AddedAction.TaskResilience -> ResilienceEditor(state, added, config, onConfigChange, run)
         SearchDomain.AddedAction.TaskScheduleUnit -> ScheduleUnitActionEditor(state, added, run)
         // User rule 2026-11-20: the weight table of each sub-list an added task stands in, and each added task's relative

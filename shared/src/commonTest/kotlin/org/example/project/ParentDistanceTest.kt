@@ -159,17 +159,20 @@ class ParentDistanceTest {
         val first = SearchDomain.configurationTree(opened, opened).filterIsInstance<SearchDomain.ConfigurationCategory>().single { it.id == "default" }
         val settings = first.children.map { (it as SearchDomain.ConfigurationLeaf).setting }
         // ...then what it lists, where not a plain Search window's (user rule 2026-11-16): every type.
-        assertEquals(listOf(Setting.ParentDistance, Setting.ParentsOf, Setting.DropButtons, Setting.Types), settings)
+        assertEquals(listOf(Setting.ParentDistance, Setting.ParentsOf, Setting.DropButtons, Setting.ShowExpandedChildren, Setting.Types), settings)
     }
 
     @Test
     fun aWindowOpenedOnNothingHasNoContextNode() {
         assertEquals(emptyList(), SearchDomain.contextSettings(null))
         // Nothing on: every type checked (user rule 2026-11-26).
-        assertEquals(emptyList(), SearchDomain.contextSettings(SearchDomain.Config(kinds = SearchDomain.Kind.entries.toSet())))
+        assertEquals(listOf(Setting.ShowExpandedChildren), SearchDomain.contextSettings(SearchDomain.Config(kinds = SearchDomain.Kind.entries.toSet())))
         assertEquals("recent", (SearchDomain.configurationTree(SearchDomain.Config(), SearchDomain.Config()).first() as SearchDomain.ConfigurationCategory).id)
         // Opened on a filter: that filter.
         // ...and its types, the tasks alone (user rule 2026-11-26: a type unchecked is a type set).
-        assertEquals(listOf(Setting.TaskSchedulable, Setting.Types), SearchDomain.contextSettings(SearchDomain.resilienceSearchConfig("sleep")))
+        assertEquals(
+            listOf(Setting.TaskSchedulable, Setting.ShowExpandedChildren, Setting.Types),
+            SearchDomain.contextSettings(SearchDomain.resilienceSearchConfig("sleep")),
+        )
     }
 }

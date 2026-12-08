@@ -716,6 +716,7 @@ fun SearchWindow(
     var expandedTasks by remember { mutableStateOf(splits?.expandedResults.orEmpty().map { TaskId(it) }.toSet()) }
     var expandedAdded by remember { mutableStateOf(splits?.expandedAdded.orEmpty().map { TaskId(it) }.toSet()) }
     var expandedElements by remember { mutableStateOf(splits?.expandedElements.orEmpty()) }
+    val visibleExpandedElements = if (config.showExpandedChildren) expandedElements else emptySet()
     val toggleElement: (String) -> Unit = { key -> expandedElements = if (key in expandedElements) expandedElements - key else expandedElements + key }
     // Anomaly 2026-11-05: the children under an element's arrow are selected as the rows are ([ElementChildSelection]),
     // on either surface; a press on anything else leaves none selected.
@@ -1132,7 +1133,7 @@ fun SearchWindow(
             selectRow(index)
             return
         }
-        val order = shownRowOrder(state, results, expandedElements, windows, schedulerRuns, claudeLogs, typeRows)
+        val order = shownRowOrder(state, results, visibleExpandedElements, windows, schedulerRuns, claudeLogs, typeRows)
         val at = order.indexOfFirst { it.child == null && it.index == index }
         val target = order.getOrNull(at + 1)
         when {
@@ -1907,7 +1908,7 @@ fun SearchWindow(
                     // pins a deeper one. ONE row (anomaly 2026-11-19: "Calendar: Calendar" and "Calendar" were stacked —
                     // a chain of every open row above, a second rule beside the tree's): the direct parent of what shows
                     // right below the band — an action's group over its actions, an open row over its own content.
-                    val pinned by remember(listState, bandPx, results, actionRows, expandedElements) {
+                    val pinned by remember(listState, bandPx, results, actionRows, visibleExpandedElements, config.showExpandedChildren) {
                         derivedStateOf {
                             val info = listState.layoutInfo
                             listOfNotNull(pinnedListRow(
@@ -1921,11 +1922,11 @@ fun SearchWindow(
                                 // fields are its own row's (a tall row), save the "Children" action's trees.
                                 holdsRows = { i ->
                                     when (val row = results.getOrNull(i)) {
-                                        is SearchDomain.TaskResult -> row.taskId in expandedTasks && row.taskId != resultNestedPin
+                                        is SearchDomain.TaskResult -> config.showExpandedChildren && row.taskId in expandedTasks && row.taskId != resultNestedPin
                                         is SearchDomain.ItemResult ->
                                             actionRows?.byKey?.get(row.id)?.let { it.open && it.action == SearchDomain.AddedAction.TaskChildren }
                                                 // An element opened by its arrow, its children under it (anomaly 2026-11-16, the same rule).
-                                                ?: (actionRows == null && RESULT_SURFACE + resultKey(row) in expandedElements)
+                                                ?: (actionRows == null && RESULT_SURFACE + resultKey(row) in visibleExpandedElements)
                                         else -> false
                                     }
                                 },
@@ -1961,6 +1962,7 @@ fun SearchWindow(
                             editing = !headOnly && editingTaskId == result.taskId,
                             editDraft = editDraft,
                             expanded = result.taskId in expandedTasks,
+                            showExpandedChildren = config.showExpandedChildren,
                             priorities = priorities,
                             taskColor = taskColors[result.taskId],
                             minTimeEditing = !headOnly && minTimeEditTaskId == result.taskId,
@@ -2091,7 +2093,7 @@ fun SearchWindow(
                                         event.key == Key.DirectionRight || event.key == Key.DirectionLeft -> {
                                         val down = event.key == Key.DirectionDown || event.key == Key.DirectionRight
                                         if (count == 0) return@onPreviewKeyEvent true
-                                        val order = shownRowOrder(state, results, expandedElements, windows, schedulerRuns, claudeLogs, typeRows)
+                                        val order = shownRowOrder(state, results, visibleExpandedElements, windows, schedulerRuns, claudeLogs, typeRows)
                                         val at = childSelection.main?.let { main -> order.indexOfFirst { it.child?.rowKey == main } }?.takeIf { it >= 0 }
                                             ?: order.indexOfFirst { it.child == null && it.index == selected }
                                         // User rule 2026-11-24: ← on a row an expansion shows goes to its direct parent — the
@@ -2146,7 +2148,7 @@ fun SearchWindow(
                                     }
                                     event.key == Key.Enter || event.key == Key.NumPadEnter -> {
                                         val child = childSelection.main?.let { main ->
-                                            shownRowOrder(state, results, expandedElements, windows, schedulerRuns, claudeLogs, typeRows)
+                                            shownRowOrder(state, results, visibleExpandedElements, windows, schedulerRuns, claudeLogs, typeRows)
                                                 .firstOrNull { it.child?.rowKey == main }?.child
                                         }
                                         val childRow = child?.row
@@ -2410,7 +2412,7 @@ fun SearchWindow(
                                             }
                                         } else null,
                                     )
-                                    if (elementKey in expandedElements) {
+                                    if (elementKey in visibleExpandedElements) {
                                         ElementChildren(
                                             resultKey(result), RESULT_SURFACE, 1, setOf(resultKey(result)), state, windows, schedulerRuns, claudeLogs,
                                             expandedElements, toggleElement, openers, onIntent, resultKindWidth, childSelection, typeRows,
@@ -3286,6 +3288,8 @@ internal fun OptionSearchMenu(
     // opens it again registers it again.
     val menuKey = androidx.compose.runtime.key(closings) { transientMenuDismissal(shown, close) }
     val enclosingMenus = LocalEnclosingMenus.current
+    // Drop-down lists belong to their button or field, not the result list containing it.
+    FieldDropdownMenuContext(rightClick = rightClick) {
     // It is a Search window: its menu window shows it bare, and it wears a window's surface ([LocalPopupChrome]).
     androidx.compose.runtime.CompositionLocalProvider(LocalBareMenu provides true) {
     AppDropdownMenu(
@@ -3351,6 +3355,7 @@ internal fun OptionSearchMenu(
         )
         }
         }
+    }
     }
     }
 }
@@ -4263,6 +4268,20 @@ internal fun <T> CheckBoxDropDown(name: String,
     }}
 }
 
+@Composable
+internal fun FieldDropdownMenuContext(rightClick: Boolean = false, content: @Composable () -> Unit) {
+    if (rightClick) {
+        content()
+        return
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        // A field drop-down is anchored to its field, not the result list containing it.
+        LocalCallerList provides null,
+        LocalMenuSides provides MenuSide.POPUP,
+        content = content,
+    )
+}
+
 /** How close to its bottom a list is "at its end" ([CheckBoxDropDown]'s `onNearEnd`): about two rows. */
 private const val NEAR_END_PX: Int = 96
 
@@ -4541,6 +4560,7 @@ private fun SearchTaskRow(
     editing: Boolean,
     editDraft: String,
     expanded: Boolean,
+    showExpandedChildren: Boolean,
     priorities: Map<TaskId, Double>,
     taskColor: Color?,
     minTimeEditing: Boolean,
@@ -4668,6 +4688,11 @@ private fun SearchTaskRow(
             },
             onOpenRelativePriority = { occurrence?.let { onSetRelativeWindow(it.cellId) } },
             onSetMinTime = { minutes -> onIntent(SchedulerIntent.SetTaskMinimumTime(taskId, minutes)) },
+            inputFields = {
+                TaskInputFields(live?.inputValues.orEmpty()) { name, value ->
+                    onIntent(SchedulerIntent.SetTaskInput(listOf(taskId), name, value))
+                }
+            },
             onActivateMinTime = { if (live != null) onActivateMinTime() },
             // The cell's own reading of the press: Ctrl / Shift as held; a plain click's first press (and a
             // right-click's) keeps a selection it lands in, and its resolution a moment later (forceClear) collapses it.
@@ -4736,7 +4761,7 @@ private fun SearchTaskRow(
         )
         }
         }
-        if (expanded && hasChildren && !headOnly) {
+        if (expanded && showExpandedChildren && hasChildren && !headOnly) {
             SearchSubtree(
                 state = state,
                 listId = childListId,

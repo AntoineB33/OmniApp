@@ -6,7 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
@@ -276,7 +278,7 @@ class ActionContextsTest {
         val elements = listOf("a", "b", "c", "d", "e").map(::key)
         val window = SearchDomain.Config(kinds = setOf(Kind.Chrono), added = elements, actionsExpanded = true)
         val presses = actionRows(rows("a", "b", "c", "d", "e"), window).first { it.action == AddedAction.ElementPresses && it.group.members.size == 5 }
-        val texts = drawnTexts(window.copy(toggledActionRows = window.toggledActionRows + presses.id), height = 2400)
+        val texts = drawnTexts(window.copy(toggledActionRows = window.toggledActionRows + presses.id), height = 2400, scrollActionsToEnd = true)
         val groups = org.example.project.scheduler.domain.PressDomain.groups(emptyList(), Kind.Chrono)
         assertEquals(groups.size, texts.count { it == "context" }, texts.toString())
         val first = groups.first().behaviours.first()
@@ -284,7 +286,12 @@ class ActionContextsTest {
     }
 
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.ui.InternalComposeUiApi::class)
-    private fun drawnTexts(initial: SearchDomain.Config, width: Int = 1300, height: Int = 800): List<String> {
+    private fun drawnTexts(
+        initial: SearchDomain.Config,
+        width: Int = 1300,
+        height: Int = 800,
+        scrollActionsToEnd: Boolean = false,
+    ): List<String> {
         val scene = onEdt {
             ImageComposeScene(width, height, density = Density(1f)) {
                 var config by remember { mutableStateOf(initial) }
@@ -317,7 +324,19 @@ class ActionContextsTest {
         }
         try {
             var time = 0L
-            repeat(8) { onEdt { time += 16L; scene.render(time * 1_000_000L) } }
+            fun frame() = onEdt { time += 16L; scene.render(time * 1_000_000L) }
+            repeat(8) { frame() }
+            if (scrollActionsToEnd) {
+                val at = Offset(width * 0.75f, height * 0.55f)
+                repeat(30) {
+                    onEdt {
+                        time += 1L
+                        scene.sendPointerEvent(PointerEventType.Move, at, timeMillis = time)
+                        scene.sendPointerEvent(PointerEventType.Scroll, at, scrollDelta = Offset(0f, 20f), timeMillis = time)
+                    }
+                    frame()
+                }
+            }
             return onEdt {
                 scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
                     .mapNotNull { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString { it.text } }

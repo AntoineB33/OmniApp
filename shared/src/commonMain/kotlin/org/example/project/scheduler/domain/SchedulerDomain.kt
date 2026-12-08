@@ -7434,6 +7434,7 @@ object SchedulerDomain {
             result = 31 * result + if (task.title.isBlank()) 1 else 0
             result = 31 * result + task.minimumMinutes
             result = 31 * result + task.minimumFormula.hashCode()
+            result = 31 * result + task.inputValues.hashCode()
             // `side-dev/README.md`: a resilience IS a scheduling rule — changing one changes the plan, so it
             // belongs in the signature (CLAUDE.md: anything new that wants to re-plan belongs here).
             for ((kind, value) in task.resilience.entries.sortedBy { it.key }) {

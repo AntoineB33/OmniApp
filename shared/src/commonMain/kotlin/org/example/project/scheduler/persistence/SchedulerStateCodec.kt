@@ -541,6 +541,7 @@ object SchedulerStateCodec {
                         childListId = it.childListId?.value,
                         minimumMinutes = it.minimumMinutes,
                         minimumFormula = it.minimumFormula,
+                        inputValues = it.inputValues,
                         record = it.record.map { r -> PersistedTimeRange(r.startEpochMillis, r.endEpochMillis) },
                         scheduleUnit = it.scheduleUnit.map { e -> PersistedScheduleUnitEntry(e.title, e.spanMinutes) },
                         text = it.text,
@@ -1188,6 +1189,7 @@ object SchedulerStateCodec {
                         childListId = it.childListId?.value,
                         minimumMinutes = it.minimumMinutes,
                         minimumFormula = it.minimumFormula,
+                        inputValues = it.inputValues,
                         record = it.record.map { r -> PersistedTimeRange(r.startEpochMillis, r.endEpochMillis) },
                         scheduleUnit = it.scheduleUnit.map { e -> PersistedScheduleUnitEntry(e.title, e.spanMinutes) },
                         text = it.text,
@@ -1235,6 +1237,7 @@ object SchedulerStateCodec {
                         childListId = p.childListId?.let(::CellListId),
                         minimumMinutes = p.minimumMinutes,
                         minimumFormula = p.minimumFormula,
+                        inputValues = org.example.project.scheduler.domain.TaskInputDomain.normalizedValues(p.inputValues),
                         record = p.record.map { TaskTimeRange(it.start, it.end) },
                         scheduleUnit = p.scheduleUnit.map { ScheduleUnitEntry(it.title, it.spanMinutes) },
                         text = p.text,
@@ -1789,6 +1792,7 @@ object SchedulerStateCodec {
                         childListId = p.childListId?.let(::CellListId),
                         minimumMinutes = p.minimumMinutes,
                         minimumFormula = p.minimumFormula,
+                        inputValues = org.example.project.scheduler.domain.TaskInputDomain.normalizedValues(p.inputValues),
                         record = p.record.map { TaskTimeRange(it.start, it.end) },
                         scheduleUnit = p.scheduleUnit.map { ScheduleUnitEntry(it.title, it.spanMinutes) },
                         text = p.text,
@@ -3577,6 +3581,8 @@ private data class PersistedTask(
     val minimumMinutes: Int = DEFAULT_MINIMUM_MINUTES,
     // User rule 2026-11-16: the minimum as a formula of the instant; absent (blank) before it existed.
     val minimumFormula: String = "",
+    // User-authored numeric formula inputs; absent in previous payloads.
+    val inputValues: Map<String, Int> = emptyMap(),
     val record: List<PersistedTimeRange> = emptyList(),
     // PRD §13: a missing schedule unit decodes to empty (a task with no schedule unit).
     val scheduleUnit: List<PersistedScheduleUnitEntry> = emptyList(),

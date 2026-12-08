@@ -53,6 +53,8 @@ object TimeFormula {
 
         /** Whether it reads the task's own value (`priority`, `minimum`): a value per task ([at]'s `task`). */
         val readsTaskValue: Boolean = root.readsTaskValue()
+        val readsTaskInputs: Boolean = root.readsTaskInputs()
+        val inputReferences: Set<String> = root.inputReferences()
 
         /**
          * The instants (in millis) where it may stop or start moving or jump: every `date(…)` and every bound of a
@@ -65,7 +67,11 @@ object TimeFormula {
         }
 
         /** Its value at [millis] for a task whose own value is [task] (none: no number), or null where it is none. */
-        fun at(millis: Long, task: Double = Double.NaN): Double? = root.eval(dayOf(millis), task).takeIf { it.isFinite() }
+        fun at(
+            millis: Long,
+            task: Double = Double.NaN,
+            inputs: Map<String, Int> = emptyMap(),
+        ): Double? = root.eval(dayOf(millis), task, inputs).takeIf { it.isFinite() }
     }
 
     /** Read formulas by zone and text, an immutable value swapped whole: more than one thread asks, and a race only reads twice. */
@@ -76,21 +82,32 @@ object TimeFormula {
      * [target]: the formula of an evolution of that target, which may read its task variable ([EvolutionTarget.variable]);
      * no other formula may read one.
      */
-    fun parse(text: String, zone: TimeZone = TimeZone.currentSystemDefault(), target: EvolutionTarget? = null): Parsed? {
+    fun parse(
+        text: String,
+        zone: TimeZone = TimeZone.currentSystemDefault(),
+        target: EvolutionTarget? = null,
+        inputNames: Set<String> = emptySet(),
+    ): Parsed? {
         if (text.isBlank()) return null
-        val key = zone.id + "|" + target + "|" + text
+        val normalizedInputs = inputNames.map { it.lowercase() }.distinct().sorted().toSet()
+        val key = zone.id + "|" + target + "|" + normalizedInputs.joinToString(",") + "|" + text
         val known = cache
         if (key in known) return known[key]
-        val parsed = runCatching { Parser(text, zone, target).parse() }.getOrNull()?.let { Parsed(it, text) }
+        val parsed = runCatching { Parser(text, zone, target, normalizedInputs).parse() }.getOrNull()?.let { Parsed(it, text) }
         cache = (if (known.size > 2_000) emptyMap() else known) + (key to parsed)
         return parsed
     }
 
     /** What is wrong with [text] as a formula, said to the user; null when it is one (or blank: no formula). */
-    fun problem(text: String, zone: TimeZone = TimeZone.currentSystemDefault(), target: EvolutionTarget? = null): String? {
+    fun problem(
+        text: String,
+        zone: TimeZone = TimeZone.currentSystemDefault(),
+        target: EvolutionTarget? = null,
+        inputNames: Set<String> = emptySet(),
+    ): String? {
         if (text.isBlank()) return null
         return try {
-            Parser(text, zone, target).parse()
+            Parser(text, zone, target, inputNames.map { it.lowercase() }.distinct().sorted().toSet()).parse()
             null
         } catch (e: FormulaError) {
             e.message
@@ -175,11 +192,15 @@ object TimeFormula {
     internal class FormulaError(message: String) : Exception(message)
 
     internal sealed class Node {
-        abstract fun eval(t: Double, p: Double): Double
+        abstract fun eval(t: Double, p: Double, inputs: Map<String, Int>): Double
 
         open fun readsT(): Boolean = children().any { it.readsT() }
 
         open fun readsTaskValue(): Boolean = children().any { it.readsTaskValue() }
+
+        open fun readsTaskInputs(): Boolean = children().any { it.readsTaskInputs() }
+
+        open fun inputReferences(): Set<String> = children().flatMapTo(LinkedHashSet()) { it.inputReferences() }
 
         open fun children(): List<Node> = emptyList()
 
@@ -188,24 +209,32 @@ object TimeFormula {
         }
 
         class Num(val value: Double) : Node() {
-            override fun eval(t: Double, p: Double) = value
+            override fun eval(t: Double, p: Double, inputs: Map<String, Int>) = value
         }
 
         object T : Node() {
-            override fun eval(t: Double, p: Double) = t
+            override fun eval(t: Double, p: Double, inputs: Map<String, Int>) = t
 
             override fun readsT() = true
         }
 
         /** The task's own value: `priority` or `minimum`, as its evolution's target names it. */
         object TaskValue : Node() {
-            override fun eval(t: Double, p: Double) = p
+            override fun eval(t: Double, p: Double, inputs: Map<String, Int>) = p
 
             override fun readsTaskValue() = true
         }
 
+        class Input(val name: String) : Node() {
+            override fun eval(t: Double, p: Double, inputs: Map<String, Int>) = inputs[name]?.toDouble() ?: Double.NaN
+
+            override fun readsTaskInputs() = true
+
+            override fun inputReferences() = setOf(name)
+        }
+
         class Date(val day: Double) : Node() {
-            override fun eval(t: Double, p: Double) = day
+            override fun eval(t: Double, p: Double, inputs: Map<String, Int>) = day
 
             override fun collectBreakpoints(out: MutableSet<Double>) {
                 out += day
@@ -213,15 +242,16 @@ object TimeFormula {
         }
 
         class Unary(val op: Char, val x: Node) : Node() {
-            override fun eval(t: Double, p: Double) = if (op == '-') -x.eval(t, p) else x.eval(t, p)
+            override fun eval(t: Double, p: Double, inputs: Map<String, Int>) =
+                if (op == '-') -x.eval(t, p, inputs) else x.eval(t, p, inputs)
 
             override fun children() = listOf(x)
         }
 
         class Binary(val op: Char, val a: Node, val b: Node) : Node() {
-            override fun eval(t: Double, p: Double): Double {
-                val x = a.eval(t, p)
-                val y = b.eval(t, p)
+            override fun eval(t: Double, p: Double, inputs: Map<String, Int>): Double {
+                val x = a.eval(t, p, inputs)
+                val y = b.eval(t, p, inputs)
                 return when (op) {
                     '+' -> x + y
                     '-' -> x - y
@@ -235,15 +265,15 @@ object TimeFormula {
         }
 
         class Call(val name: String, val args: List<Node>) : Node() {
-            override fun eval(t: Double, p: Double): Double {
+            override fun eval(t: Double, p: Double, inputs: Map<String, Int>): Double {
                 if (name == "periods") {
                     // Lazy: only the formula of the period holding [t] is read.
                     for (i in args.indices step 3) {
-                        if (t >= args[i].eval(t, p) && t < args[i + 1].eval(t, p)) return args[i + 2].eval(t, p)
+                        if (t >= args[i].eval(t, p, inputs) && t < args[i + 1].eval(t, p, inputs)) return args[i + 2].eval(t, p, inputs)
                     }
                     return Double.NaN
                 }
-                val v = args.map { it.eval(t, p) }
+                val v = args.map { it.eval(t, p, inputs) }
                 return when (name) {
                     "min" -> v.min()
                     "max" -> v.max()
@@ -280,7 +310,7 @@ object TimeFormula {
                     "periods" -> args.filterIndexed { i, _ -> i % 3 != 2 }
                     else -> emptyList()
                 }
-                for (b in bounds) if (!b.readsT()) b.eval(0.0, Double.NaN).takeIf { it.isFinite() }?.let { out += it }
+                for (b in bounds) if (!b.readsT()) b.eval(0.0, Double.NaN, emptyMap()).takeIf { it.isFinite() }?.let { out += it }
             }
         }
     }
@@ -289,8 +319,24 @@ object TimeFormula {
         "clamp" to 3..3, "abs" to 1..1, "sqrt" to 1..1, "exp" to 1..1, "ln" to 1..1, "sin" to 1..1, "cos" to 1..1,
         "floor" to 1..1, "ramp" to 4..4, "step" to 3..3, "min" to 1..64, "max" to 1..64, "periods" to 3..300,
     )
+    private val RESERVED_INPUT_NAMES =
+        ARITY.keys + setOf("date", "t", "inf") + EvolutionTarget.entries.map { it.variable }
 
-    private class Parser(private val s: String, private val zone: TimeZone, private val target: EvolutionTarget?) {
+    fun inputNameProblem(name: String): String? {
+        val value = name.trim().lowercase()
+        if (value.isEmpty() || !value.first().isLetter() || value.any { !it.isLetterOrDigit() && it != '_' }) {
+            return "use a name starting with a letter, with only letters, numbers or underscores"
+        }
+        if (value in RESERVED_INPUT_NAMES) return "\"$value\" is already used by the formula language"
+        return null
+    }
+
+    private class Parser(
+        private val s: String,
+        private val zone: TimeZone,
+        private val target: EvolutionTarget?,
+        private val inputNames: Set<String>,
+    ) {
         private var pos = 0
 
         fun parse(): Node {
@@ -376,8 +422,12 @@ object TimeFormula {
                     if (owner != target) throw FormulaError("\"$name\" is read only in a ${owner.label}'s formula")
                     return Node.TaskValue
                 }
+                if (name in inputNames) {
+                    if (target != EvolutionTarget.Presence) throw FormulaError("task inputs are read only in a presence ratio target formula")
+                    return Node.Input(name)
+                }
                 if (name == "inf") return Node.Num(Double.POSITIVE_INFINITY)
-                if (peek() != '(') throw FormulaError("\"$name\" is not known: t, ${target?.let { it.variable + ", " }.orEmpty()}date(…) or a function")
+                if (peek() != '(') throw FormulaError("\"$name\" is not known: t, ${target?.let { it.variable + ", " }.orEmpty()}task inputs, date(…) or a function")
                 pos++
                 if (name == "date") return date()
                 val arity = ARITY[name] ?: throw FormulaError("\"$name\" is not a function")

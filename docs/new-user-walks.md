@@ -127,7 +127,7 @@ Scheduler's tree, where a new user's first move on a task is a **right-click** o
 this?"*). The menu reads, from the top: start this task now, **rename (enter)**, **add a sub-task**, **delete (del)**,
 edit task, copy id, copy path, deep copy, collapse. **edit task** opens the task's own window, whose actions read as a
 handful of categories, each a click to open: Open or remove from the list, Notes (md elements), Clicks and keys,
-**Open & go to**, **Calendar**, **How long it takes**, **Priority**, **Sub-tasks & place in the tree**, **Categories**,
+**Open & go to**, **Calendar**, **How long it takes**, **Priority & inputs**, **Sub-tasks & place in the tree**, **Categories**,
 **Copy, create & delete**. `TaskActionsTreeTest` holds every walk below.
 
 | Situation and request | Thinking | Clicks |
@@ -143,9 +143,9 @@ handful of categories, each a click to open: Open or remove from the list, Notes
 | move its blocks already placed | "The calendar, its blocks." | edit task › Calendar › **Checked blocks** |
 | where is it on the calendar? | "Go there." | edit task › **Open & go to** › Go to calendar |
 | a task found in a Search window: where is it in the tree? | "Go there." | edit task › Open & go to › **Go to task tree** |
-| it should count more than its siblings | "How much it counts: priority." | edit task › **Priority** › Priority weights |
-| how important is it overall? | "Priority." | edit task › Priority › **Relative priority** |
-| running also counts for Health | "It counts for another task." | edit task › Priority › **Set of tasks** |
+| it should count more than its siblings | "How much it counts: priority." | edit task › **Priority & inputs** › Priority weights |
+| how important is it overall? | "Priority." | edit task › Priority & inputs › **Relative priority** |
+| running also counts for Health | "It counts for another task." | edit task › Priority & inputs › **Set of tasks** |
 | "Groceries" also belongs under Home | "A second place in the tree." | edit task › **Sub-tasks & place in the tree** › Add under |
 | a task mirrored in three places: which? | "Its places." | edit task › Sub-tasks & place in the tree › **Paths** |
 | give it my usual sub-steps | "Its sub-tasks." | edit task › Sub-tasks & place in the tree › **Add default sub-tree** |
@@ -156,6 +156,204 @@ handful of categories, each a click to open: Open or remove from the list, Notes
 | write why I do it | "A note." | edit task › **Notes (md elements)** |
 | 300 tasks: where is "dentist"? | "Lists are made in Search." | left-side menu **Search**, type "dentist": each row says its path |
 | a word typed anywhere in the actions | "I'll type what I want." | edit task, type "minimum" in the actions' bar: its category opens on it |
+
+### Full walk: “Kotlin Coroutines & Flow”
+
+#### Make the parent task and its four children
+
+**What the new user is thinking:** “I want one place for this subject, with its four learning topics underneath it. I
+should start from the task-tree row that will own the new subject, then create each topic while that subject is the
+selected parent.”
+
+**Actions:**
+
+1. In the Task Scheduler, find the task-tree root row for the tree where this subject belongs.
+2. Right-click that root row.
+3. In the context menu, click **add a sub-task**.
+4. Type `Kotlin Coroutines & Flow` into the new child row.
+5. Press Enter to finish naming the parent task.
+6. Right-click the new `Kotlin Coroutines & Flow` row.
+7. Click **add a sub-task**.
+8. Type `Coroutines Basics` into the new child row.
+9. Press Enter to finish naming it.
+10. Right-click `Kotlin Coroutines & Flow` again.
+11. Click **add a sub-task**.
+12. Type `Structured Concurrency` into the new child row.
+13. Press Enter to finish naming it.
+14. Right-click `Kotlin Coroutines & Flow` again.
+15. Click **add a sub-task**.
+16. Type `Kotlin Flows` into the new child row.
+17. Press Enter to finish naming it.
+18. Right-click `Kotlin Coroutines & Flow` again.
+19. Click **add a sub-task**.
+20. Type `Android Integration` into the new child row.
+21. Press Enter to finish naming it.
+
+The result is one parent with four children. Each new child is created under the parent because the user invokes
+**add a sub-task** on the parent row, not on a sibling.
+
+#### Add one progression input to each child
+
+**What the new user is thinking:** “Each topic needs its own progress value. I will add the same input name to each
+topic, so I can read that topic's value in its formula. I expect a new integer input to start at zero.”
+
+The user now performs the following complete sequence on `Coroutines Basics`:
+
+1. Right-click the `Coroutines Basics` row.
+2. Click **edit task**.
+3. In the task's action window, find and open **Priority & inputs**.
+4. Click the **Inputs** action.
+5. Click the field labelled **New integer input**.
+6. Type `progression`.
+7. Click **Add input**.
+8. Confirm the editor now shows `progression: 0`, with an up arrow and a down arrow.
+
+The user repeats that full sequence for `Structured Concurrency`:
+
+1. Right-click the `Structured Concurrency` row.
+2. Click **edit task**.
+3. Open **Priority & inputs**.
+4. Click **Inputs**.
+5. Click **New integer input**.
+6. Type `progression`.
+7. Click **Add input**.
+8. Confirm `progression: 0` appears with up and down arrows.
+
+The user repeats that full sequence for `Kotlin Flows`:
+
+1. Right-click the `Kotlin Flows` row.
+2. Click **edit task**.
+3. Open **Priority & inputs**.
+4. Click **Inputs**.
+5. Click **New integer input**.
+6. Type `progression`.
+7. Click **Add input**.
+8. Confirm `progression: 0` appears with up and down arrows.
+
+The user repeats that full sequence for `Android Integration`:
+
+1. Right-click the `Android Integration` row.
+2. Click **edit task**.
+3. Open **Priority & inputs**.
+4. Click **Inputs**.
+5. Click **New integer input**.
+6. Type `progression`.
+7. Click **Add input**.
+8. Confirm `progression: 0` appears with up and down arrows.
+
+The arrows change only the task's input. The up arrow is unavailable at 5, and the down arrow is unavailable at 0.
+
+#### Set the example inputs
+
+**What the new user is thinking:** “I can test the values I mentioned without changing the other topics. The inputs
+start at zero, so I need three upward steps for `Coroutines Basics` and two for `Structured Concurrency`.”
+
+For `Coroutines Basics`, the user:
+
+1. Right-clicks `Coroutines Basics`.
+2. Clicks **edit task**.
+3. Opens **Priority & inputs**.
+4. Clicks **Inputs**.
+5. Clicks the up arrow beside `progression` once; the displayed value changes from 0 to 1.
+6. Clicks that up arrow a second time; the displayed value changes from 1 to 2.
+7. Clicks that up arrow a third time; the displayed value changes from 2 to 3.
+
+For `Structured Concurrency`, the user:
+
+1. Right-clicks `Structured Concurrency`.
+2. Clicks **edit task**.
+3. Opens **Priority & inputs**.
+4. Clicks **Inputs**.
+5. Clicks the up arrow beside `progression` once; the displayed value changes from 0 to 1.
+6. Clicks that up arrow a second time; the displayed value changes from 1 to 2.
+
+The user leaves `Kotlin Flows` and `Android Integration` at 0. To check the stated zero case later, the user does not
+need to press either arrow for those tasks.
+
+#### Make each child's relative share depend on its input
+
+**What the new user is thinking:** “The input is not itself a priority. I need to tell the app what fraction of the
+parent's share each input should produce. I also need to choose the formula: knowing that one value is 0 and should
+correspond to relative priority 1 does not tell me how values 1 through 5, or two siblings together, should map.”
+
+For `Coroutines Basics`, the user:
+
+1. Right-clicks `Coroutines Basics`.
+2. Clicks **edit task**.
+3. Opens **Priority & inputs**.
+4. Clicks **Presence ratio target**.
+5. In the **Presence ratio target evolutions** row, clicks **New**. This creates a target evolution for the task in this
+   task's action window and selects it for editing.
+6. In the **relative to** field, opens the task picker.
+7. In that picker, clicks `Kotlin Coroutines & Flow`, making it the relative task.
+8. In the **formula (the ratio, 0 to 1)** field, types the user's chosen expression using `progression`.
+9. Checks that the formula is accepted and that no incoherence is shown for this target.
+
+The user repeats the complete evolution setup for `Structured Concurrency`:
+
+1. Right-clicks `Structured Concurrency`.
+2. Clicks **edit task**.
+3. Opens **Priority & inputs**.
+4. Clicks **Presence ratio target**.
+5. Clicks **New** in the **Presence ratio target evolutions** row.
+6. Opens the **relative to** task picker.
+7. Clicks `Kotlin Coroutines & Flow`.
+8. Types the chosen `progression` expression into **formula (the ratio, 0 to 1)**.
+9. Checks that the formula is accepted and that no incoherence is shown for this target.
+
+The user repeats the complete evolution setup for `Kotlin Flows`:
+
+1. Right-clicks `Kotlin Flows`.
+2. Clicks **edit task**.
+3. Opens **Priority & inputs**.
+4. Clicks **Presence ratio target**.
+5. Clicks **New** in the **Presence ratio target evolutions** row.
+6. Opens the **relative to** task picker.
+7. Clicks `Kotlin Coroutines & Flow`.
+8. Types the chosen `progression` expression into **formula (the ratio, 0 to 1)**.
+9. Checks that the formula is accepted and that no incoherence is shown for this target.
+
+The user repeats the complete evolution setup for `Android Integration`:
+
+1. Right-clicks `Android Integration`.
+2. Clicks **edit task**.
+3. Opens **Priority & inputs**.
+4. Clicks **Presence ratio target**.
+5. Clicks **New** in the **Presence ratio target evolutions** row.
+6. Opens the **relative to** task picker.
+7. Clicks `Kotlin Coroutines & Flow`.
+8. Types the chosen `progression` expression into **formula (the ratio, 0 to 1)**.
+9. Checks that the formula is accepted and that no incoherence is shown for this target.
+
+The formula editor reads `progression` from the targeted task, and the relative task is the parent chosen in the picker.
+The user must choose the actual expression. In particular, this walkthrough does not claim what the two values 3 and 2
+produce: the request does not yet define the mapping from progression values to relative shares. If all four children
+receive targets, their ratios also need to be coherent together under the scheduler's rules.
+
+#### See inputs and relative priority while browsing task rows
+
+**What the new user is thinking:** “I want to browse the subject and see both the value I change and the share that
+results. Search can show the children under the parent, and its row layout can show both pieces of information.”
+
+1. Click **Search** in the left-side menu.
+2. In the Search window's configuration section, open **Which elements**.
+3. Open **Types**.
+4. Make sure **task** is checked.
+5. Return to the Search window's search field.
+6. Type `Kotlin Coroutines & Flow`.
+7. In the result list, find the `Kotlin Coroutines & Flow` row.
+8. Click its expansion arrow to show its child tasks.
+9. Open the Search window's configuration drop-down.
+10. Open **Display**.
+11. Open **Row layout**.
+12. Click **Add a part**.
+13. Choose **priority relative to the parent (task rows)**.
+14. Click **Add a part** again.
+15. Choose **task inputs (task rows)**.
+16. Read each child's progression value and relative share on its row.
+17. To change one value, click its up or down arrow on that child's row, respecting the displayed 0–5 limits.
+
+This row layout is optional; the same values and controls remain available through each task's **Inputs** action.
 
 *Fixed 2026-11-28:* a task's window listed its 32 actions in one column, past the 15 rows a node may hold: they are
 under the categories above (`SearchDomain.TASK_ACTION_CATEGORIES`, the same funnel as "Deep copy" and "Checked

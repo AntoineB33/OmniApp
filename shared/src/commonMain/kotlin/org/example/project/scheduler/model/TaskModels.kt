@@ -28,6 +28,11 @@ data class Task(
      */
     val minimumFormula: String = "",
     /**
+     * User-authored numeric inputs for formulas, keyed by their formula identifier. Values are integers from 0 to 5.
+     * Authoritative task data: persisted, synced, and included in the scheduling signature when used by an evolution.
+     */
+    val inputValues: Map<String, Int> = emptyMap(),
+    /**
      * PRD §8/§9 Task record: the periods during which the user did this task, used by the calendar
      * (visualization) and the scheduler (the §9 task score's recent-share term). Per PRD §8 this is intentionally
      * excluded from the Undo/Redo history state (see [org.example.project.scheduler.state.SchedulerState]).

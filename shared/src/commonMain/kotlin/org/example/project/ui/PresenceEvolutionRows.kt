@@ -242,6 +242,9 @@ internal fun EvolutionRows(
 
     // --- 5. the formula
     val formulas = a.map { it.formula }.distinct()
+    val inputNames = a.flatMap { it.taskIds }
+        .flatMap { state.tasks[it]?.inputValues?.keys.orEmpty() }
+        .toSet()
     Indented {
         TypedFormulaRow(
             label = PresenceRow.Formula.placeholder + if (target == EvolutionTarget.Minimum) " (minutes)" else " (the ratio, 0 to 1)",
@@ -249,6 +252,7 @@ internal fun EvolutionRows(
             current = formulas.singleOrNull() ?: "",
             mixed = formulas.size > 1,
             enabled = a.isNotEmpty(),
+            inputNames = inputNames,
             onValid = { text -> edit({ e -> e.copy(formula = text) }, "${target.name}/formula") },
         )
     }
@@ -385,16 +389,17 @@ private fun TypedFormulaRow(
     allowBlank: Boolean = false,
     /** A target evolution's formula: it may read the task's own value, `priority` or `minimum` (user rule 2026-11-20). */
     target: EvolutionTarget? = null,
+    inputNames: Set<String> = emptySet(),
     onValid: (String) -> Unit,
 ) {
     var draft by remember(current) { mutableStateOf(current) }
-    val problem = TimeFormula.problem(draft, target = target)
+    val problem = TimeFormula.problem(draft, target = target, inputNames = inputNames)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         OutlinedTextField(
             value = draft,
             onValueChange = {
                 draft = it
-                if (TimeFormula.problem(it, target = target) == null && (allowBlank || it.isNotBlank())) onValid(it.trim())
+                if (TimeFormula.problem(it, target = target, inputNames = inputNames) == null && (allowBlank || it.isNotBlank())) onValid(it.trim())
             },
             singleLine = true,
             enabled = enabled,
@@ -406,7 +411,7 @@ private fun TypedFormulaRow(
         if (problem != null) NoteText(problem, color = MaterialTheme.colorScheme.error)
         else NoteText(
             when (target) {
-                EvolutionTarget.Presence -> "priority is each task's priority relative to what it is relative to, by the weights; "
+                EvolutionTarget.Presence -> "priority is each task's priority relative to what it is relative to, by the weights; each task's named inputs can also be used; "
                 EvolutionTarget.Minimum -> "minimum is each task's minimum time, in minutes; "
                 null -> ""
             } +

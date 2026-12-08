@@ -7,6 +7,14 @@ Newest first within each section.
 
 ---
 
+### Named task inputs in priority formulas — 2026-12-08
+
+Tasks can hold named integer inputs from 0 to 5. Their action editor exposes bounded ↑ / ↓ controls, and a Search
+window can show the same controls in task rows. Presence-ratio formulas can read a task's inputs; users choose the
+formula and relative task, with no inferred progression-to-priority mapping. Inputs persist with tasks and default to
+empty when loading payloads written before the field existed. The task actions tree groups **Inputs** with
+**Priority**, so the one-row category does not become an unexplained extra click.
+
 ## 1.6.0 — spec deltas and their status
 
 Check here before assuming the code matches the docs.
@@ -16,6 +24,12 @@ Check here before assuming the code matches the docs.
 In an md note's edit field, the right-click menu now offers **Link an existing note** and **Create a child note**.
 Both reuse the existing md-link picker, so a plain link remains a link and the child action writes `[[>Name]]`, whose
 parent relationship is derived from the note text.
+
+### Expanded search rows show children — 2026-12-08
+
+The Search configuration tree now has **Show children of expanded rows**. It controls whether expanding a result row
+draws its task sub-tree or linked element children; existing configurations default on. Search option menus and quota
+date/resilience menus are anchored to their opening field or button rather than the containing result list.
 
 ### The user gives rules in the formal syntax, and the plan obeys them — 2026-12-07
 

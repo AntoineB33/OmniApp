@@ -486,6 +486,7 @@ internal fun DayField(date: LocalDate?, blank: String, today: LocalDate, enabled
                 .padding(horizontal = 10.dp, vertical = fieldFaceVerticalPadding()),
         )
         transientMenuDismissal(open) { open = false }
+        FieldDropdownMenuContext {
         AppDropdownMenu(expanded = open, onDismissRequest = { open = false }, properties = PopupProperties(focusable = false)) {
             Column(Modifier.width(250.dp).padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -520,6 +521,7 @@ internal fun DayField(date: LocalDate?, blank: String, today: LocalDate, enabled
                     },
                 )
             }
+        }
         }
     }}
 }
@@ -770,6 +772,7 @@ internal fun QuotaResilienceEditor(state: SchedulerState, quotas: List<QuotaEntr
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
             FrameButton("Resilience values  ▾", enabled = quotas.isNotEmpty() && kinds.isNotEmpty()) { open = true }
+            FieldDropdownMenuContext {
             AppDropdownMenu(expanded = open, onDismissRequest = { open = false }, properties = PopupProperties(focusable = true)) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (kind in kinds) {
@@ -783,6 +786,7 @@ internal fun QuotaResilienceEditor(state: SchedulerState, quotas: List<QuotaEntr
                                 write(state, quotas, run) { it.copy(resilience = it.resilience + (kind to value)) }
                             }
                         }
+                    }
                     }
                 }
             }

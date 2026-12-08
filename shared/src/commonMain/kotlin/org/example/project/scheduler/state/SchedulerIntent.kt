@@ -423,6 +423,9 @@ sealed interface SchedulerIntent {
      */
     data class SetTasksMinimumFormula(val taskIds: List<TaskId>, val formula: String) : SchedulerIntent
 
+    /** Set or remove one named numeric formula input on [taskIds]. Values are integers from 0 to 5. */
+    data class SetTaskInput(val taskIds: List<TaskId>, val name: String, val value: Int?) : SchedulerIntent
+
     /**
      * [SetScheduleUnit] for every task of [taskIds]. A task whose minimum time the [entries] exceed keeps its own
      * unit (the reducer's guard, as for one task); so does one that is not a schedulable leaf.

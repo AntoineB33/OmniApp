@@ -2744,6 +2744,8 @@ internal fun TaskRow(
     showMinTime: Boolean = true,
     /** Additional controls rendered after the title and before the task row's trailing spacer. */
     rowContent: (@Composable () -> Unit)? = null,
+    /** The task's named numeric inputs, used by a customizable Search row. */
+    inputFields: (@Composable () -> Unit)? = null,
     /**
      * PRD §5: the row's **categories** cell, drawn after the minimum time — the task's labels and the
      * drop-down that adds and removes them ([org.example.project.ui.TaskCategoryCell]). Null for a cell
@@ -3117,7 +3119,8 @@ internal fun TaskRow(
                 (@Composable () -> Unit)?,
                 (@Composable () -> Unit)?,
                 (@Composable () -> Unit)?,
-            ) -> Unit = { title, percent, minTime, categories ->
+                (@Composable () -> Unit)?,
+            ) -> Unit = { title, percent, minTime, categories, inputs ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.onSizeChanged { onPartsWidth?.invoke(it.width + rowPadPx) },
@@ -3149,6 +3152,7 @@ internal fun TaskRow(
                             SearchDomain.RowPart.Priority -> percent?.invoke()
                             SearchDomain.RowPart.MinimumTime -> minTime?.invoke()
                             SearchDomain.RowPart.Categories -> categories?.invoke()
+                            SearchDomain.RowPart.Inputs -> inputs?.invoke()
                             SearchDomain.RowPart.NotInTree -> rowTrailing?.invoke(cellId)
                             // User 2026-11-29: the parts every row has that are a text - the Search window says them.
                             SearchDomain.RowPart.Detail, SearchDomain.RowPart.Id, SearchDomain.RowPart.CategoryGiven, SearchDomain.RowPart.AddedIn ->
@@ -3362,7 +3366,7 @@ internal fun TaskRow(
                     }
                 if (parts != null) {
                     // In Edit Mode the row's figures step aside, as in the default row.
-                    partsRow(editTitleAndCross, null, null, null)
+                    partsRow(editTitleAndCross, null, null, null, inputFields)
                 } else if (afterTitle != null) {
                     TitleThenSection(editTitleAndCross, afterTitle, afterTitleMinWidth)
                 } else {
@@ -3478,7 +3482,7 @@ internal fun TaskRow(
                 // shows no percentage and no minimum time.
                 val categoriesPart: @Composable () -> Unit = { if (priorityLabel != null) categoryCell?.invoke() }
                 if (parts != null) {
-                    partsRow(viewTitle, percentPart, minTimePart, categoriesPart)
+                    partsRow(viewTitle, percentPart, minTimePart, categoriesPart, inputFields)
                 } else {
                     if (afterTitle != null) TitleThenSection(viewTitle, afterTitle, afterTitleMinWidth) else viewTitle()
                     percentPart()

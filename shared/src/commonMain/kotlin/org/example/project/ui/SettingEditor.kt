@@ -160,6 +160,8 @@ internal fun SettingEditor(
             CompactSwitch(checked = config.actionsGrouped, onCheckedChange = { onChange(config.copy(actionsGrouped = it)) })
         SearchDomain.Setting.ExpandResults ->
             CompactSwitch(checked = config.actionsExpanded, onCheckedChange = { onChange(config.copy(actionsExpanded = it)) })
+        SearchDomain.Setting.ShowExpandedChildren ->
+            CompactSwitch(checked = config.showExpandedChildren, onCheckedChange = { onChange(config.copy(showExpandedChildren = it)) })
         // User rule 2026-11-27: the rows laid out as a tree to navigate ([SearchDomain.Config.navigationTree]).
         SearchDomain.Setting.NavigationTree ->
             CompactSwitch(checked = config.navigationTree, onCheckedChange = { onChange(config.copy(navigationTree = it)) })

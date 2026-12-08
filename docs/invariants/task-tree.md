@@ -200,6 +200,13 @@ root of a task tree, child of the first task element."* — and, of the trees an
 - **`priority` is a presence formula's alone, `minimum` a minimum one's** (`TimeFormula.parse`/`problem`'s `target`): the task's share over
   the relative task's, by the weights alone (`absoluteTaskPriorities(withEvolutions = false)`); a weight or minimum
   formula reading it does not read.
+- **A task's named inputs are authoritative integers for presence-ratio formulas** (`Task.inputValues`,
+  `TaskInputDomain`, `TimeFormula`, `FormulaCoherence`): names start with a letter and contain only letters, digits or
+  `_`; names are case-normalized and cannot shadow formula variables or functions. Values are 0–5, each task's own
+  value. A presence-ratio formula may read only inputs defined on every task receiving that evolution; a missing input
+  makes that evolution incoherent. These inputs are formula variables, not a built-in progression-to-priority rule:
+  the user chooses the formula and relative task. Changing an input is a task edit, undoable, and is in the scheduling
+  signature so formulas using it re-plan.
 - **A target inside another relative to the same task is a target relative to that task** (`resolveNested`, read by
   `adjust` and `FormulaCoherence` alike): at `ratio(inner) / ratio(outer)`, its nearest targeted ancestor. So one
   evolution may give a task and the tasks inside it a target, as the default does.
@@ -1112,7 +1119,8 @@ suggestions before it was ever entered.
 - **"Row layout" changes the order and the choice of a row's parts, never their drawing** (user rule
   2026-11-22, `Config.rowLayout`, `RowPart`, `RowLayoutTest`; stored as `taskRowLayout`). **Every row's since 2026-11-29**
   (user: *"Why only tasks?"*): `Setting.RowLayout` is about every type; a row draws the parts it has and skips the others
-  (`RowPart.tasksOnly`: the share of the parent, the path, the percentage, the minimum time, the logo). A row that is no
+  (`RowPart.tasksOnly`: the share of the parent, the path, the percentage, the minimum time, the task's named inputs,
+  the logo). A row that is no
   task (`ItemResultRow`) reads the window's layout from `LocalRowLayout` (each Search window provides its own, so a menu
   opened from a row has its own) and draws its kind section, arrow, name, details and categories by its own code; the
   parts that are a text — **id**, **when given its category** (`categoryGivenLabel`), **in the added elements of**

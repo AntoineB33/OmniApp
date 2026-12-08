@@ -17,9 +17,11 @@ A row can vary in height, from standard row height to higher.
 The same row id can be displayed in several search windows at the same time.
 Some rows are search configuration elements. If the window of the row is the search configuration window of another window A, then the state of the search configuration row defines the search configuration of A. The state of a search configuration row is the state of its check-boxes, buttons and input fields. Thus, two search configuration rows with the same id in two different search windows can have a different state. A search configuration can filter, sort, change the display of the rows, add horizontal-line separators etc...
 Example of a search configuration: every element that have an ordered list of row children with an expansion button set to expanded will have them showing beneath them, each shifted to the right more than the expanded row, and the parent of the highest row that has its upper bound at or under the upper bound of the scrolling window is frozen at the top in standard row height.
+Whether expanded result rows show their task sub-trees or linked element children is itself a setting in that window's search configuration, shared by every caller and context.
 
 # caller
 A button or input field can summon a window that appears sticking to it, the caller.
+The invoking button or field is the pop-up's caller, not the list containing that control; the pop-up remains attached to its caller.
 There is a button called the search configuration button. It is a button that opens the search configuration window associated to the window of its row.
 The caller defines the search configuration of the window it summons. The user can change it.
 

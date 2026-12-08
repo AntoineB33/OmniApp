@@ -163,6 +163,67 @@ class PresenceRatioFormulaTest {
         assertTrue(TimeFormula.problem("minimum", utc, target = EvolutionTarget.Presence) != null, "not in a presence formula")
     }
 
+    @Test
+    fun a_presence_evolution_reads_each_tasks_own_input() {
+        val base = account()
+        val p = id(base, "P")
+        val a = id(base, "A")
+        val b = id(base, "B")
+        var state = SchedulerReducer.reduce(base, SchedulerIntent.SetTaskInput(listOf(a), "progression", 3))
+        state = SchedulerReducer.reduce(state, SchedulerIntent.SetTaskInput(listOf(b), "progression", 2))
+        val evolution = evo("input-priority", listOf(a, b), "progression / 6", relative = p)
+        state = with(state, evolution)
+
+        assertEquals(0.5, PresenceEvolutions.targetsAt(state, PresenceEvolutions.TreeIndex(state), 0L) {
+            SchedulerDomain.absoluteTaskPriorities(state, 0L, withEvolutions = false)
+        }.single { it.task == a }.ratio, 1e-12)
+        assertEquals(1.0 / 3.0, PresenceEvolutions.targetsAt(state, PresenceEvolutions.TreeIndex(state), 0L) {
+            SchedulerDomain.absoluteTaskPriorities(state, 0L, withEvolutions = false)
+        }.single { it.task == b }.ratio, 1e-12)
+        assertTrue(FormulaCoherence.problems(state, utc).isEmpty(), FormulaCoherence.problems(state, utc).toString())
+        assertEquals(0.25, share(state, "A"), 1e-12)
+        assertEquals(1.0 / 6.0, share(state, "B"), 1e-12)
+
+        val missing = SchedulerReducer.reduce(
+            state,
+            SchedulerIntent.SetTaskInput(listOf(b), "progression", null),
+        )
+        assertTrue("input \"progression\"" in FormulaCoherence.problems(missing, utc).joinToString { it.message })
+        assertTrue("input-priority" in FormulaCoherence.ignoredEvolutions(missing))
+    }
+
+    @Test
+    fun task_inputs_round_trip_and_old_payloads_decode_without_them() {
+        val base = account()
+        val a = id(base, "A")
+        val withInput = SchedulerReducer.reduce(base, SchedulerIntent.SetTaskInput(listOf(a), "progression", 3))
+        val encoded = SchedulerStateCodec.encode(withInput)
+        assertEquals(3, SchedulerStateCodec.decode(encoded)!!.tasks.getValue(a).inputValues["progression"])
+        val previousShape = encoded.replace(Regex(""","inputValues":\{[^{}]*\}"""), "")
+        val loaded = SchedulerStateCodec.decode(previousShape)!!
+        assertTrue(loaded.tasks.values.all { it.inputValues.isEmpty() })
+    }
+
+    @Test
+    fun task_input_edits_are_normalized_bounded_and_undoable() {
+        val base = account()
+        val a = id(base, "A")
+        val added = SchedulerReducer.reduce(base, SchedulerIntent.SetTaskInput(listOf(a), " Progression ", 5))
+        assertEquals(mapOf("progression" to 5), added.tasks.getValue(a).inputValues)
+
+        for (invalid in listOf(-1, 6)) {
+            val rejected = SchedulerReducer.reduce(added, SchedulerIntent.SetTaskInput(listOf(a), "progression", invalid))
+            assertEquals(added.tasks.getValue(a).inputValues, rejected.tasks.getValue(a).inputValues)
+        }
+        val invalidName = SchedulerReducer.reduce(added, SchedulerIntent.SetTaskInput(listOf(a), "priority", 2))
+        assertEquals(added.tasks.getValue(a).inputValues, invalidName.tasks.getValue(a).inputValues)
+
+        val undone = SchedulerReducer.reduce(added, SchedulerIntent.Undo)
+        assertTrue(undone.tasks.getValue(a).inputValues.isEmpty())
+        val redone = SchedulerReducer.reduce(undone, SchedulerIntent.Redo)
+        assertEquals(mapOf("progression" to 5), redone.tasks.getValue(a).inputValues)
+    }
+
     /**
      * User rule 2026-11-20: the field of P's actions lists the evolutions given to P first, then those P is otherwise
      * involved in (what they are relative to), then the rest.

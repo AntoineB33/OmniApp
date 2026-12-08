@@ -106,14 +106,23 @@ object FormulaCoherence {
         for (e in live.sortedBy { it.id }) {
             val tasks = e.taskIds.filter { it in index.parents }
             val what = "The presence ratio target evolution of " + tasks.joinToString(", ") { "“${title(it)}”" }.ifEmpty { "no task" }
-            val problem = TimeFormula.problem(e.formula, zone, target = e.target)
-            val p = TimeFormula.parse(PresenceEvolutions.effectiveText(e), zone, target = e.target)
+            val inputNames = tasks.flatMapTo(LinkedHashSet()) { state.tasks[it]?.inputValues?.keys.orEmpty() }
+            val problem = TimeFormula.problem(e.formula, zone, target = e.target, inputNames = inputNames)
+            val p = TimeFormula.parse(PresenceEvolutions.effectiveText(e), zone, target = e.target, inputNames = inputNames)
             if (problem != null || p == null) {
                 out += Problem("$what does not read: ${problem ?: "not a formula"}", tasks.toSet(), setOf(e.id))
                 continue
             }
             parsed[e.id] = p
             for (t in tasks) {
+                val missingInputs = p.inputReferences - state.tasks[t]?.inputValues.orEmpty().keys
+                if (missingInputs.isNotEmpty()) {
+                    out += Problem(
+                        "$what reads ${missingInputs.joinToString { "input \"$it\"" }} that “${title(t)}” does not have",
+                        setOf(t),
+                        setOf(e.id),
+                    )
+                }
                 val above = index.ancestors(t)
                 val relatives = PresenceEvolutions.relativesOf(index, e, t)
                 when {

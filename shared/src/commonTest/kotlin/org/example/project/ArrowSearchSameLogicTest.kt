@@ -29,13 +29,17 @@ class ArrowSearchSameLogicTest {
         val tree = SearchDomain.configurationTree(arrow, arrow)
         val on = tree.filterIsInstance<ConfigurationCategory>().single { it.id == SearchDomain.ON_NODE }
         val onSettings = on.children.map { (it as ConfigurationLeaf).setting }
-        assertTrue(onSettings.containsAll(listOf(Setting.Types, Setting.SortResults, Setting.SearchInChildren, Setting.ChildDistance)), onSettings.toString())
+        assertTrue(onSettings.containsAll(listOf(Setting.Types, Setting.SortResults, Setting.SearchInChildren, Setting.ChildDistance, Setting.ShowExpandedChildren)), onSettings.toString())
         val byDefault = tree.filterIsInstance<ConfigurationCategory>().single { it.id == "default" }
         assertTrue(byDefault.children.map { (it as ConfigurationLeaf).setting }.containsAll(listOf(Setting.Types, Setting.SortResults)))
-        // A plain Search window's are no news: its types and its order are the defaults of every window. User rule
-        // 2026-11-26: a window with nothing on lists every element — every type checked.
+        // A plain Search window's types and order are the defaults of every window. Expanded rows show their children
+        // by default, so that display setting is the one thing in "Currently on". User rule 2026-11-26: a window with
+        // nothing on lists every element — every type checked.
         val plain = SearchDomain.configurationTree(SearchDomain.Config(kinds = SearchDomain.Kind.entries.toSet()))
-        assertTrue(plain.none { it is ConfigurationCategory && it.id == SearchDomain.ON_NODE })
+        assertEquals(
+            listOf(Setting.ShowExpandedChildren),
+            plain.filterIsInstance<ConfigurationCategory>().single { it.id == SearchDomain.ON_NODE }.children.map { (it as ConfigurationLeaf).setting },
+        )
     }
 
     @Test

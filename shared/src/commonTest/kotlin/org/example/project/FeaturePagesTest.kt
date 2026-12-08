@@ -6,6 +6,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.domain.SearchDomain.Kind
+import org.example.project.scheduler.domain.SearchDomain.Setting
 import org.example.project.ui.CustomMenuButton
 import org.example.project.ui.CustomMenuButtons
 import org.example.project.ui.MenuControl
@@ -33,14 +34,15 @@ class FeaturePagesTest {
     @Test
     fun each_pages_search_button_offers_that_pages_types_alone() {
         // User rule 2026-11-26 (*"I want every search configuration off for the default 'Search button' in all feature
-        // pages"*): every page's opens on every type, offered and checked — nothing on — and its Reset goes back there.
+        // pages"*): every page's opens on every type, offered and checked. Expanded rows show their children by default,
+        // the one display setting shown in "Currently on"; Reset goes back to the page defaults.
         for (page in SearchDomain.FEATURE_PAGES) {
             val config = SearchDomain.pageDefaultConfig(page.id)
             assertFalse(config.pageTypesOnly, page.label)
             assertEquals(Kind.entries, config.offeredKinds, page.label)
             assertEquals(Kind.entries.toSet(), config.searchedKinds, page.label)
             assertEquals(page.id, config.page, page.label)
-            assertEquals(emptyList(), SearchDomain.activeSettings(config), page.label)
+            assertEquals(listOf(Setting.ShowExpandedChildren), SearchDomain.activeSettings(config), page.label)
             assertEquals(config, SearchDomain.resetConfig(config.copy(query = "x"), null).copy(query = config.query), page.label)
         }
         // Off: every type is offered, and what the window held of the others is searched again.
