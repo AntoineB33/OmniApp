@@ -3071,7 +3071,7 @@ const val SECTION_ENTRY_PREFIX: String = "section "
 /** A separator's entry id ([SearchDomain.Config.entries]). */
 const val SEPARATOR_ID: String = "separator"
 
-/** What a separator row is called, for the bar's finder and "Listed from". */
+/** What a separator row is called, for the bar's finder. */
 internal const val SEPARATOR_LABEL: String = "———"
 
 /**
