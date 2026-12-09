@@ -7,6 +7,15 @@ Newest first within each section.
 
 ---
 
+### The user's own goals of the scheduler; a category's scheduling settings under one heading — 2026-12-09
+
+User: *"The user can customize as much as they want the optimization goals."* A `goals:` line of the user's rules
+(`docs/user-rules.md` § *Goals*, `UserGoals`) orders `PresenceRatios`, `MinimumTimes` and goals of the user's own —
+`minimize "E"` (less of a task or category), `minimize no "E"` (more) — each scored as a lag in `ScoreModel`, `≫` a
+factor of 1000. Written by the form **Less of it, or more: a goal of the scheduler** (a task's Priority & inputs, a
+category's new heading **What the scheduler does with its tasks**, which holds its Rules, Add a rule, the totals and
+the goals). Accounts without a goals line plan exactly as before. No stored shape changed; no migration.
+
 ### A total of time over a stretch is a constraint of the user's rules; a rule laying a task is drawn — 2026-12-09
 
 User: *"The user can customize as much as they want the optimization goals and the constraints of the scheduler."* A

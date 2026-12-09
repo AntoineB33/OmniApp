@@ -84,6 +84,7 @@ import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.model.CategoryId
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.domain.TimeTotals
+import org.example.project.scheduler.domain.UserGoals
 import org.example.project.scheduler.state.SchedulerState
 
 /**
@@ -2004,6 +2005,14 @@ private fun AddedActionBlocks(
                 run,
             )
         SearchDomain.AddedAction.TaskTimeTotal -> TimeTotalForm(state, tasks.map { it.title }.filter { it.isNotBlank() }.distinct(), nowMillis, run)
+        // User 2026-12-09: a goal of the user's rules over the added tasks or categories ([UserGoals]).
+        SearchDomain.AddedAction.TaskGoal -> GoalForm(state, tasks.map { it.title }.filter { it.isNotBlank() }.distinct(), run)
+        SearchDomain.AddedAction.CategoryGoal ->
+            GoalForm(
+                state,
+                SearchDomain.addedIds(added, SearchDomain.Kind.Category).mapNotNull { state.categoryById(CategoryId(it))?.title }.distinct(),
+                run,
+            )
         // --- The alarms' settings: ONE field each, over every added alarm (user rule 2026-10-02) ----------------
         SearchDomain.AddedAction.AlarmTime ->
             // The default configuration's: WHEN a new alarm is set (user rule 2026-10-18), not a date and a time.
@@ -3886,6 +3895,64 @@ private fun TimeTotalForm(state: SchedulerState, elements: List<String>, nowMill
         NoteText(
             if (elements.size > 1) "Together: the time of any of them counts. The scheduler lays what is missing ahead."
             else "The scheduler lays what is missing ahead, spread over the free time until the end.",
+        )
+    }
+}
+
+/**
+ * User 2026-12-09 (*"The user can customize as much as they want the optimization goals"*): **a goal of the scheduler on
+ * the added elements** — the `goals:` line of the user's rules ([UserGoals]), written by this form so a new user never
+ * writes the syntax: *I want* ○ less of it ○ more of it, *and it counts* ○ more than the percentages ○ as much as them
+ * ○ only to break a tie, **Add**. The goals already naming them are listed above, each with its ✕. A goal replaces
+ * nothing of the percentages: it is weighed with them, in the order chosen.
+ */
+@Composable
+private fun GoalForm(state: SchedulerState, elements: List<String>, run: (SearchDomain.AddedCommand) -> Unit) {
+    if (elements.isEmpty()) {
+        NoteText("—")
+        return
+    }
+    val current = remember(state.userRules) { UserGoals.of(state) }
+    fun write(goalsLine: String?) {
+        val others = state.userRules.lines().filterNot(UserGoals::isGoalsLine).joinToString("\n").trimEnd()
+        val text = listOfNotNull(others.takeIf { it.isNotBlank() }, goalsLine).joinToString("\n")
+        run(SearchDomain.AddedCommand.Raw(SchedulerIntent.SetUserRules(text)))
+    }
+    @Composable
+    fun Choice(label: String, chosen: Boolean, onClick: () -> Unit) {
+        Text(
+            (if (chosen) "◉ " else "○ ") + label,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.clickable(onClick = onClick).padding(vertical = 2.dp),
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (goal in current.goals.filter { g -> g.elements.any { it in elements } }) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    (if (goal.maximize) "more of " else "less of ") + goal.elements.joinToString(" or ") +
+                        when {
+                            goal.weight > 1.0 -> ", more than the percentages"
+                            goal.weight < 1.0 -> ", only to break a tie"
+                            else -> ", as much as the percentages"
+                        },
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                CrossButton { write(UserGoals.lineWithout(current, goal)) }
+            }
+        }
+        var maximize by remember { mutableStateOf(false) }
+        var tier by remember { mutableStateOf(UserGoals.Tier.With) }
+        Text("I want", style = MaterialTheme.typography.bodyMedium)
+        Choice("less of it", !maximize) { maximize = false }
+        Choice("more of it", maximize) { maximize = true }
+        Text("and it counts", style = MaterialTheme.typography.bodyMedium)
+        for (t in UserGoals.Tier.entries) Choice(t.label, tier == t) { tier = t }
+        FrameButton("Add") { write(UserGoals.lineWith(current, elements, maximize, tier)) }
+        NoteText(
+            "The percentages are the share each task is given. A goal moves the plan from them: " +
+                "less of it leaves it out where another task can run, more of it gives it the free time it may have.",
         )
     }
 }

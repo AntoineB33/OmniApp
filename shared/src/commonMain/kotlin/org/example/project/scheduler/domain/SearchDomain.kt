@@ -7041,6 +7041,12 @@ object SearchDomain {
          * added tasks must have between two instants — a line of the user's rules ([TimeTotals]), written by a form.
          */
         TaskTimeTotal(Kind.Task, "At least this much time between two dates"),
+        /**
+         * User 2026-12-09 (*"The user can customize as much as they want the optimization goals"*): a goal of the
+         * user's rules on the added tasks ([UserGoals]) — less of them, or more, and how much it weighs against the
+         * percentages. Written by a form.
+         */
+        TaskGoal(Kind.Task, "Less of it, or more: a goal of the scheduler"),
         // The title of every added one of the kind at once (user rule 2026-10-02): empty unless they all share one.
         AlarmTitle(Kind.Alarm, "Title"),
         /**
@@ -7182,6 +7188,8 @@ object SearchDomain {
         CategoryAddRule(Kind.Category, "Add a rule"),
         /** User 2026-12-09: a total of time the added categories' tasks must have between two instants ([TimeTotals]). */
         CategoryTimeTotal(Kind.Category, "At least this much time between two dates"),
+        /** User 2026-12-09: a goal of the user's rules on the added categories' tasks ([UserGoals]). */
+        CategoryGoal(Kind.Category, "Less of it, or more: a goal of the scheduler"),
         /**
          * User rule 2026-10-03: whether the added categories are carried by task cells (one occurrence each) or by task
          * ids (every occurrence) — [SchedulerIntent.SetCategoryKind]. It replaced "Share of its sub-list", which a rule
@@ -8567,6 +8575,14 @@ object SearchDomain {
         Kind.Quota to listOf(
             ActionCategory("quota-loop", "Its loop", listOf(AddedAction.QuotaLoop, AddedAction.QuotaRestarts, AddedAction.QuotaLoops)),
         ),
+        // User 2026-12-09: a category's rules, totals and goals are what the scheduler does with its tasks — one heading,
+        // so its window reads at a glance as they grow.
+        Kind.Category to listOf(
+            ActionCategory(
+                "category-scheduler", "What the scheduler does with its tasks",
+                listOf(AddedAction.CategoryRules, AddedAction.CategoryAddRule, AddedAction.CategoryTimeTotal, AddedAction.CategoryGoal),
+            ),
+        ),
         Kind.RestrictivePeriod to listOf(
             ActionCategory("period-notices", "Notifications", listOf(AddedAction.PeriodNotices, AddedAction.PeriodTellsTimeline)),
         ),
@@ -8621,7 +8637,7 @@ object SearchDomain {
             "task-priority", "Priority & inputs",
             listOf(
                 AddedAction.TaskRelativePriority, AddedAction.TaskPriorityWeights, AddedAction.TaskPresenceFormula, AddedAction.TaskInputs,
-                AddedAction.TaskFulfilment, AddedAction.TaskFulfilledBy,
+                AddedAction.TaskFulfilment, AddedAction.TaskFulfilledBy, AddedAction.TaskGoal,
             ),
         ),
         ActionCategory(

@@ -40,6 +40,28 @@ nor names an absolute instant (C23: where 0 is is not defined), so both are said
   each (`fillScheduleUninstrumented`'s `generated`). Before 2026-12-09 it counted them and drew none, so a formal rule
   placing a task (`"gym" → "Work" on [l, l + 1h]`) was planned around but never shown.
 
+## Goals
+
+User 2026-12-09: *"The user can customize as much as they want the optimization goals"*. One `goals:` line, in the
+spec's own syntax (`≫` between tiers, `( , )` within one, `minimize "E"`, `minimize no "E"`), replaces the default
+order `(PresenceRatios, MinimumTimes)` (`UserGoals`):
+
+    goals: minimize "Read" ≫ (PresenceRatios, MinimumTimes, minimize no "Gym" or "Swim") ≫ minimize "TV"
+
+- `PresenceRatios` (criterion 1) and `MinimumTimes` (criterion 2) are named once each. `minimize "inactivity"` is the
+  plan's own rule (nobody only where no task may run): it may stand alone first, nowhere else.
+- `minimize "E"`, E a task's title or a category (and every task under them): each of its tasks' presence is scored
+  against a target of 0, with criterion 1's closed form, unit, memory and discount (`ScoreModel.advanceGoal`).
+  `minimize no "E"`: its absence, against 1 wherever it may run.
+- **The score stays one number**: `≫` is a factor of 1000 per tier, counted from the tier `PresenceRatios` stands in.
+  `MinimumTimes` in another tier scales the minimum time weight `w` by the same factor. So a tier first is close to
+  lexicographic, not exactly; within one tier the goals add up as the criteria do.
+- Read by both schedulers: the fill's score (the big scheduler, and the instant one's plan). The break machine places
+  no task.
+- **Written by a form**: an element's **Less of it, or more: a goal of the scheduler** (a task's Priority & inputs, a
+  category's What the scheduler does with its tasks): less / more, and before / with / after the percentages. It
+  edits the one goals line; its ✕ takes a goal back, and with only the default order left the line goes.
+
 ## Not read yet
 
-- `goals:` and `given: N, goals` in the user's rules: the goals are the default ones.
+- `given: N, goals`, and a goal over a stretch (`minimize "Gym" on [22:00, 24:00]`): a goal is over the whole line.

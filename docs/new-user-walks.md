@@ -833,10 +833,11 @@ rule that there must be 15h of tasks A from now to a specific date and time."* `
    category** (B has nothing under it, or only it is wanted) › type **A**: the row **A** is the category just made,
    not "create" — click it.
 6. *"Now the rule: 15 hours of A before Friday 18:00. It's about A, so it's in A's settings."* Left-side menu
-   **Search**, type the category's name: its row says *Category*. Click it: its actions open. They read: Name, Rules,
-   Add a rule, **At least this much time between two dates**, … *"Add a rule"* is tempting, but its form says *each
-   task of A comes to N % of the task above it* — a share, not hours. *"At least this much time between two dates:
-   that's my sentence."*
+   **Search**, type the category's name: its row says *Category*. Click it: its actions open. They read: Name, Task
+   cell category, … and a heading **What the scheduler does with its tasks** ▸. *"The scheduler, my tasks: there."*
+   Open it: Rules, Add a rule, **At least this much time between two dates**, Less of it, or more: a goal of the
+   scheduler. *"Add a rule"* is tempting, but its form says *each task of A comes to N % of the task above it* — a
+   share, not hours. *"At least this much time between two dates: that's my sentence."*
 7. The row reads *at least* [15h] *from* [today's date and the time now, already filled] **Now** *until* [YYYY-MM-DD
    HH:MM]. Type **15h**; leave *from* as it is (it is now); type Friday's date and **18:00** in *until*. **Add**.
 8. The rule is listed above the form (*at least 15h of A from … until …*, its ✕ to take it back), and the plan lays
@@ -852,7 +853,7 @@ rule that there must be 15h of tasks A from now to a specific date and time."* `
 | a new category A on T and everything under T | "Its labels; the second row says it." | right-click T › edit task › **Categories** › **Add a category to it and every task under it** › create “A” |
 | the same category on B | "Same place, the name already exists." | right-click B › edit task › Categories › **Add a category** › A |
 | take A off the whole branch | "Same place, remove." | edit task › Categories › **Remove a category from it and every task under it** › A |
-| at least 15 h of A before Friday 18:00 | "About A: its settings." | Search › A › **At least this much time between two dates** › 15h, until Friday 18:00 › Add |
+| at least 15 h of A before Friday 18:00 | "About A: its settings." | Search › A › What the scheduler does with its tasks › **At least this much time between two dates** › 15h, until Friday 18:00 › Add |
 | at least 2 h of Gym this week | "About Gym: how long." | right-click Gym › edit task › **How long it takes** › At least this much time between two dates |
 | a rule naming A | "The scheduler's rules." | Search › "rules" › Rules: `- "B" → "A" on [l, l + 1h]` |
 
@@ -872,10 +873,31 @@ a category rule a share, a task's minimum one run's length). It is a constraint 
 the block as pre-placed (it planned around it) but no panel stood for it, unlike a pinned block of the user's.
 `TimeTotalsTest`, `UserRulesTest.a_total_of_time_is_what_the_plan_gives`.
 
+## Less TV, as a goal of the scheduler
+
+*"The plan gives TV its share, but I'd rather it gave TV less, as long as nothing else suffers."*
+
+1. *"It's about TV."* Left-side menu **Search**, type **TV**: its row says *Task*. Click it: its window opens, its
+   actions under a few headings: Where it is, When it's done, How long it takes, **Priority & inputs**, …
+2. *"Less of it: that's how much it counts."* Open **Priority & inputs**: Relative priority, Priority weights, …,
+   **Less of it, or more: a goal of the scheduler**. *"Relative priority"* would lower its share for good; *"a goal"* is
+   the sentence they had. Open it.
+3. The form reads *I want* ◉ less of it ○ more of it, *and it counts* ○ more than the percentages ◉ as much as the
+   percentages ○ only to break a tie. *"As much as the percentages"* is chosen already: TV loses time where that costs
+   the others little. **Add**.
+4. The goal is listed above the form (*less of TV, as much as the percentages*, its ✕). The plan is made again: TV
+   comes less often. A category's goal is the same row under the category's **What the scheduler does with its
+   tasks**; by text: Search › "rules" › **Rules**, the line `goals: (PresenceRatios, MinimumTimes, minimize "TV")`
+   (`docs/user-rules.md` § *Goals*).
+
+| want | thinks | does |
+| --- | --- | --- |
+| less TV, softly | "About TV: how much it counts." | Search › TV › Priority & inputs › Less of it, or more › less, as much as the percentages › Add |
+| as much Read as can be, first | "About Read." | same › more of it, more than the percentages › Add |
+| the minimum lengths before the percentages | "The scheduler's rules." | Search › "rules" › Rules: `goals: MinimumTimes ≫ PresenceRatios` |
+
 ## Known gaps, not fixed yet
 
-- **Goals of the user's own**: the rules take constraints; `goals:` and `given: N, goals` are not read from the user's
-  rules yet, so a user cannot add or reorder an optimization goal ("minimize Gym after 22:00").
 - **A total is laid as the line stands, not optimized**: what is missing is spread in proportion over the free time,
   not placed where the goals would want it; the plan's own runs of the set are not counted, so the set may get more
   than asked.

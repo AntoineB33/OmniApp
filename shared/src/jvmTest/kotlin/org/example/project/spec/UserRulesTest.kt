@@ -9,6 +9,7 @@ import kotlinx.datetime.TimeZone
 import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.UserRules
+import org.example.project.scheduler.domain.UserGoals as G
 import org.example.project.scheduler.model.SleepSchedule
 import org.example.project.scheduler.persistence.SchedulerStateCodec
 import org.example.project.scheduler.state.SchedulerIntent
@@ -148,5 +149,56 @@ class UserRulesTest {
         assertEquals(org.example.project.scheduler.domain.PeriodKinds.BEFORE_BED, UserRules.kindOfElement(state, "1h before bed"))
         assertEquals("gym", UserRules.kindOfElement(state, "gym"))
         assertNull(UserRules.kindOfElement(state, "Swimming"))
+    }
+
+    /** User 2026-12-09: the user's goals are the score's. A goal against Read, put before the percentages, gives it less. */
+    @Test
+    fun a_goal_of_the_users_is_what_the_plan_minimizes() {
+        var base = account()
+        val root = base.lists[base.rootListId]!!
+        val empty = root.cellIds.first { base.cells[it]?.taskId == null }
+        base = SchedulerReducer.reduce(base, SchedulerIntent.SetCellTitle(empty, "Read"))
+        fun readIn(s: SchedulerState) =
+            s.panels.filter { p -> s.tasks[p.taskId]?.title == "Read" && p.endEpochMillis > now && p.startEpochMillis < now + 24 * h }
+                .sumOf { minOf(it.endEpochMillis, now + 24 * h) - maxOf(it.startEpochMillis, now) }
+        val against = SchedulerReducer.reduce(base, SchedulerIntent.SetUserRules("goals: minimize \"Read\" ≫ (PresenceRatios, MinimumTimes)"))
+        assertNull(against.categoryRuleError)
+        val toward = SchedulerReducer.reduce(base, SchedulerIntent.SetUserRules("goals: minimize no \"Read\" ≫ (PresenceRatios, MinimumTimes)"))
+        assertNull(toward.categoryRuleError)
+        val neutral = readIn(planned(base))
+        val less = readIn(planned(against))
+        val more = readIn(planned(toward))
+        assertTrue(neutral > 0, "the test means something: Read is planned without a goal")
+        assertTrue(less < neutral, "minimize Read: ${less / 60_000} min, ${neutral / 60_000} without the goal")
+        assertTrue(more > neutral, "minimize no Read: ${more / 60_000} min, ${neutral / 60_000} without the goal")
+    }
+
+    @Test
+    fun goals_are_refused_where_they_do_not_read() {
+        val state = account()
+        assertNotNull(UserRules.check(state, "goals: minimize \"Nope\" ≫ (PresenceRatios, MinimumTimes)"))
+        assertNotNull(UserRules.check(state, "goals: (PresenceRatios, MinimumTimes"))
+        assertNotNull(UserRules.check(state, "goals: PresenceRatios"))
+        assertNotNull(UserRules.check(state, "goals: PresenceRatios ≫ minimize \"inactivity\" ≫ MinimumTimes"))
+        assertNull(UserRules.check(state, "goals: minimize \"inactivity\" ≫ PresenceRatios ≫ MinimumTimes"))
+    }
+
+    /** What the goal form writes: one goals line, kept valid as goals are added and taken back. */
+    @Test
+    fun the_goal_form_writes_one_goals_line() {
+
+        val first = G.lineWith(G.Goals(), listOf("Read"), maximize = false, tier = G.Tier.Before)
+        assertEquals("goals: minimize \"Read\" ≫ (PresenceRatios, MinimumTimes)", first)
+        val second = G.lineWith(G.parse(first), listOf("Gym", "Swim"), maximize = true, tier = G.Tier.With)
+        assertEquals("goals: minimize \"Read\" ≫ (PresenceRatios, MinimumTimes, minimize no \"Gym\" or \"Swim\")", second)
+        val third = G.lineWith(G.parse(second), listOf("TV"), maximize = false, tier = G.Tier.After)
+        val goals = G.parse(third).goals
+        assertEquals(listOf(1000.0, 1.0, 0.001), goals.map { it.weight })
+        assertEquals(listOf(false, true, false), goals.map { it.maximize })
+        val withoutGym = G.lineWithout(G.parse(third), goals[1])!!
+        assertEquals("goals: minimize \"Read\" ≫ (PresenceRatios, MinimumTimes) ≫ minimize \"TV\"", withoutGym)
+        val back = G.lineWithout(G.parse(G.lineWithout(G.parse(withoutGym), G.parse(withoutGym).goals[1])!!), G.parse("goals: minimize \"Read\" ≫ (PresenceRatios, MinimumTimes)").goals[0])
+        assertNull(back, "only the default order left: no goals line")
+        assertEquals(1000.0, G.parse("goals: MinimumTimes ≫ PresenceRatios").minimumFactor)
     }
 }

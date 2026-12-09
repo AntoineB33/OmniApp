@@ -84,6 +84,18 @@ class ScoreModel(
      */
     private val scored: BooleanArray = BooleanArray(n) { i -> priority[i] > 0.0 || creditTargets[i].isEmpty() }
 
+    /**
+     * `docs/scheduler_score.md` § *The user's goals* ([UserGoals]): the weight of a goal of the user's on task `i` (0:
+     * none). Its lag is a second one of the task's, in the cursor's slot `n + i`: its presence against a target of 0, or
+     * with [goalMaximize] its absence against 1 wherever it may run — criterion 1's closed form, unit, memory and
+     * discount, times this weight. Never negative, so every lower bound of the score stays one.
+     */
+    private val goalWeight: DoubleArray = DoubleArray(n) { tasks[it].goalWeight.coerceAtLeast(0.0) }
+    private val goalMaximize: BooleanArray = BooleanArray(n) { tasks[it].goalMaximize }
+
+    /** The cursor's goal slots: `n` where a goal is, none where none is — an account without goals carries nothing more. */
+    private val goalSlots: Int = if (goalWeight.any { it > 0.0 }) n else 0
+
     /** The tasks a run of [i] also serves (§ *Sets of tasks*) — empty for [IDLE] and for a task with no set. */
     fun creditTargetsOf(i: Int): IntArray = if (i >= 0) creditTargets[i] else IntArray(0)
 
@@ -634,7 +646,7 @@ class ScoreModel(
 
     /** A fresh cursor at [u], every lag at zero, discounting from [originU]. */
     fun cursor(u: Double = 0.0, originU: Double = u): ScoreCursor =
-        ScoreCursor(DoubleArray(n), DoubleArray(n) { u }, u, -1, 0.0, 0.0, originU)
+        ScoreCursor(DoubleArray(n + goalSlots), DoubleArray(n + goalSlots) { u }, u, -1, 0.0, 0.0, originU)
 
     /**
      * Serve [task] (an index, or [IDLE] for schedulable time given to nobody — by the frozen past or by a decision)
@@ -675,7 +687,7 @@ class ScoreModel(
     fun rebase(cursor: ScoreCursor): ScoreCursor {
         val c = cursor.copy()
         settle(c)
-        return ScoreCursor(c.lag, DoubleArray(n) { c.u }, c.u, c.run, c.runLen, 0.0, c.u)
+        return ScoreCursor(c.lag, DoubleArray(c.lagU.size) { c.u }, c.u, c.run, c.runLen, 0.0, c.u)
     }
 
     /** Task [i]'s lag at [u] without integrating it — a quick estimate for the base policy (forgetting ignored). */
@@ -693,6 +705,8 @@ class ScoreModel(
      * through another task's set of tasks at that rate, only up to its share ([integrateCredit]).
      */
     fun advance(cursor: ScoreCursor, i: Int, toU: Double, served: Boolean, credit: Double = NO_CREDIT) {
+        // A goal counts the task's own presence only, never what another task's set gives it.
+        if (credit == NO_CREDIT && goalWeight[i] > 0.0) advanceGoal(cursor, i, toU, served)
         var u = cursor.lagU[i]
         if (toU <= u + EPS) return
         if (!scored[i]) {
@@ -747,16 +761,42 @@ class ScoreModel(
         cursor.lagU[i] = toU
     }
 
-    private fun integrateOne(cursor: ScoreCursor, i: Int, x: Double, f: Double, u: Double, h: Double) {
+    private fun integrateOne(
+        cursor: ScoreCursor, i: Int, x: Double, f: Double, u: Double, h: Double, slot: Int = i, weight: Double = 1.0,
+    ) {
         if (h <= 0.0) return
         val t = memory[i]
         val kd = 1.0 / discount[i]
         val lInf = (x - f) * t
-        val d = cursor.lag[i] - lInf
+        val d = cursor.lag[slot] - lInf
         val acc = lInf * lInf * integral(kd, h) + 2.0 * lInf * d * integral(kd + 1.0 / t, h) +
             d * d * integral(kd + 2.0 / t, h)
-        cursor.cost += lagWeight[i] * exp(-(u - cursor.originU) / discount[i]) * acc
-        cursor.lag[i] = lInf + d * exp(-h / t)
+        cursor.cost += weight * lagWeight[i] * exp(-(u - cursor.originU) / discount[i]) * acc
+        cursor.lag[slot] = lInf + d * exp(-h / t)
+    }
+
+    /**
+     * Task [i]'s goal lag ([goalWeight]) from where it stands to [toU]: its presence against 0 — or its absence against 1
+     * where it may run, against 0 where it may not — piece by piece.
+     */
+    private fun advanceGoal(cursor: ScoreCursor, i: Int, toU: Double, served: Boolean) {
+        val slot = n + i
+        if (slot >= cursor.lag.size) return
+        var u = cursor.lagU[slot]
+        if (toU <= u + EPS) return
+        val x = if (served) 1.0 else 0.0
+        var p = pieceAt(u).coerceAtLeast(0)
+        while (u < toU - EPS) {
+            val stop = if (p >= pieceCount - 1) toU else minOf(toU, pieceUStart[p] + pieceULen[p])
+            if (stop > u + EPS) {
+                val f = if (goalMaximize[i] && p < pieceCount && pieceMult[p][i] > 0.0) 1.0 else 0.0
+                integrateOne(cursor, i, x, f, u, stop - u, slot, goalWeight[i])
+                u = stop
+            }
+            if (p >= pieceCount - 1) break
+            p++
+        }
+        cursor.lagU[slot] = toU
     }
 
     /**

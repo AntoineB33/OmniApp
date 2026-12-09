@@ -252,6 +252,17 @@ A quantity $k$ of task $i$ asks for $Q_k$ minutes of presence within $[a_k, b_k]
   past: the time it took is not read as a surplus afterwards. Removing it after $b_k$ re-reads that past at the
   nominal share (the rule for a change of rule state), and the task then waits a while, as after any surplus.
 
+## The user's goals *(2026-12-09)*
+
+User: *"The user can customize as much as they want the optimization goals and the constraints of the scheduler."* A
+`goals:` line of the user's rules (`docs/user-rules.md` § *Goals*) adds to $J$, for each task $i$ a goal names, a
+second lag $G_i$ with criterion 1's form: $\dot G_i = x_i - g_i - G_i/m_i$, with $g_i = 0$ for `minimize "E"` and
+$g_i = [\mu_i > 0]$ for `minimize no "E"`, charged $\omega_i\, w_i \int e^{-u/\Theta_i} G_i^2\, du$. $\omega_i$ is
+$1000^{k}$, $k$ the number of tiers its goal stands before `PresenceRatios` (negative after it); a task several goals
+name takes the heaviest. $w$ is multiplied by $1000^{k}$ the same way for `MinimumTimes`. With no goals line, every
+$\omega_i = 0$ and $J$ is what it always was. The goal lag is never negative in cost, so every lower bound of § *The
+score*'s search stays one.
+
 ## The score
 
 * **The balance of the criteria is the account's** (user rule 2026-10-06): $J = J_1 + w\,J_2 + w_X\,J_3$, with

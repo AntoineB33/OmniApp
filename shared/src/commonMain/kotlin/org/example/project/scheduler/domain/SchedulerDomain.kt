@@ -1127,6 +1127,7 @@ object SchedulerDomain {
     fun ruleStateAt(state: SchedulerState, leaves: List<TaskId>, atMillis: Long): List<PlanTask> {
         val priorities = absoluteTaskPriorities(state, atMillis)
         val ids = leaves.toHashSet()
+        val goals = UserGoals.of(state)
         return leaves.map { id ->
             val task = state.tasks[id]
             PlanTask(
@@ -1135,7 +1136,7 @@ object SchedulerDomain {
                 minimumMillis = ((task?.let { minimumMinutesAt(state, it, atMillis) } ?: 0.0) * MILLIS_PER_MINUTE).roundToLong(),
                 resilience = task?.resilience.orEmpty(),
                 credits = fulfilmentCredits(state.tasks, id, ids),
-            )
+            ).let { UserGoals.applyTo(state, goals, it) }
         }.sortedWith(compareByDescending<PlanTask> { it.priority }.thenBy { state.tasks[it.id]?.title.orEmpty() })
     }
 
@@ -6798,6 +6799,7 @@ object SchedulerDomain {
             ((working.tasks[id]?.let { minimumMinutesAt(working, it, nowMillis) } ?: 0.0) * MILLIS_PER_MINUTE).roundToLong()
         }
         val orderedIds = ordered.toHashSet()
+        val userGoals = UserGoals.of(working)
         val planTasks =
             ordered.map {
                 PlanTask(
@@ -6808,7 +6810,7 @@ object SchedulerDomain {
                     resilience = working.tasks[it]?.resilience.orEmpty(),
                     // § *Sets of tasks*: what an hour of it counts as for the others.
                     credits = fulfilmentCredits(working.tasks, it, orderedIds),
-                )
+                ).let { p -> UserGoals.applyTo(working, userGoals, p) }
             }
 
         // PRD §6: hand the RULE STATE this fill read to whoever asked for it, spelled with the titles it
@@ -7054,7 +7056,7 @@ object SchedulerDomain {
                     budget = searchBudget,
                     ruleStates = timeline,
                     unrollOnly = unrollOnly,
-                    minimumWeight = state.minimumTimeWeight,
+                    minimumWeight = UserGoals.minimumWeight(state),
                     instant = instant,
                 ),
             )
@@ -7168,7 +7170,7 @@ object SchedulerDomain {
                     ruleStateAt = { at -> timeline?.at(at) ?: planTasks },
                     timeline = timeline,
                     pinnedBlocks = pinnedBlocks,
-                    minimumWeight = state.minimumTimeWeight,
+                    minimumWeight = UserGoals.minimumWeight(state),
                     usedIds = keptIds,
                     titleOf = { id -> working.tasks[id]?.title.orEmpty() },
                 )

@@ -97,7 +97,14 @@ object UserRules {
             } catch (e: IllegalArgumentException) {
                 return "These rules are refused: ${e.message}"
             }
-        val formal = TimeTotals.withoutTotals(text)
+        // The goals ([UserGoals], `docs/user-rules.md` § *Goals*): their own line, read by the score.
+        val goals =
+            try {
+                UserGoals.goalsOf(text)
+            } catch (e: IllegalArgumentException) {
+                return "These rules are refused: ${e.message}"
+            }
+        val formal = UserGoals.withoutGoals(TimeTotals.withoutTotals(text))
         val rules =
             try {
                 if (formal.isBlank()) null else parse(state, formal)
@@ -107,7 +114,7 @@ object UserRules {
                 return "These rules are refused: ${e.message}"
             }
         val unknown =
-            (rules?.rules.orEmpty().flatMap { it.places() }.map { it.first } + totals.flatMap { it.elements }).distinct()
+            (rules?.rules.orEmpty().flatMap { it.places() }.map { it.first } + totals.flatMap { it.elements } + goals.goals.flatMap { it.elements }).distinct()
                 .filter { kindOfElement(state, it) == null && tasksOfElement(state, it).isEmpty() }
         if (unknown.isNotEmpty()) {
             return "These rules are refused: the app cannot place ${unknown.joinToString(", ") { showKind(it) }}. " +
@@ -163,7 +170,7 @@ object UserRules {
         recent.firstOrNull { it.first == key }?.let { return it.second }
         val out =
             try {
-                val formal = TimeTotals.withoutTotals(text)
+                val formal = UserGoals.withoutGoals(TimeTotals.withoutTotals(text))
                 val ruled = if (formal.isBlank()) Outputs() else evaluate(state, parse(state, formal), items, nowMillis, untilMillis, mode)
                 // The totals of time: what is missing of each, laid as pre-placed blocks ([TimeTotals.blocksFor]).
                 val totals = TimeTotals.totalsOf(text, kotlinx.datetime.TimeZone.currentSystemDefault())
