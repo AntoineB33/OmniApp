@@ -98,6 +98,8 @@ object ContextDomain {
             "AddedElementsConfigurationWindow" to "the added elements configurations window's types",
             "workplace operating system" to "a workplace setup's operating system",
             "period drawing" to "a period's drawing",
+            "pin when type" to "the type of a rule pinning an action row",
+            "pin when action" to "the action a rule pins",
             "picked timers" to "the timers picked",
             "button of the row" to "what a click on a row's own button does",
             "picked chronos" to "the chronos picked",

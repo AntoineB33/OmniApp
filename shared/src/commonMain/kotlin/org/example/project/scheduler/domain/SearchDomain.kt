@@ -371,6 +371,22 @@ object SearchDomain {
     /** What a window pins by default: its search bar's row (docs/general.md). */
     val DEFAULT_PINNED: List<String> = listOf(PINNED_SEARCH_BAR)
 
+    /**
+     * User 2026-12-09 (*"there should be an action to define if an action row should be pinned by default when the added
+     * elements list check a condition, and unpinned when not. For example, by default, when the added elements list is
+     * empty and the user clicks on an md row in the search result section, the action section has the text row
+     * pinned"*): **the action [action] is pinned in the actions section while the added elements are [count] of them
+     * ([count] null: any number), every one a [kind]** ([Config.pinWhen], [withConditionalPins]).
+     */
+    data class PinWhen(val action: AddedAction, val kind: Kind, val count: Int? = 1) {
+        /** Whether [added] — the added elements as the window shows them, the selected rows among them — answer it. */
+        fun holds(added: List<Result>): Boolean =
+            added.isNotEmpty() && (count == null || added.size == count) && added.all { it.kind == kind }
+    }
+
+    /** What every context pins by default: an md element alone, its text ([Setting.PinWhen]). */
+    val DEFAULT_PIN_WHEN: List<PinWhen> = listOf(PinWhen(AddedAction.MdText, Kind.Md, 1))
+
     /** "In the left-side menu of: this page" ([Filters.menuOf]): the menu of the page the window stands on. */
     const val MENU_OF_THIS_PAGE: String = "this"
 
@@ -1473,6 +1489,12 @@ object SearchDomain {
          */
         val pinOpenedRows: Set<String> = emptySet(),
         /**
+         * User 2026-12-09, a search configuration ([Setting.PinWhen]): **the action rows pinned while the added elements
+         * answer a condition, unpinned once they no longer do** ([withConditionalPins]) — the first that holds wins. By
+         * default an md element alone pins its "Text".
+         */
+        val pinWhen: List<PinWhen> = DEFAULT_PIN_WHEN,
+        /**
          * User rule 2026-11-12, a search configuration ([Setting.GroupByAddedElements]): **the actions grouped by the
          * added elements they act on**, from the largest set of them to the smallest — each group a row whose children
          * are its actions ([actionGroups]). Off: one flat list of action rows, each naming the elements it acts on.
@@ -1784,6 +1806,7 @@ object SearchDomain {
                     toggledActionRows = toggledActionRows.sorted(),
                     pinnedActionRow = pinnedActionRow,
                     pinOpenedRows = pinOpenedRows.sorted(),
+                    pinWhen = pinWhen.map { StoredPinWhen(it.action.name, it.kind.name, it.count) },
                     actionsGrouped = actionsGrouped,
                     actionsExpanded = actionsExpanded,
                     showExpandedChildren = showExpandedChildren,
@@ -1989,6 +2012,13 @@ object SearchDomain {
                     toggledActionRows = stored.toggledActionRows.toSet(),
                     pinnedActionRow = stored.pinnedActionRow,
                     pinOpenedRows = stored.pinOpenedRows.toSet(),
+                    // New 2026-12-09: absent from an older build's = the default (an md element alone pins its text); a
+                    // rule naming an action or a type this build does not know is dropped.
+                    pinWhen = stored.pinWhen?.mapNotNull { rule ->
+                        val action = AddedAction.entries.firstOrNull { it.name == rule.action } ?: return@mapNotNull null
+                        val kind = Kind.entries.firstOrNull { it.name == rule.kind } ?: return@mapNotNull null
+                        PinWhen(action, kind, rule.count?.takeIf { it >= 1 })
+                    } ?: DEFAULT_PIN_WHEN,
                     actionsGrouped = stored.actionsGrouped,
                     actionsExpanded = stored.actionsExpanded,
                     showExpandedChildren = stored.showExpandedChildren,
@@ -3265,6 +3295,8 @@ object SearchDomain {
          * otherwise ([Config.filtersFrom]).
          */
         PinnedRows(null, "Rows pinned at the top"),
+        /** User 2026-12-09: an action row pinned while the added elements answer a condition ([Config.pinWhen]). */
+        PinWhen(null, "Pinned by the added elements"),
         /** User request 2026-11-29: whether the element carries a category at all, whatever its type ([Filters.hasCategory]). */
         HasCategory(null, "Has a category"),
         IncludedElements(null, "Included elements"),
@@ -3438,7 +3470,7 @@ object SearchDomain {
             setting == Setting.DropButtons || setting == Setting.CompletionList || setting == Setting.MenuCustomizing ||
                 setting == Setting.ButtonFollowsExpansion || setting == Setting.RowLayout || setting == Setting.Separators || setting == Setting.Entries ||
                 setting == Setting.RightClickChecksAlone || setting == Setting.Size || setting == Setting.AddedListMode || setting == Setting.ClickAdds ||
-                setting == Setting.RowText || setting == Setting.PinnedRows -> SettingRole.Display
+                setting == Setting.RowText || setting == Setting.PinnedRows || setting == Setting.PinWhen -> SettingRole.Display
             setting == Setting.ResetSearch -> null
             else -> SettingRole.Filter
         }
@@ -3487,6 +3519,7 @@ object SearchDomain {
             Setting.ShowExpandedChildren -> config.showExpandedChildren
             Setting.RowText -> config.rowText
             Setting.PinnedRows -> config.pinned
+            Setting.PinWhen -> config.pinWhen
             else ->
                 if (setting.sorts && setting.section != null) config.sorts.filter { it.kind == setting.section }
                 else config.filters.valueOf(setting)
@@ -3534,6 +3567,7 @@ object SearchDomain {
             // docs/general.md: *"in the default search configuration of a window A that is the added elements list section of the
             // window W, we can find [...] a search bar row at the top"*: the bar is a row its configuration pins, said as any.
             Setting.PinnedRows.takeIf { config.pinned.isNotEmpty() },
+            Setting.PinWhen.takeIf { config.pinWhen.isNotEmpty() },
         )
 
     /**
@@ -3907,7 +3941,7 @@ object SearchDomain {
                 "display", "Display", "How the window and its rows are drawn, and what pressing them does.",
                 // Walked 2026-11-29 (*"customize the display of every row"*): what a row shows is display first, not "Tasks".
                 Setting.Size, Setting.RowLayout, Setting.RowText, Setting.PinnedRows, Setting.ExpandResults, Setting.ShowExpandedChildren, Setting.NavigationTree,
-                Setting.GroupByAddedElements, Setting.Separators,
+                Setting.GroupByAddedElements, Setting.PinWhen, Setting.Separators,
                 node(
                     "display/interaction", "Interaction & menus", "What a press, a right-click or a drag does on a row, and what a menu lists.",
                     Setting.ClickAdds, Setting.AddedListMode, Setting.MenuCustomizing, Setting.DropButtons, Setting.RightClickChecksAlone, Setting.ButtonFollowsExpansion, Setting.Entries, Setting.CompletionList,
@@ -4320,6 +4354,10 @@ object SearchDomain {
             Setting.PinnedRows ->
                 "The rows always at the top of the list, in this order: the search bar's row, the left-side menu's page selector. " +
                     "Row 1 is the first of them. Each filter starts at the row after them, unless its own \"from row\" says otherwise."
+            Setting.PinWhen ->
+                "An action row pinned in the actions section while the added elements are as many as said, every one of the " +
+                    "type said: opened, the list scrolled to it. Unpinned once they no longer are. The first rule that holds wins. " +
+                    "By default, one md element alone pins its \"Text\"."
             Setting.HasCategory -> "Yes: only the elements carrying a category, of any type. No: only those with none."
             Setting.AddedListMode ->
                 "The rows are a window's added elements: a row's menu removes it from the window's list, keeps it alone or shows its actions alone, where another list's adds it."
@@ -4663,6 +4701,8 @@ object SearchDomain {
         val pinnedActionRow: String? = null,
         /** New 2026-11-26: absent = no row a pin opened ([Config.pinOpenedRows]). */
         val pinOpenedRows: List<String> = emptyList(),
+        /** New 2026-12-09: absent = [DEFAULT_PIN_WHEN] ([Config.pinWhen]); an empty list is none. */
+        val pinWhen: List<StoredPinWhen>? = null,
         /** New 2026-11-12: absent = the actions grouped, closed, the bar sorting ([Config.actionsGrouped]…). */
         val actionsGrouped: Boolean = true,
         val actionsExpanded: Boolean = false,
@@ -4791,6 +4831,9 @@ object SearchDomain {
 
     @Serializable
     private data class StoredLegacySort(val key: String? = null, val descending: Boolean = false)
+
+    @Serializable
+    private data class StoredPinWhen(val action: String = "", val kind: String = "", val count: Int? = null)
 
     @Serializable
     private data class StoredSortMethod(val kind: String? = null, val key: String = "", val descending: Boolean = false)
@@ -6604,6 +6647,7 @@ object SearchDomain {
             Setting.OptionsOf -> listOf("drop-down", "entries", "field", "caller")
             Setting.Pickable -> listOf("pick", "picker", "eligible")
             Setting.PinnedRows -> listOf("search bar", "pinned", "top")
+            Setting.PinWhen -> listOf("pin", "pinned", "condition", "action row")
             Setting.ResetSearch -> listOf("Reset")
             // A type's own methods (not the relevance and name every list has), so "sort by date" finds its sorts alone.
             else -> if (setting.sorts && setting.section != null) SortKey.entries.filter { it.kind == setting.section }.map { it.label } else emptyList()
@@ -9223,6 +9267,22 @@ object SearchDomain {
     fun withClicked(added: List<String>, keys: List<String>): List<String> {
         val one = keys.distinct().singleOrNull()
         return if (one != null && one in added) added - one else withAdded(added, keys)
+    }
+
+    /**
+     * User 2026-12-09: [config] once its added elements are [added] ([Config.pinWhen]): **the action of the first rule that
+     * holds pinned** ([actionPin], wherever its row stands), and **a pin one of its rules set unpinned where none holds**.
+     * A pin of a row by hand, or of an action no rule names, is left as it is while no rule holds.
+     */
+    fun withConditionalPins(config: Config, added: List<Result>): Config {
+        if (config.pinWhen.isEmpty()) return config
+        val holding = config.pinWhen.firstOrNull { it.holds(added) }
+        val next = when {
+            holding != null -> actionPin(holding.action)
+            config.pinWhen.any { config.pinnedActionRow == actionPin(it.action) } -> null
+            else -> return config
+        }
+        return if (next == config.pinnedActionRow) config else config.copy(pinnedActionRow = next)
     }
 
     /** User rule 2026-11-25: [config] with [id] the pinned row of its actions section (the one before unpinned), or none. */

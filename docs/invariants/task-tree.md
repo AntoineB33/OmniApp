@@ -1785,6 +1785,16 @@ suggestions before it was ever entered.
     but it is still open when the added elements is different"*; `Config.pinOpenedRows`, `withPinOpeningsUndone`) — never
     a row opened by hand. The scroll is the section's reveal (the
     row at the very top, its parent just out of view). Kept with the window's configuration, so with its id.
+  - **A row is pinned while the added elements answer a condition, and unpinned once they no longer do** (user
+    2026-12-09: *"there should be an action to define if an action row should be pinned by default when the added elements
+    list check a condition, and unpinned when not. For example, by default, when the added elements list is empty and the
+    user clicks on an md row in the search result section, the action section has the text row pinned"*; `Config.pinWhen`,
+    `Setting.PinWhen` "Pinned by the added elements", `SearchDomain.withConditionalPins`, `PinWhenTest`).
+    A search configuration, so a context's default and set in the window's ▾ as in the actions section's: rules "[1, 2, 3
+    or any] [type] pins [action]", read against the added elements as shown (the selected rows among them) as the window
+    opens and at each change of them. The first rule that holds pins its action wherever its row stands (`actionPin`, the
+    pin then the ordinary one above); where none holds, a pin a rule set is dropped and the rows it opened close as any
+    pin's. A pin by hand of anything else stays. **Every context's default: one md element pins its "Text".**
   - **The deep copy window is a group of rows** (user rule 2026-11-25: *"Transform the deep copy window into a search
     window where every action is a row"*; `SearchDomain.DEEP_COPY_ACTIONS`, `ActionGroup.tag`, `DeepCopyActionEditor`).
     In the group of the added tasks, a "Deep copy" group inside it holds one row per control the window had: Maximum

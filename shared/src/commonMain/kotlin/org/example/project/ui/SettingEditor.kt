@@ -162,6 +162,8 @@ private fun SettingControl(
                 label = { if (it == null) "none" else "the field that opened it" },
                 onSelect = { filters(f.copy(optionsOf = it)) },
             )
+        // User 2026-12-09: the action rows pinned while the added elements answer a condition.
+        SearchDomain.Setting.PinWhen -> PinWhenEditor(config.pinWhen) { onChange(config.copy(pinWhen = it)) }
         // User 2026-12-09: the rows at the top — the search bar's, the page selector where the window is the menu.
         SearchDomain.Setting.PinnedRows ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -754,6 +756,47 @@ private fun RowLayoutEditor(
  * User rule 2026-11-25: **"Entries, in order"** — the entries a menu lists, each moved up or down or taken out, and one
  * added from every entry a row's menu can have ([org.example.project.scheduler.domain.ContextDomain.ROW_MENU_ENTRIES]).
  */
+/**
+ * User 2026-12-09 ([SearchDomain.Config.pinWhen]): **one row per rule** — "[how many type] [action]", its ✕ — the
+ * first ending in the + adding a rule (alone where there is none), so the configuration opens one row tall (user rule
+ * 2026-11-14, `SettingRowHeightTest`) and grows a row per rule added. The actions offered are those of the type chosen,
+ * then those of every element.
+ */
+@Composable
+private fun PinWhenEditor(rules: List<SearchDomain.PinWhen>, onChange: (List<SearchDomain.PinWhen>) -> Unit) {
+    val add = @Composable { FrameButton("+") { onChange(rules + SearchDomain.DEFAULT_PIN_WHEN.first()) } }
+    Column(verticalArrangement = Arrangement.spacedBy(COMPACT_ROW_GAP), modifier = Modifier.fillMaxWidth()) {
+        if (rules.isEmpty()) add()
+        rules.forEachIndexed { index, rule ->
+            fun set(next: SearchDomain.PinWhen) = onChange(rules.toMutableList().also { it[index] = next })
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                // How many and of which type, in one drop-down ("1 md element", "any timers"): the row has room for three.
+                ChoiceDropDown("pin when type",
+                    options = SearchDomain.Kind.entries.flatMap { kind -> listOf<Int?>(1, 2, 3, null).map { kind to it } },
+                    selected = rule.kind to rule.count,
+                    label = { (kind, count) -> if (count == 1) "1 ${kind.label}" else "${count ?: "any"} ${kind.plural}" },
+                    onSelect = { (kind, count) ->
+                        // The action stays where the new type still has it; else the type's first.
+                        val offered = SearchDomain.AddedAction.entries.filter { it.section == kind || it.section == null }
+                        set(rule.copy(kind = kind, count = count, action = rule.action.takeIf { it in offered } ?: offered.firstOrNull() ?: rule.action))
+                    },
+                    modifier = Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max),
+                )
+                ChoiceDropDown("pin when action",
+                    options = SearchDomain.AddedAction.entries.filter { it.section == rule.kind } +
+                        SearchDomain.AddedAction.entries.filter { it.section == null },
+                    selected = rule.action,
+                    label = { it.label },
+                    onSelect = { set(rule.copy(action = it)) },
+                    modifier = Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max),
+                )
+                CrossButton { onChange(rules.filterIndexed { i, _ -> i != index }) }
+                if (index == 0) add()
+            }
+        }
+    }
+}
+
 @Composable
 private fun EntriesEditor(entries: List<String>, onChange: (List<String>) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(COMPACT_ROW_GAP), modifier = Modifier.fillMaxWidth()) {

@@ -7,6 +7,18 @@ Newest first within each section.
 
 ---
 
+### An action row pinned while the added elements answer a condition — 2026-12-09
+
+User: *"In the action section, there should be an action to define if an action row should be pinned by default when the
+added elements list check a condition, and unpinned when not. For example, by default, when the added elements list is
+empty and the user clicks on an md row in the search result section, the action section has the text row pinned."* New
+search configuration "Pinned by the added elements" (`Setting.PinWhen`, `Config.pinWhen`,
+`SearchDomain.withConditionalPins`), set in the window's ▾ or the actions section's: rules "[1|2|3|any] [type] pins
+[action]", the first that holds pinning its action wherever it stands (`actionPin`), a pin one of them set dropped once
+none holds. Default in every context: one md element pins "Text". New optional stored field `pinWhen` on a search
+configuration: absent (an older build's) = the default. `PinWhenTest`.
+
+
 ### "Run" as three rows; pairs closed and on one line; every combination checked — 2026-12-09
 
 User: *"Under the 'run' row, the row is on 3 lines when it could be 3 rows instead. And at the right of each row, a button

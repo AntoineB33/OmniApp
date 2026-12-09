@@ -630,6 +630,7 @@ private fun AddedActionList(
     // User rule 2026-11-26: the rows a pin opened that no pin needs any more are closed at the change ([withPinOpeningsUndone]).
     val latestGroups by rememberUpdatedState(groups)
     val latestRows by rememberUpdatedState(rows)
+    val latestAdded by rememberUpdatedState(added)
     val addedKeys = remember(added) { added.map(SearchDomain::keyOf) }
     var seenAdded by remember { mutableStateOf<List<String>?>(null) }
     LaunchedEffect(addedKeys, config.pinnedActionRow) {
@@ -637,6 +638,8 @@ private fun AddedActionList(
         val addedChanged = !opening && seenAdded != addedKeys
         seenAdded = addedKeys
         var next = latestConfig
+        // User 2026-12-09: a rule of "Pinned by the added elements" pins its action, or unpins it.
+        if (opening || addedChanged) next = SearchDomain.withConditionalPins(next, latestAdded)
         if (addedChanged) next = SearchDomain.withPinOpeningsUndone(next, latestGroups)
         next = SearchDomain.withPinnedActionRowOpen(next, latestGroups) ?: next
         if (next != latestConfig) onConfigChange(next)
@@ -664,6 +667,7 @@ private fun AddedActionList(
         query = highlighted,
         added = own.added, toggledActionRows = own.toggledActionRows, actionSearch = own.actionSearch, actionQuery = own.actionQuery,
         actionsGrouped = config.actionsGrouped, actionsExpanded = config.actionsExpanded, actionSearchSortsOnly = config.actionSearchSortsOnly,
+        pinWhen = config.pinWhen,
     )
     val onInner = { next: SearchDomain.Config ->
         val current = latestConfig
@@ -673,6 +677,8 @@ private fun AddedActionList(
                 actionsGrouped = next.actionsGrouped,
                 actionsExpanded = next.actionsExpanded,
                 actionSearchSortsOnly = next.actionSearchSortsOnly,
+                // User 2026-12-09: set in the actions section's ▾, it is the window's ([SearchDomain.Config.pinWhen]).
+                pinWhen = next.pinWhen,
             )
         if (changed != current) onConfigChange(changed)
         // After the window's own: what the section keeps is written into the window's configuration as it then stands.

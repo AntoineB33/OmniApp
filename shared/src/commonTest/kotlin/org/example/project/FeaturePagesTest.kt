@@ -42,7 +42,7 @@ class FeaturePagesTest {
             assertEquals(Kind.entries, config.offeredKinds, page.label)
             assertEquals(Kind.entries.toSet(), config.searchedKinds, page.label)
             assertEquals(page.id, config.page, page.label)
-            assertEquals(listOf(Setting.ShowExpandedChildren, Setting.PinnedRows), SearchDomain.activeSettings(config), page.label)
+            assertEquals(listOf(Setting.ShowExpandedChildren, Setting.PinnedRows, Setting.PinWhen), SearchDomain.activeSettings(config), page.label)
             assertEquals(config, SearchDomain.resetConfig(config.copy(query = "x"), null).copy(query = config.query), page.label)
         }
         // Off: every type is offered, and what the window held of the others is searched again.
