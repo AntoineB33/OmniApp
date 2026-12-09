@@ -539,7 +539,7 @@ private fun AddedActionList(
     // Its configuration: the actions its type, its bar the section's, and of this window's only what lays out its actions
     // (grouped, expanded, what the bar does); what it changes of it comes back. User rule 2026-11-21 (*"every search window
     // of the app always respect only what is in 'Currently on'"*): never this window's filters, sorting or types, which its
-    // ▾'s "Currently on" listed and which narrow nothing here; where its rows come from is its "Listed from".
+    // ▾'s "Currently on" listed and which narrow nothing here; its rows are its "Actions of window"'s answer.
     val inner = ACTIONS_SECTION_OWN.copy(
         // Its own types and filters, set in its ▾, kept with it ([keptOfSection]).
         kinds = own.kinds, filters = own.filters,
