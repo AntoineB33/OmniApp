@@ -1524,22 +1524,28 @@ private fun AddedActionBlocks(
                 )
             }
         }
-        SearchDomain.AddedAction.TaskAddCategory ->
+        SearchDomain.AddedAction.TaskAddCategory, SearchDomain.AddedAction.TaskAddCategoryUnder -> {
+            val underToo = action == SearchDomain.AddedAction.TaskAddCategoryUnder
             CategoryChooser(
-                cellId = "search/task-add-category",
+                cellId = if (underToo) "search/task-add-category-under" else "search/task-add-category",
                 // A task cell category is given to one occurrence ("Task cell categories"), never to a task.
                 options = state.categories.filter { it.kind == org.example.project.scheduler.model.CategoryKind.TaskId }
                     .sortedBy { it.title.lowercase() }.map { it.id to it.title },
                 enabled = tasks.isNotEmpty(),
-            ) { run(SearchDomain.AddedCommand.Category(it, carried = true)) }
-        // Only the categories an added task carries: the others have nothing to take off.
-        SearchDomain.AddedAction.TaskRemoveCategory -> {
-            val carried = tasks.flatMapTo(HashSet()) { it.categoryIds }
+                // User 2026-12-09: a name no category has makes it, given at once — the element's "Add a category" does.
+                onCreate = { run(SearchDomain.AddedCommand.NewTaskCategory(it, underToo)) },
+            ) { run(SearchDomain.AddedCommand.Category(it, carried = true, underToo = underToo)) }
+        }
+        // Only the categories an added task carries (or, from its branch, a task under it): the others have nothing to take off.
+        SearchDomain.AddedAction.TaskRemoveCategory, SearchDomain.AddedAction.TaskRemoveCategoryUnder -> {
+            val underToo = action == SearchDomain.AddedAction.TaskRemoveCategoryUnder
+            val carried = SearchDomain.categoryTargets(state, tasks.map { it.id }, underToo)
+                .flatMapTo(HashSet()) { state.tasks[it]?.categoryIds.orEmpty() }
             CategoryChooser(
-                cellId = "search/task-remove-category",
+                cellId = if (underToo) "search/task-remove-category-under" else "search/task-remove-category",
                 options = state.categories.filter { it.id in carried }.sortedBy { it.title.lowercase() }.map { it.id to it.title },
                 enabled = carried.isNotEmpty(),
-            ) { run(SearchDomain.AddedCommand.Category(it, carried = false)) }
+            ) { run(SearchDomain.AddedCommand.Category(it, carried = false, underToo = underToo)) }
         }
         SearchDomain.AddedAction.TaskMinimumTime -> {
             // The value the tasks share, when they share one, is what the field starts from.
@@ -3140,19 +3146,39 @@ private fun AddUnderEditor(state: SchedulerState, taskIds: List<TaskId>, run: (S
  * title holds the draft, the title suggestions their titles.
  */
 @Composable
-private fun CategoryChooser(cellId: String, options: List<Pair<CategoryId, String>>, enabled: Boolean, onPick: (CategoryId) -> Unit) {
-    if (!enabled || options.isEmpty()) {
+private fun CategoryChooser(
+    cellId: String,
+    options: List<Pair<CategoryId, String>>,
+    enabled: Boolean,
+    /**
+     * User 2026-12-09 (walked: *"Create a category A, give it to task T"*): a name no option has makes one — a first row
+     * "create “A”" while the field holds it, as [ElementChooser]'s. Null: only the options.
+     */
+    onCreate: ((String) -> Unit)? = null,
+    onPick: (CategoryId) -> Unit,
+) {
+    if (!enabled || (options.isEmpty() && onCreate == null)) {
         Text(if (options.isEmpty()) "No category." else "—", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     fun matching(draft: String) = options.filter { (_, title) -> draft.isBlank() || title.contains(draft.trim(), ignoreCase = true) }
+    fun creating(draft: String): List<NamingRow> {
+        val title = draft.trim()
+        if (onCreate == null || title.isEmpty() || options.any { it.second.equals(title, ignoreCase = true) }) return emptyList()
+        return listOf(NamingRow(CHOOSER_CREATE_PREFIX + title, "create “$title”"))
+    }
     NamingCell(
         cellId = org.example.project.scheduler.model.CellId(cellId),
         shown = "",
         identityLabel = "Categories",
-        identity = { draft -> matching(draft).map { (id, title) -> NamingRow(id.value, title) } },
+        identity = { draft -> creating(draft) + matching(draft).map { (id, title) -> NamingRow(id.value, title) } },
         suggestions = { draft -> matching(draft).map { it.second }.filter { !it.equals(draft.trim(), ignoreCase = true) } },
-        onPick = { key -> options.firstOrNull { it.first.value == key }?.let { onPick(it.first) } },
+        onPick = { key ->
+            when {
+                key.startsWith(CHOOSER_CREATE_PREFIX) -> onCreate?.invoke(key.removePrefix(CHOOSER_CREATE_PREFIX))
+                else -> options.firstOrNull { it.first.value == key }?.let { onPick(it.first) }
+            }
+        },
     )
 }
 

@@ -813,7 +813,55 @@ wiping it out should need some navigations in a tree of rows."*
 | find the tasks I took out | "Tasks, not in a tree." | Search › ▾ › Tasks & targets › Tasks › **In a task tree** › no (taken out of every tree) |
 | get rid of it for good | "It's the task itself I'm done with: its own options." | Search › type its name › select it › actions: **Copy, create & delete** ▸ › **Delete** ▸ › 🗑 Delete for good (it says what goes; Ctrl+Z brings it back) |
 
+## A category for a branch, and a rule about it
+
+User 2026-12-09: *"Create a category A, give it to task T and every task descendant of T, and to task B. Add a scheduler
+rule that there must be 15h of tasks A from now to a specific date and time."* `CategoryBranchWalkTest`,
+`TaskActionsTreeTest`.
+
+1. *"A category is a label I put on a task. I start from T, in my tree."* Right-click **T**'s row. The menu reads: start
+   this task now, rename (enter), add a sub-task, remove from this list (del), **edit task**, … *"Nothing says category.
+   Its own settings must be in 'edit task'."* Click **edit task**.
+2. T's window opens on its group: Name, then the categories, each a click — Open & go to, Calendar, How long it takes,
+   Priority & inputs, Sub-tasks & place in the tree, **Categories**, Copy, create & delete. *"Categories."* Click it.
+3. It opens on: **Add a category**, **Add a category to it and every task under it**, Remove a category, Remove a
+   category from it and every task under it, Task cell categories. *"The second one says exactly what I want."*
+4. Click the field of **Add a category to it and every task under it**, type **A**. No category is called A: the first
+   row reads **create “A”**. Click it (or Enter). The category A is made and given to T and every task under T, at
+   any depth — one History Unit for the category, one for the tasks (Ctrl+Z takes each back).
+5. *"Now B."* Close the window (or leave it), right-click **B**'s row › **edit task** › **Categories** › **Add a
+   category** (B has nothing under it, or only it is wanted) › type **A**: the row **A** is the category just made,
+   not "create" — click it.
+6. *"Now the rule: 15 hours of A before Friday 18:00."* — **not possible yet**, see below. What the user meets today:
+   - *"A rule about A: A's own settings."* Search › type "A" › click the category › its actions: **Rules**, **Add a
+     rule**. *"Add a rule."* The form is a share rule — *each task of A comes to N % of the task N levels above it* —
+     not a total of hours by a date.
+   - *"Rules of the scheduler, then."* Search › type "rules" › the app setting **Rules** (or the Calendar's actions ›
+     **Rules**): a text in the formal syntax of `docs/scheduler/`. **A** can be named in it now (the "or" of its
+     tasks, `"A"`), but the syntax has no total over a stretch: "E for ≥ d" is ONE continuous run, so *15 h in all
+     between now and Friday 18:00* cannot be written.
+
+| Request | Thinking | Clicks |
+| --- | --- | --- |
+| a new category A on T and everything under T | "Its labels; the second row says it." | right-click T › edit task › **Categories** › **Add a category to it and every task under it** › create “A” |
+| the same category on B | "Same place, the name already exists." | right-click B › edit task › Categories › **Add a category** › A |
+| take A off the whole branch | "Same place, remove." | edit task › Categories › **Remove a category from it and every task under it** › A |
+| a rule naming A | "The scheduler's rules." | Search › "rules" › Rules: `- "B" → "A" on [l, l + 1h]` |
+
+*Fixed 2026-12-09:* a task's **Add a category** only picked an existing category: a new user typing "A" found no row
+and no way to make one there (the element's "Add a category" could, the task's could not). It now offers **create
+“A”**, as the element's does. **Nothing gave a category to a branch**: every task under T was opened one by one (or
+found in a Search window, where **Children of** lists the direct children only). **Add a category to it and every task
+under it** (and its Remove) does it in one unit, over the live tree. The Categories node now opens on giving one, the
+occurrences' **Task cell categories** last. **The user's rules could not name a category**: an element was a task's
+title or a period kind; a category's name is now its tasks (leaves first, for what the rules place).
+
 ## Known gaps, not fixed yet
+
+- **No rule says "15 h of A between now and a date".** The scheduler's rules (`docs/scheduler/`) have no total of time
+  over a stretch, and nothing of the model plans toward one: a quota is a pace line that is shown, not planned for; a
+  category rule is a share of a parent; a task's minimum is the length of one run. Waiting on the user's word: is
+  it a rule the plan must keep (refused when it cannot), or a goal next to the presence ratios and the minimum times?
 
 - **"Add to the calendar" has no "share the width" of its own**: a task laid by a second "Add" where one stands hides
   it, as a drag does without Shift; the way to keep both is to add them together, or Shift-drag after.

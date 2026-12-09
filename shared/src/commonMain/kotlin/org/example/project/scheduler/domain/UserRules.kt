@@ -1,5 +1,7 @@
 package org.example.project.scheduler.domain
 
+import org.example.project.scheduler.model.CategoryId
+import org.example.project.scheduler.model.CategoryKind
 import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.ruleline.Claim
 import org.example.project.scheduler.ruleline.Interval
@@ -57,8 +59,28 @@ object UserRules {
         return kind.takeIf { it in state.allPeriodKinds }
     }
 
-    /** The tasks the element [element] is: every task of that title. */
-    fun tasksOfElement(state: SchedulerState, element: String): List<TaskId> = state.titleToTaskIds[element].orEmpty()
+    /**
+     * The tasks the element [element] is: every task of that title; where no task has it, every task carrying the
+     * category of that name (user 2026-12-09, walked: *"a scheduler rule about the tasks of category A"*) — a category
+     * is the "or" of its tasks, as `given: N, element types` says of a set of element types.
+     */
+    fun tasksOfElement(state: SchedulerState, element: String): List<TaskId> {
+        state.titleToTaskIds[element]?.takeIf { it.isNotEmpty() }?.let { return it }
+        val category = state.categories.firstOrNull { it.title == element && it.kind == CategoryKind.TaskId } ?: return emptyList()
+        // A task with sub-tasks is not laid itself (only a leaf is): the leaves come first, for what the rules place.
+        return state.tasks.values.filter { category.id in it.categoryIds }
+            .sortedWith(compareBy({ !SchedulerDomain.isLeafTask(state, it.id) }, { it.id.value })).map { it.id }
+    }
+
+    /**
+     * The task id categories [state]'s rules name between quotation marks, each with that name — what the line the rules
+     * read carries besides the tasks' titles. Empty without rules, so an account that never wrote one pays nothing.
+     */
+    fun categoryElements(state: SchedulerState): List<Pair<CategoryId, String>> {
+        val text = state.userRules
+        if (text.isBlank()) return emptyList()
+        return state.categories.filter { it.kind == CategoryKind.TaskId && "\"${it.title}\"" in text }.map { it.id to it.title }
+    }
 
     private fun parse(state: SchedulerState, text: String): TimedRules = parseFormal(text)
 
@@ -81,7 +103,7 @@ object UserRules {
                 .filter { kindOfElement(state, it) == null && tasksOfElement(state, it).isEmpty() }
         if (unknown.isNotEmpty()) {
             return "These rules are refused: the app cannot place ${unknown.joinToString(", ") { showKind(it) }}. " +
-                "An element is a task's title or a kind of period (add the kind in a period's edit window first)."
+                "An element is a task's title, a category of tasks or a kind of period (add the kind in a period's edit window first)."
         }
         val why =
             try {

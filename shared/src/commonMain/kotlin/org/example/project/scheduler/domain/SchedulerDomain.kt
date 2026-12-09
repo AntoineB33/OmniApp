@@ -6620,11 +6620,18 @@ object SchedulerDomain {
     ): List<UserRules.Item> {
         val from = nowMillis - USER_RULES_LOOKBACK_MILLIS
         val out = ArrayList<UserRules.Item>()
+        // User 2026-12-09: a category the rules name is on the line wherever a task of it is (`UserRules.categoryElements`).
+        val named = UserRules.categoryElements(state)
         for (panel in panels) {
             val id = panel.taskId ?: continue
             if (panel.isRestrictivePeriod || panel.chore || panel.endEpochMillis <= from || panel.startEpochMillis >= untilMillis) continue
-            val title = state.tasks[id]?.title ?: continue
-            out += UserRules.Item(title, panel.startEpochMillis, panel.endEpochMillis, usersEdit = isUsersEdit(panel))
+            val task = state.tasks[id] ?: continue
+            out += UserRules.Item(task.title, panel.startEpochMillis, panel.endEpochMillis, usersEdit = isUsersEdit(panel))
+            for ((categoryId, element) in named) {
+                if (categoryId in task.categoryIds && element != task.title) {
+                    out += UserRules.Item(element, panel.startEpochMillis, panel.endEpochMillis, usersEdit = isUsersEdit(panel))
+                }
+            }
         }
         for (p in periods) {
             if (p.endMillis <= from || p.startMillis >= untilMillis) continue

@@ -7028,7 +7028,13 @@ object SearchDomain {
          */
         TaskName(Kind.Task, "Name"),
         TaskAddCategory(Kind.Task, "Add a category"),
+        /**
+         * User 2026-12-09 (walked: *"Create a category A, give it to task T and every task descendant of T"*): the category
+         * given to each added task AND every task under it, in one unit — "Add a category" gives it to the task alone.
+         */
+        TaskAddCategoryUnder(Kind.Task, "Add a category to it and every task under it"),
         TaskRemoveCategory(Kind.Task, "Remove a category"),
+        TaskRemoveCategoryUnder(Kind.Task, "Remove a category from it and every task under it"),
         TaskMinimumTime(Kind.Task, "Minimum time"),
         // The title of every added one of the kind at once (user rule 2026-10-02): empty unless they all share one.
         AlarmTitle(Kind.Alarm, "Title"),
@@ -8032,6 +8038,7 @@ object SearchDomain {
         AddedAction.entries.filterTo(HashSet()) { it.label == "New" || it.label == "Duplicate" || it.label == "Delete" } +
             setOf(
                 AddedAction.CreationSearchAll, AddedAction.TaskAddCategory, AddedAction.TaskRemoveCategory,
+                AddedAction.TaskAddCategoryUnder, AddedAction.TaskRemoveCategoryUnder,
                 AddedAction.TaskCopyIds, AddedAction.TaskCollapseSubtrees,
                 AddedAction.TaskAddDefaultSubtree, AddedAction.AlarmTimeNow, AddedAction.ReminderTimeNow,
                 AddedAction.PeriodReset, AddedAction.TimerLowestCountdown, AddedAction.ChronoHighestCount,
@@ -8620,7 +8627,12 @@ object SearchDomain {
         ),
         ActionCategory(
             "task-categories", "Categories",
-            listOf(AddedAction.TaskCellCategories, AddedAction.TaskAddCategory, AddedAction.TaskRemoveCategory),
+            // User 2026-12-09: what a new user comes for first — give one, to the task or its whole branch — then take one
+            // off; the occurrences' own categories ("Task cell categories") last.
+            listOf(
+                AddedAction.TaskAddCategory, AddedAction.TaskAddCategoryUnder, AddedAction.TaskRemoveCategory,
+                AddedAction.TaskRemoveCategoryUnder, AddedAction.TaskCellCategories,
+            ),
         ),
         // User 2026-12-01: what a NEW task starts with (its name's system, its categories) stands with making one.
         ActionCategory(
@@ -9622,7 +9634,15 @@ object SearchDomain {
 
     /** One action on the added elements, with its value: what [addedIntents] turns into the app's own intents. */
     sealed interface AddedCommand {
-        data class Category(val categoryId: CategoryId, val carried: Boolean) : AddedCommand
+        /** [carried] given or taken off every added task — and, with [underToo], every task under each of them. */
+        data class Category(val categoryId: CategoryId, val carried: Boolean, val underToo: Boolean = false) : AddedCommand
+
+        /**
+         * User 2026-12-09 (walked: *"Create a category A, give it to task T…"*): a task's "Add a category" made none, so a
+         * new user typing "A" there found no row. A category named [title] given to every added task ([underToo]: and
+         * every task under each) — made first where the account has none of that name.
+         */
+        data class NewTaskCategory(val title: String, val underToo: Boolean = false) : AddedCommand
 
         /** User rule 2026-11-02: the element [parent] made a parent of every added element ([on]), or no longer one. */
         data class ElementParent(val parent: String, val on: Boolean) : AddedCommand
@@ -11002,6 +11022,14 @@ object SearchDomain {
             }
 
     /**
+     * The tasks a category is given to or taken off: [taskIds], and with [underToo] every task under each of them — the
+     * live tree's sub-tree ([SchedulerDomain.structuralSubtreeTaskIds]), each task once, in order.
+     */
+    fun categoryTargets(state: SchedulerState, taskIds: List<TaskId>, underToo: Boolean): List<TaskId> =
+        if (!underToo) taskIds
+        else taskIds.flatMapTo(LinkedHashSet()) { listOf(it) + SchedulerDomain.structuralSubtreeTaskIds(state, it) }.toList()
+
+    /**
      * [command] applied to the [added] rows of its kind, as the intents the app already has for it — never a
      * second write path. A tree edit over several tasks is ONE intent and so one Undo/Redo unit
      * ([SchedulerIntent.SetTasksCategory], [SchedulerIntent.SetTasksMinimumTime]); the alarms' switch rides
@@ -11157,7 +11185,23 @@ object SearchDomain {
             }
             is AddedCommand.Category ->
                 if (taskIds.isEmpty()) emptyList()
-                else listOf(SchedulerIntent.SetTasksCategory(taskIds, command.categoryId, command.carried))
+                else listOf(SchedulerIntent.SetTasksCategory(categoryTargets(state, taskIds, command.underToo), command.categoryId, command.carried))
+            is AddedCommand.NewTaskCategory -> {
+                val title = command.title.trim()
+                val existing = state.categories.firstOrNull { it.title.equals(title, ignoreCase = true) }
+                val targets = categoryTargets(state, taskIds, command.underToo)
+                when {
+                    title.isEmpty() || taskIds.isEmpty() -> emptyList()
+                    // A task cell category is never a task's (`applyAttachTaskCategory` refuses it): its name is taken.
+                    existing != null && existing.kind != org.example.project.scheduler.model.CategoryKind.TaskId -> emptyList()
+                    existing != null -> listOf(SchedulerIntent.SetTasksCategory(targets, existing.id, carried = true))
+                    // The id the reducer will mint ([SchedulerState.allocateCategoryId]).
+                    else -> listOf(
+                        SchedulerIntent.CreateCategory(title),
+                        SchedulerIntent.SetTasksCategory(targets, state.allocateCategoryId().first, carried = true),
+                    )
+                }
+            }
             is AddedCommand.ElementParent -> ElementTree.parentIntents(state, added.map(::keyOf), command.parent, command.on)
             is AddedCommand.NewCategory -> {
                 val title = command.title.trim()

@@ -7,6 +7,15 @@ Newest first within each section.
 
 ---
 
+### A category for a whole branch; a task's "Add a category" makes one; rules name categories — 2026-12-09
+
+Walked: *"Create a category A, give it to task T and every task descendant of T, and to task B."* A task's Categories
+now open on **Add a category** (whose field offers **create “A”** for a name no category has, as an element's did) and
+**Add a category to it and every task under it** (with its **Remove** counterpart), one History Unit over the live
+sub-tree; **Task cell categories** moved last. The user's rules read a category's name as its tasks. Still missing: a
+rule of a total time by a date ("15 h of A before Friday"), which neither `docs/scheduler/` nor the planner has. No
+stored shape changed; no SQLite or Supabase migration.
+
 ### Md links are file links; one md folder per account, in step both ways — 2026-12-09
 
 A link between md elements is now `[Name](name.md)` (`[>Name](name.md)` a child), naming the md element's file: its title

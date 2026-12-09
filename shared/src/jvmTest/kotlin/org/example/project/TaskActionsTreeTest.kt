@@ -55,6 +55,7 @@ class TaskActionsTreeTest {
         Walk("every place it stands in the tree", listOf("Sub-tasks & place in the tree"), AddedAction.TaskPaths),
         Walk("give it my usual sub-steps", listOf("Sub-tasks & place in the tree"), AddedAction.TaskAddDefaultSubtree),
         Walk("label it urgent", listOf("Categories"), AddedAction.TaskAddCategory),
+        Walk("label it and every task under it A", listOf("Categories"), AddedAction.TaskAddCategoryUnder),
         Walk("make a copy of it", listOf("Copy, create & delete"), AddedAction.TaskDuplicate),
         Walk("copy it with its sub-tree as text", listOf("Copy, create & delete", "Deep copy"), AddedAction.TaskDeepCopy),
         Walk("change its blocks already on the calendar", listOf("Calendar", "Checked blocks"), AddedAction.CalendarBlocks),
