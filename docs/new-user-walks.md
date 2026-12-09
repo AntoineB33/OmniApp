@@ -898,10 +898,6 @@ the block as pre-placed (it planned around it) but no panel stood for it, unlike
 
 ## Known gaps, not fixed yet
 
-- **A total is laid as the line stands, not optimized**: what is missing is spread in proportion over the free time,
-  not placed where the goals would want it; the plan's own runs of the set are not counted, so the set may get more
-  than asked.
-
 - **"Add to the calendar" has no "share the width" of its own**: a task laid by a second "Add" where one stands hides
   it, as a drag does without Shift; the way to keep both is to add them together, or Shift-drag after.
 - **New tasks are made with the app's name ("New task", "New task 2")**: renamed after, from the panel or Search.

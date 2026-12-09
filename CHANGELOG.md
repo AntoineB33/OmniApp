@@ -7,6 +7,17 @@ Newest first within each section.
 
 ---
 
+### A total of time is a constraint of the search itself, in both schedulers — 2026-12-09
+
+User: *"It would be great if I have ultra-optimized schedulers even if I want to add the constraint that some tasks
+must appear at least some time in an interval. Make sure docs\scheduler\ is satisfied."* The totals of the user's rules
+(`- at least 15h of "A" on [...]`) were laid as blocks beside the score, fixed before the search. They are now
+`docs/scheduler_score.md` § *Quantities by a date*, implemented (`PlanQuantity`, `ScoreModel.quantities`): a slack the
+search keeps in every pass (rollout, lookahead, exhaustive search, improver, seeds, platform solver, instant schedule),
+and a raised target that spreads the set's time where the score wants it. The plan's own runs count, so the set gets
+what it asks, not that plus its share. A total added that can no longer be met is refused. Accounts without totals plan
+exactly as before (the same cycle hash). No stored shape changed; no migration.
+
 ### The user's own goals of the scheduler; a category's scheduling settings under one heading — 2026-12-09
 
 User: *"The user can customize as much as they want the optimization goals."* A `goals:` line of the user's rules

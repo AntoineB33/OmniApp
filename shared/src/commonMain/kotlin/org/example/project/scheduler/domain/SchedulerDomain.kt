@@ -6619,11 +6619,7 @@ object SchedulerDomain {
         nowMillis: Long,
         untilMillis: Long,
     ): List<UserRules.Item> {
-        // A total of time ([TimeTotals]) counts what was lived since its start, however far back.
-        val from = minOf(
-            nowMillis - USER_RULES_LOOKBACK_MILLIS,
-            TimeTotals.earliestFrom(state.userRules, TimeZone.currentSystemDefault()) ?: Long.MAX_VALUE,
-        )
+        val from = nowMillis - USER_RULES_LOOKBACK_MILLIS
         val out = ArrayList<UserRules.Item>()
         // User 2026-12-09: a category the rules name is on the line wherever a task of it is (`UserRules.categoryElements`).
         val named = UserRules.categoryElements(state)
@@ -7057,6 +7053,8 @@ object SchedulerDomain {
                     ruleStates = timeline,
                     unrollOnly = unrollOnly,
                     minimumWeight = UserGoals.minimumWeight(state),
+                    // User 2026-12-09: the totals of time of the user's rules, kept by the search itself.
+                    quantities = TimeTotals.quantitiesOf(working, nowMillis),
                     instant = instant,
                 ),
             )
@@ -7171,6 +7169,8 @@ object SchedulerDomain {
                     timeline = timeline,
                     pinnedBlocks = pinnedBlocks,
                     minimumWeight = UserGoals.minimumWeight(state),
+                    // User 2026-12-09: the totals of time of the user's rules, kept by the search itself.
+                    quantities = TimeTotals.quantitiesOf(working, nowMillis),
                     usedIds = keptIds,
                     titleOf = { id -> working.tasks[id]?.title.orEmpty() },
                 )
@@ -7213,6 +7213,7 @@ object SchedulerDomain {
         timeline: ScheduleFill.RuleStates?,
         pinnedBlocks: List<PlanBlock>,
         minimumWeight: Double,
+        quantities: List<PlanQuantity>,
         usedIds: Set<String>,
         titleOf: (TaskId) -> String,
     ): List<TaskPanel> {
@@ -7289,6 +7290,7 @@ object SchedulerDomain {
                         budget = SearchBudget.NONE,
                         ruleStates = timeline,
                         minimumWeight = minimumWeight,
+                        quantities = quantities,
                         // User rule 2026-11-18: the answer for a path the plan was not made for is the instant
                         // schedule's policy — the same one a mode flip lays (`SchedulerReducer.reduceSwitchTpMode`).
                         instant = true,

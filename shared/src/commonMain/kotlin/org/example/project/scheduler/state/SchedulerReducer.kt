@@ -768,7 +768,7 @@ object SchedulerReducer {
                 }
             is SchedulerIntent.SetUserRules -> {
                 val text = intent.text.trim().let { if (it.isEmpty()) "" else it + '\n' }
-                val refused = if (text == state.userRules) null else org.example.project.scheduler.domain.UserRules.check(state, text)
+                val refused = if (text == state.userRules) null else org.example.project.scheduler.domain.UserRules.check(state, text, clock.nowMillis())
                 if (refused != null) {
                     state.copy(categoryRuleError = refused)
                 } else {

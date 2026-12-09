@@ -100,6 +100,8 @@ internal object ScheduleFill {
         val ruleStates: RuleStates? = null,
         /** The balance of the score's two criteria ([ScoreModel.minimumWeight], `SchedulerState.minimumTimeWeight`). */
         val minimumWeight: Double = 1.0,
+        /** `docs/scheduler_score.md` § *Quantities by a date*: the totals of presence the plan keeps ([ScoreModel.quantities]). */
+        val quantities: List<PlanQuantity> = emptyList(),
         /**
          * direct consequence: a line walked across a
          * stretch nothing ran in (a wake from device sleep) is given *"the current set of rules … while no better set
@@ -344,7 +346,9 @@ internal object ScheduleFill {
         val raw = ArrayList<Triple<TaskId, Pair<Long, Long>, TaskId?>>()
         val tasks = input.ruleState
         if (tasks.isEmpty()) return Result(emptyList(), null)
-        val ruleStateHash = tasks.hashCode()
+        // § *Quantities by a date*: counted from this fill's start, what its history served before it included.
+        val quantities = quantitiesAt(input)
+        val ruleStateHash = if (quantities.isEmpty()) tasks.hashCode() else 31 * tasks.hashCode() + quantities.hashCode()
 
         // `docs/invariants/scheduler.md` § *One device plans*: another device of the account searched; lay its runs —
         // when they are a legal continuation HERE. The peer planned over its own environment; a stretch it had a break
@@ -353,7 +357,7 @@ internal object ScheduleFill {
         // runs competing as a seed, exactly as a device with no rules does.
         var adoptedSeed: List<RulePlacement>? = null
         input.adopted?.let { adopted ->
-            val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, from, to), from, to, input.minimumWeight)
+            val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, from, to), from, to, input.minimumWeight, quantities)
             val cursor = replay(model, input.history, input.startMillis)
             val among = firstAmong(input, model)
             if (ScheduleOptimizer(model).isLegalContinuation(cursor, adoptedRuns(model, adopted, input.startMillis), model.uAt(emitEnd), among)) {
@@ -366,11 +370,11 @@ internal object ScheduleFill {
 
         // The rules already repeat: unroll them, if nothing they did not see has changed.
         val cycle = input.cycle
-        if (cycle != null && adoptedSeed == null && cycle.ruleStateHash == ruleStateHash && input.forcedFirst == null &&
+        if (cycle != null && adoptedSeed == null && input.quantities.isEmpty() && cycle.ruleStateHash == ruleStateHash && input.forcedFirst == null &&
             input.refusedFirst == null && linePoints(input).isEmpty() && cycle.anchorMillis <= input.startMillis
         ) {
             val modelFrom = minOf(from, cycle.anchorMillis)
-            val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, modelFrom, to), modelFrom, to, input.minimumWeight)
+            val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, modelFrom, to), modelFrom, to, input.minimumWeight, quantities)
             val unrolled = unroll(model, cycle, model.uAt(input.startMillis), model.uAt(emitEnd))
             if (unrolled != null) {
                 emit(model, unrolled.first, raw, model.uAt(emitEnd))
@@ -381,7 +385,7 @@ internal object ScheduleFill {
 
         if (input.unrollOnly) return Result(emptyList(), input.cycle)
 
-        val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, from, to), from, to, input.minimumWeight)
+        val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, from, to), from, to, input.minimumWeight, quantities)
         val cursor = replay(model, input.history, input.startMillis)
         val forcedFirst = input.forcedFirst?.let { model.indexOf[it] } ?: -1
         val refusedFirst = input.refusedFirst?.let { model.indexOf[it] } ?: -1
@@ -389,7 +393,9 @@ internal object ScheduleFill {
         // Past the limit the rules may not grow: the search stops there, and what lies beyond is the repetition —
         // exact when the runs repeat, the closest approximate one when they do not.
         val limit = input.repeatBeyondMillis
-        val approximate = limit != null && emitEnd >= limit
+        // § *Quantities by a date*: the search reaches the end of every quantity — a repetition unrolled before it would
+        // not keep it.
+        val approximate = limit != null && emitEnd >= limit && input.quantities.none { it.toMillis > limit }
         val searchUntil = if (approximate) model.uAt(limit!!) else model.uEnd
         val emitU = model.uAt(emitEnd)
         val engineSeed = ruleEngineSeed(input, firstOnly, among)
@@ -426,6 +432,19 @@ internal object ScheduleFill {
         emit(model, settled.first, raw, emitU)
         val laid = group(raw)
         return Result(laid, settled.second, plan.report, plan.cost, idleSpans(model, laid, input.startMillis, emitEnd))
+    }
+
+    /**
+     * [Input.quantities] counted from [Input.startMillis]: a fill that starts after the now-line (an extension keeps a
+     * head) adds what its [Input.history] served the quantity's tasks between the instant it was counted from and here.
+     */
+    private fun quantitiesAt(input: Input): List<PlanQuantity> = input.quantities.map { q ->
+        val from = maxOf(q.fromMillis, q.countFromMillis)
+        val until = minOf(input.startMillis, q.toMillis)
+        val extra =
+            if (until <= from) 0L
+            else input.history.filter { it.taskId in q.members }.sumOf { (minOf(it.endMillis, until) - maxOf(it.startMillis, from)).coerceAtLeast(0L) }
+        q.copy(countFromMillis = maxOf(q.countFromMillis, input.startMillis), servedMillis = q.servedMillis + extra)
     }
 
     /**
@@ -525,7 +544,7 @@ internal object ScheduleFill {
             val tasks = ruleStateAt(x)
             val idx = tasks.indexOfFirst { it.id == taskId }
             if (idx < 0) return true
-            val probe = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, model.fromMillis, model.toMillis), model.fromMillis, model.toMillis, input.minimumWeight)
+            val probe = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, model.fromMillis, model.toMillis), model.fromMillis, model.toMillis, input.minimumWeight, quantitiesAt(input))
             val at = replay(probe, input.history + prefixHistory + PlanBlock(taskId, runStart, x), x)
             if (!probe.permitted(idx, at.u)) return true
             val eval = ScheduleOptimizer(probe).evaluate(at, probe.uEnd) ?: return false

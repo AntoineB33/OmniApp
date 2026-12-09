@@ -18,19 +18,15 @@ import org.example.project.scheduler.state.SchedulerState
  * `docs/scheduler/`'s syntax has no total over a stretch ("E for ≥ d" is ONE continuous run), so this form is the app's,
  * said in `docs/user-rules.md`, read here before the rest goes to the formal engine ([withoutTotals]).
  *
- * What it requires is what the other rules' outputs are: pre-placed blocks of the generated script, laid again at every
- * plan, never stored ([UserRules.outputs]). The time counted is the line as it IS — what was lived behind the chip, and
- * the user's own blocks ahead (their edits win, R96); the plan's own runs are not counted, so a pass reading the last
- * pass's plan cannot take back what it laid. What is missing is spread over the free time of the stretch ahead of the
- * chip — where a task of the set may run (its resilience to every period there above 0) and no block of the user's
- * stands — in proportion to it, in pieces of at least [MIN_PIECE_MILLIS], each a task of the set in turn (leaves).
+ * What it requires is a **constraint of the search** (`docs/scheduler_score.md` § *Quantities by a date*,
+ * [quantitiesOf] → [ScoreModel.quantities]): the big scheduler and the instant one only ever choose continuations that
+ * keep it where it can be kept — where its slack is spent, the set's tasks alone may run — and its target is raised to
+ * what is missing over the time left, so the score spreads it where the other goals want it. The plan's own runs, the
+ * user's blocks and the lived past all count; nothing is laid beside the score.
  */
 object TimeTotals {
     /** One total: at least [amountMillis] of [elements] (an "or") over `[fromMillis, toMillis)`. */
     data class Total(val amountMillis: Long, val elements: List<String>, val fromMillis: Long, val toMillis: Long, val line: String)
-
-    /** The smallest piece a total lays: less is a block nobody could work in. */
-    const val MIN_PIECE_MILLIS: Long = 30L * 60 * 1000
 
     private val LINE = Regex("""^-?\s*at\s+least\s+(\S+)\s+of\s+(.+?)\s+on\s+\[\s*([^,\]]+?)\s*,\s*([^,\]]+?)\s*[\])]\s*$""", RegexOption.IGNORE_CASE)
     private val DURATION_PART = Regex("""(\d+(?:\.\d+)?)\s*(h|min|s)""")
@@ -122,17 +118,6 @@ object TimeTotals {
         return out
     }
 
-    private fun subtract(from: List<Pair<Long, Long>>, cut: List<Pair<Long, Long>>): List<Pair<Long, Long>> {
-        var out = from
-        for ((a, b) in union(cut)) {
-            out = out.flatMap { (s, e) ->
-                if (b <= s || a >= e) listOf(s to e)
-                else listOfNotNull((s to a).takeIf { a > s }, (b to e).takeIf { e > b })
-            }
-        }
-        return out
-    }
-
     /**
      * The tasks [total] is about: each element's ([UserRules.tasksOfElement]) and every task under them — a task with
      * sub-tasks is done by doing them (only a leaf is ever on the line), so its total counts and lays its sub-tree.
@@ -141,136 +126,42 @@ object TimeTotals {
         total.elements.flatMap { UserRules.tasksOfElement(state, it) }
             .flatMapTo(LinkedHashSet()) { listOf(it) + SchedulerDomain.structuralSubtreeTaskIds(state, it) }
 
-    /** The names on the line that count for [total]: its elements, and the titles of its [memberTasks]. */
-    private fun namesOf(state: SchedulerState, total: Total): Set<String> =
-        total.elements.toSet() + memberTasks(state, total).mapNotNull { state.tasks[it]?.title }
-
-    /** How much of [total] the line [items] already holds: lived behind [nowMillis], the user's blocks ahead. */
-    fun heldMillis(state: SchedulerState, total: Total, items: List<UserRules.Item>, nowMillis: Long): Long {
-        val names = namesOf(state, total)
-        val spans = items.filter { it.present && it.element in names && (it.startMillis < nowMillis || it.usersEdit) }
-            .mapNotNull { item ->
-                // Behind the chip the line as lived; ahead, only the user's own blocks (the plan's runs are not counted).
-                val end = if (item.usersEdit) item.endMillis else minOf(item.endMillis, nowMillis)
-                val a = maxOf(item.startMillis, total.fromMillis)
-                val b = minOf(end, total.toMillis)
-                (a to b).takeIf { b > a }
-            }
-        return union(spans).sumOf { it.second - it.first }
+    /**
+     * The totals of [state]'s rules as the constraints the plan keeps (`docs/scheduler_score.md` § *Quantities by a
+     * date*, [ScoreModel.quantities]): each one's tasks (the leaves of [memberTasks]: only a leaf is ever on the line),
+     * counted from [nowMillis], with what the lived line gave them behind it. A total whose stretch is past is kept
+     * already (`docs/scheduler/consequences.md`: an interval in the past satisfies the constraints) and is not passed.
+     */
+    fun quantitiesOf(state: SchedulerState, nowMillis: Long, tz: TimeZone = TimeZone.currentSystemDefault()): List<PlanQuantity> {
+        if (state.userRules.isBlank()) return emptyList()
+        val totals = runCatching { totalsOf(state.userRules, tz) }.getOrDefault(emptyList())
+        return totals.mapNotNull { total ->
+            if (total.toMillis <= nowMillis) return@mapNotNull null
+            val members = memberTasks(state, total).filterTo(LinkedHashSet()) { SchedulerDomain.isLeafTask(state, it) }
+            if (members.isEmpty()) return@mapNotNull null
+            val until = minOf(nowMillis, total.toMillis)
+            val lived = union(
+                state.panels.filter { it.taskId in members && it.startEpochMillis < until && it.endEpochMillis > total.fromMillis }
+                    .map { maxOf(it.startEpochMillis, total.fromMillis) to minOf(it.endEpochMillis, until) },
+            ).sumOf { (it.second - it.first).coerceAtLeast(0L) }
+            PlanQuantity(members, total.amountMillis, total.fromMillis, total.toMillis, nowMillis, lived)
+        }
     }
 
     /**
-     * The blocks [total] lays over `[nowMillis, untilMillis)` on the line [items] of [state]: what is missing, spread over
-     * the free time ahead in proportion, each piece a task of the set in turn. As much as fits where less is free.
+     * `docs/scheduler/scheduler_requirements.md`: *"A set of rules that is impossible to satisfy is refused."* The most
+     * [total] can still have at [nowMillis] — what was lived in its stretch, and all of its stretch ahead — when that is
+     * less than it asks; null when it can be met (or its stretch is past: kept already).
      */
-    fun blocksFor(
-        state: SchedulerState,
-        total: Total,
-        items: List<UserRules.Item>,
-        nowMillis: Long,
-        untilMillis: Long,
-        /** What the rules read before this one laid: a block of the set counts, any other is not free. */
-        taken: List<PlanBlock> = emptyList(),
-    ): List<PlanBlock> {
-        val setTasks = memberTasks(state, total)
-        val already = union(
-            taken.filter { it.taskId in setTasks }.map { maxOf(it.startMillis, total.fromMillis) to minOf(it.endMillis, total.toMillis) },
-        ).sumOf { (it.second - it.first).coerceAtLeast(0) }
-        val missing = total.amountMillis - heldMillis(state, total, items, nowMillis) - already
-        if (missing <= 0) return emptyList()
-        val from = maxOf(nowMillis, total.fromMillis)
-        val to = minOf(total.toMillis, untilMillis)
-        if (to <= from) return emptyList()
-        val tasks = memberTasks(state, total).toList()
-            .let { all -> all.filter { SchedulerDomain.isLeafTask(state, it) }.ifEmpty { all } }
-        if (tasks.isEmpty()) return emptyList()
-        val names = namesOf(state, total)
-        // Not free: where the user put a block (one of the set is counted already), and where a task of the set may not run (every one of them: the
-        // first task stands for the set's resilience — they are laid in turn, so a stretch must take each).
-        val others = items.filter { it.present && it.usersEdit && UserRules.kindOfElement(state, it.element) == null }
-            .map { it.startMillis to it.endMillis }
-        val allPeriods = items.filter { it.present }.mapNotNull { item -> UserRules.kindOfElement(state, item.element)?.let { Triple(item.startMillis, item.endMillis, it) } }
-        // The screen breaks are short and every run has them (the break machine lays them inside it): a total is laid
-        // across them, and the time they take is added back ([usefulEnd]) — never a stretch refused because of them.
-        // "inactivity" is where the last pass's plan left nobody ("inactivity" ↔ no Tasks): derived from the plan, it
-        // closes nothing to a total.
-        val (breakPeriods, periods) = allPeriods.filter { it.third != PeriodKinds.INACTIVITY }.partition { it.third in SCREEN_BREAK_KINDS }
-        val breaks = union(breakPeriods.map { it.first to it.second })
-        val refused = items.filter { !it.present && it.element in names }.map { it.startMillis to it.endMillis }
-        val closed = ArrayList<Pair<Long, Long>>()
-        closed += others
-        closed += refused
-        closed += taken.map { it.startMillis to it.endMillis }
-        // The stretches where the periods covering it leave every task of the set a resilience of 0 for one of them.
-        val edges = (periods.flatMap { listOf(it.first, it.second) } + from + to).filter { it in from..to }.distinct().sorted()
-        for (i in 0 until edges.size - 1) {
-            val a = edges[i]
-            val b = edges[i + 1]
-            val mid = a + (b - a) / 2
-            val kinds = periods.filter { it.first <= mid && mid < it.second }.map { it.third }
-            if (kinds.isEmpty()) continue
-            val anyMay = tasks.any { id -> PeriodKinds.multiplier(state.tasks[id]?.resilience.orEmpty(), kinds, id) > 0.0 }
-            if (!anyMay) closed += a to b
-        }
-        // The time a task may work in `[a, b)`: less the screen breaks in it.
-        fun useful(a: Long, b: Long): Long =
-            (b - a) - breaks.sumOf { (s, e) -> (minOf(e, b) - maxOf(s, a)).coerceAtLeast(0) }
-        // Where, from [a], [want] of useful time is reached (at most [b]).
-        fun usefulEnd(a: Long, b: Long, want: Long): Long {
-            var at = a
-            var left = want
-            for ((s, e) in breaks) {
-                if (e <= at) continue
-                if (s >= b) break
-                val run = minOf(s, b) - at
-                if (run >= left) return at + left
-                if (run > 0) left -= run
-                at = maxOf(at, minOf(e, b))
-                if (at >= b) return b
-            }
-            return minOf(b, at + left)
-        }
-        val free = subtract(listOf(from to to), closed).filter { useful(it.first, it.second) >= minOf(MIN_PIECE_MILLIS, missing) }
-        val freeTotal = free.sumOf { useful(it.first, it.second) }
-        if (freeTotal <= 0) return emptyList()
-        val out = ArrayList<PlanBlock>()
-        var turn = 0
-        var laid = 0L
-        fun lay(a: Long, b: Long) {
-            if (b <= a) return
-            out += PlanBlock(tasks[turn % tasks.size], a, b)
-            laid += useful(a, b)
-            turn++
-        }
-        if (freeTotal <= missing) {
-            free.forEach { (a, b) -> lay(a, b) }
-            return out
-        }
-        // In proportion: each free stretch its share of what is missing, carried forward until a piece is worth laying.
-        val piece = minOf(MIN_PIECE_MILLIS, missing)
-        var owed = 0.0
-        for ((index, span) in free.withIndex()) {
-            val (a, b) = span
-            owed += useful(a, b).toDouble() * missing / freeTotal
-            val last = index == free.lastIndex
-            if (owed < piece && !last) continue
-            val want = minOf(if (last) missing - laid else owed.toLong(), missing - laid)
-            if (want <= 0) continue
-            val before = laid
-            lay(a, usefulEnd(a, b, want))
-            owed -= (laid - before)
-        }
-        // What the last stretches could not hold: the earliest free time left.
-        if (laid < missing) {
-            val left = subtract(free, out.map { it.startMillis to it.endMillis })
-            for ((a, b) in left) {
-                if (laid >= missing) break
-                lay(a, usefulEnd(a, b, missing - laid))
-            }
-        }
-        return out.sortedBy { it.startMillis }
+    fun mostReachable(state: SchedulerState, total: Total, nowMillis: Long): Long? {
+        if (total.toMillis <= nowMillis) return null
+        val members = memberTasks(state, total)
+        val until = minOf(nowMillis, total.toMillis)
+        val lived = union(
+            state.panels.filter { it.taskId in members && it.startEpochMillis < until && it.endEpochMillis > total.fromMillis }
+                .map { maxOf(it.startEpochMillis, total.fromMillis) to minOf(it.endEpochMillis, until) },
+        ).sumOf { (it.second - it.first).coerceAtLeast(0L) }
+        val most = lived + (total.toMillis - maxOf(nowMillis, total.fromMillis)).coerceAtLeast(0L)
+        return most.takeIf { it < total.amountMillis }
     }
-
-    /** The screen breaks' kinds: laid inside any run, never a reason to refuse a stretch to a total. */
-    private val SCREEN_BREAK_KINDS: Set<String> = setOf(PeriodKinds.BREAK_20S, PeriodKinds.BREAK_5MIN, PeriodKinds.BREAK_15MIN)
 }

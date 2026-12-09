@@ -6,7 +6,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.datetime.TimeZone
-import org.example.project.scheduler.domain.PeriodKinds
+
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.domain.TaskTreesAsTasks
 import org.example.project.scheduler.domain.TimeTotals
@@ -67,68 +67,54 @@ class TimeTotalsTest {
     }
 
     @Test
-    fun what_is_missing_is_laid_ahead_spread_over_the_free_time_by_the_tasks_in_turn() {
-        val s = account()
-        val total = TimeTotals.parse("- at least 15h of \"A\" on [2026-12-09 00:00, 2026-12-13 00:00]", tz).getOrThrow()
-        val now = at("2026-12-10 00:00")
-        // 3 h of Read lived yesterday, 2 h of Write put on the calendar by the user tomorrow, nights of sleep in between.
-        val items = buildList {
-            add(UserRules.Item("A", at("2026-12-09 09:00"), at("2026-12-09 12:00"), usersEdit = false))
-            add(UserRules.Item("A", at("2026-12-11 10:00"), at("2026-12-11 12:00"), usersEdit = true))
-            add(UserRules.Item("Gym", at("2026-12-10 08:00"), at("2026-12-10 09:00"), usersEdit = true))
-            for (day in 10..12) add(UserRules.Item(PeriodKinds.SLEEP, at("2026-12-$day 00:00"), at("2026-12-$day 08:00"), usersEdit = false))
-            // The plan's own run is not counted.
-            add(UserRules.Item("A", at("2026-12-10 10:00"), at("2026-12-10 20:00"), usersEdit = false))
-        }
-        assertEquals(5 * hour, TimeTotals.heldMillis(s, total, items, now))
-        val blocks = TimeTotals.blocksFor(s, total, items, now, at("2026-12-20 00:00"))
-        assertEquals(10 * hour, blocks.sumOf { it.endMillis - it.startMillis }, "15 h less the 5 held")
-        val a = UserRules.tasksOfElement(s, "A").toSet()
-        assertTrue(blocks.all { it.taskId in a })
-        assertEquals(a, blocks.map { it.taskId }.toSet(), "the tasks of A in turn")
-        for (b in blocks) {
-            assertTrue(b.startMillis >= now && b.endMillis <= at("2026-12-13 00:00"))
-            for (day in 10..12) assertTrue(b.endMillis <= at("2026-12-$day 00:00") || b.startMillis >= at("2026-12-$day 08:00"), "not in a night: $b")
-            assertTrue(b.endMillis <= at("2026-12-10 08:00") || b.startMillis >= at("2026-12-10 09:00"), "not over the user's Gym")
-            assertTrue(b.endMillis <= at("2026-12-11 10:00") || b.startMillis >= at("2026-12-11 12:00"), "not over the user's Write")
-        }
-        assertTrue(blocks.any { it.startMillis >= at("2026-12-12 08:00") }, "spread to the last day, not all at once")
+    fun a_total_is_a_constraint_of_the_plan_over_its_leaves() {
+        val s = r(account(), SchedulerIntent.SetUserRules("- at least 15h of \"A\" on [2026-12-09 00:00, 2026-12-13 00:00]"))
+        val q = TimeTotals.quantitiesOf(s, at("2026-12-10 00:00"), tz).single()
+        assertEquals(UserRules.tasksOfElement(s, "A").toSet(), q.members, "Read and Write")
+        assertEquals(15 * hour, q.amountMillis)
+        assertEquals(at("2026-12-10 00:00"), q.countFromMillis, "counted from the now-line")
+        assertEquals(0L, q.servedMillis, "nothing lived yet")
+        // Past its end it is kept already: nothing to plan.
+        assertEquals(emptyList(), TimeTotals.quantitiesOf(s, at("2026-12-14 00:00"), tz))
+        // The rules lay no block for it any more: the search keeps it.
+        assertEquals(emptyList(), UserRules.outputs(s, emptyList(), at("2026-12-10 00:00"), at("2026-12-12 00:00"), 0).blocks)
     }
 
     @Test
-    fun a_total_over_a_task_with_sub_tasks_counts_and_lays_its_sub_tree() {
+    fun a_total_over_a_task_with_sub_tasks_is_over_its_leaves() {
         val s = account()
         val leaves = listOf("Read", "Write", "Gym").map { s.titleToTaskIds[it]!!.single() }
         val tree = s.tasks.values.filter { t -> t.id !in leaves && org.example.project.scheduler.domain.SchedulerDomain.structuralSubtreeTaskIds(s, t.id).containsAll(leaves) }
             .minBy { org.example.project.scheduler.domain.SchedulerDomain.structuralSubtreeTaskIds(s, it.id).size }
-        val total = TimeTotals.parse("- at least 3h of \"${tree.title}\" on [2026-12-09 00:00, 2026-12-13 00:00]", tz).getOrThrow()
-        // Only a leaf is ever on the line: an hour of Gym lived is an hour of the tree's.
-        val items = listOf(UserRules.Item("Gym", at("2026-12-09 09:00"), at("2026-12-09 10:00"), usersEdit = false))
-        assertEquals(hour, TimeTotals.heldMillis(s, total, items, at("2026-12-10 00:00")))
-        val blocks = TimeTotals.blocksFor(s, total, items, at("2026-12-10 00:00"), at("2026-12-20 00:00"))
-        assertEquals(2 * hour, blocks.sumOf { it.endMillis - it.startMillis })
-        assertTrue(blocks.none { it.taskId == tree.id }, "the parent itself is never laid")
+        val ruled = r(s, SchedulerIntent.SetUserRules("- at least 3h of \"${tree.title}\" on [2026-12-09 00:00, 2026-12-13 00:00]"))
+        val q = TimeTotals.quantitiesOf(ruled, at("2026-12-10 00:00"), tz).single()
+        assertEquals(leaves.toSet(), q.members, "only a leaf is ever on the line: the parent is not one of them")
     }
 
     @Test
-    fun what_is_already_held_lays_nothing() {
+    fun a_total_that_can_no_longer_be_met_is_refused_when_added() {
+        val zone = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+        try {
         val s = account()
-        val total = TimeTotals.parse("- at least 2h of \"A\" on [2026-12-09 00:00, 2026-12-13 00:00]", tz).getOrThrow()
-        val items = listOf(UserRules.Item("Read", at("2026-12-09 09:00"), at("2026-12-09 12:00"), usersEdit = false))
-        val held = TimeTotals.parse("- at least 2h of \"Read\" on [2026-12-09 00:00, 2026-12-13 00:00]", tz).getOrThrow()
-        assertEquals(emptyList(), TimeTotals.blocksFor(s, held, items, at("2026-12-10 00:00"), at("2026-12-20 00:00")))
-        assertEquals(2 * hour, TimeTotals.blocksFor(s, total, emptyList(), at("2026-12-10 00:00"), at("2026-12-20 00:00")).sumOf { it.endMillis - it.startMillis })
+        val now = at("2026-12-10 23:00")
+        // One hour left of the stretch, five asked, nothing lived.
+        assertNotNull(UserRules.check(s, "- at least 5h of \"A\" on [2026-12-10 00:00, 2026-12-11 00:00]", now))
+        assertNull(UserRules.check(s, "- at least 1h of \"A\" on [2026-12-10 00:00, 2026-12-11 00:00]", now))
+        // Already in the rules, time made it impossible: kept, the plan gives it what it can.
+        val kept = "- at least 5h of \"A\" on [2026-12-10 00:00, 2026-12-11 00:00]\n"
+        assertNull(UserRules.check(s.copy(userRules = kept), kept + "- \"Gym\" → \"Read\" on [l, l + 1h]", now))
+        } finally {
+            java.util.TimeZone.setDefault(zone)
+        }
     }
 
     @Test
-    fun the_rules_outputs_carry_the_blocks_and_the_form_writes_one_line() {
+    fun the_form_writes_one_line_and_a_refused_one_changes_nothing() {
         var s = account()
         val line = TimeTotals.lineOf(4 * hour, listOf("A"), at("2026-12-10 00:00"), at("2026-12-11 00:00"), tz)
         s = r(s, SchedulerIntent.SetUserRules(line))
         assertEquals(line + "\n", s.userRules)
-        val out = UserRules.outputs(s, emptyList(), at("2026-12-10 00:00"), at("2026-12-12 00:00"), 0)
-        assertEquals(4 * hour, out.blocks.sumOf { it.endMillis - it.startMillis })
-        // A refused line leaves the rules as they were, and says why.
         val refused = r(s, SchedulerIntent.SetUserRules(s.userRules + "- at least 30h of \"A\" on [2026-12-10 00:00, 2026-12-11 00:00]"))
         assertEquals(s.userRules, refused.userRules)
         assertNotNull(refused.categoryRuleError)

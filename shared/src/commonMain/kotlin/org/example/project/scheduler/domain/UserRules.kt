@@ -88,7 +88,7 @@ object UserRules {
      * R71: null when the app takes [text] for [state]'s rules, else why it refuses it. The message is what the notice
      * tells the user.
      */
-    fun check(state: SchedulerState, text: String): String? {
+    fun check(state: SchedulerState, text: String, nowMillis: Long? = null): String? {
         if (text.isBlank()) return null
         // The totals of time ([TimeTotals], `docs/user-rules.md`): the app's lines, read before the formal ones.
         val totals =
@@ -97,6 +97,17 @@ object UserRules {
             } catch (e: IllegalArgumentException) {
                 return "These rules are refused: ${e.message}"
             }
+        // A total added that can no longer be met is refused (R: "a set of rules that is impossible to satisfy is
+        // refused"); one already in the rules that time made impossible is not: the plan gives it all it can.
+        if (nowMillis != null) {
+            val kept = state.userRules.lines().map { it.trim() }.toSet()
+            for (t in totals) {
+                if (t.line.trim() in kept) continue
+                val most = TimeTotals.mostReachable(state, t, nowMillis) ?: continue
+                return "These rules are refused: at most ${TimeTotals.formatDuration(most)} of ${t.elements.joinToString(" or ")} " +
+                    "can still be had before its end, not ${TimeTotals.formatDuration(t.amountMillis)}."
+            }
+        }
         // The goals ([UserGoals], `docs/user-rules.md` § *Goals*): their own line, read by the score.
         val goals =
             try {
@@ -171,12 +182,8 @@ object UserRules {
         val out =
             try {
                 val formal = UserGoals.withoutGoals(TimeTotals.withoutTotals(text))
-                val ruled = if (formal.isBlank()) Outputs() else evaluate(state, parse(state, formal), items, nowMillis, untilMillis, mode)
-                // The totals of time: what is missing of each, laid as pre-placed blocks ([TimeTotals.blocksFor]).
-                val totals = TimeTotals.totalsOf(text, kotlinx.datetime.TimeZone.currentSystemDefault())
-                if (totals.isEmpty()) ruled
-                // Each in turn, on what the rules before it laid: two totals never lay one stretch twice.
-                else ruled.copy(blocks = totals.fold(ruled.blocks) { laid, t -> laid + TimeTotals.blocksFor(state, t, items, nowMillis, untilMillis, laid) })
+                // The totals of time are the plan's constraints, kept by the search itself ([TimeTotals.quantitiesOf]).
+                if (formal.isBlank()) Outputs() else evaluate(state, parse(state, formal), items, nowMillis, untilMillis, mode)
             } catch (e: IllegalArgumentException) {
                 org.example.project.scheduler.platform.Diagnostics.log("user rules: not evaluated on this line: ${e.message}")
                 Outputs()

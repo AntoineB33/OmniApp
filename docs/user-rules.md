@@ -25,20 +25,26 @@ nor names an absolute instant (C23: where 0 is is not defined), so both are said
 - **Written by a form**, so a new user never types it: a task's actions › How long it takes › **At least this much
   time between two dates**, and a category's own actions, same name. Several tasks or categories added together make
   one total over all of them. The totals already naming them are listed there, each with its ✕.
-- **Refused** (R71) when it does not read, ends before it starts, or asks for more than the stretch holds.
-- **What counts**: the line as it is — what was lived behind the now-line chip, and the user's own blocks ahead. The
-  plan's runs are not counted: a pass reading the last pass's plan cannot take back what it laid.
-- **What it lays** (`TimeTotals.blocksFor`): what is missing, as pre-placed blocks of the generated script (laid again
-  at every plan, never stored — the other rules' outputs are the same), spread over the free time ahead in proportion
-  to it, in pieces of at least 30 min, each a task of the set in turn. Free: no block of the user's, no refusal of the
-  set, and a period there leaves a task of the set a resilience above 0. Where less is free than missing, all of it is
-  laid: the plan does what it can. The screen breaks do not close a stretch (every run has them): a block is laid across
-  them and lengthened by the time they take. Nor does "inactivity", which is only where the last pass left nobody.
-- Read by the planner's fill (the big scheduler and the instant one's plan): the break machine places no task.
-- **A total over a task** counts and lays the task and every task under it: only a leaf is ever on the line.
-- **Drawn as the plan's own runs**: the fill counts the blocks the rules require as pre-placed and emits a panel for
-  each (`fillScheduleUninstrumented`'s `generated`). Before 2026-12-09 it counted them and drew none, so a formal rule
-  placing a task (`"gym" → "Work" on [l, l + 1h]`) was planned around but never shown.
+- **Refused** (R71) when it does not read, ends before it starts, asks for more than the stretch holds, or — added at
+  a now-line that leaves it too little — asks for more than what was lived in it and all of it still ahead
+  (`TimeTotals.mostReachable`; the requirements: *a set of rules that is impossible to satisfy is refused*). A total
+  already in the rules that time made impossible is kept: the plan gives it all it can.
+- **A constraint of the search** (`TimeTotals.quantitiesOf` → `ScoreModel.quantities`, `docs/scheduler_score.md`
+  § *Quantities by a date*), read by both schedulers — the big one's every pass (rollout, exhaustive search, improver,
+  the seeds, the platform solver) and the instant one. Its **slack** at an instant is the time still available to its
+  tasks before its end minus the time still missing; where it is spent, only its tasks may be chosen, and another
+  task's run never spends more than it. So every continuation offered keeps it wherever it can be kept, and nothing is
+  laid beside the score.
+- **What counts**: everything its tasks have in the stretch — the lived line behind the now-line, the user's blocks,
+  and the plan's own runs. So the set gets what it asks, not that plus what its share would have given anyway.
+- **Where it goes**: its target is raised to *what is missing over what is available* across the stretch, so the score
+  spreads it among everything else it weighs (the percentages, the minimum times, the user's goals) instead of leaving
+  it to the end.
+- The break machine places no task.
+- **A total over a task** counts the task and every task under it: only a leaf is ever on the line.
+- **A formal rule's blocks are drawn as the plan's own runs**: the fill counts the blocks the rules require as
+  pre-placed and emits a panel for each (`fillScheduleUninstrumented`'s `generated`). Before 2026-12-09 it counted them
+  and drew none, so a formal rule placing a task (`"gym" → "Work" on [l, l + 1h]`) was planned around but never shown.
 
 ## Goals
 

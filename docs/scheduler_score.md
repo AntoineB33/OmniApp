@@ -6,8 +6,8 @@ requirement: it only fixes what "best" means. Every § below names a section of 
 
 **Implemented in part (2026-11-08).** `ScoreModel` now scores each task's own compensation length $\lambda_i$, the
 rare tasks discounted over their own $\tau_i$ (and $\Theta$ over the ordinary ones), and reads each task's past back to
-$4 \max \lambda_i$ (still under the 90-day cap of § *How far back*). Not yet: the maximum execution time, the quantities
-by a date, the formulas (each needs a field of the task the account does not hold yet), the rare tasks placed on the
+$4 \max \lambda_i$ (still under the 90-day cap of § *How far back*). Not yet: the maximum execution time, the
+formulas (each needs a field of the task the account does not hold yet), the rare tasks placed on the
 cycle in closed form, and the past beyond the cap. line_manager's score (`tests/cross_score_cases.py` there) agrees with
 `ScoreModel` within 0.7 % on 60 cases with tasks from 20 minutes to 1100 hours of period.
 
@@ -252,6 +252,31 @@ A quantity $k$ of task $i$ asks for $Q_k$ minutes of presence within $[a_k, b_k]
   past: the time it took is not read as a surplus afterwards. Removing it after $b_k$ re-reads that past at the
   nominal share (the rule for a change of rule state), and the task then waits a while, as after any surplus.
 
+
+**Implemented 2026-12-09** (`PlanQuantity`, `ScoreModel.quantities`; user: *"ultra-optimized schedulers even if I
+want to add the constraint that some tasks must appear at least some time in an interval"*). A quantity is over a SET
+of tasks (the user's rules' totals, `docs/user-rules.md`): its presence is the sum of theirs. How the search reads it:
+
+* **$D$ first, as a constraint of the search.** At a cursor $u$, the **slack** is $A_k(u) - R_k(u)$. Where it is spent
+  (at most 0) and a task of the set may run, only the set's tasks are candidates (`choicesAt`/`candidatesAt` of a
+  cursor); elsewhere a run of another task ends where it would spend the slack (`runLimit` of a cursor). Every pass
+  builds or checks its continuations through these: the rollout and its base policy, the lookahead, the exhaustive
+  search, the seeds and the platform solver's answers (`legalPrefix`), the instant schedule. The improver takes no move
+  that raises $D$ and takes one that lowers it by a second or more whatever $J$ does. So of two continuations the
+  search compares, both have the smallest $D$ the constraints allow — 0 wherever the quantity can be met — and $J$
+  alone decides between them, which is the order $(D, J)$ asks for.
+* **The raised target** is read from the plan's start $x$: $g_k = (R_k(x) - P_k)/(A_k(x) - P_k)$ over the pieces the
+  scheduler decides in $[\max(a_k, x), b_k]$, with $P_k$ the time the set's own pre-placed blocks give there. Served at
+  $g_k$, the set keeps $R_k(t)/A_k(t) = g_k$ all along, so the static value is the path's value on the plan the target
+  asks for. The set's targets share the raise as they share their own (evenly where none has one); the others are
+  scaled to make room, before compensation.
+* $A_k$ counts the schedulable time of the stretch where a task of the set may run, the set's pre-placed blocks
+  included; the part of $[a_k, b_k]$ past the model's end counts whole (the next plan keeps it). $S_k$ counts the
+  lived line behind $x$, then every run of the set the continuation has, pre-placed or decided.
+* A quantity reaching past the repetition limit makes the search reach its end: a repetition unrolled before $b_k$
+  would not keep it.
+* Not yet: the raise over the part of $[a_k, b_k]$ behind $x$ (the bullet above on a past interval). The lag reads the
+  set's time there as a surplus, so after a quantity the set waits a while, as after any surplus.
 ## The user's goals *(2026-12-09)*
 
 User: *"The user can customize as much as they want the optimization goals and the constraints of the scheduler."* A

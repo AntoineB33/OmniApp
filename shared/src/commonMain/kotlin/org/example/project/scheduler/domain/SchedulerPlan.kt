@@ -44,6 +44,22 @@ data class PlanTask(
     fun resilienceFor(kind: String): Double = PeriodKinds.resilienceFor(resilience, kind, id)
 }
 
+/**
+ * `docs/scheduler_score.md` § *Quantities by a date*, user 2026-12-09 (*"a set of tasks must appear at least 15h in a
+ * specific time interval"*): the tasks of [members] together must have [amountMillis] of presence within
+ * `[fromMillis, toMillis]` — a constraint of the plan, kept by the search itself ([ScoreModel]'s slack), never laid
+ * beside it. [servedMillis] is what they had in `[fromMillis, countFromMillis)`, before the instant the plan counts
+ * from (the now-line, or a fill's start): what the plan runs from there on is counted by the search.
+ */
+data class PlanQuantity(
+    val members: Set<TaskId>,
+    val amountMillis: Long,
+    val fromMillis: Long,
+    val toMillis: Long,
+    val countFromMillis: Long,
+    val servedMillis: Long,
+)
+
 /** A pre-placed piece of timeline. [taskId] `null` = owned by nobody, so it excludes everyone equally. */
 data class PlanBlock(val taskId: TaskId?, val startMillis: Long, val endMillis: Long) {
     val durationMillis: Long get() = endMillis - startMillis

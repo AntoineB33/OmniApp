@@ -140,6 +140,8 @@ class UserRulesTest {
         val with = readIn(planned(ruled), now, until)
         assertTrue(without < 8 * h, "the test means something: Read had ${without / 60_000} min without the rule")
         assertTrue(with >= 8 * h, "Read has ${with / 60_000} min of the 480 the rule asks")
+        // The search keeps it, nothing laid beside it: what the plan gives on its own counts, so no more than asked.
+        assertTrue(with <= 9 * h, "Read has ${with / 60_000} min: more than the 480 asked and a run's rounding")
     }
 
     @Test

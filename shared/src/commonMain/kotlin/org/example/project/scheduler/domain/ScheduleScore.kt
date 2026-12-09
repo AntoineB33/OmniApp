@@ -45,6 +45,14 @@ class ScoreModel(
      * definition derives, 0 follows the percentages alone).
      */
     val minimumWeight: Double = 1.0,
+    /**
+     * `docs/scheduler_score.md` § *Quantities by a date*: the totals of presence the plan must keep ([PlanQuantity]).
+     * A **constraint of the search**: where one's slack is spent, only its tasks may be chosen ([choicesAt] of a cursor),
+     * and another task's run never spends more than its slack ([runLimit] of a cursor) — so every continuation the
+     * search, the improver, a seed or a solver offers keeps it wherever it can be kept. Its target is raised to what is
+     * missing over the time left ([initQuantities]), so the score spreads it instead of leaving it to the end.
+     */
+    val quantities: List<PlanQuantity> = emptyList(),
 ) {
     val n: Int = tasks.size
     val indexOf: Map<TaskId, Int> = tasks.withIndex().associate { (i, t) -> t.id to i }
@@ -95,6 +103,20 @@ class ScoreModel(
 
     /** The cursor's goal slots: `n` where a goal is, none where none is — an account without goals carries nothing more. */
     private val goalSlots: Int = if (goalWeight.any { it > 0.0 }) n else 0
+
+    // --- § *Quantities by a date*: set by [initQuantities], once the pieces are cut.
+    /** How many quantities the plan keeps. */
+    val qCount: Int = quantities.size
+    /** Whether task `i` is one of quantity `k`'s. */
+    private val qMember: Array<BooleanArray> =
+        Array(qCount) { k -> BooleanArray(n) { i -> tasks[i].id in quantities[k].members } }
+    /** Where each quantity is counted on the schedulable clock: from `max(a, countFrom)` to `b`. */
+    private val qFromU = DoubleArray(qCount)
+    private val qToU = DoubleArray(qCount)
+    /** The wall time of `[a, b]` past the model's end: counted as available, the next plan's to keep. */
+    private val qBeyond = DoubleArray(qCount)
+    /** `∫` of quantity `k`'s availability up to each piece's start: where one of its tasks may run. */
+    private var qAvail: Array<DoubleArray> = emptyArray()
 
     /** The tasks a run of [i] also serves (§ *Sets of tasks*) — empty for [IDLE] and for a task with no set. */
     fun creditTargetsOf(i: Int): IntArray = if (i >= 0) creditTargets[i] else IntArray(0)
@@ -198,6 +220,7 @@ class ScoreModel(
         val edgeSet = HashSet<Long>()
         edgeSet += fromMillis
         edgeSet += toMillis
+        for (q in quantities) for (e in longArrayOf(q.fromMillis, q.countFromMillis, q.toMillis)) if (e in fromMillis..toMillis) edgeSet += e
         for (b in blocks) {
             if (b.startMillis in fromMillis..toMillis) edgeSet += b.startMillis
             if (b.endMillis in fromMillis..toMillis) edgeSet += b.endMillis
@@ -212,6 +235,8 @@ class ScoreModel(
         val sortedBlocks = blocks.filter { it.endMillis > it.startMillis }.sortedBy { it.startMillis }
         val segMult = ArrayList<DoubleArray>(segCount)
         val segFixed = IntArray(segCount)
+        // The quantities each segment lies in: a piece never spans one's edge (its target is raised inside it).
+        val segQ = LongArray(segCount)
         wallFixed = segFixed
         wallStart = LongArray(segCount)
         wallEnd = LongArray(segCount)
@@ -252,6 +277,12 @@ class ScoreModel(
             }
             segMult += mult
             segFixed[s] = fixed
+            var mask = 0L
+            for (k in 0 until minOf(quantities.size, 63)) {
+                val q = quantities[k]
+                if (a >= maxOf(q.fromMillis, q.countFromMillis) && a < q.toMillis) mask = mask or (1L shl k)
+            }
+            segQ[s] = mask
             wallSchedulable[s] = fixed != NOBODY && mult.any { it > 0.0 }
         }
 
@@ -260,19 +291,21 @@ class ScoreModel(
         val pLen = ArrayList<Double>()
         val pMult = ArrayList<DoubleArray>()
         val pFixed = ArrayList<Int>()
+        val pQ = ArrayList<Long>()
         var u = 0.0
         for (s in 0 until segCount) {
             wallU0[s] = u
             if (!wallSchedulable[s]) continue
             val len = (wallEnd[s] - wallStart[s]).toDouble()
             val last = pMult.size - 1
-            if (last >= 0 && pFixed[last] == segFixed[s] && pMult[last].contentEquals(segMult[s])) {
+            if (last >= 0 && pFixed[last] == segFixed[s] && pMult[last].contentEquals(segMult[s]) && pQ[last] == segQ[s]) {
                 pLen[last] = pLen[last] + len
             } else {
                 pStart += u
                 pLen += len
                 pMult += segMult[s]
                 pFixed += segFixed[s]
+                pQ += segQ[s]
             }
             u += len
         }
@@ -284,6 +317,7 @@ class ScoreModel(
         pieceFixed = pFixed.toIntArray()
         pieceNeed = Array(pieceCount) { p -> needOf(pieceMult[p], pieceFixed[p]) }
         pieceShare = Array(pieceCount) { p -> localShares(pieceNeed[p], pieceFixed[p]) }
+        initQuantities()
 
         // --- compensation coefficients
         compA = Array(pieceCount) { DoubleArray(n) }
@@ -588,6 +622,192 @@ class ScoreModel(
         return candidatesAt(u).ifEmpty { listOf(IDLE) }
     }
 
+    // ----- § *Quantities by a date*: the constraint of the search ---------------------------------------
+
+    /** Whether quantity [k]'s tasks may run in piece [p]: one of them may there, or the piece is one of theirs. */
+    private fun qAvailIn(k: Int, p: Int): Boolean {
+        val fixed = pieceFixed[p]
+        if (fixed >= 0) return qMember[k][fixed]
+        val m = pieceMult[p]
+        val member = qMember[k]
+        for (i in 0 until n) if (member[i] && m[i] > 0.0) return true
+        return false
+    }
+
+    /** How much of piece [p] lies in quantity [k]'s counted stretch. */
+    private fun qOverlap(k: Int, p: Int): Double =
+        (minOf(pieceUStart[p] + pieceULen[p], qToU[k]) - maxOf(pieceUStart[p], qFromU[k])).coerceAtLeast(0.0)
+
+    /**
+     * Run once the pieces are cut: each quantity's stretch on the schedulable clock, its availability, and **its target
+     * raised** (§ *Quantities by a date*: `g = R/A`, what is missing spread over what is available) — over the pieces
+     * the scheduler decides, the time the quantity's own pre-placed blocks give taken off both. Its tasks share the
+     * raise as they share their targets (evenly where none has one); every other task is scaled to make room.
+     */
+    private fun initQuantities() {
+        if (qCount == 0) return
+        for (k in 0 until qCount) {
+            val q = quantities[k]
+            val from = maxOf(q.fromMillis, q.countFromMillis)
+            qFromU[k] = uAt(from)
+            qToU[k] = uAt(q.toMillis)
+            qBeyond[k] = (q.toMillis - maxOf(toMillis, from)).coerceAtLeast(0L).toDouble()
+        }
+        qAvail = Array(qCount) { k ->
+            DoubleArray(pieceCount + 1).also { acc ->
+                for (p in 0 until pieceCount) acc[p + 1] = acc[p] + if (qAvailIn(k, p)) qOverlap(k, p) else 0.0
+            }
+        }
+        for (k in 0 until qCount) {
+            val q = quantities[k]
+            var own = 0.0
+            var free = qBeyond[k]
+            for (p in 0 until pieceCount) {
+                val o = qOverlap(k, p)
+                if (o <= 0.0 || !qAvailIn(k, p)) continue
+                if (pieceFixed[p] >= 0) own += o else free += o
+            }
+            if (free <= 0.0) continue
+            val g = ((q.amountMillis - q.servedMillis - own) / free).coerceIn(0.0, 1.0)
+            if (g <= 0.0) continue
+            for (p in 0 until pieceCount) {
+                if (pieceFixed[p] >= 0 || qOverlap(k, p) <= 0.0 || !qAvailIn(k, p)) continue
+                raise(pieceShare[p], pieceMult[p], qMember[k], g)
+            }
+        }
+    }
+
+    /** Raise the share of [member] in [q] to [g] where it is below, scaling everybody else to keep the sum. */
+    private fun raise(q: DoubleArray, mult: DoubleArray, member: BooleanArray, g: Double) {
+        var s = 0.0
+        for (i in 0 until n) if (member[i]) s += q[i]
+        if (s >= g) return
+        if (s > 0.0) {
+            for (i in 0 until n) if (member[i]) q[i] *= g / s
+        } else {
+            val may = (0 until n).count { member[it] && mult[it] > 0.0 }
+            if (may == 0) return
+            for (i in 0 until n) if (member[i] && mult[i] > 0.0) q[i] = g / may
+        }
+        val rest = if (s < 1.0) (1.0 - g) / (1.0 - s) else 0.0
+        for (i in 0 until n) if (!member[i]) q[i] *= rest
+    }
+
+    /** A run of [task] served to [untilU]: what it adds to each quantity it is one of. */
+    private fun countQuantities(cursor: ScoreCursor, task: Int, untilU: Double) {
+        if (cursor.qServed.size < qCount) return
+        for (k in 0 until qCount) {
+            if (!qMember[k][task]) continue
+            val o = minOf(untilU, qToU[k]) - maxOf(cursor.u, qFromU[k])
+            if (o > 0.0) cursor.qServed[k] += o
+        }
+    }
+
+    /** Quantity [k]'s availability from its stretch's start to [u]. */
+    private fun qAvailTo(k: Int, u: Double): Double {
+        if (pieceCount == 0) return 0.0
+        val v = u.coerceIn(0.0, uEnd)
+        val p = pieceAt(v)
+        if (p < 0) return 0.0
+        val acc = qAvail[k]
+        if (!qAvailIn(k, p)) return acc[p]
+        val inside = (minOf(v, qToU[k]) - maxOf(pieceUStart[p], qFromU[k])).coerceAtLeast(0.0)
+        return acc[p] + minOf(inside, qOverlap(k, p))
+    }
+
+    /** What quantity [k] still has available from [u] to its end, the wall time past the model's end included. */
+    private fun qAvailFrom(k: Int, u: Double): Double = qAvailTo(k, qToU[k]) - qAvailTo(k, u) + qBeyond[k]
+
+    /**
+     * Quantity [k]'s **slack** at [cursor]: what is available from there to its end minus what is still missing. Zero
+     * or below: from here on every instant its tasks may run must be theirs.
+     */
+    fun slack(k: Int, cursor: ScoreCursor): Double =
+        qAvailFrom(k, cursor.u) - (quantities[k].amountMillis - cursor.qServed[k])
+
+    /** The quantities whose slack is spent where [cursor] stands and whose tasks may run there. */
+    private fun spentAt(cursor: ScoreCursor): List<Int> {
+        if (qCount == 0 || cursor.qServed.size < qCount) return emptyList()
+        val u = cursor.u
+        val p = pieceAt(u)
+        if (p < 0) return emptyList()
+        var out: ArrayList<Int>? = null
+        for (k in 0 until qCount) {
+            if (u < qFromU[k] - EPS || u >= qToU[k] - EPS || !qAvailIn(k, p)) continue
+            if (slack(k, cursor) > EPS) continue
+            (out ?: ArrayList<Int>().also { out = it }) += k
+        }
+        return out ?: emptyList()
+    }
+
+    private fun restrict(base: List<Int>, cursor: ScoreCursor): List<Int> {
+        val spent = spentAt(cursor)
+        if (spent.isEmpty()) return base
+        val all = base.filter { i -> i >= 0 && spent.all { qMember[it][i] } }
+        if (all.isNotEmpty()) return all
+        return base.filter { i -> i >= 0 && spent.any { qMember[it][i] } }.ifEmpty { base }
+    }
+
+    /** [candidatesAt] where [cursor] stands, the quantities kept. */
+    fun candidatesAt(cursor: ScoreCursor): List<Int> = if (qCount == 0) candidatesAt(cursor.u) else restrict(candidatesAt(cursor.u), cursor)
+
+    /** [choicesAt] where [cursor] stands, the quantities kept: where one's slack is spent, its tasks alone. */
+    fun choicesAt(cursor: ScoreCursor): List<Int> = if (qCount == 0) choicesAt(cursor.u) else restrict(choicesAt(cursor.u), cursor)
+
+    /**
+     * [runLimit] from where [cursor] stands, the quantities kept: a run of a task that is not one of a quantity's ends
+     * where it would have spent that quantity's slack.
+     */
+    fun runLimit(i: Int, cursor: ScoreCursor): Double {
+        var e = runLimit(i, cursor.u)
+        if (qCount == 0 || cursor.qServed.size < qCount) return e
+        for (k in 0 until qCount) {
+            if (i >= 0 && qMember[k][i]) continue
+            if (cursor.u >= qToU[k] - EPS) continue
+            val s = slack(k, cursor)
+            if (s <= EPS) continue
+            e = minOf(e, qReach(k, cursor.u, s))
+        }
+        return maxOf(e, cursor.u)
+    }
+
+    /** The instant from [u] by which quantity [k]'s availability has grown by [s] ([uEnd] if it never does). */
+    private fun qReach(k: Int, u: Double, s: Double): Double {
+        val acc = qAvail[k]
+        val target = qAvailTo(k, u) + s
+        if (acc[pieceCount] < target) return uEnd
+        var lo = 0
+        var hi = pieceCount - 1
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (acc[mid + 1] >= target) hi = mid else lo = mid + 1
+        }
+        return maxOf(u, maxOf(pieceUStart[lo], qFromU[k]) + (target - acc[lo]))
+    }
+
+    /**
+     * How far [runs] (task, from, to on the schedulable clock), served after [start] up to [untilU], leave the
+     * quantities short: for each, what is missing beyond what is still available past [untilU]. 0 when all are kept.
+     */
+    fun quantityDeficit(start: ScoreCursor, runs: List<Triple<Int, Double, Double>>, untilU: Double): Double {
+        if (qCount == 0 || start.qServed.size < qCount) return 0.0
+        var deficit = 0.0
+        for (k in 0 until qCount) {
+            var served = start.qServed[k]
+            for ((task, from, to) in runs) {
+                if (task < 0 || !qMember[k][task]) continue
+                val o = minOf(to, qToU[k]) - maxOf(from, start.u, qFromU[k])
+                if (o > 0.0) served += o
+            }
+            val after = if (untilU >= qToU[k]) qBeyond[k] else qAvailFrom(k, untilU)
+            deficit += (quantities[k].amountMillis - served - after).coerceAtLeast(0.0)
+        }
+        return deficit
+    }
+
+    /** The end of the latest quantity's stretch on the schedulable clock: the search must reach it to keep them. */
+    val quantitiesEndU: Double get() = if (qCount == 0) 0.0 else qToU.max()
+
     /** Is [u] inside a pre-placed task? Its owner, or -1. */
     fun fixedAt(u: Double): Int {
         val p = pieceAt(u)
@@ -646,7 +866,7 @@ class ScoreModel(
 
     /** A fresh cursor at [u], every lag at zero, discounting from [originU]. */
     fun cursor(u: Double = 0.0, originU: Double = u): ScoreCursor =
-        ScoreCursor(DoubleArray(n + goalSlots), DoubleArray(n + goalSlots) { u }, u, -1, 0.0, 0.0, originU)
+        ScoreCursor(DoubleArray(n + goalSlots), DoubleArray(n + goalSlots) { u }, u, -1, 0.0, 0.0, originU, DoubleArray(qCount) { quantities[it].servedMillis.toDouble() })
 
     /**
      * Serve [task] (an index, or [IDLE] for schedulable time given to nobody — by the frozen past or by a decision)
@@ -674,6 +894,7 @@ class ScoreModel(
                 advance(cursor, targets[k], untilU, served = false, credit = creditRates[task][k])
             }
         }
+        if (qCount > 0 && task >= 0) countQuantities(cursor, task, untilU)
         cursor.runLen += untilU - cursor.u
         cursor.u = untilU
     }
@@ -687,7 +908,7 @@ class ScoreModel(
     fun rebase(cursor: ScoreCursor): ScoreCursor {
         val c = cursor.copy()
         settle(c)
-        return ScoreCursor(c.lag, DoubleArray(c.lagU.size) { c.u }, c.u, c.run, c.runLen, 0.0, c.u)
+        return ScoreCursor(c.lag, DoubleArray(c.lagU.size) { c.u }, c.u, c.run, c.runLen, 0.0, c.u, c.qServed)
     }
 
     /** Task [i]'s lag at [u] without integrating it — a quick estimate for the base policy (forgetting ignored). */
@@ -991,6 +1212,8 @@ class ScoreCursor(
     var runLen: Double,
     var cost: Double,
     val originU: Double,
+    /** `docs/scheduler_score.md` § *Quantities by a date*: each quantity's presence counted so far, millis ([ScoreModel.quantities]). */
+    val qServed: DoubleArray = DoubleArray(0),
 ) {
-    fun copy(): ScoreCursor = ScoreCursor(lag.copyOf(), lagU.copyOf(), u, run, runLen, cost, originU)
+    fun copy(): ScoreCursor = ScoreCursor(lag.copyOf(), lagU.copyOf(), u, run, runLen, cost, originU, qServed.copyOf())
 }

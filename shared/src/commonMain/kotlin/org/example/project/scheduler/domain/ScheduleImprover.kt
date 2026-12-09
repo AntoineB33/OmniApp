@@ -55,6 +55,10 @@ internal class ScheduleImprover(
         if (segs.size < 2 && segs.none { !it.fixed }) return runs
         val taskCost = DoubleArray(model.n) { taskCost(segs, it) }
         var total = taskCost.sum() + shortfalls(segs)
+        // § *Quantities by a date* comes before the score: a move that leaves a quantity shorter is never taken, and one
+        // that brings it closer is, whatever it costs.
+        fun deficitOf(s: List<Seg>) = model.quantityDeficit(start, s.map { Triple(it.task, it.from, it.to) }, untilU)
+        var deficit = if (model.qCount > 0) deficitOf(segs) else 0.0
 
         fun tryMove(candidate: List<Seg>, affected: IntArray): Boolean {
             if (scored >= budget) return false
@@ -74,7 +78,10 @@ internal class ScheduleImprover(
                     next += taskCost[i]
                 }
             }
-            if (!ScheduleOptimizer.better(next, total)) return false
+            val nextDeficit = if (model.qCount > 0) deficitOf(merged) else 0.0
+            if (nextDeficit > deficit + ScoreModel.EPS) return false
+            if (nextDeficit >= deficit - DEFICIT_TIE_MILLIS && !ScheduleOptimizer.better(next, total)) return false
+            deficit = nextDeficit
             for ((a, i) in affected.withIndex()) if (i >= 0) taskCost[i] = fresh[a]
             total = next
             segs = merged
@@ -226,5 +233,8 @@ internal class ScheduleImprover(
 
         /** Moves between two askings of [SearchBudget.checkAbandoned] — the optimizer's own cadence. */
         const val ABANDON_CHECK_MOVES = 64
+
+        /** Two shortfalls of a quantity within one second are equal (`docs/scheduler_score.md` § *The score*). */
+        const val DEFICIT_TIE_MILLIS = 1_000.0
     }
 }

@@ -105,7 +105,7 @@ class InstantSchedule(val model: ScoreModel) {
                 firstRun = false
                 continue
             }
-            var cands = m.candidatesAt(u)
+            var cands = m.candidatesAt(cursor)
             if (cands.isEmpty()) {
                 serve(ScoreModel.IDLE, minOf(untilU, m.nextEdge(u)))
                 afterUser = false
@@ -118,7 +118,7 @@ class InstantSchedule(val model: ScoreModel) {
             val uF = m.nextFixedStart(u).takeIf { it < m.uEnd - ScoreModel.EPS }
             val blockTask = uF?.let { m.fixedAt(it + ScoreModel.EPS) } ?: -1
             fun room(i: Int): Double {
-                var e = m.runLimit(i, u)
+                var e = m.runLimit(i, cursor)
                 if (uF != null) e = minOf(e, uF)
                 return minOf(e, untilU) - u
             }

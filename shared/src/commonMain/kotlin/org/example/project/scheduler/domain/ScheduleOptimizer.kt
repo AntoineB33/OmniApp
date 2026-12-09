@@ -84,7 +84,7 @@ class ScheduleOptimizer(
      */
     fun lengthsFor(cursor: ScoreCursor, task: Int, untilU: Double): DoubleArray {
         val u = cursor.u
-        val limit = minOf(model.runLimit(task, u), untilU)
+        val limit = minOf(model.runLimit(task, cursor), untilU)
         if (limit <= u + ScoreModel.EPS) return DoubleArray(0)
         val out = ArrayList<Double>(10)
         fun offer(d: Double) {
@@ -141,7 +141,7 @@ class ScheduleOptimizer(
             model.serve(cursor, fixed, minOf(untilU, model.fixedEnd(u)))
             return
         }
-        val candidates = model.candidatesAt(u)
+        val candidates = model.candidatesAt(cursor)
         if (candidates.isEmpty()) {
             model.serve(cursor, -1, minOf(untilU, model.nextEdge(u)))
             return
@@ -159,7 +159,7 @@ class ScheduleOptimizer(
         if (best < 0) best = candidates.first()
         val owed = if (cursor.run == best) model.minimum[best] - cursor.runLen else model.minimum[best]
         val d = maxOf(owed, ScoreModel.MIN_WINDOW_MILLIS)
-        val stop = minOf(untilU, model.runLimit(best, u), u + d)
+        val stop = minOf(untilU, model.runLimit(best, cursor), u + d)
         model.serve(cursor, best, if (stop > u) stop else minOf(untilU, model.nextEdge(u)))
     }
 
@@ -214,7 +214,7 @@ class ScheduleOptimizer(
                 return minOf(best, best(next, depth))
             }
             val trials = ArrayList<Pair<ScoreCursor, Double>>()
-            for (j in model.choicesAt(c.u)) {
+            for (j in model.choicesAt(c)) {
                 for (d in lengthsFor(c, j, windowEnd)) {
                     val next = c.copy()
                     model.serve(next, j, c.u + d)
@@ -281,7 +281,7 @@ class ScheduleOptimizer(
         if (fixed >= 0) {
             return Evaluation(emptyList(), DoubleArray(0), DoubleArray(0), fixed, minOf(untilU, model.fixedEnd(u)) - u)
         }
-        val candidates = model.choicesAt(u)
+        val candidates = model.choicesAt(at)
         if (candidates.isEmpty()) return null
         // Every trial is valued from THIS instant: the discount is exponential, so rebasing it multiplies every
         // value by one factor and changes no comparison — while a far origin shrinks them towards the tie tolerance.
@@ -469,6 +469,8 @@ class ScheduleOptimizer(
     ): Pair<List<Run>, Boolean>? {
         val out = ArrayList<Run>()
         var u = start.u
+        // What the runs give the quantities, where there are any: the constraint is checked as they are laid.
+        val quantified = if (model.qCount > 0) start.copy() else null
         val sorted = runs.filter { it.task >= ScoreModel.IDLE && it.toU > u + ScoreModel.EPS }.sortedBy { it.fromU }
         var idx = 0
         var decided = false
@@ -479,6 +481,7 @@ class ScheduleOptimizer(
                 val e = minOf(untilU, model.fixedEnd(u))
                 if (e <= u + ScoreModel.EPS) break
                 out += Run(fixed, u, e, -1)
+                quantified?.let { model.serve(it, fixed, e) }
                 u = e
                 continue
             }
@@ -492,9 +495,12 @@ class ScheduleOptimizer(
             val runEnd = if (r == null) untilU else if (gap) r.fromU else r.toU
             if (!model.permitted(task, u)) break
             if (!decided && task !in firstOptions(model.choicesAt(u), forcedFirst, refusedFirst, firstAmong)) return null
-            val e = minOf(runEnd, untilU, model.runLimit(task, u), model.nextFixedStart(u))
+            // § *Quantities by a date*: a run its slack does not allow ends the prefix there; a task it does not allow, at once.
+            if (quantified != null && task !in model.choicesAt(quantified)) break
+            val e = minOf(runEnd, untilU, if (quantified != null) model.runLimit(task, quantified) else model.runLimit(task, u), model.nextFixedStart(u))
             if (e <= u + ScoreModel.EPS) break
             out += Run(task, u, e, -1)
+            quantified?.let { model.serve(it, task, e) }
             decided = true
             u = e
         }
@@ -682,7 +688,7 @@ class ScheduleOptimizer(
             model.settle(settled)
             if (settled.cost + model.lowerBound(settled, untilU) >= bestCost * (1.0 - TIE)) return
             val fixed = model.fixedAt(c.u)
-            val options = if (fixed >= 0) listOf(fixed) else model.choicesAt(c.u)
+            val options = if (fixed >= 0) listOf(fixed) else model.choicesAt(c)
             val allowed = if (first && fixed < 0) firstOptions(options, forcedFirst, refusedFirst, firstAmong) else options
             for (j in options) {
                 if (j !in allowed) continue
