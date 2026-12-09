@@ -37,7 +37,7 @@ class ArrowSearchSameLogicTest {
         // nothing on lists every element — every type checked.
         val plain = SearchDomain.configurationTree(SearchDomain.Config(kinds = SearchDomain.Kind.entries.toSet()))
         assertEquals(
-            listOf(Setting.ShowExpandedChildren),
+            listOf(Setting.ShowExpandedChildren, Setting.PinnedRows),
             plain.filterIsInstance<ConfigurationCategory>().single { it.id == SearchDomain.ON_NODE }.children.map { (it as ConfigurationLeaf).setting },
         )
     }

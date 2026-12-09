@@ -14,7 +14,6 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 import org.example.project.ui.SearchOptions
 import org.example.project.ui.givenRows
-import org.example.project.ui.listedFromOf
 
 /**
  * User rule 2026-11-25: *"In the action section of a search configuration element, there is a section to show its state
@@ -72,22 +71,23 @@ class ContextDefaultsTest {
 
         assertEquals(setOf(SearchDomain.Kind.Md, SearchDomain.Kind.Creation), config.kinds)
         assertEquals(listOf(SearchDomain.Kind.Creation, SearchDomain.Kind.Md), rows.map { it.kind })
-        assertEquals(rows.map(SearchDomain::keyOf).toSet(), SearchDomain.keptListed(SchedulerState.empty(), config, rows))
-        assertEquals(
-            rows.map(SearchDomain::keyOf),
-            listedFromOf(menu, null, null, null, null, null)?.keys,
-        )
+        // User 2026-12-09: its rows are "Entries of its field"'s answer, kept by the rest of its configuration.
+        assertEquals(SearchDomain.OPTIONS_OF_CALLER, config.filters.optionsOf)
+        assertEquals(rows.map(SearchDomain::keyOf).toSet(), SearchDomain.entriesKept(SchedulerState.empty(), config, rows))
+        assertEquals(emptySet(), SearchDomain.entriesKept(SchedulerState.empty(), config.copy(filters = config.filters.copy(optionsOf = null)), rows))
     }
 
     @Test
     fun md_link_picker_migrates_legacy_option_type_context_defaults() {
         val context = ContextDomain.menuContextId(ContextDomain.MD_LINKS_MENU, rightClick = false)
-        val legacy = ContextDefault(context, SearchDomain.OPTION_SEARCH.copy(dropButtons = true).encode())
+        // As a build before 2026-12-09 stored it: "Types: option", no "Entries of its field".
+        val legacy = ContextDefault(context, """{"kinds":["Option"],"query":"","dropButtons":true}""")
 
         val config = ContextDomain.configOf(listOf(legacy), context)
 
         assertEquals(SearchDomain.MD_LINK_SEARCH.kinds, config.kinds)
         assertTrue(config.dropButtons)
+        assertEquals(SearchDomain.OPTIONS_OF_CALLER, config.filters.optionsOf)
     }
 
     @Test

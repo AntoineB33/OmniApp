@@ -350,22 +350,25 @@ object ContextDomain {
      */
     fun configOf(defaults: List<ContextDefault>, id: String, categories: Map<String, List<String>> = emptyMap()): SearchDomain.Config {
         val code = context(id)?.default ?: SearchDomain.Config()
-        val base = migrateMdLinkKinds(id, categoryLayered(defaults, inheritedOf(defaults, id, categories), categories[id].orEmpty()))
+        val base = migrateMdLinkKinds(id, "", categoryLayered(defaults, inheritedOf(defaults, id, categories), categories[id].orEmpty()))
         // Healed (2026-11-29): an added elements list's default the account saved before its rows came from "Added in
         // window" takes the code's three (`SearchDomain.healedAddedList`), or its change would take them away.
         val stored = defaults.firstOrNull { it.id == id }?.let { d ->
-            SearchDomain.Config.decode(d.config)?.let { migrateMdLinkKinds(id, SearchDomain.healedAddedList(d.config, it, code)) }
+            SearchDomain.Config.decode(d.config)?.let { migrateMdLinkKinds(id, d.config, SearchDomain.healedAddedList(d.config, it, code)) }
         }
             ?: return base
         return if (base === code) stored else withChange(base, code, stored)
     }
 
-    private fun migrateMdLinkKinds(id: String, config: SearchDomain.Config): SearchDomain.Config =
-        if (id == MD_LINKS_CONTEXT && SearchDomain.Kind.Option in config.kinds) {
-            config.copy(kinds = (config.kinds - SearchDomain.Kind.Option) + SearchDomain.MD_LINK_SEARCH.kinds)
-        } else {
-            config
-        }
+    /**
+     * The md link picker as an older build stored it: "Types: option" (read since 2026-12-09 as every type, its entries
+     * its field's, [SearchDomain.Config.decode]) or option beside others — its types are the md link picker's. Only a
+     * configuration written before "Entries of its field" was stored ([raw] without it): a later one is the user's.
+     */
+    private fun migrateMdLinkKinds(id: String, raw: String, config: SearchDomain.Config): SearchDomain.Config =
+        if (id != MD_LINKS_CONTEXT || "\"optionsOf\"" in raw || SearchDomain.Kind.Option !in config.kinds) config
+        else if (config.kinds == SearchDomain.Kind.entries.toSet()) config.copy(kinds = SearchDomain.MD_LINK_SEARCH.kinds)
+        else config.copy(kinds = (config.kinds - SearchDomain.Kind.Option) + SearchDomain.MD_LINK_SEARCH.kinds)
 
     /** What [id] opens with before its own change: its parent's as the account has it ([parentOf]), else the code's. */
     private fun inheritedOf(defaults: List<ContextDefault>, id: String, categories: Map<String, List<String>> = emptyMap()): SearchDomain.Config {

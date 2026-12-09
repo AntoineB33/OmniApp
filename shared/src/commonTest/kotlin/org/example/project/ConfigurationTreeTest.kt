@@ -142,9 +142,10 @@ class ConfigurationTreeTest {
         assertEquals(listOf("recent", "on"), tree.take(2).map { (it as ConfigurationCategory).id })
         val on = tree[1] as ConfigurationCategory
         assertEquals("Currently on", on.label)
-        assertEquals(listOf("Tasks & targets › Tasks › Root of a tree", "Display › Show children of expanded rows"), on.children.map { it.label })
-        assertEquals(listOf(listOf("Tasks & targets", "Tasks"), listOf("Display")), on.children.map { (it as ConfigurationLeaf).path })
-        assertEquals(listOf(Setting.ShowExpandedChildren), SearchDomain.configurationTree(SearchDomain.Config(kinds = SearchDomain.Kind.entries.toSet()))
+        // docs/general.md: the search bar is a row the configuration pins at the top, said as any setting on (2026-12-09).
+        assertEquals(listOf("Tasks & targets › Tasks › Root of a tree", "Display › Show children of expanded rows", "Display › Rows pinned at the top"), on.children.map { it.label })
+        assertEquals(listOf(listOf("Tasks & targets", "Tasks"), listOf("Display"), listOf("Display")), on.children.map { (it as ConfigurationLeaf).path })
+        assertEquals(listOf(Setting.ShowExpandedChildren, Setting.PinnedRows), SearchDomain.configurationTree(SearchDomain.Config(kinds = SearchDomain.Kind.entries.toSet()))
             .filterIsInstance<ConfigurationCategory>().single { it.id == "on" }.children.map { (it as ConfigurationLeaf).setting })
     }
 
@@ -192,7 +193,7 @@ class ConfigurationTreeTest {
         assertEquals(SearchDomain.DEFAULT_NODE_LABEL, byDefault.label)
         // Every setting it opened with, its own included (anomaly 2026-11-19: "Menu keeps open rows" was in "Currently on"
         // and not here — "Default for this" kept a shorter list of the window's own settings than "Currently on").
-        assertEquals(listOf(Setting.MatchCase, Setting.ShowExpandedChildren, Setting.MenuCustomizing), byDefault.children.map { (it as ConfigurationLeaf).setting })
+        assertEquals(listOf(Setting.MatchCase, Setting.ShowExpandedChildren, Setting.MenuCustomizing, Setting.PinnedRows), byDefault.children.map { (it as ConfigurationLeaf).setting })
         val search = tree.filterIsInstance<ConfigurationCategory>().single { it.id == "find" }
         assertEquals("Find by text", search.label)
         val matching = search.children.filterIsInstance<ConfigurationCategory>().single { it.label == "Matching" }
@@ -205,7 +206,7 @@ class ConfigurationTreeTest {
         val sorting = tree.filterIsInstance<ConfigurationCategory>().single { it.id == "calendar" }
         assertTrue(sorting.children.none { it.label == SearchDomain.DEFAULT_NODE_LABEL })
         // What is on now is "Currently on", not the default.
-        assertEquals(listOf(Setting.MatchCase, Setting.ShowExpandedChildren), tree.filterIsInstance<ConfigurationCategory>().single { it.id == "on" }.children.map { (it as ConfigurationLeaf).setting })
+        assertEquals(listOf(Setting.MatchCase, Setting.ShowExpandedChildren, Setting.PinnedRows), tree.filterIsInstance<ConfigurationCategory>().single { it.id == "on" }.children.map { (it as ConfigurationLeaf).setting })
     }
 
     /**

@@ -123,7 +123,6 @@ class CategoryRowsAndAddedInTest {
         // Each is a configuration of its own, said in "Currently on" and "Default for this".
         val on = SearchDomain.activeSettings(opened)
         assertTrue(Setting.AddedIn in on && Setting.SortResults in on && Setting.AddedListMode in on, "$on")
-        assertFalse(Setting.ListedFrom in on, "no row given beside the configuration")
     }
 
     @Test

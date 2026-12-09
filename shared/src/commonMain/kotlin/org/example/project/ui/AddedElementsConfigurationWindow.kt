@@ -645,7 +645,7 @@ private fun AddedActionList(
 
 /**
  * What the actions section keeps of its own from what it changed ([next]): its added elements, its open rows, its bar —
- * and, user rule 2026-11-21, the types and filters its ▾ sets, which narrow its rows ([SearchDomain.keptListed]). Before
+ * and, user rule 2026-11-21, the types and filters its ▾ sets, which narrow its rows ([SearchDomain.results]). Before
  * that day they were dropped here, while its ▾'s "Currently on" listed the window's own.
  */
 internal fun keptOfSection(own: SearchDomain.Config, next: SearchDomain.Config): SearchDomain.Config =

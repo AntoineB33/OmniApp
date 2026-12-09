@@ -120,9 +120,10 @@ internal fun SettingEditor(
     // User 2026-12-09 (*"It should be something like 'Types from row [2]: [type]'"*): a filter says the row it starts at,
     // the rows pinned above being left alone by default ([SearchDomain.fromRowOf]).
     if (SearchDomain.startsAtARow(setting)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("from row", style = MaterialTheme.typography.labelSmall)
-            NumberBox(SearchDomain.fromRowOf(config, setting)) { typed -> typed?.let { onChange(SearchDomain.withFromRow(config, setting, it)) } }
+        // "from [n]", narrow: the widest control (the week's days) keeps the whole row's height beside it.
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("from", style = MaterialTheme.typography.labelSmall)
+            NumberBox(SearchDomain.fromRowOf(config, setting), width = FROM_ROW_BOX_WIDTH) { typed -> typed?.let { onChange(SearchDomain.withFromRow(config, setting, it)) } }
             SettingControl(state, setting, config, openedConfig, onChange, windows, onPickOnCalendar, claudeLogs)
         }
     } else {
@@ -152,6 +153,14 @@ private fun SettingControl(
                 selected = f.menuOf,
                 label = { if (it == null) "none" else "this page" },
                 onSelect = { filters(f.copy(menuOf = it)) },
+            )
+        // User 2026-12-09: the entries the field that opened the window gives — or none, the account searched as anywhere.
+        SearchDomain.Setting.OptionsOf ->
+            ChoiceDropDown(setting.name,
+                options = listOf<String?>(null, SearchDomain.OPTIONS_OF_CALLER),
+                selected = f.optionsOf,
+                label = { if (it == null) "none" else "the field that opened it" },
+                onSelect = { filters(f.copy(optionsOf = it)) },
             )
         // User 2026-12-09: the rows at the top — the search bar's, the page selector where the window is the menu.
         SearchDomain.Setting.PinnedRows ->
@@ -302,15 +311,9 @@ private fun SettingControl(
             BoxBoundField(f.periodBoxesFrom, { filters(f.copy(periodBoxesFrom = it)) }) { onPickOnCalendar(SearchDomain.BoxBound.PeriodFrom) }
         SearchDomain.Setting.PeriodBoxesUntil ->
             BoxBoundField(f.periodBoxesUntil, { filters(f.copy(periodBoxesUntil = it)) }) { onPickOnCalendar(SearchDomain.BoxBound.PeriodUntil) }
-        // User rule 2026-11-21: where the rows its caller gives come from — the caller's, said and not set here; the rest of
-        // the configuration narrows them ([SearchDomain.ListedFrom]).
-        SearchDomain.Setting.ListedFrom ->
-            Text(
-                // None given: the window searches the account, which is where its rows come from.
-                text = f.listedFrom?.let { from -> from.source + if (from.titles.isEmpty()) "" else ": " + from.titles.joinToString(", ") }
-                    ?: "the account, searched",
-                style = MaterialTheme.typography.bodyMedium,
-            )
+        // User 2026-12-09: only the tasks the field that opened the window can take.
+        SearchDomain.Setting.Pickable ->
+            CompactSwitch(checked = f.pickable == true, onCheckedChange = { filters(f.copy(pickable = it)) })
         // Set by "Blocks on the calendar": said here, with its way off (every block of the calendar).
         SearchDomain.Setting.BlockElements ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1222,7 +1225,7 @@ private fun RowTextEditor(rowText: SearchDomain.RowText?, onChange: (SearchDomai
 
 /** A box for a whole number, empty for none. */
 @Composable
-private fun NumberBox(value: Int?, onChange: (Int?) -> Unit) {
+private fun NumberBox(value: Int?, width: androidx.compose.ui.unit.Dp = NUMBER_BOX_WIDTH, onChange: (Int?) -> Unit) {
     OutlinedTextField(
         value = value?.toString().orEmpty(),
         onValueChange = { typed -> onChange(typed.filter { it.isDigit() }.take(5).toIntOrNull()) },
@@ -1232,6 +1235,9 @@ private fun NumberBox(value: Int?, onChange: (Int?) -> Unit) {
 }
 
 private val NUMBER_BOX_WIDTH = 46.dp
+
+/** A filter's "from [n]" box ([SettingEditor]): a row number of one or two digits. */
+private val FROM_ROW_BOX_WIDTH = 46.dp
 
 private val ROW_TEXT_BOX_WIDTH = 180.dp
 
@@ -1321,3 +1327,4 @@ private fun SearchBarsEditor(config: SearchDomain.Config, onChange: (SearchDomai
         }
     }
 }
+

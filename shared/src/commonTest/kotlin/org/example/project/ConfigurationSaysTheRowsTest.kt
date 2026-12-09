@@ -132,4 +132,26 @@ class ConfigurationSaysTheRowsTest {
         assertEquals(config.filters.menuOf, back.filters.menuOf)
         assertFalse(SearchDomain.hasBarRow(back), "the bar's row taken off: the window has no bar")
     }
+
+    /**
+     * A field that picks a task opens its window on "Can be picked here" ([SearchDomain.Filters.pickable]): its rows are
+     * that filter's answer, said in its ▾, and the user can turn it off — every task then, and turned off it stays off.
+     */
+    @Test
+    fun a_picker_lists_what_can_be_picked_here_says() {
+        fun task(id: String) = SearchDomain.TaskResult(org.example.project.scheduler.model.TaskId(id), id, emptyList(), inTaskTree = true)
+        val all = listOf(task("a"), task("b"), task("c"))
+        val eligible = setOf(org.example.project.scheduler.model.TaskId("b"))
+        val opened = SearchDomain.withCallerDefaults(SearchDomain.Config(kinds = setOf(Kind.Task)), picks = true)
+        assertEquals(true, opened.filters.pickable)
+        assertTrue(Setting.Pickable in SearchDomain.activeSettings(opened))
+        fun listed(config: SearchDomain.Config) = SearchDomain.results(
+            state, config.searchedKinds, "", { emptyMap() }, config.filters, SearchDomain.DEFAULT_SORTS, given = all, pickableTasks = eligible,
+        ).map { it.name }
+        assertEquals(listOf("b"), listed(opened))
+        val off = opened.copy(filters = opened.filters.without(Setting.Pickable))
+        assertEquals(listOf("a", "b", "c"), listed(off).sorted())
+        assertEquals(off, SearchDomain.withCallerDefaults(off, picks = true), "the user's off stays off")
+        assertFalse(SearchDomain.withCallerDefaults(SearchDomain.Config(), picks = false).filters.pickable == true)
+    }
 }

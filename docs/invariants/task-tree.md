@@ -2142,21 +2142,36 @@ suggestions before it was ever entered.
   on" say what it lists; its rows are those that configuration keeps (included, not excluded). Never "Types: option",
   which is every option of the app. Its entries are given afresh at each opening; what is kept of its configuration is
   only what its ▾ set otherwise. Superseded the same day by *Listed from*, below.
-- **Listed from** (user rule 2026-11-21: *"Make sure every search window of the app always respect only what is in
-  'Currently on'"* — *"I don't want to do it again"*). **A Search window lists only what its configuration says.** Where
-  its caller gives its rows — a drop-down's or right-click menu's entries, the left-side menu's items, the elements added
-  to a window (its added elements list), the actions on them (the actions section), the tasks a picker may pick, a ▾'s
-  configurations — its configuration says so: "Listed from" (`Filters.listedFrom`, `SearchDomain.ListedFrom`) — for the added elements
-  list since 2026-11-29 "Added in window" instead, a filter like any, and for the actions section since 2026-12-05
-  "Actions of window" (`Filters.actionsOf`, below) — on in
-  "Currently on" and "Default for this", naming the source and the rows. Its rows are those, **narrowed by the rest of its
-  configuration as a searched list is** (`SearchDomain.keptListed`, through `results(given = …)`): its types, filters,
-  excluded elements; never a row beside them. A window searching the account says "the account, searched". ONE funnel:
-  `SearchWindow` sets it from whichever row-source parameter it has (`listedFromOf`), first thing; never stored (the
-  caller gives it at every drawing), stripped from what its ▾ writes back. `ListedFromTest` fails on a new row-source
-  parameter of `SearchWindow` that the funnel does not read. The actions section's configuration is its own (its types
-  and filters kept, `keptOfSection`), no longer the window's filters copied in, which its ▾ listed and which narrowed
-  nothing there.
+- **A window's rows are its configuration's answer** (user 2026-12-09, replacing *Listed from* of 2026-11-21: *"I went
+  to a window S that is the search configuration of window O, looked at 'Currently on' in S, and saw Types: option even
+  though O listed elements that are not only option elements"* — *"Types: … by default should be very rare"*). **A
+  Search window lists only what its configuration says**, and what it says is never a label beside rows drawn
+  otherwise: every way a caller gives rows is a **filter** of the configuration, listed in its ▾'s "Currently on" and
+  "Default for this", turned off there like any (then the window searches the account), and narrowed by the rest of it
+  through `SearchDomain.results`:
+  - the left-side menu — **In the left-side menu of › this page** (`Filters.menuOf`); its items are `Kind.MenuItem` rows;
+  - a drop-down's, a right-click menu's, a list of integers' entries — **Entries of its field** (`Filters.optionsOf`,
+    `SearchDomain.entriesKept`); no type set ("Types: option" said nothing true of a menu of tasks or windows);
+  - the added elements list — **Added in window** (`Filters.addedIn`); the actions section — **Actions of window**
+    (`Filters.actionsOf`);
+  - a field that picks a task — **Can be picked here** (`Filters.pickable`): on where the configuration says nothing
+    (`SearchDomain.withCallerDefaults`, the one place a caller's rule enters a configuration), off when the user turned
+    it off — every task listed then, and a pick the field cannot take does nothing;
+  - a ▾'s configurations tree — its own configuration's search of the type "search configuration"
+    (`shownConfigurationNodes`).
+  `RowSourcesAreFiltersTest` fails on a new row-source parameter of `SearchWindow` with no filter of its own, and on any
+  return of "Listed from".
+- **Rows pinned at the top, and the row a filter starts at** (user 2026-12-09: *"It should be something like 'Types
+  from row [2]: [type]'"*). A configuration says which rows stand at the top before its answer — **Rows pinned at the
+  top** (`Config.pinned`: the search bar `"bar"` by default, the left-side menu's page selector besides; said in
+  "Currently on" and "Default for this" like any setting) — and "Types" and the search text say from which row they
+  apply (`Config.filtersFrom`, their editor's "from [n]"; the default is the first row after the pinned ones, and is not
+  stored). Every other filter starts after the pinned rows. A pinned row at position *n* is kept or dropped only by the
+  filters starting at or above *n* (`SearchDomain.pinnedRows`). The search bar is shown exactly while its row is pinned:
+  hiding it through the window's parts unpins it. A configuration an older build stored is healed on load
+  (`Config.decode`: "Types: option" or "integer" with no "Entries of its field" → its entries, every type;
+  `healedLateralMenu`; `ContextDomain.migrateMdLinkKinds` for the md link picker).
+  The actions section's configuration is its own (its types and filters kept, `keptOfSection`).
 - **The three lists of a Search window are one search, each in its context** (user 2026-12-05: *"the three lists of a
   search window are supposed to be a single unified code, with simply different contexts associated to them"*): the
   results search the account; the added elements list is the same search with "Added in window: this window" on

@@ -50,7 +50,8 @@ class OptionSearchTest {
     @Test
     fun the_account_holds_no_option() {
         assertEquals(emptyList(), SearchDomain.itemResults(SchedulerState.empty(), Kind.Option, ""))
-        // Its options are the ones given to it, said by its "Listed from" (`MenuSaysWhatItListsTest`): "option" narrows them.
-        assertEquals(setOf(Kind.Option), SearchDomain.OPTION_SEARCH.kinds)
+        // Its options are the ones its field gives it, "Entries of its field"'s answer (`MenuSaysWhatItListsTest`): no type set.
+        assertEquals(SearchDomain.OPTIONS_OF_CALLER, SearchDomain.OPTION_SEARCH.filters.optionsOf)
+        assertEquals(Kind.entries.toSet(), SearchDomain.OPTION_SEARCH.kinds)
     }
 }

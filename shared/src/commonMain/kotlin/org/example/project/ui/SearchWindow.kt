@@ -638,18 +638,15 @@ fun SearchWindow(
     onGeometryChange: (Offset, Size) -> Unit = { _, _ -> },
     onRaise: () -> Unit = {},
 ) {
-    // User rule 2026-11-21 (*"Make sure every search window of the app always respect only what is in 'Currently on'"*):
-    // **the one funnel of a window whose rows its caller gives** — its configuration, as everything in it reads it (its
-    // ▾'s "Currently on" and "Default for this" included), says where they come from ([SearchDomain.ListedFrom]); its
-    // rows are those, narrowed by the rest of it. Never stored: the caller gives it afresh at every drawing.
-    val listedFrom = remember(options, menuList, addedList, actionRows, picker, treeList) { listedFromOf(options, menuList, addedList, actionRows, picker, treeList) }
-    val givenConfigChange = onConfigChange
+    // User 2026-12-09 (docs/general.md: *"The caller defines the search configuration of the window it summons. The user
+    // can change it."*): **a window's rows are its configuration's answer** — the left-side menu's ("In the left-side menu
+    // of"), a field's entries ("Entries of its field"), the added elements ("Added in window"), the actions ("Actions of
+    // window"), each a filter its ▾ lists and turns off. A field that picks a task says "Can be picked here" unless the
+    // user turned it off: [SearchDomain.withCallerDefaults], the one place a caller's own rule enters a configuration.
     @Suppress("NAME_SHADOWING")
-    val config = SearchDomain.withListedFrom(config, listedFrom)
+    val config = SearchDomain.withCallerDefaults(config, picks = picker != null)
     @Suppress("NAME_SHADOWING")
-    val onConfigChange: (SearchDomain.Config) -> Unit = { givenConfigChange(SearchDomain.withoutListedFrom(it)) }
-    @Suppress("NAME_SHADOWING")
-    val openedConfig = openedConfig?.let { SearchDomain.withListedFrom(it, listedFrom) }
+    val openedConfig = openedConfig?.let { SearchDomain.withCallerDefaults(it, picks = picker != null) }
     val frame = if (picker == null && !embedded) rememberWindowFrameState("Search", initialOffset, initialSize) else null
     // User 2026-11-29 (*"Any pop-up window is a search window."*): every Search window's added elements list - the frames',
     // the pop-ups', the windows drawn in another - read off `App`'s one list of them ([SearchDomain.addedListsOf]).
@@ -802,15 +799,21 @@ fun SearchWindow(
         if (treeList != null) {
             // The tree draws what it finds itself ([SearchTreeList]): no row of a list to select.
             emptyList()
-        } else if (options?.integers != null) {
-            // User rule 2026-11-13: a list of integers, with no end ([SearchDomain.integerResults]).
+        } else if (options?.integers != null && filters.optionsOf != null) {
+            // User rule 2026-11-13: a list of integers, with no end ([SearchDomain.integerResults]) — "Entries of its field"'s
+            // answer, narrowed by the rest of its configuration (user 2026-12-09).
             val integers = options.integers
-            remember(integers, query) { SearchDomain.integerResults(integers.highestLabel, integers.highest, integers.count, query) }
-        } else if (options != null) {
+            remember(integers, query, kinds, filters) {
+                val given = SearchDomain.integerResults(integers.highestLabel, integers.highest, integers.count, query)
+                val keptKeys = SearchDomain.entriesKept(state, config, given)
+                given.filter { SearchDomain.keyOf(it) in keptKeys }
+            }
+        } else if (options != null && filters.optionsOf != null) {
             remember(options.options, options.rowKinds, options.checked, query, config.kinds, filters) {
                 val givenRows = options.givenRows()
                 val rowById = options.options.mapIndexed { index, (id, _) -> id to givenRows[index] }.toMap()
-                val keptKeys = SearchDomain.keptListed(state, config, givenRows)
+                // User 2026-12-09: "Entries of its field" lists what the field gives, the rest of the configuration narrowing it.
+                val keptKeys = SearchDomain.entriesKept(state, config, givenRows)
                 val kept = options.options.filter { (id, _) ->
                     if (id in options.separators) config.separators && query.isBlank()
                     else rowById[id]?.let { SearchDomain.keyOf(it) in keptKeys } == true
@@ -894,6 +897,8 @@ fun SearchWindow(
                     actionsOf = actionsOf,
                     // User 2026-12-09: "In the left-side menu of: this page" - the menu this window is, its items as its bar
                     // finds them (a folder by its items too), in its order.
+                    // "Can be picked here" ([SearchDomain.Filters.pickable]): what the field that opened it can take.
+                    pickableTasks = picker?.eligible,
                     menuItemsOf = { menu, _ ->
                         menuList?.rows?.takeIf { menu == SearchDomain.MENU_OF_THIS_PAGE }
                             ?.map { SearchDomain.ItemResult(SearchDomain.Kind.MenuItem, it.key, it.title, "") }
@@ -904,7 +909,7 @@ fun SearchWindow(
             if (addedList != null || actionRows != null) {
                 found
             } else if (picker != null) {
-                SearchDomain.pickerRows(state, found, picker.eligible, creation = picker.onNewTask != null)
+                SearchDomain.withPickerCreation(state, found, creation = picker.onNewTask != null)
             } else {
                 // One kind checked and nothing of it found: its "creation" row stands in the list.
                 SearchDomain.withCreationWhenEmpty(state, found, kinds)
@@ -989,10 +994,9 @@ fun SearchWindow(
     }
     // A new question starts at its best answer. Not the rows its caller gives being renamed (anomaly 2026-11-26: *"I click
     // 'pin this row', and the row gets selected then unselected and the 'add' row gets selected"* — the entry turned to
-    // "unpin this row", the "Listed from" holding the entries' names changed, and the menu started over on its first): where
-    // the rows come from is the question, not what they are called now.
-    val questionFilters = remember(filters) { filters.copy(listedFrom = filters.listedFrom?.let { SearchDomain.ListedFrom(it.source) }) }
-    LaunchedEffect(kinds, query, questionFilters, sorts) {
+    // "unpin this row" and the menu started over on its first): where the rows come from is the question, its filters, not
+    // what they are called now — none of them holds the entries' names since 2026-12-09.
+    LaunchedEffect(kinds, query, filters, sorts) {
         select(0, record = false)
         // Never the surface the added elements list SHARES with its window (anomaly 2026-11-19: *"It blinks when I select
         // a row"* — a cell selected in a sub-tree gave the empty list a row; drawn for it, the list's first question
@@ -1103,7 +1107,7 @@ fun SearchWindow(
             return
         }
         if (arranging) return
-        if (options != null) {
+        if (options != null && filters.optionsOf != null) {
             (row as? SearchDomain.ItemResult)?.let { actOnOption(it.id) }
             return
         }
@@ -3362,9 +3366,9 @@ internal fun OptionSearchMenu(
         val keptOpened = opened.copy(dropButtons = options.onDrop != null)
         var kept by rememberInsideConfig(listId, keptOpened)
         var typed by remember(syncedQuery) { mutableStateOf(syncedQuery.orEmpty()) }
-        // User rule 2026-11-21: its entries are what it is given, said by its configuration's "Listed from" — the one
-        // funnel of every window of given rows, in [SearchWindow]. A build of that day kept it on no type: healed.
-        val config = kept.let { if (it.kinds.isEmpty()) it.copy(kinds = keptOpened.kinds) else it }.copy(query = typed)
+        // User 2026-12-09: its entries are its configuration's "Entries of its field" answer — one an older build kept under
+        // "Types: option" is read so ([SearchDomain.Config.decode]). A build of 2026-11-21 kept it on no type: healed.
+        val config = kept.let { if (it.kinds.isEmpty()) it.copy(kinds = keptOpened.kinds, filters = it.filters.copy(optionsOf = keptOpened.filters.optionsOf)) else it }.copy(query = typed)
         val setConfig = { next: SearchDomain.Config ->
             val queryChanged = next.query != typed
             typed = next.query
@@ -3408,36 +3412,6 @@ internal fun OptionSearchMenu(
     }
     }
 }
-
-/**
- * User rule 2026-11-21: **where the rows a caller gives a [SearchWindow] come from** ([SearchDomain.ListedFrom]) — one
- * statement per kind of given rows, every parameter of [SearchWindow] that gives rows read here (`ListedFromTest` fails
- * on one that is not). Null: the window searches the account.
- */
-internal fun listedFromOf(
-    options: SearchOptions?,
-    menuList: MenuSearchRows?,
-    addedList: AddedSearchRows?,
-    actionRows: ActionSearchRows?,
-    picker: SearchPicker?,
-    treeList: SearchTreeList?,
-): SearchDomain.ListedFrom? =
-    when {
-        options?.integers != null -> SearchDomain.ListedFrom("the integers this field takes")
-        options != null -> options.givenRows().let { rows ->
-            SearchDomain.ListedFrom("the entries of this menu", rows.map(SearchDomain::keyOf), rows.map { it.name })
-        }
-        // User 2026-12-09: the left-side menu's rows are said by its own "In the left-side menu of", not given.
-        menuList != null -> null
-        // User rule 2026-11-29: the added elements list's rows are said by its own "Added in window" filter, not given.
-        addedList != null -> null
-        // User 2026-12-05: the actions section's rows are said by its own "Actions of the elements added in window", not given.
-        actionRows != null -> null
-        // The tasks a pick may give here (a parent that makes no cycle…): a rule of the caller's, not a list to show.
-        picker != null -> SearchDomain.ListedFrom("the tasks that can be picked here")
-        treeList != null -> SearchDomain.ListedFrom("the configurations of the window it opens from")
-        else -> null
-    }
 
 /**
  * User rule 2026-11-12: **what a Search window drawn inside another asks of `App`** ([LocalEmbeddedSearch]): its
@@ -4034,8 +4008,8 @@ private const val SHOW_ONLY_ACTIONS_LABEL: String = "show only its actions"
 
 
 /**
- * The left-side menu's Search window as it opens: nothing typed, its items given — said by its "Listed from"
- * ([listedFromOf]) and narrowed by its types, options.
+ * The left-side menu's Search window as it opens: nothing typed, its items what "In the left-side menu of" lists
+ * ([SearchDomain.LATERAL_MENU_DEFAULT]).
  */
 val LATERAL_MENU_SEARCH: SearchDomain.Config by lazy { SearchDomain.contextDefault(SearchDomain.LATERAL_MENU_CONTEXT) }
 

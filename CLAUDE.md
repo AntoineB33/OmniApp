@@ -101,8 +101,10 @@ The short form; the file named after each carries the whole rule and the reasons
 - **Platform differences are decided per input event or per injected seam, never by asking which build this is.** Add
   to `docs/PLATFORMS.md` before branching.
 - **A Search window lists only what its configuration says** (user rule 2026-11-21): rows a caller gives go through
-  `SearchWindow`'s one funnel ("Listed from", `listedFromOf`, narrowed by `SearchDomain.keptListed`), never drawn
-  beside its configuration. `ListedFromTest`; `task-tree.md` § *Listed from*.
+  a filter of its configuration (the left-side menu's, "Entries of its field", "Added in window", "Actions of window",
+  "Can be picked here"), listed in its ▾ and turned off there — never drawn beside it under a label, never "Types: …"
+  set only to say where rows come from (user 2026-12-09). `RowSourcesAreFiltersTest`; `task-tree.md` § *A window's rows
+  are its configuration's answer*.
 - **No text of the app is cut by "…"** (user rule 2026-11-04): a text too long for its room wraps — never
   `TextOverflow.Ellipsis`, never a string shortened behind one (`NoTextCutByAnEllipsisTest`). A label saying more is to
   come ("add…", "Syncing…") is not cut text. The tree's title clipped with its red ▸ is the one accepted

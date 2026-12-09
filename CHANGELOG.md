@@ -7,6 +7,17 @@ Newest first within each section.
 
 ---
 
+### A window's rows are its configuration's answer; "Listed from" removed — 2026-12-09
+
+Every way a caller gives a Search window rows is now a filter of its configuration, listed in its ▾ and turned off
+there: the left-side menu ("In the left-side menu of › this page", its items `MenuItem` rows), drop-downs, right-click
+menus and integer lists ("Entries of its field"), task pickers ("Can be picked here"), beside "Added in window" and
+"Actions of window". "Types: option" is no longer set to say rows were given. New "Rows pinned at the top" (the search
+bar, and the left-side menu's page selector) and a "from row" per filter. Stored configurations: new `menuOf`,
+`optionsOf`, `pickable`, `pinned`, `filtersFrom` fields with defaults; one written before is healed on load ("Types:
+option"/"integer" → its field's entries, every type; the left-side menu's; the md link picker's). `ListedFromTest`
+replaced by `RowSourcesAreFiltersTest`. No SQLite or Supabase migration.
+
 ### Markdown link picker filters md elements by their real row types — 2026-12-08
 
 The picker now supplies note rows as Markdown elements and its creation row as a creation, so the search configuration

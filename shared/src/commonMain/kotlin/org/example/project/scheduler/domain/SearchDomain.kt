@@ -334,20 +334,35 @@ object SearchDomain {
             .map { ItemResult(Kind.Integer, it.toString(), it.toString(), "") }
     }
 
-    /** The integer list's Search window as it opens ([integerResults]). */
-    val INTEGER_SEARCH: Config by lazy { Config(kinds = setOf(Kind.Integer)) }
+    /**
+     * The integer list's Search window as it opens ([integerResults]): its rows are "Entries of its field"'s answer
+     * ([Filters.optionsOf]), no type set (user 2026-12-09).
+     */
+    val INTEGER_SEARCH: Config by lazy { Config(kinds = Kind.entries.toSet(), filters = Filters(optionsOf = OPTIONS_OF_CALLER)) }
 
     /** Whether [kind]'s rows are given by the field the list opens from, a click picking one: an option, an integer. */
     fun isPickedRow(kind: Kind): Boolean = kind == Kind.Option || kind == Kind.Integer
 
     /**
-     * The drop-down's Search window as it is kept: options, its bar empty, the order its options were given in. Its
-     * options are said by its "Listed from" ([ListedFrom]), given each time it opens.
+     * The drop-down's Search window as it is kept: its bar empty, the order its entries were given in. User 2026-12-09
+     * (docs/general.md: *"The caller defines the search configuration of the window it summons"*): its rows are "Entries of
+     * its field"'s answer ([Filters.optionsOf]) — the field that opened it gives them at each opening — and no type is
+     * set: "Types: option" said nothing true of a menu of tasks or windows.
      */
-    val OPTION_SEARCH: Config by lazy { Config(kinds = setOf(Kind.Option), separators = true) }
+    val OPTION_SEARCH: Config by lazy { Config(kinds = Kind.entries.toSet(), separators = true, filters = Filters(optionsOf = OPTIONS_OF_CALLER)) }
+
+    /** "Entries of its field: the field that opened it" ([Filters.optionsOf]). */
+    const val OPTIONS_OF_CALLER: String = "caller"
+
+    /** The types an older build kept a list of given entries under — its stored configuration says no more of it. */
+    private val LEGACY_ENTRY_KINDS: Set<Set<String>> = setOf(setOf("Option"), setOf("Integer"), setOf("Md", "Creation"))
+
+    /** Of those, the ones that set a type only to say the rows were given ("option", "integer"). */
+    private val LEGACY_TYPE_ONLY: Set<Set<String>> = setOf(setOf("Option"), setOf("Integer"))
+
 
     /** The md link picker lists md elements and its separate creation command. */
-    val MD_LINK_SEARCH: Config by lazy { Config(kinds = setOf(Kind.Md, Kind.Creation), separators = true) }
+    val MD_LINK_SEARCH: Config by lazy { Config(kinds = setOf(Kind.Md, Kind.Creation), separators = true, filters = Filters(optionsOf = OPTIONS_OF_CALLER)) }
 
     /** The window's search bar among its pinned rows ([Config.pinned]). */
     const val PINNED_SEARCH_BAR: String = "bar"
@@ -390,12 +405,12 @@ object SearchDomain {
     }
 
     /**
-     * Whether [setting] says the row it starts at ([fromRowOf]): the types, the search text (for every setting of the bar),
-     * and every filter. Not what lays the rows out, nor the sorting: a pinned row is neither sorted nor laid out by them.
+     * Whether [setting]'s editor says the row it starts at ([fromRowOf]): the types and the search text (for every setting
+     * of the bar) — what the user asked (2026-12-09: *"Types from row [2]: [type]"*). Every other filter starts after the
+     * pinned rows (its own row, if a stored configuration says one, still read by [pinnedRows]); its control keeps the
+     * width of the row (the week's days fill it, `SettingRowHeightTest`).
      */
-    fun startsAtARow(setting: Setting): Boolean =
-        setting == Setting.Types || setting == Setting.SearchText ||
-            (roleOf(setting) == SettingRole.Filter && setting !in BAR_SETTINGS && setting != Setting.PageTypes && setting != Setting.ListedFrom)
+    fun startsAtARow(setting: Setting): Boolean = setting == Setting.Types || setting == Setting.SearchText
 
     /** What a pinned row is called where the user turns it on or off ([Setting.PinnedRows]). */
     fun pinnedRowLabel(key: String): String =
@@ -443,37 +458,18 @@ object SearchDomain {
         Setting.entries.filter { filters.isOn(it) && it !in kept }.fold(filters) { f, setting -> f.without(setting) }
 
     /**
-     * User rule 2026-11-21 (*"In the down arrow of the left-side menu, in 'Currently on', there is only 'Types: option'.
-     * Make sure every search window of the app always respect only what is in 'Currently on'"*): **where the rows of a
-     * window come from when its caller gives them** — [source] said in words, [titles] the rows given, [keys] theirs.
-     * Its window's rows are those, narrowed by the rest of its configuration ([keptListed]); nothing is drawn beside what
-     * its configuration says. `task-tree.md` § *Listed from*.
+     * User 2026-12-09: **which of the entries the field that opened a window gives ([given]) its configuration keeps**, by
+     * key — "Entries of its field" ([Filters.optionsOf]) lists them, through [results] like any filter's answer, and the
+     * rest of the configuration narrows them (its types, its filters, its excluded elements). The bar is left to the list's
+     * own finder (a drop-down by its options), keeping the order they were given. None while the filter is off.
      */
-    data class ListedFrom(val source: String, val keys: List<String> = emptyList(), val titles: List<String> = emptyList())
+    fun entriesKept(state: SchedulerState, config: Config, given: List<Result>): Set<String> =
+        if (given.isEmpty() || config.filters.optionsOf == null) emptySet()
+        else results(state, config.searchedKinds, "", { emptyMap() }, config.filters, DEFAULT_SORTS, optionsOf = { given }).mapTo(HashSet(), ::keyOf)
 
     /**
-     * **The one funnel** (`SearchWindow`): [config] as its window shows it, its ▾'s "Currently on" and "Default for
-     * this" included — saying where its rows come from ([from]), every time it is drawn.
-     */
-    fun withListedFrom(config: Config, from: ListedFrom?): Config =
-        if (config.filters.listedFrom == from) config else config.copy(filters = config.filters.copy(listedFrom = from))
-
-    /** What the window keeps of a configuration its ▾ changed: never where its rows come from ([withListedFrom]). */
-    fun withoutListedFrom(config: Config): Config = withListedFrom(config, null)
-
-    /**
-     * **Which of the rows given to a window ([ListedFrom]) its configuration keeps**, by key: through [results] — the
-     * one funnel of given rows (anomaly 2026-11-14) — its types, filters and excluded elements, as a searched list. The
-     * bar is left to the list's own finder (a menu finds by its items' folders, a drop-down by its options), each
-     * keeping the order it was given.
-     */
-    fun keptListed(state: SchedulerState, config: Config, given: List<Result>): Set<String> =
-        if (given.isEmpty()) emptySet()
-        else results(state, config.searchedKinds, "", { emptyMap() }, config.filters, DEFAULT_SORTS, given = given).mapTo(HashSet(), ::keyOf)
-
-    /**
-     * An option as an element of a list ([ListedFrom]): by its name, what the user sees of it — the ids are the
-     * caller's own (a menu's place of an entry), and change with the entries listed.
+     * An option as an element of a list: by its name, what the user sees of it — the ids are the caller's own (a menu's
+     * place of an entry), and change with the entries listed.
      */
     fun optionKey(name: String): String = Kind.Option.name + "/" + name
 
@@ -746,13 +742,14 @@ object SearchDomain {
      * is given the menu's default rows, kinds and pinned rows, keeping the rest (its sorting, its display, its drag).
      */
     fun healedLateralMenu(config: Config): Config =
-        // Only the shape an older build could write (options alone, or no type at all): "In the left-side menu of" turned
-        // off since is the user's, and stays off.
-        if (config.filters.menuOf != null || (config.kinds != setOf(Kind.Option) && config.kinds.isNotEmpty())) config
+        // Only the shapes an older build could write — options alone (read since 2026-12-09 as "Entries of its field", what
+        // its kept "Types: option" meant, [Config.decode]), or no type at all: "In the left-side menu of" turned off since
+        // is the user's, and stays off.
+        if (config.filters.menuOf != null || (config.filters.optionsOf == null && config.kinds != setOf(Kind.Option) && config.kinds.isNotEmpty())) config
         else config.copy(
             kinds = LATERAL_MENU_DEFAULT.kinds,
             pageTypesOnly = false,
-            filters = config.filters.copy(menuOf = MENU_OF_THIS_PAGE),
+            filters = config.filters.copy(menuOf = MENU_OF_THIS_PAGE, optionsOf = null),
             pinned = LATERAL_MENU_DEFAULT.pinned.let { if (PINNED_SEARCH_BAR in config.pinned) it else it - PINNED_SEARCH_BAR },
             filtersFrom = LATERAL_MENU_DEFAULT.filtersFrom + config.filtersFrom,
         )
@@ -1707,6 +1704,8 @@ object SearchDomain {
                     actionsOf = filters.actionsOf ?: "".takeIf { context?.let { windowContextDefaults[it]?.filters?.actionsOf } != null },
                     // Always written: "" is off (the menu's default has it on).
                     menuOf = filters.menuOf ?: "",
+                    optionsOf = filters.optionsOf ?: "",
+                    pickable = filters.pickable,
                     pinned = pinned,
                     filtersFrom = filtersFrom.entries.sortedBy { it.key.ordinal }.associate { it.key.name to it.value },
                     addedInWindows = filters.addedInWindows.takeIf { it.isNotEmpty() }?.let { t -> AddedWindowTrait.entries.filter { it in t }.map { it.name } },
@@ -1852,7 +1851,9 @@ object SearchDomain {
                     ?: return null
                 return Config(
                     query = stored.query,
-                    kinds = kindsNamed(stored.kinds),
+                    // User 2026-12-09: an older build's list of given entries kept them under "Types: option" (or "integer"), which
+                    // said nothing true of them: its rows are now its "Entries of its field"'s, no type set.
+                    kinds = if (stored.optionsOf == null && stored.kinds.toSet() in LEGACY_TYPE_ONLY) Kind.entries.toSet() else kindsNamed(stored.kinds),
                     filters = Filters(
                         taskInTree = enumNamed(stored.taskInTree, Tri.Any),
                         taskTreeRoot = enumNamed(stored.taskTreeRoot, Tri.Any),
@@ -1868,6 +1869,11 @@ object SearchDomain {
                         // Absent (stored before 2026-12-09): no menu's — the left-side menu's own is healed where it is read
                         // ([healedLateralMenu]).
                         menuOf = stored.menuOf?.takeIf { it.isNotEmpty() },
+                        // Absent (before 2026-12-09): a drop-down's, said by the only types an older build kept its entries under
+                        // ("Types: option", "integer", the md link picker's two) — they come from its field; none for any other.
+                        optionsOf = stored.optionsOf?.takeIf { it.isNotEmpty() }
+                            ?: OPTIONS_OF_CALLER.takeIf { stored.optionsOf == null && stored.kinds.toSet() in LEGACY_ENTRY_KINDS },
+                        pickable = stored.pickable,
                         addedInWindows = stored.addedInWindows.orEmpty().mapNotNullTo(LinkedHashSet()) { name -> AddedWindowTrait.entries.firstOrNull { it.name == name } },
                         categoryHasRules = enumNamed(stored.categoryHasRules, Tri.Any),
                         periodOrigin = enumNamed(stored.periodOrigin, PeriodOrigin.Any),
@@ -2364,14 +2370,6 @@ object SearchDomain {
          */
         val excludedElements: Set<String> = emptySet(),
         /**
-         * User rule 2026-11-21 (*"Make sure every search window of the app always respect only what is in 'Currently
-         * on'"*): **where the rows of a window whose rows its caller gives come from** ([ListedFrom]) — a menu's entries,
-         * the left-side menu's items, the elements added to a window, the actions on them, the tasks a picker may pick,
-         * a ▾'s configurations. Set by the one funnel ([withListedFrom], `SearchWindow`), never by hand; never stored
-         * (the caller gives it afresh at every drawing). Null: the window searches the account.
-         */
-        val listedFrom: ListedFrom? = null,
-        /**
          * User rule 2026-11-29 (*"filter to only the rows that got added in window [window id]"*): **only the elements added
          * in one window** - its frame id (`Search#3`), or [ADDED_IN_THIS_WINDOW] for the window the list stands in; null =
          * any. What the added elements list opens with ([ADDED_LIST_DEFAULT]); any Search window may ask it.
@@ -2397,6 +2395,20 @@ object SearchDomain {
          * keeps, as the added elements list's are [addedIn]'s — never rows handed to its window.
          */
         val menuOf: String? = null,
+        /**
+         * User 2026-12-09 (docs/general.md: *"The caller defines the search configuration of the window it summons"*): **only
+         * the entries the field that opened the window gives** — a drop-down's, a right-click menu's, a list of integers'
+         * ([OPTIONS_OF_CALLER]); null = none. What every such list opens with: its rows are this filter's answer, narrowed by
+         * the rest of its configuration, never rows drawn beside it.
+         */
+        val optionsOf: String? = null,
+        /**
+         * User 2026-12-09 (docs/general.md: *"The caller defines the search configuration of the window it summons"*): **only
+         * the tasks the field that opened the window can take** — a cell's Edit Mode, a parent to add, a "relative to"
+         * (no cycle made, the root where it can be one). Null: what its caller says — on where a field picks a task, off
+         * elsewhere; false: off, the user's.
+         */
+        val pickable: Boolean? = null,
         /**
          * User rule 2026-11-02: the elements always in the list, by key: **this overrides every other way of narrowing it**,
          * the filters, [excludedElements], the checked kinds and the search text ([results]).
@@ -2561,7 +2573,6 @@ object SearchDomain {
          */
         fun valueOf(setting: Setting): Any? =
             when (setting) {
-                Setting.ListedFrom -> listedFrom
                 Setting.CalendarAdd -> calendarAddAt
                 Setting.CalendarAt -> calendarAt
                 Setting.TaskInTree -> taskInTree
@@ -2572,6 +2583,8 @@ object SearchDomain {
                 Setting.AddedIn -> addedIn to addedInWindows
                 Setting.ActionsOf -> actionsOf
                 Setting.MenuOf -> menuOf
+                Setting.OptionsOf -> optionsOf
+                Setting.Pickable -> pickable
                 Setting.CategoryHasRules -> categoryHasRules
                 Setting.PeriodOriginSetting -> periodOrigin
                 Setting.PeriodDrawingSetting -> periodDrawing
@@ -2626,7 +2639,6 @@ object SearchDomain {
 
         fun isOn(setting: Setting): Boolean =
             when (setting) {
-                Setting.ListedFrom -> listedFrom != null
                 Setting.MatchCase -> matchCase
                 Setting.WholeWord -> wholeWord
                 Setting.Regex -> regex
@@ -2640,6 +2652,8 @@ object SearchDomain {
                 Setting.AddedIn -> addedIn != null
                 Setting.ActionsOf -> actionsOf != null
                 Setting.MenuOf -> menuOf != null
+                Setting.OptionsOf -> optionsOf != null
+                Setting.Pickable -> pickable == true
                 Setting.CategoryHasRules -> categoryHasRules != Tri.Any
                 Setting.PeriodOriginSetting -> periodOrigin != PeriodOrigin.Any
                 Setting.PeriodDrawingSetting -> periodDrawing != null
@@ -2710,7 +2724,6 @@ object SearchDomain {
         fun without(setting: Setting): Filters {
             val d = Filters()
             return when (setting) {
-                Setting.ListedFrom -> copy(listedFrom = null)
                 Setting.MatchCase -> copy(matchCase = false)
                 Setting.WholeWord -> copy(wholeWord = false)
                 Setting.Regex -> copy(regex = false)
@@ -2724,6 +2737,8 @@ object SearchDomain {
                 Setting.AddedIn -> copy(addedIn = null, addedInWindows = emptySet())
                 Setting.ActionsOf -> copy(actionsOf = null)
                 Setting.MenuOf -> copy(menuOf = null)
+                Setting.OptionsOf -> copy(optionsOf = null)
+                Setting.Pickable -> copy(pickable = false)
                 Setting.CategoryHasRules -> copy(categoryHasRules = d.categoryHasRules)
                 Setting.PeriodOriginSetting -> copy(periodOrigin = d.periodOrigin)
                 Setting.PeriodDrawingSetting -> copy(periodDrawing = null)
@@ -3204,8 +3219,6 @@ object SearchDomain {
         RowText(null, "Text at the left of a row"),
         /** The elements kept out of the list ([Filters.excludedElements]) and those always in it ([Filters.includedElements]). */
         ExcludedElements(null, "Excluded elements"),
-        /** User rule 2026-11-21: where the rows a caller gives come from ([Filters.listedFrom]). */
-        ListedFrom(null, "Listed from"),
         /**
          * User rule 2026-11-29 (*"since the list in the added elements list section is a list like any other, what is in the
          * list only depends on its search configurations"*): only the elements added in one window ([Filters.addedIn]).
@@ -3215,6 +3228,10 @@ object SearchDomain {
         ActionsOf(null, "Actions of window"),
         /** User 2026-12-09: only the items of a left-side menu ([Filters.menuOf]). */
         MenuOf(null, "In the left-side menu of"),
+        /** User 2026-12-09: only the entries the field that opened the window gives ([Filters.optionsOf]). */
+        OptionsOf(null, "Entries of its field"),
+        /** User 2026-12-09: only the tasks the field that opened the window can take ([Filters.pickable]). */
+        Pickable(null, "Can be picked here"),
         /**
          * User 2026-12-09 (docs/general.md: *"a search bar row at the top"*): **the rows pinned at the top of the list**, the
          * search bar's row first where it is one ([Config.pinned]). The filters start after them unless their row says
@@ -3487,8 +3504,9 @@ object SearchDomain {
             Setting.Entries.takeIf { config.entries.isNotEmpty() },
             Setting.RowLayout.takeIf { config.rowLayout.isNotEmpty() },
             Setting.RowText.takeIf { config.rowText != null },
-            // The bar's row alone is every window's: no news (user 2026-11-27, what matches everything is not "on").
-            Setting.PinnedRows.takeIf { config.pinned != DEFAULT_PINNED },
+            // docs/general.md: *"in the default search configuration of a window A that is the added elements list section of the
+            // window W, we can find [...] a search bar row at the top"*: the bar is a row its configuration pins, said as any.
+            Setting.PinnedRows.takeIf { config.pinned.isNotEmpty() },
         )
 
     /**
@@ -3837,7 +3855,7 @@ object SearchDomain {
                 Setting.Types, Setting.PageTypes, Setting.LettersAt, Setting.RowsListed,
                 node(
                     "which/include", "Include & exclude", "The elements listed whatever else is set, those never listed, and those added in a window.",
-                    Setting.ListedFrom, Setting.AddedIn, Setting.ActionsOf, Setting.MenuOf, Setting.IncludedElements, Setting.ExcludedElements,
+                    Setting.AddedIn, Setting.ActionsOf, Setting.MenuOf, Setting.OptionsOf, Setting.Pickable, Setting.IncludedElements, Setting.ExcludedElements,
                 ),
                 // Walked 2026-11-29 (*"every row the user gave a custom category"*): a new user thinks "category", never "child of".
                 node(
@@ -4254,7 +4272,6 @@ object SearchDomain {
                 "Only the rows whose text has the letters typed in the numbered boxes at those places: box 1, the first letter (starts with); " +
                     "box 5, the fifth. Upper or lower case alike. The text: the row's name, its id, or for a context the title of row 1, 2, 3... of the list it shows."
             Setting.ExcludedElements -> "Elements always kept out of the list."
-            Setting.ListedFrom -> "Where the rows come from: what the window is given to list. The rest of its configuration narrows them."
             Setting.IncludedElements -> "Elements always in the list, whatever else narrows it."
             Setting.AddedIn ->
                 "Only the elements added in the window chosen, in its added elements list: \"this window\" is the one the list stands in. " +
@@ -4267,6 +4284,12 @@ object SearchDomain {
             Setting.MenuOf ->
                 "Only the items of the left-side menu of the page chosen, in the menu's order: \"this page\" is the one the window " +
                     "stands on. What the left-side menu lists."
+            Setting.OptionsOf ->
+                "Only the entries the field that opened the window gives it: a drop-down's, a right-click menu's, a list of " +
+                    "integers'. The rest of the configuration narrows them. What every such list opens with."
+            Setting.Pickable ->
+                "Only the tasks the field that opened the window can take: a cell's task, a parent that makes no cycle, " +
+                    "a task an evolution is relative to. Off, every task is listed, and a pick the field cannot take does nothing."
             Setting.PinnedRows ->
                 "The rows always at the top of the list, in this order: the search bar's row, the left-side menu's page selector. " +
                     "Row 1 is the first of them. Each filter starts at the row after them, unless its own \"from row\" says otherwise."
@@ -4512,6 +4535,10 @@ object SearchDomain {
         val actionsOf: String? = null,
         /** New 2026-12-09: absent = written before; "" = off ([Filters.menuOf]). */
         val menuOf: String? = null,
+        /** New 2026-12-09: absent = written before; "" = off ([Filters.optionsOf]). */
+        val optionsOf: String? = null,
+        /** New 2026-12-09: absent = its caller's ([Filters.pickable]). */
+        val pickable: Boolean? = null,
         /** New 2026-12-09: absent = the search bar's row alone ([Config.pinned]). */
         val pinned: List<String>? = null,
         /** New 2026-12-09: by setting name, the row a filter starts at ([Config.filtersFrom]); absent = after the pinned rows. */
@@ -5537,6 +5564,13 @@ object SearchDomain {
          * folder's open contents under it) — what "In the left-side menu of" ([Filters.menuOf]) lists. Null: no such menu.
          */
         menuItemsOf: (menu: String, query: String) -> List<Result>? = { _, _ -> null },
+        /**
+         * User 2026-12-09: **the entries the field that opened the window gives** ([OPTIONS_OF_CALLER]), in its order — what
+         * "Entries of its field" ([Filters.optionsOf]) lists. Null: none given.
+         */
+        optionsOf: (String) -> List<Result>? = { null },
+        /** User 2026-12-09: the tasks the field that opened the window can take, what "Can be picked here" keeps ([Filters.pickable]). */
+        pickableTasks: Set<TaskId>? = null,
     ): List<Result> {
         val calendar = if (filters.readsCalendar) CalendarBoxes(state, timeZone) else null
         // Several bars, or a regular expression: every row of the kinds is read, and the bars decide ([barsMatch]). One
@@ -5556,6 +5590,7 @@ object SearchDomain {
         val listed = given ?: addedRows?.let { added -> if (menuRows == null) added else menuRows.map(::keyOf).toSet().let { inMenu -> added.filter { keyOf(it) in inMenu } } }
         val base =
             (listed?.filter { it.kind in kinds && (kindQuery.isBlank() || matchRank(it.name, kindQuery) != null) }
+                ?: filters.optionsOf?.let { field -> optionsOf(field).orEmpty().filter { it.kind in kinds && (kindQuery.isBlank() || matchRank(it.name, kindQuery) != null) } }
                 ?: menuRows
                 ?: Kind.entries
                 .filter { it in kinds }
@@ -5604,6 +5639,11 @@ object SearchDomain {
                         match == TaskTreeSearch.Options() || query.isBlank() -> rows
                         else -> rows.filter { matchesWith(it, query, match, claudeLogs) }
                     }
+                }
+                .let { rows ->
+                    // "Can be picked here": the tasks the field that opened the window can take, nothing else.
+                    if (filters.pickable != true || pickableTasks == null) rows
+                    else pickableKept(rows, pickableTasks)
                 }
                 .let { rows ->
                     // Anomaly 2026-11-15: a filter of a type keeps that type's elements alone — and the creation rows of
@@ -5782,11 +5822,26 @@ object SearchDomain {
      * where it can change task ([creation]), the task kind's creation row first, whatever is typed: its click gives the
      * cell a new task of the same title, a task row's gives it that task.
      */
-    fun pickerRows(state: SchedulerState, found: List<Result>, eligible: Set<TaskId>, creation: Boolean): List<Result> {
-        val tasks = found.filter { it is TaskResult && it.taskId in eligible }
-        if (!creation) return tasks
-        return itemResults(state, Kind.Creation, "").filter { it.id == Kind.Task.name } + tasks
-    }
+    fun pickerRows(state: SchedulerState, found: List<Result>, eligible: Set<TaskId>, creation: Boolean): List<Result> =
+        withPickerCreation(state, pickableKept(found, eligible), creation)
+
+    /**
+     * User 2026-12-09: **what a window's caller says of its configuration where the configuration says nothing** — a field
+     * that picks a task ([picks]) opens it on "Can be picked here" ([Filters.pickable] null: never set); the user's off
+     * (false) stays off.
+     */
+    fun withCallerDefaults(config: Config, picks: Boolean): Config =
+        if (!picks || config.filters.pickable != null) config else config.copy(filters = config.filters.copy(pickable = true))
+
+    /** "Can be picked here" ([Filters.pickable]): the task rows of [rows] the field can take — the one statement of it. */
+    fun pickableKept(rows: List<Result>, eligible: Set<TaskId>): List<Result> = rows.filter { it is TaskResult && it.taskId in eligible }
+
+    /**
+     * User 2026-12-09: **a picker's list as its configuration gave it** ([rows]: "Can be picked here" applied or not, in
+     * [results]), with the task kind's creation row first where the field can change task ([creation]).
+     */
+    fun withPickerCreation(state: SchedulerState, rows: List<Result>, creation: Boolean): List<Result> =
+        if (!creation) rows else itemResults(state, Kind.Creation, "").filter { it.id == Kind.Task.name } + rows.filterNot { it.kind == Kind.Creation && (it as? ItemResult)?.id == Kind.Task.name }
 
     fun withCreationWhenEmpty(state: SchedulerState, rows: List<Result>, kinds: Set<Kind>): List<Result> {
         if (rows.isNotEmpty()) return rows
@@ -6519,6 +6574,8 @@ object SearchDomain {
             Setting.AddedIn -> listOf("this window", "any window") + AddedWindowTrait.entries.map { it.label }
             Setting.ActionsOf -> listOf("this window")
             Setting.MenuOf -> listOf("this page", "left-side menu", "menu")
+            Setting.OptionsOf -> listOf("drop-down", "entries", "field", "caller")
+            Setting.Pickable -> listOf("pick", "picker", "eligible")
             Setting.PinnedRows -> listOf("search bar", "pinned", "top")
             Setting.ResetSearch -> listOf("Reset")
             // A type's own methods (not the relevance and name every list has), so "sort by date" finds its sorts alone.

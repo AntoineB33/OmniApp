@@ -12,16 +12,13 @@ import org.example.project.scheduler.state.SchedulerState
 
 /**
  * Anomaly 2026-11-21: *"I right-click in the calendar, then in the down arrow, then in 'Default for this', and I only find
- * type: option. Same thing in 'Currently on'. If the logic was correct, that would mean every single option element of the
- * app should appear in the right-click menu of the calendar."* — and user rule the same day: *"In the down arrow of the
- * left-side menu, in 'Currently on', there is only 'Types: option'. Make sure every search window of the app always
- * respect only what is in 'Currently on'."* A window of given rows says where they come from ("Listed from"), and its
- * configuration narrows them as it narrows a searched list (`ListedFromTest` holds every row source to it).
+ * type: option."* — and user 2026-12-09: *"Types: … by default should be very rare"*. A menu's rows are its configuration's
+ * "Entries of its field" answer (the entries the field that opened it gives), no type set; the rest of its configuration
+ * narrows them as it narrows a searched list (`RowSourcesAreFiltersTest` holds every row source to a filter).
  */
 class MenuSaysWhatItListsTest {
     private val entries = listOf("edit…", "add…", "Day")
     private val keys = entries.map(SearchDomain::optionKey).toSet()
-    private val from = SearchDomain.ListedFrom("the entries of this menu", entries.map(SearchDomain::optionKey), entries)
     private fun given() = entries.map { SearchDomain.ItemResult(Kind.Option, it, it, "") }
 
     private fun leaves(config: SearchDomain.Config, label: String) =
@@ -29,32 +26,36 @@ class MenuSaysWhatItListsTest {
             .children.filterIsInstance<SearchDomain.ConfigurationLeaf>().map { it.setting }
 
     @Test
-    fun currently_on_and_the_default_say_where_the_rows_come_from() {
-        for (opened in listOf(SearchDomain.OPTION_SEARCH, org.example.project.ui.LATERAL_MENU_SEARCH)) {
-            val shown = SearchDomain.withListedFrom(opened, from)
-            for (label in listOf(SearchDomain.DEFAULT_NODE_LABEL, "Currently on")) {
-                assertTrue(Setting.ListedFrom in leaves(shown, label), "$label: ${leaves(shown, label)}")
-            }
+    fun currently_on_and_the_default_say_the_filter_its_rows_answer() {
+        for (label in listOf(SearchDomain.DEFAULT_NODE_LABEL, "Currently on")) {
+            val on = leaves(SearchDomain.OPTION_SEARCH, label)
+            assertTrue(Setting.OptionsOf in on, "$label: $on")
+            assertFalse(Setting.Types in on, "no type said of a menu: $on")
         }
     }
 
     @Test
-    fun where_the_rows_come_from_is_never_stored() {
-        val shown = SearchDomain.withListedFrom(SearchDomain.OPTION_SEARCH, from)
-        assertNull(SearchDomain.Config.decode(shown.encode())!!.filters.listedFrom)
-        assertEquals(SearchDomain.OPTION_SEARCH, SearchDomain.withoutListedFrom(shown))
+    fun the_filter_is_stored_and_an_older_menu_reads_it() {
+        assertEquals(SearchDomain.OPTION_SEARCH, SearchDomain.Config.decode(SearchDomain.OPTION_SEARCH.encode()))
+        // Written before 2026-12-09: "Types: option", no filter — read as its entries, no type.
+        val older = SearchDomain.Config.decode("""{"kinds":["Option"],"query":""}""")!!
+        assertEquals(SearchDomain.OPTIONS_OF_CALLER, older.filters.optionsOf)
+        assertEquals(Kind.entries.toSet(), older.kinds)
+        // Turned off by the user: stays off.
+        val off = SearchDomain.OPTION_SEARCH.copy(filters = SearchDomain.OPTION_SEARCH.filters.copy(optionsOf = null))
+        assertNull(SearchDomain.Config.decode(off.encode())!!.filters.optionsOf)
     }
 
     @Test
     fun the_configuration_narrows_the_given_rows_and_adds_none() {
-        val shown = SearchDomain.withListedFrom(SearchDomain.OPTION_SEARCH, from)
+        val shown = SearchDomain.OPTION_SEARCH
         val state = SchedulerState.empty()
-        assertEquals(keys, SearchDomain.keptListed(state, shown, given()))
+        assertEquals(keys, SearchDomain.entriesKept(state, shown, given()))
         // An excluded entry: gone.
         val excluded = shown.copy(filters = shown.filters.copy(excludedElements = setOf(SearchDomain.optionKey("Day"))))
-        assertEquals(keys - SearchDomain.optionKey("Day"), SearchDomain.keptListed(state, excluded, given()) intersect keys)
+        assertEquals(keys - SearchDomain.optionKey("Day"), SearchDomain.entriesKept(state, excluded, given()))
         // Their type unchecked: none.
-        assertEquals(emptySet(), SearchDomain.keptListed(state, shown.copy(kinds = setOf(Kind.Task)), given()) intersect keys)
+        assertEquals(emptySet(), SearchDomain.entriesKept(state, shown.copy(kinds = setOf(Kind.Task)), given()))
     }
 
     @Test
