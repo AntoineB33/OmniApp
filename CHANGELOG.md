@@ -7,6 +7,17 @@ Newest first within each section.
 
 ---
 
+### "Every element's value" for every value the user can change — 2026-12-09
+
+User: *"must be done for everything the user should be able to change, except maybe some exceptions … the user can
+change the title of several 'quota' elements this way"*. The audit found about twenty actions whose value was not read
+off the element, so their rows had no button: a task's name, inputs, fulfilment and "Fulfilled by", a category's
+"progress only on", a period's notices and timeline switch, a workplace's title, OS and windows, a note's "Associated
+with". Each is now read (`ownActionState`), said (`actionValueText`) and given (`actionStateWrites`). "Parents" and
+"Notes" now gather every element of the account (`ANY_ELEMENT_VALUE_ACTIONS`, listed off the UI thread); before, their
+pairs held the group's elements only and a change of them wrote nothing. Every other action is named with why in
+`NO_VALUE_ACTIONS`; `EveryValueWritesTest` fails on an action in neither. No stored shape changed; no migration.
+
 ### An action row's "every element's value": its pairs, the row's own first — 2026-12-09
 
 User: *"a button would show all pairs (element selector - value selector) of the app, starting with the pair involving

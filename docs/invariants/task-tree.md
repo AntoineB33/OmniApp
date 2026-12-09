@@ -1702,10 +1702,20 @@ suggestions before it was ever entered.
     exactly "Contexts and states"' (`rememberContextPairs`, `contextPairSpecs`, `contextPairsOutcome`: the same pairs, the
     same B, the same writes at once, the same red warning, the row menu's "create a context-state") — **the pair holding
     the row's own elements first** (`actionContextPairs`' `first`), then "no state", then the others by size. Pressed again
-    it hides them; shown or not is view state. **No button** where the pairs would say nothing: an action about a set as
-    such (one pair — "Parents" and "Notes" included, which act on any element), one showing the element itself (a pair per
-    element), a command (nothing held), "Start now" (it reads whether it can act), a row under an action (a pair's own
-    "states" row never offers its pairs again). **Every list of pairs is drawn through one shape** (`pairRowSpec`): a row
+    it hides them; shown or not is view state. **Every value the user can change is covered** (user rule 2026-12-09, *"must
+    be done for everything the user should be able to change, except maybe some exceptions … the user can change the title
+    of several 'quota' elements this way"*): an action of a kind is read off the element (`ownActionState`) and given
+    (`actionStateWrites`) — name, title, inputs, fulfilment and "Fulfilled by", a category's "progress only on", a period's
+    notices and timeline switch, a workplace's title, OS and windows, a note's "Associated with" included — **or is named in
+    `SearchDomain.NO_VALUE_ACTIONS` with why**: a command; "Start now" (it reads whether it can act); a form adding a rule
+    of the user's (a total of time, a goal); live state (a run, a quota's progress); the element's place in the tree and its
+    relations to siblings (children, paths, relative priority, weights); what each place of a task holds (task cell
+    categories); a chord (two shortcuts cannot share one); what is one for the account (the sleep schedule, the period
+    combinations, the calendar's switches, a new task's defaults); what was recorded (history); a list of pairs itself. A
+    new action in neither fails `EveryValueWritesTest`. **"Parents" and "Notes" are about any element and each element
+    holds its own** (`ANY_ELEMENT_VALUE_ACTIONS`): their pairs gather every element of the account, listed and grouped off
+    the UI thread once the state has settled, with no "no state" pair; moving an element into one gives it that pair's
+    parents or notes. No button either on a row under an action (a pair's own "states" row never offers its pairs again). **Every list of pairs is drawn through one shape** (`pairRowSpec`): a row
     titled by its elements, their shared value beside, its "context" row then its value rows — "Contexts and states", the
     button's, "State in each context", "Clicks and keys", "Default presences". Only "Contexts and states" and the button
     edit which elements a pair holds (B); the other three's "context" row is a link opening a Search window of them

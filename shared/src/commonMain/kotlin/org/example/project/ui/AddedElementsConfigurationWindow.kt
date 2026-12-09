@@ -783,21 +783,35 @@ private fun rememberContextPairs(
         if (kind == null) members
         else SearchDomain.results(host.state, setOf(kind), "", allPaths = { emptyMap() }).filter { it.kind == kind }
     }
-    val byKey = remember(elements) { elements.associateBy(SearchDomain::keyOf) }
-    val derived = remember(host.state, action, elements, first) { SearchDomain.actionContextPairs(host.state, action, elements, first) }
     // The "no state" pair's contexts: every other element of the account (user rule 2026-11-26) — about 1,700 on the release
     // account, 25 ms to list: listed OFF the UI thread once the state has settled ([CONTEXTS_SETTLE_MILLIS]).
+    // User rule 2026-12-09: an action about any element whose value each holds ("Parents", "Notes":
+    // [SearchDomain.ANY_ELEMENT_VALUE_ACTIONS]) has those as ITS elements, gathered by their value there too, off the UI
+    // thread; until listed, its group's alone.
+    val anyElement = action in SearchDomain.ANY_ELEMENT_VALUE_ACTIONS
     val latestState by rememberUpdatedState(host.state)
+    val latestFirst by rememberUpdatedState(first)
     var listedOthers by remember(action) { mutableStateOf<List<SearchDomain.Result>?>(null) }
+    var listedPairs by remember(action) { mutableStateOf<List<SearchDomain.ContextPair>?>(null) }
     LaunchedEffect(action) {
-        androidx.compose.runtime.snapshotFlow { latestState }.collectLatest { settled ->
+        androidx.compose.runtime.snapshotFlow { latestState to latestFirst }.collectLatest { (settled, asked) ->
             delay(CONTEXTS_SETTLE_MILLIS)
-            listedOthers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                SearchDomain.otherContexts(settled, action)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val others = SearchDomain.otherContexts(settled, action)
+                val pairs = if (anyElement) SearchDomain.actionContextPairs(settled, action, others, asked) else null
+                others to pairs
+            }.let { (others, pairs) ->
+                listedOthers = others
+                listedPairs = pairs
             }
         }
     }
-    val othersKeys = remember(listedOthers) { listedOthers?.map(SearchDomain::keyOf) }
+    val everyElement = if (anyElement) listedOthers else null
+    val shownElements = everyElement ?: elements
+    val byKey = remember(shownElements) { shownElements.associateBy(SearchDomain::keyOf) }
+    val ofElements = remember(host.state, action, elements, first) { SearchDomain.actionContextPairs(host.state, action, elements, first) }
+    val derived = listedPairs?.takeIf { anyElement && everyElement != null } ?: ofElements
+    val othersKeys = remember(listedOthers, anyElement) { if (anyElement) null else listedOthers?.map(SearchDomain::keyOf) }
     val otherNames = remember(listedOthers) { listedOthers.orEmpty().associate { SearchDomain.keyOf(it) to it.name } }
     // The pairs as B changed them: shown as they are while they make no sense (the row warns why), set back to the account's
     // whenever it changes — and, making sense, written at once (user rule 2026-11-27: *"If the user changes it, then it is

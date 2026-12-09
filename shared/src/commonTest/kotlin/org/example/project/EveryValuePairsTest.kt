@@ -56,6 +56,8 @@ class EveryValuePairsTest {
         val state = account("a" to 45)
         assertEquals(true, SearchDomain.hasValuePairs(state, AddedAction.TaskMinimumTime, listOf(task(state, "a"))))
         assertEquals(true, SearchDomain.hasValuePairs(state, AddedAction.TimerDuration, listOf(timer(state))))
+        // About any element, each holding its own: its parents.
+        assertEquals(true, SearchDomain.hasValuePairs(state, AddedAction.ElementParents, listOf(task(state, "a"))))
     }
 
     @Test
@@ -68,8 +70,8 @@ class EveryValuePairsTest {
         assertEquals(false, SearchDomain.hasValuePairs(state, AddedAction.TaskStartNow, a))
         // Shows the element itself: a pair per element.
         assertEquals(false, SearchDomain.hasValuePairs(state, AddedAction.TimerRun, listOf(timer(state))))
-        // About any element, a set as such.
-        assertEquals(false, SearchDomain.hasValuePairs(state, AddedAction.ElementParents, a))
+        // About a set as such: the account's sound.
+        assertEquals(false, SearchDomain.hasValuePairs(state, AddedAction.SoundVolume, a))
         // Not the action's kind.
         assertEquals(false, SearchDomain.hasValuePairs(state, AddedAction.TaskMinimumTime, listOf(timer(state))))
     }

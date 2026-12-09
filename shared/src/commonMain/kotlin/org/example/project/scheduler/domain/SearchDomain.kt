@@ -6738,10 +6738,50 @@ object SearchDomain {
      * ([ownActionState]), so elements can share one and a pair can gather them. Not: an action about a set as such (one
      * pair), one that shows the element itself (a pair per element), a command (nothing held: [Unit]), "Start now" (what
      * it reads is whether it can act, not a value chosen). The pairs are those of "Contexts and states", one funnel.
+     * "Parents" and "Notes" are about any element, and each element holds its own ([ANY_ELEMENT_VALUE_ACTIONS]): theirs too.
      */
     fun hasValuePairs(state: SchedulerState, action: AddedAction, members: List<Result>): Boolean =
-        action.section != null && !isSetAction(action) && action != AddedAction.TaskStartNow &&
+        if (action in ANY_ELEMENT_VALUE_ACTIONS) members.any { it.kind in CONTEXT_KINDS }
+        else action.section != null && !isSetAction(action) && action !in NO_VALUE_ACTIONS &&
             members.any { m -> actionKindOf(m) == action.section && ownActionState(state, action, m).let { it != null && it != Unit } }
+
+    /**
+     * User rule 2026-12-09 (*"must be done for everything the user should be able to change, except maybe some
+     * exceptions"*): **the actions of a kind that hold no value to give another element**, each with why — every other
+     * action of a kind is read off the element ([ownActionState]) and given ([actionStateWrites]), so its row has the
+     * button (`EveryValuePairsTest` fails on an action in neither).
+     */
+    val NO_VALUE_ACTIONS: Set<AddedAction> by lazy {
+        setOf(
+            // A command: it does something, holds nothing.
+            AddedAction.TaskEdit, AddedAction.TaskGoToTree, AddedAction.TaskGoToCalendar, AddedAction.PeriodTaskSearch,
+            AddedAction.WorkplaceApply, AddedAction.MdAskClaude, AddedAction.TaskDefaultSubtree, AddedAction.TaskAddUnder,
+            AddedAction.ShortcutWindow, AddedAction.CategoryAddRule,
+            // What it reads is whether it can act, not a value chosen.
+            AddedAction.TaskStartNow,
+            // A form adding a rule of the user's over the elements' names: the rule is the value, not the element's.
+            AddedAction.TaskTimeTotal, AddedAction.TaskGoal, AddedAction.CategoryTimeTotal, AddedAction.CategoryGoal,
+            // Live state that moves by itself.
+            AddedAction.TimerRun, AddedAction.ChronoRun, AddedAction.QuotaProgress, AddedAction.QuotaLookTimes,
+            // The element's place in the tree, its relations to its siblings: given to another, they would be taken from it.
+            AddedAction.TaskChildren, AddedAction.TaskPaths, AddedAction.TaskRelativePriority, AddedAction.TaskPriorityWeights,
+            // Held by each place the task stands in, not by the task.
+            AddedAction.TaskCellCategories,
+            // One per element by rule: two shortcuts cannot share a chord.
+            AddedAction.ShortcutChord,
+            // One for the account: the sleep schedule, the rules combining periods, what a new task starts with.
+            AddedAction.PeriodSleepSchedule, AddedAction.PeriodCombinations, AddedAction.TaskNewName, AddedAction.TaskNewCategories,
+            AddedAction.CalendarGrid, AddedAction.CalendarDay, AddedAction.CalendarDisplay, AddedAction.CalendarLocks,
+            AddedAction.CalendarAutoSchedule, AddedAction.CalendarReminders, AddedAction.CalendarScreenBreaks,
+            AddedAction.CalendarPlanTimeLimit, AddedAction.CalendarMinimumTimeWeight, AddedAction.CalendarRules,
+            AddedAction.CalendarSleepSchedule,
+            // Read-only: what was recorded.
+            AddedAction.HistoryRules, AddedAction.HistoryInformation,
+            // A list of pairs itself, per context or per element.
+            AddedAction.ConfigurationStates, AddedAction.ConfigurationContextStates, AddedAction.OptionPresences,
+            AddedAction.ActionContexts, AddedAction.CategoryContextSettings, AddedAction.ContextSettings,
+        ) + CLAUDE_ENTRY_ACTIONS
+    }
 
     /** The "Contexts and states" row menu's entry making a pair ([withNewPair]); its id is the menu's "create". */
     const val NEW_PAIR_MENU_LABEL: String = "create a context-state"
@@ -7445,8 +7485,15 @@ object SearchDomain {
      * task elements A, B and C, then the context element will have the values A, B and C"*: the elements gathered by the
      * state the action has for them ([actionStateOf]), in the list's order, a context standing where its first element does.
      */
-    fun actionContexts(state: SchedulerState, action: AddedAction, members: List<Result>): List<List<Result>> =
-        members.groupBy { actionStateOf(state, action, it) }.values.toList()
+    fun actionContexts(state: SchedulerState, action: AddedAction, members: List<Result>): List<List<Result>> {
+        // "Fulfilled by" over every task: the holders read once, not a scan of the tasks per task.
+        if (action == AddedAction.TaskFulfilledBy) {
+            val holders = HashMap<TaskId, MutableMap<TaskId, Double>>()
+            for (holder in state.tasks.values) for ((target, fraction) in holder.fulfilment) holders.getOrPut(target) { HashMap() }[holder.id] = fraction
+            return members.groupBy { m -> (m as? TaskResult)?.let { holders[it.taskId].orEmpty() } ?: keyOf(m) }.values.toList()
+        }
+        return members.groupBy { actionStateOf(state, action, it) }.values.toList()
+    }
 
     /**
      * What [action] holds for [row], as far as telling two elements apart goes — equal for the elements a context gathers
@@ -7518,9 +7565,34 @@ object SearchDomain {
             AddedAction.CategoryRules -> category()?.rules
             AddedAction.CategoryKind -> category()?.kind
             AddedAction.PeriodDrawing -> id?.takeIf { row.kind == Kind.RestrictivePeriod }?.let { state.periodKindConfig.drawing(it) }
+            // User rule 2026-12-09 (*"must be done for everything the user should be able to change"*, *"the user can change the
+            // title of several 'quota' elements this way"*): every value an element holds that its row can change is read here,
+            // so its row has the "every element's value" button ([hasValuePairs]) and its pairs give it ([actionStateWrites]).
+            AddedAction.TaskName -> task?.title
+            AddedAction.TaskFulfilment -> task?.fulfilment
+            AddedAction.TaskFulfilledBy -> task?.let { t -> fulfilledByOf(state, t.id) }
+            AddedAction.TaskInputs -> task?.inputValues
+            AddedAction.CategoryQuotasProgressOn -> category()?.quotasProgressOn
+            AddedAction.PeriodNotices -> id?.takeIf { row.kind == Kind.RestrictivePeriod }?.let { state.periodKindConfig.notices(it) }
+            AddedAction.PeriodTellsTimeline -> id?.takeIf { row.kind == Kind.RestrictivePeriod }?.let { state.periodKindConfig.tellsTimeline(it) }
+            AddedAction.WorkplaceTitle -> state.workplaceSetups.firstOrNull { it.id == id }?.title
+            AddedAction.WorkplaceOsChoice -> state.workplaceSetups.firstOrNull { it.id == id }?.os
+            AddedAction.WorkplaceWindows -> state.workplaceSetups.firstOrNull { it.id == id }?.windows
+            AddedAction.MdAssociated -> state.mdElements.firstOrNull { it.id == id && row.kind == Kind.Md }?.of?.toSet()
             else -> null
         }
     }
+
+    /** The tasks that count [taskId] towards their fulfilment, each with its fraction: what "Fulfilled by" holds for it. */
+    private fun fulfilledByOf(state: SchedulerState, taskId: TaskId): Map<TaskId, Double> =
+        state.tasks.values.mapNotNull { holder -> holder.fulfilment[taskId]?.let { holder.id to it } }.toMap()
+
+    /**
+     * User rule 2026-12-09: **the actions about any element whose value each element holds of its own** — its parents, its
+     * notes. Their pairs gather every element of the account ([CONTEXT_KINDS]), never a kind's, and have no "no state" pair:
+     * every element holds one.
+     */
+    val ANY_ELEMENT_VALUE_ACTIONS: Set<AddedAction> by lazy { setOf(AddedAction.ElementParents, AddedAction.ElementMd) }
 
     /**
      * User rule 2026-11-27 (*"I want the app to easily get the user any info they want"*, the example *"for any row, the user
@@ -7545,7 +7617,18 @@ object SearchDomain {
             AddedAction.ElementMd -> MdDomain.associatedWith(state, keyOf(row)).takeIf { it.isNotEmpty() }
                 ?.joinToString(", ") { md -> md.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: md.id }
             AddedAction.AlarmTitle, AddedAction.TimerTitle, AddedAction.ChronoTitle, AddedAction.QuotaTitle,
-            AddedAction.ReminderTitle, AddedAction.CategoryName -> null
+            AddedAction.ReminderTitle, AddedAction.CategoryName, AddedAction.WorkplaceTitle -> null
+            AddedAction.TaskFulfilment, AddedAction.TaskFulfilledBy -> (ownActionState(state, action, row) as? Map<*, *>)?.let { m ->
+                if (m.isEmpty()) "none"
+                else m.entries.joinToString(", ") { (k, v) -> (state.tasks[k as TaskId]?.title ?: k.value) + ": " + formatNumber(v as Double) }
+            }
+            AddedAction.CategoryQuotasProgressOn -> state.categoryById(CategoryId(id ?: ""))?.quotasProgressOn
+                ?.let { ids -> if (ids.isEmpty()) "whatever is done" else ids.joinToString(", ") { state.categoryById(it)?.title ?: it.value } }
+            AddedAction.PeriodNotices -> id?.takeIf { row.kind == Kind.RestrictivePeriod }
+                ?.let { k -> state.periodKindConfig.notices(k).let { if (it.isEmpty()) "none" else it.joinToString(", ") { lead -> durationText(lead) + " before" } } }
+            AddedAction.WorkplaceWindows -> state.workplaceSetups.firstOrNull { it.id == id }?.windows
+                ?.joinToString("; ") { w -> w.app.name + ": " + w.tabs.filter { it.isNotBlank() }.ifEmpty { listOf("no folder") }.joinToString(", ") }
+            AddedAction.MdAssociated -> state.mdElements.firstOrNull { it.id == id && row.kind == Kind.Md }?.of?.let(::names)
             AddedAction.TaskMinimumTime -> (row as? TaskResult)?.let { state.tasks[it.taskId] }?.let { "${it.minimumMinutes} min" }
             AddedAction.AlarmTime -> state.alarms.firstOrNull { it.id == id }?.let { a ->
                 hhmm(a.timeOfDayMinutes) + (a.onlyOnEpochDay?.let { " on " + LocalDate.fromEpochDays(it.toInt()) } ?: "")
@@ -7688,6 +7771,68 @@ object SearchDomain {
             AddedAction.CategoryName -> category?.let { c -> ids().map { StateWrite(to, AddedCommand.Raw(SchedulerIntent.RenameCategory(CategoryId(it), c.title))) } }
             AddedAction.CategoryKind -> category?.let { c -> ids().map { StateWrite(to, AddedCommand.Raw(SchedulerIntent.SetCategoryKind(CategoryId(it), c.kind))) } }
             AddedAction.PeriodDrawing -> id?.takeIf { from.kind == Kind.RestrictivePeriod }?.let { one(AddedCommand.Drawing(state.periodKindConfig.drawing(it))) }
+            // User rule 2026-12-09: every value [ownActionState] reads is given here, through the intents its own editor writes.
+            AddedAction.TaskName -> task?.let { t ->
+                to.mapNotNull { (it as? TaskResult)?.taskId }.distinct().filter { state.tasks[it]?.title != t.title }
+                    .map { StateWrite(to, AddedCommand.Raw(SchedulerIntent.RenameTask(it, t.title))) }
+            }
+            AddedAction.TaskFulfilment -> task?.let { t ->
+                to.mapNotNull { (it as? TaskResult)?.let { r -> state.tasks[r.taskId] } }.flatMap { target ->
+                    (t.fulfilment.keys + target.fulfilment.keys).filter { it != target.id }.distinct()
+                        .filter { t.fulfilment[it] != target.fulfilment[it] }
+                        .map { key -> StateWrite(to, AddedCommand.Raw(SchedulerIntent.SetTaskFulfilment(target.id, key, t.fulfilment[key]))) }
+                }
+            }
+            AddedAction.TaskFulfilledBy -> task?.let { t ->
+                val holders = fulfilledByOf(state, t.id)
+                to.mapNotNull { (it as? TaskResult)?.taskId }.distinct().flatMap { target ->
+                    val own = fulfilledByOf(state, target)
+                    (holders.keys + own.keys).filter { it != target }.distinct().filter { holders[it] != own[it] }
+                        .map { holder -> StateWrite(to, AddedCommand.Raw(SchedulerIntent.SetTaskFulfilment(holder, target, holders[holder]))) }
+                }
+            }
+            AddedAction.TaskInputs -> task?.let { t ->
+                to.mapNotNull { (it as? TaskResult)?.let { r -> state.tasks[r.taskId] } }.flatMap { target ->
+                    (t.inputValues.keys + target.inputValues.keys).distinct().filter { t.inputValues[it] != target.inputValues[it] }
+                        .map { name -> StateWrite(to, AddedCommand.Raw(SchedulerIntent.SetTaskInput(listOf(target.id), name, t.inputValues[name]))) }
+                }
+            }
+            AddedAction.CategoryQuotasProgressOn -> category?.let { c ->
+                // A category never progresses on itself: it is left out of its own list.
+                ids().map { target ->
+                    StateWrite(to, AddedCommand.Raw(SchedulerIntent.SetCategoryQuotasProgressOn(listOf(CategoryId(target)), c.quotasProgressOn.filter { it.value != target })))
+                }
+            }
+            AddedAction.PeriodNotices -> id?.takeIf { from.kind == Kind.RestrictivePeriod }?.let { kind ->
+                val notices = state.periodKindConfig.notices(kind)
+                ids().map { StateWrite(to, AddedCommand.Raw(SchedulerIntent.SetPeriodNotices(it, notices))) }
+            }
+            AddedAction.PeriodTellsTimeline -> id?.takeIf { from.kind == Kind.RestrictivePeriod }?.let { kind ->
+                val tells = state.periodKindConfig.tellsTimeline(kind)
+                ids().map { StateWrite(to, AddedCommand.Raw(SchedulerIntent.SetPeriodTellsTimeline(it, tells))) }
+            }
+            AddedAction.WorkplaceTitle -> titles(Kind.WorkplaceSetup, state.workplaceSetups.firstOrNull { it.id == id }?.title)
+            AddedAction.WorkplaceOsChoice -> state.workplaceSetups.firstOrNull { it.id == id }?.let { s ->
+                workplaceEdits(state, ids().toSet()) { it.copy(os = s.os) }.map { StateWrite(to, AddedCommand.Raw(it)) }
+            }
+            AddedAction.WorkplaceWindows -> state.workplaceSetups.firstOrNull { it.id == id }?.let { s ->
+                workplaceEdits(state, ids().toSet()) { it.copy(windows = s.windows) }.map { StateWrite(to, AddedCommand.Raw(it)) }
+            }
+            AddedAction.MdAssociated -> state.mdElements.firstOrNull { it.id == id && from.kind == Kind.Md }?.let { md ->
+                val targets = ids().toSet()
+                val next = state.mdElements.map { if (it.id in targets) it.copy(of = md.of) else it }
+                if (next == state.mdElements) emptyList() else one(AddedCommand.Raw(SchedulerIntent.SetMdElements(next)))
+            }
+            // Its notes: each target is associated with the notes [from] is, and with no other.
+            AddedAction.ElementMd -> {
+                val notes = MdDomain.associatedWith(state, keyOf(from)).mapTo(HashSet()) { it.id }
+                val keys = to.map(::keyOf).toSet()
+                val next = state.mdElements.map { md ->
+                    val of = if (md.id in notes) md.of + keys.filter { it !in md.of } else md.of.filter { it !in keys }
+                    if (of == md.of) md else md.copy(of = of)
+                }
+                if (next == state.mdElements) emptyList() else one(AddedCommand.Raw(SchedulerIntent.SetMdElements(next)))
+            }
             else -> if (isSetAction(action)) emptyList() else null
         }
     }
@@ -7736,7 +7881,8 @@ object SearchDomain {
         val seen = HashSet<String>()
         val twice = pairs.flatMap { it.keys.orEmpty() }.filter { !seen.add(it) }.distinct()
         if (twice.isNotEmpty()) return PairsOutcome.Problem("not possible: ${said(twice)} ${be(twice)} in two context-states")
-        if (kind == null) return PairsOutcome.Writes(emptyList())
+        // An action about a set as such has nothing to give; one about any element ([ANY_ELEMENT_VALUE_ACTIONS]) gives its value.
+        if (kind == null && action !in ANY_ELEMENT_VALUE_ACTIONS) return PairsOutcome.Writes(emptyList())
         val writes = ArrayList<StateWrite>()
         for ((index, pair) in pairs.withIndex()) {
             val members = pair.keys.orEmpty().mapNotNull { elements[it] }

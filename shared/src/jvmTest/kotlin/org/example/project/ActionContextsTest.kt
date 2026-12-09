@@ -145,32 +145,35 @@ class ActionContextsTest {
 
     /**
      * User rule 2026-11-26 (*"In 'Contexts and states', it doesn't really seem to be real rows … there should be three rows,
-     * each with two children"*): each pair is a row of the section, with its "context" and "states" rows under it. "Parents"
-     * is about every kind, so its contexts are the elements it acts on and it has no "no state" pair: a, b, c under p; d
-     * under q; e under nothing — three pair rows, each with its two, and no empty one (anomaly 2026-11-27).
+     * each with two children"*): each pair is a row of the section, with its "context" and "states" rows under it. Drawn on
+     * "Title" of chronos where a, b, c are titled "x": their pair first, with its two rows — "Parents" is checked below by
+     * its pairs, since its first pair, every element under nothing, has a title naming nearly the whole account (user rule
+     * 2026-12-09: "Parents" is about every element of the account, each holding its own; no "no state" pair).
      */
     @Test
     fun each_pair_is_a_row_with_its_context_and_states_rows() {
+        val titled = account.copy(chronos = account.chronos.map { if (it.id in setOf("a", "b", "c")) it.copy(label = "x") else it })
         val elements = listOf("a", "b", "c", "d", "e").map(::key)
-        val five = rows("a", "b", "c", "d", "e")
-        // "Parents" stands in "Categories, parents & notes" (2026-11-28): that row open, as a user opens it.
-        val window = withActionRowOpen(
-            SearchDomain.Config(kinds = setOf(Kind.Chrono), added = elements, actionsExpanded = true),
-            SearchDomain.actionsFor(SearchDomain.addedActions("", Kind.entries.toSet(), SearchDomain.actionKindsOf(five)), five), five,
-            AddedAction.ElementParents,
-        )
-        val parents = actionRows(five, window).first { it.action == AddedAction.ElementParents && it.group.members.size == 5 }
-        val ownAdded = listOf(SearchDomain.ItemResult(Kind.Action, parents.key, parents.title, parents.detail))
+        val five = SearchDomain.resolve(titled, elements, { emptyMap() })
+        val window = SearchDomain.Config(kinds = setOf(Kind.Chrono), added = elements, actionsExpanded = true)
+        val title = actionRows(five, window).first { it.action == AddedAction.ChronoTitle && it.group.members.size == 5 }
+        val ownAdded = listOf(SearchDomain.ItemResult(Kind.Action, title.key, title.title, title.detail))
         val contextsRow = actionRows(ownAdded, window).first { it.action == AddedAction.ActionContexts }
-        val own = ACTIONS_SECTION_OWN.copy(added = listOf(Kind.Action.name + "/" + parents.key), toggledActionRows = setOf(contextsRow.id))
-        val texts = drawnTexts(window.copy(inside = mapOf("/actions" to own.encode())), height = 2400)
-        assertEquals(3, texts.count { it == "context" }, texts.toString())
-        assertEquals(3, texts.count { it == "states" }, texts.toString())
+        val own = ACTIONS_SECTION_OWN.copy(added = listOf(Kind.Action.name + "/" + title.key), toggledActionRows = setOf(contextsRow.id))
+        val texts = drawnTexts(window.copy(inside = mapOf("/actions" to own.encode())), height = 2400, shown = titled)
         // User 2026-11-26: a pair's row is titled by every one of its contexts.
-        for (title in listOf("a, b, c", "d", "e")) assertTrue(title in texts, "$title: $texts")
+        assertTrue("x, x, x" in texts, "a, b and c, each titled x, one pair: $texts")
+        assertTrue(texts.count { it == "context" } >= 1, texts.toString())
+        assertEquals(texts.count { it == "context" }, texts.count { it == "states" }, "each pair its two rows: $texts")
         assertFalse(SearchDomain.NEW_PAIR_TITLE in texts, texts.toString())
         assertFalse(texts.any { it.startsWith("context-state") }, texts.toString())
         assertFalse(texts.any { it.startsWith("not complete") }, "the derived pairs hold every element: $texts")
+        // "Parents": every element of the account gathered by its parents — a, b, c one pair, d another, none empty.
+        val every = SearchDomain.results(account, SearchDomain.CONTEXT_KINDS, "").filter { it.kind in SearchDomain.CONTEXT_KINDS }
+        val pairs = SearchDomain.actionContextPairs(account, AddedAction.ElementParents, every)
+        assertTrue(pairs.any { it.keys?.toSet() == setOf(key("a"), key("b"), key("c")) }, pairs.toString())
+        assertTrue(pairs.any { it.keys == listOf(key("d")) }, pairs.toString())
+        assertTrue(pairs.none { it.keys.isNullOrEmpty() }, "no \"no state\" pair, no empty one")
     }
 
     /**
@@ -291,6 +294,8 @@ class ActionContextsTest {
         width: Int = 1300,
         height: Int = 800,
         scrollActionsToEnd: Boolean = false,
+        /** The account drawn: [account] unless a test gives its own. */
+        shown: SchedulerState = account,
     ): List<String> {
         val scene = onEdt {
             ImageComposeScene(width, height, density = Density(1f)) {
@@ -299,7 +304,7 @@ class ActionContextsTest {
                 var splits by remember { mutableStateOf(SearchSplits(left = 0.3f, topRight = 0.8f)) }
                 CompositionLocalProvider(LocalArrowSearches provides inside, LocalArrowOwner provides "Search", LocalArrowRoot provides "Search") {
                     SearchWindow(
-                        state = account,
+                        state = shown,
                         openers = SearchRowOpeners(
                             onOpenTaskEdit = {}, onOpenCategory = {}, onOpenPeriodKind = {}, onEditAlarmOrTimer = {}, onEditReminder = {},
                         ),
