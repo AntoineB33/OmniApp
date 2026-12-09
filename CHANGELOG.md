@@ -7,6 +7,16 @@ Newest first within each section.
 
 ---
 
+### A total of time over a stretch is a constraint of the user's rules; a rule laying a task is drawn — 2026-12-09
+
+User: *"The user can customize as much as they want the optimization goals and the constraints of the scheduler."* A
+line of the user's rules `- at least 15h of "A" on [2026-12-09 14:00, 2026-12-12 18:00]` (the app's, not
+`docs/scheduler/`'s: `docs/user-rules.md`), written by the form **At least this much time between two dates** of a
+category's and a task's actions (How long it takes). What is missing is laid as the rules' pre-placed blocks, spread
+over the free time ahead; a total over a task counts its sub-tree. Fixed with it: the blocks a user rule requires were
+counted by the fill but never drawn. Accounts without rules plan exactly as before. No stored shape changed (the
+rules are the same text field); no SQLite or Supabase migration.
+
 ### A category for a whole branch; a task's "Add a category" makes one; rules name categories — 2026-12-09
 
 Walked: *"Create a category A, give it to task T and every task descendant of T, and to task B."* A task's Categories

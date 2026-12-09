@@ -832,20 +832,28 @@ rule that there must be 15h of tasks A from now to a specific date and time."* `
 5. *"Now B."* Close the window (or leave it), right-click **B**'s row › **edit task** › **Categories** › **Add a
    category** (B has nothing under it, or only it is wanted) › type **A**: the row **A** is the category just made,
    not "create" — click it.
-6. *"Now the rule: 15 hours of A before Friday 18:00."* — **not possible yet**, see below. What the user meets today:
-   - *"A rule about A: A's own settings."* Search › type "A" › click the category › its actions: **Rules**, **Add a
-     rule**. *"Add a rule."* The form is a share rule — *each task of A comes to N % of the task N levels above it* —
-     not a total of hours by a date.
-   - *"Rules of the scheduler, then."* Search › type "rules" › the app setting **Rules** (or the Calendar's actions ›
-     **Rules**): a text in the formal syntax of `docs/scheduler/`. **A** can be named in it now (the "or" of its
-     tasks, `"A"`), but the syntax has no total over a stretch: "E for ≥ d" is ONE continuous run, so *15 h in all
-     between now and Friday 18:00* cannot be written.
+6. *"Now the rule: 15 hours of A before Friday 18:00. It's about A, so it's in A's settings."* Left-side menu
+   **Search**, type the category's name: its row says *Category*. Click it: its actions open. They read: Name, Rules,
+   Add a rule, **At least this much time between two dates**, … *"Add a rule"* is tempting, but its form says *each
+   task of A comes to N % of the task above it* — a share, not hours. *"At least this much time between two dates:
+   that's my sentence."*
+7. The row reads *at least* [15h] *from* [today's date and the time now, already filled] **Now** *until* [YYYY-MM-DD
+   HH:MM]. Type **15h**; leave *from* as it is (it is now); type Friday's date and **18:00** in *until*. **Add**.
+8. The rule is listed above the form (*at least 15h of A from … until …*, its ✕ to take it back), and the plan lays
+   what A still lacks ahead, spread over the free time until Friday 18:00, by the tasks of A in turn. A rule no plan can
+   keep (more hours than the stretch holds) is refused with a notice saying why.
+   - *Or from a task:* T's window › **How long it takes** › the same row: a total over T counts T and everything under
+     it. With several tasks or categories selected, one total over all of them.
+   - *Or by text:* Search › "rules" › **Rules**: the line it writes is `- at least 15h of "A" on [2026-12-09 14:00,
+     2026-12-12 18:00]` (`docs/user-rules.md`).
 
 | Request | Thinking | Clicks |
 | --- | --- | --- |
 | a new category A on T and everything under T | "Its labels; the second row says it." | right-click T › edit task › **Categories** › **Add a category to it and every task under it** › create “A” |
 | the same category on B | "Same place, the name already exists." | right-click B › edit task › Categories › **Add a category** › A |
 | take A off the whole branch | "Same place, remove." | edit task › Categories › **Remove a category from it and every task under it** › A |
+| at least 15 h of A before Friday 18:00 | "About A: its settings." | Search › A › **At least this much time between two dates** › 15h, until Friday 18:00 › Add |
+| at least 2 h of Gym this week | "About Gym: how long." | right-click Gym › edit task › **How long it takes** › At least this much time between two dates |
 | a rule naming A | "The scheduler's rules." | Search › "rules" › Rules: `- "B" → "A" on [l, l + 1h]` |
 
 *Fixed 2026-12-09:* a task's **Add a category** only picked an existing category: a new user typing "A" found no row
@@ -856,12 +864,21 @@ under it** (and its Remove) does it in one unit, over the live tree. The Categor
 occurrences' **Task cell categories** last. **The user's rules could not name a category**: an element was a task's
 title or a period kind; a category's name is now its tasks (leaves first, for what the rules place).
 
+*Fixed 2026-12-09* (user: *"The user can customize as much as they want the optimization goals and the constraints of
+the scheduler … a set of tasks must appear at least 15h in a specific time interval"*): **no rule said a total of time
+over a stretch** — `docs/scheduler/`'s syntax has none, and nothing planned toward one (a quota is a pace line shown,
+a category rule a share, a task's minimum one run's length). It is a constraint of the user's rules now
+(`TimeTotals`, `docs/user-rules.md`), written by a form. And **a rule laying a task was never drawn**: the fill counted
+the block as pre-placed (it planned around it) but no panel stood for it, unlike a pinned block of the user's.
+`TimeTotalsTest`, `UserRulesTest.a_total_of_time_is_what_the_plan_gives`.
+
 ## Known gaps, not fixed yet
 
-- **No rule says "15 h of A between now and a date".** The scheduler's rules (`docs/scheduler/`) have no total of time
-  over a stretch, and nothing of the model plans toward one: a quota is a pace line that is shown, not planned for; a
-  category rule is a share of a parent; a task's minimum is the length of one run. Waiting on the user's word: is
-  it a rule the plan must keep (refused when it cannot), or a goal next to the presence ratios and the minimum times?
+- **Goals of the user's own**: the rules take constraints; `goals:` and `given: N, goals` are not read from the user's
+  rules yet, so a user cannot add or reorder an optimization goal ("minimize Gym after 22:00").
+- **A total is laid as the line stands, not optimized**: what is missing is spread in proportion over the free time,
+  not placed where the goals would want it; the plan's own runs of the set are not counted, so the set may get more
+  than asked.
 
 - **"Add to the calendar" has no "share the width" of its own**: a task laid by a second "Add" where one stands hides
   it, as a drag does without Shift; the way to keep both is to add them together, or Shift-drag after.

@@ -6618,7 +6618,11 @@ object SchedulerDomain {
         nowMillis: Long,
         untilMillis: Long,
     ): List<UserRules.Item> {
-        val from = nowMillis - USER_RULES_LOOKBACK_MILLIS
+        // A total of time ([TimeTotals]) counts what was lived since its start, however far back.
+        val from = minOf(
+            nowMillis - USER_RULES_LOOKBACK_MILLIS,
+            TimeTotals.earliestFrom(state.userRules, TimeZone.currentSystemDefault()) ?: Long.MAX_VALUE,
+        )
         val out = ArrayList<UserRules.Item>()
         // User 2026-12-09: a category the rules name is on the line wherever a task of it is (`UserRules.categoryElements`).
         val named = UserRules.categoryElements(state)
@@ -7114,7 +7118,25 @@ object SchedulerDomain {
                     alternativeSpans = p.alternativeSpans,
                     heldAtLine = clipSorted(heldAtTheLine(p.taskId), p.startMillis, p.endMillis, sorted = breaksAhead.isNotEmpty()),
                 )
-            }
+            } +
+                // What the user's rules require of a task (`UserRules`, `TimeTotals`): the generated script's too, so laid
+                // as the plan's own runs. The fill counted them as pre-placed (it plans around them) but a pre-placed
+                // block of the USER's is a panel already, and these were none: a rule laying a task was never drawn.
+                userRuleOutputs.blocks.mapNotNull { b ->
+                    val id = b.taskId ?: return@mapNotNull null
+                    val a = maxOf(b.startMillis, startMillis)
+                    if (b.endMillis <= a) return@mapNotNull null
+                    TaskPanel(
+                        id = nextAutoId(),
+                        taskId = id,
+                        title = working.tasks[id]?.title.orEmpty(),
+                        startEpochMillis = a,
+                        endEpochMillis = b.endMillis,
+                        pinned = false,
+                        auto = true,
+                        heldAtLine = clipSorted(heldAtTheLine(id), a, b.endMillis, sorted = breaksAhead.isNotEmpty()),
+                    )
+                }
         // User rule 2026-11-06 (*"when the now line reaches a Sleep period while in mode 1, it gets eaten by the now line
         // … the now line must be on a task, which gets printed in the past of the timeline as the now line moves
         // forward"*): **the mode-1 branch over every no-screen carrier ahead** — a night, the hour before bed, any kind

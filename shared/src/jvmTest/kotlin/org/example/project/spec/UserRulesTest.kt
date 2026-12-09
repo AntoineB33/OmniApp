@@ -110,6 +110,37 @@ class UserRulesTest {
         assertEquals("", SchedulerStateCodec.decode(old.replace(",\"userRules\":\"\"", ""))!!.userRules)
     }
 
+    /**
+     * User 2026-12-09: *"a set of tasks must appear at least 15h in a specific time interval"* (`docs/user-rules.md`,
+     * `TimeTotals`). Work and Read beside it: the plan gives Read the total the rule asks over the next day, which it
+     * does not without the rule.
+     */
+    @Test
+    fun a_total_of_time_is_what_the_plan_gives() {
+        var base = account()
+        val root = base.lists[base.rootListId]!!
+        val empty = root.cellIds.first { base.cells[it]?.taskId == null }
+        base = SchedulerReducer.reduce(base, SchedulerIntent.SetCellTitle(empty, "Read"))
+        assertTrue(base.titleToTaskIds["Read"].orEmpty().isNotEmpty(), "Read is made")
+        fun readIn(s: SchedulerState, from: Long, until: Long) =
+            s.panels.filter { p -> s.tasks[p.taskId]?.title == "Read" && p.endEpochMillis > from && p.startEpochMillis < until }
+                .sumOf { minOf(it.endEpochMillis, until) - maxOf(it.startEpochMillis, from) }
+        val until = now + 12 * h
+        val line = org.example.project.scheduler.domain.TimeTotals.lineOf(8 * h, listOf("Read"), now, until, TimeZone.UTC)
+        val zone = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+        val ruled = try {
+            SchedulerReducer.reduce(base, SchedulerIntent.SetUserRules(line))
+        } finally {
+            java.util.TimeZone.setDefault(zone)
+        }
+        assertNull(ruled.categoryRuleError)
+        val without = readIn(planned(base), now, until)
+        val with = readIn(planned(ruled), now, until)
+        assertTrue(without < 8 * h, "the test means something: Read had ${without / 60_000} min without the rule")
+        assertTrue(with >= 8 * h, "Read has ${with / 60_000} min of the 480 the rule asks")
+    }
+
     @Test
     fun the_spec_names_of_the_screen_elements_are_the_apps_kinds() {
         val state = account()

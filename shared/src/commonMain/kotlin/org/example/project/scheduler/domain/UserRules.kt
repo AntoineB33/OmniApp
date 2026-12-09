@@ -90,21 +90,30 @@ object UserRules {
      */
     fun check(state: SchedulerState, text: String): String? {
         if (text.isBlank()) return null
+        // The totals of time ([TimeTotals], `docs/user-rules.md`): the app's lines, read before the formal ones.
+        val totals =
+            try {
+                TimeTotals.totalsOf(text, kotlinx.datetime.TimeZone.currentSystemDefault())
+            } catch (e: IllegalArgumentException) {
+                return "These rules are refused: ${e.message}"
+            }
+        val formal = TimeTotals.withoutTotals(text)
         val rules =
             try {
-                parse(state, text)
+                if (formal.isBlank()) null else parse(state, formal)
             } catch (e: TimedError) {
                 return "These rules are refused: ${e.message}"
             } catch (e: IllegalArgumentException) {
                 return "These rules are refused: ${e.message}"
             }
         val unknown =
-            rules.rules.flatMap { it.places() }.map { it.first }.distinct()
+            (rules?.rules.orEmpty().flatMap { it.places() }.map { it.first } + totals.flatMap { it.elements }).distinct()
                 .filter { kindOfElement(state, it) == null && tasksOfElement(state, it).isEmpty() }
         if (unknown.isNotEmpty()) {
             return "These rules are refused: the app cannot place ${unknown.joinToString(", ") { showKind(it) }}. " +
                 "An element is a task's title, a category of tasks or a kind of period (add the kind in a period's edit window first)."
         }
+        if (rules == null) return null
         val why =
             try {
                 refusal(rules)
@@ -154,7 +163,13 @@ object UserRules {
         recent.firstOrNull { it.first == key }?.let { return it.second }
         val out =
             try {
-                evaluate(state, parse(state, text), items, nowMillis, untilMillis, mode)
+                val formal = TimeTotals.withoutTotals(text)
+                val ruled = if (formal.isBlank()) Outputs() else evaluate(state, parse(state, formal), items, nowMillis, untilMillis, mode)
+                // The totals of time: what is missing of each, laid as pre-placed blocks ([TimeTotals.blocksFor]).
+                val totals = TimeTotals.totalsOf(text, kotlinx.datetime.TimeZone.currentSystemDefault())
+                if (totals.isEmpty()) ruled
+                // Each in turn, on what the rules before it laid: two totals never lay one stretch twice.
+                else ruled.copy(blocks = totals.fold(ruled.blocks) { laid, t -> laid + TimeTotals.blocksFor(state, t, items, nowMillis, untilMillis, laid) })
             } catch (e: IllegalArgumentException) {
                 org.example.project.scheduler.platform.Diagnostics.log("user rules: not evaluated on this line: ${e.message}")
                 Outputs()

@@ -83,6 +83,7 @@ import org.example.project.scheduler.ui.ScheduleUnitEditor
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.model.CategoryId
 import org.example.project.scheduler.state.SchedulerIntent
+import org.example.project.scheduler.domain.TimeTotals
 import org.example.project.scheduler.state.SchedulerState
 
 /**
@@ -1994,6 +1995,15 @@ private fun AddedActionBlocks(
                 SearchDomain.addedIds(added, SearchDomain.Kind.Category).map(::CategoryId).filter { state.categoryById(it) != null },
                 run.asIntentSink(),
             )
+        // User 2026-12-09: a total of time over the added tasks or categories, by their names ([TimeTotals]).
+        SearchDomain.AddedAction.CategoryTimeTotal ->
+            TimeTotalForm(
+                state,
+                SearchDomain.addedIds(added, SearchDomain.Kind.Category).mapNotNull { state.categoryById(CategoryId(it))?.title }.distinct(),
+                nowMillis,
+                run,
+            )
+        SearchDomain.AddedAction.TaskTimeTotal -> TimeTotalForm(state, tasks.map { it.title }.filter { it.isNotBlank() }.distinct(), nowMillis, run)
         // --- The alarms' settings: ONE field each, over every added alarm (user rule 2026-10-02) ----------------
         SearchDomain.AddedAction.AlarmTime ->
             // The default configuration's: WHEN a new alarm is set (user rule 2026-10-18), not a date and a time.
@@ -3797,5 +3807,85 @@ private fun CategoryList(
             }
         }
         CategoryChooser(cellId = cellId, options = options, enabled = true, onPick = onAdd)
+    }
+}
+
+/**
+ * User 2026-12-09 (*"a set of tasks must appear at least 15h in a specific time interval"*): **a total of time the added
+ * elements must have between two instants** — a line of the user's rules ([TimeTotals]), written by this form so a new
+ * user never writes the syntax: *at least* [15h] *from* [now] *until* [day and time] **Add**. The totals already naming
+ * them are listed above it, each with its ✕. A set the app refuses is not applied: the notice says why.
+ */
+@Composable
+private fun TimeTotalForm(state: SchedulerState, elements: List<String>, nowMillis: () -> Long, run: (SearchDomain.AddedCommand) -> Unit) {
+    if (elements.isEmpty()) {
+        NoteText("—")
+        return
+    }
+    val tz = remember { kotlinx.datetime.TimeZone.currentSystemDefault() }
+    val totals = remember(state.userRules) {
+        state.userRules.lines().filter(TimeTotals::isTotalLine).mapNotNull { line -> TimeTotals.parse(line, tz).getOrNull()?.let { line to it } }
+    }
+    fun write(text: String) = run(SearchDomain.AddedCommand.Raw(SchedulerIntent.SetUserRules(text)))
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for ((line, total) in totals.filter { (_, t) -> t.elements.any { it in elements } }) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "at least ${TimeTotals.formatDuration(total.amountMillis)} of ${total.elements.joinToString(" or ")} " +
+                        "from ${TimeTotals.formatInstant(total.fromMillis, tz)} until ${TimeTotals.formatInstant(total.toMillis, tz)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                CrossButton { write(state.userRules.lines().filterNot { it == line }.joinToString("\n")) }
+            }
+        }
+        val now = nowMillis()
+        var amount by remember { mutableStateOf("") }
+        var from by remember { mutableStateOf(TimeTotals.formatInstant(now, tz)) }
+        var until by remember { mutableStateOf("") }
+        val amountMillis = TimeTotals.parseDuration(amount)
+        val fromMillis = TimeTotals.parseInstant(from, tz)
+        val untilMillis = TimeTotals.parseInstant(until, tz)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("at least", style = MaterialTheme.typography.bodyMedium)
+            InfoHint("A duration: 15h, 90min, 1h30min.") {
+                OutlinedTextField(
+                    value = amount, onValueChange = { amount = it }, singleLine = true,
+                    isError = amount.isNotBlank() && amountMillis == null,
+                    placeholder = { Text("15h") }, modifier = Modifier.width(90.dp),
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("from", style = MaterialTheme.typography.bodyMedium)
+            InfoHint("A day and a time, YYYY-MM-DD HH:MM, on this device's clock.") {
+                OutlinedTextField(
+                    value = from, onValueChange = { from = it }, singleLine = true,
+                    isError = fromMillis == null, modifier = Modifier.width(170.dp),
+                )
+            }
+            FrameButton("Now") { from = TimeTotals.formatInstant(nowMillis(), tz) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("until", style = MaterialTheme.typography.bodyMedium)
+            InfoHint("A day and a time, YYYY-MM-DD HH:MM, on this device's clock.") {
+                OutlinedTextField(
+                    value = until, onValueChange = { until = it }, singleLine = true,
+                    isError = until.isNotBlank() && untilMillis == null,
+                    placeholder = { Text("YYYY-MM-DD HH:MM") }, modifier = Modifier.width(170.dp),
+                )
+            }
+        }
+        val ready = amountMillis != null && fromMillis != null && untilMillis != null && untilMillis > fromMillis
+        FrameButton("Add", enabled = ready) {
+            val line = TimeTotals.lineOf(amountMillis!!, elements, fromMillis!!, untilMillis!!, tz)
+            write(if (state.userRules.isBlank()) line else state.userRules.trimEnd() + "\n" + line)
+            amount = ""
+            until = ""
+        }
+        NoteText(
+            if (elements.size > 1) "Together: the time of any of them counts. The scheduler lays what is missing ahead."
+            else "The scheduler lays what is missing ahead, spread over the free time until the end.",
+        )
     }
 }

@@ -7036,6 +7036,11 @@ object SearchDomain {
         TaskRemoveCategory(Kind.Task, "Remove a category"),
         TaskRemoveCategoryUnder(Kind.Task, "Remove a category from it and every task under it"),
         TaskMinimumTime(Kind.Task, "Minimum time"),
+        /**
+         * User 2026-12-09 (*"a set of tasks must appear at least 15h in a specific time interval"*): a total of time the
+         * added tasks must have between two instants — a line of the user's rules ([TimeTotals]), written by a form.
+         */
+        TaskTimeTotal(Kind.Task, "At least this much time between two dates"),
         // The title of every added one of the kind at once (user rule 2026-10-02): empty unless they all share one.
         AlarmTitle(Kind.Alarm, "Title"),
         /**
@@ -7175,6 +7180,8 @@ object SearchDomain {
         CategoryName(Kind.Category, "Name"),
         CategoryRules(Kind.Category, "Rules"),
         CategoryAddRule(Kind.Category, "Add a rule"),
+        /** User 2026-12-09: a total of time the added categories' tasks must have between two instants ([TimeTotals]). */
+        CategoryTimeTotal(Kind.Category, "At least this much time between two dates"),
         /**
          * User rule 2026-10-03: whether the added categories are carried by task cells (one occurrence each) or by task
          * ids (every occurrence) — [SchedulerIntent.SetCategoryKind]. It replaced "Share of its sub-list", which a rule
@@ -8608,7 +8615,7 @@ object SearchDomain {
         ),
         ActionCategory(
             "task-length", "How long it takes",
-            listOf(AddedAction.TaskMinimumTime, AddedAction.TaskMinimumFormula, AddedAction.TaskScheduleUnit),
+            listOf(AddedAction.TaskMinimumTime, AddedAction.TaskMinimumFormula, AddedAction.TaskScheduleUnit, AddedAction.TaskTimeTotal),
         ),
         ActionCategory(
             "task-priority", "Priority & inputs",
