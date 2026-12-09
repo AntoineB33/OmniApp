@@ -1691,6 +1691,25 @@ suggestions before it was ever entered.
     are one context. **What is not read there stays one context per element** (an action that shows the element itself:
     its run, its progression, its paths, its children, a log entry's text) — never two differing elements shown as
     one; a new action whose control shows a value is given its line there. An action row is no element of the account: no "Parents" of its own.
+  - **Pairs of an element selector and a value selector are one mechanism; "Contexts and states" is one of them** (user
+    rule 2026-12-09: *"In the action section of W, the value of V associated with an element E can be changed by the user
+    in the action rows associated to E. A value selector row allows this, but if the user wants to apply this value to
+    other elements at once, a button would show all pairs (element selector - value selector) of the app, starting with
+    the pair involving E"*, and *"'Contexts and states' is just an example where the element selector selects contexts
+    and the value selector selects states"*). **Every action row whose value is read off each element carries the "every
+    element's value" button** (`SearchDomain.hasValuePairs`: `ownActionState` reads it — never a per-action opt-in, so an
+    action given its line there gets the button): pressed, the row opens and lists under its controls the action's pairs —
+    exactly "Contexts and states"' (`rememberContextPairs`, `contextPairSpecs`, `contextPairsOutcome`: the same pairs, the
+    same B, the same writes at once, the same red warning, the row menu's "create a context-state") — **the pair holding
+    the row's own elements first** (`actionContextPairs`' `first`), then "no state", then the others by size. Pressed again
+    it hides them; shown or not is view state. **No button** where the pairs would say nothing: an action about a set as
+    such (one pair — "Parents" and "Notes" included, which act on any element), one showing the element itself (a pair per
+    element), a command (nothing held), "Start now" (it reads whether it can act), a row under an action (a pair's own
+    "states" row never offers its pairs again). **Every list of pairs is drawn through one shape** (`pairRowSpec`): a row
+    titled by its elements, their shared value beside, its "context" row then its value rows — "Contexts and states", the
+    button's, "State in each context", "Clicks and keys", "Default presences". Only "Contexts and states" and the button
+    edit which elements a pair holds (B); the other three's "context" row is a link opening a Search window of them
+    (`EveryValuePairsTest`).
     What is drawn in the section is inside it: its fields' windows are `<window>/actions/field:…`, its own actions
     section `<window>/actions/actions`.
   - **The section is a Search window whose results are actions** (user rule 2026-11-12: *"The action section is

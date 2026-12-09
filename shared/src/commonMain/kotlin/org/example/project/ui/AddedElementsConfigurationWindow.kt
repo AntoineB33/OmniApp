@@ -441,6 +441,51 @@ private fun AddedActionList(
     val rawIntent = { members: List<SearchDomain.Result> ->
         { intent: SchedulerIntent -> SearchDomain.addedIntents(state, members, SearchDomain.AddedCommand.Raw(intent), nowMillis()).forEach(onIntent) }
     }
+    // One action over some of its elements, as the section shows it — and what a row under an action draws ([SubRowSpec]).
+    val editor: @Composable (SearchDomain.ActionListRow, List<SearchDomain.Result>, String) -> Unit = { row, members, rowId ->
+        val action = row.action
+        val subContent = if (row.sub != null) subContents[row.id] else null
+        if (subContent != null) {
+            subContent()
+        } else if (action != null) {
+            // Every action goes through the app's own intents ([SearchDomain.addedIntents]), over its group's elements.
+            val run = { command: SearchDomain.AddedCommand ->
+                SearchDomain.addedIntents(state, members, command, nowMillis()).forEach(onIntent)
+            }
+            // User rule 2026-11-21: its fields' windows are called by this group's elements — another set, another caller,
+            // whose windows open with no added element of this one's ([LocalFieldCaller]).
+            androidx.compose.runtime.CompositionLocalProvider(LocalFieldCaller provides SearchDomain.fieldCallerOf(members.map(SearchDomain::keyOf))) {
+                AddedActionEditor(
+                    state, action, members, config, onConfigChange, handlers, run, nowMillis,
+                    onOpenEach = { onOpenEach(members) }, onClear = { onClear(members) }, titled = false, rowId = rowId,
+                )
+            }
+        }
+    }
+    // User rule 2026-12-09: an action row whose value is read off each element carries the "every value" button
+    // ([SearchDomain.hasValuePairs]); pressed, the action's pairs — those of "Contexts and states", every element of its
+    // kind gathered by the value it holds — are listed under the row, the pair holding the row's own elements first. The
+    // same pairs, fields and writes ([rememberContextPairs], [contextPairSpecs]): one funnel. Shown or not is view state.
+    var shownValues by remember { mutableStateOf(emptySet<String>()) }
+    val valueRows = HashSet<String>()
+    for (row in baseRows) {
+        val action = row.action ?: continue
+        if (row.sub == null && action !in SUB_ROW_ACTIONS && SearchDomain.hasValuePairs(state, action, row.group.members)) valueRows += row.id
+    }
+    // This section as the pairs of one of its own rows see it: a pair's "states" row is drawn by this section's editor.
+    val ownHost = ActionSectionHost(state, emptyMap(), editor, outerHost)
+    for (row in baseRows) {
+        val action = row.action ?: continue
+        if (!row.open || row.id !in valueRows || row.id !in shownValues) continue
+        androidx.compose.runtime.key(row.id) {
+            val model = rememberContextPairs(ownHost, row, action, first = row.group.members.mapTo(HashSet(), SearchDomain::keyOf)) { writes ->
+                writes.forEach { w -> SearchDomain.addedIntents(state, w.to, w.command, nowMillis()).forEach(onIntent) }
+            }
+            model.warning()?.let { warnings[row.id] = it }
+            rowMenus[row.id] = listOf(MenuAction(SearchDomain.NEW_PAIR_MENU_LABEL, id = NEW_PAIR_MENU_ID) { model.setPairs(SearchDomain.withNewPair(model.pairs)) })
+            subSpecs[row.id] = contextPairSpecs(model)
+        }
+    }
     for (row in baseRows) {
         val action = row.action
         if (!row.open || action !in SUB_ROW_ACTIONS) continue
@@ -563,27 +608,6 @@ private fun AddedActionList(
         val kept = keptOfSection(own, next)
         if (kept != own) own = kept
     }
-    // One action over some of its elements, as the section shows it — and what a row under an action draws ([SubRowSpec]).
-    val editor: @Composable (SearchDomain.ActionListRow, List<SearchDomain.Result>, String) -> Unit = { row, members, rowId ->
-        val action = row.action
-        val subContent = if (row.sub != null) subContents[row.id] else null
-        if (subContent != null) {
-            subContent()
-        } else if (action != null) {
-            // Every action goes through the app's own intents ([SearchDomain.addedIntents]), over its group's elements.
-            val run = { command: SearchDomain.AddedCommand ->
-                SearchDomain.addedIntents(state, members, command, nowMillis()).forEach(onIntent)
-            }
-            // User rule 2026-11-21: its fields' windows are called by this group's elements — another set, another caller,
-            // whose windows open with no added element of this one's ([LocalFieldCaller]).
-            androidx.compose.runtime.CompositionLocalProvider(LocalFieldCaller provides SearchDomain.fieldCallerOf(members.map(SearchDomain::keyOf))) {
-                AddedActionEditor(
-                    state, action, members, config, onConfigChange, handlers, run, nowMillis,
-                    onOpenEach = { onOpenEach(members) }, onClear = { onClear(members) }, titled = false, rowId = rowId,
-                )
-            }
-        }
-    }
     // The section its own actions are about is the one it stands in ([ActionSectionHost.parent]).
     val host = ActionSectionHost(state, rows.associateBy { it.key }, editor, LocalActionSectionHost.current)
     // Its search section alone as it opens — with its own actions and added elements where it holds some (user rule
@@ -631,6 +655,17 @@ private fun AddedActionList(
                 onClose = close,
                 menuOf = { row -> rowMenus[row.id].orEmpty() },
                 leadingOf = { row -> if (row.sub != null) subLeadings[row.id] else null },
+                // User rule 2026-12-09: the "every value" button of an action row whose value is read off each element.
+                trailingOf = { row ->
+                    if (row.id !in valueRows) null else { {
+                        val shown = row.id in shownValues && row.open
+                        EveryValueButton(shown) {
+                            shownValues = if (shown) shownValues - row.id else shownValues + row.id
+                            // A closed row opens with them: they are listed under its controls.
+                            if (!shown && !row.open) toggle(row.id)
+                        }
+                    } }
+                },
                 // User 2026-11-27 (*"'deep copy' must work on any row in the app"*): every row — one with rows an open action
                 // lists under it, those; any other, the rows under it however open, read when its pop-up shows.
                 deepCopyOf = { row ->
@@ -732,6 +767,8 @@ private fun rememberContextPairs(
     host: ActionSectionHost,
     row: SearchDomain.ActionListRow,
     action: SearchDomain.AddedAction,
+    /** User 2026-12-09: the keys whose pair is listed first ([SearchDomain.actionContextPairs]'s `first`). */
+    first: Set<String> = emptySet(),
     /** What writes the states a change of the pairs gives ([SearchDomain.StateWrite]). */
     write: (List<SearchDomain.StateWrite>) -> Unit,
 ): ContextPairs {
@@ -747,7 +784,7 @@ private fun rememberContextPairs(
         else SearchDomain.results(host.state, setOf(kind), "", allPaths = { emptyMap() }).filter { it.kind == kind }
     }
     val byKey = remember(elements) { elements.associateBy(SearchDomain::keyOf) }
-    val derived = remember(host.state, action, elements) { SearchDomain.actionContextPairs(host.state, action, elements) }
+    val derived = remember(host.state, action, elements, first) { SearchDomain.actionContextPairs(host.state, action, elements, first) }
     // The "no state" pair's contexts: every other element of the account (user rule 2026-11-26) — about 1,700 on the release
     // account, 25 ms to list: listed OFF the UI thread once the state has settled ([CONTEXTS_SETTLE_MILLIS]).
     val latestState by rememberUpdatedState(host.state)
@@ -947,6 +984,25 @@ private fun actionRowIds(row: SearchDomain.ActionListRow): List<String> =
 private fun headed(item: String, count: Int, specs: List<SubRowSpec>): List<SubRowSpec> =
     if (count > 1) listOf(SubRowSpec(item, item, children = specs)) else specs
 
+/**
+ * User rule 2026-12-09: **the "every value" button** of an action row ([SearchDomain.hasValuePairs]) — lists under the row
+ * every element of its kind gathered by the value it holds, as "Contexts and states" does, the row's own pair first; pressed
+ * again, hides them.
+ */
+@Composable
+private fun EveryValueButton(shown: Boolean, onPress: () -> Unit) {
+    Text(
+        if (shown) EVERY_VALUE_HIDE_LABEL else EVERY_VALUE_LABEL,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 6.dp).clickable(onClick = onPress),
+    )
+}
+
+/** The "every value" button's words, shown and hidden ([EveryValueButton]). */
+internal const val EVERY_VALUE_LABEL: String = "every element's value"
+internal const val EVERY_VALUE_HIDE_LABEL: String = "hide every element's value"
+
 /** The "context" row of a group of contexts: a click on its link opens a Search window of them, added. */
 @Composable
 private fun ContextsLink(contextIds: List<String>, onOpenSearch: (SearchDomain.Config) -> Unit) {
@@ -968,17 +1024,35 @@ private fun contextsNamed(contexts: List<org.example.project.scheduler.domain.Co
  */
 private fun contextPairSpecs(model: ContextPairs): List<SubRowSpec> =
     model.pairs.mapIndexed { index, pair ->
-        SubRowSpec(
+        pairRowSpec(
             "pair$index",
             pairTitle(pair, model),
             stateSaid(pair, model),
-            listOf(
-                SubRowSpec("context", "context", content = { ContextPairContext(model, index) }),
+            context = { ContextPairContext(model, index) },
+            values = listOf(
                 SubRowSpec("states", "states", content = { ContextPairStates(model, index) }, copyDetail = stateSaid(pair, model).takeIf { pair.stated }.orEmpty()),
             ),
             ids = model.keysOf(pair),
         )
     }
+
+/**
+ * User rule 2026-12-09 (*"'Contexts and states' is just an example where the element selector selects contexts and the
+ * value selector selects states"*): **ONE shape for a pair of an element selector and a value selector** — a row titled
+ * by its elements, the value they share beside, and under it its "context" row (what selects the elements) then its
+ * value rows (what selects the value, a row per value where there are several, as "Clicks and keys"' presses). "Contexts
+ * and states" and the "every value" button ([contextPairSpecs]), "State in each context", "Clicks and keys" and "Default
+ * presences" are all drawn through it; a new list of pairs is too.
+ */
+private fun pairRowSpec(
+    key: String,
+    title: String,
+    said: String,
+    context: @Composable () -> Unit,
+    values: List<SubRowSpec>,
+    ids: List<String> = emptyList(),
+): SubRowSpec =
+    SubRowSpec(key, title, said, listOf(SubRowSpec("context", "context", content = context)) + values, ids = ids)
 
 /**
  * User 2026-11-26: a pair's title — every one of its contexts by name ([SearchDomain.contextPairTitle]); the "no state" pair's
@@ -3322,13 +3396,13 @@ private fun configurationContextStateRows(
         val groups = remember(state.contextDefaults, state.elementLinks, setting) { contexts.groups(org.example.project.scheduler.domain.ContextDomain.effectiveDefaults(state), setting) }
         headed(setting.label, settings.size, groups.mapIndexed { index, group ->
             val ids = group.contexts.map { it.id }
-            SubRowSpec(
+            pairRowSpec(
                 "group$index",
                 contextsNamed(group.contexts),
                 // User rule 2026-11-27: the value it holds there beside "on" ([ContextDomain.StateGroup.value]).
                 if (group.on) listOfNotNull("on", group.value).joinToString(": ") else "off",
-                listOf(
-                    SubRowSpec("context", "context", content = { ContextsLink(ids, onOpenSearch) }),
+                context = { ContextsLink(ids, onOpenSearch) },
+                values = listOf(
                     SubRowSpec("state", "state", copyDetail = if (group.on) listOfNotNull("on", group.value).joinToString(": ") else "off", content = {
                         val shown = contexts.configOf(org.example.project.scheduler.domain.ContextDomain.effectiveDefaults(state), group.contexts.first().id)
                         SettingEditor(state, setting, shown, null, { next ->
@@ -3396,11 +3470,12 @@ private fun elementPressRows(
         val groups = remember(state.contextDefaults, state.elementLinks, kind) { presses.groups(org.example.project.scheduler.domain.ContextDomain.effectiveDefaults(state), kind) }
         headed(kind.label, kinds.size, groups.mapIndexed { index, group ->
             val ids = group.contexts.map { it.id }
-            SubRowSpec(
+            pairRowSpec(
                 "group$index",
                 contextsNamed(group.contexts),
-                children = listOf(SubRowSpec("context", "context", content = { ContextsLink(ids, onOpenSearch) })) +
-                    group.behaviours.map { behaviour -> SubRowSpec("press/" + behaviour.press.name, behaviour.press.label, behaviour.does) },
+                "",
+                context = { ContextsLink(ids, onOpenSearch) },
+                values = group.behaviours.map { behaviour -> SubRowSpec("press/" + behaviour.press.name, behaviour.press.label, behaviour.does) },
             )
         })
     }
@@ -3431,12 +3506,12 @@ private fun optionPresenceRows(
         ).filter { it.first.isNotEmpty() }
         headed(entry, entries.size, groups.mapIndexed { index, (group, said, on) ->
             val ids = group.map { it.id }
-            SubRowSpec(
+            pairRowSpec(
                 "group$index",
                 contextsNamed(group),
                 said,
-                listOfNotNull(
-                    SubRowSpec("context", "context", content = { ContextsLink(ids, onOpenSearch) }),
+                context = { ContextsLink(ids, onOpenSearch) },
+                values = listOfNotNull(
                     on?.let {
                         SubRowSpec("state", "state", copyDetail = if (on) "on" else "off", content = {
                             CompactSwitch(checked = on, onCheckedChange = { next ->

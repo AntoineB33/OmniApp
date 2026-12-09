@@ -2316,7 +2316,8 @@ fun SearchWindow(
                                             depth = actionRow.depth,
                                             warning = actionRow.warning,
                                             // User 2026-11-26: a row that is its field ("context", "states") draws it on itself.
-                                            trailing = if (inlineRow) { { actionRows.content(actionRow) } } else null,
+                                            trailing = if (inlineRow) { { actionRows.content(actionRow) } } else actionRows.trailingOf(actionRow),
+                                            trailingFills = inlineRow,
                                             showArrow = !inlineRow,
                                             leading = actionRows.leadingOf(actionRow),
                                         )
@@ -3206,6 +3207,11 @@ class ActionSearchRows(
     val deepCopyOf: (SearchDomain.ActionListRow) -> (@Composable () -> Unit)? = { null },
     /** User 2026-12-01: what that row draws before its name ([SubRowSpec.leading]); null: nothing. */
     val leadingOf: (SearchDomain.ActionListRow) -> (@Composable () -> Unit)? = { null },
+    /**
+     * User rule 2026-12-09: what that row draws after its name, its own width — an action row's "every value" button
+     * ([SearchDomain.hasValuePairs]); null: nothing. A row that is its field draws its field there instead.
+     */
+    val trailingOf: (SearchDomain.ActionListRow) -> (@Composable () -> Unit)? = { null },
 ) {
     /** Every row the source has, whatever the section's own search keeps of them: what draws each one. */
     val rows: List<SearchDomain.ActionListRow> get() = source.rows

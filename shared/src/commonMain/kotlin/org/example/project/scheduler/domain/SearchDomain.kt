@@ -6710,13 +6710,38 @@ object SearchDomain {
      * Anomaly 2026-11-27 (*"the third contexts-states pair hasn't any context, so why is it appearing?"*): no pair without
      * contexts is listed — a new one is made by the row's menu ([withNewPair]), never offered as a row of its own.
      */
-    fun actionContextPairs(state: SchedulerState, action: AddedAction, elements: List<Result>): List<ContextPair> {
-        val groups = actionContexts(state, action, elements)
+    fun actionContextPairs(
+        state: SchedulerState,
+        action: AddedAction,
+        elements: List<Result>,
+        /**
+         * User 2026-12-09: the keys whose pair comes FIRST — the element whose action row asked for every value
+         * ([hasValuePairs]); empty: the largest group first.
+         */
+        first: Set<String> = emptySet(),
+    ): List<ContextPair> {
+        val bySize = actionContexts(state, action, elements)
             .sortedByDescending { it.size }
             .map { group -> ContextPair(group.map(::keyOf), stated = true) }
+        val asked = bySize.indexOfFirst { pair -> pair.keys.orEmpty().any { it in first } }
+        val groups = if (asked <= 0) bySize else listOf(bySize[asked]) + bySize.filterIndexed { i, _ -> i != asked }
         val none = if (isSetAction(action)) emptyList() else listOf(ContextPair(null, stated = false))
         return groups.take(1) + none + groups.drop(1)
     }
+
+    /**
+     * User rule 2026-12-09 (*"the value of V associated with an element E can be changed by the user in the action rows
+     * associated to E … if the user wants to apply this value to other elements at once, a button would show all pairs
+     * (element selector - value selector) of the app, starting with the pair involving E"*; then *"'Contexts and states'
+     * is just an example where the element selector selects contexts and the value selector selects states"*): **whether
+     * the row of [action] over [members] has the "every value" button** — its value is read off each element
+     * ([ownActionState]), so elements can share one and a pair can gather them. Not: an action about a set as such (one
+     * pair), one that shows the element itself (a pair per element), a command (nothing held: [Unit]), "Start now" (what
+     * it reads is whether it can act, not a value chosen). The pairs are those of "Contexts and states", one funnel.
+     */
+    fun hasValuePairs(state: SchedulerState, action: AddedAction, members: List<Result>): Boolean =
+        action.section != null && !isSetAction(action) && action != AddedAction.TaskStartNow &&
+            members.any { m -> actionKindOf(m) == action.section && ownActionState(state, action, m).let { it != null && it != Unit } }
 
     /** The "Contexts and states" row menu's entry making a pair ([withNewPair]); its id is the menu's "create". */
     const val NEW_PAIR_MENU_LABEL: String = "create a context-state"

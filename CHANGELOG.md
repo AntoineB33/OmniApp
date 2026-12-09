@@ -7,6 +7,14 @@ Newest first within each section.
 
 ---
 
+### An action row's "every element's value": its pairs, the row's own first — 2026-12-09
+
+User: *"a button would show all pairs (element selector - value selector) of the app, starting with the pair involving
+E"*; *"'Contexts and states' is just an example"*. Every action row whose value is read off each element
+(`SearchDomain.hasValuePairs`) carries the button; pressed, the action's "Contexts and states" pairs are listed under it,
+the row's element's pair first (`actionContextPairs`' `first`) — the same model and writes, not a copy. The five lists of
+pairs are drawn through one shape (`pairRowSpec`). View state only; no stored shape changed; no migration.
+
 ### The instant schedule reads the goals' tiers too — 2026-12-09
 
 User: *"Is that for both scheduler?"* The instant schedule's base policy picked each next task by its percentage's lag
