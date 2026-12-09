@@ -6561,7 +6561,7 @@ object SearchDomain {
     fun buttonLabelsOf(row: Result): List<String> {
         settingOf(row)?.let { return settingButtonLabels(it) }
         if (row.kind == Kind.SearchConfiguration) return emptyList()
-        return AddedAction.entries.filter { it.section == row.kind && it !in RETIRED_ACTIONS }.map { it.label }
+        return AddedAction.entries.filter { it.section == row.kind && it !in RETIRED_ACTIONS && it !in PART_ACTIONS }.map { it.label }
     }
 
     /** The labels on [setting]'s control, as the configurations tree draws it ([buttonLabelsOf]); none for a switch. */
@@ -6895,6 +6895,20 @@ object SearchDomain {
      * those 4863 names. Wrapped where too long, never cut. A new pair holds none yet.
      */
     fun contextPairTitle(names: List<String>): String = if (names.isEmpty()) NEW_PAIR_TITLE else names.joinToString(", ")
+
+    /**
+     * User 2026-12-09 (*"only 1 line of height"*, then *"Names, then a count"*): **a pair's names on ONE line** — as many
+     * whole names as [fits], then "and N more"; [contextPairTitle] where all fit. Null where not even the first fits with
+     * its count: the title then wraps, never cut ("No text of the app is cut by …").
+     */
+    fun namesOnOneLine(names: List<String>, fits: (String) -> Boolean): String? {
+        if (names.isEmpty()) return NEW_PAIR_TITLE
+        for (k in names.size downTo 1) {
+            val text = names.take(k).joinToString(", ") + if (k < names.size) " and ${names.size - k} more" else ""
+            if (fits(text)) return text
+        }
+        return null
+    }
 
     /** The title of the new pair, which holds no context yet. */
     const val NEW_PAIR_TITLE: String = "new: choose its contexts"
@@ -7417,6 +7431,12 @@ object SearchDomain {
         VoiceSwitch(Kind.AppSetting, "Voice"),
         NotificationsSwitch(Kind.AppSetting, "Notifications"),
         TimerRun(Kind.Timer, "Run"),
+        /**
+         * User 2026-12-09 (*"Under the 'run' row … 3 rows instead. And at the right of each row, a button to show all pairs
+         * of element-value"*): **when a timer ends** — a row of "Run" ([PART_ACTIONS]), never listed on its own: the value
+         * its row's pairs read and give ([ownActionState], [actionStateWrites]).
+         */
+        TimerEnds(Kind.Timer, "Ends"),
         ChronoRun(Kind.Chrono, "Run"),
         // The period edit window's sections (removed 2026-10-01), over every added period.
         /**
@@ -7579,6 +7599,11 @@ object SearchDomain {
             else -> ownActionState(state, action, row) ?: keyOf(row)
         }
 
+    /** A task's resilience as the scheduler reads it: the editable kinds it overrides to other than their default. */
+    private fun effectiveResilience(overrides: Map<String, Double>): Map<String, Double> =
+        overrides.filter { (k, v) -> PeriodKinds.isResilienceEditable(k) && PeriodKinds.clamp(v) != PeriodKinds.defaultResilience(k) }
+            .mapValues { PeriodKinds.clamp(it.value) }
+
     /**
      * Anomaly 2026-11-14 (*"'Contexts and states' groups elements only for 'Parents'; other actions show one context per
      * element"*): **what [action] holds for [row], read off the element** — the very value its control shows, so two
@@ -7601,7 +7626,8 @@ object SearchDomain {
             AddedAction.WorkplaceApply, AddedAction.MdAskClaude -> Unit
             AddedAction.TaskStartNow -> (row as? TaskResult)?.let { SchedulerDomain.isPlaceableTask(state, it.taskId) }
             AddedAction.TaskMinimumTime -> task?.minimumMinutes
-            AddedAction.TaskResilience -> task?.resilience
+            // What the scheduler reads ([PeriodKinds.resilienceFor]): an override at its kind's default is no difference.
+            AddedAction.TaskResilience -> task?.let { effectiveResilience(it.resilience) }
             AddedAction.TaskScheduleUnit -> task?.scheduleUnit
             AddedAction.MdText -> state.mdElements.firstOrNull { it.id == id && row.kind == Kind.Md }?.text
             AddedAction.TaskPresenceFormula -> task?.let { t -> PresenceEvolutions.involving(state, listOf(t.id)).map { it.id }.toSet() }
@@ -7652,6 +7678,8 @@ object SearchDomain {
             // User 2026-12-09 (*"run every timer created earlier that day"*): a run is chosen — idle, running or paused; only its
             // count moves by itself, and that is no value to give.
             AddedAction.TimerRun -> timer()?.let { runPhase(it.running, it.paused) }
+            // When it ends (it would end, not running), to the second: two timers ending together share it.
+            AddedAction.TimerEnds -> timer()?.let { TimerDomain.endMomentMillis(it, org.example.project.time.SystemAppClock.nowMillis()) / 1000L }
             AddedAction.ChronoRun -> state.chronos.firstOrNull { it.id == id }?.let { runPhase(it.running, it.paused) }
             else -> null
         }
@@ -7718,6 +7746,9 @@ object SearchDomain {
             AddedAction.TimerRun -> state.timers.firstOrNull { it.id == id }?.let { t ->
                 val left = t.endsAtMillis?.let { it - nowMillis } ?: t.remainingMillis ?: (t.durationSeconds * 1000L)
                 (if (t.endsAtMillis != null) "running" else if (t.remainingMillis != null) "paused" else "idle") + ", " + durationText(left) + " left"
+            }
+            AddedAction.TimerEnds -> state.timers.firstOrNull { it.id == id }?.let { t ->
+                (if (t.endsAtMillis != null) "ends " else "would end ") + factTime(TimerDomain.endMomentMillis(t, nowMillis), TimeZone.currentSystemDefault())
             }
             AddedAction.ChronoRun -> state.chronos.firstOrNull { it.id == id }?.let { c ->
                 val count = c.bankedMillis + (c.startedAtMillis?.let { nowMillis - it } ?: 0L)
@@ -7812,7 +7843,13 @@ object SearchDomain {
                 }
             }
             AddedAction.TaskMinimumTime -> task?.let { one(AddedCommand.MinimumTime(it.minimumMinutes)) }
-            AddedAction.TaskResilience -> task?.let { t -> t.resilience.map { (k, v) -> StateWrite(to, AddedCommand.Resilience(k, v)) } }
+            // Every kind either side overrides, given [from]'s value as the scheduler reads it (EveryCombinationTest: a kind
+            // only the target overrode kept it, the task read back in its own pair).
+            AddedAction.TaskResilience -> task?.let { t ->
+                val kinds = (t.resilience.keys + state.tasks.values.filter { taskKey(it.id) in to.map(::keyOf) }.flatMap { it.resilience.keys })
+                    .filter(PeriodKinds::isResilienceEditable).distinct()
+                kinds.map { k -> StateWrite(to, AddedCommand.Resilience(k, PeriodKinds.resilienceFor(t.resilience, k, t.id))) }
+            }
             AddedAction.TaskScheduleUnit -> task?.let { one(AddedCommand.ScheduleUnit(it.scheduleUnit)) }
             AddedAction.TaskTreeName ->
                 treeRootsOf(listOf(from)).mapNotNull { state.tasks[it]?.title }.distinct().singleOrNull()?.let { one(AddedCommand.TreeName(it)) }
@@ -7900,6 +7937,15 @@ object SearchDomain {
                 val next = state.mdElements.map { if (it.id in targets) it.copy(of = md.of) else it }
                 if (next == state.mdElements) emptyList() else one(AddedCommand.Raw(SchedulerIntent.SetMdElements(next)))
             }
+            // When it ends: each moved to end then, in the state it is in (the "Ends" fields' own nudge).
+            AddedAction.TimerEnds -> timer?.let { t ->
+                val now = org.example.project.time.SystemAppClock.nowMillis()
+                val end = TimerDomain.endMomentMillis(t, now) / 1000L * 1000L
+                state.timers.filter { it.id in ids().toSet() }.mapNotNull { target ->
+                    val delta = end - TimerDomain.endMomentMillis(target, now) / 1000L * 1000L
+                    if (delta == 0L) null else StateWrite(to, AddedCommand.Raw(SchedulerIntent.NudgeTimerRemaining(target.id, delta, now)))
+                }
+            }
             // A run's phase, through the intents its own buttons write; paused from idle is a start then a pause.
             AddedAction.TimerRun -> timer?.let { t ->
                 val phase = runPhase(t.running, t.paused)
@@ -7922,8 +7968,8 @@ object SearchDomain {
                     val pause = SchedulerIntent.PauseChrono(target.id, now)
                     when (phase) {
                         "running" -> listOfNotNull(start.takeIf { !target.running })
-                        // A chrono paused at 0:00 is idle: an idle one cannot be given "paused".
-                        "paused" -> listOfNotNull(pause.takeIf { target.running })
+                        // A chrono paused at 0:00 is idle: an idle one cannot be given "paused" — said red, never written as nothing.
+                        "paused" -> if (target.idle) return null else listOfNotNull(pause.takeIf { target.running })
                         else -> listOfNotNull(SchedulerIntent.ResetChrono(target.id).takeIf { !target.idle })
                     }.map { StateWrite(to, AddedCommand.Raw(it)) }
                 }
@@ -8007,10 +8053,15 @@ object SearchDomain {
                     pairsExplanation("a new pair takes its value from its elements: they must hold one value, or be put in a pair that holds one"),
                 )
             }
-            writes += actionStateWrites(state, action, from, moved)
+            // Elements holding another value and nothing written for them: a value that cannot be given, said red — never a
+            // pair that silently stays as it was (EveryCombinationTest).
+            writes += actionStateWrites(state, action, from, moved)?.takeIf { it.isNotEmpty() }
                 ?: return PairsOutcome.Problem(
                     "not possible: the state of ${names(keyOf(from))} cannot be given to ${said(moved.map(::keyOf))}",
-                    pairsExplanation("this value cannot be given to them"),
+                    pairsExplanation(
+                        if (action == AddedAction.ChronoRun) "a chrono is paused once it has counted time: an idle one can be started, then paused"
+                        else "this value cannot be given to them",
+                    ),
                 )
         }
         return PairsOutcome.Writes(writes)
@@ -8033,7 +8084,7 @@ object SearchDomain {
     fun addedActions(query: String, kinds: Set<Kind>, onlyKinds: Set<Kind>? = null): List<Pair<Kind?, List<AddedAction>>> =
         (listOf<Kind?>(null) + Kind.entries.filter { it in kinds && (onlyKinds == null || it in onlyKinds) })
             .mapNotNull { section ->
-                val actions = AddedAction.entries.filter { it.section == section && it !in RETIRED_ACTIONS && matchRank(it.label, query) != null }
+                val actions = AddedAction.entries.filter { it.section == section && it !in RETIRED_ACTIONS && it !in PART_ACTIONS && matchRank(it.label, query) != null }
                 if (actions.isEmpty()) null else section to actions
             }
 
@@ -9306,6 +9357,7 @@ object SearchDomain {
             AddedAction.SoundVolume -> "sound %"
             AddedAction.ClaudeSoundsVolume -> "sound volume % chime ring done waiting voice"
             AddedAction.TimerRun -> "start pause reset all elapsed ends day"
+            AddedAction.TimerEnds -> "ends end would time day"
             AddedAction.ChronoRun -> "start resume pause reset all compact expand"
             AddedAction.TimerLowestCountdown -> "timers select all start pause reset all elapsed ends day run"
             AddedAction.ChronoHighestCount -> "chronos select all start pause reset all run compact expand"
@@ -9477,6 +9529,12 @@ object SearchDomain {
         val warning: String? = null,
         /** User 2026-12-09: why [warning], at length: the red row's info bubble ([pairsExplanation]). */
         val warningInfo: String? = null,
+        /**
+         * User 2026-12-09 (*"they must not be expanded by default, and only 1 line of height"*): the names its title lists —
+         * a pair's elements — drawn on ONE line, as many whole names as fit then "and N more" (user's choice that day).
+         * Null: [title] as it is.
+         */
+        val names: List<String>? = null,
     )
 
     /**
@@ -9491,6 +9549,8 @@ object SearchDomain {
          * row itself, after its title — a row with controls and no rows under it. It has no arrow.
          */
         val inline: Boolean = false,
+        /** User 2026-12-09: closed until opened — a pair of "every element's value" (*"they must not be expanded by default"*). */
+        val closedByDefault: Boolean = false,
     )
 
     /**
@@ -9709,6 +9769,12 @@ object SearchDomain {
      * made from one before is named by it, and still draws its editor. "Remove every element from the list" went the
      * same way (user rule 2026-10-13): its button stands beside "Open all", in the first micro group of every group.
      */
+    /**
+     * User 2026-12-09: **the actions that are a row of another one** — "Ends", a row of a timer's "Run" ([RunPart]): never
+     * listed on their own, read and given by that row's pairs.
+     */
+    val PART_ACTIONS: Set<AddedAction> = setOf(AddedAction.TimerEnds)
+
     val RETIRED_ACTIONS: Set<AddedAction> =
         setOf(
             AddedAction.DragOnCalendar, AddedAction.ClearList, AddedAction.ElementAddParent, AddedAction.ElementRemoveParent,

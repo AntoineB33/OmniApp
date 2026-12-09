@@ -2316,6 +2316,7 @@ fun SearchWindow(
                                             depth = actionRow.depth,
                                             warning = actionRow.warning,
                                             warningInfo = actionRow.warningInfo,
+                                            fittedNames = actionRow.names,
                                             // User 2026-11-26: a row that is its field ("context", "states") draws it on itself.
                                             trailing = if (inlineRow) { { actionRows.content(actionRow) } } else actionRows.trailingOf(actionRow),
                                             trailingFills = inlineRow,
@@ -5300,6 +5301,8 @@ internal fun ItemResultRow(
     warning: String? = null,
     /** User 2026-12-09: why, at length: the info bubble of the whole red row ([SearchDomain.ActionListRow.warningInfo]). */
     warningInfo: String? = null,
+    /** User 2026-12-09: the names its title lists, drawn on ONE line ([NamesOnOneLine]); null: its name as it is. */
+    fittedNames: List<String>? = null,
     /**
      * User 2026-11-26 (*"Put the contexts selector field after 'context', instead of having to expand"*): a control drawn on
      * the row after its name, taking the rest of its width — a row that is its field has no arrow.
@@ -5399,6 +5402,8 @@ internal fun ItemResultRow(
                             SearchDomain.RowPart.Title -> {
                                 if (timerRun != null) {
                                     timerRun()
+                                } else if (fittedNames != null) {
+                                    NamesOnOneLine(fittedNames, MaterialTheme.typography.bodyMedium, Modifier.weight(1f, fill = false))
                                 } else {
                                     // "Claude: 43 %" (user 2026-12-01): a quota's title says what the progression after it is of.
                                     val ofProgression =
@@ -5459,7 +5464,8 @@ internal fun ItemResultRow(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Text(
+                        if (fittedNames != null) NamesOnOneLine(fittedNames, MaterialTheme.typography.bodyMedium)
+                        else Text(
                             text = searchHighlighted(item.name, query),
                             style = if (namePath == null) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyMedium.copy(lineHeight = 16.sp),
                             color = logEntryColor(item.kind) ?: Color.Unspecified,
@@ -5961,3 +5967,22 @@ private fun Modifier.recordPressModifiers(holder: PressModifiers): Modifier =
 
 /** The level under the element row [rowKey] of the row drawn as [key] ([elementChildRows]): its children 1, theirs 2. */
 internal fun elementLevelUnder(rowKey: String, key: String): Int = key.removePrefix("$rowKey>").count { it == '>' } + 1
+
+/**
+ * User 2026-12-09 (*"only 1 line of height"*, then *"Names, then a count"*): **[names] on ONE line** — as many whole names as
+ * the row's width holds, then "and N more" ([SearchDomain.namesOnOneLine]), measured; where not even the first fits with
+ * its count, it wraps (no text is cut).
+ */
+@Composable
+internal fun NamesOnOneLine(names: List<String>, style: androidx.compose.ui.text.TextStyle, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        val max = constraints.maxWidth
+        val text = remember(names, max, style) {
+            if (max == androidx.compose.ui.unit.Constraints.Infinity) SearchDomain.contextPairTitle(names)
+            else SearchDomain.namesOnOneLine(names) { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width <= max }
+        }
+        if (text != null) Text(text, style = style, softWrap = false, maxLines = 1)
+        else Text(names.first() + if (names.size > 1) " and ${names.size - 1} more" else "", style = style)
+    }
+}

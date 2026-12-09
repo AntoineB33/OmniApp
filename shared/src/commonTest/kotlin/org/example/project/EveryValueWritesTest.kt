@@ -66,6 +66,26 @@ class EveryValueWritesTest {
         return next
     }
 
+    /**
+     * User 2026-12-09: "Ends", a row of a timer's "Run" — two running timers, one ending later: moved into the other's
+     * pair, it is given that end, still running.
+     */
+    @Test
+    fun a_timer_is_given_another_s_end() {
+        val now = org.example.project.time.SystemAppClock.nowMillis()
+        val running = account.copy(
+            timers = listOf(
+                TimerEntry(id = "t", label = "tea", endsAtMillis = now + 600_000L),
+                TimerEntry(id = "u", label = "eggs", endsAtMillis = now + 900_000L),
+            ),
+        )
+        val timers = rows(running, Kind.Timer)
+        assertTrue(SearchDomain.hasValuePairs(running, AddedAction.TimerEnds, timers.take(1)))
+        val next = applied(running, AddedAction.TimerEnds, Kind.Timer, timers) { movedInto(it, "Timer/t", listOf("Timer/u")) }
+        val ends = next.timers.associate { it.id to it.endsAtMillis!! / 1000L }
+        assertEquals(ends.getValue("t"), ends.getValue("u"), "u ends when t does: $ends")
+    }
+
     @Test
     fun several_quotas_are_given_one_title() {
         val quotas = rows(account, Kind.Quota)

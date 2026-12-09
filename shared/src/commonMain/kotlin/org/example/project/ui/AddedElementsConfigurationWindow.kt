@@ -218,6 +218,8 @@ data class AddedActionHandlers(
      * row — a timer's countdown, buttons, Elapsed and when it ends side by side; a chrono's title, count and buttons.
      */
     val timerRun: @Composable (subjects: Set<AlarmWindowSubject>, compact: Boolean) -> Unit,
+    /** User 2026-12-09: one line of each timer's run alone ([RunPart]) — a row of its own under "Run". */
+    val timerRunPart: @Composable (subjects: Set<AlarmWindowSubject>, part: RunPart) -> Unit = { _, _ -> },
     val reminderEditor: @Composable (Set<String>) -> Unit,
     /**
      * "New": one element of the kind, made the way its "creation" row makes it (`App.createElement`). It joins this
@@ -520,6 +522,64 @@ private fun AddedActionList(
                         headed(item.name, members.size, contextPairSpecs(model), add)
                     }
                 }
+                // User 2026-12-09 (*"Under the 'run' row, the row is on 3 lines when it could be 3 rows instead. And at the
+                // right of each row, a button to show all pairs of element-value"*): each timer's run as three rows — its
+                // countdown and buttons, Elapsed, when it ends — the two holding a value of their own with the button.
+                SearchDomain.AddedAction.TimerRun -> {
+                    val timers = members.filter { it.kind == SearchDomain.Kind.Timer }
+                    val perTimer = timers.flatMap { timer ->
+                        val tKey = SearchDomain.keyOf(timer)
+                        val subject = setOf(AlarmWindowSubject((timer as SearchDomain.ItemResult).id, AlarmWindowSubject.Kind.Timer))
+                        androidx.compose.runtime.key(tKey) {
+                            // One row of the run; [value]: the action its pairs read and give (none: Elapsed, the countdown read backwards).
+                            @Composable
+                            fun part(part: RunPart, value: SearchDomain.AddedAction?): SubRowSpec = androidx.compose.runtime.key(part) {
+                                val shownKey = row.id + "|" + tKey + "|" + part.name
+                                val shown = shownKey in shownValues
+                                val model = if (value != null && shown) {
+                                    rememberContextPairs(ownHost, row.copy(action = value), value, first = setOf(tKey)) { writes ->
+                                        writes.forEach { w -> SearchDomain.addedIntents(state, w.to, w.command, nowMillis()).forEach(onIntent) }
+                                    }
+                                } else null
+                                val add = model?.let { m -> { m.setPairs(SearchDomain.withNewPair(m.pairs)) } }
+                                SubRowSpec(
+                                    part.name.lowercase(), part.label,
+                                    content = { handlers.timerRunPart(subject, part) },
+                                    children = model?.let(::contextPairSpecs).orEmpty(),
+                                    trailing = if (value == null) null else { {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (add != null) NewPairButton(add)
+                                            EveryValueButton(shown) { shownValues = if (shown) shownValues - shownKey else shownValues + shownKey }
+                                        }
+                                    } },
+                                    warning = model?.warning(),
+                                    warningInfo = model?.warningInfo(),
+                                )
+                            }
+                            headed(
+                                timer.name, timers.size,
+                                listOf(
+                                    part(RunPart.Countdown, SearchDomain.AddedAction.TimerRun),
+                                    part(RunPart.Elapsed, null),
+                                    part(RunPart.Ends, SearchDomain.AddedAction.TimerEnds),
+                                ),
+                            )
+                        }
+                    }
+                    // Several: the buttons acting on every one of them, a row of their own.
+                    val all = if (timers.size < 2) emptyList() else listOf(
+                        SubRowSpec("all", "Every timer", content = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                SearchDomain.RunStep.entries.forEach { step ->
+                                    FrameButton(step.label + " all") {
+                                        SearchDomain.addedIntents(state, timers, SearchDomain.AddedCommand.TimersRun(step), nowMillis()).forEach(onIntent)
+                                    }
+                                }
+                            }
+                        }),
+                    )
+                    perTimer + all
+                }
                 SearchDomain.AddedAction.ConfigurationContextStates ->
                     configurationContextStateRows(state, members, rawIntent(members), handlers.onOpenSearch, handlers.claudeLogs())
                 SearchDomain.AddedAction.ElementPresses -> elementPressRows(state, members, handlers.onOpenSearch, onIntent)
@@ -554,7 +614,8 @@ private fun AddedActionList(
     // The row menu's "collapse sub-trees": every open row under one closed at once — the configuration's in one change.
     val close = { ids: List<String> ->
         val (sub, own) = ids.partition { latestRowsById[it]?.sub != null }
-        if (sub.isNotEmpty()) closedParts = closedParts + sub
+        // A row closed by default is closed by leaving the set ([subRowsOf]).
+        if (sub.isNotEmpty()) closedParts = sub.fold(closedParts) { set, id -> if (latestRowsById[id]?.sub?.closedByDefault == true) set - id else set + id }
         if (own.isNotEmpty()) onConfigChange(own.fold(latestConfig) { c, id -> SearchDomain.withActionGroupToggled(c, id, listed) })
     }
     // User rule 2026-11-25: the row to start at — what the window asks ([reveal]) or the pinned row, the later ask winning.
@@ -888,6 +949,13 @@ internal class SubRowSpec(
     val under: Boolean = false,
     /** User 2026-12-09: drawn at the end of the row — a pair's bin, the + of the row listing pairs. Null: nothing. */
     val trailing: (@Composable () -> Unit)? = null,
+    /** User 2026-12-09: closed until opened (a pair of "every element's value": *"they must not be expanded by default"*). */
+    val closedByDefault: Boolean = false,
+    /** User 2026-12-09: the names [title] lists, drawn on one line ([SearchDomain.ActionListRow.names]). Null: [title]. */
+    val names: List<String>? = null,
+    /** User 2026-12-09: what is wrong with what the row holds, said red beside it, and why at length (its info bubble). */
+    val warning: String? = null,
+    val warningInfo: String? = null,
 ) {
     /** User 2026-11-26: its controls on the row itself, after its title ([SearchDomain.SubRow.inline]) — none under it. */
     val inline: Boolean get() = content != null && children.isEmpty() && !under
@@ -900,6 +968,8 @@ internal val SUB_ROW_ACTIONS: Set<SearchDomain.AddedAction> = setOf(
     SearchDomain.AddedAction.ElementPresses,
     SearchDomain.AddedAction.OptionPresences,
     SearchDomain.AddedAction.TaskPriorityWeights,
+    // User 2026-12-09 (*"the row is on 3 lines when it could be 3 rows"*): a timer's run, its countdown, elapsed and end.
+    SearchDomain.AddedAction.TimerRun,
 )
 
 /**
@@ -919,9 +989,12 @@ internal fun subRowsOf(
     fun walk(prefix: String, list: List<SubRowSpec>, depth: Int) {
         for (spec in list) {
             val id = prefix + "/" + spec.key
-            val open = id !in closed
+            // [closed] holds the rows toggled from their default: closed for most, opened for one closed by default.
+            val open = if (spec.closedByDefault) id in closed else id !in closed
             out += SearchDomain.ActionListRow(
-                id, id, spec.title, spec.detail, depth, open, parent.group, null, SearchDomain.SubRow(hasContent = spec.content != null, inline = spec.inline),
+                id, id, spec.title, spec.detail, depth, open, parent.group, null,
+                SearchDomain.SubRow(hasContent = spec.content != null, inline = spec.inline, closedByDefault = spec.closedByDefault),
+                warning = spec.warning, warningInfo = spec.warningInfo, names = spec.names,
             )
             spec.content?.let { contents[id] = it }
             spec.leading?.let { leadings[id] = it }
@@ -1093,9 +1166,10 @@ private fun contextsNamed(contexts: List<org.example.project.scheduler.domain.Co
 private fun contextPairSpecs(model: ContextPairs): List<SubRowSpec> =
     model.pairs.mapIndexedNotNull { index, pair ->
         if (pair.removed) return@mapIndexedNotNull null
+        val names = pairNames(pair, model)
         pairRowSpec(
             "pair$index",
-            pairTitle(pair, model),
+            names?.let(SearchDomain::contextPairTitle) ?: SearchDomain.LISTING_OTHERS_TITLE,
             stateSaid(pair, model),
             context = { ContextPairContext(model, index) },
             values = listOf(
@@ -1103,6 +1177,9 @@ private fun contextPairSpecs(model: ContextPairs): List<SubRowSpec> =
             ),
             ids = model.keysOf(pair),
             trailing = { PairBinButton { model.setPairs(SearchDomain.withoutPair(model.pairs, index)) } },
+            // User 2026-12-09: *"When shown, they must not be expanded by default, and only 1 line of height."*
+            closedByDefault = true,
+            names = names,
         )
     }
 
@@ -1123,20 +1200,26 @@ private fun pairRowSpec(
     ids: List<String> = emptyList(),
     /** User 2026-12-09: the pair's bin, where its list can lose a pair. */
     trailing: (@Composable () -> Unit)? = null,
+    /** User 2026-12-09: closed until opened, its title's names on one line ([SubRowSpec.closedByDefault], [SubRowSpec.names]). */
+    closedByDefault: Boolean = false,
+    names: List<String>? = null,
 ): SubRowSpec =
-    SubRowSpec(key, title, said, listOf(SubRowSpec("context", "context", content = context)) + values, ids = ids, trailing = trailing)
+    SubRowSpec(
+        key, title, said, listOf(SubRowSpec("context", "context", content = context)) + values, ids = ids, trailing = trailing,
+        closedByDefault = closedByDefault, names = names,
+    )
 
 /**
  * User 2026-11-26: a pair's title — every one of its contexts by name ([SearchDomain.contextPairTitle]); the "no state" pair's
  * every other element of the account, once listed.
  */
-private fun pairTitle(pair: SearchDomain.ContextPair, model: ContextPairs): String {
-    if (pair.keys == null && model.listedOthers == null) return SearchDomain.LISTING_OTHERS_TITLE
+private fun pairNames(pair: SearchDomain.ContextPair, model: ContextPairs): List<String>? {
+    if (pair.keys == null && model.listedOthers == null) return null
     val keys = model.keysOf(pair)
     val missing = keys.filter { it !in model.byKey && it !in model.otherNames }
     val resolved = if (missing.isEmpty()) emptyMap()
     else SearchDomain.resolve(model.host.state, missing, { emptyMap() }).associate { SearchDomain.keyOf(it) to it.name }
-    return SearchDomain.contextPairTitle(keys.map { k -> model.byKey[k]?.name ?: model.otherNames[k] ?: resolved[k] ?: k.substringAfter('/') })
+    return keys.map { k -> model.byKey[k]?.name ?: model.otherNames[k] ?: resolved[k] ?: k.substringAfter('/') }
 }
 
 /** What a pair's row says of its state: "no state", or the value the action holds for its contexts where it is a plain one. */
@@ -1910,8 +1993,12 @@ private fun AddedActionBlocks(
             // PRD §18 / `alarms-and-timers.md`: a timer's run IS its countdown — the three fields reading down (and
             // editable, each by its own unit) and Elapsed, the countdown in reverse. Each added timer's own, drawn by
             // the Alarms window's row over the same callbacks; the buttons below them act on every added timer at once.
-            TimerRunBlocks(SearchDomain.addedTimers(state, added), handlers, onStep = { run(SearchDomain.AddedCommand.TimersRun(it)) })
+            // User 2026-12-09: a pair's "states" row of "Run" ([RunPart]) is the countdown and its buttons alone, a line each.
+            if ("/context/" in rowId) TimerPartRows(SearchDomain.addedTimers(state, added), handlers, RunPart.Countdown)
+            else TimerRunBlocks(SearchDomain.addedTimers(state, added), handlers, onStep = { run(SearchDomain.AddedCommand.TimersRun(it)) })
         }
+        // User 2026-12-09: "Ends", a row of "Run" ([SearchDomain.PART_ACTIONS]) — its pairs' "states" row.
+        SearchDomain.AddedAction.TimerEnds -> TimerPartRows(SearchDomain.addedTimers(state, added), handlers, RunPart.Ends)
         // User rule 2026-10-14 (anomaly: the chrono had only three buttons where the timer has its countdown): a chrono's
         // run IS its count — the Alarms window's row, its count and its buttons, each added chrono's own.
         SearchDomain.AddedAction.ChronoRun ->
@@ -4101,5 +4188,18 @@ private fun GoalForm(state: SchedulerState, elements: List<String>, run: (Search
             "The percentages are the share each task is given. A goal moves the plan from them: " +
                 "less of it leaves it out where another task can run, more of it gives it the free time it may have.",
         )
+    }
+}
+
+/** User 2026-12-09: one line of each of [timers]' run ([RunPart]), each named where there are several. */
+@Composable
+private fun TimerPartRows(timers: List<TimerEntry>, handlers: AddedActionHandlers, part: RunPart) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (timer in timers) key(timer.id) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (timers.size > 1) Text(timer.label.ifBlank { "Timer" }, style = MaterialTheme.typography.labelLarge)
+                handlers.timerRunPart(setOf(AlarmWindowSubject(timer.id, AlarmWindowSubject.Kind.Timer)), part)
+            }
+        }
     }
 }

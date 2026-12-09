@@ -163,8 +163,9 @@ class ActionContextsTest {
         val texts = drawnTexts(window.copy(inside = mapOf("/actions" to own.encode())), height = 2400, shown = titled)
         // User 2026-11-26: a pair's row is titled by every one of its contexts.
         assertTrue("x, x, x" in texts, "a, b and c, each titled x, one pair: $texts")
-        assertTrue(texts.count { it == "context" } >= 1, texts.toString())
-        assertEquals(texts.count { it == "context" }, texts.count { it == "states" }, "each pair its two rows: $texts")
+        // User 2026-12-09: *"they must not be expanded by default"* — a pair's "context" and "states" rows show once it is opened.
+        assertEquals(0, texts.count { it == "context" }, texts.toString())
+        assertEquals(0, texts.count { it == "states" }, texts.toString())
         assertFalse(SearchDomain.NEW_PAIR_TITLE in texts, texts.toString())
         assertFalse(texts.any { it.startsWith("context-state") }, texts.toString())
         assertFalse(texts.any { it.startsWith("not complete") }, "the derived pairs hold every element: $texts")
@@ -174,6 +175,32 @@ class ActionContextsTest {
         assertTrue(pairs.any { it.keys?.toSet() == setOf(key("a"), key("b"), key("c")) }, pairs.toString())
         assertTrue(pairs.any { it.keys == listOf(key("d")) }, pairs.toString())
         assertTrue(pairs.none { it.keys.isNullOrEmpty() }, "no \"no state\" pair, no empty one")
+    }
+
+    /**
+     * User 2026-12-09 (*"Under the 'run' row, the row is on 3 lines when it could be 3 rows instead. And at the right of each
+     * row, a button to show all pairs of element-value"*): a timer's open "Run" lists three rows — Countdown, Elapsed, Ends —
+     * the two holding a value of their own with the button (Elapsed is the countdown read backwards: none).
+     */
+    @Test
+    fun a_timer_s_run_is_three_rows_two_with_the_button() {
+        val withTimer = account.copy(timers = listOf(org.example.project.scheduler.model.TimerEntry(id = "t", label = "tea")))
+        val closed = SearchDomain.Config(kinds = setOf(Kind.Timer), added = listOf("Timer/t"), actionsExpanded = true)
+        val run = actionRows(SearchDomain.resolve(withTimer, listOf("Timer/t"), { emptyMap() }), closed).first { it.action == AddedAction.TimerRun }
+        val window = closed.copy(toggledActionRows = setOf(run.id))
+        val texts = drawnTexts(window, height = 1600, shown = withTimer)
+        assertFalse("Ends" in actionRows(SearchDomain.resolve(withTimer, listOf("Timer/t"), { emptyMap() }), closed).map { it.title }, "never listed on its own")
+        for (row in listOf("Countdown", "Elapsed", "Ends")) assertTrue(row in texts, "$row: $texts")
+        assertEquals(2, texts.count { it == "every element's value" }, texts.toString())
+    }
+
+    /** User 2026-12-09 (*"Names, then a count"*): as many whole names as fit on the line, then how many more. */
+    @Test
+    fun a_pair_s_names_fit_one_line_then_a_count() {
+        val names = listOf("tea", "eggs", "bread", "rice")
+        assertEquals("tea, eggs, bread, rice", SearchDomain.namesOnOneLine(names) { it.length <= 30 })
+        assertEquals("tea, eggs and 2 more", SearchDomain.namesOnOneLine(names) { it.length <= 20 })
+        assertEquals(null, SearchDomain.namesOnOneLine(names) { it.length <= 5 })
     }
 
     /**

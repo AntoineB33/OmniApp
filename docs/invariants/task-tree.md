@@ -1735,6 +1735,18 @@ suggestions before it was ever entered.
     button's, "State in each context", "Clicks and keys", "Default presences". Only "Contexts and states" and the button
     edit which elements a pair holds (B); the other three's "context" row is a link opening a Search window of them
     (`EveryValuePairsTest`).
+    **A pair is listed closed, its title on one line** (user 2026-12-09, *"When shown, they must not be expanded by
+    default, and only 1 line of height"*; *"Names, then a count"*): `SubRowSpec.closedByDefault` (the `closedParts` set
+    then holds the rows OPENED), and its elements' names drawn as many whole as fit, then "and N more"
+    (`SearchDomain.namesOnOneLine`, `NamesOnOneLine` measuring; every name stays in the context field and the deep copy).
+    **A timer's "Run" is three rows** (user 2026-12-09, *"the row is on 3 lines when it could be 3 rows instead"*):
+    Countdown (its buttons, the phase's pairs, `TimerRun`), Elapsed (read off the countdown: no value, no button), Ends
+    (`TimerEnds`, in `PART_ACTIONS`: never listed on its own, given through `NudgeTimerRemaining`), each line drawn by the
+    Alarms window's own `TimerRowEditor` (`RunPart`). **Every combination is checked, not a sample**
+    (`EveryCombinationTest`): every value with pairs, every element moved into every other pair, read back there — or a
+    red row said why (an idle chrono given "paused"). A value read as the scheduler reads it (a task's resilience: its
+    effective values, not the stored map); an element holding another value with nothing written for it is red, never a
+    pair that silently stays.
     What is drawn in the section is inside it: its fields' windows are `<window>/actions/field:…`, its own actions
     section `<window>/actions/actions`.
   - **The section is a Search window whose results are actions** (user rule 2026-11-12: *"The action section is

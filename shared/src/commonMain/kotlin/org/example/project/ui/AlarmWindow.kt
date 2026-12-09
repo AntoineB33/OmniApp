@@ -198,6 +198,8 @@ fun AlarmWindow(
     embeddedRunOnly: Boolean = false,
     /** With [embeddedRunOnly]: each timer's run on ONE row ([TimerRowEditor]'s `oneRow`). */
     embeddedCompact: Boolean = false,
+    /** User 2026-12-09: with [embeddedRunOnly], one line of each timer's run alone ([RunPart]), drawn as a row of its own. */
+    embeddedPart: RunPart? = null,
 ) {
     val embedded = embeddedSubjects != null
     val frame =
@@ -498,6 +500,7 @@ fun AlarmWindow(
                     showElapsed = only != null,
                     runOnly = embeddedRunOnly,
                     oneRow = embeddedRunOnly && embeddedCompact,
+                    part = embeddedPart,
                     onRemove = {
                         timerRows.removeAt(index)
                         pushTimers()
@@ -915,6 +918,8 @@ private fun TimerRowEditor(
      * Elapsed and when it ends at their right — where it is otherwise three lines.
      */
     oneRow: Boolean = false,
+    /** User 2026-12-09 (*"the row is on 3 lines when it could be 3 rows"*): with [runOnly], ONE of the run's lines alone. */
+    part: RunPart? = null,
 ) {
     val running = entry?.running == true
     val paused = entry?.paused == true
@@ -991,7 +996,7 @@ private fun TimerRowEditor(
                 }
             }
         }
-        if (!settingsOnly) Row(verticalAlignment = Alignment.CenterVertically) {
+        if (!settingsOnly && (part == null || part == RunPart.Countdown)) Row(verticalAlignment = Alignment.CenterVertically) {
             // Past zero (a timer that goes below it): the three fields hold the magnitude, and the sign stands
             // before them.
             if (TimerDomain.displayedCountdown(shown, draft?.held, draft?.field).negative) {
@@ -1059,7 +1064,7 @@ private fun TimerRowEditor(
         // that — the digit is itself reading down, so a typed value only sticks if the row stops — which is
         // precisely why these sit beside it. They work before the start too, where there is nothing to stop:
         // they are then simply how the run about to be started is dialled in a few seconds at a time.
-        if (showElapsed && !settingsOnly) {
+        if ((showElapsed || part == RunPart.Elapsed || part == RunPart.Ends) && !settingsOnly && part != RunPart.Countdown) {
             // PRD §7 Search, the timer's own window: the countdown in reverse. Read-only, and a mirror of the
             // countdown AS SHOWN: while a field holds the caret the fields it holds stand still, and so does this
             // — or it would run on beside a countdown that reads as stopped. The field being edited counts with
@@ -1071,7 +1076,7 @@ private fun TimerRowEditor(
                     if (editing != null && typed != null) displayed.with(editing.field, typed) else displayed
                 }
             val elapsed = entry?.let { TimerDomain.elapsedMillis(it, shownCountdown) } ?: 0L
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (part != RunPart.Ends) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(text = "Elapsed", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.width(6.dp))
                 OutlinedTextField(
@@ -1088,9 +1093,9 @@ private fun TimerRowEditor(
                     modifier = Modifier.width(120.dp),
                 )
             }
-            TimerEndFields(entry, nowMillis, clock, onNudge)
+            if (part != RunPart.Elapsed) TimerEndFields(entry, nowMillis, clock, onNudge)
         }
-        if (nudgeButtons && !settingsOnly) Row(verticalAlignment = Alignment.CenterVertically) {
+        if (nudgeButtons && !settingsOnly && part == null) Row(verticalAlignment = Alignment.CenterVertically) {
             NUDGE_SECONDS.forEachIndexed { index, seconds ->
                 if (index != 0) Spacer(Modifier.width(4.dp))
                 TimerActionChip(
@@ -1567,3 +1572,10 @@ private val NUDGE_SECONDS = listOf(-10, -5, -1, 1, 5, 10)
  * the marker can never disagree about how long a timer is.
  */
 private fun formatDuration(seconds: Int): String = TimerDomain.formatDuration(seconds)
+
+/**
+ * User 2026-12-09 (*"Under the 'run' row, the row is on 3 lines when it could be 3 rows instead. And at the right of each
+ * row, a button to show all pairs of element-value"*): **the lines of a timer's run**, each drawn as a row of its own in
+ * an actions section ([TimerRowEditor]'s `part`): the countdown and its buttons, the time elapsed, when it ends.
+ */
+enum class RunPart(val label: String) { Countdown("Countdown"), Elapsed("Elapsed"), Ends("Ends") }

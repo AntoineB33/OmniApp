@@ -5764,6 +5764,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         embeddedSubjects: Set<AlarmWindowSubject>? = null,
                         embeddedRunOnly: Boolean = false,
                         embeddedCompact: Boolean = false,
+                        embeddedPart: org.example.project.ui.RunPart? = null,
                         initialOffset: Offset = Offset.Zero,
                         initialSize: Size = Size.Zero,
                         onGeometryChange: (Offset, Size) -> Unit = { _, _ -> },
@@ -5848,6 +5849,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                             embeddedSubjects = embeddedSubjects,
                             embeddedRunOnly = embeddedRunOnly,
                             embeddedCompact = embeddedCompact,
+                            embeddedPart = embeddedPart,
                         )
                     }
 
@@ -6005,6 +6007,16 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                     embeddedSubjects = subjects,
                                     embeddedRunOnly = true,
                                     embeddedCompact = compact,
+                                )
+                            },
+                            timerRunPart = { subjects, part ->
+                                AccountAlarmWindow(
+                                    subject = null,
+                                    onDismiss = {},
+                                    modifier = Modifier,
+                                    embeddedSubjects = subjects,
+                                    embeddedRunOnly = true,
+                                    embeddedPart = part,
                                 )
                             },
                             onCreate = { createElement(it) },

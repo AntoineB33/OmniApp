@@ -7,6 +7,18 @@ Newest first within each section.
 
 ---
 
+### "Run" as three rows; pairs closed and on one line; every combination checked — 2026-12-09
+
+User: *"Under the 'run' row, the row is on 3 lines when it could be 3 rows instead. And at the right of each row, a button
+to show all pairs of element-value. When shown, they must not be expanded by default, and only 1 line of height."* A
+timer's "Run" lists Countdown, Elapsed and Ends (new hidden action `TimerEnds`, `PART_ACTIONS`); the two holding a value
+carry the "every element's value" button. Pairs open closed (`SubRowSpec.closedByDefault`); their title is as many whole
+names as fit, then "and N more" (user's choice; overrides the 2026-11-26 "none summarised" for the title only).
+`EveryCombinationTest` moves every element into every other pair of every value: it found a task's resilience read back
+in its old pair (a kind only the target overrode was never written — now compared and written as effective values) and
+an idle chrono given "paused" written as nothing (now a red row, said why). No persisted shape changed.
+
+
 ### No "no state" pair; red rows explain themselves; 🗑 and + on pairs; an incoherent goal is read as it was — 2026-12-09
 
 User: *"This is a variable specific to timer elements, right? If one of the element selector row the user adds elements
