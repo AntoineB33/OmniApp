@@ -117,9 +117,53 @@ internal fun SettingEditor(
     /** The Claude Code logs as last read: the projects their filter offers. */
     claudeLogs: org.example.project.claudelogs.ClaudeLogCatalog = org.example.project.claudelogs.ClaudeLogCatalog.EMPTY,
 ) {
+    // User 2026-12-09 (*"It should be something like 'Types from row [2]: [type]'"*): a filter says the row it starts at,
+    // the rows pinned above being left alone by default ([SearchDomain.fromRowOf]).
+    if (SearchDomain.startsAtARow(setting)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("from row", style = MaterialTheme.typography.labelSmall)
+            NumberBox(SearchDomain.fromRowOf(config, setting)) { typed -> typed?.let { onChange(SearchDomain.withFromRow(config, setting, it)) } }
+            SettingControl(state, setting, config, openedConfig, onChange, windows, onPickOnCalendar, claudeLogs)
+        }
+    } else {
+        SettingControl(state, setting, config, openedConfig, onChange, windows, onPickOnCalendar, claudeLogs)
+    }
+}
+
+/** The control of one configuration itself ([SettingEditor] puts a filter's "from row" before it). */
+@Composable
+private fun SettingControl(
+    state: SchedulerState,
+    setting: SearchDomain.Setting,
+    config: SearchDomain.Config,
+    openedConfig: SearchDomain.Config?,
+    onChange: (SearchDomain.Config) -> Unit,
+    windows: List<SearchDomain.WindowEntry>,
+    onPickOnCalendar: (SearchDomain.BoxBound) -> Unit,
+    claudeLogs: org.example.project.claudelogs.ClaudeLogCatalog,
+) {
     val f = config.filters
     fun filters(next: SearchDomain.Filters) = onChange(config.copy(filters = next))
     when (setting) {
+        // User 2026-12-09: the items of a left-side menu — this page's, or none.
+        SearchDomain.Setting.MenuOf ->
+            ChoiceDropDown(setting.name,
+                options = listOf<String?>(null, SearchDomain.MENU_OF_THIS_PAGE),
+                selected = f.menuOf,
+                label = { if (it == null) "none" else "this page" },
+                onSelect = { filters(f.copy(menuOf = it)) },
+            )
+        // User 2026-12-09: the rows at the top — the search bar's, the page selector where the window is the menu.
+        SearchDomain.Setting.PinnedRows ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val choices = (listOf(SearchDomain.PINNED_SEARCH_BAR) + config.pinned).distinct()
+                for (key in choices) {
+                    ToggleChip(SearchDomain.pinnedRowLabel(key), key in config.pinned) { on ->
+                        val others = config.pinned - key
+                        onChange(config.copy(pinned = if (!on) others else choices.filter { it in others || it == key }))
+                    }
+                }
+            }
         SearchDomain.Setting.PromptProject, SearchDomain.Setting.PromptFrom, SearchDomain.Setting.PromptUntil,
         SearchDomain.Setting.AnswerProject, SearchDomain.Setting.AnswerFrom, SearchDomain.Setting.AnswerUntil,
         SearchDomain.Setting.ReasoningProject, SearchDomain.Setting.ReasoningFrom, SearchDomain.Setting.ReasoningUntil,

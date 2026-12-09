@@ -212,6 +212,15 @@ object SearchDomain {
         Option("option"),
 
         /**
+         * User 2026-12-09 (docs/general.md: *"the state of the search configuration row defines the search configuration"*):
+         * **an item of a left-side menu** — a window's button, a folder, a control the user put there. Not in the account's
+         * state but in the menu `App` keeps (`CustomMenuButtons`), so a search of the kind lists the items "In the left-side
+         * menu of" names ([Filters.menuOf]), as "Added in window" lists a window's added elements. Before, the items were
+         * handed to the menu's window as options by their titles under "Types: option", which said nothing true of them.
+         */
+        MenuItem("left-side menu item"),
+
+        /**
          * User rule 2026-11-13: **an integer** — what a search configuration holding a number lists to pick it from (the
          * parent distance, [integerResults]): "1", "2", "3"… with no end. Like an option, the field it opens from gives
          * the rows; the account holds none.
@@ -339,6 +348,99 @@ object SearchDomain {
 
     /** The md link picker lists md elements and its separate creation command. */
     val MD_LINK_SEARCH: Config by lazy { Config(kinds = setOf(Kind.Md, Kind.Creation), separators = true) }
+
+    /** The window's search bar among its pinned rows ([Config.pinned]). */
+    const val PINNED_SEARCH_BAR: String = "bar"
+
+    /** What a window pins by default: its search bar's row (docs/general.md). */
+    val DEFAULT_PINNED: List<String> = listOf(PINNED_SEARCH_BAR)
+
+    /** "In the left-side menu of: this page" ([Filters.menuOf]): the menu of the page the window stands on. */
+    const val MENU_OF_THIS_PAGE: String = "this"
+
+    /** The left-side menu's page selector, as a row of the menu ([Kind.MenuItem]). */
+    const val PAGE_SELECTOR_ITEM: String = "page-selector"
+
+    /** The page selector's key among the menu's pinned rows ([Config.pinned]). */
+    val PAGE_SELECTOR_KEY: String = Kind.MenuItem.name + "/" + PAGE_SELECTOR_ITEM
+
+    /**
+     * The settings that are about the search bar's text — the text, where it is looked for and how it is matched — which
+     * start at one row together ([fromRowOf] of [Setting.SearchText]).
+     */
+    private val BAR_SETTINGS: Set<Setting> by lazy {
+        setOf(Setting.SearchText, Setting.MatchCase, Setting.WholeWord, Setting.Regex, Setting.SearchBars) + WHERE_SETTINGS
+    }
+
+    /**
+     * User 2026-12-09 (*"Types: … should be something like 'Types from row [2]: [type]'"*): **the row of the list [setting]
+     * starts at** — what [Config.filtersFrom] says, else the first row after the pinned ones ([Config.pinned]). The search
+     * bar's settings start where the search text does.
+     */
+    fun fromRowOf(config: Config, setting: Setting): Int {
+        val own = if (setting in BAR_SETTINGS) Setting.SearchText else setting
+        return config.filtersFrom[own] ?: (config.pinned.size + 1)
+    }
+
+    /** [config] with [setting] starting at [row] — the first row after the pinned ones being no news, so not kept. */
+    fun withFromRow(config: Config, setting: Setting, row: Int): Config {
+        val own = if (setting in BAR_SETTINGS) Setting.SearchText else setting
+        val at = row.coerceAtLeast(1)
+        return config.copy(filtersFrom = if (at == config.pinned.size + 1) config.filtersFrom - own else config.filtersFrom + (own to at))
+    }
+
+    /**
+     * Whether [setting] says the row it starts at ([fromRowOf]): the types, the search text (for every setting of the bar),
+     * and every filter. Not what lays the rows out, nor the sorting: a pinned row is neither sorted nor laid out by them.
+     */
+    fun startsAtARow(setting: Setting): Boolean =
+        setting == Setting.Types || setting == Setting.SearchText ||
+            (roleOf(setting) == SettingRole.Filter && setting !in BAR_SETTINGS && setting != Setting.PageTypes && setting != Setting.ListedFrom)
+
+    /** What a pinned row is called where the user turns it on or off ([Setting.PinnedRows]). */
+    fun pinnedRowLabel(key: String): String =
+        when (key) {
+            PINNED_SEARCH_BAR -> "search bar"
+            PAGE_SELECTOR_KEY -> "page selector"
+            else -> key.substringAfter('/')
+        }
+
+    /** Whether [config] has its search bar's row ([PINNED_SEARCH_BAR]). */
+    fun hasBarRow(config: Config): Boolean = PINNED_SEARCH_BAR in config.pinned
+
+    /**
+     * **The pinned rows [config] keeps, in their order** ([Config.pinned]): [rowOf] gives the row of a key (null: none to
+     * show, the bar's included — it is drawn as the window's bar). A pinned row at row N is kept by every filter starting
+     * at or above N ([fromRowOf]) — and by no other: by default none, so a filter never takes a pinned row away.
+     */
+    fun pinnedRows(
+        state: SchedulerState,
+        config: Config,
+        rowOf: (String) -> Result?,
+        /** How the bar's text matches a pinned row: by its name, unless its own answer says more (the page selector). */
+        barMatches: (Result, String) -> Boolean = { row, query -> query.isBlank() || matchRank(row.name, query) != null },
+    ): List<Result> =
+        config.pinned.withIndex().mapNotNull { (i, key) ->
+            val row = rowOf(key) ?: return@mapNotNull null
+            val at = i + 1
+            val types = fromRowOf(config, Setting.Types) <= at
+            val bar = fromRowOf(config, Setting.SearchText) <= at
+            val filters = Setting.entries.filter { config.filters.isOn(it) && it !in BAR_SETTINGS && fromRowOf(config, it) <= at }
+            val kept = (!types || row.kind in config.searchedKinds) &&
+                (!bar || barMatches(row, config.query)) &&
+                (filters.isEmpty() || results(state, setOf(row.kind), "", { emptyMap() }, filtersOnly(config.filters, filters), DEFAULT_SORTS, given = listOf(row)).isNotEmpty())
+            row.takeIf { kept }
+        }
+
+    /** The keys of [config]'s pinned rows other than the bar: never listed again among the rows below them. */
+    fun pinnedKeys(config: Config): Set<String> = config.pinned.filterTo(HashSet()) { it != PINNED_SEARCH_BAR }
+
+    /**
+     * [filters] with only [kept] of its filters on, every other back to "any" ([Filters]' defaults) — what a pinned row is
+     * asked of ([pinnedRows]).
+     */
+    fun filtersOnly(filters: Filters, kept: Collection<Setting>): Filters =
+        Setting.entries.filter { filters.isOn(it) && it !in kept }.fold(filters) { f, setting -> f.without(setting) }
 
     /**
      * User rule 2026-11-21 (*"In the down arrow of the left-side menu, in 'Currently on', there is only 'Types: option'.
@@ -614,7 +716,10 @@ object SearchDomain {
             c(PRESENCE_TASKS_CONTEXT, "default of a presence row's tasks field", Config(kinds = setOf(Kind.Task))),
             c(PRESENCE_RELATIVE_CONTEXT, "default of a presence row's \"relative to\" field", Config(kinds = setOf(Kind.Task), sorts = PICKER_SORTS, sortFollowsDefault = false)),
             c(PRESENCE_CATEGORIES_CONTEXT, "default of a presence row's categories field", Config(kinds = setOf(Kind.Category))),
-            c(LATERAL_MENU_CONTEXT, "default of the left-side menu", Config(kinds = setOf(Kind.Option), pageTypesOnly = false)),
+            // User 2026-12-09 (docs/general.md): its rows are what its configuration says — the items of this page's menu
+            // ("In the left-side menu of"), under its bar and its page selector (pinned, the bar finding the selector too:
+            // "Search text from row 2"). No type set: "Types: option" said nothing true of a menu's items.
+            c(LATERAL_MENU_CONTEXT, "default of the left-side menu", LATERAL_MENU_DEFAULT),
             c(BLOCKS_CONTEXT, "default of an element's blocks", Config(kinds = setOf(Kind.CalendarBlock), sorts = listOf(SortMethod(Kind.CalendarBlock, SortKey.BlockStart)))),
         )
     }
@@ -623,6 +728,34 @@ object SearchDomain {
 
     /** The code's default of the window context [id] ([WINDOW_CONTEXTS]). */
     fun contextDefault(id: String): Config = windowContextDefaults.getValue(id)
+
+    /** The left-side menu's default ([LATERAL_MENU_CONTEXT]). */
+    val LATERAL_MENU_DEFAULT: Config by lazy {
+        Config(
+            kinds = Kind.entries.toSet(),
+            pageTypesOnly = false,
+            filters = Filters(menuOf = MENU_OF_THIS_PAGE),
+            pinned = listOf(PINNED_SEARCH_BAR, PAGE_SELECTOR_KEY),
+            filtersFrom = mapOf(Setting.SearchText to 2),
+        )
+    }
+
+    /**
+     * User 2026-12-09: **the left-side menu's configuration as an older build stored it, healed** — one written before its
+     * rows were "In the left-side menu of"'s answer held the menu's items as options ("Types: option", nothing pinned): it
+     * is given the menu's default rows, kinds and pinned rows, keeping the rest (its sorting, its display, its drag).
+     */
+    fun healedLateralMenu(config: Config): Config =
+        // Only the shape an older build could write (options alone, or no type at all): "In the left-side menu of" turned
+        // off since is the user's, and stays off.
+        if (config.filters.menuOf != null || (config.kinds != setOf(Kind.Option) && config.kinds.isNotEmpty())) config
+        else config.copy(
+            kinds = LATERAL_MENU_DEFAULT.kinds,
+            pageTypesOnly = false,
+            filters = config.filters.copy(menuOf = MENU_OF_THIS_PAGE),
+            pinned = LATERAL_MENU_DEFAULT.pinned.let { if (PINNED_SEARCH_BAR in config.pinned) it else it - PINNED_SEARCH_BAR },
+            filtersFrom = LATERAL_MENU_DEFAULT.filtersFrom + config.filtersFrom,
+        )
 
     const val PAGE_SEARCH_CONTEXT: String = "page-search"
     const val CLAUDE_LOGS_CONTEXT: String = "claude-logs"
@@ -1402,6 +1535,20 @@ object SearchDomain {
          */
         val rowText: RowText? = null,
         /**
+         * User 2026-12-09 (docs/general.md: *"in the default search configuration of a window A that is the added elements
+         * list section … a search bar row at the top"*), a search configuration ([Setting.PinnedRows]): **the rows pinned at
+         * the top of the list, in this order** — [PINNED_SEARCH_BAR] for the window's search bar, else a row's key ([keyOf]):
+         * the left-side menu's page selector. Row 1 is the first of them. Without the bar's key the window has no bar.
+         */
+        val pinned: List<String> = DEFAULT_PINNED,
+        /**
+         * User 2026-12-09 (*"Types: … should be something like 'Types from row [2]: [type]'"*): **the row of the list each
+         * filter starts at** ([fromRowOf]) — the types and the search text included. Absent: the first row after the pinned
+         * ones, so a filter never takes the search bar's row off the list. The left-side menu's bar finds its page selector,
+         * its row 2: "Search text from row 2".
+         */
+        val filtersFrom: Map<Setting, Int> = emptyMap(),
+        /**
          * User rule 2026-11-27, a search configuration ([Setting.Size]): **the size a window of this context opens at**
          * ([WindowSize]) — read from the context's default alone ([ContextDomain.sizeOf]), never from a window's own
          * configuration, whose size is the one the user gave it on this device (`WindowPlacement`). Null: the code's.
@@ -1525,9 +1672,13 @@ object SearchDomain {
         val offeredKinds: List<Kind>
             get() = if (pageTypesOnly) FEATURE_PAGES.firstOrNull { it.id == page }?.kinds?.let { k -> Kind.entries.filter { it in k } } ?: Kind.entries else Kind.entries
 
-        /** The kinds the window searches: the checked ones among those offered ([pageTypesOnly]). */
+        /**
+         * The kinds the window searches: the checked ones among those offered ([pageTypesOnly]) — of a left-side menu's items
+         * alone while "In the left-side menu of" is on ([Filters.menuOf]): it lists nothing else, so nothing else is read.
+         */
         val searchedKinds: Set<Kind>
-            get() = if (pageTypesOnly) offeredKinds.filterTo(HashSet()) { it in kinds } else kinds
+            get() = (if (pageTypesOnly) offeredKinds.filterTo(HashSet()) { it in kinds } else kinds)
+                .let { k -> if (filters.menuOf != null) k.filterTo(HashSet()) { it == Kind.MenuItem } else k }
 
         /**
          * Whether the window needs `App`'s windows: the window kind is searched, or a window is added — or the history
@@ -1535,7 +1686,7 @@ object SearchDomain {
          * *"there is nothing appearing under it"* — handed no windows, the field had none to offer).
          */
         val readsWindows: Boolean
-            get() = Kind.Window in kinds || Kind.Shortcut in kinds || Kind.HistoryUnit in kinds ||
+            get() = searchedKinds.let { k -> Kind.Window in k || Kind.Shortcut in k || Kind.HistoryUnit in k } ||
                 (added + filters.includedElements).any { it.startsWith(Kind.Window.name + "/") || it.startsWith(Kind.Shortcut.name + "/") }
 
         /** JSON, every field optional, so a later build's extra filter is ignored rather than fatal. */
@@ -1554,6 +1705,10 @@ object SearchDomain {
                     // Off where its context has it on is written "" ("off"), absent being "the context's" (a section stored
                     // before 2026-12-05).
                     actionsOf = filters.actionsOf ?: "".takeIf { context?.let { windowContextDefaults[it]?.filters?.actionsOf } != null },
+                    // Always written: "" is off (the menu's default has it on).
+                    menuOf = filters.menuOf ?: "",
+                    pinned = pinned,
+                    filtersFrom = filtersFrom.entries.sortedBy { it.key.ordinal }.associate { it.key.name to it.value },
                     addedInWindows = filters.addedInWindows.takeIf { it.isNotEmpty() }?.let { t -> AddedWindowTrait.entries.filter { it in t }.map { it.name } },
                     categoryHasRules = filters.categoryHasRules.name,
                     periodOrigin = filters.periodOrigin.name,
@@ -1710,6 +1865,9 @@ object SearchDomain {
                         actionsOf = stored.actionsOf.let { a ->
                             if (a == null) stored.context?.let { windowContextDefaults[it]?.filters?.actionsOf } else a.takeIf { it.isNotEmpty() }
                         },
+                        // Absent (stored before 2026-12-09): no menu's — the left-side menu's own is healed where it is read
+                        // ([healedLateralMenu]).
+                        menuOf = stored.menuOf?.takeIf { it.isNotEmpty() },
                         addedInWindows = stored.addedInWindows.orEmpty().mapNotNullTo(LinkedHashSet()) { name -> AddedWindowTrait.entries.firstOrNull { it.name == name } },
                         categoryHasRules = enumNamed(stored.categoryHasRules, Tri.Any),
                         periodOrigin = enumNamed(stored.periodOrigin, PeriodOrigin.Any),
@@ -1815,6 +1973,11 @@ object SearchDomain {
                     rightClickChecksAlone = stored.rightClickChecksAlone,
                     // New 2026-12-01: absent from an older build's = no text; a place under 1 or a blank text is none.
                     rowText = stored.rowText?.takeIf { it.isNotBlank() }?.let { text -> stored.rowTextAt?.takeIf { it >= 1 }?.let { RowText(it, text) } },
+                    // New 2026-12-09: absent from an older build's = the bar's row alone; each key once.
+                    pinned = stored.pinned?.filter { it.isNotBlank() }?.distinct() ?: DEFAULT_PINNED,
+                    filtersFrom = stored.filtersFrom.mapNotNull { (name, row) ->
+                        Setting.entries.firstOrNull { it.name == name }?.takeIf { row >= 1 }?.let { it to row }
+                    }.toMap(),
                     size = WindowSize.of(stored.sizeWidthDp, stored.sizeHeightDp, stored.sizeMaxWidthPercent, stored.sizeMaxHeightPercent),
                     entries = healedEntries(stored.entries),
                     rowLayout = RowPart.decode(stored.rowLayout),
@@ -2228,6 +2391,13 @@ object SearchDomain {
          */
         val actionsOf: String? = null,
         /**
+         * User 2026-12-09 (docs/general.md): **only the items of one left-side menu** ([Kind.MenuItem]) — the page's id
+         * (`CustomMenuButtons.PAGES`), or [MENU_OF_THIS_PAGE] for the page the window stands on; null = no menu's. What
+         * the left-side menu opens with ([LATERAL_MENU_CONTEXT]): its rows are this filter's answer, read off the menu `App`
+         * keeps, as the added elements list's are [addedIn]'s — never rows handed to its window.
+         */
+        val menuOf: String? = null,
+        /**
          * User rule 2026-11-02: the elements always in the list, by key: **this overrides every other way of narrowing it**,
          * the filters, [excludedElements], the checked kinds and the search text ([results]).
          */
@@ -2401,6 +2571,7 @@ object SearchDomain {
                 Setting.HasCategory -> hasCategory
                 Setting.AddedIn -> addedIn to addedInWindows
                 Setting.ActionsOf -> actionsOf
+                Setting.MenuOf -> menuOf
                 Setting.CategoryHasRules -> categoryHasRules
                 Setting.PeriodOriginSetting -> periodOrigin
                 Setting.PeriodDrawingSetting -> periodDrawing
@@ -2468,6 +2639,7 @@ object SearchDomain {
                 Setting.HasCategory -> hasCategory != Tri.Any
                 Setting.AddedIn -> addedIn != null
                 Setting.ActionsOf -> actionsOf != null
+                Setting.MenuOf -> menuOf != null
                 Setting.CategoryHasRules -> categoryHasRules != Tri.Any
                 Setting.PeriodOriginSetting -> periodOrigin != PeriodOrigin.Any
                 Setting.PeriodDrawingSetting -> periodDrawing != null
@@ -2530,6 +2702,80 @@ object SearchDomain {
          * [isOn] alone.
          */
         private fun Set<*>.narrows(every: Collection<*>): Boolean = isNotEmpty() && !containsAll(every)
+
+        /**
+         * User 2026-12-09: **these filters with [setting] back to "any"** — the fields [isOn] reads for it, at their
+         * defaults: what a row a filter does not start at is asked of ([filtersOnly], [Config.filtersFrom]).
+         */
+        fun without(setting: Setting): Filters {
+            val d = Filters()
+            return when (setting) {
+                Setting.ListedFrom -> copy(listedFrom = null)
+                Setting.MatchCase -> copy(matchCase = false)
+                Setting.WholeWord -> copy(wholeWord = false)
+                Setting.Regex -> copy(regex = false)
+                Setting.CalendarAdd -> copy(calendarAddOn = false, calendarAddKeeping = false)
+                Setting.CalendarAt -> copy(calendarAtOn = false)
+                Setting.TaskInTree -> copy(taskInTree = d.taskInTree)
+                Setting.TaskTreeRoot -> copy(taskTreeRoot = d.taskTreeRoot)
+                Setting.TaskSchedulable -> copy(taskSchedulable = d.taskSchedulable)
+                Setting.TaskCategory -> copy(taskCategory = null)
+                Setting.HasCategory -> copy(hasCategory = d.hasCategory)
+                Setting.AddedIn -> copy(addedIn = null, addedInWindows = emptySet())
+                Setting.ActionsOf -> copy(actionsOf = null)
+                Setting.MenuOf -> copy(menuOf = null)
+                Setting.CategoryHasRules -> copy(categoryHasRules = d.categoryHasRules)
+                Setting.PeriodOriginSetting -> copy(periodOrigin = d.periodOrigin)
+                Setting.PeriodDrawingSetting -> copy(periodDrawing = null)
+                Setting.PeriodResilienceSetting -> copy(periodResilience = d.periodResilience, periodResilienceTask = null)
+                Setting.AlarmStateSetting -> copy(alarmState = d.alarmState)
+                Setting.AlarmDays -> copy(alarmDays = emptySet())
+                Setting.DatedOnDays -> copy(datedOnDays = emptySet())
+                Setting.DatedFrom -> copy(datedFrom = null)
+                Setting.DatedUntil -> copy(datedUntil = null)
+                Setting.CheckedOnDays -> copy(checkedOnDays = emptySet())
+                Setting.LettersAt -> copy(letters = emptyMap())
+                Setting.RowsListed -> copy(rowsListedFrom = null, rowsListedUntil = null)
+                Setting.ArrowCategory -> copy(arrowCategories = emptySet())
+                Setting.TimerStateSetting -> copy(timerState = d.timerState)
+                Setting.ChronoStateSetting -> copy(chronoState = d.chronoState)
+                Setting.QuotaRepeatsSetting -> copy(quotaRepeats = d.quotaRepeats)
+                Setting.ReminderRepeatsSetting -> copy(reminderRepeats = d.reminderRepeats)
+                Setting.HistoryCategorySetting -> copy(historyCategory = null)
+                Setting.HistoryWindowSetting -> copy(historyWindow = null, historyEngine = d.historyEngine)
+                Setting.HistoryUndoneSetting -> copy(historyUndone = d.historyUndone)
+                Setting.HistoryChangedKindsSetting -> copy(historyChangedKinds = emptySet())
+                Setting.HistoryChangedElementSetting -> copy(historyChangedElement = null)
+                Setting.HistoryWindowChangeSetting -> copy(windowChanges = emptySet())
+                Setting.RelationSectionSetting -> copy(relationSection = null)
+                Setting.ShortcutReboundSetting -> copy(shortcutRebound = d.shortcutRebound)
+                Setting.WindowStatusSetting -> copy(windowStatus = null)
+                Setting.WindowDuplicatesSetting -> copy(windowDuplicates = d.windowDuplicates)
+                Setting.WindowListedKindsSetting -> copy(windowListedKinds = emptySet())
+                Setting.HistoryMadeInWindowSetting -> copy(historyMadeInWindow = null)
+                Setting.TaskOnCalendar -> copy(taskOnCalendar = d.taskOnCalendar)
+                Setting.TaskBoxesFrom -> copy(taskBoxesFrom = null)
+                Setting.TaskBoxesUntil -> copy(taskBoxesUntil = null)
+                Setting.PeriodOnCalendar -> copy(periodOnCalendar = d.periodOnCalendar)
+                Setting.PeriodBoxesFrom -> copy(periodBoxesFrom = null)
+                Setting.PeriodBoxesUntil -> copy(periodBoxesUntil = null)
+                Setting.BlockElements -> copy(blocksOf = emptySet())
+                Setting.ExcludedElements -> copy(excludedElements = emptySet())
+                Setting.IncludedElements -> copy(includedElements = emptySet())
+                Setting.NoParentOfKinds -> copy(noParentOfKinds = emptySet())
+                Setting.ParentsOf -> copy(parentsOf = emptySet(), parentDistance = d.parentDistance)
+                Setting.ChildrenOf -> copy(childrenOf = emptySet())
+                Setting.ChangedFrom -> copy(changedFrom = null)
+                Setting.ChangedUntil -> copy(changedUntil = null)
+                Setting.InvolvementOf -> copy(involvementOf = emptySet())
+                Setting.ParentDistance -> copy(parentDistance = d.parentDistance)
+                Setting.NotificationSourceSetting -> copy(notificationSources = emptySet())
+                Setting.PromptProject, Setting.AnswerProject, Setting.ReasoningProject -> copy(claudeProject = null)
+                Setting.PromptFrom, Setting.AnswerFrom, Setting.ReasoningFrom -> copy(claudeFrom = null)
+                Setting.PromptUntil, Setting.AnswerUntil, Setting.ReasoningUntil -> copy(claudeUntil = null)
+                else -> this
+            }
+        }
     }
 
     /**
@@ -2967,6 +3213,14 @@ object SearchDomain {
         AddedIn(null, "Added in window"),
         /** User 2026-12-05: only the actions on the elements added in a window ([Filters.actionsOf]). */
         ActionsOf(null, "Actions of window"),
+        /** User 2026-12-09: only the items of a left-side menu ([Filters.menuOf]). */
+        MenuOf(null, "In the left-side menu of"),
+        /**
+         * User 2026-12-09 (docs/general.md: *"a search bar row at the top"*): **the rows pinned at the top of the list**, the
+         * search bar's row first where it is one ([Config.pinned]). The filters start after them unless their row says
+         * otherwise ([Config.filtersFrom]).
+         */
+        PinnedRows(null, "Rows pinned at the top"),
         /** User request 2026-11-29: whether the element carries a category at all, whatever its type ([Filters.hasCategory]). */
         HasCategory(null, "Has a category"),
         IncludedElements(null, "Included elements"),
@@ -3140,7 +3394,7 @@ object SearchDomain {
             setting == Setting.DropButtons || setting == Setting.CompletionList || setting == Setting.MenuCustomizing ||
                 setting == Setting.ButtonFollowsExpansion || setting == Setting.RowLayout || setting == Setting.Separators || setting == Setting.Entries ||
                 setting == Setting.RightClickChecksAlone || setting == Setting.Size || setting == Setting.AddedListMode || setting == Setting.ClickAdds ||
-                setting == Setting.RowText -> SettingRole.Display
+                setting == Setting.RowText || setting == Setting.PinnedRows -> SettingRole.Display
             setting == Setting.ResetSearch -> null
             else -> SettingRole.Filter
         }
@@ -3188,6 +3442,7 @@ object SearchDomain {
             Setting.RowLayout -> config.rowLayout
             Setting.ShowExpandedChildren -> config.showExpandedChildren
             Setting.RowText -> config.rowText
+            Setting.PinnedRows -> config.pinned
             else ->
                 if (setting.sorts && setting.section != null) config.sorts.filter { it.kind == setting.section }
                 else config.filters.valueOf(setting)
@@ -3232,6 +3487,8 @@ object SearchDomain {
             Setting.Entries.takeIf { config.entries.isNotEmpty() },
             Setting.RowLayout.takeIf { config.rowLayout.isNotEmpty() },
             Setting.RowText.takeIf { config.rowText != null },
+            // The bar's row alone is every window's: no news (user 2026-11-27, what matches everything is not "on").
+            Setting.PinnedRows.takeIf { config.pinned != DEFAULT_PINNED },
         )
 
     /**
@@ -3580,7 +3837,7 @@ object SearchDomain {
                 Setting.Types, Setting.PageTypes, Setting.LettersAt, Setting.RowsListed,
                 node(
                     "which/include", "Include & exclude", "The elements listed whatever else is set, those never listed, and those added in a window.",
-                    Setting.ListedFrom, Setting.AddedIn, Setting.ActionsOf, Setting.IncludedElements, Setting.ExcludedElements,
+                    Setting.ListedFrom, Setting.AddedIn, Setting.ActionsOf, Setting.MenuOf, Setting.IncludedElements, Setting.ExcludedElements,
                 ),
                 // Walked 2026-11-29 (*"every row the user gave a custom category"*): a new user thinks "category", never "child of".
                 node(
@@ -3604,7 +3861,7 @@ object SearchDomain {
             node(
                 "display", "Display", "How the window and its rows are drawn, and what pressing them does.",
                 // Walked 2026-11-29 (*"customize the display of every row"*): what a row shows is display first, not "Tasks".
-                Setting.Size, Setting.RowLayout, Setting.RowText, Setting.ExpandResults, Setting.ShowExpandedChildren, Setting.NavigationTree,
+                Setting.Size, Setting.RowLayout, Setting.RowText, Setting.PinnedRows, Setting.ExpandResults, Setting.ShowExpandedChildren, Setting.NavigationTree,
                 Setting.GroupByAddedElements, Setting.Separators,
                 node(
                     "display/interaction", "Interaction & menus", "What a press, a right-click or a drag does on a row, and what a menu lists.",
@@ -4007,6 +4264,12 @@ object SearchDomain {
             Setting.ActionsOf ->
                 "Only the actions on the elements added in the window chosen, grouped by the elements they act on: \"this window\" " +
                     "is the one the list stands in. What an actions section lists."
+            Setting.MenuOf ->
+                "Only the items of the left-side menu of the page chosen, in the menu's order: \"this page\" is the one the window " +
+                    "stands on. What the left-side menu lists."
+            Setting.PinnedRows ->
+                "The rows always at the top of the list, in this order: the search bar's row, the left-side menu's page selector. " +
+                    "Row 1 is the first of them. Each filter starts at the row after them, unless its own \"from row\" says otherwise."
             Setting.HasCategory -> "Yes: only the elements carrying a category, of any type. No: only those with none."
             Setting.AddedListMode ->
                 "The rows are a window's added elements: a row's menu removes it from the window's list, keeps it alone or shows its actions alone, where another list's adds it."
@@ -4247,6 +4510,12 @@ object SearchDomain {
         val addedInWindows: List<String>? = null,
         /** New 2026-12-05: absent = its context's ([Filters.actionsOf]); "" = off. */
         val actionsOf: String? = null,
+        /** New 2026-12-09: absent = written before; "" = off ([Filters.menuOf]). */
+        val menuOf: String? = null,
+        /** New 2026-12-09: absent = the search bar's row alone ([Config.pinned]). */
+        val pinned: List<String>? = null,
+        /** New 2026-12-09: by setting name, the row a filter starts at ([Config.filtersFrom]); absent = after the pinned rows. */
+        val filtersFrom: Map<String, Int> = emptyMap(),
         /**
          * New 2026-11-29: absent = written before the added elements list was configured by its filters
          * ([healedAddedList]); a configuration written since writes it, on or off.
@@ -5103,6 +5372,8 @@ object SearchDomain {
                 // Every configuration of a Search window, named by its label, the type it is about beside it.
                 // Only what a drop-down gives: the account holds none ([optionResults]).
                 Kind.Option -> emptyList()
+                // Only what "In the left-side menu of" lists ([Filters.menuOf]).
+                Kind.MenuItem -> emptyList()
                 // User rule 2026-11-25: the contexts, in the catalog's order ([ContextDomain.CONTEXTS]).
                 Kind.Context -> ContextDomain.CONTEXTS.map { context ->
                     ItemResult(kind, context.id, context.title, if (state.contextDefaults.any { it.id == context.id }) "changed" else "")
@@ -5261,6 +5532,11 @@ object SearchDomain {
          * "Actions of the elements added in window" ([Filters.actionsOf]) lists. Null: that window adds nothing.
          */
         actionsOf: (String) -> ActionsSource? = { null },
+        /**
+         * User 2026-12-09: **the items of a left-side menu**, by its page or [MENU_OF_THIS_PAGE], in the menu's order (a
+         * folder's open contents under it) — what "In the left-side menu of" ([Filters.menuOf]) lists. Null: no such menu.
+         */
+        menuItemsOf: (menu: String, query: String) -> List<Result>? = { _, _ -> null },
     ): List<Result> {
         val calendar = if (filters.readsCalendar) CalendarBoxes(state, timeZone) else null
         // Several bars, or a regular expression: every row of the kinds is read, and the bars decide ([barsMatch]). One
@@ -5274,9 +5550,13 @@ object SearchDomain {
         val addedRows = filters.addedIn?.let { addedRowsOf(it).orEmpty() }
         // "Actions of the elements added in window": the rows of the actions those elements have, in their order.
         val actionRows = if (Kind.Action !in kinds) null else filters.actionsOf?.let { actionsOf(it)?.rows.orEmpty().map(::actionResultOf) }
-        val listed = given ?: addedRows
+        // "In the left-side menu of": that menu's items, found by the menu's own finder (a folder by its items too), and
+        // nothing else — as "Added in window" lists that window's added elements alone.
+        val menuRows = filters.menuOf?.let { menu -> if (Kind.MenuItem in kinds) menuItemsOf(menu, kindQuery).orEmpty() else emptyList() }
+        val listed = given ?: addedRows?.let { added -> if (menuRows == null) added else menuRows.map(::keyOf).toSet().let { inMenu -> added.filter { keyOf(it) in inMenu } } }
         val base =
             (listed?.filter { it.kind in kinds && (kindQuery.isBlank() || matchRank(it.name, kindQuery) != null) }
+                ?: menuRows
                 ?: Kind.entries
                 .filter { it in kinds }
                 .flatMap { kind ->
@@ -5641,7 +5921,7 @@ object SearchDomain {
                         ))
             }
             is ItemResult -> when (result.kind) {
-                Kind.Task, Kind.WorkplaceSetup, Kind.Md, Kind.PresenceEvolution, Kind.MinimumEvolution, Kind.SearchConfiguration, Kind.Context, Kind.Option, Kind.Integer, Kind.Action, Kind.Type -> true
+                Kind.Task, Kind.WorkplaceSetup, Kind.Md, Kind.PresenceEvolution, Kind.MinimumEvolution, Kind.SearchConfiguration, Kind.Context, Kind.Option, Kind.MenuItem, Kind.Integer, Kind.Action, Kind.Type -> true
                 Kind.Category ->
                     tri(filters.categoryHasRules, state.categoryById(CategoryId(result.id))?.rules?.isNotEmpty() == true)
                 Kind.RestrictivePeriod -> when (filters.periodOrigin) {
@@ -6238,6 +6518,8 @@ object SearchDomain {
             // Its choices and the windows' check boxes, so the bar finds it by "any window", "tab", "pop-up", "hidden".
             Setting.AddedIn -> listOf("this window", "any window") + AddedWindowTrait.entries.map { it.label }
             Setting.ActionsOf -> listOf("this window")
+            Setting.MenuOf -> listOf("this page", "left-side menu", "menu")
+            Setting.PinnedRows -> listOf("search bar", "pinned", "top")
             Setting.ResetSearch -> listOf("Reset")
             // A type's own methods (not the relevance and name every list has), so "sort by date" finds its sorts alone.
             else -> if (setting.sorts && setting.section != null) SortKey.entries.filter { it.kind == setting.section }.map { it.label } else emptyList()

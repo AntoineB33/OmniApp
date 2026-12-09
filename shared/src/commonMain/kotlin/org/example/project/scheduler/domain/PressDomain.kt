@@ -116,7 +116,7 @@ object PressDomain {
         Kind.Calendar -> "opens a Search window showing the calendar"
         Kind.Creation -> "makes a new one of its kind and opens its window"
         Kind.Notification, Kind.ClaudePrompt, Kind.ClaudeAnswer, Kind.ClaudeReasoning, Kind.SearchConfiguration,
-        Kind.Option, Kind.Integer, Kind.Action, Kind.Context, Kind.Type, Kind.Md, Kind.PresenceEvolution, Kind.MinimumEvolution,
+        Kind.Option, Kind.MenuItem, Kind.Integer, Kind.Action, Kind.Context, Kind.Type, Kind.Md, Kind.PresenceEvolution, Kind.MinimumEvolution,
         -> null
     }
 

@@ -65,6 +65,11 @@ class MenuSearchRows(
     val scrollToEnd: Int = 0,
     /** Shown when the bar keeps none of them. */
     val noneListed: String = "No item matches.",
+    /**
+     * User 2026-12-09: whether the bar's text finds the row [key] where a filter starting at its row asks it (a pinned
+     * row: the page selector, found by any page it leads to). Null: by its title.
+     */
+    val answers: ((key: String, query: String) -> Boolean)? = null,
 ) {
     val byKey: Map<String, GivenRow> = rows.associateBy { it.key }
 }

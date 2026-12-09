@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.state.SchedulerIntent
@@ -23,13 +24,15 @@ import org.example.project.ui.customMenuRows
 /**
  * Anomaly 2026-11-19: *"The left-side menu doesn't seem like a normal search window, even though I asked that only the
  * background color is the only difference in the logic."* It was drawn over an empty account, with openers and handlers
- * that did nothing. Built by the app's one builder of an embedded Search window, its list is its items THEN what its own
- * search finds in the account: a type checked in its ▾ lists that type's elements under the items, as in any window.
+ * that did nothing. Built by the app's one builder of an embedded Search window.
+ *
+ * User 2026-12-09 (docs/general.md): **what it lists is what its configuration says** — with "In the left-side menu of: this
+ * page" on, its items; turned off, the account's elements of the types checked, as any window's, and none of its items.
+ * Before, its items were drawn beside whatever its search found, whatever its configuration said.
  */
 @OptIn(androidx.compose.ui.InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 class LateralMenuIsASearchWindowTest {
-    @Test
-    fun the_menu_lists_its_items_then_what_its_own_search_finds() {
+    private fun texts(config: SearchDomain.Config): List<String> {
         var account = SchedulerState.empty()
         val cell = account.lists[account.rootListId]!!.cellIds.last()
         account = SchedulerReducer.reduce(account, SchedulerIntent.SetCellTitle(cell, "Gardening"))
@@ -37,7 +40,6 @@ class LateralMenuIsASearchWindowTest {
         val scene = onEdt {
             ImageComposeScene(width = 188, height = 520, density = Density(1f)) {
                 MaterialTheme {
-                    val config = LATERAL_MENU_SEARCH.copy(kinds = setOf(SearchDomain.Kind.Option, SearchDomain.Kind.Task))
                     LateralMenu(
                         page = OmniPage.TaskScheduler,
                         onPageSelected = {},
@@ -72,14 +74,29 @@ class LateralMenuIsASearchWindowTest {
         }
         try {
             repeat(30) { i -> onEdt { scene.render((i + 1) * 16_000_000L) }; Thread.sleep(20) }
-            val texts = onEdt {
+            return onEdt {
                 scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
                     .mapNotNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } }
             }
-            assertTrue("Alarms" in texts, "its item: $texts")
-            assertTrue("Gardening" in texts, "and, its Task type checked, the account's task: $texts")
         } finally {
             onEdt { scene.close() }
         }
+    }
+
+    @Test
+    fun the_menu_lists_its_items_while_its_configuration_says_so() {
+        val texts = texts(LATERAL_MENU_SEARCH)
+        assertTrue("Alarms" in texts, "its item: $texts")
+        assertTrue("Task Scheduler" in texts, "its pinned page selector: $texts")
+        assertFalse("Gardening" in texts, "nothing its configuration does not say: $texts")
+    }
+
+    @Test
+    fun turned_off_it_lists_the_account_as_any_window() {
+        val off = LATERAL_MENU_SEARCH.copy(kinds = setOf(SearchDomain.Kind.Task), filters = LATERAL_MENU_SEARCH.filters.copy(menuOf = null))
+        val texts = texts(off)
+        assertTrue("Gardening" in texts, "the account's task, its Task type checked: $texts")
+        assertFalse("Alarms" in texts, "no item of the menu once \"In the left-side menu of\" is off: $texts")
+        assertTrue("Task Scheduler" in texts, "the page selector stays pinned: the types start after it: $texts")
     }
 }

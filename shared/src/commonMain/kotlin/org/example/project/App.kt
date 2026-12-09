@@ -4989,8 +4989,9 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     searchConfigs[org.example.project.ui.LATERAL_MENU_ID]
                         ?: (SearchDomain.Config.decode(placements[org.example.project.ui.LATERAL_MENU_ID]?.config)
                             ?: org.example.project.scheduler.domain.ContextDomain.opened(org.example.project.scheduler.domain.ContextDomain.effectiveDefaults(schedulerState), org.example.project.ui.LATERAL_MENU_SEARCH))
-                            // Healed: a build of 2026-11-21 kept it on no type, which narrows its items to none.
-                            .let { if (it.kinds.isEmpty()) it.copy(kinds = setOf(SearchDomain.Kind.Option)) else it }
+                            // Healed: an older build listed its items as options ("Types: option"), or (2026-11-21) no
+                            // type at all — its rows are now "In the left-side menu of"'s answer.
+                            .let(SearchDomain::healedLateralMenu)
                             .also { searchConfigs[org.example.project.ui.LATERAL_MENU_ID] = it }
                 LaunchedEffect(menuSearchConfig.menuCustomizing) {
                     menuCustomizer.active = menuSearchConfig.menuCustomizing

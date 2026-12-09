@@ -97,7 +97,8 @@ class LateralMenuSearchTest {
     @Test
     fun the_menu_opens_with_nothing_typed_and_its_items_given() {
         assertEquals("", LATERAL_MENU_SEARCH.query)
-        // User rule 2026-11-21: its items are given, said by its "Listed from" (`MenuSaysWhatItListsTest`).
-        assertEquals(setOf(SearchDomain.Kind.Option), LATERAL_MENU_SEARCH.kinds)
+        // User 2026-12-09: its items are what its "In the left-side menu of" lists, no type set (`ConfigurationSaysTheRowsTest`).
+        assertEquals(SearchDomain.MENU_OF_THIS_PAGE, LATERAL_MENU_SEARCH.filters.menuOf)
+        assertEquals(SearchDomain.Kind.entries.toSet(), LATERAL_MENU_SEARCH.kinds)
     }
 }

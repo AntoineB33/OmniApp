@@ -445,7 +445,7 @@ data class SearchRowOpeners(
             // A notification is a fact that happened: it has nothing to open. Nor has a log entry — its actions show it.
             // A search configuration is set in the configurations tree, where it stands with its control.
             SearchDomain.Kind.Notification, SearchDomain.Kind.ClaudePrompt, SearchDomain.Kind.ClaudeAnswer,
-            SearchDomain.Kind.ClaudeReasoning, SearchDomain.Kind.SearchConfiguration, SearchDomain.Kind.Option, SearchDomain.Kind.Integer,
+            SearchDomain.Kind.ClaudeReasoning, SearchDomain.Kind.SearchConfiguration, SearchDomain.Kind.Option, SearchDomain.Kind.MenuItem, SearchDomain.Kind.Integer,
             SearchDomain.Kind.Action -> Unit
             // A type node of a tree to navigate opens and closes in its list (user rule 2026-12-01).
             SearchDomain.Kind.Type -> Unit
@@ -709,7 +709,17 @@ fun SearchWindow(
     // A picker given nothing opens as the cell's Edit Mode shows it: its search section alone.
     val shownSplits = splits ?: CellEditPopupHost.PICKER_SPLITS.takeIf { picker != null }
     var headerRemoved by remember { mutableStateOf(shownSplits?.headerRemoved == true) }
+    // docs/general.md (*"a search bar row at the top"*): the bar is a row of the window's configuration, pinned at its top
+    // ([SearchDomain.Config.pinned]). [barRemoved] is what an older build kept in the window's parts: it is handed to the
+    // configuration once, and hides nothing after that.
     var barRemoved by remember { mutableStateOf(shownSplits?.barRemoved == true) }
+    val barShown = !barRemoved && SearchDomain.hasBarRow(config)
+    fun setBarShown(show: Boolean) {
+        val others = config.pinned - SearchDomain.PINNED_SEARCH_BAR
+        onConfigChange(config.copy(pinned = if (show) listOf(SearchDomain.PINNED_SEARCH_BAR) + others else others))
+        barRemoved = false
+    }
+    LaunchedEffect(barRemoved) { if (barRemoved && SearchDomain.hasBarRow(config)) setBarShown(false) }
     var searchRemoved by remember { mutableStateOf(shownSplits?.searchRemoved == true) }
     var actionsRemoved by remember { mutableStateOf(shownSplits?.actionsRemoved == true) }
     var addedRemoved by remember { mutableStateOf(shownSplits?.addedRemoved == true) }
@@ -781,7 +791,8 @@ fun SearchWindow(
             // An added task shows its shortest path; listing every path is the result list's walk, not needed here.
             SearchDomain.resolve(state, config.added, { emptyMap() }, windows, schedulerRuns, claudeLogs)
         }
-    val searchesTasks = SearchDomain.Kind.Task in kinds || filters.includedElements.any { it.startsWith(SearchDomain.Kind.Task.name + "/") }
+    // "In the left-side menu of" lists the menu's items alone: no task path is read for it, whatever the types.
+    val searchesTasks = (SearchDomain.Kind.Task in kinds && filters.menuOf == null) || filters.includedElements.any { it.startsWith(SearchDomain.Kind.Task.name + "/") }
     val allPaths =
         // The added elements list searches no task: its rows are given, each with the path it was resolved at.
         remember(searchesTasks && addedList == null, state.cells, state.lists, state.tasks) {
@@ -843,6 +854,9 @@ fun SearchWindow(
             // another window's added elements where it names one.
             actionRows?.rows,
             filters.actionsOf?.takeIf { it != SearchDomain.ADDED_IN_THIS_WINDOW }?.let { addedListsNow().map { l -> l.id to l.added } },
+            // "In the left-side menu of" ([SearchDomain.Filters.menuOf]): the menu's items as its bar finds them.
+            menuList?.rows,
+            config.pinned,
         ) {
             val own = addedList?.rows ?: addedRows
             val resolveKeys = { keys: List<String> -> SearchDomain.resolve(state, keys, { allPaths }, windows, schedulerRuns, claudeLogs) }
@@ -878,7 +892,15 @@ fun SearchWindow(
                     addedRowsOf = addedRowsOf,
                     arranged = config.arranged,
                     actionsOf = actionsOf,
+                    // User 2026-12-09: "In the left-side menu of: this page" - the menu this window is, its items as its bar
+                    // finds them (a folder by its items too), in its order.
+                    menuItemsOf = { menu, _ ->
+                        menuList?.rows?.takeIf { menu == SearchDomain.MENU_OF_THIS_PAGE }
+                            ?.map { SearchDomain.ItemResult(SearchDomain.Kind.MenuItem, it.key, it.title, "") }
+                    },
                 )
+                    // A pinned row stands above the list, once ([SearchDomain.pinnedRows]).
+                    .let { rows -> SearchDomain.pinnedKeys(config).takeIf { it.isNotEmpty() }?.let { pinned -> rows.filterNot { SearchDomain.keyOf(it) in pinned } } ?: rows }
             if (addedList != null || actionRows != null) {
                 found
             } else if (picker != null) {
@@ -892,15 +914,18 @@ fun SearchWindow(
     // selected rows, and the order they are dragged into is kept — the menu's by the menu, any other list's in
     // [SearchDomain.Config.arranged]. Not for a drop-down's options nor the actions section: their order is their own.
     val arranging = config.menuCustomizing && options == null && actionRows == null && picker == null
-    // The left-side menu's items, as its bar keeps them ([MenuSearchRows]), then what its own search finds, as any Search
-    // window's (anomaly 2026-11-19: *"only the background color is the only difference in the logic"*). Its items keep the
-    // order the user gave them; what the search finds keeps the window's.
-    // Narrowed by its configuration as any given rows are ("Listed from", [SearchDomain.keptListed]).
-    val menuItemRows = remember(menuList?.rows, config.kinds, filters) {
-        val rows = menuList?.rows.orEmpty()
-        // By title, as an entry of a drop-down is named ([SearchDomain.optionKey]).
-        val keptKeys = SearchDomain.keptListed(state, config, rows.map { SearchDomain.ItemResult(SearchDomain.Kind.Option, it.title, it.title, "") })
-        rows.filter { SearchDomain.optionKey(it.title) in keptKeys }.map { SearchDomain.ItemResult(SearchDomain.Kind.Option, it.key, it.title, "") }
+    // User 2026-12-09 (docs/general.md): **the rows pinned at the top** ([SearchDomain.Config.pinned]) — the bar's is drawn
+    // as the window's bar; the left-side menu's page selector is a row the menu gives. Each filter keeps or drops one only
+    // from the row it starts at ("Search text from row 2" finds the page selector), so by default none is taken away.
+    val pinnedResults = remember(config.pinned, config.filtersFrom, config.query, config.kinds, filters, menuList?.rows) {
+        SearchDomain.pinnedRows(
+            state, config,
+            rowOf = { key ->
+                menuList?.byKey?.get(menuItemOf(key))?.takeIf { key == menuListKey(it.key) }
+                    ?.let { SearchDomain.ItemResult(SearchDomain.Kind.MenuItem, it.key, it.title, "") }
+            },
+            barMatches = { row, q -> menuList?.answers?.invoke((row as? SearchDomain.ItemResult)?.id ?: "", q) ?: (q.isBlank() || SearchDomain.matchRank(row.name, q) != null) },
+        )
     }
     // User rule 2026-12-01: a list of elements laid out as a tree to navigate while no bar holds text - the task trees,
     // then a node per type ([SearchDomain.navigationTreeOf]). Typed into, every row flat: a name typed finds its row.
@@ -912,7 +937,7 @@ fun SearchWindow(
         }
     val typeRows = navigation?.rowsOf.orEmpty()
     val results: List<SearchDomain.Result> =
-        navigation?.roots ?: (menuItemRows + if (arranging) remember(listed, config.arranged) { SearchDomain.arrangedResults(listed, config.arranged) } else listed)
+        navigation?.roots ?: (pinnedResults + if (arranging) remember(listed, config.arranged) { SearchDomain.arrangedResults(listed, config.arranged) } else listed)
     val count = results.size
     // PRD §5: the selected row lives in the state, by its result key, so `Alt+←` can put it back. A key no longer
     // among the results (the question changed, the thing was deleted) reads as the first row.
@@ -1073,7 +1098,7 @@ fun SearchWindow(
     }
     fun openSelected() {
         val row = results.getOrNull(selected) ?: return
-        if (menuList != null) {
+        if (menuList != null && row.kind == SearchDomain.Kind.MenuItem) {
             if (!arranging) (row as? SearchDomain.ItemResult)?.let { menuList.onActivate(it.id) }
             return
         }
@@ -1213,8 +1238,8 @@ fun SearchWindow(
     // User 2026-12-05, "A click adds the row" ([SearchDomain.Config.clickAdds]): the click writes the added elements, so a
     // selected row is not shown added beside them — a second click takes a row out, selected or not.
     val clickAddsRows = selectionShowsAdded && config.clickAdds
-    // The left-side menu's own items are no elements: never added ([menuItemRows]).
-    val menuItemKeys = remember(menuItemRows) { menuItemRows.mapTo(HashSet<String>()) { SearchDomain.keyOf(it) } }
+    // The left-side menu's own items are no elements of the account: never added ([SearchDomain.Kind.MenuItem]).
+    val menuItemKeys = remember(results) { results.filter { it.kind == SearchDomain.Kind.MenuItem }.mapTo(HashSet<String>()) { SearchDomain.keyOf(it) } }
     // Anomaly 2026-11-19 (*"I select a task element, but nothing happens in the action section and 'added elements' list
     // section"*): **every row of the list the user selected is one**, not the result rows alone — a cell of an open row's
     // sub-tree (every task under the root, in the Task trees window) and a child row under an open element too.
@@ -1588,7 +1613,7 @@ fun SearchWindow(
               expandedCells = ownCells.mapTo(HashSet()) { it.value },
               scrolls = listOf(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, addedScroll.first, addedScroll.second),
               headerRemoved = headerRemoved, searchRemoved = searchRemoved, actionsRemoved = actionsRemoved, addedRemoved = addedRemoved,
-              barRemoved = barRemoved,
+              barRemoved = !barShown,
           )
       // A section retracted or brought back, a row opened or closed, a list come to rest after a scroll, is told as a
       // dragged line is (user rule 2026-11-05: the scrolls are the window's state too). Event-driven: on the scroll's end.
@@ -1645,14 +1670,14 @@ fun SearchWindow(
       // A section's own background options ([SectionBackground]): its parts, as the window's menu offers the window's.
       fun sectionPartsEntries(): List<MenuAction> =
           partsMenuActions(
-              removed = SearchSplits(headerRemoved = headerRemoved, searchRemoved = searchRemoved, actionsRemoved = actionsRemoved, addedRemoved = addedRemoved, barRemoved = barRemoved),
+              removed = SearchSplits(headerRemoved = headerRemoved, searchRemoved = searchRemoved, actionsRemoved = actionsRemoved, addedRemoved = addedRemoved, barRemoved = !barShown),
               more = emptyList(),
               parts = SearchPart.entries.let { if (barOutside || picker != null) it - SearchPart.Bar else it },
               idPrefix = SECTION_ENTRY_PREFIX,
           ) { part ->
               val next = part.toggled(splitsNow())
               headerRemoved = next.headerRemoved
-              barRemoved = next.barRemoved
+              if (next.barRemoved == barShown) setBarShown(!next.barRemoved)
               searchRemoved = next.searchRemoved
               actionsRemoved = next.actionsRemoved
               addedRemoved = next.addedRemoved
@@ -1679,7 +1704,7 @@ fun SearchWindow(
           open = backgroundMenu,
           onDismiss = { backgroundMenu = false },
           after = sectionEntries,
-          removed = SearchSplits(headerRemoved = headerRemoved, searchRemoved = searchRemoved, actionsRemoved = actionsRemoved, addedRemoved = addedRemoved, barRemoved = barRemoved),
+          removed = SearchSplits(headerRemoved = headerRemoved, searchRemoved = searchRemoved, actionsRemoved = actionsRemoved, addedRemoved = addedRemoved, barRemoved = !barShown),
           // User rule 2026-11-22: the window's id on the clipboard — what its Search row and "Made in window" name.
           more = menuList?.backgroundActions.orEmpty() +
               listOfNotNull(frame?.id?.let { id -> MenuAction("Copy id") { org.example.project.scheduler.platform.writeSystemClipboardText(id) } }),
@@ -1693,7 +1718,7 @@ fun SearchWindow(
       ) { part ->
           val next = part.toggled(splitsNow())
           headerRemoved = next.headerRemoved
-          barRemoved = next.barRemoved
+          if (next.barRemoved == barShown) setBarShown(!next.barRemoved)
           searchRemoved = next.searchRemoved
           actionsRemoved = next.actionsRemoved
           addedRemoved = next.addedRemoved
@@ -1752,7 +1777,7 @@ fun SearchWindow(
             val barEditor = rememberFocusOutsidePressEditor(fieldFocused)
             // User rule 2026-11-04: a picker's bar IS the task cell being edited (its cross included, the same
             // `SearchBarCross`): no second bar here, so the completion list comes first, under the cell's switch.
-            if (picker == null && !barOutside && !barRemoved)
+            if (picker == null && !barOutside && barShown)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2221,7 +2246,7 @@ fun SearchWindow(
                             val rowOutlined = elementKeyOf(rowKey) in addedOutlined
                             Box(arranged.then(if (notAddedRow) Modifier.alpha(NOT_ADDED_ALPHA) else Modifier)) {
                             // The left-side menu's items: drawn by the menu, selected and arranged by the list.
-                            val given = menuList?.byKey?.get((result as? SearchDomain.ItemResult)?.id)
+                            val given = (result as? SearchDomain.ItemResult)?.takeIf { it.kind == SearchDomain.Kind.MenuItem }?.let { menuList?.byKey?.get(it.id) }
                             if (menuList != null && given != null) {
                                 Box(
                                     Modifier
@@ -2438,7 +2463,7 @@ fun SearchWindow(
                     for ((slot, index) in pinned.withIndex()) {
                         val row = results.getOrNull(index) ?: continue
                         // A menu's folder: drawn by the menu, as its row is; pressed, the list scrolls back to it.
-                        val folder = (row as? SearchDomain.ItemResult)?.let { menuList?.byKey?.get(it.id) }
+                        val folder = (row as? SearchDomain.ItemResult)?.takeIf { it.kind == SearchDomain.Kind.MenuItem }?.let { menuList?.byKey?.get(it.id) }
                         if (menuList != null && folder != null) {
                             Box(
                                 Modifier
@@ -2845,7 +2870,7 @@ fun SearchWindow(
             fun becomes(at: androidx.compose.ui.geometry.Rect, how: DetachedAs, name: String?): DetachedDrag {
                 // An actions section: the window it is the section of, that section alone shown, with a head.
                 sectionCopy?.let { copyOf ->
-                    val parts = SearchSplits(headerRemoved = false, barRemoved = barRemoved, searchRemoved = true, actionsRemoved = false, addedRemoved = true)
+                    val parts = SearchSplits(headerRemoved = false, barRemoved = !barShown, searchRemoved = true, actionsRemoved = false, addedRemoved = true)
                     return detacher.detachSearch(copyOf(), at, how, name, parts)
                 }
                 val given = latestOptions
@@ -2853,7 +2878,7 @@ fun SearchWindow(
                 // Anomaly 2026-11-25 (*"the action section and the added elements section are open in B, but I didn't
                 // select to show them"*): the window shows what the pop-up showed — and its head, which a window has.
                 val parts = SearchSplits(
-                    headerRemoved = false, barRemoved = barRemoved, searchRemoved = searchRemoved,
+                    headerRemoved = false, barRemoved = !barShown, searchRemoved = searchRemoved,
                     actionsRemoved = actionsRemoved, addedRemoved = addedRemoved,
                 )
                 // Anomaly 2026-11-25 (*"Left clicking on other rows open the right-click menu"*): its entries as the caller
@@ -3402,7 +3427,8 @@ internal fun listedFromOf(
         options != null -> options.givenRows().let { rows ->
             SearchDomain.ListedFrom("the entries of this menu", rows.map(SearchDomain::keyOf), rows.map { it.name })
         }
-        menuList != null -> menuList.rows.map { it.title }.let { SearchDomain.ListedFrom("the items of the left-side menu", it.map(SearchDomain::optionKey), it) }
+        // User 2026-12-09: the left-side menu's rows are said by its own "In the left-side menu of", not given.
+        menuList != null -> null
         // User rule 2026-11-29: the added elements list's rows are said by its own "Added in window" filter, not given.
         addedList != null -> null
         // User 2026-12-05: the actions section's rows are said by its own "Actions of the elements added in window", not given.
@@ -4526,9 +4552,9 @@ internal fun selectionLook(selected: Boolean, inSelection: Boolean): Modifier {
 }
 
 /** A menu item's key in the Search window's list (an [SearchDomain.ItemResult] of [SearchDomain.Kind.Option]), and back. */
-internal fun menuListKey(item: String): String = SearchDomain.Kind.Option.name + "/" + item
+internal fun menuListKey(item: String): String = SearchDomain.Kind.MenuItem.name + "/" + item
 
-internal fun menuItemOf(listKey: String): String = listKey.removePrefix(SearchDomain.Kind.Option.name + "/")
+internal fun menuItemOf(listKey: String): String = listKey.removePrefix(SearchDomain.Kind.MenuItem.name + "/")
 
 /**
  * A task row: the TASK TREE's own cell ([TaskRow]) — its task colour, its expand arrow, its title and Edit

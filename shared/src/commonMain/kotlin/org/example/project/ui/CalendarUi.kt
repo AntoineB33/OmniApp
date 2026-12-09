@@ -1815,10 +1815,12 @@ fun LateralMenu(
                 // User rule 2026-11-14: *"The feature page selector must be an element, so it must appear below the
                 // search bar"* — the first of the menu's rows, found by the bar as the items are: by the page it shows,
                 // or by any page it leads to. Never moved: the items are dragged below it.
-                // User rule 2026-11-21: the rest of its configuration narrows them, in [SearchWindow] ("Listed from").
-                val selector = pageSelectorAnswers(query, page)
+                // User 2026-12-09 (docs/general.md): the window's configuration says what is drawn — the selector is a row
+                // it pins ([SearchDomain.Config.pinned]), found by the bar from its row ("Search text from row 2", by
+                // [MenuSearchRows.answers]); the items are what "In the left-side menu of" lists.
                 MenuSearchRows(
-                    rows = listOfNotNull(GivenRow(PAGE_SELECTOR_ROW, page.label, movable = false).takeIf { selector }) + given.rows,
+                    rows = listOf(GivenRow(PAGE_SELECTOR_ROW, page.label, movable = false)) + given.rows,
+                    answers = { key, q -> if (key == PAGE_SELECTOR_ROW) pageSelectorAnswers(q, page) else q.isBlank() || org.example.project.scheduler.domain.SearchDomain.matchRank(given.rows.firstOrNull { it.key == key }?.title ?: "", q) != null },
                     row = { key, arranging ->
                         // In a box of its own: open, its list is a node of the layout, and the column's gap, given to
                         // it, moved every item under it (anomaly 2026-11-01, `LateralMenuShiftTest`).
@@ -1887,7 +1889,7 @@ fun LateralMenu(
 val LocalMenuControlHost = androidx.compose.runtime.compositionLocalOf<MenuControlHost?> { null }
 
 /** The left-side menu's page selector as a row of its list ([LateralMenu]): no item of the user's has this id. */
-internal const val PAGE_SELECTOR_ROW: String = "page-selector"
+internal const val PAGE_SELECTOR_ROW: String = org.example.project.scheduler.domain.SearchDomain.PAGE_SELECTOR_ITEM
 
 /**
  * What the controls of the app that can stand in the lateral menu ([MenuControl]) read and do — `App`'s, handed to
