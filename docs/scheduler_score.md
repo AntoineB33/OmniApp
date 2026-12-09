@@ -297,7 +297,10 @@ the relative tolerance of § *Ties*), which is the requirements' *G₂ is only a
 Every pass compares tier by tier: the rollout's values and baselines, the lookahead's beam, the seeds, the improver's
 per-task terms, the exhaustive search (each tier only grows, so a partial score with the presence tier's lower bound
 added is a lower bound tier by tier, and prunes), the platform solver's answers and the instant schedule. With no goals
-line there is one tier, and $J$ is the number it always was. The goal lag is never negative in cost, so every lower
+line there is one tier, and $J$ is the number it always was. The instant schedule's base policy, which picks each next
+task by its lag, picks by the same terms tier by tier where goals exist: in a goal's own tier "less" pushes the task
+away and "more" pulls it in, in `PresenceRatios'` tier the goal lag joins the task's lag (`InstantSchedule.ruled`).
+The goal lag is never negative in cost, so every lower
 bound stays one.
 
 ## The score

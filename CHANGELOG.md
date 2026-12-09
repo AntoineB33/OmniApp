@@ -7,6 +7,14 @@ Newest first within each section.
 
 ---
 
+### The instant schedule reads the goals' tiers too — 2026-12-09
+
+User: *"Is that for both scheduler?"* The instant schedule's base policy picked each next task by its percentage's lag
+alone; the score with the goals only chose between three phases of it, so a goal before the percentages never decided
+a run there (`GoalTiersTest.the_instant_schedule_is_strict_too`: B had half the day under "less of B" first). It now
+picks by the score's own terms tier by tier where goals exist (`InstantSchedule.ruled`); accounts without goals take
+the same path as before. No stored shape changed; no migration.
+
 ### `≫` is strict; an impossible total is refused against when its tasks may run — 2026-12-09
 
 User: *"I want docs\scheduler\ to be fully satisfied, and having a scheduler as efficient as possible when using the

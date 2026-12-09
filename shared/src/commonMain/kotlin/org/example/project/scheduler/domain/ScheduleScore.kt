@@ -992,6 +992,25 @@ class ScoreModel(
     fun estimateLag(cursor: ScoreCursor, i: Int, u: Double): Double =
         cursor.lag[i] - (shareIntegralAt(i, u) - shareIntegralAt(i, cursor.lagU[i]))
 
+    /** Whether a goal of the user's names any task: the base policies read [goalTierOfTask] only then. */
+    val hasGoals: Boolean get() = goalSlots > 0
+
+    /** The tier of task [i]'s goal ([tierCount]), -1 for none. */
+    fun goalTierOfTask(i: Int): Int = goalTierOf[i]
+
+    fun goalMaximizes(i: Int): Boolean = goalMaximize[i]
+
+    /**
+     * Task [i]'s goal lag at [u] without integrating it — [estimateLag]'s quick estimate for the goal's own lag: unserved
+     * since it was last integrated, a "less" goal's lag stays, a "more" one's falls by the time [i] could have run.
+     */
+    fun estimateGoalLag(cursor: ScoreCursor, i: Int, u: Double): Double {
+        val slot = n + i
+        if (goalTierOf[i] < 0 || slot >= cursor.lag.size) return 0.0
+        val g = cursor.lag[slot]
+        return if (goalMaximize[i]) g - (u - cursor.lagU[slot]).coerceAtLeast(0.0) else g
+    }
+
     private fun shareIntegralAt(i: Int, u: Double): Double {
         val p = pieceAt(u)
         if (p < 0) return 0.0

@@ -3,6 +3,7 @@ package org.example.project
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.example.project.scheduler.domain.InstantSchedule
 import org.example.project.scheduler.domain.PlanTask
 import org.example.project.scheduler.domain.ScheduleOptimizer
 import org.example.project.scheduler.domain.ScoreModel
@@ -65,5 +66,23 @@ class GoalTiersTest {
         assertEquals(1, plan(bTier = null).first.tierCount)
         assertEquals(1, plan(bTier = 0).first.tierCount, "a goal with the percentages is in their tier")
         assertEquals(2, plan(bTier = null, minimumTierOffset = -1).first.tierCount)
+    }
+
+    /** The instant schedule reads the same tiers: a goal before the percentages wins there too. */
+    @Test
+    fun the_instant_schedule_is_strict_too() {
+        fun instant(bTier: Int?, maximize: Boolean = false): Pair<ScoreModel, List<ScheduleOptimizer.Run>> {
+            val tasks = listOf(PlanTask(a, 0.5, 30 * min), PlanTask(b, 0.5, 30 * min, goalTier = bTier, goalMaximize = maximize))
+            val m = ScoreModel(tasks, emptyList(), emptyList(), 0L, 24 * hour)
+            return m to InstantSchedule(m).plan(m.cursor(), m.uEnd)
+        }
+        val (m0, plain) = instant(null)
+        assertTrue(of(m0, plain, b) > 6 * hour, "the test means something: B had ${of(m0, plain, b) / min} min at its share")
+        val (m1, less) = instant(1)
+        assertTrue(of(m1, less, b) <= 1_000, "less of B first: B has ${of(m1, less, b) / min} min")
+        val (mw, with) = instant(0)
+        assertTrue(of(mw, with, b) < of(m0, plain, b) - 30 * min, "less of B with the percentages: ${of(mw, with, b) / min} min, ${of(m0, plain, b) / min} without")
+        val (m2, more) = instant(1, maximize = true)
+        assertTrue(of(m2, more, a) <= 1_000, "more of B first: A has ${of(m2, more, a) / min} min")
     }
 }

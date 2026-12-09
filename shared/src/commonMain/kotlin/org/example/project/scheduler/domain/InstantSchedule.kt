@@ -1,5 +1,7 @@
 package org.example.project.scheduler.domain
 
+import kotlin.math.abs
+
 /**
  * **the instant schedule**: what the calendar shows where the
  * scheduler's steps have not made the schedule definitive (the displayed part of the timeline past the front), and
@@ -140,11 +142,32 @@ class InstantSchedule(val model: ScoreModel) {
             val target = m.targetAt(u)
             var best = -1
             var bestKey = Double.POSITIVE_INFINITY
-            for (j in pick) {
-                val key = (m.estimateLag(cursor, j, u) + offset * m.minimum[j]) / maxOf(target[j], 1e-12)
-                if (best < 0 || key < bestKey) {
-                    best = j
-                    bestKey = key
+            if (!m.hasGoals) {
+                for (j in pick) {
+                    val key = (m.estimateLag(cursor, j, u) + offset * m.minimum[j]) / maxOf(target[j], 1e-12)
+                    if (best < 0 || key < bestKey) {
+                        best = j
+                        bestKey = key
+                    }
+                }
+            } else {
+                // `goals: G₁ ≫ G₂` (`docs/scheduler/`): what serving j now does to the score, tier by tier, compared in
+                // order ([Scores]). In its goal's own tier, a "less" goal pushes j away (by 1 and its goal lag), a "more"
+                // one pulls it in; in the percentages' tier, j's goal lag joins its lag — the score's own terms, the
+                // derivative of `L² + G²` in j.
+                var bestVec: DoubleArray? = null
+                for (j in pick) {
+                    val vec = DoubleArray(m.tierCount)
+                    val gt = m.goalTierOfTask(j)
+                    val gLag = if (gt >= 0) m.estimateGoalLag(cursor, j, u) else 0.0
+                    var lag = m.estimateLag(cursor, j, u) + offset * m.minimum[j]
+                    if (gt == m.presenceTier) lag += gLag
+                    else if (gt >= 0) vec[gt] = if (m.goalMaximizes(j)) -(1.0 + abs(gLag)) else 1.0 + maxOf(gLag, 0.0)
+                    vec[m.presenceTier] = lag / maxOf(target[j], 1e-12)
+                    if (bestVec == null || Scores.ORDER.compare(vec, bestVec) < 0) {
+                        best = j
+                        bestVec = vec
+                    }
                 }
             }
             val r = room(best)
