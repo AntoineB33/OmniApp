@@ -7,6 +7,17 @@ Newest first within each section.
 
 ---
 
+### Md links are file links; one md folder per account, in step both ways — 2026-12-09
+
+A link between md elements is now `[Name](name.md)` (`[>Name](name.md)` a child), naming the md element's file: its title
+in lower case with `-` between words, made unique by `-2`, `-3`…; a file name that changes is followed by every link to
+it in the same History Unit. `[[Name]]` is still what begins a link and is still read; a text an older build wrote is
+healed on load. Every md element of an account is a file of `<state dir>/md/<account>` (desktop), written whenever it may
+have changed, with a `parents:` / `children:` header (nearest md parents and children, through other elements); an edit,
+a new file or a deletion made there is read back on the file system's event (new intent `ApplyMdFolderChanges`). It
+replaces the folder written only at the "Ask Claude Code" press, shared by every account, whose edits never came back;
+that press now opens Claude Code with the files asked from in its system prompt. No SQLite or Supabase migration.
+
 ### A window's rows are its configuration's answer; "Listed from" removed — 2026-12-09
 
 Every way a caller gives a Search window rows is now a filter of its configuration, listed in its ▾ and turned off

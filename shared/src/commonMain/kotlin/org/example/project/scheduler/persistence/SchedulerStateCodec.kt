@@ -241,6 +241,9 @@ object SchedulerStateCodec {
             // User rule 2026-11-19: a task's text is an md element associated with it — what an older build wrote is lifted.
             org.example.project.scheduler.domain.MdDomain.liftTaskTexts(it)
         }.let {
+            // User rule 2026-12-09: a link is `[Name](name.md)` — the `[[Name]]` an older build wrote is read as the file it means.
+            org.example.project.scheduler.domain.MdDomain.healLegacyLinks(it)
+        }.let {
             // User rule 2026-11-19: a place's presence ratio target is an evolution element: what the build of that
             // morning wrote on the cell is lifted.
             org.example.project.scheduler.domain.PresenceEvolutions.liftCellFormulas(it)

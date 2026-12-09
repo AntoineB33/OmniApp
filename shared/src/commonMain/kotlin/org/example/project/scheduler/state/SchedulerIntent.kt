@@ -912,6 +912,13 @@ sealed interface SchedulerIntent {
     ) : SchedulerIntent
 
     /**
+     * User 2026-12-09: what was changed in the account's md folder outside the app (a file edited, made, deleted), applied
+     * to the md elements the state holds when it is reduced ([org.example.project.scheduler.domain.MdDomain.fromFolder]),
+     * never to a list read before. One History Unit.
+     */
+    data class ApplyMdFolderChanges(val changes: List<org.example.project.scheduler.domain.MdDomain.FolderChange>) : SchedulerIntent
+
+    /**
      * User rule 2026-11-19: the account's presence ratio target evolutions, one History Unit. [editKey] as [SetChronos]'
      * for a field typed into.
      */

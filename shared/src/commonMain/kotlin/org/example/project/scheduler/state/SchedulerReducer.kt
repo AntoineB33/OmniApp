@@ -685,9 +685,17 @@ object SchedulerReducer {
             is SchedulerIntent.SetPressBindings ->
                 if (state.pressBindings == intent.entries) state
                 else commitDelta(state, PressBindingsDelta(state.pressBindings, intent.entries))
-            is SchedulerIntent.SetMdElements ->
-                if (state.mdElements == intent.entries) state
-                else commitDelta(state, MdElementsDelta(state.mdElements, intent.entries, intent.editKey))
+            // User rule 2026-12-09: a link names its file, so a file name changed is followed by every link to it.
+            is SchedulerIntent.SetMdElements -> {
+                val next = org.example.project.scheduler.domain.MdDomain.withLinksFollowingRenames(state.mdElements, intent.entries)
+                if (state.mdElements == next) state else commitDelta(state, MdElementsDelta(state.mdElements, next, intent.editKey))
+            }
+            // User 2026-12-09: what was changed in the account's md folder outside the app, read against the state it reaches.
+            is SchedulerIntent.ApplyMdFolderChanges -> {
+                val changed = org.example.project.scheduler.domain.MdDomain.fromFolder(state.mdElements, intent.changes)
+                val next = org.example.project.scheduler.domain.MdDomain.withLinksFollowingRenames(state.mdElements, changed)
+                if (state.mdElements == next) state else commitDelta(state, MdElementsDelta(state.mdElements, next))
+            }
             is SchedulerIntent.SetPresenceEvolutions ->
                 if (state.presenceEvolutions == intent.entries) state
                 else commitDelta(state, PresenceEvolutionsDelta(state.presenceEvolutions, intent.entries, intent.editKey))

@@ -98,33 +98,70 @@ object MdDomain {
     }
 
     /**
-     * User rule 2026-11-21: *"Just like in Obsidian, in an md document, the user can add [[link to another md document]]. The
-     * user can define if this link makes the pointed md file a child of this md file (choose how it is indicated)."*
+     * User rules 2026-11-21 and 2026-12-09. **A link is a markdown link to the md element's file, `[Shown](file.md)`; a
+     * child link has [CHILD_MARK] first in its text, `[>Shown](file.md)`**: the md element whose file it names is a child of
+     * the one whose text holds it (user 2026-12-09: *"In an md text, replace [[A Text]] by [A Text](a-text.md)"*). The file
+     * is the md element's in its account's folder ([fileNames]), so Claude Code, Obsidian or any markdown reader follows it.
      *
-     * **A link is `[[Name]]`, Obsidian's own** (`[[Name|shown]]` and `[[Name#heading]]` read as Obsidian reads them); **a
-     * child link is the same with [CHILD_MARK] first inside the brackets, `[[>Name]]`**: the md element it names is a child
-     * of the one whose text holds it. [target] is the name, [shown] what the text draws, [range] where it stands in the
-     * text, brackets included.
+     * Obsidian's `[[Name]]` / `[[>Name]]` (`[[Name|shown]]`, `[[Name#heading]]`), what is typed to begin a link and what
+     * builds before 2026-12-09 wrote, is still read, resolved by name ([Resolver.byName]); a pick in the link pop-up
+     * ([completeLink]) and decode ([healLegacyLinks]) turn it into the file form.
+     *
+     * [target] is the file name when [file], else the name; [heading] `#…` or ""; [shown] what the text draws; [range]
+     * where the whole link stands in the text.
      */
-    data class MdLink(val target: String, val child: Boolean, val shown: String, val range: IntRange)
+    data class MdLink(
+        val target: String,
+        val child: Boolean,
+        val shown: String,
+        val range: IntRange,
+        val file: Boolean = false,
+        val heading: String = "",
+    )
 
-    /** What makes a link a child link: first inside its brackets, `[[>Name]]`. */
+    /** What makes a link a child link: first in its text, `[>Name](name.md)` (`[[>Name]]` in the old form). */
     const val CHILD_MARK: Char = '>'
 
-    private val LINK = Regex("""\[\[([^\[\]\n]+?)]]""")
+    private val LEGACY_LINK = Regex("""\[\[([^\[\]\n]+?)]]""")
+
+    /** `[text](name.md#heading)`: a file of the folder itself, no folder, no scheme. Groups: mark, text, file, heading. */
+    private val FILE_LINK = Regex("""\[(>?)([^\[\]\n]*)]\(([^()\s/\\#]+\.md)(#[^()\s]*)?\)""", RegexOption.IGNORE_CASE)
+
+    /** Whether [text] can hold a link at all: the cheap test before a parse. */
+    private fun mayLink(text: String): Boolean = "[[" in text || text.contains(".md", ignoreCase = true)
 
     /** The links [text] holds, in its order. A link with no name (`[[>]]`, `[[ ]]`) is text. */
-    fun links(text: String): List<MdLink> =
-        if ("[[" !in text) emptyList()
-        else LINK.findAll(text).mapNotNull { match ->
-            val inner = match.groupValues[1]
-            val child = inner.startsWith(CHILD_MARK)
-            val body = if (child) inner.drop(1) else inner
-            val name = body.substringBefore('|').substringBefore('#').trim()
-            if (name.isEmpty()) return@mapNotNull null
-            val shown = body.substringAfter('|', "").trim().ifEmpty { body.substringBefore('|').trim() }
-            MdLink(name, child, shown, match.range)
-        }.toList()
+    fun links(text: String): List<MdLink> {
+        if (!mayLink(text)) return emptyList()
+        val out = ArrayList<MdLink>()
+        if ("[[" in text) LEGACY_LINK.findAll(text).forEach { match -> legacyLink(match)?.let(out::add) }
+        if (text.contains(".md", ignoreCase = true)) {
+            FILE_LINK.findAll(text).forEach { m ->
+                if (out.none { m.range.first in it.range }) {
+                    out += MdLink(m.groupValues[3], m.groupValues[1].isNotEmpty(), m.groupValues[2].trim(), m.range, file = true, heading = m.groupValues[4])
+                }
+            }
+        }
+        return out.sortedBy { it.range.first }
+    }
+
+    private fun legacyLink(match: MatchResult): MdLink? {
+        val inner = match.groupValues[1]
+        val child = inner.startsWith(CHILD_MARK)
+        val body = if (child) inner.drop(1) else inner
+        val target = body.substringBefore('|')
+        val name = target.substringBefore('#').trim()
+        if (name.isEmpty()) return null
+        val heading = if ('#' in target) "#" + target.substringAfter('#').trim() else ""
+        val shown = body.substringAfter('|', "").trim().ifEmpty { target.trim() }
+        return MdLink(name, child, shown, match.range, heading = heading)
+    }
+
+    /** The link to [file] written in the text: `[shown](file#heading)`, [CHILD_MARK] first for a child. */
+    fun link(shown: String, file: String, child: Boolean, heading: String = ""): String =
+        "[" + (if (child) CHILD_MARK.toString() else "") +
+            shown.replace('[', '(').replace(']', ')').replace('\n', ' ').trim() +
+            "](" + file + heading.trim().replace(" ", "%20") + ")"
 
     /**
      * User rule 2026-11-25 (*"In an md file, when writing [[ or [[>, there must be a pop-up window to show all the md files
@@ -173,139 +210,303 @@ object MdDomain {
     }
 
     /**
-     * [text] with the open [link] completed to [name] and closed, replacing its whole target when it was already closed.
+     * [text] with the open [link] written as the link to [file] ([link]), `[shown](file)` — its heading kept, its alias
+     * (`|…`) shown in place of [shown] — and the caret after it. A closed link is replaced whole, brackets included.
      */
-    fun completeLink(text: String, link: OpenLink, name: String): Pair<String, Int> {
-        val closing = if (link.closingStart == null) "]]" else ""
-        val next = text.substring(0, link.nameStart) + name + closing + text.substring(link.nameEnd)
-        val caret = link.closingStart
-            ?.let { link.nameStart + name.length + (it - link.nameEnd) + 2 }
-            ?: (link.nameStart + name.length + 2)
-        return next to caret
+    fun completeLink(text: String, link: OpenLink, shown: String, file: String): Pair<String, Int> {
+        val end = link.closingStart?.plus(2) ?: link.nameEnd
+        val rest = link.closingStart?.let { text.substring(link.nameEnd, it) }.orEmpty()
+        val heading = rest.substringBefore('|').trim().takeIf { it.startsWith('#') }.orEmpty()
+        val alias = rest.substringAfter('|', "").trim()
+        val written = link(alias.ifEmpty { shown }, file, link.child, heading)
+        return (text.substring(0, link.start) + written + text.substring(end)) to (link.start + written.length)
     }
 
-    /** The name a link to [element] is written with: its title, else its id ([resolve] reads both). */
+    /** What a link to [element] shows: its title, else its id. */
     fun linkName(element: MdElement): String = title(element).ifEmpty { element.id }
 
     /**
-     * The md element a link's [name] points at: by its title ([title]), else by its file's name in the folder Claude Code
-     * is given ([fileNames]), else by its id — case aside, the account's first. Null: no md element of that name (yet).
+     * What the links of [elements]' texts point at, worked out once for them all: a file link by its file name
+     * ([fileNames]), case aside; a link of the old form by name ([byName]).
      */
-    fun resolve(elements: List<MdElement>, name: String): MdElement? {
-        val wanted = name.trim().removeSuffix(".md").lowercase()
-        elements.firstOrNull { title(it).lowercase() == wanted }?.let { return it }
-        val byFile = fileNames(elements).entries.firstOrNull { it.value.removeSuffix(".md").lowercase() == wanted }?.key
-        return elements.firstOrNull { it.id == byFile } ?: elements.firstOrNull { it.id.lowercase() == wanted }
+    class Resolver(val elements: List<MdElement>) {
+        val names: Map<String, String> = fileNames(elements)
+        private val byFile: Map<String, String> = names.entries.associate { it.value.lowercase() to it.key }
+        private val byId: Map<String, MdElement> = elements.associateBy { it.id }
+        private val byTitle: Map<String, MdElement> by lazy {
+            val out = HashMap<String, MdElement>()
+            for (md in elements) out.getOrPut(title(md).lowercase()) { md }
+            out
+        }
+
+        /** The id of the md element whose file is [file] (`name.md`), case aside. */
+        fun idOfFile(file: String): String? = byFile[file.trim().lowercase()]
+
+        /** The md element a name points at: by its title, else its file's name, else its id — case aside. */
+        fun byName(name: String): MdElement? {
+            val wanted = name.trim().removeSuffix(".md").lowercase()
+            if (wanted.isEmpty()) return null
+            return byTitle[wanted]
+                ?: (byFile["$wanted.md"] ?: byFile[slug(wanted) + ".md"])?.let(byId::get)
+                ?: elements.firstOrNull { it.id.lowercase() == wanted }
+        }
+
+        fun idOf(link: MdLink): String? = if (link.file) idOfFile(link.target) else byName(link.target)?.id
     }
+
+    /** The md element a link's [name] points at ([Resolver.byName]). Null: no md element of that name (yet). */
+    fun resolve(elements: List<MdElement>, name: String): MdElement? = Resolver(elements).byName(name)
 
     /** The Search key of an md element ([SearchDomain.keyOf]'s form). */
     fun keyOf(id: String): String = SearchDomain.Kind.Md.name + "/" + id
 
     /**
-     * The md elements [md]'s text makes its children (`[[>Name]]`), each once, in the text's order, never itself. Derived
-     * from the text, which is what is stored and synced: [ElementTree] reads an md element's children and parents here.
+     * The md elements [md]'s text makes its children (`[>Name](name.md)`), each once, in the text's order, never itself.
+     * Derived from the text, which is what is stored and synced: [ElementTree] reads an md element's children and parents here.
      */
     fun childIdsOf(elements: List<MdElement>, md: MdElement): List<String> =
-        links(md.text).filter { it.child }.mapNotNull { resolve(elements, it.target)?.id }.filter { it != md.id }.distinct()
+        if (!mayLink(md.text)) emptyList() else childIdsOf(Resolver(elements), md)
+
+    private fun childIdsOf(resolver: Resolver, md: MdElement): List<String> =
+        links(md.text).filter { it.child }.mapNotNull { resolver.idOf(it) }.filter { it != md.id }.distinct()
 
     /** Every md element's children by its text ([childIdsOf]), as `child key → parent keys`: the md part of [ElementTree.parentIndex]. */
     fun parentIndex(elements: List<MdElement>): Map<String, Set<String>> {
-        if (elements.none { "[[" in it.text }) return emptyMap()
+        if (elements.none { mayLink(it.text) }) return emptyMap()
+        val resolver = Resolver(elements)
         val out = HashMap<String, MutableSet<String>>()
-        for (md in elements) for (child in childIdsOf(elements, md)) out.getOrPut(keyOf(child), ::LinkedHashSet).add(keyOf(md.id))
+        for (md in elements) {
+            if (!mayLink(md.text)) continue
+            for (child in childIdsOf(resolver, md)) out.getOrPut(keyOf(child), ::LinkedHashSet).add(keyOf(md.id))
+        }
         return out
     }
 
     /** The md elements whose text makes [mdId] their child. */
-    fun parentIdsOf(elements: List<MdElement>, mdId: String): List<String> =
-        elements.filter { "[[" in it.text && mdId in childIdsOf(elements, it) }.map { it.id }
+    fun parentIdsOf(elements: List<MdElement>, mdId: String): List<String> {
+        if (elements.none { mayLink(it.text) }) return emptyList()
+        val resolver = Resolver(elements)
+        return elements.filter { mayLink(it.text) && mdId in childIdsOf(resolver, it) }.map { it.id }
+    }
 
     /**
-     * The file each md element is in the folder Claude Code is opened in ([claudeFolderFiles]): its title made a legal file
-     * name on every OS, `.md` after it — so `[[Title]]` names the file as Obsidian reads it; its id where it has no title;
-     * a second one of the same name is told apart by its id.
+     * User rule 2026-12-09: **the file each md element is in its account's folder**, `a-text.md` for the title "A Text":
+     * its title ([title]) in lower case, a `-` for every run of what is not a letter or a digit; its id where it has no
+     * title. A name another md element (earlier in the account's order) or [CLAUDE_GUIDE_FILE] holds already is made unique
+     * by `-2`, `-3`… A function of the list, so every device names the files the same way; a link names its file
+     * ([MdLink.file]), so a name that changes is followed by the links to it ([withLinksFollowingRenames]).
      */
     fun fileNames(elements: List<MdElement>): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         val taken = HashSet<String>()
         taken += CLAUDE_GUIDE_FILE.removeSuffix(".md").lowercase()
         for (md in elements) {
-            val base = title(md).replace(ILLEGAL_IN_FILE_NAME, " ").replace(SPACES, " ").trim().trimEnd('.').take(120).trim().ifEmpty { md.id }
-            val name = if (taken.add(base.lowercase())) base else "$base (${md.id})".also { taken.add(it.lowercase()) }
+            val base = slug(title(md)).ifEmpty { slug(md.id) }.ifEmpty { "note" }.let { if (it in WINDOWS_RESERVED) "$it-note" else it }
+            var name = base
+            var n = 2
+            while (!taken.add(name)) name = "$base-${n++}"
             out[md.id] = "$name.md"
         }
         return out
     }
 
-    private val ILLEGAL_IN_FILE_NAME = Regex("""[\\/:*?"<>|\x00-\x1F]""")
-    private val SPACES = Regex("""\s+""")
+    /** [text] in lower case, a `-` for every run of what is not a letter or a digit, none at either end. */
+    fun slug(text: String): String {
+        val out = StringBuilder()
+        for (c in text.lowercase()) {
+            if (c.isLetterOrDigit()) out.append(c) else if (out.isNotEmpty() && out.last() != '-') out.append('-')
+        }
+        return out.toString().take(100).trim('-')
+    }
 
-    /** The guide Claude Code reads first in that folder ([claudeFolderFiles]); never an md element's file ([fileNames]). */
+    /** Names Windows refuses for a file, whatever its extension. */
+    private val WINDOWS_RESERVED: Set<String> =
+        setOf("con", "prn", "aux", "nul") + (1..9).flatMap { listOf("com$it", "lpt$it") }
+
+    /** The guide Claude Code reads first in the folder ([folderFiles]); never an md element's file ([fileNames]). */
     const val CLAUDE_GUIDE_FILE: String = "CLAUDE.md"
 
     /**
-     * User rule 2026-11-21: *"In the actions of an md document, there must be one to open Claude Code to directly ask it
-     * questions that Claude Code will easily access the graph of md files, starting in the directory path of the folder
-     * containing all the md files the action is associated with."*
-     *
-     * **The folder Claude Code is opened in, as files: `name → text`.** Every md element of the account, one file each
-     * ([fileNames]), its text as it is, so every link of the graph names a file beside it; and [CLAUDE_GUIDE_FILE], which
-     * Claude Code reads first: what the folder is, how a link and a child link read, the files the action was opened on
-     * ([startIds]), the graph of links and children as the app resolves it, and what each md element is associated with
-     * in the app. Pure: the platform writes it ([org.example.project.scheduler.platform.openClaudeCodeOn]).
+     * [text] with every link of the old form (`[[Name]]`) written as the link to its file (`[Name](name.md)`), its
+     * child mark, heading and alias kept; one that names no md element yet links the file its name would have.
      */
-    fun claudeFolderFiles(state: SchedulerState, startIds: List<String>): Map<String, String> {
+    fun withFileLinks(text: String, resolver: Resolver): String {
+        if ("[[" !in text) return text
+        val legacy = links(text).filter { !it.file }
+        if (legacy.isEmpty()) return text
+        val out = StringBuilder()
+        var at = 0
+        for (l in legacy) {
+            out.append(text.substring(at, l.range.first))
+            val file = resolver.idOf(l)?.let { resolver.names[it] } ?: (slug(l.target).ifEmpty { "note" } + ".md")
+            out.append(link(l.shown, file, l.child, l.heading))
+            at = l.range.last + 1
+        }
+        out.append(text.substring(at))
+        return out.toString()
+    }
+
+    /** [elements] with the links of the old form written as file links ([withFileLinks]); the same list when none has one. */
+    fun healLegacyLinks(elements: List<MdElement>): List<MdElement> {
+        if (elements.none { "[[" in it.text }) return elements
+        val resolver = Resolver(elements)
+        return elements.map { md -> withFileLinks(md.text, resolver).let { if (it == md.text) md else md.copy(text = it) } }
+    }
+
+    /** Decode's heal: what an older build wrote (`[[Name]]`) is read as the file links it means ([healLegacyLinks]). */
+    fun healLegacyLinks(state: SchedulerState): SchedulerState {
+        val healed = healLegacyLinks(state.mdElements)
+        return if (healed === state.mdElements) state else state.copy(mdElements = healed)
+    }
+
+    /**
+     * User rule 2026-12-09 (*"If the user writes a name to a md element that gives a md file name that already exists,
+     * then the file name changes to be unique"*): **[new] with every link to a file whose name changed from [old] —
+     * a title edited, a name freed or taken — pointing at its new name**, and showing the new title where it showed the
+     * old one. A link is read against [old] (what it meant when written), so it keeps naming the same md element. The ONE
+     * place this is done: every change of the md elements goes through it (`SchedulerReducer`, `SetMdElements`).
+     */
+    fun withLinksFollowingRenames(old: List<MdElement>, new: List<MdElement>): List<MdElement> {
+        if (old === new || new.none { it.text.contains(".md", ignoreCase = true) }) return new
+        val oldNames = fileNames(old)
+        val newNames = fileNames(new)
+        val oldById = old.associateBy { it.id }
+        // Old file name (lower case) → new file name, old shown, new shown.
+        val moved = HashMap<String, Triple<String, String, String>>()
+        for (md in new) {
+            val was = oldNames[md.id] ?: continue
+            val wasShown = oldById[md.id]?.let(::linkName) ?: continue
+            val now = newNames.getValue(md.id)
+            val nowShown = linkName(md)
+            if (was != now || wasShown != nowShown) moved[was.lowercase()] = Triple(now, wasShown, nowShown)
+        }
+        if (moved.isEmpty()) return new
+        return new.map { md ->
+            if (!md.text.contains(".md", ignoreCase = true)) return@map md
+            val text = FILE_LINK.replace(md.text) { m ->
+                val to = moved[m.groupValues[3].lowercase()] ?: return@replace m.value
+                val shown = m.groupValues[2].let { if (it.trim() == to.second) to.third else it }
+                link(shown, to.first, m.groupValues[1].isNotEmpty(), m.groupValues[4])
+            }
+            if (text == md.text) md else md.copy(text = text)
+        }
+    }
+
+    /**
+     * User rule 2026-12-09: **each md element's nearest md parents and children** (`id → (parents, children)`): the md
+     * elements with a path to it, and those it has a path to, through the one tree of elements ([ElementTree.parentIndex]:
+     * a child link of a text, a link of the tree, a task's sub-tasks…) where every element between them is no md element.
+     * A plain link and an association are no path. Derived, never stored: written in each file's header ([folderFiles]).
+     */
+    fun relations(state: SchedulerState): Map<String, Pair<List<String>, List<String>>> {
+        val mdKind = SearchDomain.Kind.Md.name
+        fun isMd(key: String) = key.substringBefore('/') == mdKind
+        val parents = ElementTree.parentIndex(state)
+        // The other elements an md element is reached from: only through them does a path from one md element to another run.
+        val via = HashSet<String>()
+        val queue = ArrayDeque(state.mdElements.map { keyOf(it.id) })
+        while (queue.isNotEmpty()) for (p in parents[queue.removeFirst()].orEmpty()) if (!isMd(p) && via.add(p)) queue.addLast(p)
+        val children = HashMap<String, MutableList<String>>()
+        for ((child, ps) in parents) {
+            if (!isMd(child) && child !in via) continue
+            for (p in ps) if (isMd(p) || p in via) children.getOrPut(p, ::ArrayList).add(child)
+        }
+        val order = state.mdElements.withIndex().associate { it.value.id to it.index }
+        val down = LinkedHashMap<String, List<String>>()
+        for (md in state.mdElements) {
+            val start = keyOf(md.id)
+            val seen = hashSetOf(start)
+            val found = HashSet<String>()
+            val walk = ArrayDeque(children[start].orEmpty())
+            while (walk.isNotEmpty()) {
+                val key = walk.removeFirst()
+                if (!seen.add(key)) continue
+                if (isMd(key)) key.substringAfter('/').takeIf { it in order }?.let(found::add) else walk.addAll(children[key].orEmpty())
+            }
+            down[md.id] = found.sortedBy { order.getValue(it) }
+        }
+        val up = HashMap<String, MutableList<String>>()
+        for ((p, cs) in down) for (c in cs) up.getOrPut(c, ::ArrayList).add(p)
+        return state.mdElements.associate { md ->
+            md.id to (up[md.id].orEmpty().sortedBy { order.getValue(it) } to down.getValue(md.id))
+        }
+    }
+
+    /** The header the app writes at the top of each file ([folderFiles]); [bodyOf] takes it off what is read back. */
+    fun header(parents: List<String>, children: List<String>): String = buildString {
+        appendLine("---")
+        for ((key, files) in listOf("parents" to parents, "children" to children)) {
+            if (files.isEmpty()) appendLine("$key: []")
+            else {
+                appendLine("$key:")
+                files.forEach { appendLine("  - $it") }
+            }
+        }
+        appendLine("---")
+    }
+
+    /** What a file of the folder says as an md element's text: without the header ([header]) at its top, if it has one. */
+    fun bodyOf(content: String): String {
+        val text = content.removePrefix("﻿").replace("\r\n", "\n")
+        if (!text.startsWith("---\n")) return text
+        val end = text.indexOf("\n---\n", 3)
+        if (end >= 0) return text.substring(end + 5)
+        return if (text.endsWith("\n---")) "" else text
+    }
+
+    /**
+     * User rule 2026-12-09: *"All md texts of an account must be stored in one single folder on the device. Each md file M
+     * saved locally has the text, but also two sets"* — **the account's folder, as files: `name → content`.** Every md
+     * element one file ([fileNames]): the header of its parents and children ([relations], file names relative to the
+     * folder), then its text, its links written as file links ([withFileLinks]); and [CLAUDE_GUIDE_FILE], which Claude Code
+     * reads first. Pure: the platform keeps the folder in step with it both ways
+     * ([org.example.project.scheduler.platform.openMdFolder]).
+     */
+    fun folderFiles(state: SchedulerState): Map<String, String> {
         val elements = state.mdElements
-        val names = fileNames(elements)
+        val resolver = Resolver(elements)
+        val names = resolver.names
+        val related = relations(state)
         val files = LinkedHashMap<String, String>()
-        for (md in elements) files[names.getValue(md.id)] = md.text
+        for (md in elements) {
+            val (up, down) = related.getValue(md.id)
+            files[names.getValue(md.id)] = header(up.map(names::getValue), down.map(names::getValue)) + withFileLinks(md.text, resolver)
+        }
+        files[CLAUDE_GUIDE_FILE] = guide(state, names)
+        return files
+    }
+
+    private fun guide(state: SchedulerState, names: Map<String, String>): String {
         val guide = StringBuilder()
         guide.appendLine("# The md elements of an OmniApp account")
         guide.appendLine()
-        guide.appendLine("Every other `.md` file here is one md element of the OmniApp app, its text as the app holds it. The")
-        guide.appendLine("folder is written again each time the app's \"Ask Claude Code\" action is pressed: **an edit made here")
-        guide.appendLine("does not reach the app**, and the next press overwrites it. Answer the user's questions from these files.")
+        guide.appendLine("Every other `.md` file here is one md element (a note) of this OmniApp account, and the folder is kept in")
+        guide.appendLine("step with the app both ways: an edit made in the app is written here, and an edit made here (a file's")
+        guide.appendLine("text changed, a new `.md` file, a file deleted) reaches the app at once.")
         guide.appendLine()
         guide.appendLine("## Links")
         guide.appendLine()
-        guide.appendLine("- `[[Name]]` links to the file `Name.md`, as in Obsidian (`[[Name|shown text]]`, `[[Name#heading]]` too).")
-        guide.appendLine("- `[[${CHILD_MARK}Name]]` is a **child link**: `Name.md` is a child of the file holding the link. A plain")
-        guide.appendLine("  link makes neither a parent nor a child.")
+        guide.appendLine("- `[Shown](name.md)` links to the file `name.md` beside it. `[${CHILD_MARK}Shown](name.md)` is a **child link**:")
+        guide.appendLine("  `name.md` is a child of the file holding the link. A plain link makes neither a parent nor a child.")
+        guide.appendLine("- A file is named after its note's title (its first line): lower case, a `-` between words, `-2` after")
+        guide.appendLine("  a name already taken. To rename a note, change its first line: the app renames the file and every link")
+        guide.appendLine("  to it. A file renamed here is renamed back.")
+        guide.appendLine("- To make a note, write a new `.md` file here, its title (`# Title`) on its first line.")
         guide.appendLine()
-        val start = startIds.mapNotNull { names[it] }.distinct()
-        if (start.isNotEmpty()) {
-            guide.appendLine("## Where the user started")
-            guide.appendLine()
-            guide.appendLine("The action was opened on these files: start from them, and follow their links.")
-            guide.appendLine()
-            start.forEach { guide.appendLine("- `$it`") }
-            guide.appendLine()
-        }
-        val graph = elements.mapNotNull { md ->
-            val links = links(md.text)
-            val linked = links.mapNotNull { link -> resolve(elements, link.target)?.takeIf { it.id != md.id }?.let { it.id to link.child } }.distinct()
-            val unresolved = links.filter { resolve(elements, it.target) == null }.map { it.target }.distinct()
-            if (linked.isEmpty() && unresolved.isEmpty()) null else Triple(md, linked, unresolved)
-        }
-        if (graph.isNotEmpty()) {
-            guide.appendLine("## The graph")
-            guide.appendLine()
-            for ((md, linked, unresolved) in graph) {
-                guide.appendLine("- `${names.getValue(md.id)}`")
-                val children = linked.filter { it.second }.mapNotNull { names[it.first] }.distinct()
-                val plain = linked.filter { !it.second }.mapNotNull { names[it.first] }.distinct() - children.toSet()
-                if (children.isNotEmpty()) guide.appendLine("  - children: " + children.joinToString { "`$it`" })
-                if (plain.isNotEmpty()) guide.appendLine("  - links to: " + plain.joinToString { "`$it`" })
-                if (unresolved.isNotEmpty()) guide.appendLine("  - links to no file yet: " + unresolved.joinToString { "`$it`" })
-            }
-            guide.appendLine()
-        }
-        val associated = elements.filter { it.of.isNotEmpty() }
+        guide.appendLine("## The header of each file")
+        guide.appendLine()
+        guide.appendLine("The app writes it and keeps it up to date; an edit made to it is ignored.")
+        guide.appendLine()
+        guide.appendLine("- `parents`: the notes with a path to this one: a child link, or a path through other elements of the")
+        guide.appendLine("  app (tasks…) that are no notes.")
+        guide.appendLine("- `children`: the notes this one has such a path to.")
+        guide.appendLine()
+        val associated = state.mdElements.filter { it.of.isNotEmpty() }
         if (associated.isNotEmpty()) {
             val rows = SearchDomain.resolve(state, associated.flatMap { it.of }.distinct()).associateBy(SearchDomain::keyOf)
             guide.appendLine("## What each file is about in the app")
             guide.appendLine()
-            guide.appendLine("An md element is associated with elements of the app (tasks, alarms…): neither a parent nor a child.")
+            guide.appendLine("A note is associated with elements of the app (tasks, alarms…): neither a parent nor a child.")
             guide.appendLine()
             for (md in associated) {
                 val about = md.of.joinToString { key -> rows[key]?.let { it.kind.label + " \"" + it.name + "\"" } ?: key }
@@ -313,7 +514,50 @@ object MdDomain {
             }
             guide.appendLine()
         }
-        files[CLAUDE_GUIDE_FILE] = guide.toString()
-        return files
+        return guide.toString()
+    }
+
+    /** A file of the folder changed outside the app: its [name], and its [content] now, null when it was deleted. */
+    data class FolderChange(val name: String, val content: String?)
+
+    /**
+     * User 2026-12-09 (*"why not using the same system that makes the Claude Code logs to update when the local logs
+     * update?"*): **[elements] with what was changed in the folder outside the app.** A file of an md element edited is
+     * its new text (the header taken off, [bodyOf]); deleted, the md element is deleted; a new `.md` file is a new md
+     * element, its file name as its title when its text names it otherwise. A file renamed — one deleted and one new of
+     * the same text — is the same md element, whose file the app names again. [CLAUDE_GUIDE_FILE] is the app's.
+     */
+    fun fromFolder(elements: List<MdElement>, changes: List<FolderChange>): List<MdElement> {
+        val resolver = Resolver(elements)
+        val byId = elements.associateBy { it.id }
+        val relevant = changes.filter { !it.name.equals(CLAUDE_GUIDE_FILE, ignoreCase = true) && it.name.endsWith(".md", ignoreCase = true) }
+        val deleted = relevant.filter { it.content == null }.mapNotNull { resolver.idOfFile(it.name) }.toMutableSet()
+        val texts = HashMap<String, String>()
+        val made = ArrayList<MdElement>()
+        val used = elements.mapTo(HashSet()) { it.id }
+        for (change in relevant) {
+            val content = change.content ?: continue
+            val body = withFileLinks(bodyOf(content), resolver)
+            val id = resolver.idOfFile(change.name)
+            if (id != null) {
+                texts[id] = body
+                continue
+            }
+            // A rename: the text of a file deleted at the same time.
+            val renamed = deleted.firstOrNull { byId[it]?.let { md -> withFileLinks(md.text, resolver) == body } == true }
+            if (renamed != null) {
+                deleted -= renamed
+                continue
+            }
+            val base = change.name.substring(0, change.name.length - 3).trim()
+            val text = when {
+                body.isBlank() -> "# $base"
+                slug(title(MdElement("", body))) == slug(base) -> body
+                else -> "# $base\n\n$body"
+            }
+            val newId = mintId(used).also { used += it }
+            made += MdElement(id = newId, text = text)
+        }
+        return elements.filter { it.id !in deleted }.map { md -> texts[md.id]?.takeIf { it != md.text }?.let { md.copy(text = it) } ?: md } + made
     }
 }

@@ -22,7 +22,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
 import androidx.compose.runtime.CompositionLocalProvider
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -866,6 +869,39 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     claudeLogLock.withLock { claudeLogKeeper.applySync(synced)?.let { claudeCatalog(it, read?.folderReadable ?: true) } }
                 }
             if (updated != null) claudeLogs = updated
+        }
+        // User rule 2026-12-09: an account's md elements are one folder on the device, in step with the app both ways
+        // (`MdFolderHandle`): written again whenever what its files say may have changed, read back on the system's event
+        // as the Claude Code logs are — no timer. Opened only for the account the state was loaded from (`stateAccount`),
+        // so a switch never writes one account's notes into another's folder, nor reads them back into it.
+        LaunchedEffect(vm) {
+            vm.stateAccount.collectLatest { account ->
+                if (account == null) return@collectLatest
+                val external = kotlinx.coroutines.channels.Channel<List<org.example.project.scheduler.domain.MdDomain.FolderChange>>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+                val folder =
+                    withContext(Dispatchers.Default) { org.example.project.scheduler.platform.openMdFolder(account) { external.trySend(it) } }
+                        ?: return@collectLatest
+                try {
+                    val wanted = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+                    launch {
+                        for (changes in external) {
+                            if (vm.stateAccount.value == account) vm.dispatch(SchedulerIntent.ApplyMdFolderChanges(changes))
+                            wanted.trySend(Unit)
+                        }
+                    }
+                    launch {
+                        vm.state.map { s ->
+                            listOf(s.mdElements, s.elementLinks, s.tasks, s.lists, s.cells, s.alarms, s.timers, s.chronos, s.quotas, s.chores, s.workplaceSetups)
+                        }.distinctUntilChanged { a, b -> a.indices.all { a[it] === b[it] } }.collect { wanted.trySend(Unit) }
+                    }
+                    for (w in wanted) {
+                        val files = withContext(Dispatchers.Default) { org.example.project.scheduler.domain.MdDomain.folderFiles(vm.state.value) }
+                        if (vm.stateAccount.value == account) folder.write(files)
+                    }
+                } finally {
+                    folder.close()
+                }
+            }
         }
         // User rule 2026-11-01: while the app is open, what Claude Code writes on this device is in the archive and in the
         // lists at once, on the system's event, whatever page is shown (anomaly 2026-11-01: it reached the archive 5 s

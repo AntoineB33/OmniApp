@@ -7333,7 +7333,7 @@ object SearchDomain {
         MdAssociated(Kind.Md, "Associated with"),
         /**
          * User rule 2026-11-21: Claude Code opened on the md elements' folder, to be asked about the graph of md files
-         * ([MdDomain.claudeFolderFiles]).
+         * (the account's md folder, [MdDomain.folderFiles]).
          */
         MdAskClaude(Kind.Md, "Ask Claude Code"),
         MdNew(Kind.Md, "New"),

@@ -71,6 +71,14 @@ class TaskSchedulerViewModel(
     val state: StateFlow<SchedulerState> = _state.asStateFlow()
 
     /**
+     * User rule 2026-12-09 (one md folder per account): the account partition [state] was loaded from — null while an
+     * account switch replaces it, and where the store keeps no partitions. What reads [state] for one account (the md
+     * folder) waits for it, so it never takes one account's state for another's.
+     */
+    private val _stateAccount = MutableStateFlow(partitionOf(store))
+    val stateAccount: StateFlow<String?> = _stateAccount.asStateFlow()
+
+    /**
      * PRD §6/§9: the History window's [org.example.project.scheduler.state.HistorySource.SchedulerEngine]
      * rows — one per run of the scheduler this session, newest last, carrying the set of rules the run read.
      *
@@ -289,10 +297,12 @@ class TaskSchedulerViewModel(
             engine.account.collect { info ->
                 if (info?.userId == loadedAccountId) return@collect
                 loadedAccountId = info?.userId
+                _stateAccount.value = null
                 // The engine flushed the previous account's pending edits (beforeAccountSwitch) before
                 // repointing the store, so loading now reads the account we just switched to.
                 val loaded = prepareLoadedState(store?.load()?.let(SchedulerStateCodec::decodeSnapshot) ?: SchedulerState.empty())
                 _state.value = loaded
+                _stateAccount.value = partitionOf(store)
                 lastSyncedFingerprint = SchedulerStateCodec.syncFingerprint(loaded).also { engine.baselineLocalRows(it.statePayload) }
                 refreshRealtimeSubscription()
                 // Pull whatever that account holds server-side (a fresh guest simply seeds it).
@@ -764,6 +774,10 @@ class TaskSchedulerViewModel(
     }
 
     companion object {
+        /** The account partition [store] reads and writes now; null where it keeps none. */
+        private fun partitionOf(store: SchedulerStore?): String? =
+            (store as? org.example.project.scheduler.persistence.ClaudeLogStore)?.let { runCatching { it.activeClaudeLogAccount() }.getOrNull() }
+
         /** PRD §5: how long edits must be quiet before the debounced write to SQLite fires. */
         private const val SAVE_DEBOUNCE_MILLIS = 400L
 

@@ -130,9 +130,9 @@ internal fun MdAssociatedEditor(
 /**
  * User rule 2026-11-21: *"In the actions of an md document, there must be one to open Claude Code to directly ask it
  * questions that Claude Code will easily access the graph of md files, starting in the directory path of the folder
- * containing all the md files the action is associated with."* ([SearchDomain.AddedAction.MdAskClaude]). The press writes
- * every md element into the device's md folder, the added ones named as where to start ([MdDomain.claudeFolderFiles]),
- * and opens Claude Code there; the folder, or what went wrong, is said under it.
+ * containing all the md files the action is associated with."* ([SearchDomain.AddedAction.MdAskClaude]). The press makes
+ * sure the account's md folder says every md element ([MdDomain.folderFiles]) and opens Claude Code there, told that the
+ * user asks from the added ones' files (user 2026-12-09); the folder, or what went wrong, is said under it.
  */
 @Composable
 internal fun MdAskClaudeButton(state: SchedulerState, added: List<SearchDomain.Result>) {
@@ -145,7 +145,8 @@ internal fun MdAskClaudeButton(state: SchedulerState, added: List<SearchDomain.R
         FrameButton(if (opening) "Opening…" else "Ask Claude Code", enabled = here && !opening && ids.isNotEmpty()) {
             opening = true
             said = null
-            openClaudeCodeOn(MdDomain.claudeFolderFiles(latest, ids)) { folder, error ->
+            val names = MdDomain.fileNames(latest.mdElements)
+            openClaudeCodeOn(MdDomain.folderFiles(latest), ids.mapNotNull { names[it] }) { folder, error ->
                 opening = false
                 said = if (error != null) error to true else ("Opened in " + folder) to false
             }
@@ -154,7 +155,7 @@ internal fun MdAskClaudeButton(state: SchedulerState, added: List<SearchDomain.R
         when {
             !here -> NoteText("This device does not open Claude Code: use the desktop app.")
             note != null -> if (note.second) NoteText(note.first, color = MaterialTheme.colorScheme.error) else NoteText(note.first)
-            else -> NoteText("Writes the md elements into a folder, a file each, and opens Claude Code there. Edits made there stay there.")
+            else -> NoteText("Opens Claude Code in the account's md folder, a file per md element. Edits made there reach the app.")
         }
     }
 }
@@ -222,7 +223,7 @@ internal fun MdBlock(
                 value = it
                 if (changed) onText(it.text)
             },
-            placeholder = { Text("markdown — [[Name]] links an md element, [[>Name]] makes it a child") },
+            placeholder = { Text("markdown — [[ links an md element as [Name](name.md), [[> makes it a child") },
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
             modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp)
                 .leaveOnOutsidePress(active = true) {
@@ -269,7 +270,7 @@ internal fun MdBlock(
                         },
                         onDismiss = { dismissed = link.start },
                         onPick = { picked ->
-                            val (text, caret) = MdDomain.completeLink(draft, link, MdDomain.linkName(picked))
+                            val (text, caret) = MdDomain.completeLink(draft, link, MdDomain.linkName(picked), MdDomain.fileNames(all).getValue(picked.id))
                             value = TextFieldValue(text, TextRange(caret))
                             onText(text)
                         },
@@ -277,7 +278,7 @@ internal fun MdBlock(
                             {
                                 val id = MdDomain.mintId(all.map { it.id })
                                 val element = MdElement(id = id, text = link.typed.trim())
-                                val (text, caret) = MdDomain.completeLink(draft, link, MdDomain.linkName(element))
+                                val (text, caret) = MdDomain.completeLink(draft, link, MdDomain.linkName(element), MdDomain.fileNames(all + element).getValue(element.id))
                                 value = TextFieldValue(text, TextRange(caret))
                                 made(text, element)
                             }
@@ -467,6 +468,25 @@ private fun AnnotatedString.Builder.inline(line: String, sourceStart: Int, sourc
                     appendMapped(link.shown, (0 until link.shown.length).map { sourceStart + shownStart + it }, sourceOffsets)
                 }
                 i = close + 2
+                continue
+            }
+        }
+        // User rule 2026-12-09: `[Name](name.md)` is a link to another md element's file, drawn underlined as its text (its
+        // file's name when it has none); `[>Name](name.md)` makes it a child, drawn with "▸" in front.
+        if (line[i] == '[' && !line.startsWith("[[", i)) {
+            val close = line.indexOf(')', i)
+            val link = if (close > i) MdDomain.links(line.substring(i, close + 1)).singleOrNull()?.takeIf { it.file && it.range.first == 0 } else null
+            if (link != null) {
+                if (link.child) appendMapped("▸", listOf(sourceStart + i), sourceOffsets)
+                val textStart = i + 1 + if (link.child) 1 else 0
+                val raw = line.substring(textStart, line.indexOf(']', textStart))
+                val shownStart = textStart + raw.takeWhile { it.isWhitespace() }.length
+                val shown = link.shown.ifEmpty { link.target.removeSuffix(".md") }
+                withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) {
+                    if (link.shown.isEmpty()) appendMapped(shown, shown.indices.map { sourceStart + textStart }, sourceOffsets)
+                    else appendMapped(shown, shown.indices.map { sourceStart + shownStart + it }, sourceOffsets)
+                }
+                i = i + link.range.last + 1
                 continue
             }
         }

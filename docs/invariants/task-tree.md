@@ -94,10 +94,18 @@ child of the other."* (`MdDomain`, `MdElementTest`).
   a task is made with a text (a paste, the default sub-tree). A copy carries a task's md texts as its `text:` (`copiedText`);
   a duplicated task is associated with what the original is. **A tree change that made md elements is ONE History Unit**
   (`TreeAndMdDelta`, through `treeChangeDelta`): the tree's diff carries no md element, and one Ctrl+Z takes both back.
-- **Links between md elements are Obsidian's `[[Name]]`; `[[>Name]]` makes the named md element a CHILD** (user rule
-  2026-11-21, *"choose how it is indicated"*; `MdDomain.links`, `CHILD_MARK`). `[[Name|shown]]` and `[[Name#heading]]`
-  read as in Obsidian. A name resolves to the md element of that title, case aside, else of that file name, else of that
-  id (`MdDomain.resolve`); one of no md element is a link to nothing yet. Drawn underlined, a child link with "▸" first.
+- **A link between md elements is a markdown link to the md element's file, `[Name](name.md)`; `[>Name](name.md)`
+  makes it a CHILD** (user rule 2026-12-09, *"replace [[A Text]] by [A Text](a-text.md)"*, after 2026-11-21's
+  `[[Name]]` / `[[>Name]]`; `MdDomain.links`, `CHILD_MARK`). A link resolves by its file name, case aside
+  (`MdDomain.Resolver`); one of no md element is a link to nothing yet. Drawn underlined, a child link with "▸" first.
+  `[[Name]]` is what is typed to begin one (below) and what builds before 2026-12-09 wrote: still read, by name (title,
+  else file name, else id), and written as the file link by decode (`MdDomain.healLegacyLinks`) and by a pick.
+- **An md element's file is its title made a name** (`MdDomain.fileNames`): lower case, a `-` for every run of what is not
+  a letter or a digit, its id when it has no title; a name an earlier md element of the account (or `CLAUDE.md`) holds is
+  made unique with `-2`, `-3`… (user 2026-12-09). A function of the list, so every device names the same. **A file name
+  that changes — a title edited, a name freed or taken — is followed by every link to it** in the same History Unit, and a
+  link showing the old title shows the new one (`MdDomain.withLinksFollowingRenames`, the ONE place, inside the reducer's
+  `SetMdElements`). A link to an md element deleted keeps its name, and names whatever md element takes it next.
   **The child is derived from the text, never stored**: `ElementTree.childrenOf` / `parentsOf` / `parentIndex` read it
   (`MdDomain.childIdsOf`, the one funnel), and no ✕ of the tree takes it out (`canUnlink`): the text does. A plain link
   makes neither a parent nor a child, and neither does an association.
@@ -108,18 +116,32 @@ child of the other."* (`MdDomain`, `MdElementTest`).
   in its middle, or the text up to the caret in an unfinished link; edits in either the bar or the md text update the
   other. The rows are typed as `Markdown elements` (`Kind.Md`), with the first creation row typed as `Creations`
   (`Kind.Creation`); neither is an `Option`. The search configuration defaults to these two kinds and filters the rows
-  the caller supplies. A pick replaces the link target (not just the part before the caret), preserves any heading or
-  alias, and keeps `]]`; the creation row makes an md element of that target and links it, both in ONE History Unit.
+  the caller supplies. A pick writes the whole `[[…` (its `]]` too) as the file link `[Title](title.md)`, its heading
+  kept and its alias shown (`MdDomain.completeLink`); the creation row makes an md element of that target and links it,
+  both in ONE History Unit.
   Clicking the field again moves the caret without dismissing the picker. In edit mode, the field's right-click menu also
   offers **Link an existing note** (begins `[[`) and **Create a child note** (begins `[[>`); the same picker then inserts
   the chosen link or creates the typed child. Sent away (Escape, a press outside), it stays away until another link is
   begun.
-- **"Ask Claude Code"** (`AddedAction.MdAskClaude`, user rule 2026-11-21): the press writes every md element into the
-  device's md folder (`<state dir>/md`, a file each named by its title, `MdDomain.fileNames`, so a `[[Title]]` names a
-  file beside it) with a `CLAUDE.md` guide — how links read, the added md elements as where to start, the graph as the
-  app resolves it, what each is associated with (`MdDomain.claudeFolderFiles`) — and opens Claude Code in a terminal
-  there (`openClaudeCodeOn`, desktop only, `docs/PLATFORMS.md`). The folder's `.md` files are written again at every
-  press: an edit made there does not reach the app.
+- **An account's md elements are ONE folder on the device, in step with the app both ways** (user rule 2026-12-09;
+  `<state dir>/md/<account partition>`, desktop only, `docs/PLATFORMS.md`; `MdFolderHandle`, `openMdFolder`). Each md
+  element is its file (`MdDomain.folderFiles`): a header the app writes — `parents:` and `children:`, the file names of its
+  nearest md parents and children, a path between them running through elements that are no md elements (a task, a
+  link of the tree…), never a plain link nor an association (`MdDomain.relations`, derived, never stored nor synced) —
+  then its text, links written as file links; and a `CLAUDE.md` guide. The folder is written again whenever what its
+  files say may have changed (App.kt, conflated, off the frame thread), and **what is changed there outside the app is
+  read back on the system's event** (a `WatchService`, as the Claude Code logs; no timer): a file edited is its md
+  element's new text, the header ignored (`MdDomain.bodyOf`); a new `.md` file a new md element; a file deleted deletes
+  its md element; a file renamed is renamed back (`MdDomain.fromFolder`, intent `ApplyMdFolderChanges`, ONE History
+  Unit, reduced against the state it reaches). One worker thread reads and writes, and reads back first: the app never
+  writes over a change it has not read, and takes out only a file it wrote or read (`.omniapp-md-state` keeps what it
+  last wrote across restarts, so a file edited while the app was closed is read back at the start). The folder is opened
+  for the partition the state was loaded from (`TaskSchedulerViewModel.stateAccount`, null during a switch), so one
+  account's notes never reach another's folder or state.
+- **"Ask Claude Code"** (`AddedAction.MdAskClaude`, user rules 2026-11-21 and 2026-12-09): the press makes sure the
+  account's folder is written and opens Claude Code in a terminal there (`openClaudeCodeOn`, desktop only), told by its
+  system prompt that the user asks from the added md elements' files (user: *"with the text 'From [md file path]:'"*;
+  the CLI prefills no prompt, so the user types the question).
 - **An md element's text field leaves edit mode at the first press outside it** (user rule 2026-11-25,
   `MdBlock` through `leaveOnOutsidePress`), not only when it loses the focus: a press on a bare stretch of a window
   takes none. An empty one is drawn as "Empty — click to write.", so it can be clicked back into.
