@@ -6722,7 +6722,15 @@ object SearchDomain {
      * about none of them). [keys] null: every element of the kinds the action is not about ([otherContextKinds]), read only
      * when its pop-up window B opens — the account's every element is not listed for a pair nobody opens.
      */
-    data class ContextPair(val keys: List<String>?, val stated: Boolean)
+    data class ContextPair(
+        val keys: List<String>?,
+        val stated: Boolean,
+        /**
+         * User 2026-12-09 (*"There should be a bin button for every pair"*): removed by its bin — drawn no more, holding
+         * nothing, kept at its place so every later pair stays the one the account holds there ([contextPairsOutcome]).
+         */
+        val removed: Boolean = false,
+    )
 
     /**
      * Anomaly 2026-11-26 (*"in 'Contexts and states' for the element 'Minimum Time', I must find the minimum time of all
@@ -6752,8 +6760,11 @@ object SearchDomain {
             .map { group -> ContextPair(group.map(::keyOf), stated = true) }
         val asked = bySize.indexOfFirst { pair -> pair.keys.orEmpty().any { it in first } }
         val groups = if (asked <= 0) bySize else listOf(bySize[asked]) + bySize.filterIndexed { i, _ -> i != asked }
-        val none = if (isSetAction(action)) emptyList() else listOf(ContextPair(null, stated = false))
-        return groups.take(1) + none + groups.drop(1)
+        // User 2026-12-09 (*"This is a variable specific to timer elements, right? If one of the element selector row the user
+        // adds elements that are not timers, the parent row … should be red"*): no "no state" pair over every element of
+        // another kind — replacing rule 2026-11-26's; one of another kind put in a pair turns the row red
+        // ([contextPairsOutcome]).
+        return groups
     }
 
     /**
@@ -6813,8 +6824,16 @@ object SearchDomain {
     /** The "Contexts and states" row menu's entry making a pair ([withNewPair]); its id is the menu's "create". */
     const val NEW_PAIR_MENU_LABEL: String = "create a context-state"
 
+    /** User 2026-12-09: the + button making a pair ([withNewPair]), and each pair's bin ([withoutPair]). */
+    const val NEW_PAIR_BUTTON: String = "+"
+    const val PAIR_BIN_BUTTON: String = "🗑"
+
     /** [pairs] and a new pair, empty, last: what "create a context-state" makes — its contexts chosen in its "context" row. */
     fun withNewPair(pairs: List<ContextPair>): List<ContextPair> = pairs + ContextPair(emptyList(), stated = true)
+
+    /** **[pairs] once the bin of the pair at [index] was pressed**: it holds nothing, drawn no more ([ContextPair.removed]). */
+    fun withoutPair(pairs: List<ContextPair>, index: Int): List<ContextPair> =
+        pairs.mapIndexed { i, pair -> if (i == index) ContextPair(emptyList(), stated = true, removed = true) else pair }
 
     /**
      * **What the elements of [kind] are read from** in [state] — a "Contexts and states" lists them again only when it
@@ -6899,6 +6918,17 @@ object SearchDomain {
         val all = if (others == null || holdsOthers) elements else elements + others
         return all.filter { it !in held }.distinct()
     }
+
+    /**
+     * User 2026-12-09 (*"the parent row of those pairs of element-value should be red with an error message and a text
+     * explaining the problem in an info bubble when hovering over this red row. As long as this parent row is red, the
+     * element-value before it is red are still applied"*): **what the red row's info bubble says** — why, then that nothing
+     * of the change is written while it is red.
+     */
+    fun pairsExplanation(why: String): String =
+        "Why: $why. While this row is red, nothing of the change is written: every element keeps the value it had before, " +
+            "and the app and the schedulers read that one. Move the elements to the right pair (its \"context\" row), " +
+            "or remove a pair with its bin."
 
     /** What a "Contexts and states" row says while [missing] are in no pair ([contextsInNoPair]); null when none is. */
     fun contextsIncompleteWarning(missing: List<String>, names: (String) -> String): String? {
@@ -7915,7 +7945,7 @@ object SearchDomain {
     /** What the pairs a "Contexts and states" is shown with ask of the account ([contextPairsOutcome]). */
     sealed interface PairsOutcome {
         /** They make no sense: [warning] says why, and nothing is written. */
-        data class Problem(val warning: String) : PairsOutcome
+        data class Problem(val warning: String, val explanation: String = "") : PairsOutcome
 
         /** They make sense: [writes] give every moved context its pair's state (none: nothing moved). */
         data class Writes(val writes: List<StateWrite>) : PairsOutcome
@@ -7945,17 +7975,20 @@ object SearchDomain {
         fun said(keys: List<String>): String =
             keys.take(3).joinToString(", ") { names(it) } + if (keys.size > 3) " and ${keys.size - 3} more" else ""
         fun be(keys: List<String>) = if (keys.size == 1) "is" else "are"
-        val missing = contextsInNoPair(pairs, elements.keys.toList(), if (kind == null) null else others)
-        contextsIncompleteWarning(missing, names)?.let { return PairsOutcome.Problem(it) }
+        val missing = contextsInNoPair(pairs, elements.keys.toList(), null)
+        contextsIncompleteWarning(missing, names)?.let { return PairsOutcome.Problem(it, pairsExplanation("every ${kind?.label ?: "element"} has one value: each must be in a pair, and no pair holds the ones left out")) }
         if (kind != null) {
             val foreign = pairs.filter { it.stated }.flatMap { it.keys.orEmpty() }.filter { it !in elements }.distinct()
-            if (foreign.isNotEmpty()) return PairsOutcome.Problem("not possible: ${said(foreign)} ${be(foreign)} not ${kind.plural}")
+            if (foreign.isNotEmpty()) return PairsOutcome.Problem(
+                "not possible: ${said(foreign)} ${be(foreign)} not ${kind.plural}",
+                pairsExplanation("${action.label} is a value of ${kind.plural} only: the other elements have none to be given"),
+            )
             val stateless = pairs.filter { !it.stated }.flatMap { it.keys.orEmpty() }.filter { it in elements }.distinct()
-            if (stateless.isNotEmpty()) return PairsOutcome.Problem("not possible: ${said(stateless)} cannot have no state")
+            if (stateless.isNotEmpty()) return PairsOutcome.Problem("not possible: ${said(stateless)} cannot have no state", pairsExplanation("every ${kind.label} holds a value"))
         }
         val seen = HashSet<String>()
         val twice = pairs.flatMap { it.keys.orEmpty() }.filter { !seen.add(it) }.distinct()
-        if (twice.isNotEmpty()) return PairsOutcome.Problem("not possible: ${said(twice)} ${be(twice)} in two context-states")
+        if (twice.isNotEmpty()) return PairsOutcome.Problem("not possible: ${said(twice)} ${be(twice)} in two context-states", pairsExplanation("an element holds one value, so it is in one pair"))
         // An action about a set as such has nothing to give; one about any element ([ANY_ELEMENT_VALUE_ACTIONS]) gives its value.
         if (kind == null && action !in ANY_ELEMENT_VALUE_ACTIONS) return PairsOutcome.Writes(emptyList())
         val writes = ArrayList<StateWrite>()
@@ -7969,10 +8002,16 @@ object SearchDomain {
             val moved = members.filter { actionStateOf(state, action, it) != holds }
             if (moved.isEmpty()) continue
             if (before.isEmpty()) {
-                return PairsOutcome.Problem("not possible: ${said(members.map(::keyOf))} hold different states in one context-state")
+                return PairsOutcome.Problem(
+                    "not possible: ${said(members.map(::keyOf))} hold different states in one context-state",
+                    pairsExplanation("a new pair takes its value from its elements: they must hold one value, or be put in a pair that holds one"),
+                )
             }
             writes += actionStateWrites(state, action, from, moved)
-                ?: return PairsOutcome.Problem("not possible: the state of ${names(keyOf(from))} cannot be given to ${said(moved.map(::keyOf))}")
+                ?: return PairsOutcome.Problem(
+                    "not possible: the state of ${names(keyOf(from))} cannot be given to ${said(moved.map(::keyOf))}",
+                    pairsExplanation("this value cannot be given to them"),
+                )
         }
         return PairsOutcome.Writes(writes)
     }
@@ -9436,6 +9475,8 @@ object SearchDomain {
          * ([contextsIncompleteWarning]). The row is drawn red, this said beside it. Null: nothing is.
          */
         val warning: String? = null,
+        /** User 2026-12-09: why [warning], at length: the red row's info bubble ([pairsExplanation]). */
+        val warningInfo: String? = null,
     )
 
     /**

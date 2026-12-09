@@ -6804,8 +6804,8 @@ object SchedulerDomain {
         val envBeforeBedPanels = beforeBedPanels(state, nowMillis, searchEnd, timeZone)
         val beforeBedPanels = envBeforeBedPanels.filter { it.startEpochMillis < horizon }
         // User rule 2026-11-16: the rule state at `now` — each weight and minimum given as a formula read at the line.
-        // User 2026-12-05 (replacing rule 2026-11-19's "do nothing"): an incoherent goal is ignored, the others read
-        // ([FormulaCoherence.ignoredEvolutions], read where the goals are) — every task is scheduled.
+        // User 2026-12-09 (replacing 2026-12-05's "ignored"): an incoherent goal is read at its version before, the others as they are
+        // ([FormulaCoherence.read], where the goals are read) — every task is scheduled.
         val leaves = schedulableLeaves(state)
         val priorities = absoluteTaskPriorities(state, nowMillis)
         val keptIds = kept.mapTo(HashSet()) { it.id }

@@ -398,24 +398,34 @@ calendar's own right-click menu (edit…, add…, day…, display…, lock…) w
 User 2026-12-09: *"tell me the thinking process and actions (without any shortcut) of a new user that wants to run every
 timer created earlier that day. There is a window showing with an added elements list section the user doesn't want to
 change, but there is a timer row among them and the user sees the run action for timers in the action section."* Then
-*"Make sure any other random scenario would be successful this time."* The walk first stopped at three places: "Run" had
+*"Make sure any other random scenario would be successful this time."* The walk first stopped at three places, then at a fourth (the user had to start T first; the + fixes it): "Run" had
 no button (it was taken for live state); no filter knew when an element was created; and adding a timer to the
 "running" pair in B left it in "idle" too, the row red, nothing written. All three fixed; `NewUserWalksTest.
 timers_created_today_run_from_one_timer_s_row` holds the walk.
 
-**The walk.** Window W, its added elements left alone; timer T among them, its "Run" in W's actions.
+**The walk.** Window W, its added elements left alone; timer T among them, its "Run" in W's actions section — a row
+titled **Run**, T's **Start**, **Pause** and **Reset** under it. Every timer is idle; T was made yesterday. (A first
+version of this walk began "T › Run › Start": the user asked for today's timers, not T — user: *"What?"*.)
 
-1. *"Start this one."* T › **Run** › Start. T runs.
-2. *"The others too: is there a way to give them what T has?"* The "Run" row says **every element's value** after its
-   name. Click: under T's controls, the pairs — T's first, **running**, then "no state" (every element that is no
-   timer), then **idle** (every other timer).
-3. *"Which timers are with T?"* The running pair's **context** row: a field. Click: pop-up B, every element in its
-   results, T in its added elements.
-4. *"Only today's timers."* B's ▾ › **Which elements** › Types: timer; **Which elements › Date & calendar › Dated
-   from**'s drop-down › today. An element is dated at its creation (a history unit, a notification, a log entry at
-   theirs).
-5. *"All of them."* Click the first, Shift+click the last, right-click › **add**. They move from "idle" into T's pair —
-   an element is in one pair — and are given its value at once: each starts.
+1. *"Start would start T alone, and T may not be today's. Is there a way to reach the others from here?"* At the right
+   end of the Run row, in small blue letters, **every element's value**. Click: under T's buttons, one row per value
+   the timers hold — here one, titled by every timer's name, **idle** beside it, with a **context** row and a
+   **states** row under it. No row of the elements that are no timers (user 2026-12-09).
+2. *"No group of running ones: I'll make one."* Beside "every element's value", a **+**. Click: a new row at the bottom,
+   empty; its **states** row says "Choose the contexts first."
+3. *"Which timers go in it?"* Its **context** row is a field. Click: pop-up B, the account's elements, its added
+   elements empty.
+4. *"Only today's timers."* B's **▾** › **Which elements** › **Types**: only *timer*; **Which elements › Date &
+   calendar › Dated from**, its drop-down › **today**. An element is dated at its creation (a history unit, a
+   notification, a log entry at theirs). The results: the timers made today.
+5. *"All of them."* Click the first, Shift+click the last, right-click › **add**. In W, the new row is titled by
+   their names, **idle** beside it; they left the first row (an element is in one row). Its **states** row now shows
+   **Start**, **Pause**, **Reset**.
+6. *"Run them."* That **states** row's **Start**: every timer made today starts; T does not.
+
+Had B added an alarm, the row listing the pairs would turn red, *"not possible: … not timers"* beside it, its info bubble
+saying why and that nothing is written while it is red — every element keeps its value, which the app reads. Each pair
+ends on a **🗑**: its elements are then in no pair, red, until moved to another.
 
 W's added elements never changed. Every value an element holds and its row changes works so (`EveryValueWritesTest`):
 
@@ -427,8 +437,8 @@ W's added elements never changed. Every value an element holds and its row chang
 | these notes on that alarm too | "Its notes." | the alarm › Notes › every element's value › the note's pair › B: add the alarm |
 | every workplace on Windows 11 | "Their system." | a setup › Operating system › every element's value › its context › B: add |
 
-A value no element holds yet has no pair: give it to one element first (step 1), or make one with the row's right-click
-› **create a context-state** and set it in its **states** row.
+A value no element holds yet has no pair: make one with the **+**, give it its elements in B, then set the value in its
+**states** row (steps 2–6).
 
 ## Markdown notes
 

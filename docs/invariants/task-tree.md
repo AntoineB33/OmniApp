@@ -245,20 +245,25 @@ root of a task tree, child of the first task element."* — and, of the trees an
   [n]" row at the top), the **time periods**, the **formula**, the **categories** (a field whose added elements are the
   categories A carries). Then each incoherence, a row. "Minimum length target" is rows too: the time periods and the
   formula, written as ONE formula on the added tasks (`EvolutionRows` too, since 2026-11-20).
-- **An incoherent goal is ignored, the others read** (user 2026-12-05, replacing rule 2026-11-19's *"the two scheduler do
-  nothing"*: *"If one optimization goal is incoherent (for the presence ratio target they don't sum up to 1 for
-  instance), then this optimization goal in particular is ignored by the rules generator."*; `FormulaCoherence`): read at every breakpoint and between them, never
-  at now (so time passing never changes the verdict). Over 100 % relative to one task at an instant; under 100 % with
-  nothing else under it to take the rest; a ratio outside [0, 1]; two evolutions giving one task a target relative to
-  one task at once; a target inside another asking more than it (over 100 % of it, read relative to it); a relative task not above a task, or a parent distance it
-  has no ancestor at; a formula that does not read; a negative minimum or overlapping minimum periods. Each names the
-  goals it is about (`Problem.evolutionIds`: every evolution with a target relative to the task whose targets do not sum
-  up, the two giving one task a target at once, the one out of range or not reading…; `legacyMinimum`), and those are
-  ignored WHOLE, at every instant (`FormulaCoherence.ignoredEvolutions`), where the schedulers read the goals and nowhere
-  else: `PresenceEvolutions.adjust` (their tasks take what the weights give, as outside a period) and
-  `PresenceEvolutions.minimumAt` / `SchedulerDomain.minimumMinutesAt` (the constant minimum time). Every other goal and
-  constraint is read and every task scheduled, the instant schedule and the search alike; the actions, the task tree
-  window and the calendar list what is ignored and why.
+- **An incoherent goal is read as it was before the edit that made it incoherent** (user 2026-12-09, replacing rule
+  2026-12-05's *"this optimization goal in particular is ignored"*: *"As long as this parent row is red, the
+  element-value before it is red are still applied. Before, I wanted the schedulers to ignore an optimization problem
+  when there is an error in the element-value pairs. I take this back."*; `FormulaCoherence`): coherence is read at every
+  breakpoint and between them, never at now (so time passing never changes the verdict). Over 100 % relative to one task
+  at an instant; under 100 % with nothing else under it to take the rest; a ratio outside [0, 1]; two evolutions giving
+  one task a target relative to one task at once; a target inside another asking more than it (over 100 % of it, read
+  relative to it); a relative task not above a task, or a parent distance it has no ancestor at; a formula that does not
+  read; a negative minimum or overlapping minimum periods. Each names the goals it is about (`Problem.evolutionIds`).
+  **The edit that makes a goal incoherent keeps, beside it, its version before** (`PresenceEvolution.applied`, set in
+  ONE place, `FormulaCoherence.withAppliedVersions`, from `SetPresenceEvolutions`): the goal edited and every goal it is
+  incoherent with (the targets that add up with it); a second red edit keeps the first one's; a fixed goal keeps none.
+  Authoritative, persisted and synced with the goal. **The schedulers read the goals through ONE funnel**,
+  `FormulaCoherence.read` (`PresenceEvolutions.adjust`, `PresenceEvolutions.minimumAt` / `SchedulerDomain.minimumMinutesAt`):
+  each incoherent goal swapped for its kept version. A goal with none — new and incoherent at once, or made incoherent by
+  no edit of the goals (a task moved under another) — or whose kept one is incoherent too, is still ignored WHOLE
+  (`FormulaCoherence.readIgnored`): its tasks take what the weights give, as outside a period. Every task is scheduled,
+  the instant schedule and the search alike; the goal rows list each incoherence red, saying whether it is read as before
+  or not read, and explain it in the red title's info bubble.
 
 ### The tree has ONE root, and it is a real cell
 
@@ -1637,21 +1642,24 @@ suggestions before it was ever entered.
     kind, the account's** (anomaly 2026-11-26, *"in 'Contexts and states' for the element 'Minimum Time', I must find the
     minimum time of all task elements. If the user never changed minimum time, then there will only be two pairs"*;
     `SearchDomain.actionContextPairs`, `ActionContextPairsTest`), never only the window's added ones: the largest group
-    first, then **"no state"** over every element of the other kinds (`ContextPair.keys` null, `otherContextKeys` — user
-    rule 2026-11-26, *"A search window with every search configuration off is supposed to list every single element of
-    the app"*: its B holds them all added, ~1,700 on the release account, listed in 25 ms **off the UI thread once the
-    state has settled** (500 ms without a change), its rows never built in the editor; *"useful
-    for when the user changes the search configuration of an action section to make 'Minimum Time' appear even though no
-    task element is in the added elements list"*), then the other groups — a task whose minimum time changed is a third
-    pair, B of the first one task less. **No pair without contexts is listed** (anomaly 2026-11-27, *"the third
-    contexts-states pair hasn't any context, so why is it appearing?"*): the "Contexts and states" row's menu has
-    "create a context-state" (the row menus' "create" entry, `withNewPair`), which adds one, empty, last; B giving it
-    contexts adds no other (`withPairValues`). An action about a set as such keeps
-    its group's elements and has no "no state" pair. A context field names its pair's contexts while few, else counts them
+    first, then the other groups — a task whose minimum time changed is a second pair, B of the first one task less.
+    **No "no state" pair** (user 2026-12-09, *"This is a variable specific to timer elements, right? If one of the
+    element selector row the user adds elements that are not timers, the parent row of those pairs of element-value
+    should be red with an error message and a text explaining the problem in an info bubble"*, replacing rule
+    2026-11-26's pair over every element of the other kinds): an element of another kind put in a pair turns the row
+    red. Only an action about any element ("Parents", "Notes") lists the account's every element, off the UI thread once
+    the state has settled (500 ms without a change). **No pair without contexts is listed** (anomaly 2026-11-27, *"the third
+    contexts-states pair hasn't any context, so why is it appearing?"*): **the + at the end of the row listing the pairs**
+    (user 2026-12-09, *"There should be a bin button for every pair, and a + button to add a new pair"*;
+    `NEW_PAIR_BUTTON`; the row menu's "create a context-state" too) adds one, empty, last (`withNewPair`); B giving it
+    contexts adds no other (`withPairValues`), and an element B adds to a pair is moved out of the one it was in. **Each
+    pair ends on a 🗑** (`PAIR_BIN_BUTTON`, `withoutPair`): the pair holds nothing and is drawn no more, kept at its place
+    so every later pair stays the one the account holds there; its elements are in no pair (the row red) until moved. An
+    action about a set as such keeps its group's elements. A context field names its pair's contexts while few, else counts them
     by kind. **Each pair is a row of the actions section** (user rule 2026-11-26, *"it doesn't really seem to be real rows
     … there should be three rows, each with two children … when it can be rows it must be rows"*; `ActionListRow.sub`,
     `SubRowSpec`, `contextPairSpecs`): under the open "Contexts and states" row, a row per pair titled by every one of its contexts' names, none summarised (user 2026-11-26: *"give the list of
-    all the contexts as the title"*, `SearchDomain.contextPairTitle`; the "no state" pair's once its contexts are listed),
+    all the contexts as the title"*, `SearchDomain.contextPairTitle`),
     its state beside, and under it a **"context"** row (the field opening B) and a **"states"** row (the action's
     editor). **A row whose controls are all it has carries them on itself**, after its title, with no arrow (user
     2026-11-26, *"Put the contexts selector field after 'contexts', instead of having to expand"*; `SubRow.inline`: a
@@ -1665,13 +1673,16 @@ suggestions before it was ever entered.
     retracted or the window is closed"*, and *"Apply immediately"*; `SearchDomain.contextPairsOutcome`,
     `actionStateWrites`, `ContextPairsWriteTest`): every context moved into a pair is given that pair's state — what its
     elements held — through the commands the action's own editor writes with, and the account's pairs are then those. It
-    makes no sense, the row red saying why and nothing written, while an element is in no pair or in two, one of the
-    action's kind is in "no state" or one of another kind in a pair with a state, a new pair gathers elements holding
-    different states, or the action's state cannot be given (one that shows the element; a category's rules; a formula).
+    makes no sense, the row red saying why and nothing written, while an element is in no pair or in two, one of
+    another kind is in a pair, a new pair gathers elements holding different states, or the action's state cannot be
+    given (one that shows the element; a category's rules; a formula). **The whole red row explains itself in its info
+    bubble** (user 2026-12-09; `PairsOutcome.Problem.explanation`, `SearchDomain.pairsExplanation`,
+    `ActionListRow.warningInfo`): why, and that while it is red nothing of the change is written — every element keeps
+    its value before, which the app and the schedulers read.
     The pairs shown are set back to the account's whenever it changes, and are not kept past the row retracted. **Elements in no pair** (user rule 2026-11-26: one taken out of a pair's
     contexts in B): the "Contexts and states" row is drawn red, *"not complete: … in no context-state"* beside it
     (`ActionListRow.warning`, `SearchDomain.contextsInNoPair`), until a pair holds them again — the action's kind, and,
-    once listed and where the action has a "no state" pair, every other element. **Its rows' menus**: "copy path" (the
+    (user 2026-12-09: no pair holds the elements of another kind). **Its rows' menus**: "copy path" (the
     titles of the rows it hangs from) and "collapse" (the open rows under it; greyed where none is) act on the section's
     rows; "deep copy" of any of its rows — "Contexts and states" and its pairs among them — shows, while hovered, the
     "Deep copy" rows an element's has but what only a task carries (user 2026-11-27, *"Shouldn't the deep copy open a
@@ -1700,8 +1711,8 @@ suggestions before it was ever entered.
     element's value" button** (`SearchDomain.hasValuePairs`: `ownActionState` reads it — never a per-action opt-in, so an
     action given its line there gets the button): pressed, the row opens and lists under its controls the action's pairs —
     exactly "Contexts and states"' (`rememberContextPairs`, `contextPairSpecs`, `contextPairsOutcome`: the same pairs, the
-    same B, the same writes at once, the same red warning, the row menu's "create a context-state") — **the pair holding
-    the row's own elements first** (`actionContextPairs`' `first`), then "no state", then the others by size. Pressed again
+    same B, the same writes at once, the same red warning, the + and the bins) — **the pair holding
+    the row's own elements first** (`actionContextPairs`' `first`), then the others by size. Pressed again
     it hides them; shown or not is view state. **Every value the user can change is covered** (user rule 2026-12-09, *"must
     be done for everything the user should be able to change, except maybe some exceptions … the user can change the title
     of several 'quota' elements this way"*): an action of a kind is read off the element (`ownActionState`) and given
@@ -1714,7 +1725,7 @@ suggestions before it was ever entered.
     combinations, the calendar's switches, a new task's defaults); what was recorded (history); a list of pairs itself. A
     new action in neither fails `EveryValueWritesTest`. **"Parents" and "Notes" are about any element and each element
     holds its own** (`ANY_ELEMENT_VALUE_ACTIONS`): their pairs gather every element of the account, listed and grouped off
-    the UI thread once the state has settled, with no "no state" pair; moving an element into one gives it that pair's
+    the UI thread once the state has settled,; moving an element into one gives it that pair's
     parents or notes. **An element is in one pair**: one added to a pair in B is taken out of the one it was in
     (`withPairValues`; user walk 2026-12-09, *"run every timer created earlier that day"*). **Any element is dated at its
     creation** (`SearchDomain.createdAt`, the earliest unit whose delta created it — `Delta.createdElements`, never

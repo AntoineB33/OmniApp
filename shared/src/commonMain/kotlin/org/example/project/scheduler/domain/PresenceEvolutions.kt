@@ -43,6 +43,14 @@ data class PresenceEvolution(
     val formula: String = "",
     /** User rule 2026-11-20: what it sets ([EvolutionTarget]); a minimum length target's has no relative task. */
     val target: EvolutionTarget = EvolutionTarget.Presence,
+    /**
+     * User 2026-12-09 (*"As long as this parent row is red, the element-value before it is red are still applied. Before, I
+     * wanted the schedulers to ignore an optimization problem when there is an error in the element-value pairs. I take
+     * this back."*): **the version the schedulers read while this one is incoherent** — the last coherent one, kept when
+     * the user's edit made it incoherent ([FormulaCoherence.withAppliedVersions]); null while it is coherent, or when it
+     * never was. Authoritative (no other data says it), persisted and synced with it; its own [applied] always null.
+     */
+    val applied: PresenceEvolution? = null,
 )
 
 object PresenceEvolutions {
@@ -98,7 +106,9 @@ object PresenceEvolutions {
      * of it that reads there (`minimum` its constant minimum time), never below 0; else the constant. The ONE reader
      * ([SchedulerDomain.minimumMinutesAt]); the default evolution, derived, says the constant and is not read.
      */
-    fun minimumAt(state: SchedulerState, task: org.example.project.scheduler.model.Task, atMillis: Long): Double? {
+    fun minimumAt(stored: SchedulerState, task: org.example.project.scheduler.model.Task, atMillis: Long): Double? {
+        // User 2026-12-09: an incoherent goal is read at the version kept in its place ([FormulaCoherence.read]).
+        val state = FormulaCoherence.read(stored)
         val known = minimumIndex
         val index = if (known != null && known.evolutions === state.presenceEvolutions) known else {
             val byTask = HashMap<TaskId, MutableList<PresenceEvolution>>()
@@ -109,7 +119,7 @@ object PresenceEvolutions {
         }
         val list = index.byTask[task.id] ?: return null
         // User 2026-12-05: an incoherent goal is ignored ([FormulaCoherence.ignoredEvolutions]).
-        val ignored = FormulaCoherence.ignoredEvolutions(state)
+        val ignored = FormulaCoherence.readIgnored(stored)
         for (e in list) if (e.id !in ignored) valueAt(e, atMillis, task.minimumMinutes.toDouble())?.let { return it.coerceAtLeast(0.0) }
         return null
     }
@@ -409,10 +419,12 @@ object PresenceEvolutions {
      * proportions the weights give. User 2026-12-05: the targets of an evolution whose goal is incoherent are ignored
      * ([FormulaCoherence.ignoredEvolutions]) — its tasks take what the weights give them; the others are read.
      */
-    fun adjust(state: SchedulerState, absolute: Map<TaskId, Double>, atMillis: Long): Map<TaskId, Double> {
-        if (state.presenceEvolutions.none { it.target == EvolutionTarget.Presence }) return absolute
+    fun adjust(stored: SchedulerState, absolute: Map<TaskId, Double>, atMillis: Long): Map<TaskId, Double> {
+        if (stored.presenceEvolutions.none { it.target == EvolutionTarget.Presence }) return absolute
+        // User 2026-12-09: an incoherent goal is read at the version kept in its place ([FormulaCoherence.read]).
+        val state = FormulaCoherence.read(stored)
         val index = TreeIndex(state)
-        val ignored = FormulaCoherence.ignoredEvolutions(state)
+        val ignored = FormulaCoherence.readIgnored(stored)
         val targets = resolveNested(targetsAt(state, index, atMillis) { absolute }.filter { it.evolutionId !in ignored }, index)
         if (targets.isEmpty()) return absolute
         val out = HashMap(absolute)

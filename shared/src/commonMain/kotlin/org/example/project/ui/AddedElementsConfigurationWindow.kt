@@ -433,9 +433,14 @@ private fun AddedActionList(
     val subContents = HashMap<String, @Composable () -> Unit>()
     // User 2026-12-01: what a row under an action draws before its name — a weight-table row's task colour.
     val subLeadings = HashMap<String, @Composable () -> Unit>()
+    // User 2026-12-09: what a row draws at its end — a pair's bin, the + of a row listing pairs.
+    val subTrailings = HashMap<String, @Composable () -> Unit>()
+    val addPair = HashMap<String, () -> Unit>()
     val subSpecs = HashMap<String, List<SubRowSpec>>()
     // User rule 2026-11-26: a "Contexts and states" with elements in no pair is drawn red, saying so.
     val warnings = HashMap<String, String>()
+    // User 2026-12-09: and why, at length, in the red row's info bubble.
+    val warningInfos = HashMap<String, String>()
     // Anomaly 2026-11-27: a "Contexts and states" row's menu creates a pair — no pair without contexts is listed.
     val rowMenus = HashMap<String, List<MenuAction>>()
     val rawIntent = { members: List<SearchDomain.Result> ->
@@ -482,7 +487,9 @@ private fun AddedActionList(
                 writes.forEach { w -> SearchDomain.addedIntents(state, w.to, w.command, nowMillis()).forEach(onIntent) }
             }
             model.warning()?.let { warnings[row.id] = it }
+            model.warningInfo()?.let { warningInfos[row.id] = it }
             rowMenus[row.id] = listOf(MenuAction(SearchDomain.NEW_PAIR_MENU_LABEL, id = NEW_PAIR_MENU_ID) { model.setPairs(SearchDomain.withNewPair(model.pairs)) })
+            addPair[row.id] = { model.setPairs(SearchDomain.withNewPair(model.pairs)) }
             subSpecs[row.id] = contextPairSpecs(model)
         }
     }
@@ -502,12 +509,15 @@ private fun AddedActionList(
                         }
                         model.warning()?.let { said ->
                             warnings[row.id] = listOfNotNull(warnings[row.id], if (members.size > 1) item.name + ": " + said else said).joinToString("; ")
+                            model.warningInfo()?.let { info -> warningInfos[row.id] = listOfNotNull(warningInfos[row.id], info).distinct().joinToString("\n") }
                         }
                         rowMenus[row.id] = rowMenus[row.id].orEmpty() + MenuAction(
                             if (members.size > 1) SearchDomain.NEW_PAIR_MENU_LABEL + " of " + item.name else SearchDomain.NEW_PAIR_MENU_LABEL,
                             id = NEW_PAIR_MENU_ID,
                         ) { model.setPairs(SearchDomain.withNewPair(model.pairs)) }
-                        headed(item.name, members.size, contextPairSpecs(model))
+                        val add = { model.setPairs(SearchDomain.withNewPair(model.pairs)) }
+                        if (members.size == 1) addPair[row.id] = add
+                        headed(item.name, members.size, contextPairSpecs(model), add)
                     }
                 }
                 SearchDomain.AddedAction.ConfigurationContextStates ->
@@ -523,7 +533,7 @@ private fun AddedActionList(
     }
     // What an open action lists under it, and a row's warning: drawn by the section, laid in the source's rows.
     val source = base.decorated { all ->
-        all.flatMap { row -> listOf(warnings[row.id]?.let { row.copy(warning = it) } ?: row) + subSpecs[row.id]?.let { subRowsOf(row, it, closedParts, subContents, subLeadings) }.orEmpty() }
+        all.flatMap { row -> listOf(warnings[row.id]?.let { row.copy(warning = it, warningInfo = warningInfos[row.id]) } ?: row) + subSpecs[row.id]?.let { subRowsOf(row, it, closedParts, subContents, subLeadings, subTrailings) }.orEmpty() }
     }
     val rows = source.rows
     // Anomaly 2026-11-27 (*"right-clicking … 'Contexts and states' doesn't show available deep copy"*): a row with rows under
@@ -656,15 +666,25 @@ private fun AddedActionList(
                 menuOf = { row -> rowMenus[row.id].orEmpty() },
                 leadingOf = { row -> if (row.sub != null) subLeadings[row.id] else null },
                 // User rule 2026-12-09: the "every value" button of an action row whose value is read off each element.
+                // User 2026-12-09: a row under an action draws its own (a pair's bin); a row listing pairs, their +.
                 trailingOf = { row ->
-                    if (row.id !in valueRows) null else { {
-                        val shown = row.id in shownValues && row.open
-                        EveryValueButton(shown) {
-                            shownValues = if (shown) shownValues - row.id else shownValues + row.id
-                            // A closed row opens with them: they are listed under its controls.
-                            if (!shown && !row.open) toggle(row.id)
-                        }
-                    } }
+                    val add = addPair[row.id]
+                    when {
+                        row.sub != null -> subTrailings[row.id]
+                        row.id in valueRows -> { {
+                            val shown = row.id in shownValues && row.open
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (shown && add != null) NewPairButton(add)
+                                EveryValueButton(shown) {
+                                    shownValues = if (shown) shownValues - row.id else shownValues + row.id
+                                    // A closed row opens with them: they are listed under its controls.
+                                    if (!shown && !row.open) toggle(row.id)
+                                }
+                            }
+                        } }
+                        add != null -> { { NewPairButton(add) } }
+                        else -> null
+                    }
                 },
                 // User 2026-11-27 (*"'deep copy' must work on any row in the app"*): every row — one with rows an open action
                 // lists under it, those; any other, the rows under it however open, read when its pop-up shows.
@@ -756,6 +776,9 @@ private class ContextPairs(
      */
     fun warning(): String? = (outcome as? SearchDomain.PairsOutcome.Problem)?.warning
 
+    /** Why, at length: the red row's info bubble ([SearchDomain.pairsExplanation]). */
+    fun warningInfo(): String? = (outcome as? SearchDomain.PairsOutcome.Problem)?.explanation?.takeIf { it.isNotEmpty() }
+
     /** The pair's contexts, as rows: never the "no state" pair's (it has no state to edit; its title says how many). */
     fun valuesOf(pair: SearchDomain.ContextPair): List<SearchDomain.Result> =
         if (pair.keys == null) emptyList() else pair.keys.mapNotNull { byKey[it] }
@@ -794,6 +817,8 @@ private fun rememberContextPairs(
     var listedOthers by remember(action) { mutableStateOf<List<SearchDomain.Result>?>(null) }
     var listedPairs by remember(action) { mutableStateOf<List<SearchDomain.ContextPair>?>(null) }
     LaunchedEffect(action) {
+        // User 2026-12-09: no "no state" pair any more — only an action about any element lists the account's every element.
+        if (!anyElement) return@LaunchedEffect
         androidx.compose.runtime.snapshotFlow { latestState to latestFirst }.collectLatest { (settled, asked) ->
             delay(CONTEXTS_SETTLE_MILLIS)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -861,6 +886,8 @@ internal class SubRowSpec(
     val leading: (@Composable () -> Unit)? = null,
     /** True: [content] is drawn under the row while open, never on it — what no row can be (a chart). */
     val under: Boolean = false,
+    /** User 2026-12-09: drawn at the end of the row — a pair's bin, the + of the row listing pairs. Null: nothing. */
+    val trailing: (@Composable () -> Unit)? = null,
 ) {
     /** User 2026-11-26: its controls on the row itself, after its title ([SearchDomain.SubRow.inline]) — none under it. */
     val inline: Boolean get() = content != null && children.isEmpty() && !under
@@ -886,6 +913,7 @@ internal fun subRowsOf(
     closed: Set<String>,
     contents: MutableMap<String, @Composable () -> Unit>,
     leadings: MutableMap<String, @Composable () -> Unit> = HashMap(),
+    trailings: MutableMap<String, @Composable () -> Unit> = HashMap(),
 ): List<SearchDomain.ActionListRow> {
     val out = ArrayList<SearchDomain.ActionListRow>()
     fun walk(prefix: String, list: List<SubRowSpec>, depth: Int) {
@@ -897,6 +925,7 @@ internal fun subRowsOf(
             )
             spec.content?.let { contents[id] = it }
             spec.leading?.let { leadings[id] = it }
+            spec.trailing?.let { trailings[id] = it }
             if (open) walk(id, spec.children, depth + 1)
         }
     }
@@ -995,8 +1024,8 @@ private fun actionRowIds(row: SearchDomain.ActionListRow): List<String> =
     if (row.action != null) listOf(SearchDomain.Kind.Action.name + "/" + row.key) else row.group.members.map(SearchDomain::keyOf)
 
 /** [specs] under a row naming [item] when the action is about [count] of them ([ElementHeading]'s rule), else as they are. */
-private fun headed(item: String, count: Int, specs: List<SubRowSpec>): List<SubRowSpec> =
-    if (count > 1) listOf(SubRowSpec(item, item, children = specs)) else specs
+private fun headed(item: String, count: Int, specs: List<SubRowSpec>, addPair: (() -> Unit)? = null): List<SubRowSpec> =
+    if (count > 1) listOf(SubRowSpec(item, item, children = specs, trailing = addPair?.let { { NewPairButton(it) } })) else specs
 
 /**
  * User rule 2026-12-09: **the "every value" button** of an action row ([SearchDomain.hasValuePairs]) — lists under the row
@@ -1011,6 +1040,31 @@ private fun EveryValueButton(shown: Boolean, onPress: () -> Unit) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(horizontal = 6.dp).clickable(onClick = onPress),
     )
+}
+
+/** User 2026-12-09 (*"There should be a bin button for every pair, and a + button to add a new pair"*): the + of a row listing pairs. */
+@Composable
+private fun NewPairButton(onPress: () -> Unit) {
+    InfoHint(text = "A new pair, empty: choose its elements in its \"context\" row.") {
+        Text(
+            SearchDomain.NEW_PAIR_BUTTON,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 6.dp).clickable(onClick = onPress),
+        )
+    }
+}
+
+/** User 2026-12-09: a pair's bin — its elements are in no pair until moved to another (the row says so, red). */
+@Composable
+private fun PairBinButton(onPress: () -> Unit) {
+    InfoHint(text = "Remove this pair. Its elements are then in no pair: move them to another, or the row stays red and nothing is written.") {
+        Text(
+            SearchDomain.PAIR_BIN_BUTTON,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 6.dp).clickable(onClick = onPress),
+        )
+    }
 }
 
 /** The "every value" button's words, shown and hidden ([EveryValueButton]). */
@@ -1037,7 +1091,8 @@ private fun contextsNamed(contexts: List<org.example.project.scheduler.domain.Co
  * its state beside — with its "context" row (the field opening pop-up window B) and its "states" row (the action's editor).
  */
 private fun contextPairSpecs(model: ContextPairs): List<SubRowSpec> =
-    model.pairs.mapIndexed { index, pair ->
+    model.pairs.mapIndexedNotNull { index, pair ->
+        if (pair.removed) return@mapIndexedNotNull null
         pairRowSpec(
             "pair$index",
             pairTitle(pair, model),
@@ -1047,6 +1102,7 @@ private fun contextPairSpecs(model: ContextPairs): List<SubRowSpec> =
                 SubRowSpec("states", "states", content = { ContextPairStates(model, index) }, copyDetail = stateSaid(pair, model).takeIf { pair.stated }.orEmpty()),
             ),
             ids = model.keysOf(pair),
+            trailing = { PairBinButton { model.setPairs(SearchDomain.withoutPair(model.pairs, index)) } },
         )
     }
 
@@ -1065,8 +1121,10 @@ private fun pairRowSpec(
     context: @Composable () -> Unit,
     values: List<SubRowSpec>,
     ids: List<String> = emptyList(),
+    /** User 2026-12-09: the pair's bin, where its list can lose a pair. */
+    trailing: (@Composable () -> Unit)? = null,
 ): SubRowSpec =
-    SubRowSpec(key, title, said, listOf(SubRowSpec("context", "context", content = context)) + values, ids = ids)
+    SubRowSpec(key, title, said, listOf(SubRowSpec("context", "context", content = context)) + values, ids = ids, trailing = trailing)
 
 /**
  * User 2026-11-26: a pair's title — every one of its contexts by name ([SearchDomain.contextPairTitle]); the "no state" pair's

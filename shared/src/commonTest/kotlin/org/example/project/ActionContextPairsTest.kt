@@ -31,21 +31,28 @@ class ActionContextPairsTest {
     private fun keys(vararg ids: String) = ids.map { SearchDomain.taskKey(TaskId(it)) }.toSet()
 
     @Test
-    fun minimum_time_never_changed_is_every_task_then_no_state() {
+    // User 2026-12-09: no "no state" pair over the elements of other kinds (one put in a pair turns the row red).
+    fun minimum_time_never_changed_is_one_pair_of_every_task() {
         val pairs = pairs(account("a" to 45, "b" to 45, "c" to 45))
-        assertEquals(2, pairs.size)
+        assertEquals(1, pairs.size)
         assertEquals(keys("a", "b", "c"), pairs[0].keys!!.toSet())
         assertEquals(true, pairs[0].stated)
-        assertEquals(ContextPair(null, stated = false), pairs[1])
     }
 
     @Test
-    fun a_task_whose_minimum_time_changed_leaves_the_first_pair_for_a_third() {
+    fun a_task_whose_minimum_time_changed_leaves_the_first_pair_for_a_second() {
         val pairs = pairs(account("a" to 45, "b" to 30, "c" to 45))
-        assertEquals(3, pairs.size)
+        assertEquals(2, pairs.size)
         assertEquals(keys("a", "c"), pairs[0].keys!!.toSet())
-        assertEquals(ContextPair(null, stated = false), pairs[1])
-        assertEquals(keys("b"), pairs[2].keys!!.toSet())
+        assertEquals(keys("b"), pairs[1].keys!!.toSet())
+    }
+
+    @Test
+    fun a_binned_pair_keeps_its_place_and_its_elements_are_in_no_pair() {
+        val pairs = SearchDomain.withoutPair(pairs(account("a" to 45, "b" to 30, "c" to 45)), 0)
+        assertEquals(2, pairs.size)
+        assertEquals(true, pairs[0].removed)
+        assertEquals(keys("a", "c"), SearchDomain.contextsInNoPair(pairs, keys("a", "b", "c").toList(), null).toSet())
     }
 
     @Test

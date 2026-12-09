@@ -53,7 +53,7 @@ internal enum class PresenceRow(val placeholder: String) {
  *   top a row "parent distance [n]" whose field makes it each task's own ancestor n levels up;
  * - **the time periods**, **the formula** ([TimeFormula]: the ratio, 0 to 1), **the categories** (a field opening the
  *   categories, the added ones those the evolutions carry);
- * - then each incoherence ([FormulaCoherence]), a row each: its goal is ignored by the schedulers until it is resolved.
+ * - then each incoherence ([FormulaCoherence]), a row each: the schedulers read its goal as it was before (user 2026-12-09).
  *
  * User rule 2026-11-20 (*"The minimum time target evolution action should be the same thing"*): "Minimum length target"
  * is the same rows over the minimum length target evolutions ([target] [EvolutionTarget.Minimum]) — less "relative to",
@@ -290,20 +290,33 @@ internal fun EvolutionRows(
 }
 
 /**
- * User rule 2026-11-19: every incoherence of the account's formulas, a row each, and (user 2026-12-05) that the schedulers
- * ignore the goals they are about. Nothing when coherent.
+ * User rule 2026-11-19: every incoherence of the account's formulas, a row each. User 2026-12-09 (*"As long as this
+ * parent row is red, the element-value before it is red are still applied … I take this back"*, replacing 2026-12-05's
+ * "ignored"): each says what the schedulers read instead — the goal's version before the change made it incoherent
+ * ([FormulaCoherence.read]), or nothing where it has none — and the red title explains it in its info bubble.
  */
 @Composable
 internal fun FormulaProblems(state: SchedulerState) {
     val problems = FormulaCoherence.problems(state)
     if (problems.isEmpty()) return
+    val stillIgnored = FormulaCoherence.readIgnored(state)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        NoteText(
-            "Incoherent goals: the schedulers ignore each one until it is resolved, and read the others",
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.labelMedium,
-        )
-        for (p in problems) NoteText("• " + p.message, color = MaterialTheme.colorScheme.error)
+        InfoHint(
+            "While a goal is red, the schedulers read the version it had before the change that made it incoherent, " +
+                "and every other goal as it is. A goal that never was coherent (new, or made incoherent by a task moved) " +
+                "is not read until it is fixed.",
+        ) {
+            NoteText(
+                "Incoherent goals: the schedulers read each one as it was before",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+        for (p in problems) {
+            val read = if (p.evolutionIds.isNotEmpty() && p.evolutionIds.none { it in stillIgnored }) "read as before"
+            else "not read: no coherent version before"
+            NoteText("• " + p.message + " (" + read + ")", color = MaterialTheme.colorScheme.error)
+        }
     }
 }
 

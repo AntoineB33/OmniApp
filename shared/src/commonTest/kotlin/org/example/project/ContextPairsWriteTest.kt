@@ -38,14 +38,13 @@ class ContextPairsWriteTest {
         return SearchDomain.contextPairsOutcome(state, action, Kind.Task, pairs, derived, elements(state), others = null) { it }
     }
 
-    // a and c at 45 (pair 0), "no state" (pair 1), b at 30 (pair 2).
+    // a and c at 45 (pair 0), b at 30 (pair 1): no "no state" pair (user 2026-12-09).
     private val state = account("a" to 45, "b" to 30, "c" to 45)
 
     @Test
     fun a_context_moved_into_another_pair_is_given_that_pair_s_state() {
         val moved = listOf(
             ContextPair(listOf(key("a"), key("c"), key("b")), true),
-            ContextPair(null, false),
             ContextPair(emptyList(), true),
         )
         val writes = (outcome(state, moved) as PairsOutcome.Writes).writes
@@ -54,7 +53,26 @@ class ContextPairsWriteTest {
         var next = state
         for (w in writes) SearchDomain.addedIntents(next, w.to, w.command, 0L).forEach { next = SchedulerReducer.reduce(next, it) }
         assertEquals(45, next.tasks.getValue(TaskId("b")).minimumMinutes, "b now holds its new pair's state")
-        assertEquals(2, SearchDomain.actionContextPairs(next, action, elements(next).values.toList()).size, "the account's pairs are those")
+        assertEquals(1, SearchDomain.actionContextPairs(next, action, elements(next).values.toList()).size, "the account's pairs are those")
+    }
+
+    /**
+     * User 2026-12-09 (*"a bin button for every pair"*; *"As long as this parent row is red, the element-value before it is
+     * red are still applied"*): the pair of a and c binned, they are in no pair — red, said at length, nothing written; moved
+     * into b's, they are given b's value, the later pair still the one the account holds at its place.
+     */
+    @Test
+    fun a_binned_pair_is_red_until_its_elements_are_moved_then_they_take_the_other_s_value() {
+        val derived = SearchDomain.actionContextPairs(state, action, elements(state).values.toList())
+        val binned = SearchDomain.withoutPair(derived, 0)
+        val red = outcome(state, binned) as PairsOutcome.Problem
+        assertTrue(red.warning.contains("in no context-state"))
+        assertTrue(red.explanation.contains("nothing of the change is written"))
+        val moved = SearchDomain.withPairValues(binned, 1, listOf(key("b"), key("a"), key("c")))
+        val writes = (outcome(state, moved) as PairsOutcome.Writes).writes
+        var next = state
+        for (w in writes) SearchDomain.addedIntents(next, w.to, w.command, 0L).forEach { next = SchedulerReducer.reduce(next, it) }
+        assertEquals(listOf(30, 30, 30), listOf("a", "b", "c").map { next.tasks.getValue(TaskId(it)).minimumMinutes })
     }
 
     @Test
@@ -65,17 +83,17 @@ class ContextPairsWriteTest {
 
     @Test
     fun a_change_that_makes_no_sense_writes_nothing_and_says_why() {
-        val inNone = listOf(ContextPair(listOf(key("a"), key("c")), true), ContextPair(null, false), ContextPair(emptyList(), true))
+        val inNone = listOf(ContextPair(listOf(key("a"), key("c")), true), ContextPair(emptyList(), true))
         assertTrue((outcome(state, inNone) as PairsOutcome.Problem).warning.contains("in no context-state"))
-        val inTwo = listOf(ContextPair(listOf(key("a"), key("c"), key("b")), true), ContextPair(null, false), ContextPair(listOf(key("b")), true))
+        val inTwo = listOf(ContextPair(listOf(key("a"), key("c"), key("b")), true), ContextPair(listOf(key("b")), true))
         assertTrue((outcome(state, inTwo) as PairsOutcome.Problem).warning.contains("in two"))
         val noState = listOf(ContextPair(listOf(key("a"), key("c")), true), ContextPair(listOf(key("b")), false))
         assertTrue((outcome(state, noState) as PairsOutcome.Problem).warning.contains("cannot have no state"))
-        val foreign = listOf(ContextPair(listOf(key("a"), key("c"), "Alarm/x"), true), ContextPair(null, false), ContextPair(listOf(key("b")), true))
+        val foreign = listOf(ContextPair(listOf(key("a"), key("c"), "Alarm/x"), true), ContextPair(listOf(key("b")), true))
         assertTrue((outcome(state, foreign) as PairsOutcome.Problem).warning.contains("not tasks") ||
             (outcome(state, foreign) as PairsOutcome.Problem).warning.contains("not task"))
         // A new pair gathering a (45) and b (30): no state of its own to give either.
-        val mixed = listOf(ContextPair(listOf(key("c")), true), ContextPair(null, false), ContextPair(emptyList(), true), ContextPair(listOf(key("a"), key("b")), true))
+        val mixed = listOf(ContextPair(listOf(key("c")), true), ContextPair(emptyList(), true), ContextPair(listOf(key("a"), key("b")), true))
         assertTrue((outcome(state, mixed) as PairsOutcome.Problem).warning.contains("different states"))
     }
 

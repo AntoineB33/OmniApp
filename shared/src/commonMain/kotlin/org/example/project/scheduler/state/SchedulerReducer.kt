@@ -696,9 +696,12 @@ object SchedulerReducer {
                 val next = org.example.project.scheduler.domain.MdDomain.withLinksFollowingRenames(state.mdElements, changed)
                 if (state.mdElements == next) state else commitDelta(state, MdElementsDelta(state.mdElements, next))
             }
-            is SchedulerIntent.SetPresenceEvolutions ->
-                if (state.presenceEvolutions == intent.entries) state
-                else commitDelta(state, PresenceEvolutionsDelta(state.presenceEvolutions, intent.entries, intent.editKey))
+            // User 2026-12-09: an incoherent goal keeps the version the schedulers read in its place (FormulaCoherence.withAppliedVersions).
+            is SchedulerIntent.SetPresenceEvolutions -> {
+                val entries = org.example.project.scheduler.domain.FormulaCoherence.withAppliedVersions(state, intent.entries)
+                if (state.presenceEvolutions == entries) state
+                else commitDelta(state, PresenceEvolutionsDelta(state.presenceEvolutions, entries, intent.editKey))
+            }
             is SchedulerIntent.SetWorkplaceSetups ->
                 if (state.workplaceSetups == intent.entries) state
                 else commitDelta(state, WorkplaceSetupsDelta(state.workplaceSetups, intent.entries, intent.editKey))

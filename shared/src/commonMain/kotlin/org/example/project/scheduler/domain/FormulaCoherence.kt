@@ -73,6 +73,55 @@ object FormulaCoherence {
      */
     fun ignoredEvolutions(state: SchedulerState): Set<String> = ignoredOf(state).evolutions
 
+    /**
+     * User 2026-12-09 (*"As long as this parent row is red, the element-value before it is red are still applied. Before, I
+     * wanted the schedulers to ignore an optimization problem when there is an error in the element-value pairs. I take
+     * this back."*): **the goals [next] as an edit of [state]'s writes them** — each incoherent one keeps the version the
+     * schedulers read in its place ([PresenceEvolution.applied]): the one it had before, when that one was coherent (this
+     * edit made it incoherent — its own change, or another goal's it adds up with); the one it kept, when it already was
+     * incoherent; none, when it is new. A coherent one keeps none. The one place an applied version is set.
+     */
+    fun withAppliedVersions(state: SchedulerState, next: List<PresenceEvolution>): List<PresenceEvolution> {
+        val before = state.presenceEvolutions.associateBy { it.id }
+        val stripped = next.map { it.copy(applied = before[it.id]?.applied) }
+        val wasIgnored = ignoredEvolutions(state)
+        val nowIgnored = ignoredEvolutions(state.copy(presenceEvolutions = stripped))
+        return stripped.map { e ->
+            val old = before[e.id]
+            when {
+                e.id !in nowIgnored -> e.copy(applied = null)
+                old == null -> e.copy(applied = null)
+                e.id in wasIgnored -> e.copy(applied = old.applied)
+                else -> e.copy(applied = old.copy(applied = null))
+            }
+        }
+    }
+
+    private class Read(val evolutions: Any, val tasks: Any, val cells: Any, val state: SchedulerState, val ignored: Set<String>)
+
+    private var read: Read? = null
+
+    /**
+     * User 2026-12-09: **[state] as the schedulers read its goals** — each incoherent goal replaced by the version kept in
+     * its place ([PresenceEvolution.applied]); one with none (new, or made incoherent by no edit of the goals: a task
+     * moved) is then ignored as before ([ignoredEvolutions] of what this returns). [state] itself while every goal is
+     * coherent. The one funnel of [PresenceEvolutions.adjust] and [PresenceEvolutions.minimumAt].
+     */
+    fun read(state: SchedulerState): SchedulerState = readOf(state)?.state ?: state
+
+    /** What is still ignored of [read]'s answer: an incoherent goal with no version kept, or whose kept one is incoherent too. */
+    fun readIgnored(state: SchedulerState): Set<String> = readOf(state)?.ignored ?: ignoredEvolutions(state)
+
+    /** [read]'s answer and what it ignores, built once per goals, tasks and cells — never [problems] twice a tick. */
+    private fun readOf(state: SchedulerState): Read? {
+        val ignored = ignoredEvolutions(state)
+        if (ignored.isEmpty() || state.presenceEvolutions.none { it.id in ignored && it.applied != null }) return null
+        read?.let { if (it.evolutions === state.presenceEvolutions && it.tasks === state.tasks && it.cells === state.cells) return it }
+        val swapped = state.copy(presenceEvolutions = state.presenceEvolutions.map { e -> if (e.id in ignored) e.applied?.copy(id = e.id) ?: e else e })
+        val still = compute(swapped, TimeZone.currentSystemDefault()).flatMapTo(HashSet()) { it.evolutionIds }
+        return Read(state.presenceEvolutions, state.tasks, state.cells, swapped, still).also { read = it }
+    }
+
     /** Whether the minimum formula an older build wrote on [taskId] is incoherent, so ignored ([ignoredEvolutions]'s rule). */
     fun ignoresLegacyMinimum(state: SchedulerState, taskId: TaskId): Boolean = taskId in ignoredOf(state).legacyMinimums
 

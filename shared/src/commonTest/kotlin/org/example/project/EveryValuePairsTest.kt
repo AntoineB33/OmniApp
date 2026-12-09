@@ -35,13 +35,12 @@ class EveryValuePairsTest {
     private fun keys(vararg ids: String) = ids.map { SearchDomain.taskKey(TaskId(it)) }.toSet()
 
     @Test
-    fun the_asked_element_s_pair_comes_first_then_no_state_then_the_rest() {
+    fun the_asked_element_s_pair_comes_first_then_the_rest() {
         val state = account("a" to 45, "b" to 30, "c" to 45)
         val pairs = SearchDomain.actionContextPairs(state, AddedAction.TaskMinimumTime, tasks(state), first = keys("b"))
         assertEquals(keys("b"), pairs[0].keys!!.toSet())
-        assertEquals(ContextPair(null, stated = false), pairs[1])
-        assertEquals(keys("a", "c"), pairs[2].keys!!.toSet())
-        assertEquals(3, pairs.size)
+        assertEquals(keys("a", "c"), pairs[1].keys!!.toSet())
+        assertEquals(2, pairs.size)
     }
 
     @Test

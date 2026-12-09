@@ -7,6 +7,28 @@ Newest first within each section.
 
 ---
 
+### No "no state" pair; red rows explain themselves; 🗑 and + on pairs; an incoherent goal is read as it was — 2026-12-09
+
+User: *"This is a variable specific to timer elements, right? If one of the element selector row the user adds elements
+that are not timers, the parent row of those pairs of element-value should be red with an error message and a text
+explaining the problem in an info bubble when hovering over this red row. As long as this parent row is red, the
+element-value before it is red are still applied. Before, I wanted the schedulers to ignore an optimization problem when
+there is an error in the element-value pairs. I take this back. There should be a bin button for every pair, and a +
+button to add a new pair."*
+
+- **No "no state" pair** over the elements of other kinds (replacing rule 2026-11-26's): one put in a pair turns the row
+  red; the account's every element is listed only for "Parents" and "Notes".
+- **A red row explains itself in an info bubble over the whole row** (`PairsOutcome.Problem.explanation`,
+  `ActionListRow.warningInfo`): why, and that nothing is written while it is red.
+- **A + at the end of the row listing pairs, a 🗑 at the end of each pair** (`withoutPair`: kept at its place, drawn no
+  more, so the later pairs keep their values).
+- **An incoherent goal is read as it was before the edit that made it incoherent** (replacing 2026-12-05's "ignored"):
+  `PresenceEvolution.applied`, set by `FormulaCoherence.withAppliedVersions` from `SetPresenceEvolutions`, read by the
+  schedulers through `FormulaCoherence.read`. A goal with no coherent version before (new, or made incoherent by a task
+  moved) is still not read. **Stored shape:** a new optional field on a goal (`PersistedPresenceEvolution.applied`,
+  default none), synced with it; an older payload decodes with none; no SQLite or Supabase migration.
+- The timers walk no longer starts T first (`NewUserWalksTest.timers_created_today_run_from_one_timer_s_row`).
+
 ### Every scenario of "every element's value": a run is a value, elements are dated at creation — 2026-12-09
 
 User walk: *"run every timer created earlier that day"* from a window whose added elements stay as they are; then

@@ -382,6 +382,37 @@ class PresenceRatioFormulaTest {
         assertTrue(category in ElementTree.parentsOf(withCategory, key))
     }
 
+    /**
+     * User 2026-12-09 (*"As long as this parent row is red, the element-value before it is red are still applied. Before, I
+     * wanted the schedulers to ignore an optimization problem when there is an error in the element-value pairs. I take
+     * this back."*): A at 30 % and B at 40 % of P, then B set to 80 % (110 %): both goals are red, and the schedulers read
+     * them as they were — A 30 %, B 40 % — until it is fixed; the version kept survives the store and an undo.
+     */
+    @Test
+    fun an_edit_making_goals_incoherent_leaves_them_read_as_they_were() {
+        val s0 = account()
+        val coherent = with(s0, evo("e1", listOf(id(s0, "A")), "0.3"), evo("e2", listOf(id(s0, "B")), "0.4"))
+        assertTrue(FormulaCoherence.problems(coherent, utc).isEmpty())
+        val red = SchedulerReducer.reduce(coherent, SchedulerIntent.SetPresenceEvolutions(coherent.presenceEvolutions.map { if (it.id == "e2") it.copy(formula = "0.8") else it }))
+        assertEquals(setOf("e1", "e2"), FormulaCoherence.ignoredEvolutions(red), "both red")
+        assertEquals(mapOf("e1" to "0.3", "e2" to "0.4"), red.presenceEvolutions.associate { it.id to it.applied?.formula })
+        assertEquals(emptySet(), FormulaCoherence.readIgnored(red), "none ignored: each read as it was")
+        for (t in listOf("A", "B", "Q")) assertEquals(share(coherent, t), share(red, t), 1e-12)
+        // A second red edit keeps the version before the first one.
+        val redder = SchedulerReducer.reduce(red, SchedulerIntent.SetPresenceEvolutions(red.presenceEvolutions.map { if (it.id == "e2") it.copy(formula = "0.9") else it }))
+        assertEquals("0.4", redder.presenceEvolutions.single { it.id == "e2" }.applied?.formula)
+        // Kept in the store; an older payload's goal has none.
+        assertEquals(redder.presenceEvolutions, SchedulerStateCodec.decode(SchedulerStateCodec.encode(redder))!!.presenceEvolutions)
+        assertTrue(SchedulerStateCodec.decode(SchedulerStateCodec.encode(coherent))!!.presenceEvolutions.all { it.applied == null })
+        // Fixed: read as it is, nothing kept.
+        val fixed = SchedulerReducer.reduce(redder, SchedulerIntent.SetPresenceEvolutions(redder.presenceEvolutions.map { if (it.id == "e2") it.copy(formula = "0.6") else it }))
+        assertTrue(fixed.presenceEvolutions.all { it.applied == null })
+        assertEquals(share(fixed, "P") * 0.6, share(fixed, "B"), 1e-12)
+        // A new goal incoherent from the start has nothing before it: not read, as before.
+        val fresh = with(s0, evo("n1", listOf(id(s0, "A")), "0.7"), evo("n2", listOf(id(s0, "B")), "0.7"))
+        assertEquals(setOf("n1", "n2"), FormulaCoherence.readIgnored(fresh))
+    }
+
     @Test
     fun an_evolution_is_a_rule_one_undo_and_survives_the_store_and_older_payloads() {
         val s0 = account()

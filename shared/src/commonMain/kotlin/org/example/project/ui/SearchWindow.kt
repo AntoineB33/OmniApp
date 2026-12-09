@@ -2315,6 +2315,7 @@ fun SearchWindow(
                                             ),
                                             depth = actionRow.depth,
                                             warning = actionRow.warning,
+                                            warningInfo = actionRow.warningInfo,
                                             // User 2026-11-26: a row that is its field ("context", "states") draws it on itself.
                                             trailing = if (inlineRow) { { actionRows.content(actionRow) } } else actionRows.trailingOf(actionRow),
                                             trailingFills = inlineRow,
@@ -5297,6 +5298,8 @@ internal fun ItemResultRow(
     depth: Int = 0,
     /** User rule 2026-11-26: what is wrong with what the row holds ([SearchDomain.ActionListRow.warning]): drawn red, said. */
     warning: String? = null,
+    /** User 2026-12-09: why, at length: the info bubble of the whole red row ([SearchDomain.ActionListRow.warningInfo]). */
+    warningInfo: String? = null,
     /**
      * User 2026-11-26 (*"Put the contexts selector field after 'context', instead of having to expand"*): a control drawn on
      * the row after its name, taking the rest of its width — a row that is its field has no arrow.
@@ -5330,6 +5333,8 @@ internal fun ItemResultRow(
     val currentOnSelect by rememberUpdatedState(onSelect)
     val currentOnSecondarySelect by rememberUpdatedState(onSecondarySelect)
     val currentOnDoubleClick by rememberUpdatedState(onDoubleClick)
+    // User 2026-12-09: a red row explains itself in an info bubble, wherever the pointer rests on it.
+    InfoHint(text = warningInfo) {
     Box(
         // User rule 2026-11-15: a row under an open one has its RECTANGLE moved right, not only what is in it —
         // the indent stands outside the row's background and selection outline, as a task cell's does.
@@ -5441,7 +5446,8 @@ internal fun ItemResultRow(
                 // User 2026-11-27: the element's description is its name's info bubble on every row that names it
                 // ([SearchDomain.descriptionOf]) — the ▾ tree's rows had it, the result list's did not.
                 InfoHint(
-                    text = SearchDomain.descriptionOf(item),
+                    // A red row says why instead (one bubble at a time).
+                    text = if (warningInfo != null) null else SearchDomain.descriptionOf(item),
                     modifier = if (nameWidth != null) Modifier.width(nameWidth) else Modifier.weight(1f, fill = false),
                 ) {
                     Column {
@@ -5513,6 +5519,7 @@ internal fun ItemResultRow(
             ),
             atPointer = LocalRowMenusAtPointer.current,
         )
+    }
     }
 }
 

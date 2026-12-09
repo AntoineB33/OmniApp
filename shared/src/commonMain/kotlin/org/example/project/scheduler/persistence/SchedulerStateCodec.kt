@@ -2536,13 +2536,18 @@ private data class PersistedPresenceEvolution(
     val formula: String = "",
     /** New 2026-11-20: what it sets ([org.example.project.scheduler.domain.EvolutionTarget]); absent = a presence ratio target. */
     val target: String = "Presence",
+    /** New 2026-12-09: the version the schedulers read while this one is incoherent; absent = none (an older build's). */
+    val applied: PersistedPresenceEvolution? = null,
 )
 
 @Serializable
 private data class PersistedEvolutionPeriod(val from: Long? = null, val until: Long? = null)
 
 private fun org.example.project.scheduler.domain.PresenceEvolution.toPersisted(): PersistedPresenceEvolution =
-    PersistedPresenceEvolution(id, taskIds.map { it.value }, relativeTask?.value, parentDistance, periods.map { PersistedEvolutionPeriod(it.fromMillis, it.untilMillis) }, formula, target.name)
+    PersistedPresenceEvolution(
+        id, taskIds.map { it.value }, relativeTask?.value, parentDistance, periods.map { PersistedEvolutionPeriod(it.fromMillis, it.untilMillis) },
+        formula, target.name, applied?.toPersisted(),
+    )
 
 private fun PersistedPresenceEvolution.toPresenceEvolution(): org.example.project.scheduler.domain.PresenceEvolution =
     org.example.project.scheduler.domain.PresenceEvolution(
@@ -2554,6 +2559,8 @@ private fun PersistedPresenceEvolution.toPresenceEvolution(): org.example.projec
         formula = formula,
         target = org.example.project.scheduler.domain.EvolutionTarget.entries.firstOrNull { it.name == target }
             ?: org.example.project.scheduler.domain.EvolutionTarget.Presence,
+        // A version read in its place is one level deep: its own never has one.
+        applied = applied?.toPresenceEvolution()?.copy(applied = null),
     )
 
 /** User rule 2026-11-25: a context's default as the user changed it ([org.example.project.scheduler.domain.ContextDefault]). */
