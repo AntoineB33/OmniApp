@@ -103,7 +103,7 @@ object UserRules {
             val kept = state.userRules.lines().map { it.trim() }.toSet()
             for (t in totals) {
                 if (t.line.trim() in kept) continue
-                val most = TimeTotals.mostReachable(state, t, nowMillis) ?: continue
+                val most = TimeTotals.mostReachable(state.copy(userRules = text), t, nowMillis) ?: continue
                 return "These rules are refused: at most ${TimeTotals.formatDuration(most)} of ${t.elements.joinToString(" or ")} " +
                     "can still be had before its end, not ${TimeTotals.formatDuration(t.amountMillis)}."
             }

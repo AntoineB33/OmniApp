@@ -7,6 +7,26 @@ Newest first within each section.
 
 ---
 
+### `≫` is strict; an impossible total is refused against when its tasks may run — 2026-12-09
+
+User: *"I want docs\scheduler\ to be fully satisfied, and having a scheduler as efficient as possible when using the
+app, where such constraint customization is frequent."* Three gaps closed:
+
+- **The score is a list of tiers compared in order** (`Scores`, `ScoreModel.tierCount`): `goals: G₁ ≫ G₂` makes G₂ only
+  a tie-breaker of G₁, as the requirements say — it was a factor of 1000 per tier. Every pass compares tier by tier
+  (rollout, lookahead, seeds, improver, exhaustive search with a tier-wise lower bound, platform solver, instant
+  schedule). With no goals line the score has one tier: the same number and comparison as before.
+- **A total added is refused against the plan's own reading of when its tasks may run** (`SchedulerDomain.quantityMost`,
+  `ScoreModel.quantityMost`): sleep, a period barring them all and another task's pre-placed block taken off. It was
+  wall time.
+- **A total keeps raising its tasks' target over the stretch behind the line** (`ScoreModel.raiseBehind`): the time it
+  took is no surplus after it. A total past its end stays for this alone (inert as a constraint, the plan's repetition
+  still reused) until the 90-day lookback drops it.
+
+Measured (`PerfBenchmarkTest`): a 168 h fill 130 ms plain, 126 ms with goals in three tiers and a total; the rules
+check, refusal included, 1.7 ms. `PlanTask.goalWeight` became `goalTier` (not stored). No stored shape changed; no
+migration.
+
 ### A total of time is a constraint of the search itself, in both schedulers — 2026-12-09
 
 User: *"It would be great if I have ultra-optimized schedulers even if I want to add the constraint that some tasks

@@ -136,7 +136,9 @@ object TimeTotals {
         if (state.userRules.isBlank()) return emptyList()
         val totals = runCatching { totalsOf(state.userRules, tz) }.getOrDefault(emptyList())
         return totals.mapNotNull { total ->
-            if (total.toMillis <= nowMillis) return@mapNotNull null
+            // A stretch past is kept as long as the lag replays it (§ *Quantities by a date*: it keeps raising the target
+            // there, so the time it took is no surplus); it constrains nothing any more ([ScoreModel.raiseBehind]).
+            if (total.toMillis <= nowMillis - SchedulerDomain.SCHEDULE_PAST_LOOKBACK_CAP_MILLIS) return@mapNotNull null
             val members = memberTasks(state, total).filterTo(LinkedHashSet()) { SchedulerDomain.isLeafTask(state, it) }
             if (members.isEmpty()) return@mapNotNull null
             val until = minOf(nowMillis, total.toMillis)
@@ -150,18 +152,15 @@ object TimeTotals {
 
     /**
      * `docs/scheduler/scheduler_requirements.md`: *"A set of rules that is impossible to satisfy is refused."* The most
-     * [total] can still have at [nowMillis] — what was lived in its stretch, and all of its stretch ahead — when that is
-     * less than it asks; null when it can be met (or its stretch is past: kept already).
+     * [total] of [state]'s rules can still have at [nowMillis] — what was lived in its stretch, and every stretch ahead
+     * where one of its tasks may run as the plan sees it ([SchedulerDomain.quantityMost]) — when that is less than it
+     * asks; null when it can be met (or its stretch is past: kept already).
      */
-    fun mostReachable(state: SchedulerState, total: Total, nowMillis: Long): Long? {
+    fun mostReachable(state: SchedulerState, total: Total, nowMillis: Long, tz: TimeZone = TimeZone.currentSystemDefault()): Long? {
         if (total.toMillis <= nowMillis) return null
-        val members = memberTasks(state, total)
-        val until = minOf(nowMillis, total.toMillis)
-        val lived = union(
-            state.panels.filter { it.taskId in members && it.startEpochMillis < until && it.endEpochMillis > total.fromMillis }
-                .map { maxOf(it.startEpochMillis, total.fromMillis) to minOf(it.endEpochMillis, until) },
-        ).sumOf { (it.second - it.first).coerceAtLeast(0L) }
-        val most = lived + (total.toMillis - maxOf(nowMillis, total.fromMillis)).coerceAtLeast(0L)
+        val most = SchedulerDomain.quantityMost(state, nowMillis, tz)
+            .firstOrNull { (q, _) -> q.fromMillis == total.fromMillis && q.toMillis == total.toMillis && q.amountMillis == total.amountMillis }
+            ?.second ?: return null
         return most.takeIf { it < total.amountMillis }
     }
 }

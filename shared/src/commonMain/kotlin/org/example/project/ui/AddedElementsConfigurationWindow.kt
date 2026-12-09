@@ -3932,8 +3932,8 @@ private fun GoalForm(state: SchedulerState, elements: List<String>, run: (Search
                 Text(
                     (if (goal.maximize) "more of " else "less of ") + goal.elements.joinToString(" or ") +
                         when {
-                            goal.weight > 1.0 -> ", more than the percentages"
-                            goal.weight < 1.0 -> ", only to break a tie"
+                            goal.tier > 0 -> ", more than the percentages"
+                            goal.tier < 0 -> ", only to break a tie"
                             else -> ", as much as the percentages"
                         },
                     style = MaterialTheme.typography.bodySmall,

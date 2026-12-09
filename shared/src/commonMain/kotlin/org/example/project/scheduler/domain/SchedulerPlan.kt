@@ -33,11 +33,12 @@ data class PlanTask(
      */
     val credits: Map<TaskId, Double> = emptyMap(),
     /**
-     * `docs/scheduler_score.md` § *The user's goals* ([UserGoals]): the weight of a goal of the user's rules on this
-     * task — its presence scored against a target of 0, or with [goalMaximize] its absence against 1 where it may run.
-     * 0: none, and the score is the one it always was.
+     * `docs/scheduler_score.md` § *The user's goals* ([UserGoals]): the tier of a goal of the user's rules on this task,
+     * counted from the tier `PresenceRatios` stands in (1: the tier before it, 0: its own, -1: the one after) — its
+     * presence scored against a target of 0, or with [goalMaximize] its absence against 1 where it may run. Null: none,
+     * and the score is the one it always was.
      */
-    val goalWeight: Double = 0.0,
+    val goalTier: Int? = null,
     val goalMaximize: Boolean = false,
 ) {
     /** This task's multiplier inside a period of [kind]; see [PeriodKinds.resilienceFor]. */

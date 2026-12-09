@@ -68,6 +68,8 @@ class ScheduleOptimizer(
         val cost: Double,
         val certified: Boolean,
         val report: SearchReport = SearchReport(certified = certified),
+        /** The score tier by tier ([Scores]); [cost] is its presence tier, for the reports. */
+        val score: DoubleArray = doubleArrayOf(cost),
     )
 
     private val maxMinimum: Double = (model.minimum.maxOrNull() ?: 0.0).coerceAtLeast(ScoreModel.MIN_WINDOW_MILLIS)
@@ -179,53 +181,52 @@ class ScheduleOptimizer(
      * share of the score to the window end if nothing serves it, plus the lower bound past it.
      */
     private inner class Frame(val start: ScoreCursor, val windowEnd: Double) {
-        val baseline = DoubleArray(model.n)
-
-        init {
-            for (i in 0 until model.n) {
-                val c = start.copy()
-                model.advance(c, i, windowEnd, served = false)
-                baseline[i] = c.cost + model.lowerBound(i, c.lag[i], windowEnd, windowEnd + windowMillis, c.originU)
-            }
+        /** Each task's score, tier by tier, if nothing serves it to the window end — the lower bound past it added. */
+        val baseline: Array<DoubleArray> = Array(model.n) { i ->
+            val c = start.copy()
+            model.advance(c, i, windowEnd, served = false)
+            model.scoreWith(c, model.lowerBound(i, c.lag[i], windowEnd, windowEnd + windowMillis, c.originU))
         }
 
         /** The value of [trial] (disposable: it is advanced to the window end): its score minus the baselines. */
-        fun value(trial: ScoreCursor): Double {
+        fun value(trial: ScoreCursor): DoubleArray {
             if (trial.u < windowEnd - ScoreModel.EPS) rollout(trial, windowEnd)
             val touched = BooleanArray(model.n)
             for (i in 0 until model.n) if (trial.lagU[i] > start.u + ScoreModel.EPS) touched[i] = true
             for (i in 0 until model.n) if (touched[i]) model.advance(trial, i, windowEnd, served = false)
-            var v = trial.cost
+            val v = model.scoreOf(trial)
             for (i in 0 until model.n) {
                 if (!touched[i]) continue
-                v += model.lowerBound(i, trial.lag[i], windowEnd, windowEnd + windowMillis, trial.originU) - baseline[i]
+                v[model.presenceTier] += model.lowerBound(i, trial.lag[i], windowEnd, windowEnd + windowMillis, trial.originU)
+                val b = baseline[i]
+                for (t in v.indices) v[t] -= b[t]
             }
             return v
         }
 
         /** The best value reachable from [c] trying every next run [depth] levels deep (beam of [BEAM]). */
-        fun best(c: ScoreCursor, depth: Int): Double {
+        fun best(c: ScoreCursor, depth: Int): DoubleArray {
             var best = value(c.copy())
             if (depth <= 0 || c.u >= windowEnd - ScoreModel.EPS) return best
             val fixed = model.fixedAt(c.u)
             if (fixed >= 0) {
                 val next = c.copy()
                 model.serve(next, fixed, minOf(windowEnd, model.fixedEnd(c.u)))
-                return minOf(best, best(next, depth))
+                return Scores.min(best, best(next, depth))
             }
-            val trials = ArrayList<Pair<ScoreCursor, Double>>()
+            val trials = ArrayList<Pair<ScoreCursor, DoubleArray>>()
             for (j in model.choicesAt(c)) {
                 for (d in lengthsFor(c, j, windowEnd)) {
                     val next = c.copy()
                     model.serve(next, j, c.u + d)
                     val v = value(next.copy())
                     trials += next to v
-                    if (better(v, best)) best = v
+                    if (Scores.better(v, best)) best = v
                 }
             }
             if (depth > 1) {
-                trials.sortBy { it.second }
-                for (k in 0 until minOf(BEAM, trials.size)) best = minOf(best, best(trials[k].first, depth - 1))
+                trials.sortWith { a, b -> Scores.ORDER.compare(a.second, b.second) }
+                for (k in 0 until minOf(BEAM, trials.size)) best = Scores.min(best, best(trials[k].first, depth - 1))
             }
             return best
         }
@@ -240,7 +241,8 @@ class ScheduleOptimizer(
     class Evaluation(
         val candidates: List<Int>,
         val lengths: DoubleArray,
-        val values: DoubleArray,
+        /** Each candidate's best value, tier by tier ([Scores]); null where it may not start. */
+        val values: Array<DoubleArray?>,
         val fixed: Int = -1,
         val fixedLength: Double = 0.0,
     ) {
@@ -252,9 +254,9 @@ class ScheduleOptimizer(
             val allowed = firstOptions(candidates, forced, refused, among)
             var best = -1
             for ((k, j) in candidates.withIndex()) {
-                if (values[k] == Double.POSITIVE_INFINITY) continue
+                val v = values[k] ?: continue
                 if (j !in allowed) continue
-                if (best < 0 || better(values[k], values[best])) best = k
+                if (best < 0 || Scores.better(v, values[best])) best = k
             }
             return best
         }
@@ -266,8 +268,8 @@ class ScheduleOptimizer(
         fun alternativeTo(scheduled: Int): Int {
             var best = -1
             for ((k, j) in candidates.withIndex()) {
-                if (j == scheduled || j == ScoreModel.IDLE || values[k] == Double.POSITIVE_INFINITY) continue
-                if (best < 0 || better(values[k], values[best])) best = k
+                if (j == scheduled || j == ScoreModel.IDLE || values[k] == null) continue
+                if (best < 0 || Scores.better(values[k]!!, values[best])) best = k
             }
             return if (best < 0) -1 else candidates[best]
         }
@@ -279,7 +281,7 @@ class ScheduleOptimizer(
         if (u >= untilU - ScoreModel.EPS) return null
         val fixed = model.fixedAt(u)
         if (fixed >= 0) {
-            return Evaluation(emptyList(), DoubleArray(0), DoubleArray(0), fixed, minOf(untilU, model.fixedEnd(u)) - u)
+            return Evaluation(emptyList(), DoubleArray(0), emptyArray(), fixed, minOf(untilU, model.fixedEnd(u)) - u)
         }
         val candidates = model.choicesAt(at)
         if (candidates.isEmpty()) return null
@@ -288,7 +290,7 @@ class ScheduleOptimizer(
         val start = model.rebase(at)
         val frame = Frame(start, minOf(model.uEnd, u + windowMillis).coerceAtLeast(u + ScoreModel.EPS))
         val limitU = minOf(untilU, frame.windowEnd)
-        class Trial(val k: Int, val length: Double, val after: ScoreCursor, var value: Double)
+        class Trial(val k: Int, val length: Double, val after: ScoreCursor, var value: DoubleArray)
         val trials = ArrayList<Trial>()
         for ((k, j) in candidates.withIndex()) {
             for (d in lengthsFor(start, j, limitU)) {
@@ -298,13 +300,13 @@ class ScheduleOptimizer(
             }
         }
         if (depth > 1) {
-            val order = trials.sortedBy { it.value }
-            for (t in order.take(BEAM)) t.value = minOf(t.value, frame.best(t.after, depth - 1))
+            val order = trials.sortedWith { a, b -> Scores.ORDER.compare(a.value, b.value) }
+            for (t in order.take(BEAM)) t.value = Scores.min(t.value, frame.best(t.after, depth - 1))
         }
         val lengths = DoubleArray(candidates.size)
-        val values = DoubleArray(candidates.size) { Double.POSITIVE_INFINITY }
+        val values = arrayOfNulls<DoubleArray>(candidates.size)
         for (t in trials) {
-            if (better(t.value, values[t.k])) {
+            if (Scores.better(t.value, values[t.k])) {
                 values[t.k] = t.value
                 lengths[t.k] = t.length
             }
@@ -333,19 +335,19 @@ class ScheduleOptimizer(
         val built = construct(start, untilU, forcedFirst, refusedFirst, firstAmong, budget = budget)
         // Pass 2, then pass 3 on the best [IMPROVED_CANDIDATES] of them: a seed that scores worse as it stands can be
         // the better one improved (the rule engine's continuation against the plan on screen, `RuleEngineShadowTest`).
-        val candidates = ArrayList<Pair<List<Run>, Double>>()
-        candidates.add(built to score(start, built))
+        val candidates = ArrayList<Pair<List<Run>, DoubleArray>>()
+        candidates.add(built to scoreOf(start, built))
         for (seed in seeds) {
             val completed =
                 complete(start, seed, untilU, forcedFirst, refusedFirst, firstAmong, built, budget) ?: continue
-            candidates.add(completed to score(start, completed))
+            candidates.add(completed to scoreOf(start, completed))
         }
         var runs = built
-        var cost = Double.NaN
-        for ((k, cand) in candidates.withIndex().sortedWith { a, b -> if (better(a.value.second, b.value.second)) -1 else if (better(b.value.second, a.value.second)) 1 else a.index.compareTo(b.index) }.take(IMPROVED_CANDIDATES).withIndex()) {
+        var cost: DoubleArray? = null
+        for ((k, cand) in candidates.withIndex().sortedWith { a, b -> Scores.ORDER.compare(a.value.second, b.value.second).let { if (it != 0) it else a.index.compareTo(b.index) } }.take(IMPROVED_CANDIDATES).withIndex()) {
             val improved = improve(start, cand.value.first, untilU, pinFirst, budget)
-            val c = score(start, improved)
-            if (k == 0 || better(c, cost)) {
+            val c = scoreOf(start, improved)
+            if (k == 0 || Scores.better(c, cost)) {
                 runs = improved
                 cost = c
             }
@@ -366,9 +368,9 @@ class ScheduleOptimizer(
             val external = solver
             val exactBudget = if (external == null) budget else budget.share(budget.remainingMillis() * EXACT_SHARE_PERCENT / 100)
             val exact = certify(start, untilU, forcedFirst, refusedFirst, incumbent = runs, budget = exactBudget, firstAmong = firstAmong)
-            if (better(exact.cost, cost)) {
+            if (Scores.better(exact.score, cost)) {
                 runs = exact.runs
-                cost = exact.cost
+                cost = exact.score
             }
             certified = exact.certified
             if (!certified && external != null && !budget.expired()) {
@@ -376,8 +378,8 @@ class ScheduleOptimizer(
                 val checked = proposed?.let { accepted(start, it, untilU, forcedFirst, refusedFirst, firstAmong, runs.firstOrNull()) }
                 if (checked != null) {
                     val polished = improve(start, checked, untilU, pinFirst, budget)
-                    val c = score(start, polished)
-                    if (better(c, cost)) {
+                    val c = scoreOf(start, polished)
+                    if (Scores.better(c, cost)) {
                         runs = polished
                         cost = c
                         solverImproved = true
@@ -391,10 +393,11 @@ class ScheduleOptimizer(
             solverImproved = solverImproved,
             exhausted = extraGranted && !certified,
             searchMillis = if (extraGranted) searchStart.elapsedNow().inWholeMilliseconds else 0L,
-            preSearchCost = if (extraGranted) preSearchCost else Double.NaN,
-            cost = if (extraGranted) cost else Double.NaN,
+            preSearchCost = if (extraGranted) preSearchCost?.get(model.presenceTier) ?: Double.NaN else Double.NaN,
+            cost = if (extraGranted) cost?.get(model.presenceTier) ?: Double.NaN else Double.NaN,
         )
-        return Plan(coalesce(named), cost, certified, report)
+        val final = cost ?: scoreOf(start, runs)
+        return Plan(coalesce(named), final[model.presenceTier], certified, report, final)
     }
 
     private fun improve(
@@ -659,7 +662,7 @@ class ScheduleOptimizer(
         firstAmong: Set<Int> = emptySet(),
     ): Plan {
         val initial = incumbent ?: plan(start, untilU, forcedFirst, refusedFirst, alternatives = false, firstAmong = firstAmong).runs
-        var bestCost = score(start, initial)
+        var bestCost = scoreOf(start, initial)
         var bestRuns: List<Run> = initial
         val timed = !budget.expired()
         var steps = 0L
@@ -671,9 +674,10 @@ class ScheduleOptimizer(
             if (c.u >= untilU - ScoreModel.EPS) {
                 val done = c.copy()
                 model.settle(done)
-                if (better(done.cost, bestCost)) {
+                val doneScore = model.scoreOf(done)
+                if (Scores.better(doneScore, bestCost)) {
                     budget.progressed()
-                    bestCost = done.cost
+                    bestCost = doneScore
                     bestRuns = coalesce(path.toList())
                 }
                 return
@@ -686,7 +690,8 @@ class ScheduleOptimizer(
             }
             val settled = c.copy()
             model.settle(settled)
-            if (settled.cost + model.lowerBound(settled, untilU) >= bestCost * (1.0 - TIE)) return
+            // Every tier only grows from here, the presence's by at least its lower bound: no completion beats the best.
+            if (!Scores.better(model.scoreWith(settled, model.lowerBound(settled, untilU)), bestCost)) return
             val fixed = model.fixedAt(c.u)
             val options = if (fixed >= 0) listOf(fixed) else model.choicesAt(c)
             val allowed = if (first && fixed < 0) firstOptions(options, forcedFirst, refusedFirst, firstAmong) else options
@@ -707,7 +712,7 @@ class ScheduleOptimizer(
             }
         }
         dfs(start.copy(), true)
-        return Plan(bestRuns, bestCost, certified = !exhausted)
+        return Plan(bestRuns, bestCost[model.presenceTier], certified = !exhausted, score = bestCost)
     }
 
     /** Re-score a sequence of runs from [start], every lag integrated to the end of the last run. */
@@ -716,6 +721,14 @@ class ScheduleOptimizer(
         for (r in runs) model.serve(c, r.task, r.toU)
         model.settle(c)
         return c.cost
+    }
+
+    /** [score] tier by tier ([Scores]): what the passes compare. */
+    fun scoreOf(start: ScoreCursor, runs: List<Run>): DoubleArray {
+        val c = start.copy()
+        for (r in runs) model.serve(c, r.task, r.toU)
+        model.settle(c)
+        return model.scoreOf(c)
     }
 
     companion object {

@@ -195,12 +195,12 @@ class UserRulesTest {
         assertEquals("goals: minimize \"Read\" ≫ (PresenceRatios, MinimumTimes, minimize no \"Gym\" or \"Swim\")", second)
         val third = G.lineWith(G.parse(second), listOf("TV"), maximize = false, tier = G.Tier.After)
         val goals = G.parse(third).goals
-        assertEquals(listOf(1000.0, 1.0, 0.001), goals.map { it.weight })
+        assertEquals(listOf(1, 0, -1), goals.map { it.tier })
         assertEquals(listOf(false, true, false), goals.map { it.maximize })
         val withoutGym = G.lineWithout(G.parse(third), goals[1])!!
         assertEquals("goals: minimize \"Read\" ≫ (PresenceRatios, MinimumTimes) ≫ minimize \"TV\"", withoutGym)
         val back = G.lineWithout(G.parse(G.lineWithout(G.parse(withoutGym), G.parse(withoutGym).goals[1])!!), G.parse("goals: minimize \"Read\" ≫ (PresenceRatios, MinimumTimes)").goals[0])
         assertNull(back, "only the default order left: no goals line")
-        assertEquals(1000.0, G.parse("goals: MinimumTimes ≫ PresenceRatios").minimumFactor)
+        assertEquals(1, G.parse("goals: MinimumTimes ≫ PresenceRatios").minimumTier)
     }
 }

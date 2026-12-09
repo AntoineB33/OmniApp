@@ -69,7 +69,7 @@ internal class MipScheduleSolver : ExternalScheduleSolver {
         if (!OrTools.available || incumbent.isEmpty() || model.n < 1) return null
         val scorer = ScheduleOptimizer(model, improveBudget = 0)
         var runs = ScheduleOptimizer.coalesce(incumbent.map { it.copy(alternative = -1) })
-        var cost = scorer.score(start, runs)
+        var cost = scorer.scoreOf(start, runs)
         val maxMinimum = (model.minimum.maxOrNull() ?: 0.0).coerceAtLeast(ScoreModel.MIN_WINDOW_MILLIS)
         val span = (WINDOW_MINIMUMS * maxMinimum).coerceIn(MIN_WINDOW_MILLIS, MAX_WINDOW_MILLIS)
         val floor =
@@ -94,8 +94,8 @@ internal class MipScheduleSolver : ExternalScheduleSolver {
                         windowFloorMillis = if (floor0 <= 0L) took else (0.7 * floor0 + 0.3 * took).toLong()
                     }
                     if (proposal != null) {
-                        val c = scorer.score(start, proposal)
-                        if (ScheduleOptimizer.better(c, cost)) {
+                        val c = scorer.scoreOf(start, proposal)
+                        if (Scores.better(c, cost)) {
                             runs = proposal
                             cost = c
                             changed = true

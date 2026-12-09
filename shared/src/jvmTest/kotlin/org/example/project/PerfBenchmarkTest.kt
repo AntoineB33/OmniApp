@@ -189,6 +189,17 @@ class PerfBenchmarkTest {
             medianNanos(times = 5) {
                 SchedulerDomain.fillSchedule(state, now, tz, horizonMillis = now + 7 * day)
             }
+        // User 2026-12-09: *"a scheduler as efficient as possible when using the app, where such constraint customization
+        // is frequent"* — the same plan with goals in three tiers and a total of time over five days, and the check a
+        // rules edit runs (its refusal reads the plan's own model of when the set may run).
+        val titles = tasks.mapNotNull { state.tasks[it.id]?.title }.filter { it.isNotBlank() }.distinct()
+        val totalLine = org.example.project.scheduler.domain.TimeTotals.lineOf(10 * 3_600_000L, listOf(titles[0]), now, now + 5 * day, tz)
+        val customRules = "goals: minimize \"${titles[1]}\" ≫ (PresenceRatios, MinimumTimes) ≫ minimize no \"${titles[2]}\"\n$totalLine\n"
+        val custom = state.copy(userRules = customRules)
+        rows += "fillSchedule 168h, customized" to
+            medianNanos(times = 5) { SchedulerDomain.fillSchedule(custom, now, tz, horizonMillis = now + 7 * day) }
+        rows += "user rules check, a total added" to
+            medianNanos(times = 5) { org.example.project.scheduler.domain.UserRules.check(state, customRules, now) }
         // A mode flip (user rule 2026-11-18): the instant schedule's policy laid from the line to the plan's front, on
         // the thread the flip is reduced on. At a screen the flip is to the covered class, which only tasks resilient to
         // "no on-screen task" may run in; covered, it is to the at-screen class — a whole week decided.

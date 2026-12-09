@@ -53,8 +53,9 @@ internal class ScheduleImprover(
     fun improve(runs: List<ScheduleOptimizer.Run>): List<ScheduleOptimizer.Run> {
         var segs = runs.map { Seg(it.task, it.fromU, it.toU, fixed = model.fixedAt(it.fromU) >= 0) }
         if (segs.size < 2 && segs.none { !it.fixed }) return runs
-        val taskCost = DoubleArray(model.n) { taskCost(segs, it) }
-        var total = taskCost.sum() + shortfalls(segs)
+        // Each task's term tier by tier ([Scores]): its lag's in the presence's, its goal's in the goal's.
+        val taskCost = Array(model.n) { taskCost(segs, it) }
+        var total = taskCost.fold(shortfalls(segs)) { acc, c -> Scores.plus(acc, c) }
         // § *Quantities by a date* comes before the score: a move that leaves a quantity shorter is never taken, and one
         // that brings it closer is, whatever it costs.
         fun deficitOf(s: List<Seg>) = model.quantityDeficit(start, s.map { Triple(it.task, it.from, it.to) }, untilU)
@@ -68,21 +69,23 @@ internal class ScheduleImprover(
             scored++
             val merged = coalesce(candidate)
             var next = shortfalls(merged)
-            val fresh = DoubleArray(affected.size)
+            val fresh = arrayOfNulls<DoubleArray>(affected.size)
             for (i in 0 until model.n) {
                 val a = affected.indexOf(i)
                 if (a >= 0) {
-                    fresh[a] = taskCost(merged, i)
-                    next += fresh[a]
+                    val c = taskCost(merged, i)
+                    fresh[a] = c
+                    for (t in next.indices) next[t] += c[t]
                 } else {
-                    next += taskCost[i]
+                    val c = taskCost[i]
+                    for (t in next.indices) next[t] += c[t]
                 }
             }
             val nextDeficit = if (model.qCount > 0) deficitOf(merged) else 0.0
             if (nextDeficit > deficit + ScoreModel.EPS) return false
-            if (nextDeficit >= deficit - DEFICIT_TIE_MILLIS && !ScheduleOptimizer.better(next, total)) return false
+            if (nextDeficit >= deficit - DEFICIT_TIE_MILLIS && !Scores.better(next, total)) return false
             deficit = nextDeficit
-            for ((a, i) in affected.withIndex()) if (i >= 0) taskCost[i] = fresh[a]
+            for ((a, i) in affected.withIndex()) if (i >= 0) taskCost[i] = fresh[a]!!
             total = next
             segs = merged
             return true
@@ -181,8 +184,8 @@ internal class ScheduleImprover(
         else (listOf(a, b) + model.creditTargetsOf(a).toList() + model.creditTargetsOf(b).toList()).distinct().toIntArray()
 
     /** Task [i]'s criterion-1 term over the continuation, from the start's lag — its own runs and the runs that serve it. */
-    private fun taskCost(segs: List<Seg>, i: Int): Double {
-        val c = ScoreCursor(start.lag.copyOf(), start.lagU.copyOf(), start.u, start.run, start.runLen, 0.0, start.originU)
+    private fun taskCost(segs: List<Seg>, i: Int): DoubleArray {
+        val c = ScoreCursor(start.lag.copyOf(), start.lagU.copyOf(), start.u, start.run, start.runLen, 0.0, start.originU, tiers = DoubleArray(start.tiers.size))
         for (s in segs) {
             if (s.task == i) {
                 model.advance(c, i, s.from, served = false)
@@ -196,7 +199,7 @@ internal class ScheduleImprover(
             }
         }
         model.advance(c, i, untilU, served = false)
-        return c.cost
+        return model.scoreOf(c)
     }
 
     /**
@@ -204,7 +207,7 @@ internal class ScheduleImprover(
      * when the first run is somebody else's — charged where it ends. The panel still open at [untilU] is not charged,
      * exactly as [ScoreModel.serve] leaves it.
      */
-    private fun shortfalls(segs: List<Seg>): Double {
+    private fun shortfalls(segs: List<Seg>): DoubleArray {
         var acc = 0.0
         var run = start.run
         var runLen = start.runLen
@@ -218,7 +221,8 @@ internal class ScheduleImprover(
             runLen += s.length
             u = s.to
         }
-        return acc
+        // Criterion 2 in its own tier ([ScoreModel.minimumTier]).
+        return DoubleArray(model.tierCount).also { it[model.minimumTier] = acc }
     }
 
     private fun charge(run: Int, runLen: Double, atU: Double): Double {

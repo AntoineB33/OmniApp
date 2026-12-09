@@ -6652,6 +6652,29 @@ object SchedulerDomain {
         return out.sortedWith(compareBy({ it.startMillis }, { it.element }, { it.endMillis }))
     }
 
+    /**
+     * `docs/scheduler/scheduler_requirements.md`: *"A set of rules that is impossible to satisfy is refused."* How far
+     * each total of time of [state]'s rules can go from [nowMillis]: what was lived of it, plus every stretch ahead where
+     * one of its tasks may run as the plan sees it — sleep, a period barring them, another task's pre-placed block taken
+     * off. The fill's own inputs and model, with no search ([ScheduleFill.quantityMost]). The environment is built to
+     * [QUANTITY_MOST_HORIZON_MILLIS] at most; past it every instant counts (a bound that never refuses wrongly).
+     */
+    fun quantityMost(state: SchedulerState, nowMillis: Long, timeZone: TimeZone = TimeZone.currentSystemDefault()): List<Pair<PlanQuantity, Long>> {
+        val quantities = TimeTotals.quantitiesOf(state, nowMillis, timeZone)
+        if (quantities.isEmpty()) return emptyList()
+        val horizon = minOf(quantities.maxOf { it.toMillis }, nowMillis + QUANTITY_MOST_HORIZON_MILLIS).coerceAtLeast(nowMillis + 1)
+        var out: List<Pair<PlanQuantity, Long>>? = null
+        fillScheduleUninstrumented(
+            state, nowMillis, timeZone, liveRest = null, noScreenEvidence = emptyList(), horizonMillis = horizon,
+            keepExistingUntilMillis = null, tpMode = DynamicPeriods.MODE_AT_SCREEN, repeatBeyondMillis = horizon,
+            lineBranches = false, quantityMostSink = { out = it },
+        )
+        return out ?: quantities.map { it to it.servedMillis + (it.toMillis - maxOf(nowMillis, it.fromMillis)).coerceAtLeast(0L) }
+    }
+
+    /** How far ahead [quantityMost] builds the environment: two weeks; past it every instant counts. */
+    const val QUANTITY_MOST_HORIZON_MILLIS: Long = 14L * 24 * 60 * 60 * 1000
+
     private fun fillScheduleUninstrumented(
         stateIn: SchedulerState,
         nowMillis: Long,
@@ -6679,6 +6702,8 @@ object SchedulerDomain {
         lineBranches: Boolean = true,
         /** The runs the last pass planned, for the user's rules to read ([UserRules]); empty on the first. */
         userRulesPlanned: List<TaskPanel> = emptyList(),
+        /** Only how far each total of time can go ([quantityMost]): handed here, and the fill searches nothing. */
+        quantityMostSink: ((List<Pair<PlanQuantity, Long>>) -> Unit)? = null,
     ): List<TaskPanel> {
         val horizon = maxOf(horizonMillis, nowMillis)
         // `docs/scheduler/scheduler_requirements.md`: the pre-placed tasks and restrictive periods can be in infinite patterns.
@@ -7031,8 +7056,7 @@ object SchedulerDomain {
             else planInForce(state, nowMillis)
         val seeds = (listOf(previousPlan) + extraSeeds).filter { it.isNotEmpty() }
 
-        val filled =
-            ScheduleFill.run(
+        val fillInput =
                 ScheduleFill.Input(
                     startMillis = startMillis,
                     horizonMillis = horizon,
@@ -7052,12 +7076,19 @@ object SchedulerDomain {
                     budget = searchBudget,
                     ruleStates = timeline,
                     unrollOnly = unrollOnly,
-                    minimumWeight = UserGoals.minimumWeight(state),
+                    minimumWeight = state.minimumTimeWeight,
+                    // `goals: MinimumTimes ≫ PresenceRatios` and its like: criterion 2's tier.
+                    minimumTierOffset = UserGoals.minimumTierOffset(state),
                     // User 2026-12-09: the totals of time of the user's rules, kept by the search itself.
                     quantities = TimeTotals.quantitiesOf(working, nowMillis),
                     instant = instant,
-                ),
-            )
+                )
+        // Asked only how far the totals of time can go ([quantityMost]): the model the search builds, and no search.
+        if (quantityMostSink != null) {
+            quantityMostSink(fillInput.quantities.zip(ScheduleFill.quantityMost(fillInput)))
+            return emptyList()
+        }
+        val filled = ScheduleFill.run(fillInput)
         cycleSink?.invoke(filled.cycle)
         // An extension keeps its head, and with it what the head left to nobody.
         idleSink?.invoke(
@@ -7168,7 +7199,9 @@ object SchedulerDomain {
                     ruleStateAt = { at -> timeline?.at(at) ?: planTasks },
                     timeline = timeline,
                     pinnedBlocks = pinnedBlocks,
-                    minimumWeight = UserGoals.minimumWeight(state),
+                    minimumWeight = state.minimumTimeWeight,
+                    // `goals: MinimumTimes ≫ PresenceRatios` and its like: criterion 2's tier.
+                    minimumTierOffset = UserGoals.minimumTierOffset(state),
                     // User 2026-12-09: the totals of time of the user's rules, kept by the search itself.
                     quantities = TimeTotals.quantitiesOf(working, nowMillis),
                     usedIds = keptIds,
@@ -7214,6 +7247,7 @@ object SchedulerDomain {
         pinnedBlocks: List<PlanBlock>,
         minimumWeight: Double,
         quantities: List<PlanQuantity>,
+        minimumTierOffset: Int,
         usedIds: Set<String>,
         titleOf: (TaskId) -> String,
     ): List<TaskPanel> {
@@ -7291,6 +7325,7 @@ object SchedulerDomain {
                         ruleStates = timeline,
                         minimumWeight = minimumWeight,
                         quantities = quantities,
+                        minimumTierOffset = minimumTierOffset,
                         // User rule 2026-11-18: the answer for a path the plan was not made for is the instant
                         // schedule's policy — the same one a mode flip lays (`SchedulerReducer.reduceSwitchTpMode`).
                         instant = true,

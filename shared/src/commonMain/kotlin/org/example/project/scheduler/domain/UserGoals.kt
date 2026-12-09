@@ -2,7 +2,7 @@ package org.example.project.scheduler.domain
 
 import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.state.SchedulerState
-import kotlin.math.pow
+
 
 /**
  * User 2026-12-09 (*"The user can customize as much as they want the optimization goals and the constraints of the
@@ -18,26 +18,25 @@ import kotlin.math.pow
  *  - `minimize "E"`, E a task or a category (its tasks): each task of E is scored on its PRESENCE against a target of
  *    0 — the lag of criterion 1, in its unit, with its memory and discount ([ScoreModel]'s goal lag). `minimize no "E"`
  *    on its ABSENCE: against a target of 1 wherever it may run.
- *  - **The score is one number**, so `≫` is read as a factor [TIER_FACTOR] between two tiers, counted from the tier
- *    `PresenceRatios` stands in: a goal one tier before it weighs 1000 times one in it. `MinimumTimes` in another tier
- *    than `PresenceRatios` scales the minimum time weight `w` the same way.
+ *  - **The score is a list of tiers compared in order** ([Scores]): `≫` puts a goal in its own tier, decided before
+ *    or after the one `PresenceRatios` stands in — a later tier only breaks the ties of the earlier ones, as the
+ *    requirements say. `MinimumTimes` in another tier than `PresenceRatios` is criterion 2 in that tier.
  *  - `minimize "inactivity"` is the plan's hard rule already (nobody only where no task may run): it may stand first,
  *    nowhere else.
  */
 object UserGoals {
-    /** What `≫` weighs between two neighbouring tiers. */
-    const val TIER_FACTOR: Double = 1000.0
 
     const val PRESENCE: String = "PresenceRatios"
     const val MINIMUM: String = "MinimumTimes"
     const val INACTIVITY_GOAL: String = "minimize \"inactivity\""
 
     /** One goal on a set of elements: [maximize] is `minimize no "E"`. */
-    data class Goal(val elements: List<String>, val maximize: Boolean, val weight: Double)
+    /** [tier]: counted from the tier of `PresenceRatios` — 1 the tier before it, 0 its own, -1 the one after. */
+    data class Goal(val elements: List<String>, val maximize: Boolean, val tier: Int)
 
-    /** The goals a `goals:` line says: the user's own, and the factor on the minimum time weight. */
-    data class Goals(val goals: List<Goal> = emptyList(), val minimumFactor: Double = 1.0, val line: String = "") {
-        val isDefault: Boolean get() = goals.isEmpty() && minimumFactor == 1.0
+    /** The goals a `goals:` line says: the user's own, and the tier of `MinimumTimes` (counted like [Goal.tier]). */
+    data class Goals(val goals: List<Goal> = emptyList(), val minimumTier: Int = 0, val line: String = "") {
+        val isDefault: Boolean get() = goals.isEmpty() && minimumTier == 0
     }
 
     private val ELEMENT = Regex("\"([^\"]+)\"")
@@ -89,7 +88,7 @@ object UserGoals {
         }
         val presenceTier = tiers.indexOfFirst { PRESENCE in it }
         val minimumTier = tiers.indexOfFirst { MINIMUM in it }
-        fun factor(tier: Int) = TIER_FACTOR.pow(presenceTier - tier)
+        fun offset(tier: Int) = presenceTier - tier
         val goals = ArrayList<Goal>()
         for ((t, items) in tiers.withIndex()) for (item in items) {
             if (item == PRESENCE || item == MINIMUM || item == INACTIVITY_GOAL) continue
@@ -100,9 +99,9 @@ object UserGoals {
             val elements = rest.split(Regex("""\s+or\s+""")).map { p ->
                 ELEMENT.matchEntire(p.trim())?.groupValues?.get(1) ?: throw IllegalArgumentException("${quote(p.trim())} is not an element between quotation marks")
             }
-            goals += Goal(elements, maximize, factor(t))
+            goals += Goal(elements, maximize, offset(t))
         }
-        return Goals(goals, factor(minimumTier), line.trim())
+        return Goals(goals, offset(minimumTier), line.trim())
     }
 
     private fun quote(s: String) = "“$s”"
@@ -115,8 +114,8 @@ object UserGoals {
     fun unknownElements(state: SchedulerState, goals: Goals): List<String> =
         goals.goals.flatMap { it.elements }.distinct().filter { UserRules.tasksOfElement(state, it).isEmpty() }
 
-    /** The minimum time weight `w` the score reads: the account's, times what the goals' order says. */
-    fun minimumWeight(state: SchedulerState): Double = state.minimumTimeWeight * of(state).minimumFactor
+    /** The tier of criterion 2 the score reads ([ScoreModel.minimumTierOffset]): where the goals line puts `MinimumTimes`. */
+    fun minimumTierOffset(state: SchedulerState): Int = of(state).minimumTier
 
     /**
      * [task] with the user's goals on it ([PlanTask.goalWeight], [PlanTask.goalMaximize]): the heaviest goal naming it —
@@ -124,8 +123,8 @@ object UserGoals {
      */
     fun applyTo(state: SchedulerState, goals: Goals, task: PlanTask): PlanTask {
         if (goals.goals.isEmpty()) return task
-        val goal = goals.goals.filter { g -> task.id in membersOf(state, g) }.maxByOrNull { it.weight } ?: return task
-        return task.copy(goalWeight = goal.weight, goalMaximize = goal.maximize)
+        val goal = goals.goals.filter { g -> task.id in membersOf(state, g) }.maxByOrNull { it.tier } ?: return task
+        return task.copy(goalTier = goal.tier, goalMaximize = goal.maximize)
     }
 
     private fun membersOf(state: SchedulerState, goal: Goal): Set<TaskId> =

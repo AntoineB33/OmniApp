@@ -74,8 +74,9 @@ class TimeTotalsTest {
         assertEquals(15 * hour, q.amountMillis)
         assertEquals(at("2026-12-10 00:00"), q.countFromMillis, "counted from the now-line")
         assertEquals(0L, q.servedMillis, "nothing lived yet")
-        // Past its end it is kept already: nothing to plan.
-        assertEquals(emptyList(), TimeTotals.quantitiesOf(s, at("2026-12-14 00:00"), tz))
+        // Past its end it is kept already: it constrains nothing, and still raises its tasks' target over the past stretch.
+        assertTrue(TimeTotals.quantitiesOf(s, at("2026-12-14 00:00"), tz).single().toMillis < at("2026-12-14 00:00"))
+        assertEquals(emptyList(), TimeTotals.quantitiesOf(s, at("2027-04-01 00:00"), tz), "past the lookback: gone")
         // The rules lay no block for it any more: the search keeps it.
         assertEquals(emptyList(), UserRules.outputs(s, emptyList(), at("2026-12-10 00:00"), at("2026-12-12 00:00"), 0).blocks)
     }
@@ -104,6 +105,26 @@ class TimeTotalsTest {
         // Already in the rules, time made it impossible: kept, the plan gives it what it can.
         val kept = "- at least 5h of \"A\" on [2026-12-10 00:00, 2026-12-11 00:00]\n"
         assertNull(UserRules.check(s.copy(userRules = kept), kept + "- \"Gym\" → \"Read\" on [l, l + 1h]", now))
+        } finally {
+            java.util.TimeZone.setDefault(zone)
+        }
+    }
+
+    @Test
+    fun a_total_is_refused_against_when_its_tasks_may_run_not_the_wall_clock() {
+        val zone = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+        try {
+            // Asleep 23:00 → 07:30: 8 h 30 of wall time, none of it where a task may run.
+            val s = account().copy(sleep = org.example.project.scheduler.model.SleepSchedule())
+            val now = at("2026-12-10 20:00")
+            assertNotNull(UserRules.check(s, "- at least 3h of \"A\" on [2026-12-10 23:00, 2026-12-11 07:30]", now), "the night holds no time for A")
+            assertNull(UserRules.check(s, "- at least 3h of \"A\" on [2026-12-11 08:00, 2026-12-11 12:00]", now))
+            // The plan's own reading: nothing of the night, the whole morning.
+            val ruled = s.copy(userRules = "- at least 3h of \"A\" on [2026-12-10 23:00, 2026-12-11 07:30]\n- at least 3h of \"A\" on [2026-12-11 08:00, 2026-12-11 12:00]\n")
+            val most = org.example.project.scheduler.domain.SchedulerDomain.quantityMost(ruled, now, tz).map { it.second }
+            assertTrue(most[0] < hour, "night: ${most[0] / 60_000} min")
+            assertTrue(most[1] >= 3 * hour, "morning: ${most[1] / 60_000} min")
         } finally {
             java.util.TimeZone.setDefault(zone)
         }

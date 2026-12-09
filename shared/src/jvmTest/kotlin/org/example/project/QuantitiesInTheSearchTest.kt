@@ -108,4 +108,28 @@ class QuantitiesInTheSearchTest {
         val got = presence(m, bigPlan(m), b, 0L, 24 * hour)
         assertTrue(got in 2 * hour..10 * hour, "B has ${got / min} min: its share, which covers the 2 h missing")
     }
+
+    /**
+     * § *Quantities by a date*: *"it keeps raising the target over [a_k, b_k] when that interval is past: the time it
+     * took is not read as a surplus afterwards."* B was given 12 h of the first day's 16 free, the total kept: replayed,
+     * that day leaves B no surplus — its lag is what it would be had its target been the share it took.
+     */
+    @Test
+    fun the_time_a_past_total_took_is_no_surplus_after_it() {
+        fun lagAfter(withTotal: Boolean): Double {
+            val m = ScoreModel(
+                tasks, emptyList(), listOf(night), 0L, 48 * hour,
+                quantities = if (withTotal) listOf(PlanQuantity(setOf(b), 12 * hour, 0L, 24 * hour, 24 * hour, 12 * hour)) else emptyList(),
+            )
+            // The lived first day: B 12 h, A 4 h, the night nobody.
+            val c = m.cursor()
+            m.serve(c, m.indexOf.getValue(b), m.uAt(12 * hour))
+            m.serve(c, m.indexOf.getValue(a), m.uAt(24 * hour))
+            m.settle(c)
+            return c.lag[m.indexOf.getValue(b)]
+        }
+        val surplus = lagAfter(withTotal = false)
+        val kept = lagAfter(withTotal = true)
+        assertTrue(kept < surplus, "B's lag ${kept / min} min with the total, ${surplus / min} min read as a surplus")
+    }
 }

@@ -26,9 +26,13 @@ nor names an absolute instant (C23: where 0 is is not defined), so both are said
   time between two dates**, and a category's own actions, same name. Several tasks or categories added together make
   one total over all of them. The totals already naming them are listed there, each with its ✕.
 - **Refused** (R71) when it does not read, ends before it starts, asks for more than the stretch holds, or — added at
-  a now-line that leaves it too little — asks for more than what was lived in it and all of it still ahead
-  (`TimeTotals.mostReachable`; the requirements: *a set of rules that is impossible to satisfy is refused*). A total
-  already in the rules that time made impossible is kept: the plan gives it all it can.
+  a now-line that leaves it too little — asks for more than what was lived in it and every stretch still ahead where one
+  of its tasks may run as the plan sees it: sleep, a period barring them all and another task's pre-placed block taken
+  off (`TimeTotals.mostReachable` → `SchedulerDomain.quantityMost`, the fill's own inputs and model with no search;
+  two weeks of it built, every instant past that counted). The requirements: *a set of rules that is impossible to
+  satisfy is refused*. A total already in the rules that time made impossible is kept: the plan gives it all it can.
+- **Past its end** it constrains nothing, and still raises its tasks' target over the stretch it covered, as long as the
+  lag replays it (`ScoreModel.raiseBehind`): the time it took is no surplus after it.
 - **A constraint of the search** (`TimeTotals.quantitiesOf` → `ScoreModel.quantities`, `docs/scheduler_score.md`
   § *Quantities by a date*), read by both schedulers — the big one's every pass (rollout, exhaustive search, improver,
   the seeds, the platform solver) and the instant one. Its **slack** at an instant is the time still available to its
@@ -59,9 +63,10 @@ order `(PresenceRatios, MinimumTimes)` (`UserGoals`):
 - `minimize "E"`, E a task's title or a category (and every task under them): each of its tasks' presence is scored
   against a target of 0, with criterion 1's closed form, unit, memory and discount (`ScoreModel.advanceGoal`).
   `minimize no "E"`: its absence, against 1 wherever it may run.
-- **The score stays one number**: `≫` is a factor of 1000 per tier, counted from the tier `PresenceRatios` stands in.
-  `MinimumTimes` in another tier scales the minimum time weight `w` by the same factor. So a tier first is close to
-  lexicographic, not exactly; within one tier the goals add up as the criteria do.
+- **`≫` is strict** (the requirements: *G₂ is only a tie-breaker of G₁*): the score is a list of tiers compared in
+  order (`Scores`, `ScoreModel.tierCount`), a later tier deciding only between continuations every earlier tier ties.
+  `MinimumTimes` in another tier than `PresenceRatios` is criterion 2 in that tier. Within one tier the goals add up as
+  the criteria do. With no goals line the score has one tier and is the number it always was.
 - Read by both schedulers: the fill's score (the big scheduler, and the instant one's plan). The break machine places
   no task.
 - **Written by a form**: an element's **Less of it, or more: a goal of the scheduler** (a task's Priority & inputs, a

@@ -53,6 +53,11 @@ class ScoreModel(
      * missing over the time left ([initQuantities]), so the score spreads it instead of leaving it to the end.
      */
     val quantities: List<PlanQuantity> = emptyList(),
+    /**
+     * The tier of criterion 2, counted from criterion 1's (`goals: MinimumTimes ≫ PresenceRatios` is 1, the default
+     * `(PresenceRatios, MinimumTimes)` 0): [tierCount].
+     */
+    val minimumTierOffset: Int = 0,
 ) {
     val n: Int = tasks.size
     val indexOf: Map<TaskId, Int> = tasks.withIndex().associate { (i, t) -> t.id to i }
@@ -93,17 +98,48 @@ class ScoreModel(
     private val scored: BooleanArray = BooleanArray(n) { i -> priority[i] > 0.0 || creditTargets[i].isEmpty() }
 
     /**
-     * `docs/scheduler_score.md` § *The user's goals* ([UserGoals]): the weight of a goal of the user's on task `i` (0:
-     * none). Its lag is a second one of the task's, in the cursor's slot `n + i`: its presence against a target of 0, or
-     * with [goalMaximize] its absence against 1 wherever it may run — criterion 1's closed form, unit, memory and
-     * discount, times this weight. Never negative, so every lower bound of the score stays one.
+     * `docs/scheduler_score.md` § *The user's goals* ([UserGoals]), `docs/scheduler/`: *"goals: G₁ ≫ G₂ means G₂ is only
+     * a tie-breaker of G₁"*. **The score is a list of tiers compared in order** ([Scores.better]): a later tier decides
+     * only between continuations the earlier ones tie. [tierCount] of them; [presenceTier] holds criterion 1 (and the
+     * goals said with it), [minimumTier] criterion 2. One tier, the presence's, when the user's rules say no goals: the
+     * score is the one it always was.
      */
-    private val goalWeight: DoubleArray = DoubleArray(n) { tasks[it].goalWeight.coerceAtLeast(0.0) }
+    val tierCount: Int
+    val presenceTier: Int
+    val minimumTier: Int
+
+    /**
+     * The tier of a goal of the user's on task `i` (-1: none). Its lag is a second one of the task's, in the cursor's slot
+     * `n + i`: its presence against a target of 0, or with [goalMaximize] its absence against 1 wherever it may run —
+     * criterion 1's closed form, unit, memory and discount. Never negative, so every lower bound of the score stays one.
+     */
+    private val goalTierOf: IntArray
     private val goalMaximize: BooleanArray = BooleanArray(n) { tasks[it].goalMaximize }
 
-    /** The cursor's goal slots: `n` where a goal is, none where none is — an account without goals carries nothing more. */
-    private val goalSlots: Int = if (goalWeight.any { it > 0.0 }) n else 0
+    init {
+        // Tiers by their offset from the percentages' (higher first): the goals' own, the minimum times', and 0.
+        val offsets = (tasks.mapNotNull { it.goalTier } + minimumTierOffset + 0).distinct().sortedDescending()
+        tierCount = offsets.size
+        presenceTier = offsets.indexOf(0)
+        minimumTier = offsets.indexOf(minimumTierOffset)
+        goalTierOf = IntArray(n) { i -> tasks[i].goalTier?.let { offsets.indexOf(it) } ?: -1 }
+    }
 
+    /** The cursor's goal slots: `n` where a goal is, none where none is — an account without goals carries nothing more. */
+    private val goalSlots: Int = if (goalTierOf.any { it >= 0 }) n else 0
+
+    /** Adds [v] to tier [t] of [cursor]: the presence's is [ScoreCursor.cost], the others [ScoreCursor.tiers]. */
+    private fun charge(cursor: ScoreCursor, t: Int, v: Double) {
+        if (t == presenceTier || cursor.tiers.isEmpty()) cursor.cost += v else cursor.tiers[t] += v
+    }
+
+    /** [cursor]'s score, tier by tier ([Scores]). */
+    fun scoreOf(cursor: ScoreCursor): DoubleArray =
+        if (tierCount == 1) doubleArrayOf(cursor.cost) else cursor.tiers.copyOf().also { it[presenceTier] = cursor.cost }
+
+    /** [scoreOf] with [presenceLowerBound] added to the presence's tier: a lower bound of every completion, tier by tier. */
+    fun scoreWith(cursor: ScoreCursor, presenceLowerBound: Double): DoubleArray =
+        scoreOf(cursor).also { it[presenceTier] += presenceLowerBound }
     // --- § *Quantities by a date*: set by [initQuantities], once the pieces are cut.
     /** How many quantities the plan keeps. */
     val qCount: Int = quantities.size
@@ -115,6 +151,14 @@ class ScoreModel(
     private val qToU = DoubleArray(qCount)
     /** The wall time of `[a, b]` past the model's end: counted as available, the next plan's to keep. */
     private val qBeyond = DoubleArray(qCount)
+    private val qMost = DoubleArray(qCount)
+
+    /**
+     * `docs/scheduler/scheduler_requirements.md`: *"A set of rules that is impossible to satisfy is refused."* The most
+     * quantity [k] can have: what was served, its own pre-placed blocks, and every piece ahead where one of its tasks
+     * may run (not barred by a period, not another task's block) — wall time past the model's end.
+     */
+    fun quantityMost(k: Int): Double = qMost[k]
     /** `∫` of quantity `k`'s availability up to each piece's start: where one of its tasks may run. */
     private var qAvail: Array<DoubleArray> = emptyArray()
 
@@ -278,9 +322,13 @@ class ScoreModel(
             segMult += mult
             segFixed[s] = fixed
             var mask = 0L
-            for (k in 0 until minOf(quantities.size, 63)) {
+            // Two bits a quantity, so no piece straddles one of its edges: the stretch it is counted over, and the one
+            // behind where it is counted from ([raiseBehind]). Only used to keep pieces apart.
+            for (k in 0 until minOf(quantities.size, 31)) {
                 val q = quantities[k]
-                if (a >= maxOf(q.fromMillis, q.countFromMillis) && a < q.toMillis) mask = mask or (1L shl k)
+                val counted = maxOf(q.fromMillis, q.countFromMillis)
+                if (a >= counted && a < q.toMillis) mask = mask or (1L shl (2 * k))
+                if (a >= q.fromMillis && a < minOf(counted, q.toMillis)) mask = mask or (1L shl (2 * k + 1))
             }
             segQ[s] = mask
             wallSchedulable[s] = fixed != NOBODY && mult.any { it > 0.0 }
@@ -667,6 +715,8 @@ class ScoreModel(
                 if (o <= 0.0 || !qAvailIn(k, p)) continue
                 if (pieceFixed[p] >= 0) own += o else free += o
             }
+            qMost[k] = q.servedMillis + own + free
+            raiseBehind(k)
             if (free <= 0.0) continue
             val g = ((q.amountMillis - q.servedMillis - own) / free).coerceIn(0.0, 1.0)
             if (g <= 0.0) continue
@@ -674,6 +724,30 @@ class ScoreModel(
                 if (pieceFixed[p] >= 0 || qOverlap(k, p) <= 0.0 || !qAvailIn(k, p)) continue
                 raise(pieceShare[p], pieceMult[p], qMember[k], g)
             }
+        }
+    }
+
+    /**
+     * § *Quantities by a date*: *"the quantity is part of the rule state, so it keeps raising the target over
+     * $[a_k, b_k]$ when that interval is past: the time it took is not read as a surplus afterwards."* Over the part of
+     * quantity [k]'s stretch behind where it is counted from (the lived line the lag replays), the set's target is
+     * raised to the share it had there — what it was served over the time it could run — so that time is no surplus.
+     */
+    private fun raiseBehind(k: Int) {
+        val q = quantities[k]
+        val behindFrom = maxOf(q.fromMillis, fromMillis)
+        val behindTo = minOf(q.countFromMillis, q.toMillis, toMillis)
+        if (behindTo <= behindFrom || q.servedMillis <= 0L) return
+        val fromU = uAt(behindFrom)
+        val toU = uAt(behindTo)
+        fun overlap(p: Int) = (minOf(pieceUStart[p] + pieceULen[p], toU) - maxOf(pieceUStart[p], fromU)).coerceAtLeast(0.0)
+        var avail = (behindFrom - q.fromMillis).coerceAtLeast(0L).toDouble()
+        for (p in 0 until pieceCount) if (overlap(p) > 0.0 && qAvailIn(k, p)) avail += overlap(p)
+        if (avail <= 0.0) return
+        val g = (q.servedMillis / avail).coerceIn(0.0, 1.0)
+        for (p in 0 until pieceCount) {
+            if (pieceFixed[p] >= 0 || overlap(p) <= 0.0 || !qAvailIn(k, p)) continue
+            raise(pieceShare[p], pieceMult[p], qMember[k], g)
         }
     }
 
@@ -866,7 +940,10 @@ class ScoreModel(
 
     /** A fresh cursor at [u], every lag at zero, discounting from [originU]. */
     fun cursor(u: Double = 0.0, originU: Double = u): ScoreCursor =
-        ScoreCursor(DoubleArray(n + goalSlots), DoubleArray(n + goalSlots) { u }, u, -1, 0.0, 0.0, originU, DoubleArray(qCount) { quantities[it].servedMillis.toDouble() })
+        ScoreCursor(
+            DoubleArray(n + goalSlots), DoubleArray(n + goalSlots) { u }, u, -1, 0.0, 0.0, originU,
+            DoubleArray(qCount) { quantities[it].servedMillis.toDouble() }, DoubleArray(if (tierCount > 1) tierCount else 0),
+        )
 
     /**
      * Serve [task] (an index, or [IDLE] for schedulable time given to nobody — by the frozen past or by a decision)
@@ -908,7 +985,7 @@ class ScoreModel(
     fun rebase(cursor: ScoreCursor): ScoreCursor {
         val c = cursor.copy()
         settle(c)
-        return ScoreCursor(c.lag, DoubleArray(c.lagU.size) { c.u }, c.u, c.run, c.runLen, 0.0, c.u, c.qServed)
+        return ScoreCursor(c.lag, DoubleArray(c.lagU.size) { c.u }, c.u, c.run, c.runLen, 0.0, c.u, c.qServed, DoubleArray(c.tiers.size))
     }
 
     /** Task [i]'s lag at [u] without integrating it — a quick estimate for the base policy (forgetting ignored). */
@@ -927,7 +1004,7 @@ class ScoreModel(
      */
     fun advance(cursor: ScoreCursor, i: Int, toU: Double, served: Boolean, credit: Double = NO_CREDIT) {
         // A goal counts the task's own presence only, never what another task's set gives it.
-        if (credit == NO_CREDIT && goalWeight[i] > 0.0) advanceGoal(cursor, i, toU, served)
+        if (credit == NO_CREDIT && goalTierOf[i] >= 0) advanceGoal(cursor, i, toU, served)
         var u = cursor.lagU[i]
         if (toU <= u + EPS) return
         if (!scored[i]) {
@@ -983,7 +1060,7 @@ class ScoreModel(
     }
 
     private fun integrateOne(
-        cursor: ScoreCursor, i: Int, x: Double, f: Double, u: Double, h: Double, slot: Int = i, weight: Double = 1.0,
+        cursor: ScoreCursor, i: Int, x: Double, f: Double, u: Double, h: Double, slot: Int = i, tier: Int = presenceTier,
     ) {
         if (h <= 0.0) return
         val t = memory[i]
@@ -992,12 +1069,12 @@ class ScoreModel(
         val d = cursor.lag[slot] - lInf
         val acc = lInf * lInf * integral(kd, h) + 2.0 * lInf * d * integral(kd + 1.0 / t, h) +
             d * d * integral(kd + 2.0 / t, h)
-        cursor.cost += weight * lagWeight[i] * exp(-(u - cursor.originU) / discount[i]) * acc
+        charge(cursor, tier, lagWeight[i] * exp(-(u - cursor.originU) / discount[i]) * acc)
         cursor.lag[slot] = lInf + d * exp(-h / t)
     }
 
     /**
-     * Task [i]'s goal lag ([goalWeight]) from where it stands to [toU]: its presence against 0 — or its absence against 1
+     * Task [i]'s goal lag ([goalTierOf]) from where it stands to [toU]: its presence against 0 — or its absence against 1
      * where it may run, against 0 where it may not — piece by piece.
      */
     private fun advanceGoal(cursor: ScoreCursor, i: Int, toU: Double, served: Boolean) {
@@ -1011,7 +1088,7 @@ class ScoreModel(
             val stop = if (p >= pieceCount - 1) toU else minOf(toU, pieceUStart[p] + pieceULen[p])
             if (stop > u + EPS) {
                 val f = if (goalMaximize[i] && p < pieceCount && pieceMult[p][i] > 0.0) 1.0 else 0.0
-                integrateOne(cursor, i, x, f, u, stop - u, slot, goalWeight[i])
+                integrateOne(cursor, i, x, f, u, stop - u, slot, goalTierOf[i])
                 u = stop
             }
             if (p >= pieceCount - 1) break
@@ -1075,7 +1152,7 @@ class ScoreModel(
         if (run < 0) return
         val s = minimum[run] - cursor.runLen
         if (s <= EPS) return
-        cursor.cost += exp(-(cursor.u - cursor.originU) / discount[run]) * shortfallCost(run, s)
+        charge(cursor, minimumTier, exp(-(cursor.u - cursor.originU) / discount[run]) * shortfallCost(run, s))
     }
 
     /**
@@ -1214,6 +1291,53 @@ class ScoreCursor(
     val originU: Double,
     /** `docs/scheduler_score.md` § *Quantities by a date*: each quantity's presence counted so far, millis ([ScoreModel.quantities]). */
     val qServed: DoubleArray = DoubleArray(0),
+    /**
+     * The score's other tiers ([ScoreModel.tierCount]; [cost] is the presence's, [ScoreModel.presenceTier]): empty when
+     * the score has one tier.
+     */
+    val tiers: DoubleArray = DoubleArray(0),
 ) {
-    fun copy(): ScoreCursor = ScoreCursor(lag.copyOf(), lagU.copyOf(), u, run, runLen, cost, originU, qServed.copyOf())
+    fun copy(): ScoreCursor = ScoreCursor(lag.copyOf(), lagU.copyOf(), u, run, runLen, cost, originU, qServed.copyOf(), tiers.copyOf())
+}
+
+/**
+ * `docs/scheduler/scheduler_requirements.md`: *"goals: G₁ ≫ G₂ means G₂ is only a tie-breaker of G₁, each goal being
+ * reached as much as possible."* A score is its tiers, the first the most important ([ScoreModel.scoreOf]); two are
+ * compared tier by tier, a tier deciding only where every tier before it ties (`docs/scheduler_score.md` § *Ties*: within
+ * [ScheduleOptimizer.TIE] relative, or [ABS_TIE] absolute — the rounding of an integral is no difference).
+ */
+object Scores {
+    const val ABS_TIE: Double = 1e-6
+
+    /** Strictly better than [b] (null: nothing yet, which anything beats). */
+    fun better(a: DoubleArray, b: DoubleArray?): Boolean {
+        if (b == null) return true
+        for (t in a.indices) {
+            val x = a[t]
+            val y = b[t]
+            if (y == Double.POSITIVE_INFINITY) return x < y
+            if (x == Double.POSITIVE_INFINITY) return false
+            // One tier is the score as it always was: its tolerance alone ([ScheduleOptimizer.better]).
+            val rel = ScheduleOptimizer.TIE * maxOf(abs(x), abs(y))
+            val tol = if (a.size == 1) rel else maxOf(rel, ABS_TIE)
+            if (x < y - tol) return true
+            if (y < x - tol) return false
+        }
+        return false
+    }
+
+    /** The better of the two, [a] on a tie. */
+    fun min(a: DoubleArray, b: DoubleArray): DoubleArray = if (better(b, a)) b else a
+
+    /** Orders scores best first, tier by tier, exactly: a tolerant order is not transitive, and a sort needs one. */
+    val ORDER: Comparator<DoubleArray> = Comparator { a, b ->
+        for (t in a.indices) {
+            val c = a[t].compareTo(b[t])
+            if (c != 0) return@Comparator c
+        }
+        0
+    }
+
+    fun plus(a: DoubleArray, b: DoubleArray): DoubleArray = DoubleArray(a.size) { a[it] + b[it] }
+    fun minus(a: DoubleArray, b: DoubleArray): DoubleArray = DoubleArray(a.size) { a[it] - b[it] }
 }

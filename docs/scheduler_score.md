@@ -275,18 +275,30 @@ of tasks (the user's rules' totals, `docs/user-rules.md`): its presence is the s
   lived line behind $x$, then every run of the set the continuation has, pre-placed or decided.
 * A quantity reaching past the repetition limit makes the search reach its end: a repetition unrolled before $b_k$
   would not keep it.
-* Not yet: the raise over the part of $[a_k, b_k]$ behind $x$ (the bullet above on a past interval). The lag reads the
-  set's time there as a surplus, so after a quantity the set waits a while, as after any surplus.
+* **Behind $x$** *(2026-12-09)*: over the part of $[a_k, b_k]$ the lag replays (behind where the quantity is counted
+  from, within the model), the set's target is raised to the share it took there, $S_k / A_k$ over that part
+  (`ScoreModel.raiseBehind`) — so the time a quantity took is no surplus afterwards, the bullet above on a past
+  interval. A quantity whose $b_k$ is past stays in the rule state for this alone, as long as the past is replayed (the
+  90-day cap); it constrains nothing (its slack is never read past $b_k$) and does not stop the plan's repetition from
+  being reused.
+* **Refused where it cannot be met** (the requirements: *a set of rules that is impossible to satisfy is refused*): a
+  quantity added whose $S_k(x) + A_k(x)$ is below $Q_k$ (`ScoreModel.quantityMost`, read off the fill's own inputs and
+  model with no search, `SchedulerDomain.quantityMost`: two weeks of environment built, wall time past that).
 ## The user's goals *(2026-12-09)*
 
 User: *"The user can customize as much as they want the optimization goals and the constraints of the scheduler."* A
-`goals:` line of the user's rules (`docs/user-rules.md` § *Goals*) adds to $J$, for each task $i$ a goal names, a
-second lag $G_i$ with criterion 1's form: $\dot G_i = x_i - g_i - G_i/m_i$, with $g_i = 0$ for `minimize "E"` and
-$g_i = [\mu_i > 0]$ for `minimize no "E"`, charged $\omega_i\, w_i \int e^{-u/\Theta_i} G_i^2\, du$. $\omega_i$ is
-$1000^{k}$, $k$ the number of tiers its goal stands before `PresenceRatios` (negative after it); a task several goals
-name takes the heaviest. $w$ is multiplied by $1000^{k}$ the same way for `MinimumTimes`. With no goals line, every
-$\omega_i = 0$ and $J$ is what it always was. The goal lag is never negative in cost, so every lower bound of § *The
-score*'s search stays one.
+`goals:` line of the user's rules (`docs/user-rules.md` § *Goals*) adds, for each task $i$ a goal names, a second lag
+$G_i$ with criterion 1's form: $\dot G_i = x_i - g_i - G_i/m_i$, with $g_i = 0$ for `minimize "E"` and
+$g_i = [\mu_i > 0]$ for `minimize no "E"`, charged $w_i \int e^{-u/\Theta_i} G_i^2\, du$ **in the tier its goal stands
+in**. The score is the list of its tiers $(J^{(1)}, J^{(2)}, \dots)$ in the goals line's order, **compared
+lexicographically** (`Scores.better`): a later tier decides only between continuations every earlier tier ties (within
+the relative tolerance of § *Ties*), which is the requirements' *G₂ is only a tie-breaker of G₁*. Criterion 1 is in
+`PresenceRatios`' tier, criterion 2 in `MinimumTimes`'; a task several goals name takes the goal of the earliest tier.
+Every pass compares tier by tier: the rollout's values and baselines, the lookahead's beam, the seeds, the improver's
+per-task terms, the exhaustive search (each tier only grows, so a partial score with the presence tier's lower bound
+added is a lower bound tier by tier, and prunes), the platform solver's answers and the instant schedule. With no goals
+line there is one tier, and $J$ is the number it always was. The goal lag is never negative in cost, so every lower
+bound stays one.
 
 ## The score
 

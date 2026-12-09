@@ -102,6 +102,8 @@ internal object ScheduleFill {
         val minimumWeight: Double = 1.0,
         /** `docs/scheduler_score.md` § *Quantities by a date*: the totals of presence the plan keeps ([ScoreModel.quantities]). */
         val quantities: List<PlanQuantity> = emptyList(),
+        /** The tier of criterion 2 ([ScoreModel.minimumTierOffset]): where the user's goals line puts `MinimumTimes`. */
+        val minimumTierOffset: Int = 0,
         /**
          * direct consequence: a line walked across a
          * stretch nothing ran in (a wake from device sleep) is given *"the current set of rules … while no better set
@@ -357,7 +359,7 @@ internal object ScheduleFill {
         // runs competing as a seed, exactly as a device with no rules does.
         var adoptedSeed: List<RulePlacement>? = null
         input.adopted?.let { adopted ->
-            val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, from, to), from, to, input.minimumWeight, quantities)
+            val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, from, to), from, to, input.minimumWeight, quantities, input.minimumTierOffset)
             val cursor = replay(model, input.history, input.startMillis)
             val among = firstAmong(input, model)
             if (ScheduleOptimizer(model).isLegalContinuation(cursor, adoptedRuns(model, adopted, input.startMillis), model.uAt(emitEnd), among)) {
@@ -370,11 +372,11 @@ internal object ScheduleFill {
 
         // The rules already repeat: unroll them, if nothing they did not see has changed.
         val cycle = input.cycle
-        if (cycle != null && adoptedSeed == null && input.quantities.isEmpty() && cycle.ruleStateHash == ruleStateHash && input.forcedFirst == null &&
+        if (cycle != null && adoptedSeed == null && input.quantities.none { it.toMillis > input.startMillis } && cycle.ruleStateHash == ruleStateHash && input.forcedFirst == null &&
             input.refusedFirst == null && linePoints(input).isEmpty() && cycle.anchorMillis <= input.startMillis
         ) {
             val modelFrom = minOf(from, cycle.anchorMillis)
-            val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, modelFrom, to), modelFrom, to, input.minimumWeight, quantities)
+            val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, modelFrom, to), modelFrom, to, input.minimumWeight, quantities, input.minimumTierOffset)
             val unrolled = unroll(model, cycle, model.uAt(input.startMillis), model.uAt(emitEnd))
             if (unrolled != null) {
                 emit(model, unrolled.first, raw, model.uAt(emitEnd))
@@ -385,7 +387,7 @@ internal object ScheduleFill {
 
         if (input.unrollOnly) return Result(emptyList(), input.cycle)
 
-        val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, from, to), from, to, input.minimumWeight, quantities)
+        val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, from, to), from, to, input.minimumWeight, quantities, input.minimumTierOffset)
         val cursor = replay(model, input.history, input.startMillis)
         val forcedFirst = input.forcedFirst?.let { model.indexOf[it] } ?: -1
         val refusedFirst = input.refusedFirst?.let { model.indexOf[it] } ?: -1
@@ -432,6 +434,23 @@ internal object ScheduleFill {
         emit(model, settled.first, raw, emitU)
         val laid = group(raw)
         return Result(laid, settled.second, plan.report, plan.cost, idleSpans(model, laid, input.startMillis, emitEnd))
+    }
+
+    /**
+     * `docs/scheduler/scheduler_requirements.md`: *"A set of rules that is impossible to satisfy is refused."* The most
+     * each of [input]'s quantities can have, read off the model the search itself builds ([ScoreModel.quantityMost]) —
+     * the same periods, blocks and history, so what is refused is exactly what the plan could not give.
+     */
+    fun quantityMost(input: Input): List<Long> {
+        val quantities = quantitiesAt(input)
+        if (quantities.isEmpty() || input.ruleState.isEmpty()) return quantities.map { it.servedMillis }
+        val from = input.startMillis - input.lookbackMillis
+        val to = maxOf(input.horizonMillis, input.startMillis + 1)
+        val model = ScoreModel(
+            input.ruleState, input.blocks, windowsFor(input.periods, input.ruleState, from, to), from, to,
+            input.minimumWeight, quantities, input.minimumTierOffset,
+        )
+        return quantities.indices.map { model.quantityMost(it).toLong() }
     }
 
     /**
@@ -544,7 +563,7 @@ internal object ScheduleFill {
             val tasks = ruleStateAt(x)
             val idx = tasks.indexOfFirst { it.id == taskId }
             if (idx < 0) return true
-            val probe = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, model.fromMillis, model.toMillis), model.fromMillis, model.toMillis, input.minimumWeight, quantitiesAt(input))
+            val probe = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, model.fromMillis, model.toMillis), model.fromMillis, model.toMillis, input.minimumWeight, quantitiesAt(input), input.minimumTierOffset)
             val at = replay(probe, input.history + prefixHistory + PlanBlock(taskId, runStart, x), x)
             if (!probe.permitted(idx, at.u)) return true
             val eval = ScheduleOptimizer(probe).evaluate(at, probe.uEnd) ?: return false
