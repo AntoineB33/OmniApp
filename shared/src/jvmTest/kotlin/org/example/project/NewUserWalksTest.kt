@@ -249,4 +249,53 @@ class NewUserWalksTest {
         assertEquals(listOf("Alarm/wake"), found.map(SearchDomain::keyOf))
         assertEquals(day, SearchDomain.Config.decode(config.encode())!!.filters.let { it.changedFrom to it.changedUntil })
     }
+
+    /**
+     * User 2026-12-09 (*"run every timer created earlier that day"*, from W whose added elements stay as they are, timer T
+     * among them): T's Run › every element's value › the running pair's context › B: Types timer, Dated from today › add.
+     * The timers created today start, yesterday's stays idle, and they left the "idle" pair (one pair per element).
+     */
+    @Test
+    fun timers_created_today_run_from_one_timer_s_row() {
+        val t1 = org.example.project.scheduler.model.TimerEntry(id = "t1", label = "tea")
+        val t2 = org.example.project.scheduler.model.TimerEntry(id = "t2", label = "eggs")
+        val t3 = org.example.project.scheduler.model.TimerEntry(id = "t3", label = "bread")
+        fun made(time: Long, before: List<org.example.project.scheduler.model.TimerEntry>, after: List<org.example.project.scheduler.model.TimerEntry>) =
+            HistoryUnit(timeMillis = time, delta = org.example.project.scheduler.state.TimersDelta(before, after), deviceId = "desk", deviceSeq = time)
+        val units = listOf(
+            made(at(2026, 12, 8), emptyList(), listOf(t3)),
+            made(at(2026, 12, 9, 9), listOf(t3), listOf(t3, t1)),
+            made(at(2026, 12, 9, 10), listOf(t3, t1), listOf(t3, t1, t2)),
+        )
+        var state = SchedulerState.empty().let { s ->
+            s.copy(timers = listOf(t3, t1, t2), histories = s.histories.withCategory(HistoryCategory.Main, SchedulerHistory(pointer = units.size - 1, units = units)))
+        }
+        // Step 1: T started from its own Run row.
+        state = org.example.project.scheduler.state.SchedulerReducer.reduce(state, org.example.project.scheduler.state.SchedulerIntent.StartTimer("t1", at(2026, 12, 9, 11)))
+        val action = SearchDomain.AddedAction.TimerRun
+        val timers = SearchDomain.results(state, setOf(Kind.Timer), "").filter { it.kind == Kind.Timer }
+        val tRow = timers.single { SearchDomain.keyOf(it) == "Timer/t1" }
+        // Step 2: the button is there, T's pair first, running.
+        assertTrue(SearchDomain.hasValuePairs(state, action, listOf(tRow)))
+        val everyRow = SearchDomain.results(state, SearchDomain.CONTEXT_KINDS, "").filter { it.kind in SearchDomain.CONTEXT_KINDS }
+        val pairs = SearchDomain.actionContextPairs(state, action, everyRow, first = setOf("Timer/t1"))
+        assertEquals(listOf("Timer/t1"), pairs.first().keys)
+        // Step 4: B lists the timers created today.
+        val today = SearchDomain.datedRangeOf(SearchDomain.DatedRange.Today, at(2026, 12, 9, 11), zone)
+        val config = SearchDomain.Config(kinds = setOf(Kind.Timer), filters = SearchDomain.Filters(datedFrom = today.first, datedUntil = today.second))
+        val found = SearchDomain.results(state, config.searchedKinds, "", filters = config.filters, sorts = config.sorts, timeZone = zone).map(SearchDomain::keyOf)
+        assertEquals(setOf("Timer/t1", "Timer/t2"), found.toSet())
+        // Step 5: added to T's pair; moved out of "idle".
+        val moved = SearchDomain.withPairValues(pairs, 0, (pairs[0].keys.orEmpty() + found).distinct())
+        assertTrue(moved.drop(1).none { "Timer/t2" in it.keys.orEmpty() }, "t2 is in one pair")
+        val outcome = SearchDomain.contextPairsOutcome(state, action, Kind.Timer, moved, pairs, everyRow.associateBy(SearchDomain::keyOf), others = null) { it }
+        val writes = (outcome as? SearchDomain.PairsOutcome.Writes)?.writes ?: error("no writes: $outcome")
+        for (w in writes) SearchDomain.addedIntents(state, w.to, w.command, at(2026, 12, 9, 11)).forEach {
+            state = org.example.project.scheduler.state.SchedulerReducer.reduce(state, it)
+        }
+        assertEquals(mapOf("t1" to true, "t2" to true, "t3" to false), state.timers.associate { it.id to it.running })
+        // The fact a row is searched by says it too.
+        val t2Row = SearchDomain.results(state, setOf(Kind.Timer), "").single { SearchDomain.keyOf(it) == "Timer/t2" }
+        assertTrue(SearchDomain.factsOf(state, t2Row, at(2026, 12, 9, 11), zone).any { it.first == "Created" }, "a Created fact")
+    }
 }

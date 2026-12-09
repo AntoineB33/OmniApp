@@ -1708,14 +1708,18 @@ suggestions before it was ever entered.
     (`actionStateWrites`) — name, title, inputs, fulfilment and "Fulfilled by", a category's "progress only on", a period's
     notices and timeline switch, a workplace's title, OS and windows, a note's "Associated with" included — **or is named in
     `SearchDomain.NO_VALUE_ACTIONS` with why**: a command; "Start now" (it reads whether it can act); a form adding a rule
-    of the user's (a total of time, a goal); live state (a run, a quota's progress); the element's place in the tree and its
+    of the user's (a total of time, a goal); what moves by itself (a quota's progress — a timer's or chrono's **run** is a value: idle, running or paused, given through its own start, pause and reset); the element's place in the tree and its
     relations to siblings (children, paths, relative priority, weights); what each place of a task holds (task cell
     categories); a chord (two shortcuts cannot share one); what is one for the account (the sleep schedule, the period
     combinations, the calendar's switches, a new task's defaults); what was recorded (history); a list of pairs itself. A
     new action in neither fails `EveryValueWritesTest`. **"Parents" and "Notes" are about any element and each element
     holds its own** (`ANY_ELEMENT_VALUE_ACTIONS`): their pairs gather every element of the account, listed and grouped off
     the UI thread once the state has settled, with no "no state" pair; moving an element into one gives it that pair's
-    parents or notes. No button either on a row under an action (a pair's own "states" row never offers its pairs again). **Every list of pairs is drawn through one shape** (`pairRowSpec`): a row
+    parents or notes. **An element is in one pair**: one added to a pair in B is taken out of the one it was in
+    (`withPairValues`; user walk 2026-12-09, *"run every timer created earlier that day"*). **Any element is dated at its
+    creation** (`SearchDomain.createdAt`, the earliest unit whose delta created it — `Delta.createdElements`, never
+    stored): "Dated from", "Dated on", the date sort and its "Created" fact read it; a reminder has none (no unit records
+    its list). No button either on a row under an action (a pair's own "states" row never offers its pairs again). **Every list of pairs is drawn through one shape** (`pairRowSpec`): a row
     titled by its elements, their shared value beside, its "context" row then its value rows — "Contexts and states", the
     button's, "State in each context", "Clicks and keys", "Default presences". Only "Contexts and states" and the button
     edit which elements a pair holds (B); the other three's "context" row is a link opening a Search window of them

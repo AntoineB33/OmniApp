@@ -393,6 +393,43 @@ more than 11 rows. `TaskActionsTreeTest` holds every walk below.
 hold. A creation row ("New alarm") keeps its few default rows flat, as the default configuration's group does. The
 calendar's own right-click menu (edit…, add…, day…, display…, lock…) was already short and is unchanged.
 
+## One value to several elements: "every element's value"
+
+User 2026-12-09: *"tell me the thinking process and actions (without any shortcut) of a new user that wants to run every
+timer created earlier that day. There is a window showing with an added elements list section the user doesn't want to
+change, but there is a timer row among them and the user sees the run action for timers in the action section."* Then
+*"Make sure any other random scenario would be successful this time."* The walk first stopped at three places: "Run" had
+no button (it was taken for live state); no filter knew when an element was created; and adding a timer to the
+"running" pair in B left it in "idle" too, the row red, nothing written. All three fixed; `NewUserWalksTest.
+timers_created_today_run_from_one_timer_s_row` holds the walk.
+
+**The walk.** Window W, its added elements left alone; timer T among them, its "Run" in W's actions.
+
+1. *"Start this one."* T › **Run** › Start. T runs.
+2. *"The others too: is there a way to give them what T has?"* The "Run" row says **every element's value** after its
+   name. Click: under T's controls, the pairs — T's first, **running**, then "no state" (every element that is no
+   timer), then **idle** (every other timer).
+3. *"Which timers are with T?"* The running pair's **context** row: a field. Click: pop-up B, every element in its
+   results, T in its added elements.
+4. *"Only today's timers."* B's ▾ › **Which elements** › Types: timer; **Which elements › Date & calendar › Dated
+   from**'s drop-down › today. An element is dated at its creation (a history unit, a notification, a log entry at
+   theirs).
+5. *"All of them."* Click the first, Shift+click the last, right-click › **add**. They move from "idle" into T's pair —
+   an element is in one pair — and are given its value at once: each starts.
+
+W's added elements never changed. Every value an element holds and its row changes works so (`EveryValueWritesTest`):
+
+| Request | Thinking | Clicks |
+| --- | --- | --- |
+| the three quotas called "Read" | "Their title." | a quota › Title › every element's value › "Read"'s context › B: add the two |
+| pause every running chrono | "Their run." | a running chrono › Run › every element's value › its pair's **states** › Pause |
+| 30 min for every task made today | "Their minimum time." | a task › Minimum time › every element's value › 30's context › B: Dated from today › add |
+| these notes on that alarm too | "Its notes." | the alarm › Notes › every element's value › the note's pair › B: add the alarm |
+| every workplace on Windows 11 | "Their system." | a setup › Operating system › every element's value › its context › B: add |
+
+A value no element holds yet has no pair: give it to one element first (step 1), or make one with the row's right-click
+› **create a context-state** and set it in its **states** row.
+
 ## Markdown notes
 
 Starting in the edit field described in the request, the user clicks where the link should go (setting the caret), then
@@ -897,6 +934,12 @@ the block as pre-placed (it planned around it) but no panel stood for it, unlike
 | the minimum lengths before the percentages | "The scheduler's rules." | Search › "rules" › Rules: `goals: MinimumTimes ≫ PresenceRatios` |
 
 ## Known gaps, not fixed yet
+
+- **A reminder has no creation date**: its list is recorded by no history unit, so "Dated from" never lists one. An
+  element made before the history kept it, or whose creating unit was purged since, has none either.
+- **"State in each context", "Clicks and keys" and "Default presences"**: their "context" row is a link opening the
+  contexts, not a field moving them between groups as B does; a configuration given to some contexts is set from a
+  Search window of the contexts (Types: context), their "Their search configurations" action.
 
 - **"Add to the calendar" has no "share the width" of its own**: a task laid by a second "Add" where one stands hides
   it, as a drag does without Shift; the way to keep both is to add them together, or Shift-drag after.

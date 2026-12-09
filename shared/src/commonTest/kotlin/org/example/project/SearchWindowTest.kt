@@ -596,8 +596,11 @@ class SearchWindowTest {
             SearchDomain.results(s, kinds, "", filters = SearchDomain.Filters(datedOnDays = on), timeZone = zone)
         assertEquals(units.map { it.name }, dated(days).map { it.name })
         assertTrue(dated(DayOfWeek.entries.toSet() - days).isEmpty())
-        // A row with no date of its own is never "dated on" a day.
-        assertTrue(dated(DayOfWeek.entries.toSet(), setOf(SearchDomain.Kind.Alarm)).isEmpty())
+        // An element is dated at its creation (user 2026-12-09); one no history unit created has no date of its own.
+        val alarms = dated(DayOfWeek.entries.toSet(), setOf(SearchDomain.Kind.Alarm))
+        assertTrue(alarms.isNotEmpty() && alarms.all { SearchDomain.createdAt(s, SearchDomain.keyOf(it)) != null })
+        val unrecorded = s.copy(histories = SchedulerState.empty().histories)
+        assertTrue(SearchDomain.results(unrecorded, setOf(SearchDomain.Kind.Alarm), "", filters = SearchDomain.Filters(datedOnDays = DayOfWeek.entries.toSet()), timeZone = zone).isEmpty())
         val config = SearchDomain.Config(filters = SearchDomain.Filters(datedOnDays = setOf(DayOfWeek.SUNDAY)))
         assertEquals(config, SearchDomain.Config.decode(config.encode()))
         assertTrue(SearchDomain.Config.decode("{\"query\":\"\"}")!!.filters.datedOnDays.isEmpty())

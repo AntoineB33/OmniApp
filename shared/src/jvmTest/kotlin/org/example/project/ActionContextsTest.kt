@@ -69,8 +69,8 @@ class ActionContextsTest {
     fun an_action_about_the_set_has_one_context_and_an_unread_one_a_context_each() {
         val all = rows("a", "d", "e")
         assertEquals(1, SearchDomain.actionContexts(account, AddedAction.OpenEach, all).size)
-        // Its state is not read yet: never shown as shared.
-        assertEquals(3, SearchDomain.actionContexts(account, AddedAction.ChronoRun, all).size)
+        // A run is a value (user 2026-12-09): three idle chronos share it.
+        assertEquals(1, SearchDomain.actionContexts(account, AddedAction.ChronoRun, all).size)
     }
 
     /**

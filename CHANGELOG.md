@@ -7,6 +7,22 @@ Newest first within each section.
 
 ---
 
+### Every scenario of "every element's value": a run is a value, elements are dated at creation — 2026-12-09
+
+User walk: *"run every timer created earlier that day"* from a window whose added elements stay as they are; then
+*"Make sure any other random scenario would be successful this time."* It stopped three times:
+
+- **"Run" had no button** (named live state): a timer's or chrono's run is a chosen value — idle, running, paused —
+  read off the element and given through its own start, pause and reset intents.
+- **No filter knew when an element was created**: `Delta.createdElements` + `SearchDomain.createdAt` (an index built once
+  per histories value, never stored). `dateOf` dates every element at its creation, so "Dated from / until / on", the
+  date sort and the new "Created" fact read it. A reminder has none: its list is recorded by no history unit.
+- **An element added to a pair in B stayed in its old pair**, both holding it, the row red, nothing written:
+  `withPairValues` now moves it.
+
+`NewUserWalksTest.timers_created_today_run_from_one_timer_s_row` walks it; `docs/new-user-walks.md` § *One value to
+several elements*.
+
 ### "Every element's value" for every value the user can change — 2026-12-09
 
 User: *"must be done for everything the user should be able to change, except maybe some exceptions … the user can

@@ -184,6 +184,42 @@ val Delta.changedElements: Set<ChangedElement>
         }
     }
 
+/**
+ * User 2026-12-09 (*"run every timer created earlier that day"*): **the elements this unit CREATED** — of
+ * [changedElements], those absent before it ([EntryChanges]: a key missing from `before` did not exist there). Read off
+ * the delta, never stored: what an element's creation date is read from ([SearchDomain.createdAt]). A reminder's list
+ * is recorded by no unit: a reminder has none.
+ */
+val Delta.createdElements: Set<ChangedElement>
+    get() = buildSet {
+        fun <K> new(changes: EntryChanges<K, *>, kind: SearchDomain.Kind, id: (K) -> String = { it.toString() }) =
+            (changes.after.keys - changes.before.keys).forEach { add(ChangedElement(kind, id(it))) }
+        fun tree(diff: TreeDiff) = new(diff.tasks, SearchDomain.Kind.Task) { it.value }
+        when (val delta = this@createdElements) {
+            is TreeMutationDelta -> tree(delta.diff)
+            is EmptyCellsDelta -> tree(delta.diff)
+            is DefaultSubtreeDelta -> tree(delta.live)
+            is TaskTreeDelta -> tree(delta.diff.live)
+            is AlarmsDelta -> new(delta.changes, SearchDomain.Kind.Alarm)
+            is TimersDelta -> new(delta.changes, SearchDomain.Kind.Timer)
+            is ChronosDelta -> new(delta.changes, SearchDomain.Kind.Chrono)
+            is QuotasDelta -> new(delta.changes, SearchDomain.Kind.Quota)
+            is WorkplaceSetupsDelta -> new(delta.changes, SearchDomain.Kind.WorkplaceSetup)
+            is MdElementsDelta -> new(delta.changes, SearchDomain.Kind.Md)
+            is PresenceEvolutionsDelta -> (delta.changes.after.keys - delta.changes.before.keys).forEach {
+                add(ChangedElement(SearchDomain.evolutionKindOf(delta.changes.after.getValue(it).target), it))
+            }
+            is TreeAndMdDelta -> addAll(delta.tree.createdElements + delta.md.createdElements)
+            is CompositeDelta -> delta.parts.forEach { addAll(it.createdElements) }
+            is SettingsDelta -> {
+                delta.kinds?.let { (b, a) -> (a - b.toSet()).forEach { add(ChangedElement(SearchDomain.Kind.RestrictivePeriod, it)) } }
+                new(delta.categories, SearchDomain.Kind.Category) { it.value }
+                delta.tree?.let { tree(it) }
+            }
+            else -> Unit
+        }
+    }
+
 /** The windows [delta] changed the layout of, each with its layout before and after: none for another delta. */
 private fun windowLayoutsOf(delta: ExternalDelta): Map<String, Pair<String?, String?>> =
     when {

@@ -12,6 +12,7 @@ import org.example.project.scheduler.state.HistoryCategory
 import org.example.project.scheduler.state.NotificationSource
 import org.example.project.scheduler.state.ChangedElement
 import org.example.project.scheduler.state.changedElements
+import org.example.project.scheduler.state.createdElements
 import org.example.project.scheduler.state.categoriesGiven
 import org.example.project.scheduler.state.windowChanges
 import org.example.project.scheduler.persistence.WindowChange
@@ -1105,9 +1106,35 @@ object SearchDomain {
             Kind.HistoryUnit -> schedulerRunTimeOf(id) ?: historyUnitOf(state, id)?.timeMillis
             Kind.Notification -> notificationTimeOf(id)
             in CLAUDE_KINDS -> ClaudeLogCatalog.timeOf(id)
-            else -> null
+            // User 2026-12-09 (*"run every timer created earlier that day"*): any other element is dated at its creation.
+            else -> createdAt(state, keyOf(row))
         }
     }
+
+    /**
+     * User 2026-12-09: **when the element [key] was created** — the earliest history unit that created it
+     * ([org.example.project.scheduler.state.createdElements]); null where none the account holds did (made before the
+     * history kept it, a unit purged since, a reminder: no unit records them). Read off the histories, never stored: what
+     * an element is dated at ([dateOf]: "Dated from", "Dated on", the date sort) and its "Created" fact ([factsOf]). Built
+     * once per histories value.
+     */
+    fun createdAt(state: SchedulerState, key: String): Long? {
+        val cached = createdIndex
+        val index =
+            if (cached != null && cached.first === state.histories) cached.second
+            else HashMap<String, Long>().also { out ->
+                for (category in HistoryCategory.entries) for (unit in state.histories.forCategory(category).units) {
+                    for (element in unit.delta.createdElements) {
+                        val at = out[element.key]
+                        if (at == null || unit.timeMillis < at) out[element.key] = unit.timeMillis
+                    }
+                }
+            }.also { createdIndex = state.histories to it }
+        return index[key]
+    }
+
+    @Volatile
+    private var createdIndex: Pair<org.example.project.scheduler.state.SchedulerHistories, Map<String, Long>>? = null
 
     /** The run a row id names among [runs], or null once it has left the list (it is kept in memory only). */
     fun schedulerRunOf(runs: List<org.example.project.scheduler.state.SchedulerRunEntry>, id: String): org.example.project.scheduler.state.SchedulerRunEntry? =
@@ -3863,7 +3890,7 @@ object SearchDomain {
                     Setting.HasCategory, Setting.ChildrenOf, Setting.TaskCategory, Setting.ArrowCategory,
                 ),
                 node(
-                    "which/dates", "Date & calendar", "The elements of a day (dated on it, or checked on it), or of a moment of the calendar.",
+                    "which/dates", "Date & calendar", "The elements of a day (dated on it — created on it, for an element —, or checked on it), or of a moment of the calendar.",
                     Setting.DatedFrom, Setting.DatedUntil, Setting.DatedOnDays, Setting.ChangedFrom, Setting.ChangedUntil, Setting.CheckedOnDays,
                     Setting.CalendarAt, Setting.CalendarAdd,
                 ),
@@ -4255,12 +4282,12 @@ object SearchDomain {
             Setting.CalendarAdd -> "Only what can be put on the calendar at the instant given."
             Setting.CalendarAt -> "Only what is on the calendar at the instant given."
             Setting.DatedOnDays ->
-                "Only the rows dated on one of the days of the week checked: a history unit, a notification, a log entry. " +
+                "Only the rows dated on one of the days of the week checked: a history unit, a notification, a log entry, or any other element at its creation. " +
                     "A span of days: \"Dated from\". When a box was checked: \"Checked on\"."
             Setting.DatedFrom ->
-                "Only the rows dated from this instant on: a history unit, a notification, a log entry. Its drop-down fills it and " +
+                "Only the rows dated from this instant on: a history unit, a notification, a log entry, or any other element at its creation. Its drop-down fills it and " +
                     "\"Dated until\" with a span: today, yesterday, the last 7 or 30 days."
-            Setting.DatedUntil -> "Only the rows dated until this instant: a history unit, a notification, a log entry."
+            Setting.DatedUntil -> "Only the rows dated until this instant: a history unit, a notification, a log entry, or any other element at its creation."
             Setting.CheckedOnDays -> "Only the rows with a check box checked on one of the days checked: a type, a notification source, any box of a list."
             Setting.RowsListed ->
                 "Only the contexts whose list holds from this many rows to that many, were it opened now: the context's own list, or " +
@@ -6761,8 +6788,8 @@ object SearchDomain {
             AddedAction.TaskStartNow,
             // A form adding a rule of the user's over the elements' names: the rule is the value, not the element's.
             AddedAction.TaskTimeTotal, AddedAction.TaskGoal, AddedAction.CategoryTimeTotal, AddedAction.CategoryGoal,
-            // Live state that moves by itself.
-            AddedAction.TimerRun, AddedAction.ChronoRun, AddedAction.QuotaProgress, AddedAction.QuotaLookTimes,
+            // What moves by itself: a quota's progress, read at other times (a run's phase is a value: [ownActionState]).
+            AddedAction.QuotaProgress, AddedAction.QuotaLookTimes,
             // The element's place in the tree, its relations to its siblings: given to another, they would be taken from it.
             AddedAction.TaskChildren, AddedAction.TaskPaths, AddedAction.TaskRelativePriority, AddedAction.TaskPriorityWeights,
             // Held by each place the task stands in, not by the task.
@@ -6825,9 +6852,22 @@ object SearchDomain {
     /** The kinds an element of which is a context — what pop-up window B of a context field searches. */
     val CONTEXT_KINDS: Set<Kind> by lazy { Kind.entries.toSet() - Kind.Creation - Kind.Option }
 
-    /** **[pairs] once pop-up window B set the contexts of the pair at [index] to [keys]**; no pair is added. */
-    fun withPairValues(pairs: List<ContextPair>, index: Int, keys: List<String>): List<ContextPair> =
-        pairs.toMutableList().also { it[index] = it[index].copy(keys = keys) }
+    /**
+     * **[pairs] once pop-up window B set the contexts of the pair at [index] to [keys]**; no pair is added. User 2026-12-09
+     * (walked: *"run every timer created earlier that day"* — added to the "running" pair, they stayed in "idle" too, the
+     * row red, nothing written): **an element added to a pair is MOVED there** — taken out of the pair it was in, every
+     * element being in one pair; one taken out is in none until another pair holds it (the row says so).
+     */
+    fun withPairValues(pairs: List<ContextPair>, index: Int, keys: List<String>): List<ContextPair> {
+        val added = keys.toSet() - pairs[index].keys.orEmpty().toSet()
+        return pairs.mapIndexed { i, pair ->
+            when {
+                i == index -> pair.copy(keys = keys)
+                added.isEmpty() || pair.keys == null -> pair
+                else -> pair.copy(keys = pair.keys.filter { it !in added })
+            }
+        }
+    }
 
     /**
      * User 2026-11-26 (*"Instead of 'context-state 1', give the list of all the contexts as the title"*; the same day,
@@ -7579,9 +7619,16 @@ object SearchDomain {
             AddedAction.WorkplaceOsChoice -> state.workplaceSetups.firstOrNull { it.id == id }?.os
             AddedAction.WorkplaceWindows -> state.workplaceSetups.firstOrNull { it.id == id }?.windows
             AddedAction.MdAssociated -> state.mdElements.firstOrNull { it.id == id && row.kind == Kind.Md }?.of?.toSet()
+            // User 2026-12-09 (*"run every timer created earlier that day"*): a run is chosen — idle, running or paused; only its
+            // count moves by itself, and that is no value to give.
+            AddedAction.TimerRun -> timer()?.let { runPhase(it.running, it.paused) }
+            AddedAction.ChronoRun -> state.chronos.firstOrNull { it.id == id }?.let { runPhase(it.running, it.paused) }
             else -> null
         }
     }
+
+    /** What a run holds as a value ([ownActionState]): "running", "paused" or "idle". */
+    private fun runPhase(running: Boolean, paused: Boolean): String = if (running) "running" else if (paused) "paused" else "idle"
 
     /** The tasks that count [taskId] towards their fulfilment, each with its fraction: what "Fulfilled by" holds for it. */
     private fun fulfilledByOf(state: SchedulerState, taskId: TaskId): Map<TaskId, Double> =
@@ -7822,6 +7869,34 @@ object SearchDomain {
                 val targets = ids().toSet()
                 val next = state.mdElements.map { if (it.id in targets) it.copy(of = md.of) else it }
                 if (next == state.mdElements) emptyList() else one(AddedCommand.Raw(SchedulerIntent.SetMdElements(next)))
+            }
+            // A run's phase, through the intents its own buttons write; paused from idle is a start then a pause.
+            AddedAction.TimerRun -> timer?.let { t ->
+                val phase = runPhase(t.running, t.paused)
+                val now = org.example.project.time.SystemAppClock.nowMillis()
+                state.timers.filter { it.id in ids().toSet() }.flatMap { target ->
+                    val start = SchedulerIntent.StartTimer(target.id, now)
+                    val pause = SchedulerIntent.PauseTimer(target.id, now)
+                    when (phase) {
+                        "running" -> listOfNotNull(start.takeIf { !target.running })
+                        "paused" -> if (target.running) listOf(pause) else if (target.idle) listOf(start, pause) else emptyList()
+                        else -> listOfNotNull(SchedulerIntent.ResetTimer(target.id).takeIf { !target.idle })
+                    }.map { StateWrite(to, AddedCommand.Raw(it)) }
+                }
+            }
+            AddedAction.ChronoRun -> state.chronos.firstOrNull { it.id == id }?.let { c ->
+                val phase = runPhase(c.running, c.paused)
+                val now = org.example.project.time.SystemAppClock.nowMillis()
+                state.chronos.filter { it.id in ids().toSet() }.flatMap { target ->
+                    val start = SchedulerIntent.StartChrono(target.id, now)
+                    val pause = SchedulerIntent.PauseChrono(target.id, now)
+                    when (phase) {
+                        "running" -> listOfNotNull(start.takeIf { !target.running })
+                        // A chrono paused at 0:00 is idle: an idle one cannot be given "paused".
+                        "paused" -> listOfNotNull(pause.takeIf { target.running })
+                        else -> listOfNotNull(SchedulerIntent.ResetChrono(target.id).takeIf { !target.idle })
+                    }.map { StateWrite(to, AddedCommand.Raw(it)) }
+                }
             }
             // Its notes: each target is associated with the notes [from] is, and with no other.
             AddedAction.ElementMd -> {
@@ -8344,6 +8419,9 @@ object SearchDomain {
         depth: Int = 0,
     ): List<Pair<String, String>> =
         elementStateLines(state, row, nowMillis) +
+            // User 2026-12-09: when it was created ([createdAt]), as every time of a fact is said ([factTime]).
+            (if (row.kind == Kind.HistoryUnit || row.kind == Kind.Notification || row.kind in CLAUDE_KINDS) emptyList()
+            else createdAt(state, keyOf(row))?.let { listOf("Created" to factTime(it, timeZone)) }.orEmpty()) +
             (if (row.kind == Kind.HistoryUnit) (row as? ItemResult)?.id?.let { historyUnitOf(state, it) }?.let { historyUnitFacts(state, it, timeZone) }.orEmpty() else emptyList()) +
             checkFacts(state, keyOf(row), timeZone) +
             (if (row.kind == Kind.Context && depth == 0) contextRowFacts(state, (row as ItemResult).id, nowMillis, timeZone) else emptyList())
