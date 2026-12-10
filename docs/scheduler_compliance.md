@@ -84,6 +84,17 @@ Asked: *"Make sure docs\scheduler\ is fully satisfied"*, then *"Start open rows"
   (`UserRules.check`; R71: *"Some possible sets of rules are refused too"*) — it was laid as a whole block. The formal
   engine reads and holds percentage rules (`FormalRulesTest.percentage_rules_are_read_and_held`). Changes if the user
   wants tasks shared at a percentage on the line.
+- **R114, a slow edit shown as if instantaneous** ✅. A mode flip carries the instant of the change and the reducer reads
+  no wall time for it: finished 40 s late, the line is the one an instantaneous flip gives, and the on-screen task the
+  chip was pushing is cut at the flip, not where the calculation ended — R114's own example.
+  `TpModeSwitchTest.a_flip_finished_late_is_the_line_of_an_instantaneous_one`. The flip is reduced on the plan
+  dispatcher (`runPlan`), off the thread that draws, so the display goes on meanwhile (read, not measured). A user's
+  edit is dated where the user made it (`statedAtMillis`).
+- **R117, memory limits** ✅. Two managers, each forgetting the least useful first: this device's database from 90 % of
+  its limit down to 70 %, the oldest history first and nothing touched in the last 30 days (`DeviceForgetting`,
+  `DeviceForgettingTest`, `DeviceForgettingSyncTest`; the server's `forget_old_history` the same way); the edit replay
+  (the undo history) capped per category, its oldest units dropped. No pop-up offers alternatives when the replay
+  loses units: R117 says pop-ups *can* offer them, so none is required.
 - **D33–D39** ✅ on the drawing: `DefaultRulesOracle` checks "1h before bed" before each sleep where possible (D38),
   that no break or hour before bed is placed by no rule (D39), and that no run of a task refusing "no screen" lies in
   sleep, a break or the hour before bed (D33, D35–D37, with D34 read as the 20s break being "no screen").
@@ -330,8 +341,8 @@ Rows: R114, R115 (also F), R117 · **Read with:** R73, R89, C24.
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
-| R114 | ⏳ | a slow edit shown as if instantaneous, the display going on meanwhile |
-| R117 | ⏳ | deteriorating the least useful data first; pop-ups offering alternatives |
+| R114 | ✅ (review of 2026-12-10, `TpModeSwitchTest`) | a slow edit shown as if instantaneous, the display going on meanwhile |
+| R117 | ✅ oldest first; no pop-up of alternatives (review of 2026-12-10) | deteriorating the least useful data first; pop-ups offering alternatives |
 
 ## K. Syncing and collected information
 
