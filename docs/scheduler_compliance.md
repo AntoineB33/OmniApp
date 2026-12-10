@@ -73,6 +73,17 @@ Asked: *"Make sure docs\scheduler\ is fully satisfied"*, then *"Start open rows"
   `PastConvergesTest.a_phone_session_learned_late_takes_its_hour_out_of_the_no_screen_behind_the_line`, with the
   file's other cases (a pause learned late; two devices converging). The engine walks the past again at every sync
   moment (`refreshDerivedPausesNow` → `replayPastBreaks`).
+- **D41, D42, the start state** ✅. A fresh account at its first moment, judged by the checker WITH the start state as
+  its past (Locked on (−∞, now), no break taken): every rule holds over three days — the first 20s break at the chip
+  (C11), the 5min and 15min breaks from the end of that endless "no screen" — in the morning, in the morning with a task
+  (the plan takes the inactivity off every stretch a task may run in), and late in the evening; nothing of it is a user's
+  edit (C18). `StartStateTest`.
+- **R14–R23, percentages** ✅ under R71's allowance. The line the app holds has every element at 100 % or absent: the
+  default rules ask nothing else (C9: the screen elements are always 100 %; the task tree's rules are 0 or 100 %
+  resiliences). A rule of the user's placing an element at another percentage is now refused with a notice
+  (`UserRules.check`; R71: *"Some possible sets of rules are refused too"*) — it was laid as a whole block. The formal
+  engine reads and holds percentage rules (`FormalRulesTest.percentage_rules_are_read_and_held`). Changes if the user
+  wants tasks shared at a percentage on the line.
 - **D33–D39** ✅ on the drawing: `DefaultRulesOracle` checks "1h before bed" before each sleep where possible (D38),
   that no break or hour before bed is placed by no rule (D39), and that no run of a task refusing "no screen" lies in
   sleep, a break or the hour before bed (D33, D35–D37, with D34 read as the 20s break being "no screen").
@@ -209,7 +220,7 @@ C30 (a discrete optimizer wrapped in a real line is allowed), C17.
 | R3 | ⏳ | the continuous chip after a sleep: `FrozenScreenBreaks.lineMillis`, `catchUpAfterNotRunning` to read |
 | R4, R6–R10 | ⏳ | element types, percentages, one type once per position |
 | R12 | ⏳ | modes, finitely many transitions, given externally |
-| R14, R16–R23 | ⏳ | percentage rules: where (if anywhere) the app has them |
+| R14, R16–R23 | ✅ 100 % or absent; other percentages refused (review of 2026-12-10) | percentage rules: where (if anywhere) the app has them |
 
 ## B. The rule language and how a set of rules is read
 
@@ -374,7 +385,7 @@ occurrence (`SchedulerDomain.isUsersEdit`; `a_users_repeating_block_is_theirs_on
 | D38 | ✅ on the drawing (review of 2026-12-10) | "1h before bed" before each sleep "where possible" — checked on the drawing |
 | D39 | ✅ on the drawing (review of 2026-12-10) · ⏳ on the mechanism | reserved — depends on F |
 | D40 | ✅ on behaviour | "inactivity" ↔ no Tasks (review of 2026-12-07) |
-| D41, D42 | ⏳ | the start state: Locked and inactivity on (−∞, +∞), not a user edit — the fresh-start fix of 2026-12-05 |
+| D41, D42 | ✅ (review of 2026-12-10, `StartStateTest`) | the start state: Locked and inactivity on (−∞, +∞), not a user edit — the fresh-start fix of 2026-12-05 |
 
 ## N. `calendar_requirements.md` (added by the user 2026-12-06)
 

@@ -7,6 +7,13 @@ Newest first within each section.
 
 ---
 
+### A rule placing an element at a percentage is refused; the start state checked — 2026-12-10
+
+- **R14–R23**: the app's line holds every element at 100 % or not at all; a rule of the user's placing one at another
+  percentage (`"Work" 20%`) was laid as a whole block. It is now refused with a notice (R71 allows refusing some
+  possible sets).
+- **D41, D42**: `StartStateTest` judges a fresh account with the start state as its past.
+
 ### The user's rules: a rule with no position now acts; the "or" no longer steps ε at a time — 2026-12-10
 
 User: *"continue"* (the open rows of `docs/scheduler_compliance.md`), and R78 answered: *"Unpinning a block means the new

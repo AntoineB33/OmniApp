@@ -84,6 +84,8 @@ object UserRules {
 
     private fun parse(state: SchedulerState, text: String): TimedRules = parseFormal(text)
 
+    private val PERCENT_100: Rational = Rational.of(100)
+
     /**
      * R71: null when the app takes [text] for [state]'s rules, else why it refuses it. The message is what the notice
      * tells the user.
@@ -132,6 +134,14 @@ object UserRules {
                 "An element is a task's title, a category of tasks or a kind of period (add the kind in a period's edit window first)."
         }
         if (rules == null) return null
+        // R14–R23 with R71 (*"Some possible sets of rules are refused too"*): the app's line holds every element at 100 %
+        // (a task's run, a period) or not at all, so a rule placing one at another percentage is refused, not laid as a
+        // whole block it does not ask for.
+        val partial = rules.rules.flatMap { it.places() }.filter { it.second != PERCENT_100 }.distinct()
+        if (partial.isNotEmpty()) {
+            return "These rules are refused: the app places an element at 100 % or not at all, not " +
+                partial.joinToString(", ") { "${showKind(it.first)} at ${it.second} %" } + "."
+        }
         val why =
             try {
                 refusal(rules)

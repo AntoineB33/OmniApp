@@ -90,6 +90,7 @@ class UserRulesTest {
         for (bad in listOf(
             "- \"gym\" → → \"Work\"", // does not parse
             "- \"gym\" → \"Swimming\"", // names an element the app cannot place
+            "- \"gym\" → \"Work\" 20%", // R14–R23: an element at a percentage the app's line cannot hold
             "- \"X\" → no \"gym\"\n- no \"X\" → no \"gym\"\n- no \"gym\" → \"Work\"\n- no \"gym\" → no \"Work\"", // R71: no line satisfies it
         )) {
             val after = SchedulerReducer.reduce(base, SchedulerIntent.SetUserRules(bad))
