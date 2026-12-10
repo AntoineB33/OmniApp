@@ -133,11 +133,15 @@ internal fun CheckedBlocksActionEditor(
             }
         }
         SearchDomain.AddedAction.BlockCategories -> {
-            // The intervals the state holds as panels: an occurrence of a pattern, a night of a rule are no panel to label.
-            val labelled = panels.filter { (_, panel) -> state.panels.any { it.id == panel.id } }
-            if (labelled.isEmpty()) return NoteText("No checked block is an interval the calendar holds.")
+            // `calendar_requirements.md`: "Any interval of element can be associated with a category" — the intervals the
+            // state holds as panels, and those a pattern lays (a night of a rule, an occurrence of a repeating block),
+            // which the category takes out of their pattern where they stand ([SearchDomain.blockAdoptIntent]).
+            val labelled = panels.filter { (_, panel) -> !panel.chore }
+            val adopt = blocks.mapNotNull { SearchDomain.blockAdoptIntent(state, it) }
+            if (labelled.isEmpty() && adopt.isEmpty()) return NoteText("No checked block is an interval a category can be given to.")
             val ids = labelled.map { it.second.id }
-            val carriedByAll = state.categories.filter { c -> labelled.all { c.id in it.second.categoryIds } }.mapTo(HashSet()) { it.id.value }
+            // (an interval still in its pattern carries no category: none is carried by every checked block then)
+            val carriedByAll = if (adopt.isNotEmpty()) HashSet<String>() else state.categories.filter { c -> labelled.all { c.id in it.second.categoryIds } }.mapTo(HashSet()) { it.id.value }
             val carried = state.categories.filter { c -> labelled.any { c.id in it.second.categoryIds } }
             var open by remember { mutableStateOf(false) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -154,7 +158,7 @@ internal fun CheckedBlocksActionEditor(
                             checked = carriedByAll,
                             onClick = { key ->
                                 // Carried by every checked block: taken off them all; else given to those without it.
-                                onIntent(SchedulerIntent.SetPanelsCategory(ids, org.example.project.scheduler.model.CategoryId(key), on = key !in carriedByAll))
+                                onIntent(SchedulerIntent.SetPanelsCategory(ids, org.example.project.scheduler.model.CategoryId(key), on = key !in carriedByAll, adopt = if (key in carriedByAll) emptyList() else adopt))
                             },
                         ),
                     )

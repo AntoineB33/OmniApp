@@ -35,7 +35,7 @@ rest on them are marked †: R35–R49 (the formal syntax), R91, R123, R124, D3,
 | R25–R33 element rules, examples | ✅ test | the user writes rules in the calendar's Rules field; the formal engine evaluates them and the plan obeys them (`UserRulesTest`, `FormalRulesTest`, `EditOrderTest`) |
 | R35–R42, R45–R49 the formal syntax † | ✅ test | parsed and evaluated by `ruleline/Timed.kt` (`FormalRulesTest`, `UserRulesTest`); the default rules parse (`FormalRulesTest.the_default_rules_are_accepted`) |
 | R43 the rules hold all at once † | ⏳ | the plan reads the user's rules again on what it made, up to three passes; not shown to reach the fixed point in general |
-| R44 `reserved:` † | ⏳ | |
+| R44 `reserved:` † | ✅ test | `UserRulesTest.a_reserved_task_is_placed_only_where_a_rule_requires_it`, `…a_reserved_task_is_no_reason_for_itself` (2026-12-10: a reserved task was laid anywhere it could run; now refused outside what the rules require). A reserved period kind: the plan lays a period only where a rule or the user does |
 | R51 determinism | ✅ test | `DrawnFutureIsStableTest` (default rules; 150 random pasts) |
 | R53–R61 the "or" tie-breaker | ✅ test | `FormalRulesTest.the_or_tie_breaker_example`, `the_leftmost_operand_where_it_can_be_chosen`, `an_edit_of_the_user_wins_where_the_or_places_both_operands` |
 | R64 infinities | ✅ test | `FormalRulesTest.an_interval_to_plus_infinity_placed_at_minus_infinity_is_the_whole_line` |
@@ -76,7 +76,7 @@ rest on them are marked †: R35–R49 (the formal syntax), R91, R123, R124, D3,
 | D7 the goals | ✅ test | "inactivity" first: nobody's time is legal only where no task may run (`ScoreModel.choicesAt`, `permitted`), so it is never traded for D4–D5 — `InactivityGoalFirstTest` (10 random accounts, minimums mostly longer than the stretches between breaks: no instant without a task outside a break); D4 and D5 are one tier, `J = J₁ + w·J₂` (`ScoreModel.minimumTierOffset` 0), their order not given |
 | D9 Locked, D10 the chip | ✅ test | `ElementsAtTheChipTest` |
 | D12–D38 | ✅ drawn | the checker's readings are in `DefaultRulesOracle`'s header |
-| D39 | ✅ drawn · ⏳ its `reserved:` (R44) | |
+| D39 | ✅ test | `DefaultRulesOracle` ("placed by no rule (reserved)" for each break and the hour before bed), `specCheck` |
 | D40 inactivity | ✅ drawn | |
 | D41, D42 the start state | ✅ test | `StartStateTest` |
 
@@ -90,9 +90,9 @@ rest on them are marked †: R35–R49 (the formal syntax), R91, R123, R124, D3,
 
 | Row | Status | Evidence |
 | --- | --- | --- |
-| K1 an interval can have a category | ⏳ | |
+| K1 an interval can have a category | ✅ test for blocks, periods, nights of a rule, occurrences · ❌ for a break the machine draws, a past run, an Inactivity band | `PanelCategoryTest` (2026-12-10: a night of the Sleep schedule and an occurrence of a repeating block now take one, out of their pattern where they stand). The breaks ahead, the past runs (task records) and the Inactivity bands are not listed in the Search window's blocks, so nothing can be given a category there |
 | K3 a user's addition: blue, never removed | ✅ test | pinned and the user's → blue (`panelOutline`); the fill keeps it (`EditOrderTest`) |
 | K4 a removal places a blue "x → no B" | ✅ test | `RemovalPeriodTest`; `DefaultRulesFuzzTest` removes blocks |
 | K5 unpinned: not blue, removable | ✅ test | `RemovalPeriodTest` |
 | K6 a drag = remove + place | ✅ test | `DragLeavesNoATest` |
-| K8 an edited interval becomes blue | ⏳ | |
+| K8 an edited interval becomes blue | ✅ test | `EditMakesBlueTest` (every edit the calendar and the Search window offer, on the script's blocks and on unpinned ones) |

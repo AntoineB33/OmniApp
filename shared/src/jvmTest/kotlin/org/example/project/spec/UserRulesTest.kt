@@ -76,6 +76,28 @@ class UserRulesTest {
         assertEquals(work(planned(drawn)), work(planned(state)))
     }
 
+    /**
+     * R44: *"'reserved: E' means the generated script places E only where the right side of a rule requires it"*. A task
+     * of the user's reserved to the one rule that places it: the plan lays it there and nowhere else.
+     */
+    @Test
+    fun a_reserved_task_is_placed_only_where_a_rule_requires_it() {
+        val state = SchedulerReducer.reduce(account(), SchedulerIntent.SetUserRules("- reserved: \"Work\"\n- \"gym\" → \"Work\" on [l + 1h, l + 2h]"))
+        assertNull(state.categoryRuleError)
+        val with = planned(state)
+        val outside = workIn(with, now, now + day).filter { it.startEpochMillis < now + 3 * h || it.endEpochMillis > now + 4 * h }
+        assertEquals(emptyList(), outside.map { "${(it.startEpochMillis - now) / 60_000}..${(it.endEpochMillis - now) / 60_000} min" })
+        assertTrue(workIn(with, now + 3 * h, now + 4 * h).isNotEmpty(), "the rule's Work is placed")
+    }
+
+    /** R44's second half: *"a requirement that comes back to that E itself through the rules is not a reason"*. */
+    @Test
+    fun a_reserved_task_is_no_reason_for_itself() {
+        val state = SchedulerReducer.reduce(account(), SchedulerIntent.SetUserRules("- reserved: \"Work\"\n- \"Work\" → \"Work\" on [r, r + 1h]"))
+        assertNull(state.categoryRuleError)
+        assertEquals(emptyList(), workIn(planned(state), now, now + day).map { "${(it.startEpochMillis - now) / 60_000} min" })
+    }
+
     @Test
     fun a_rule_refusing_a_task_keeps_that_task_out() {
         val state = SchedulerReducer.reduce(account(), SchedulerIntent.SetUserRules("- \"gym\" → no \"Work\" on [l + 1h, l + 2h]"))

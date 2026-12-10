@@ -1733,11 +1733,17 @@ sealed interface SchedulerIntent {
      * [categoryId] to the intervals [panelIds] ([on]) or takes it off them ([TaskPanel.categoryIds]). An edit of each
      * interval: *"When a user edits an interval of an element, it becomes outlined in blue"* — one the generated script
      * placed, or one the user unpinned, is the user's and pinned from then on. One calendar unit.
+     *
+     * A later occurrence of a repeating block named in [panelIds] is taken out of its pattern where it stands, in the
+     * same unit. [adopt]: the nights a rule lays that the state holds no panel of — a night of the Sleep schedule, its
+     * hour before bed ([PlaceDerivedPeriod] over its own span, as a drag of it does); the period that takes its place is
+     * given the category too. A unit for each, then the category's.
      */
     data class SetPanelsCategory(
         val panelIds: List<String>,
         val categoryId: org.example.project.scheduler.model.CategoryId,
         val on: Boolean,
+        val adopt: List<SchedulerIntent> = emptyList(),
     ) : SchedulerIntent
 
     /**

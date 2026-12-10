@@ -123,4 +123,49 @@ class PanelCategoryTest {
         val healed = assertNotNull(SchedulerStateCodec.decode(old))
         assertTrue(healed.panels.all { it.categoryIds.isEmpty() })
     }
+
+    /**
+     * *"Any interval of element"*: a night the Sleep schedule lays is an interval of "sleep" the state holds no panel
+     * of. Given a category, it is taken out of the schedule where it stands (as a drag of it does) and the user's
+     * period there carries the category, blue; the other nights stay the schedule's.
+     */
+    @Test
+    fun a_night_of_the_sleep_schedule_can_be_given_a_category() {
+        val (base, category) = account()
+        val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
+        val s = base.copy(sleep = SleepSchedule(anchorEpochDay = T0 / (24 * HOUR)))
+        val nights = SchedulerDomain.sleepPanels(s.sleep, T0, T0 + 3 * 24 * HOUR, tz)
+        val night = nights[1]
+        val block = org.example.project.scheduler.domain.SearchDomain.CalendarBlock(
+            night.id, "", "Sleep", night.startEpochMillis, night.endEpochMillis, org.example.project.scheduler.domain.PeriodKinds.SLEEP,
+        )
+        val adopt = assertNotNull(org.example.project.scheduler.domain.SearchDomain.blockAdoptIntent(s, block))
+        val given = SchedulerReducer.reduce(s, SchedulerIntent.SetPanelsCategory(emptyList(), category, on = true, adopt = listOf(adopt)))
+        val period = given.panels.single { it.isRestrictivePeriod && it.startEpochMillis == night.startEpochMillis && it.endEpochMillis == night.endEpochMillis }
+        assertEquals(listOf(category), period.categoryIds)
+        assertEquals(SchedulerDomain.PanelOutline.User, SchedulerDomain.panelOutline(period))
+        val after = SchedulerDomain.sleepPanels(given.sleep, T0, T0 + 3 * 24 * HOUR, tz)
+        assertTrue(after.none { it.startEpochMillis == night.startEpochMillis }, "the schedule lays that night no more")
+        assertEquals(nights.size - 1, after.size, "the other nights stay the schedule's")
+    }
+
+    /** A later occurrence of a block the user set repeating: it leaves the pattern where it stands, with the category. */
+    @Test
+    fun an_occurrence_of_a_repeating_block_can_be_given_a_category() {
+        val (base, category) = account()
+        val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
+        val a = base.tasks.values.first { it.title == "A" }.id
+        val repeating = TaskPanel("mine", a, "A", T0 + 2 * HOUR, T0 + 3 * HOUR, auto = false, pinned = true)
+            .copy(repeat = org.example.project.scheduler.model.PanelRepeat(everyDays = 1))
+        val s = base.copy(panels = base.panels + repeating)
+        val occurrence = org.example.project.scheduler.domain.PanelRepeats.occurrences(repeating, T0 + 20 * HOUR, T0 + 30 * HOUR, tz).single()
+        val block = org.example.project.scheduler.domain.SearchDomain.CalendarBlock(occurrence.id, "", "A", occurrence.startEpochMillis, occurrence.endEpochMillis)
+        assertEquals(null, org.example.project.scheduler.domain.SearchDomain.blockAdoptIntent(s, block), "named by its own id")
+        val given = SchedulerReducer.reduce(s, SchedulerIntent.SetPanelsCategory(listOf(block.id), category, on = true))
+        val labelled = given.panels.single { it.taskId == a && it.startEpochMillis == occurrence.startEpochMillis && it.repeat == null }
+        assertEquals(listOf(category), labelled.categoryIds)
+        assertEquals(SchedulerDomain.PanelOutline.User, SchedulerDomain.panelOutline(labelled))
+        assertTrue(given.panels.single { it.id == "mine" }.categoryIds.isEmpty(), "the pattern itself carries no category")
+        assertEquals(s.panels, SchedulerReducer.reduce(given, SchedulerIntent.Undo).panels, "one edit, one Ctrl+Z: back in its pattern")
+    }
 }

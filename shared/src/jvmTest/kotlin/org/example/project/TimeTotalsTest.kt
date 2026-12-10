@@ -132,13 +132,20 @@ class TimeTotalsTest {
 
     @Test
     fun the_form_writes_one_line_and_a_refused_one_changes_nothing() {
-        var s = account()
-        val line = TimeTotals.lineOf(4 * hour, listOf("A"), at("2026-12-10 00:00"), at("2026-12-11 00:00"), tz)
-        s = r(s, SchedulerIntent.SetUserRules(line))
-        assertEquals(line + "\n", s.userRules)
-        val refused = r(s, SchedulerIntent.SetUserRules(s.userRules + "- at least 30h of \"A\" on [2026-12-10 00:00, 2026-12-11 00:00]"))
-        assertEquals(s.userRules, refused.userRules)
-        assertNotNull(refused.categoryRuleError)
+        // At the start of the day the line names: read at the real time, its 4 h no longer fit in the evening.
+        val clock = SchedulerReducer.clock
+        SchedulerReducer.clock = object : org.example.project.time.AppClock { override fun nowMillis() = at("2026-12-10 00:00") }
+        try {
+            var s = account()
+            val line = TimeTotals.lineOf(4 * hour, listOf("A"), at("2026-12-10 00:00"), at("2026-12-11 00:00"), tz)
+            s = r(s, SchedulerIntent.SetUserRules(line))
+            assertEquals(line + "\n", s.userRules)
+            val refused = r(s, SchedulerIntent.SetUserRules(s.userRules + "- at least 30h of \"A\" on [2026-12-10 00:00, 2026-12-11 00:00]"))
+            assertEquals(s.userRules, refused.userRules)
+            assertNotNull(refused.categoryRuleError)
+        } finally {
+            SchedulerReducer.clock = clock
+        }
     }
 
     @Test

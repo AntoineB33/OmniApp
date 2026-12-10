@@ -11299,6 +11299,19 @@ object SearchDomain {
     }
 
     /**
+     * `calendar_requirements.md`: *"Any interval of element can be associated with a category"* — **what takes [block]
+     * out of its rule where it stands**, when the state holds no panel of it: a night of the Sleep schedule or its hour
+     * before bed is the user's period there ([SchedulerIntent.PlaceDerivedPeriod] over its own span, as a drag of it
+     * dispatches, [blockEditIntent]). Null for anything else: a later occurrence of a repeating block is named by its own
+     * id ([SchedulerIntent.SetPanelsCategory] takes it out of its pattern).
+     */
+    fun blockAdoptIntent(state: SchedulerState, block: CalendarBlock): SchedulerIntent? {
+        if (state.panels.any { it.id == block.id }) return null
+        val kind = block.derivedKind ?: return null
+        return SchedulerIntent.PlaceDerivedPeriod(kind, block.startMillis, block.endMillis, block.startMillis, block.endMillis)
+    }
+
+    /**
      * User rule 2026-11-25: **what writes a change of [block]'s panel** that is not where it stands — its task, its pins,
      * its repetition, an open bound — through [SchedulerIntent.UpdateTaskPanel], the block editor's Save; a reminder's
      * tag (done, pinned) through the calendar's element save, as a drag of it does. Null where nothing changes.

@@ -7,6 +7,22 @@ Newest first within each section.
 
 ---
 
+### `reserved:` keeps a task to where the rules require it — 2026-12-10
+
+R44: *"'reserved: E' means the generated script places E only where the right side of a rule requires it"*. A reserved
+task of the user's was laid by the plan anywhere it could run, the rule's placements added on top. Now the rules refuse it
+everywhere they do not require it (`UserRules.evaluate`, the same "no B" period a removal leaves).
+`UserRulesTest.a_reserved_task_*`.
+
+### A night of the Sleep schedule and an occurrence of a repeating block take a category — 2026-12-10
+
+`calendar_requirements.md`: *"Any interval of element can be associated with a category."* The Search window's "Checked
+blocks" category said "No checked block is an interval the calendar holds" for a night of the Sleep schedule, its hour
+before bed, or a later occurrence of a repeating block. Now the category takes each out of its pattern where it stands,
+as a drag of it does (the night: `PlaceDerivedPeriod` over its own span; the occurrence: `takenOutOfPattern`, the one
+step the block editor's edit uses too, in the category's own unit), and labels it. `PanelCategoryTest`. Still without:
+a break the machine draws, a past run, an Inactivity band — the Search window lists none of them as a block.
+
 ### A rule placing an element at a percentage is refused; the start state checked — 2026-12-10
 
 - **R14–R23**: the app's line holds every element at 100 % or not at all; a rule of the user's placing one at another

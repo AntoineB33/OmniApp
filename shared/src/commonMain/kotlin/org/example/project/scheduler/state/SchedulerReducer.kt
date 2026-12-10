@@ -3512,6 +3512,35 @@ object SchedulerReducer {
         return settleLevels(state, working, out, positionedId = changedId.takeIf { placed })
     }
 
+    /**
+     * `docs/scheduler_input_requirements.md`: *"When an orange outlined block/chip becomes blue outlined, that means that
+     * the configuration that created this orange outlined block/chip gets an 'exception'"* — **the occurrence
+     * [occurrenceId] of a repeating panel, taken out of its pattern where it stands**: the pattern skips it and keeps
+     * every other occurrence, and it is a panel of its own, the user's, placed now (above every block,
+     * [TimelineLevels.placed]). The state (not committed: the caller's edit is the unit) and the panel's new id; null
+     * where [occurrenceId] names no occurrence of a pattern the state holds.
+     */
+    private fun takenOutOfPattern(state: SchedulerState, occurrenceId: String): Pair<SchedulerState, String>? {
+        val baseId = PanelRepeats.baseIdOf(occurrenceId) ?: return null
+        val base = state.panels.firstOrNull { it.id == baseId } ?: return null
+        val rule = base.repeat ?: return null
+        val k = PanelRepeats.indexOf(occurrenceId) ?: return null
+        val occurrence =
+            state.panels.firstOrNull { it.id == occurrenceId }
+                ?: PanelRepeats.occurrence(base, k, kotlinx.datetime.TimeZone.currentSystemDefault())
+                ?: return null
+        val (ownId, allocated) = state.allocatePanelId()
+        val own = occurrence.copy(id = ownId, repeat = null, auto = false, patternOrigin = occurrenceId)
+        val taken =
+            TimelineLevels.placed(
+                allocated.panels.filterNot { it.id == occurrenceId }.map {
+                    if (it.id == baseId) it.copy(repeat = rule.copy(skipped = rule.skipped + k)) else it
+                } + own,
+                allocated.hiddenPanels, ownId,
+            )
+        return allocated.copy(panels = taken) to ownId
+    }
+
     private fun reduceUpdateTaskPanel(
         state: SchedulerState,
         intent: SchedulerIntent.UpdateTaskPanel,
@@ -3532,21 +3561,8 @@ object SchedulerReducer {
             // occurrence where it was — and is a panel of its own from there, the user's. Only a new cadence said in
             // the edit window is a statement about the pattern itself (below).
             if (intent.repeatEveryDays == null || intent.repeatEveryDays == rule.everyDays) {
-                val (ownId, allocated) = state.allocatePanelId()
-                val own = occurrence.copy(id = ownId, repeat = null, auto = false, patternOrigin = intent.id)
-                // Out of its pattern it is a block PLACED now: above every block there is ([TimelineLevels.placed]).
-                val taken =
-                    TimelineLevels.placed(
-                        allocated.panels.filterNot { it.id == intent.id }.map {
-                            if (it.id == baseId) it.copy(repeat = rule.copy(skipped = rule.skipped + k)) else it
-                        } + own,
-                        allocated.hiddenPanels, ownId,
-                    )
-                return reduceUpdateTaskPanel(
-                    allocated.copy(panels = taken),
-                    intent.copy(id = ownId, repeatEveryDays = null),
-                    gestureOrigin = gestureOrigin ?: state,
-                )
+                val (taken, ownId) = takenOutOfPattern(state, intent.id) ?: return state
+                return reduceUpdateTaskPanel(taken, intent.copy(id = ownId, repeatEveryDays = null), gestureOrigin = gestureOrigin ?: state)
             }
             // A new cadence edits the PATTERN — its first occurrence moved by as much as this one was, and resized
             // like it.
@@ -3889,9 +3905,31 @@ object SchedulerReducer {
      */
     private fun reduceSetPanelsCategory(state: SchedulerState, intent: SchedulerIntent.SetPanelsCategory): SchedulerState {
         if (intent.on && state.categories.none { it.id == intent.categoryId }) return state
-        var working = state
-        val panels = state.panels.toMutableList()
-        for (id in intent.panelIds.distinct()) {
+        if (intent.adopt.isNotEmpty()) {
+            // An interval a pattern lays, taken out of it where it stands (as a drag of it does): the panel that now
+            // holds it is labelled with the rest. Only the intents that do that are taken; taking a category off an
+            // interval that carries none changes nothing, so nothing is adopted for it.
+            if (!intent.on) return reduceSetPanelsCategory(state, intent.copy(adopt = emptyList()))
+            var adopted = state
+            val ids = intent.panelIds.toMutableList()
+            for (move in intent.adopt) {
+                if (move !is SchedulerIntent.PlaceDerivedPeriod) continue
+                val before = adopted.panels.mapTo(HashSet()) { it.id }
+                adopted = reduce(adopted, move)
+                ids += adopted.panels.filter { it.id !in before }.map { it.id }
+            }
+            return reduceSetPanelsCategory(adopted, SchedulerIntent.SetPanelsCategory(ids, intent.categoryId, on = true))
+        }
+        // An occurrence of a repeating block, given a category: taken out of its pattern where it stands, in this unit.
+        var source = state
+        val panelIds =
+            intent.panelIds.distinct().map { id ->
+                if (!intent.on || source.panels.any { it.id == id }) id
+                else takenOutOfPattern(source, id)?.let { (taken, own) -> source = taken; own } ?: id
+            }
+        var working = source.copy(panels = state.panels)
+        val panels = source.panels.toMutableList()
+        for (id in panelIds) {
             val index = panels.indexOfFirst { it.id == id }
             if (index < 0) continue
             val panel = panels[index]

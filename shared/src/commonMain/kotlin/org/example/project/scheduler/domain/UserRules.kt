@@ -281,6 +281,21 @@ object UserRules {
                 for ((a, b) in spans) blocks += PlanBlock(tasks.first(), a, b)
             }
         }
+        // R44: *"'reserved: E' means the generated script places E only where the right side of a rule requires it"*. A
+        // task is otherwise the plan's to lay wherever it may run, so a reserved one is refused everywhere the rules do not
+        // require it — the same period a removal leaves, "no B" — and laid where they do (the blocks above). A reserved
+        // period kind needs nothing: the plan lays a period only where a rule or the user does.
+        for (reserved in rules.restricted.keys) {
+            if (kindOfElement(state, reserved) != null) continue
+            for (task in tasksOfElement(state, reserved)) {
+                val required = blocks.filter { it.taskId == task }.map { org.example.project.scheduler.model.TaskTimeRange(it.startMillis, it.endMillis) }
+                for (free in SchedulerDomain.subtractRegions(listOf(org.example.project.scheduler.model.TaskTimeRange(nowMillis, untilMillis)), SchedulerDomain.mergeOccupied(required))) {
+                    if (free.endEpochMillis > free.startEpochMillis) {
+                        periods += RestrictivePeriod(free.startEpochMillis, free.endEpochMillis, PeriodKinds.noTaskKind(task), "reserved \"$reserved\"")
+                    }
+                }
+            }
+        }
         if (res.contradictions.isNotEmpty()) {
             org.example.project.scheduler.platform.Diagnostics.log(
                 "user rules: ${res.contradictions.size} contradiction(s) on this line, first: " +
