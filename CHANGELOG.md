@@ -7,6 +7,19 @@ Newest first within each section.
 
 ---
 
+### Each window a row per field, entry or part — 2026-12-10
+
+User *"split them"*: a window is no longer one row holding all of it. Categories (a row per category, then "Add a
+category"), Keyboard shortcuts (a row per chord, its group a row), History (the filter, then a row per entry), Task
+relations (a row per section and per pair), Alarms (a row per section, alarm, timer and chrono, and per "+ Add"), Calendar
+elements (selection, elements, a row per field, Save), Added elements configurations (what it searches, then the
+configurations), Default sub-tree (about, the tree), Edit task, Period, Add reminder, Constrain to reminder, Task, Deep
+copy (a row per field or switch, Save its own row), Sleep and Online (a row per field — `sleepScheduleRows`,
+`onlineRows`, the same rows the Search window's actions draw one under the other), Reminder ("+ New reminder" and the
+default configuration their own rows), History unit (a row per stored value) and Category (Close its own row). Only the two
+weight tables stay one row: each is one grid. `WindowsAreRowsTest.no_window_is_one_row_holding_it_all` fails any other
+one-row window; the render guards count rows for Categories, Shortcuts, History, Alarms, Sleep and Online.
+
 ### Every window is a Search window, its content rows; the calendar in a row — 2026-12-10
 
 `docs/general.md`: the 23 windows drawn by `AppWindowFrame` around free content (Online, Priority weights, Relative
@@ -16,7 +29,7 @@ relations, …) and the task picker in its OS window now give rows (`WindowRow`)
 scrollbar, each part inside its row. `AppWindowFrame` takes nothing else; `AppWindowFrameContent` is left to the Search
 window's own frame and the two frames whose content is a Search window (a notice, the configurations tree). The windows'
 contexts (`ContextDomain.FRAMES`) open with a drop-down's configuration (`OPTION_SEARCH`) at their size. Each window is
-one row for now, its form or table under the row's line; splitting a window into finer rows is its own change.
+one row in this change, split a row per field, entry or part in the next one.
 `OptionSearchList` is the one body of a drop-down's list and a window's rows. Gated by `WindowsAreRowsTest`; the calendar's
 grid is checked in a row by `EverythingInRowsTest`.
 

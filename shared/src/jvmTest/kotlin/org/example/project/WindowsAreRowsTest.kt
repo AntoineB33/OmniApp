@@ -86,13 +86,120 @@ class WindowsAreRowsTest {
     }
 
     @Test
-    fun the_sleep_window_is_rows() = assertInRows("Sleep", listOf("Total sleep time", "No screen before bed")) {
+    fun the_sleep_window_is_a_row_per_field() = assertSplit("Sleep", 3, listOf("Goal wake up time", "Goal wake up date")) {
         org.example.project.ui.SleepWindow(org.example.project.scheduler.model.SleepSchedule(), onSave = {}, onDismiss = {})
     }
 
     @Test
-    fun the_online_window_is_rows() = assertInRows("Online", listOf("Cross-device sync")) {
-        org.example.project.scheduler.ui.OnlineWindow(null, null, null, {}, { _, _ -> }, { _, _ -> }, {}, {}, onDismiss = {})
+    fun the_online_window_is_a_row_per_part() = assertSplit("Online", 3, listOf("Status", "Work offline", "Account")) {
+        org.example.project.scheduler.ui.OnlineWindow(
+            org.example.project.scheduler.sync.SyncState.Idle, null, false, {}, { _, _ -> }, { _, _ -> }, {}, {}, onDismiss = {},
+        )
+    }
+
+    /**
+     * docs/general.md (user 2026-12-10, *"split them"*): **a window is a row per field, entry or part** — never one
+     * row holding the whole window. A window of ONE row is a single table or tree (its own grid, scrolled as one), named
+     * here; any other one-row window fails.
+     */
+    @Test
+    fun no_window_is_one_row_holding_it_all() {
+        val oneRowWindows = setOf("relative priority", "weight table")
+        val single = Regex("""rows = listOf\((?:org\.example\.project\.ui\.)?WindowRow\("([^"]+)"""")
+        val found = File(root, "shared/src/commonMain").walkTopDown().filter { it.isFile && it.extension == "kt" }.flatMap { file ->
+            file.readLines().mapIndexedNotNull { i, line ->
+                val id = single.find(line)?.groupValues?.get(1) ?: return@mapIndexedNotNull null
+                // `rows = listOf(WindowRow(…) {…})` on one call: one row, unless another follows the first.
+                "${file.name}:${i + 1} ($id)".takeIf { id !in oneRowWindows }
+            }
+        }.toList()
+        assertEquals(emptyList(), found, "a window drawn as one row holding all of it")
+    }
+
+    /** How many rows a window draws in view ([org.example.project.ui.ListPart.Row]). */
+    private fun rowsOf(window: @androidx.compose.runtime.Composable () -> Unit): Int {
+        val scene = onEdt {
+            androidx.compose.ui.ImageComposeScene(900, 800, density = androidx.compose.ui.unit.Density(1f)) {
+                androidx.compose.material3.MaterialTheme { window() }
+            }
+        }
+        try {
+            var time = 0L
+            repeat(6) { onEdt { time += 16L; scene.render(time * 1_000_000L) } }
+            return onEdt {
+                scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                    .count { it.config.getOrNull(org.example.project.ui.ListPartKey) == org.example.project.ui.ListPart.Row }
+            }
+        } finally {
+            onEdt { scene.close() }
+        }
+    }
+
+    /** User 2026-12-10 (*"split them"*): a list window's entries are each a row, not one row holding the list. */
+    private fun assertSplit(name: String, atLeast: Int, mustShow: List<String>, window: @androidx.compose.runtime.Composable () -> Unit) {
+        assertInRows(name, mustShow, window)
+        val rows = rowsOf(window)
+        assertTrue(rows >= atLeast, "$name draws $rows rows in view, at least $atLeast wanted: one per entry")
+    }
+
+    @Test
+    fun the_categories_window_is_a_row_per_category() {
+        val state = org.example.project.scheduler.state.SchedulerState.empty().copy(
+            categories = listOf(
+                org.example.project.scheduler.model.Category(org.example.project.scheduler.model.CategoryId("c1"), "Sport"),
+                org.example.project.scheduler.model.Category(org.example.project.scheduler.model.CategoryId("c2"), "Reading"),
+            ),
+        )
+        // Two categories and the "Add a category" row.
+        assertSplit("Categories", 3, listOf("Sport", "Reading", "Add a category", "carried by no task")) {
+            org.example.project.ui.CategoriesWindow(state, onIntent = {}, onOpenCategoryEdit = {}, onDismiss = {})
+        }
+    }
+
+    @Test
+    fun the_shortcuts_window_is_a_row_per_chord() {
+        val first = org.example.project.scheduler.platform.GlobalShortcut.entries.first()
+        assertSplit("Keyboard shortcuts", 1 + org.example.project.scheduler.platform.GlobalShortcut.entries.size, listOf(first.action, "Rebind")) {
+            org.example.project.ui.ShortcutsWindow(
+                claim = org.example.project.scheduler.platform.GlobalHotkeyClaim.Exclusive,
+                bindings = emptyMap(), onRebind = { _, _ -> }, onDismiss = {},
+            )
+        }
+    }
+
+    @Test
+    fun the_history_window_is_a_row_per_entry() {
+        val log = (1..4).map { org.example.project.scheduler.state.NotificationLogEntry(timeMillis = 1_000L * it, title = "Cue $it", message = "said $it") }
+        // The filter and the four notifications.
+        assertSplit("History", 5, listOf("Filter", "said 1", "said 4")) {
+            org.example.project.ui.HistoryManagerWindow(
+                histories = org.example.project.scheduler.state.SchedulerHistories(), onDismiss = {}, notificationLog = log,
+                savedFilter = org.example.project.ui.HistoryFilterStore.encode(
+                    org.example.project.ui.HistoryFilterConfig(filterBySource = true, source = org.example.project.scheduler.state.HistorySource.Notification),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun the_alarms_window_is_a_row_per_element() {
+        val alarms = listOf(
+            org.example.project.scheduler.model.AlarmEntry(id = "a1", label = "wake"),
+            org.example.project.scheduler.model.AlarmEntry(id = "a2", label = "lunch"),
+        )
+        val timers = listOf(org.example.project.scheduler.model.TimerEntry(id = "t", label = "tea", durationSeconds = 600))
+        val chronos = listOf(org.example.project.scheduler.model.ChronoEntry(id = "c", label = "run"))
+        // "Alarms" and its two alarms, each a row of its own (an alarm's editor is tall: the rest is further down).
+        assertSplit("Alarms", 3, listOf("Alarms", "wake", "lunch")) {
+            org.example.project.ui.AlarmWindow(
+                alarms = alarms, onChange = { _, _ -> },
+                timers = timers, onTimersChange = { _, _ -> },
+                onStartTimer = {}, onPauseTimer = {}, onResetTimer = {},
+                onSetTimerCountdownField = { _, _, _, _ -> }, onNudgeTimerRemaining = { _, _ -> },
+                chronos = chronos,
+                nowMillis = { 1_000_000L }, onDismiss = {}, onUndo = {}, onRedo = {},
+            )
+        }
     }
 
     /** The one surface in an OS window of its own (`TaskPickerOverlay`): its list and its field are rows too. */

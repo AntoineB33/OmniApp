@@ -2416,7 +2416,7 @@ fun ChoresManagerWindow(
     LaunchedEffect(subjectGone) { if (subjectGone) latestDismiss() }
 
     @Composable
-    fun Body() {
+    fun Body(links: Boolean = true) {
             rows.forEachIndexed { index, row ->
               if (if (embeddedSubjects != null) row.id !in embeddedSubjects else row.id != subjectId) return@forEachIndexed
               // The row is a focus group so that opening the Mode dropdown (a focusable anchor) keeps the
@@ -2602,7 +2602,7 @@ fun ChoresManagerWindow(
             }
             // A new reminder at the bottom — and the window moves on to it, the one the user means to set up
             // now (the Alarms window's "+ New" rule) — and, under it, the configuration every new one starts with.
-            if (!defaults && !embedded) {
+            if (links && !defaults && !embedded) {
                 WindowLink("+ New reminder") {
                     val row = newRow()
                     rows.add(row)
@@ -2632,15 +2632,28 @@ fun ChoresManagerWindow(
         // (the title field, menu rows, other inputs/buttons) consume their own taps, so this only fires
         // for clicks that land on bare window chrome.
         modifier = modifier.pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
-        // docs/general.md: its content is a row of its Search window.
-        rows = listOf(
+        // docs/general.md: its content is rows of its Search window — the reminder, then "+ New reminder" and the
+        // default configuration, each a row.
+        rows = listOfNotNull(
             WindowRow("reminder", if (defaults) "Default reminder" else "Reminder") {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Body()
+                    Body(links = false)
                 }
+            },
+            WindowRow("new", "+ New reminder") {
+                WindowLink("+ New reminder") {
+                    val row = newRow()
+                    rows.add(row)
+                    subjectId = row.id
+                    // push() carries subjectId along if the new row resolves to another reminder's id.
+                    push()
+                }
+            }.takeIf { !defaults },
+            onOpenDefaults?.takeIf { !defaults }?.let { open ->
+                WindowRow("defaults", "Default reminder configuration") { WindowLink("Default reminder configuration", open) }
             },
         ),
     )
@@ -2947,142 +2960,113 @@ fun HistoryManagerWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("History"),
             onRaise = onRaise,
             onGeometryChange = onGeometryChange,
-            // docs/general.md: its content is a row of its Search window.
-            rows = listOf(org.example.project.ui.WindowRow("history", "History", fill = true) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SearchBar(
-                        filter.query, { filter = filter.copy(query = it) }, "Filter",
-                        modifier = Modifier.weight(1f).leaveFocusOnOutsidePress(),
-                        placeholder = "a label, a detail line, a rule, a notification",
-                    )
-                    // Back to the default view: all windows, any chord, no query. The one Reset button of the app.
-                    ResetButton(enabled = filter != HistoryFilterConfig()) { filter = HistoryFilterConfig() }
-                }
-
-                // PRD §6 configuration menu: the two ORIGIN fields with the check box that says which
-                // of them is filtering, and the undo-chord field, which narrows the History-Unit half
-                // and so is enabled and greyed with the window field rather than on its own. An
-                // inactive field is greyed and inert rather than hidden, so what the other half of the
-                // filter would ask stays readable.
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    HistoryDropdownField(
-                        label = "Window",
-                        // The whole point of the default: "All windows" is no restriction at all.
-                        selected = filter.window?.label ?: ALL_WINDOWS_LABEL,
-                        options =
-                            listOf(ALL_WINDOWS_LABEL to null) +
-                                HistoryWindow.entries.map { it.label to it },
-                        enabled = !filter.filterBySource,
-                        onSelect = { filter = filter.copy(window = it) },
-                    )
-                    HistoryDropdownField(
-                        label = "Undo chord",
-                        selected = chordFilterLabel(filter.chords),
-                        options = CHORD_FILTER_OPTIONS,
-                        enabled = !filter.filterBySource,
-                        onSelect = { filter = filter.copy(chords = it) },
-                    )
-                    HistoryDropdownField(
-                        label = "Other source",
-                        selected = filter.source?.label ?: ALL_SOURCES_LABEL,
-                        options =
-                            listOf(ALL_SOURCES_LABEL to null) +
-                                HistorySource.entries.map { it.label to it },
-                        enabled = filter.filterBySource,
-                        onSelect = { filter = filter.copy(source = it) },
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { filter = filter.copy(filterBySource = !filter.filterBySource) }
-                            .padding(end = 8.dp),
-                    ) {
-                        Checkbox(
-                            checked = filter.filterBySource,
-                            onCheckedChange = { filter = filter.copy(filterBySource = it) },
-                        )
-                        Text(
-                            text = "Filter by the other sources",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CalColors.muted,
-                        )
-                    }
-                }
-
-                // User rule 2026-10-14: typing in the filter brings the list back to its top.
-                val rowsScroll = rememberScrollState()
-                ScrollsToTopWhenTyped(filter.query, rowsScroll)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFFF8F9FA)),
-                ) {
-                    if (rows.isEmpty()) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("(nothing matches the filter)", color = CalColors.muted)
-                        }
-                    } else {
-                        SelectionContainer(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScrollWithBar(rowsScroll),
+            // docs/general.md: its content is rows of its Search window — the filter, then one row per entry (its title the
+            // row's line, what it holds under it, its text selectable), then what the list leaves out.
+            rows = buildList {
+                add(org.example.project.ui.WindowRow("filter", "Filter") {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(
+                            SearchBar(
+                                filter.query, { filter = filter.copy(query = it) }, "Filter",
+                                modifier = Modifier.weight(1f).leaveFocusOnOutsidePress(),
+                                placeholder = "a label, a detail line, a rule, a notification",
+                            )
+                            // Back to the default view: all windows, any chord, no query. The one Reset button of the app.
+                            ResetButton(enabled = filter != HistoryFilterConfig()) { filter = HistoryFilterConfig() }
+                        }
+                        // PRD §6 configuration menu: the two ORIGIN fields with the check box that says which
+                        // of them is filtering, and the undo-chord field, which narrows the History-Unit half
+                        // and so is enabled and greyed with the window field rather than on its own. An
+                        // inactive field is greyed and inert rather than hidden, so what the other half of the
+                        // filter would ask stays readable. They wrap rather than squish (docs/general.md).
+                        androidx.compose.foundation.layout.FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            HistoryDropdownField(
+                                label = "Window",
+                                // The whole point of the default: "All windows" is no restriction at all.
+                                selected = filter.window?.label ?: ALL_WINDOWS_LABEL,
+                                options =
+                                    listOf(ALL_WINDOWS_LABEL to null) +
+                                        HistoryWindow.entries.map { it.label to it },
+                                enabled = !filter.filterBySource,
+                                onSelect = { filter = filter.copy(window = it) },
+                            )
+                            HistoryDropdownField(
+                                label = "Undo chord",
+                                selected = chordFilterLabel(filter.chords),
+                                options = CHORD_FILTER_OPTIONS,
+                                enabled = !filter.filterBySource,
+                                onSelect = { filter = filter.copy(chords = it) },
+                            )
+                            HistoryDropdownField(
+                                label = "Other source",
+                                selected = filter.source?.label ?: ALL_SOURCES_LABEL,
+                                options =
+                                    listOf(ALL_SOURCES_LABEL to null) +
+                                        HistorySource.entries.map { it.label to it },
+                                enabled = filter.filterBySource,
+                                onSelect = { filter = filter.copy(source = it) },
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { filter = filter.copy(filterBySource = !filter.filterBySource) }
+                                    .padding(end = 8.dp),
                             ) {
-                                rows.take(HISTORY_LIST_MAX_ROWS).forEach { row ->
-                                    // PRD §6: the row's "info" button — or a DOUBLE click — opens its
-                                    // information window. A single click is left alone so the list stays
-                                    // text-selectable. A row that already shows everything the window
-                                    // would has neither ([historyEntryHasMoreInfo]).
-                                    val open = if (historyEntryHasMoreInfo(row)) ({ openInfo(row) }) else null
-                                    when (row) {
-                                        is FilteredHistoryEntry.Unit ->
-                                            HistoryUnitRow(entry = row, onOpen = open)
-                                        is FilteredHistoryEntry.Notification ->
-                                            NotificationLogRow(entry = row.entry, onOpen = open)
-                                        is FilteredHistoryEntry.SupabaseUsage ->
-                                            SupabaseUsageRow(entry = row.entry, onOpen = open)
-                                        is FilteredHistoryEntry.SchedulerRun ->
-                                            SchedulerRunRow(entry = row.entry, onOpen = open)
-                                    }
-                                }
-                                if (rows.size > HISTORY_LIST_MAX_ROWS) {
-                                    Text(
-                                        text = "+${rows.size - HISTORY_LIST_MAX_ROWS} older entries " +
-                                            "match — narrow the filter to reach them.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = CalColors.muted,
-                                        modifier = Modifier.padding(top = 4.dp),
-                                    )
-                                }
+                                Checkbox(
+                                    checked = filter.filterBySource,
+                                    onCheckedChange = { filter = filter.copy(filterBySource = it) },
+                                )
+                                Text(
+                                    text = "Filter by the other sources",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CalColors.muted,
+                                )
                             }
                         }
                     }
+                })
+                if (rows.isEmpty()) {
+                    add(org.example.project.ui.WindowRow("nothing", "(nothing matches the filter)"))
                 }
-            }
-            }),
+                rows.take(HISTORY_LIST_MAX_ROWS).forEach { row ->
+                    add(org.example.project.ui.WindowRow(historyEntryRowId(row), historyEntryTitle(row)) {
+                        // PRD §6: the row's "info" button — or a DOUBLE click — opens its information window. A
+                        // single click is left alone so the text stays selectable. A row that already shows
+                        // everything the window would has neither ([historyEntryHasMoreInfo]).
+                        val open = if (historyEntryHasMoreInfo(row)) ({ openInfo(row) }) else null
+                        SelectionContainer {
+                            when (row) {
+                                is FilteredHistoryEntry.Unit ->
+                                    HistoryUnitRow(entry = row, onOpen = open)
+                                is FilteredHistoryEntry.Notification ->
+                                    NotificationLogRow(entry = row.entry, onOpen = open)
+                                is FilteredHistoryEntry.SupabaseUsage ->
+                                    SupabaseUsageRow(entry = row.entry, onOpen = open)
+                                is FilteredHistoryEntry.SchedulerRun ->
+                                    SchedulerRunRow(entry = row.entry, onOpen = open)
+                            }
+                        }
+                    })
+                }
+                if (rows.size > HISTORY_LIST_MAX_ROWS) {
+                    add(
+                        org.example.project.ui.WindowRow(
+                            "older",
+                            "+${rows.size - HISTORY_LIST_MAX_ROWS} older entries match — narrow the filter to reach them.",
+                        ),
+                    )
+                }
+            },
         )
 
         // PRD §6: the row's own information window, opened by a double click. About ONE row, so opening it
@@ -3609,6 +3593,15 @@ internal fun historyEntryInfos(entry: FilteredHistoryEntry): List<HistoryInfo> =
     }
 
 /** The window title of a row's information window — what kind of thing the user double-clicked. */
+/** A history entry's row id in the History window ([WindowRow]): its kind, and its place in that kind's chronology. */
+private fun historyEntryRowId(entry: FilteredHistoryEntry): String =
+    when (entry) {
+        is FilteredHistoryEntry.Unit -> "unit"
+        is FilteredHistoryEntry.Notification -> "notification"
+        is FilteredHistoryEntry.SupabaseUsage -> "supabase"
+        is FilteredHistoryEntry.SchedulerRun -> "run"
+    } + "/" + entry.chronoId + "/" + entry.timeMillis
+
 private fun historyEntryTitle(entry: FilteredHistoryEntry): String =
     when (entry) {
         is FilteredHistoryEntry.Unit -> entry.unit.delta.label
@@ -3663,19 +3656,16 @@ private fun HistoryEntryInfoWindow(
         },
         // The same button in the head's right-click menu (user rule 2026-10-15).
         headMenu = listOf(HeadMenuEntry("Copy all") { writeSystemClipboardText(infos.joinToString("\n") { "${it.label}: ${it.value}" }) }),
-        // docs/general.md: its content is a row of its Search window.
-        rows = listOf(org.example.project.ui.WindowRow("history unit", "History unit") {
-        Column(
-            modifier = Modifier
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (voice != null) {
-                Button(onClick = { speak(voice) }) { Text("▶ Play the voice message") }
-            }
-            infos.forEach { info -> HistoryInfoLine(info) }
-        }
-        }),
+        // docs/general.md: its content is rows of its Search window — the voice message, then each value it stores.
+        rows = listOfNotNull(
+            voice?.let { v ->
+                org.example.project.ui.WindowRow("voice", "Voice message") {
+                    Button(onClick = { speak(v) }) { Text("▶ Play the voice message") }
+                }
+            },
+        ) + infos.mapIndexed { index, info ->
+            org.example.project.ui.WindowRow("info/$index", info.label) { HistoryInfoLine(info) }
+        },
     )
 }
 
@@ -10525,6 +10515,19 @@ fun ManualEntryEditWindow(
     var pins by remember { mutableStateOf(initialPins) }
     val frame = rememberWindowFrameState("CalendarEntryEdit")
 
+    // Read by several rows of the window: the task it will save, and its screen resilience.
+    val taskEntries = taskMenuEntries(title, null)
+    // The effective task this window will save: the explicit pick, else (unless the user
+    // chose "New task") the first real task of the menu.
+    val effectiveTaskId =
+        when {
+            newTaskChosen -> null
+            selectedTaskId != null && taskEntries.any { it.taskId == selectedTaskId } -> selectedTaskId
+            else -> SchedulerDomain.calendarDefaultMenuTaskId(taskEntries)
+        }
+    var noScreenResilience by remember(effectiveTaskId) {
+        mutableStateOf(effectiveTaskId?.let(noScreenResilienceForTaskId) ?: 0.0)
+    }
     TransientPopupLayer(frame.id) {
         AppWindowFrame(
             title = "Edit task",
@@ -10533,29 +10536,15 @@ fun ManualEntryEditWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Edit task"),
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
-            // docs/general.md: its content is a row of its Search window.
-            rows = listOf(org.example.project.ui.WindowRow("edit task", "Edit task") {
-            Column(
-                Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-
+            // docs/general.md: its content is rows of its Search window, a row per field.
+            rows = listOf(
+                org.example.project.ui.WindowRow("task", "Task") {
                 // --- The task: a task cell, configured ([NamingCell], user rule 2026-10-03 — every field that selects
                 // an id is the tree's own cell). Its menus list the existing leaf matches as task elements, led by
                 // "New task"; PRD §8: the first real task is the default, "New task" only when explicitly chosen —
                 // so a title typed WITHOUT a pick still names that default ([NamingCell]'s `onDraftChange`), exactly
                 // as typing in the text field this replaced did. No Mode selector: this window is always in
                 // "Change Task" mode (PRD §8).
-                val taskEntries = taskMenuEntries(title, null)
-                // The effective task this window will save: the explicit pick, else (unless the user
-                // chose "New task") the first real task of the menu.
-                val effectiveTaskId =
-                    when {
-                        newTaskChosen -> null
-                        selectedTaskId != null && taskEntries.any { it.taskId == selectedTaskId } -> selectedTaskId
-                        else -> SchedulerDomain.calendarDefaultMenuTaskId(taskEntries)
-                    }
-                EditMenuSectionLabel("Task")
                 NamingCell(
                     cellId = CALENDAR_ENTRY_TASK_CELL,
                     shown = title,
@@ -10591,6 +10580,8 @@ fun ManualEntryEditWindow(
                     width = 280.dp,
                 )
 
+                },
+                org.example.project.ui.WindowRow("times", "Start and end") {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     // The right-click steps (user rule 2026-10-14), each time on its own day as the fields are.
                     Box(Modifier.weight(1f)) {
@@ -10617,17 +10608,31 @@ fun ManualEntryEditWindow(
                     }
                 }
 
+                },
+                org.example.project.ui.WindowRow("pins", "Pins") {
                 // PRD §8 pin switches: the four independent pin dimensions. Only "existence" is enforced
                 // today (a pinned panel survives a reschedule); the rest are stored and shown.
                 EditMenuSectionLabel("Pins")
+                },
+                org.example.project.ui.WindowRow("pin/existence", "Existence") {
                 PinSwitchRow("Existence", pins.existence) { pins = pins.copy(existence = it) }
+                },
+                org.example.project.ui.WindowRow("pin/position", "Position") {
                 PinSwitchRow("Position", pins.position) { pins = pins.copy(position = it) }
+                },
+                org.example.project.ui.WindowRow("pin/spanning", "Spanning") {
                 PinSwitchRow("Spanning", pins.spanning) { pins = pins.copy(spanning = it) }
+                },
+                org.example.project.ui.WindowRow("pin/distance", "Distance") {
                 PinSwitchRow("Distance", pins.distance) { pins = pins.copy(distance = it) }
 
+                },
+                org.example.project.ui.WindowRow("repeat", "Repeat every") {
                 RepeatEveryField(repeatText) { repeatText = it }
                 PatternExceptionsNote(repeatExceptions)
 
+                },
+                org.example.project.ui.WindowRow("screen", "Screen") {
                 // `side-dev/README.md`: the task's resilience to "no on-screen task" — task-level, not
                 // per-panel, re-seeded whenever the effective task changes. Hidden for a calendar-only
                 // "New task" (no task object yet).
@@ -10636,9 +10641,6 @@ fun ManualEntryEditWindow(
                 // "can be done away from a screen" is the default 1. A value in between is a real answer the
                 // model allows, and it is set in the task's own edit window, where every kind has a field —
                 // so the switch shows it rather than silently rounding it away.
-                var noScreenResilience by remember(effectiveTaskId) {
-                    mutableStateOf(effectiveTaskId?.let(noScreenResilienceForTaskId) ?: 0.0)
-                }
                 if (effectiveTaskId != null) {
                     EditMenuSectionLabel("Screen")
                     PinSwitchRow("On screen", noScreenResilience <= 0.0) { on ->
@@ -10652,6 +10654,8 @@ fun ManualEntryEditWindow(
                     }
                 }
 
+                },
+                org.example.project.ui.WindowRow("save", "Save") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -10669,8 +10673,8 @@ fun ManualEntryEditWindow(
                         ) { Text("Save") }
                     }
                 }
-            }
-            }),
+            },
+            ),
         )
     }
 }
@@ -10851,18 +10855,17 @@ fun PeriodEditWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Period"),
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
-            // docs/general.md: its content is a row of its Search window.
-            rows = listOf(org.example.project.ui.WindowRow("period", "Period") {
-            Column(
-                Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            // docs/general.md: its content is rows of its Search window, a row per field.
+            rows = listOf(
+                org.example.project.ui.WindowRow("kind", "What this period is") {
                 Text(
                     text = periodKindBlurb(kind),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
+                },
+                org.example.project.ui.WindowRow("begins", "Begins") {
                 PeriodBoundEditor(
                     label = "Begins",
                     bound = startBound,
@@ -10875,6 +10878,8 @@ fun PeriodEditWindow(
                     valid = resolvedStart != null,
                     tz = tz,
                 )
+                },
+                org.example.project.ui.WindowRow("ends", "Ends") {
                 PeriodBoundEditor(
                     label = "Ends",
                     bound = endBound,
@@ -10888,9 +10893,13 @@ fun PeriodEditWindow(
                     tz = tz,
                 )
 
+                },
+                org.example.project.ui.WindowRow("repeat", "Repeat every") {
                 RepeatEveryField(repeatText) { repeatText = it }
                 PatternExceptionsNote(repeatExceptions)
 
+                },
+                org.example.project.ui.WindowRow("save", "Save") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -10909,8 +10918,8 @@ fun PeriodEditWindow(
                     ) { Text("Save") }
                     }
                 }
-            }
-            }),
+            },
+            ),
         )
     }
 }
@@ -11091,13 +11100,9 @@ fun ReminderEditWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Add reminder"),
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
-            // docs/general.md: its content is a row of its Search window.
-            rows = listOf(org.example.project.ui.WindowRow("add reminder", "Add reminder") {
-            Column(
-                Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-
+            // docs/general.md: its content is rows of its Search window, a row per field.
+            rows = listOf(
+                org.example.project.ui.WindowRow("title and time", "Title and time") {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = title,
@@ -11121,6 +11126,8 @@ fun ReminderEditWindow(
                     }
                 }
 
+                },
+                org.example.project.ui.WindowRow("reminder", "Reminder") {
                 // --- Reminders id menu + Title suggestions, shared with the reminders manager. No mode
                 // selector here: this window is always in "Change Reminder" mode (PRD §14). "New Reminder"
                 // records the check against a brand-new, distinct reminder (effective id blank); picking an
@@ -11143,17 +11150,23 @@ fun ReminderEditWindow(
                     },
                 )
 
+                },
+                org.example.project.ui.WindowRow("checked", "Checked") {
                 // PRD §14: the two switches — "checked" (already done) and "pinned" (stays put across
                 // reminder regeneration even when not done).
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Checked", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     Switch(checked = checked, onCheckedChange = { checked = it })
                 }
+                },
+                org.example.project.ui.WindowRow("pinned", "Pinned") {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Pinned", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     Switch(checked = pinned, onCheckedChange = { pinned = it })
                 }
 
+                },
+                org.example.project.ui.WindowRow("save", "Save") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -11171,8 +11184,8 @@ fun ReminderEditWindow(
                         ) { Text("Save") }
                     }
                 }
-            }
-            }),
+            },
+            ),
         )
     }
 }
@@ -11227,13 +11240,9 @@ fun ReminderConstraintEditWindow(
                 sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Constrain to reminder"),
                 claimsKeyboard = true,
                 modifier = Modifier.align(Alignment.Center),
-                // docs/general.md: its content is a row of its Search window.
-                rows = listOf(org.example.project.ui.WindowRow("constraint", "Constrain to reminder") {
-                Column(
-                    Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-
+                // docs/general.md: its content is rows of its Search window, a row per field.
+                rows = listOf(
+                    org.example.project.ui.WindowRow("title", "Title") {
                     OutlinedTextField(
                         value = title,
                         onValueChange = {
@@ -11245,6 +11254,8 @@ fun ReminderConstraintEditWindow(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
+                    },
+                    org.example.project.ui.WindowRow("reminder", "Reminder") {
                     ReminderEditModeMenus(
                         mode = ReminderEditMode.Change,
                         onSelectMode = {},
@@ -11268,6 +11279,8 @@ fun ReminderConstraintEditWindow(
                         },
                     )
 
+                    },
+                    org.example.project.ui.WindowRow("save", "Save") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
@@ -11276,8 +11289,8 @@ fun ReminderConstraintEditWindow(
                         Spacer(Modifier.width(8.dp))
                         Button(onClick = { onSave(effectiveReminderId) }) { Text("Save") }
                     }
-                }
-                }),
+                },
+                ),
             )
         }
     }

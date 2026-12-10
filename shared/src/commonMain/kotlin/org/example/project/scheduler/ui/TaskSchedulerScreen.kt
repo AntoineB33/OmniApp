@@ -3962,15 +3962,14 @@ internal fun TaskEditWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Task"),
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
-            // docs/general.md: its content is a row of its Search window.
-            rows = listOf(org.example.project.ui.WindowRow("task", "Task") {
-            Column(
-                Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            // docs/general.md: its content is rows of its Search window, a row per field.
+            rows = listOfNotNull(
+                org.example.project.ui.WindowRow("paths", "Where the task sits") {
                 // Section 0: where the task sits, and where else it may go. Structural, so applied at once — each
                 // add and each removal its own History Unit — rather than held for Save.
                 if (paths != null) TaskPathsSection(paths, pathCandidates, pathTitleSuggestions, onAddPath, onRemovePath)
+                }.takeIf { paths != null },
+                org.example.project.ui.WindowRow("resilience", "Resilience to restrictive periods") {
 
                 // Section 1 (leaf only): `side-dev/README.md` § *Restrictive Period* — this task's
                 // RESILIENCE to each kind of restrictive period, and the place new kinds are defined.
@@ -4058,6 +4057,8 @@ internal fun TaskEditWindow(
                     }
                 }
 
+                }.takeIf { isLeaf },
+                org.example.project.ui.WindowRow("schedule unit", "Schedule unit") {
                 // Section 2 (leaf only): the schedule unit.
                 if (isLeaf) {
                     HorizontalDivider()
@@ -4078,6 +4079,8 @@ internal fun TaskEditWindow(
 
                 // The task's text is its md elements now (user rule 2026-11-19): its Search window's "Md elements".
 
+                }.takeIf { isLeaf },
+                org.example.project.ui.WindowRow("save", "Save") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -4090,8 +4093,8 @@ internal fun TaskEditWindow(
                         onClick = { onSave(resilience, entries) },
                     ) { Text("Save") }
                 }
-            }
-            }),
+            },
+            ),
         )
     }
 }
@@ -4176,13 +4179,9 @@ internal fun DeepCopyWindow(
                         false
                     }
                 },
-            // docs/general.md: its content is a row of its Search window.
-            rows = listOf(org.example.project.ui.WindowRow("deep copy", "Deep copy") {
-            Column(
-                Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-
+            // docs/general.md: its content is rows of its Search window, a row per field.
+            rows = listOf(
+                org.example.project.ui.WindowRow("depth", "Maximum depth") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -4205,6 +4204,8 @@ internal fun DeepCopyWindow(
                     }
                 }
 
+                },
+                org.example.project.ui.WindowRow("whole", "Copy the entire sub-tree") {
                 DeepCopySwitchRow(
                     label = "Copy the entire sub-tree",
                     checked = unlimited,
@@ -4214,31 +4215,43 @@ internal fun DeepCopyWindow(
                 HorizontalDivider()
                 // What each copied task carries. The percentage row says which of the two forms the
                 // priority travels in, so the switch reads as a choice rather than as a loss.
+                },
+                org.example.project.ui.WindowRow("ids", "Copy the task ids") {
                 DeepCopySwitchRow(
                     label = "Copy the task ids",
                     checked = options.includeIds,
                     onCheckedChange = { options = options.copy(includeIds = it) },
                 )
+                },
+                org.example.project.ui.WindowRow("tables", "Copy the priority weight tables") {
                 DeepCopySwitchRow(
                     label = "Copy the priority weight tables",
                     checked = options.priorityTables,
                     onCheckedChange = { options = options.copy(priorityTables = it) },
                 )
+                },
+                org.example.project.ui.WindowRow("percentages", "Copy priority percentages") {
                 DeepCopySwitchRow(
                     label = "Copy priority percentages",
                     checked = options.includePriorityPercentages,
                     onCheckedChange = { options = options.copy(includePriorityPercentages = it) },
                 )
+                },
+                org.example.project.ui.WindowRow("minimum", "Copy minimum time") {
                 DeepCopySwitchRow(
                     label = "Copy minimum time",
                     checked = options.includeMinimumTime,
                     onCheckedChange = { options = options.copy(includeMinimumTime = it) },
                 )
+                },
+                org.example.project.ui.WindowRow("text", "Copy the task text") {
                 DeepCopySwitchRow(
                     label = "Copy the task text",
                     checked = options.includeText,
                     onCheckedChange = { options = options.copy(includeText = it) },
                 )
+                },
+                org.example.project.ui.WindowRow("exclude", "Exclude tasks with title") {
                 OutlinedTextField(
                     value = options.excludeTitle,
                     onValueChange = { options = options.copy(excludeTitle = it) },
@@ -4247,6 +4260,8 @@ internal fun DeepCopyWindow(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
+                },
+                org.example.project.ui.WindowRow("path", "Copied down to") {
                 HorizontalDivider()
                 Text(
                     text = if (cellIds.size > 1) "Deepest of them copied down to" else "Copied down to",
@@ -4254,6 +4269,8 @@ internal fun DeepCopyWindow(
                 )
                 DeepCopyPathRow(path)
 
+                },
+                org.example.project.ui.WindowRow("copy", "Copy") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -4278,8 +4295,8 @@ internal fun DeepCopyWindow(
                         }
                     }
                 }
-            }
-            }),
+            },
+            ),
         )
     }
 }

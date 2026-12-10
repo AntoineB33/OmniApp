@@ -103,36 +103,26 @@ fun CategoriesWindow(
         modifier = modifier,
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
-        // docs/general.md: its content is a row of its Search window.
-        rows = listOf(org.example.project.ui.WindowRow("categories", "Categories") {
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                // Follows the height the window was given (it is resizable), then scrolls — an
-                // account may hold many categories.
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (rows.isEmpty()) {
+        // docs/general.md: its content is rows of its Search window — one per category (its name the row's line, what it
+        // is doing and its ✎ under it), then the naming field that adds one.
+        rows = (if (rows.isEmpty()) listOf(
+            org.example.project.ui.WindowRow("none", "No category yet") {
                 Text(
                     text =
-                        "No category yet. Name one below, or give a task one from its categories " +
+                        "Name one below, or give a task one from its categories " +
                             "field in the tree — both reach this same list.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-            for (row in rows) {
+            },
+        ) else emptyList()) + rows.map { row ->
+            org.example.project.ui.WindowRow("category/" + row.category.id.value, row.category.title) {
                 CategoryRow(row = row, onEdit = { onOpenCategoryEdit(row.category.id) })
             }
-
-            HorizontalDivider()
-
+        } + org.example.project.ui.WindowRow("add", "Add a category") {
             // The naming field: the task cell's "add" option, minus the task. Its identity rows OPEN a
             // category instead of attaching it — there is nothing here to attach one to — which is also
             // what keeps a name the account already holds from being minted a second time.
-            Text("Add a category", style = MaterialTheme.typography.labelMedium)
             NamingCell(
                 cellId = CellId("categories-window/add"),
                 shown = "",
@@ -154,8 +144,7 @@ fun CategoriesWindow(
                 },
                 width = 420.dp,
             )
-        }
-        }),
+        },
     )
 }
 
@@ -169,12 +158,8 @@ private fun CategoryRow(row: CategoryRules.OverviewRow, onEdit: () -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Its name is its row's line ([WindowRow]): under it, what it is doing.
         Column(Modifier.weight(1f)) {
-            Text(
-                text = row.category.title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
             Text(
                 text = rowSummary(row),
                 style = MaterialTheme.typography.labelSmall,

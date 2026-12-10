@@ -196,18 +196,12 @@ fun ShortcutsWindow(
         modifier = modifier.then(captureModifier),
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
-        // docs/general.md: its content is a row of its Search window.
-        rows = listOf(org.example.project.ui.WindowRow("shortcuts", "Keyboard shortcuts") {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                // Follows the height the window was given (it is resizable) and scrolls inside it,
-                // rather than growing past the bottom of the app.
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+        // docs/general.md: its content is rows of its Search window — a row per group (its note under it), then a row per
+        // chord: what it does is the row's line, the chord and its buttons under it (and, while it listens, what to press).
+        rows = buildList {
             val globalGroup = KeyboardShortcutCatalog.globalGroup(bindings)
-            GroupBlock(globalGroup) {
+            add(org.example.project.ui.WindowRow("group/global", globalGroup.title) {
+                globalGroup.note?.let { GroupNote(it) }
                 Text(
                     text = claim.explain(),
                     style = MaterialTheme.typography.labelMedium,
@@ -217,18 +211,17 @@ fun ShortcutsWindow(
                         MaterialTheme.colorScheme.error
                     },
                 )
-                Box(
-                    Modifier.fillMaxWidth().height(1.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant),
-                )
-                GlobalShortcut.entries.forEach { shortcut ->
+            })
+            GlobalShortcut.entries.forEach { shortcut ->
+                add(org.example.project.ui.WindowRow("global/" + shortcut.name, shortcut.action) {
+                    val listening = capturingNow == CaptureTarget.Global(shortcut)
                     GlobalShortcutRow(
-                        action = shortcut.action,
+                        action = null,
                         chord = GlobalShortcutBindings.chordOf(bindings, shortcut),
                         // Only an override can be reset — a shortcut already on its shipped chord has
                         // nothing to put back.
                         overridden = shortcut in bindings,
-                        listening = capturingNow == CaptureTarget.Global(shortcut),
+                        listening = listening,
                         // The chords do nothing on a platform that cannot claim them, so there is
                         // nothing to rebind there either.
                         rebindable = claim != GlobalHotkeyClaim.Unsupported,
@@ -247,33 +240,29 @@ fun ShortcutsWindow(
                             onRebind(shortcut, null)
                         },
                     )
-                }
-                if (!rejectionForWindow) CaptureNotes(rejection, listening = capturingNow is CaptureTarget.Global)
+                    if (listening) CaptureNotes(rejection.takeIf { !rejectionForWindow }, listening = true)
+                })
             }
 
             // User rule 2026-10-12: a chord of the user's own for any window. Struck from anywhere, it brings the app
             // to the front and puts the focus on that window — opening it where it is a window of the lateral menu.
             if (claim != GlobalHotkeyClaim.Unsupported) {
-                GroupBlock(
-                    KeyboardShortcutGroup(
-                        title = "Windows",
-                        note = "A chord of your own for a window: from any application, it brings OmniApp to the front " +
+                add(org.example.project.ui.WindowRow("group/windows", "Windows") {
+                    GroupNote(
+                        "A chord of your own for a window: from any application, it brings OmniApp to the front " +
                             "and puts the focus on that window. Kept on this device.",
-                        shortcuts = emptyList(),
-                    ),
-                ) {
-                    Box(
-                        Modifier.fillMaxWidth().height(1.dp)
-                            .background(MaterialTheme.colorScheme.outlineVariant),
                     )
-                    windows.forEach { (id, title) ->
+                })
+                windows.forEach { (id, title) ->
+                    add(org.example.project.ui.WindowRow("window/$id", title) {
                         val target = CaptureTarget.Window(id)
                         val bound = windowShortcuts.firstOrNull { it.window == id && it.chord != null }?.chord
+                        val listening = capturingNow == target
                         GlobalShortcutRow(
-                            action = title,
+                            action = null,
                             chord = bound?.chord ?: "—",
                             overridden = bound != null,
-                            listening = capturingNow == target,
+                            listening = listening,
                             rebindable = true,
                             bindLabel = if (bound == null) "Set" else "Rebind",
                             resetLabel = "Remove",
@@ -292,37 +281,18 @@ fun ShortcutsWindow(
                                 onBindWindow(id, null)
                             },
                         )
-                    }
-                    if (rejectionForWindow) CaptureNotes(rejection, listening = false)
-                    CaptureNotes(null, listening = capturingNow is CaptureTarget.Window)
+                        if (listening) CaptureNotes(rejection.takeIf { rejectionForWindow }, listening = true)
+                    })
                 }
             }
 
-            KeyboardShortcutCatalog.fixedGroups.forEach { group ->
-                GroupBlock(group) {
-                    Box(
-                        Modifier.fillMaxWidth().height(1.dp)
-                            .background(MaterialTheme.colorScheme.outlineVariant),
-                    )
-                    group.shortcuts.forEach { shortcut ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            ChordText(shortcut.keys)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = shortcut.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
+            KeyboardShortcutCatalog.fixedGroups.forEachIndexed { g, group ->
+                add(org.example.project.ui.WindowRow("group/$g", group.title) { group.note?.let { GroupNote(it) } })
+                group.shortcuts.forEachIndexed { s, shortcut ->
+                    add(org.example.project.ui.WindowRow("fixed/$g/$s", shortcut.description) { ChordText(shortcut.keys) })
                 }
             }
-        }
-        }),
+        },
     )
 }
 
@@ -436,27 +406,14 @@ internal fun ChordCapture(chord: String?, resetLabel: String?, onTake: (Shortcut
     }
 }
 
-/** The title + note heading every block shares; [body] is the block's own rows. */
+/** What a group says of when its chords apply, under its row's line ([WindowRow]). */
 @Composable
-private fun GroupBlock(group: KeyboardShortcutGroup, body: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            text = group.title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        group.note?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        body()
-    }
+private fun GroupNote(note: String) {
+    Text(
+        text = note,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /**
@@ -468,8 +425,8 @@ private fun GroupBlock(group: KeyboardShortcutGroup, body: @Composable () -> Uni
  */
 @Composable
 private fun GlobalShortcutRow(
-    /** What the chord does: a shortcut's action, or the window it brings back. */
-    action: String,
+    /** What the chord does: a shortcut's action, or the window it brings back. Null: its row's line says it ([WindowRow]). */
+    action: String?,
     chord: String,
     overridden: Boolean,
     listening: Boolean,
@@ -496,12 +453,16 @@ private fun GlobalShortcutRow(
             ChordText(chord)
         }
         Spacer(Modifier.width(8.dp))
-        Text(
-            text = action,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
+        if (action != null) {
+            Text(
+                text = action,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
         if (rebindable) {
             Spacer(Modifier.width(8.dp))
             if (listening) {

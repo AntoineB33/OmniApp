@@ -101,25 +101,20 @@ fun TaskRelationsWindow(
         modifier = modifier,
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
-        // docs/general.md: its content is a row of its Search window.
-        rows = listOf(org.example.project.ui.WindowRow("task relations", "Task relations") {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                // Follows the height the window was given (it is resizable), then scrolls — an
-                // account may hold many pairs.
-                .padding(vertical = 8.dp),
-        ) {
+        // docs/general.md: its content is rows of its Search window — a row per section (what puts a pair there under
+        // it), then a row per pair, "task › target" its line and its colours, reason and button under it.
+        rows = buildList {
             if (rows.isEmpty()) {
-                Text(
-                    text =
-                        "No task relation yet. One appears here as soon as a task is added to a " +
-                            "priority-weight table, or a cell's percentage is right-clicked for " +
-                            "\"relative priority\".",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                )
+                add(org.example.project.ui.WindowRow("none", "No task relation yet") {
+                    Text(
+                        text =
+                            "One appears here as soon as a task is added to a " +
+                                "priority-weight table, or a cell's percentage is right-clicked for " +
+                                "\"relative priority\".",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                })
             }
             // Every section is drawn, empty ones included: the four are a fixed frame the user reads
             // the list against, and a section that vanishes when it empties makes the numbering move.
@@ -127,61 +122,35 @@ fun TaskRelationsWindow(
             val bySection = rows.groupBy { it.section }
             for (section in if (rows.isEmpty()) emptyList() else TaskRelationsDomain.Section.entries) {
                 val inSection = bySection[section].orEmpty()
-                SectionHeader(section, inSection.size)
-                if (inSection.isEmpty()) {
-                    Text(
-                        text = "(none)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 4.dp),
-                    )
-                }
+                add(
+                    org.example.project.ui.WindowRow("section/" + section.name, "${section.ordinal + 1}. ${sectionTitle(section)} (${inSection.size})") {
+                        Text(
+                            text = sectionSubtitle(section),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                )
+                if (inSection.isEmpty()) add(org.example.project.ui.WindowRow("section/" + section.name + "/none", "(none)"))
                 inSection.forEach { row ->
-                    TaskRelationRow(
-                        row = row,
-                        taskColor = taskColors[row.key.taskId],
-                        targetColor = taskColors[row.key.relativeTo],
-                        onKeep = {
-                            onIntent(
-                                SchedulerIntent.KeepTaskRelation(row.key.taskId, row.key.relativeTo),
-                            )
-                        },
-                        onDrop = {
-                            onIntent(
-                                SchedulerIntent.DropTaskRelation(row.key.taskId, row.key.relativeTo),
+                    add(
+                        org.example.project.ui.WindowRow(
+                            "pair/" + row.key.taskId.value + "/" + row.key.relativeTo.value,
+                            row.taskTitle + "  ›  " + row.targetTitle,
+                        ) {
+                            TaskRelationRow(
+                                row = row,
+                                taskColor = taskColors[row.key.taskId],
+                                targetColor = taskColors[row.key.relativeTo],
+                                onKeep = { onIntent(SchedulerIntent.KeepTaskRelation(row.key.taskId, row.key.relativeTo)) },
+                                onDrop = { onIntent(SchedulerIntent.DropTaskRelation(row.key.taskId, row.key.relativeTo)) },
                             )
                         },
                     )
                 }
             }
-        }
-        }),
+        },
     )
-}
-
-/** A section's number, name and the one line saying what puts a pair into it. */
-@Composable
-private fun SectionHeader(section: TaskRelationsDomain.Section, count: Int) {
-    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 2.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "${section.ordinal + 1}. ${sectionTitle(section)}",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "($count)",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Text(
-            text = sectionSubtitle(section),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
 }
 
 private fun sectionTitle(section: TaskRelationsDomain.Section): String = when (section) {

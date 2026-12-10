@@ -106,6 +106,10 @@ window, a period's, a category's, a notice — is the same thing with the same m
   alone, or a frame whose whole content is a Search window (a notice, the configurations tree) — `WindowsAreRowsTest`
   lists where, and draws the Sleep, Online and Task relations windows and the task picker (`TaskPickerMenu`, the one
   surface in an OS window of its own: its list and its field are two rows), every text and control under the bar in a row.
+  **A row per field, entry or part, never one row holding the window** (user 2026-12-10, *"split them"*): a section's
+  title, an element, a field, a Save are each a row; rows a window shares with a Search window's action are built once
+  (`sleepScheduleRows`, `onlineRows`, the Alarms window's `parts()`) and drawn there one under the other. One-row
+  windows are a single grid, named in `WindowsAreRowsTest.no_window_is_one_row_holding_it_all` (the two weight tables).
 - **A notice is a Search window** (`docs/general.md`; `MessagePopup`, `NoticeIsASearchWindowTest`): in its frame, a
   Search window whose rows are what it says and "OK" (a click closes it), with its bar's ▾. A long message grows its row.
 - **The blank row ending a list of children shows a POP-UP, never a window** (user rule 2026-11-25: *"instead of opening a

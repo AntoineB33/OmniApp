@@ -100,12 +100,8 @@ fun OnlineWindow(
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
         claimsKeyboard = true,
-        // docs/general.md: its content is a row of its Search window.
-        rows = listOf(
-            org.example.project.ui.WindowRow("online", "Online") {
-                OnlineContent(state, account, offline, onSetOffline, onSignIn, onCreateAccount, onSignOut, onFetch)
-            },
-        ),
+        // docs/general.md: its content is rows of its Search window — status, work offline, account.
+        rows = onlineRows(state, account, offline, onSetOffline, onSignIn, onCreateAccount, onSignOut, onFetch),
     )
 }
 
@@ -124,60 +120,79 @@ fun OnlineContent(
     onSignOut: () -> Unit,
     onFetch: () -> Unit,
 ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (state == null) {
-                Text(
-                    "Cross-device sync is not part of this build: everything is kept on this device.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                return@Column
-            }
-            // --- Status ---------------------------------------------------------------------------------
-            Text("Status: " + syncStatusLabel(state, account), style = MaterialTheme.typography.titleSmall)
-            if (state is SyncState.Error) {
-                Text(
-                    "Last sync error: ${state.message}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        onlineRows(state, account, offline, onSetOffline, onSignIn, onCreateAccount, onSignOut, onFetch)
+            .forEach { row -> Column { row.content?.invoke(this) } }
+    }
+}
 
-            // --- Work offline ---------------------------------------------------------------------------
-            if (offline != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Work offline", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            if (offline) {
-                                "Nothing is sent to or received from the server on this device. Everything you do " +
-                                    "is kept here and synced with your other devices when you go online."
-                            } else {
-                                "Cut this device off the server: nothing is sent or received, and your edits are " +
-                                    "kept for later."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Switch(checked = offline, onCheckedChange = onSetOffline)
-                }
-            }
-
-            HorizontalDivider()
-
-            // --- Account --------------------------------------------------------------------------------
-            AccountSection(
-                state = state,
-                account = account,
-                offline = offline == true,
-                onSignIn = onSignIn,
-                onCreateAccount = onCreateAccount,
-                onSignOut = onSignOut,
-                onFetch = onFetch,
+/**
+ * docs/general.md (user 2026-12-10, *"split them"*): **the Online window's parts, each a row** — what the Online window
+ * lists and [OnlineContent] draws one under the other. The one drawing of them.
+ */
+internal fun onlineRows(
+    state: SyncState?,
+    account: AccountInfo?,
+    offline: Boolean?,
+    onSetOffline: (Boolean) -> Unit,
+    onSignIn: (email: String, password: String) -> Unit,
+    onCreateAccount: (email: String, password: String) -> Unit,
+    onSignOut: () -> Unit,
+    onFetch: () -> Unit,
+): List<org.example.project.ui.WindowRow> = buildList {
+    if (state == null) {
+        add(org.example.project.ui.WindowRow("local only", "Kept on this device") {
+            Text(
+                "Cross-device sync is not part of this build: everything is kept on this device.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        })
+        return@buildList
+    }
+    add(org.example.project.ui.WindowRow("status", "Status") {
+        Text("Status: " + syncStatusLabel(state, account), style = MaterialTheme.typography.titleSmall)
+        if (state is SyncState.Error) {
+            Text(
+                "Last sync error: ${state.message}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
             )
         }
+    })
+    if (offline != null) {
+        add(org.example.project.ui.WindowRow("offline", "Work offline") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Work offline", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (offline) {
+                            "Nothing is sent to or received from the server on this device. Everything you do " +
+                                "is kept here and synced with your other devices when you go online."
+                        } else {
+                            "Cut this device off the server: nothing is sent or received, and your edits are " +
+                                "kept for later."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(checked = offline, onCheckedChange = onSetOffline)
+            }
+        })
+    }
+    add(org.example.project.ui.WindowRow("account", "Account") {
+        AccountSection(
+            state = state,
+            account = account,
+            offline = offline == true,
+            onSignIn = onSignIn,
+            onCreateAccount = onCreateAccount,
+            onSignOut = onSignOut,
+            onFetch = onFetch,
+        )
+    })
 }
 
 @Composable

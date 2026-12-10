@@ -132,14 +132,11 @@ fun CalendarElementsWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Calendar elements"),
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
-            // docs/general.md: its content is a row of its Search window.
-            rows = listOf(org.example.project.ui.WindowRow("calendar element", "Calendar element") {
-            Column(
-                Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                // --- 1. What to put here -------------------------------------------------------------
-                EditMenuSectionLabel(mode.selectionLabel)
+            // docs/general.md: its content is rows of its Search window — what to put here, the elements picked, a row per
+            // field of the configuration (a row per group sharing it), then Save.
+            rows = buildList {
+            add(org.example.project.ui.WindowRow("select", mode.selectionLabel) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // The element is named in a task cell, configured ([NamingCell], user rule 2026-10-03: every field
                 // that selects an id is the tree's own cell) — its menus read for whichever family the kind names.
                 // What is typed is itself the answer here (a new reminder's title, a search), so it is read as it is
@@ -212,8 +209,9 @@ fun CalendarElementsWindow(
                         },
                     ) { Text("Add") }
                 }
-
-
+            }
+            })
+            add(org.example.project.ui.WindowRow("elements", "Elements") {
                 ElementList(
                     drafts = drafts,
                     onRemoveRow = { index ->
@@ -221,13 +219,12 @@ fun CalendarElementsWindow(
                         drafts = drafts.filterIndexed { i, _ -> i != index }
                     },
                 )
-
+            })
                 // --- 2 & 3. The configuration, grouped by who shares it -------------------------------
-                sections.forEach { section ->
-                    if (!section.sharedByAll) {
-                        EditMenuSectionLabel(section.title)
-                    }
+                sections.forEachIndexed { s, section ->
+                    if (!section.sharedByAll) add(org.example.project.ui.WindowRow("section/$s", section.title))
                     section.fields.forEach { field ->
+                        add(org.example.project.ui.WindowRow("section/$s/" + field.name, field.label) {
                         ConfigFieldRow(
                             field = field,
                             section = section,
@@ -236,9 +233,10 @@ fun CalendarElementsWindow(
                             fieldText = fieldText,
                             onEdit = { edit -> drafts = CalendarElements.applyToSection(drafts, section, edit) },
                         )
+                        })
                     }
                 }
-
+            add(org.example.project.ui.WindowRow("save", "Save") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -250,8 +248,8 @@ fun CalendarElementsWindow(
                         onClick = { onSave(drafts) },
                     ) { Text("Save") }
                 }
-            }
-            }),
+            })
+            },
         )
     }
 }

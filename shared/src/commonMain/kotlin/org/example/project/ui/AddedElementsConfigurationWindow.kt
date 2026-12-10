@@ -138,52 +138,51 @@ fun AddedElementsConfigurationWindow(
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
         claimsKeyboard = true,
-        // docs/general.md: its content is a row of its Search window.
-        rows = listOf(org.example.project.ui.WindowRow("configurations", "Added elements configurations", fill = true) {
-        CompactFields {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp)
-                .keepsWidthAbove(COMPACT_SECTION_MIN_WIDTH),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            // --- The configuration ------------------------------------------------------------------
-            Row(
-                modifier = Modifier.fillMaxWidth().fitsShownWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SearchBar(
-                    config.actionQuery, { onConfigChange(config.copy(actionQuery = it)) }, "Search a configuration",
-                    modifier = Modifier.weight(1f).leaveFocusOnOutsidePress(),
-                )
-                KindsDropDown("AddedElementsConfigurationWindow", kinds = own.kinds, onKindsChange = { onOwnChange(own.copy(kinds = it)) })
-                ResetButton(enabled = config.actionQuery.isNotEmpty() || own.kinds.isNotEmpty()) {
-                    onConfigChange(config.copy(actionQuery = ""))
-                    onOwnChange(own.copy(kinds = emptySet()))
+        // docs/general.md: its content is rows of its Search window — what it searches, then the configurations (a Search
+        // window of rows itself, as tall as the list shows).
+        rows = listOf(
+            org.example.project.ui.WindowRow("configuration", "Search a configuration") {
+                CompactFields {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().keepsWidthAbove(COMPACT_SECTION_MIN_WIDTH),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().fitsShownWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SearchBar(
+                                config.actionQuery, { onConfigChange(config.copy(actionQuery = it)) }, "Search a configuration",
+                                modifier = Modifier.weight(1f).leaveFocusOnOutsidePress(),
+                            )
+                            KindsDropDown("AddedElementsConfigurationWindow", kinds = own.kinds, onKindsChange = { onOwnChange(own.copy(kinds = it)) })
+                            ResetButton(enabled = config.actionQuery.isNotEmpty() || own.kinds.isNotEmpty()) {
+                                onConfigChange(config.copy(actionQuery = ""))
+                                onOwnChange(own.copy(kinds = emptySet()))
+                            }
+                        }
+                        ToggleChip(
+                            text = "Only the types in the added elements",
+                            on = own.onlyResultKinds,
+                            onToggle = { onOwnChange(own.copy(onlyResultKinds = it)) },
+                        )
+                    }
                 }
-            }
-            ToggleChip(
-                text = "Only the types in the added elements",
-                on = own.onlyResultKinds,
-                onToggle = { onOwnChange(own.copy(onlyResultKinds = it)) },
-            )
-
-            HorizontalDivider()
-
-            // --- The actions ------------------------------------------------------------------------
-            // User rule 2026-11-12: a Search window, its bar the one above ("Search a configuration").
-            AddedActionList(
-                state, sections, added, config, onConfigChange, handlers, onIntent, nowMillis, onOpenEach, onClear,
-                ownBar = false,
-                highlighted = config.actionQuery,
-                noneListed = "No configuration matches.",
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            )
-        }
-        }
-        }),
+            },
+            org.example.project.ui.WindowRow("configurations", "Configurations", fill = true) {
+                CompactFields {
+                    // User rule 2026-11-12: a Search window, its bar the one above ("Search a configuration").
+                    AddedActionList(
+                        state, sections, added, config, onConfigChange, handlers, onIntent, nowMillis, onOpenEach, onClear,
+                        ownBar = false,
+                        highlighted = config.actionQuery,
+                        noneListed = "No configuration matches.",
+                        modifier = Modifier.fillMaxWidth().weight(1f).keepsWidthAbove(COMPACT_SECTION_MIN_WIDTH),
+                    )
+                }
+            },
+        ),
     )
     }
 }

@@ -24,7 +24,8 @@ class WindowRow(
     val id: String,
     val name: String,
     val fill: Boolean = false,
-    val content: @Composable ColumnScope.() -> Unit,
+    /** Null: the row is its line alone (a note, a count). */
+    val content: (@Composable ColumnScope.() -> Unit)? = null,
 )
 
 /** What the bar of a window's Search window and its first row take, out of the window's height. */
@@ -50,10 +51,12 @@ internal fun WindowRows(contextId: String, rows: List<WindowRow>, onDismiss: () 
                 onClick = {},
                 under = { id ->
                     byId[id]?.let { row ->
-                        {
-                            Column(
-                                if (row.fill) Modifier.fillMaxWidth().height(room) else Modifier.fillMaxWidth().heightIn(max = room),
-                            ) { row.content(this) }
+                        row.content?.let { content ->
+                            {
+                                Column(
+                                    if (row.fill) Modifier.fillMaxWidth().height(room) else Modifier.fillMaxWidth().heightIn(max = room),
+                                ) { content(this) }
+                            }
                         }
                     }
                 },

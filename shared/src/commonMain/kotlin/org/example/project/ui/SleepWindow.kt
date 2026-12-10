@@ -58,14 +58,8 @@ fun SleepWindow(
         modifier = modifier,
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
-        // docs/general.md: its content is a row of its Search window — the schedule's fields, the one drawing of them.
-        rows = listOf(
-            WindowRow("sleep schedule", "Sleep schedule") {
-                Column(Modifier.fillMaxWidth().padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SleepScheduleFields(sleep, onSave)
-                }
-            },
-        ),
+        // docs/general.md: its content is rows of its Search window — the schedule's fields, each a row, the one drawing of them.
+        rows = sleepScheduleRows(sleep, onSave),
     )
 }
 
@@ -83,64 +77,87 @@ fun SleepWindow(
  */
 @Composable
 internal fun SleepScheduleFields(sleep: SleepSchedule, onSave: (SleepSchedule) -> Unit, fieldModifier: Modifier = Modifier) {
+    sleepScheduleRows(sleep, onSave, fieldModifier).forEach { row -> Column { row.content?.invoke(this) } }
+}
+
+/**
+ * docs/general.md (user 2026-12-10, *"split them"*): **the schedule's fields, each a row** — what the Sleep window lists
+ * ([WindowRow]) and [SleepScheduleFields] draws one under the other. The one drawing of them.
+ */
+@Composable
+internal fun sleepScheduleRows(sleep: SleepSchedule, onSave: (SleepSchedule) -> Unit, fieldModifier: Modifier = Modifier): List<WindowRow> {
     var which by remember { mutableStateOf(SchedulerDomain.NightTime.WakeUp) }
-    // Keyed on the choice: a field's text is the chosen time's, never the one typed for another.
-    key(which) {
-        TimeField(
-            label = { SleepTimeChoice(which, onChoose = { which = it }, modifier = Modifier.weight(1f)) },
-            minutes = SchedulerDomain.nightTimeMinutes(sleep, which),
-            fieldModifier = fieldModifier,
-            rightClick = true,
-        ) { onSave(SchedulerDomain.withNightTime(sleep, which, it)) }
-        TimeField("Goal ${which.label.lowercase()} time", SchedulerDomain.goalNightTimeMinutes(sleep, which), fieldModifier = fieldModifier, rightClick = true) {
-            onSave(SchedulerDomain.withGoalNightTime(sleep, which, it))
-        }
-        // User rule 2026-10-13: the day the goal is reached on, said as the day of the chosen time of that night — a
-        // goal bedtime on the 13th is a goal wake on the 14th ([SchedulerDomain.goalNightEpochDay]). No date: the wake
-        // time drifts 15 min every 2 days, as it always did.
-        val tz = remember { kotlinx.datetime.TimeZone.currentSystemDefault() }
-        val today = kotlin.time.Clock.System.now().toLocalDateTime(tz).date
-        val goalDay = SchedulerDomain.goalNightEpochDay(sleep, which)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "Goal ${which.label.lowercase()} date",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            if (goalDay != null) {
-                CrossButton { onSave(SchedulerDomain.withGoalNightDay(sleep, which, null)) }
-            }
-            DayField(goalDay?.let { kotlinx.datetime.LocalDate.fromEpochDays(it.toInt()) }, "no date", today, enabled = true) { picked ->
-                onSave(SchedulerDomain.withGoalNightDay(sleep, which, picked.toEpochDays().toLong()))
-            }
-            // User rule 2026-10-18: the day the calendar was right-clicked on, in a Search window that came from there.
-            InstantButtons { at -> onSave(SchedulerDomain.withGoalNightDay(sleep, which, localOf(at, tz).date.toEpochDays().toLong())) }
-        }
-    }
-    TimeField("Total sleep time", sleep.sleepDurationMinutes, allowOver24 = true, fieldModifier = fieldModifier) {
-        onSave(sleep.copy(sleepDurationMinutes = it))
-    }
-    // How long before bed screens stop: the length of the period the calendar draws there.
-    TimeField("No screen before bed", sleep.beforeBedMinutes, allowOver24 = true, fieldModifier = fieldModifier) {
-        if (it <= SchedulerDomain.MAX_BEFORE_BED_MINUTES) onSave(sleep.copy(beforeBedMinutes = it))
-    }
-    Text(
-        text = "Stop screens ${formatHourMinute(SchedulerDomain.screensStopMinutes(sleep))} → bed " +
-            "${formatHourMinute(SchedulerDomain.bedtimeMinutes(sleep))} → wake ${formatHourMinute(sleep.wakeMinutes % (24 * 60))}",
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    // User rule 2026-10-13: the day the goal is reached on, said as the day of the chosen time of that night — a
+    // goal bedtime on the 13th is a goal wake on the 14th ([SchedulerDomain.goalNightEpochDay]). No date: the wake
+    // time drifts 15 min every 2 days, as it always did.
+    val tz = remember { kotlinx.datetime.TimeZone.currentSystemDefault() }
     // `docs/scheduler_input_requirements.md`: a night (or an hour before bed) edited on the calendar left the
     // schedule — which says so here, with where it went.
     val account = LocalPatternExceptionState.current
     val exceptions =
         remember(account?.sleep, account?.panels, account?.hiddenPanels) {
-            val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
-            account?.let {
-                org.example.project.scheduler.domain.PatternExceptions.ofSleep(it, tz)
-            }.orEmpty()
+            account?.let { org.example.project.scheduler.domain.PatternExceptions.ofSleep(it, tz) }.orEmpty()
         }
-    PatternExceptionsNote(exceptions)
+    return listOf(
+        WindowRow("night time", which.label) {
+            // Keyed on the choice: a field's text is the chosen time's, never the one typed for another.
+            key(which) {
+                TimeField(
+                    label = { SleepTimeChoice(which, onChoose = { which = it }, modifier = Modifier.weight(1f)) },
+                    minutes = SchedulerDomain.nightTimeMinutes(sleep, which),
+                    fieldModifier = fieldModifier,
+                    rightClick = true,
+                ) { onSave(SchedulerDomain.withNightTime(sleep, which, it)) }
+            }
+        },
+        WindowRow("goal time", "Goal ${which.label.lowercase()} time") {
+            key(which) {
+                TimeField("Goal ${which.label.lowercase()} time", SchedulerDomain.goalNightTimeMinutes(sleep, which), fieldModifier = fieldModifier, rightClick = true) {
+                    onSave(SchedulerDomain.withGoalNightTime(sleep, which, it))
+                }
+            }
+        },
+        WindowRow("goal date", "Goal ${which.label.lowercase()} date") {
+            val today = kotlin.time.Clock.System.now().toLocalDateTime(tz).date
+            val goalDay = SchedulerDomain.goalNightEpochDay(sleep, which)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Goal ${which.label.lowercase()} date",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                if (goalDay != null) {
+                    CrossButton { onSave(SchedulerDomain.withGoalNightDay(sleep, which, null)) }
+                }
+                DayField(goalDay?.let { kotlinx.datetime.LocalDate.fromEpochDays(it.toInt()) }, "no date", today, enabled = true) { picked ->
+                    onSave(SchedulerDomain.withGoalNightDay(sleep, which, picked.toEpochDays().toLong()))
+                }
+                // User rule 2026-10-18: the day the calendar was right-clicked on, in a Search window that came from there.
+                InstantButtons { at -> onSave(SchedulerDomain.withGoalNightDay(sleep, which, localOf(at, tz).date.toEpochDays().toLong())) }
+            }
+        },
+        WindowRow("total sleep", "Total sleep time") {
+            TimeField("Total sleep time", sleep.sleepDurationMinutes, allowOver24 = true, fieldModifier = fieldModifier) {
+                onSave(sleep.copy(sleepDurationMinutes = it))
+            }
+        },
+        // How long before bed screens stop: the length of the period the calendar draws there.
+        WindowRow("no screen before bed", "No screen before bed") {
+            TimeField("No screen before bed", sleep.beforeBedMinutes, allowOver24 = true, fieldModifier = fieldModifier) {
+                if (it <= SchedulerDomain.MAX_BEFORE_BED_MINUTES) onSave(sleep.copy(beforeBedMinutes = it))
+            }
+        },
+        WindowRow("night", "The night") {
+            // Said under its line too: drawn in an action, a row is its content alone ([SleepScheduleFields]).
+            Text(
+                text = "Stop screens ${formatHourMinute(SchedulerDomain.screensStopMinutes(sleep))} → bed " +
+                    "${formatHourMinute(SchedulerDomain.bedtimeMinutes(sleep))} → wake ${formatHourMinute(sleep.wakeMinutes % (24 * 60))}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            PatternExceptionsNote(exceptions)
+        },
+    )
 }
 
 /** The drop-down that says which time the field beside it edits. It never takes the keyboard: the calendar's is the calendar's. */

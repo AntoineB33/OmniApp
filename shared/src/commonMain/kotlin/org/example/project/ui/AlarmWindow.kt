@@ -7,6 +7,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -416,18 +417,50 @@ fun AlarmWindow(
     val only: Set<AlarmWindowSubject>? = embeddedSubjects ?: shown?.let { setOf(it) }
     fun hidden(kind: AlarmWindowSubject.Kind, id: String) = only != null && AlarmWindowSubject(id, kind) !in only
 
-    @Composable
-    fun Body() {
-            if (only == null) SectionHeader("Alarms")
-            if (only == null && rows.isEmpty()) {
+    /**
+     * docs/general.md (user 2026-12-10, *"split them"*): **the window's parts, each a row of it** — a section's title, an
+     * element's editor, its "+ Add" — its name the row's line ([header]: nothing under it in the window). Embedded in a
+     * Search window's action, they are drawn one under the other, the action's row holding them all.
+     */
+    class Part(val id: String, val name: String, val header: Boolean = false, val content: @Composable ColumnScope.() -> Unit)
+
+    fun parts(): List<Part> = buildList {
+        fun section(kind: String, title: String, empty: Boolean, emptyText: String) {
+            if (only == null) add(Part("section/$kind", title, header = true) { SectionHeader(title) })
+            if (only == null && empty) {
+                add(Part("section/$kind/none", emptyText) {
+                    Text(
+                        text = emptyText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                })
+            }
+        }
+        fun adder(kind: String, label: String, note: String, onAdd: () -> Unit) {
+            if (only != null) return
+            add(Part("add/$kind", label) {
                 Text(
-                    text = "No alarm yet.",
+                    text = label,
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { onAdd() }
+                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                )
+                Text(
+                    text = note,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-            rows.forEachIndexed { index, row ->
-                if (hidden(AlarmWindowSubject.Kind.Alarm, row.id)) return@forEachIndexed
+            })
+        }
+
+        section("alarms", "Alarms", rows.isEmpty(), "No alarm yet.")
+        rows.forEachIndexed { index, row ->
+            if (hidden(AlarmWindowSubject.Kind.Alarm, row.id)) return@forEachIndexed
+            add(Part("alarm/" + row.id, row.label.ifBlank { "Alarm" }) {
                 AlarmRowEditor(
                     row = row,
                     onRowChange = { updated, field ->
@@ -441,41 +474,16 @@ fun AlarmWindow(
                     onFieldFocus = { field, focused -> onFieldFocus(row.id + "/" + field, focused) },
                     settingsOnly = defaults,
                 )
-                if (only == null && index != rows.lastIndex) {
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                }
-            }
+            })
+        }
+        adder("alarm", "+ Add alarm", "Alarms ring on every phone signed in to this account.") { addAlarm() }
 
-            if (only == null) {
-                Text(
-                    text = "+ Add alarm",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { addAlarm() }
-                        .padding(vertical = 4.dp, horizontal = 2.dp),
-                )
-                Text(
-                    text = "Alarms ring on every phone signed in to this account.",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                // PRD §18 Timers: the second section. A timer is the same ring at a different kind of due
-                // instant, which is why it lives in this window and not in one of its own.
-                Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                SectionHeader("Timers")
-            }
-            if (only == null && timerRows.isEmpty()) {
-                Text(
-                    text = "No timer yet.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            timerRows.forEachIndexed { index, row ->
-                if (hidden(AlarmWindowSubject.Kind.Timer, row.id)) return@forEachIndexed
+        // PRD §18 Timers: the second section. A timer is the same ring at a different kind of due
+        // instant, which is why it lives in this window and not in one of its own.
+        section("timers", "Timers", timerRows.isEmpty(), "No timer yet.")
+        timerRows.forEachIndexed { index, row ->
+            if (hidden(AlarmWindowSubject.Kind.Timer, row.id)) return@forEachIndexed
+            add(Part("timer/" + row.id, row.label.ifBlank { "Timer" }) {
                 TimerRowEditor(
                     row = row,
                     // The live entry, which is where the run state lives; null only for the instant
@@ -508,41 +516,18 @@ fun AlarmWindow(
                     onFieldFocus = { field, focused -> onFieldFocus(row.id + "/" + field, focused) },
                     settingsOnly = defaults,
                 )
-                if (only == null && index != timerRows.lastIndex) {
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                }
-            }
+            })
+        }
+        adder(
+            "timer", "+ Add timer",
+            "A running timer belongs to the account, not to this device: every device rings when it ends.",
+        ) { addTimer() }
 
-            if (only == null) {
-                Text(
-                    text = "+ Add timer",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { addTimer() }
-                        .padding(vertical = 4.dp, horizontal = 2.dp),
-                )
-                Text(
-                    text = "A running timer belongs to the account, not to this device: every device rings " +
-                        "when it ends.",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                // PRD §18 Chronos: the third section — a count up, with nothing to ring.
-                Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                SectionHeader("Chronos")
-            }
-            if (only == null && chronoRows.isEmpty()) {
-                Text(
-                    text = "No chrono yet.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            chronoRows.forEachIndexed { index, row ->
-                if (hidden(AlarmWindowSubject.Kind.Chrono, row.id)) return@forEachIndexed
+        // PRD §18 Chronos: the third section — a count up, with nothing to ring.
+        section("chronos", "Chronos", chronoRows.isEmpty(), "No chrono yet.")
+        chronoRows.forEachIndexed { index, row ->
+            if (hidden(AlarmWindowSubject.Kind.Chrono, row.id)) return@forEachIndexed
+            add(Part("chrono/" + row.id, row.label.ifBlank { "Chrono" }) {
                 ChronoRowEditor(
                     row = row,
                     entry = chronos.firstOrNull { it.id == row.id },
@@ -562,11 +547,10 @@ fun AlarmWindow(
                     runOnly = embeddedRunOnly,
                     oneRow = embeddedRunOnly && embeddedCompact,
                 )
-                if (only == null && index != chronoRows.lastIndex) {
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                }
-            }
-            if (only == null) {
+            })
+        }
+        if (only == null) {
+            add(Part("add/chrono", "+ Add chrono") {
                 Text(
                     text = "+ Add chrono",
                     style = MaterialTheme.typography.bodyMedium,
@@ -576,12 +560,13 @@ fun AlarmWindow(
                         .clickable { addChrono() }
                         .padding(vertical = 4.dp, horizontal = 2.dp),
                 )
-            }
-            // The single element's window: a new one of the same kind, at the bottom — and the window moves on
-            // to it (the list window has its "+ Add" links above instead) — and, under it, the default
-            // configuration every new one of that kind starts with.
-            shown?.takeIf { !defaults && !embedded }?.let { current ->
-                Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+            })
+        }
+        // The single element's window: a new one of the same kind, at the bottom — and the window moves on
+        // to it (the list window has its "+ Add" links above instead) — and, under it, the default
+        // configuration every new one of that kind starts with.
+        shown?.takeIf { !defaults && !embedded }?.let { current ->
+            add(Part("new", "+ New " + current.kind.title.lowercase()) {
                 WindowLink("+ New " + current.kind.title.lowercase()) {
                     val id = when (current.kind) {
                         AlarmWindowSubject.Kind.Alarm -> addAlarm()
@@ -592,26 +577,27 @@ fun AlarmWindow(
                     shown = next
                     onShownChange(next)
                 }
-                // A chrono has nothing to configure but its name, so no default configuration.
-                // …nor a timer's here (user rule 2026-10-12): it is edited in the Search window's actions, in the group
-                // of the timers.
-                onOpenDefaults?.takeIf { current.isAlarm }?.let { open ->
-                    WindowLink("Default alarm configuration") { open(true) }
+            })
+            // A chrono has nothing to configure but its name, so no default configuration.
+            // …nor a timer's here (user rule 2026-10-12): it is edited in the Search window's actions, in the group
+            // of the timers.
+            onOpenDefaults?.takeIf { current.isAlarm }?.let { open ->
+                add(Part("defaults", "Default alarm configuration") { WindowLink("Default alarm configuration") { open(true) } })
+            }
+        }
+        // Embedded: no "+ New" (the Search window's creation rows make one), but the default configuration of
+        // each kind it shows, as the single element's window had it.
+        if (embedded && !defaults) {
+            onOpenDefaults?.let { open ->
+                if (only.orEmpty().any { it.kind == AlarmWindowSubject.Kind.Alarm }) {
+                    add(Part("defaults", "Default alarm configuration") { WindowLink("Default alarm configuration") { open(true) } })
                 }
             }
-            // Embedded: no "+ New" (the Search window's creation rows make one), but the default configuration of
-            // each kind it shows, as the single element's window had it.
-            if (embedded && !defaults) {
-                onOpenDefaults?.let { open ->
-                    if (only.orEmpty().any { it.kind == AlarmWindowSubject.Kind.Alarm }) {
-                        WindowLink("Default alarm configuration") { open(true) }
-                    }
-                }
-            }
+        }
     }
 
     if (embedded) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) { Body() }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) { parts().forEach { it.content(this) } }
         return
     }
 
@@ -643,19 +629,9 @@ fun AlarmWindow(
             runCatching { windowFocus.requestFocus() }
         },
         onGeometryChange = onGeometryChange,
-        // docs/general.md: its content is a row of its Search window.
-        rows = listOf(org.example.project.ui.WindowRow("alarms", "Alarms") {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                // Follows the height the window was given (it is resizable), then scrolls — an account
-                // may hold many alarms.
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Body()
-        }
-        }),
+        // docs/general.md: its content is rows of its Search window — a row per part ([parts]), a section's title a row
+        // that is its line alone.
+        rows = parts().map { part -> org.example.project.ui.WindowRow(part.id, part.name, content = part.content.takeIf { !part.header }) },
     )
 }
 

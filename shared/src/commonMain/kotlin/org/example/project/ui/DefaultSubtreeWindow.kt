@@ -102,50 +102,44 @@ fun DefaultSubtreeWindow(
         modifier = modifier,
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
-        // docs/general.md: its content is a row of its Search window.
-        rows = listOf(org.example.project.ui.WindowRow("default sub-tree", "Default sub-tree", fill = true) {
-        Text(
-            text =
-                "This tree appears under every task you create — whenever you type a title into an " +
-                    "empty cell. It is the task tree: edit it the same way, right-click a row for the " +
-                    "same menu. A row's switch is ON when it brings a brand new task id, OFF when every " +
-                    "cell built from it mirrors the task the row points at.",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-        )
-        Text(
-            text =
-                if (enabled) {
-                    "Currently applied."
-                } else {
-                    "Not applied — turn on the switch beside the lateral-menu button to use it."
-                },
-            style = MaterialTheme.typography.labelMedium,
-            color =
-                if (enabled) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 8.dp),
-        )
-        Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-
-        DefaultSubtreeTree(
-            state = state,
-            onIntent = onIntent,
-            keyboardActive = focused,
-            modifier = Modifier
-                .fillMaxWidth()
-                // Follows the height the window was given (it is resizable), then scrolls — an edited
-                // row's menus are tall.
-                .weight(1f)
-                .padding(vertical = 8.dp, horizontal = 12.dp),
-            onSetWeightWindow = onSetWeightWindow,
-            onSetRelativeWindow = onSetRelativeWindow,
-            onSetEditTask = onSetEditTask,
-            onSetEditCategory = onSetEditCategory,
-            onSetDeepCopyCell = onSetDeepCopyCell,
-        )
-        }),
+        // docs/general.md: its content is rows of its Search window — what the tree is, then the tree, as tall as the list
+        // shows (it scrolls itself; its cells are the task tree's own).
+        rows = listOf(
+            org.example.project.ui.WindowRow("about", if (enabled) "Currently applied" else "Not applied") {
+                Text(
+                    text =
+                        "This tree appears under every task you create — whenever you type a title into an " +
+                            "empty cell. It is the task tree: edit it the same way, right-click a row for the " +
+                            "same menu. A row's switch is ON when it brings a brand new task id, OFF when every " +
+                            "cell built from it mirrors the task the row points at.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!enabled) {
+                    Text(
+                        text = "Turn on the switch beside the lateral-menu button to use it.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            org.example.project.ui.WindowRow("tree", "The tree", fill = true) {
+                DefaultSubtreeTree(
+                    state = state,
+                    onIntent = onIntent,
+                    keyboardActive = focused,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(vertical = 8.dp, horizontal = 12.dp),
+                    onSetWeightWindow = onSetWeightWindow,
+                    onSetRelativeWindow = onSetRelativeWindow,
+                    onSetEditTask = onSetEditTask,
+                    onSetEditCategory = onSetEditCategory,
+                    onSetDeepCopyCell = onSetDeepCopyCell,
+                )
+            },
+        ),
     )
 }
 
