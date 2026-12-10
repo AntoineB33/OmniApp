@@ -129,8 +129,21 @@ Asked: *"Make sure docs\scheduler\ is fully satisfied"*, then *"Start open rows"
   after a flip (`PlanResourcesTest`).
 - **R75, R76** — (1) the constraints ✅: the breaks and the plan drawn obey the default rules (`DefaultRulesFuzzTest`,
   `DefaultRulesOnDefaultAccountTest` with a task, `specCheck` on the release account). (2) "reach for the goals nearly
-  instantly" ⏳, the user's call: on the release account at q = 0.35 the instant script is published 126 ms after the
-  request (ten seconds of plan), the final one after 97.6 s; the display never waits for either (C4).
+  instantly" ⚠️: on the release account at q = 0.35 the instant script is published 126 ms after the request (ten
+  seconds of plan), the final one after 97.6 s. **The user, 2026-12-10:** *"126 ms counts as nearly instantly, but not
+  97.6s."* Open question: whether the final, best plan must itself come nearly instantly — which the app does not do —
+  or whether the big scheduler's progressive pace (R86–R89: ten more minutes of definitive plan every ten seconds) is
+  what "reach for the goals" allows after the instant script.
+
+### Lines of `docs/scheduler/` written by an agent, not by the user
+
+Found 2026-12-10 by `git blame`: these lines were last written by a commit co-authored by Claude (2026-11-29 →
+2026-12-05), and the user has not rewritten them since. Verdicts that rest on them are verdicts against an agent's text
+until the user confirms it: **R35–R49** (the formal syntax: R43 rules read all at once, R44 `reserved:`, R45 `start:`,
+R46 `given:`, R47 `minimize`, R49 `goals:`), **R91** (the paces modified for a difficult rule set), **R123, R124** (what
+"not on computer" / "not on phone" mean: "the user left", a 20s break at the chip), **D3** (`given: SleepRules`),
+**C4** ("almost instantly" imposes no time limit), **C9, C14, C15, C20**, and line 31 of the English draft. Judged on
+them today: R121–R124 (`ElementsAtTheChipTest`), R91, D39 (on R44), R14–R23 (refusal cites R71, the user's).
 - **D39's mechanism** stays ⏳ with R75/R76's (2) and question F (who places a reserved element).
 - **D33–D39** ✅ on the drawing: `DefaultRulesOracle` checks "1h before bed" before each sleep where possible (D38),
   that no break or hour before bed is placed by no rule (D39), and that no run of a task refusing "no screen" lies in
@@ -337,7 +350,7 @@ C29), R114, C3, C4, C24, C25, C33.
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
-| R75, R76 | ✅ (1) constraints · ⏳ (2) "nearly instantly": your call on the numbers (review of 2026-12-10) | **The user's reading (2026-12-06):** what the app computes from the line, the mode and the rules — the breaks recomputed at each draw (R114: an instantaneous calculation), the fill's stored plan for the tasks — counts as the generated script, *"of course if it is the generated script that satisfies all the constraints and reach for the optimization goals nearly instantly"*. So these rows are ✅ only when both hold, for the breaks AND the plan: (1) every constraint (groups L, E, I) and (2) the goals (D7) reached for nearly instantly (C4: no fixed limit, but the display must not wait on it). Evidence so far: (1) for the breaks drawn, `DefaultRulesFuzzTest` / `specCheck`; (2) not measured yet. |
+| R75, R76 | ✅ (1) constraints · ⚠️ (2) the final plan after 97.6 s is not "nearly instantly" (user 2026-12-10); whether it must be is asked | **The user's reading (2026-12-06):** what the app computes from the line, the mode and the rules — the breaks recomputed at each draw (R114: an instantaneous calculation), the fill's stored plan for the tasks — counts as the generated script, *"of course if it is the generated script that satisfies all the constraints and reach for the optimization goals nearly instantly"*. So these rows are ✅ only when both hold, for the breaks AND the plan: (1) every constraint (groups L, E, I) and (2) the goals (D7) reached for nearly instantly (C4: no fixed limit, but the display must not wait on it). Evidence so far: (1) for the breaks drawn, `DefaultRulesFuzzTest` / `specCheck`; (2) not measured yet. |
 | R79 | ✅ (review of 2026-12-10, `OneRunAtATimeTest`, `PlanAbandonedTest`, `RestartKeepsPlanTest`) | first part: the start state as one instruction to run the generator — to read. "If the generator is called to run again while it is already running, the previous run is cancelled and the new one starts": ✅ candidate — `SchedulerEngine.kt` `abandonRunningPlan()` cancels the run in flight before each launch (`runProgressiveStages`); to confirm every launch path goes through it |
 | R81 | ✅ | review of 2026-12-07: the run in flight resumes at the landing (`874b7cf6`, `RunResumesAfterSleepTest`) |
 | R83 | ✅ (review of 2026-12-10: `PlanResourcesTest`, `RunReachTest`; the trigger frequency read, not measured) | review of 2026-12-07 |
