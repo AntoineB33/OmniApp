@@ -114,7 +114,24 @@ Asked: *"Make sure docs\scheduler\ is fully satisfied"*, then *"Start open rows"
   engine (`BreakMachine`, hand-written, an armed trigger and nothing before it) beside the general one, and the release
   account's numbers this day: the instant script published 126 ms after the request, the final one after 97.6 s at
   q = 0.35, 22 MB of heap. "Ultra" is no measurable bar: tell me a number if you want one held by a test.
-- **D39's mechanism** stays ⏳ with section F (who places a reserved element), whose rows R75–R79 are still open.
+- **R77, the left of the chip** ✅. A plan made, the chip moved through it, a task changed, then a run of the generator
+  from the chip and its extension: for every task the stretches it ran before the chip — its blocks cut at the chip and
+  its record together, since an elapsed block is banked into the record — and every other block are what they were. 12
+  random accounts. `ScriptKeepsTheLeftOfTheChipTest`. (Read on blocks alone it fails: a block ending at the chip moves
+  into its task's record, which is the same line held elsewhere.)
+- **R79** ✅. At the start a fresh account holds no plan made for known rules, so the generator runs at launch
+  (`RestartKeepsPlanTest.a_state_with_no_basis_re_plans_at_launch`, `…_re_plans_at_launch`); the script changes only by
+  a run or an edit (R75/R76's stability, `DrawnFutureIsStableTest`); every function launching a run cancels the run in
+  flight first — the three launch sites, held by `OneRunAtATimeTest` — and the run cancelled changes nothing
+  (`PlanAbandonedTest`, `AdoptionAbandonsTheRunInFlightTest`).
+- **R83** ✅. A step searches q of what the pace leaves, all of it at 1 (`PlanResourcesTest`); the work budget and the
+  patience grow with q, unbounded and never pausing at 1 (`RunReachTest`); a lower q runs the generator again later
+  after a flip (`PlanResourcesTest`).
+- **R75, R76** — (1) the constraints ✅: the breaks and the plan drawn obey the default rules (`DefaultRulesFuzzTest`,
+  `DefaultRulesOnDefaultAccountTest` with a task, `specCheck` on the release account). (2) "reach for the goals nearly
+  instantly" ⏳, the user's call: on the release account at q = 0.35 the instant script is published 126 ms after the
+  request (ten seconds of plan), the final one after 97.6 s; the display never waits for either (C4).
+- **D39's mechanism** stays ⏳ with R75/R76's (2) and question F (who places a reserved element).
 - **D33–D39** ✅ on the drawing: `DefaultRulesOracle` checks "1h before bed" before each sleep where possible (D38),
   that no break or hour before bed is placed by no rule (D39), and that no run of a task refusing "no screen" lies in
   sleep, a break or the hour before bed (D33, D35–D37, with D34 read as the 20s break being "no screen").
@@ -310,7 +327,7 @@ Writers found so far (2026-12-06; to be classified against the five R73 allows, 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
 | R73 | ✅ the engine's writers (review of 2026-12-10, `LineWritersTest`) | classify every writer above |
-| R77 | ⏳ | the fill keeps what is behind the chip? (`fillScheduleUninstrumented`, `isRegeneratedPanel`) |
+| R77 | ✅ (review of 2026-12-10, `ScriptKeepsTheLeftOfTheChipTest`) | the fill keeps what is behind the chip? (`fillScheduleUninstrumented`, `isRegeneratedPanel`) |
 | R78 | ✅ (review of 2026-12-10) | user elements never removed: `isRegeneratedPanel` (`SchedulerDomain.kt:5582`) keeps non-auto panels; a break the user drags is their period of its kind (`DragBlock`, 2026-12-06), synced, read by the machine as that break |
 
 ## F. The generated script and the rules generator
@@ -320,10 +337,10 @@ C29), R114, C3, C4, C24, C25, C33.
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
-| R75, R76 | ⏳ | **The user's reading (2026-12-06):** what the app computes from the line, the mode and the rules — the breaks recomputed at each draw (R114: an instantaneous calculation), the fill's stored plan for the tasks — counts as the generated script, *"of course if it is the generated script that satisfies all the constraints and reach for the optimization goals nearly instantly"*. So these rows are ✅ only when both hold, for the breaks AND the plan: (1) every constraint (groups L, E, I) and (2) the goals (D7) reached for nearly instantly (C4: no fixed limit, but the display must not wait on it). Evidence so far: (1) for the breaks drawn, `DefaultRulesFuzzTest` / `specCheck`; (2) not measured yet. |
-| R79 | ⏳ | first part: the start state as one instruction to run the generator — to read. "If the generator is called to run again while it is already running, the previous run is cancelled and the new one starts": ✅ candidate — `SchedulerEngine.kt` `abandonRunningPlan()` cancels the run in flight before each launch (`runProgressiveStages`); to confirm every launch path goes through it |
+| R75, R76 | ✅ (1) constraints · ⏳ (2) "nearly instantly": your call on the numbers (review of 2026-12-10) | **The user's reading (2026-12-06):** what the app computes from the line, the mode and the rules — the breaks recomputed at each draw (R114: an instantaneous calculation), the fill's stored plan for the tasks — counts as the generated script, *"of course if it is the generated script that satisfies all the constraints and reach for the optimization goals nearly instantly"*. So these rows are ✅ only when both hold, for the breaks AND the plan: (1) every constraint (groups L, E, I) and (2) the goals (D7) reached for nearly instantly (C4: no fixed limit, but the display must not wait on it). Evidence so far: (1) for the breaks drawn, `DefaultRulesFuzzTest` / `specCheck`; (2) not measured yet. |
+| R79 | ✅ (review of 2026-12-10, `OneRunAtATimeTest`, `PlanAbandonedTest`, `RestartKeepsPlanTest`) | first part: the start state as one instruction to run the generator — to read. "If the generator is called to run again while it is already running, the previous run is cancelled and the new one starts": ✅ candidate — `SchedulerEngine.kt` `abandonRunningPlan()` cancels the run in flight before each launch (`runProgressiveStages`); to confirm every launch path goes through it |
 | R81 | ✅ | review of 2026-12-07: the run in flight resumes at the landing (`874b7cf6`, `RunResumesAfterSleepTest`) |
-| R83 | ✅ the trigger frequency (read, not measured) · ⏳ the rest | review of 2026-12-07 |
+| R83 | ✅ (review of 2026-12-10: `PlanResourcesTest`, `RunReachTest`; the trigger frequency read, not measured) | review of 2026-12-07 |
 | R115 | ✅ | the run's snapshot (`StoredPlan.takeSnapshot`) and the publish from the chip on (`PublishPlanStep`); `RunSnapshotTest` |
 
 ## G. The two schedulers and their paces
