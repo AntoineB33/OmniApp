@@ -63,6 +63,28 @@ class PastConvergesTest {
         assertTrue(paused.breaks.any { it.label == DynamicPeriods.LABEL_20S && it.startMillis == h(12.5) }, "taken at the return")
     }
 
+    /**
+     * R126's own example: *"if the computer discovers that some time in the past flagged as "no screen" actually had a
+     * phone the user was working on, then it will correct the state of the timeline"*. The computer alone: away from
+     * 10:00 to 12:30, every device locked as far as it knows. The phone's session 10:30–11:30 arrives later: the account's
+     * pauses (the complement of every device's activity, [SchedulerDomain.derivePauses]) lose that hour, and the past
+     * walked again has the look-aways of an hour at a screen there.
+     */
+    @Test
+    fun a_phone_session_learned_late_takes_its_hour_out_of_the_no_screen_behind_the_line() {
+        val computer = listOf(TaskTimeRange(h(8.0), h(10.0)), TaskTimeRange(h(12.5), now))
+        val phone = TaskTimeRange(h(10.5), h(11.5))
+        val alone = SchedulerDomain.derivePauses(computer, from, now)
+        val shared = SchedulerDomain.derivePauses(computer + phone, from, now)
+        assertEquals(listOf(TaskTimeRange(h(10.0), h(12.5))), alone)
+        assertEquals(listOf(TaskTimeRange(h(10.0), h(10.5)), TaskTimeRange(h(11.5), h(12.5))), shared)
+        val record = FrozenScreenBreaks(agreed, now)
+        fun lookAwaysIn(r: FrozenScreenBreaks, a: Double, b: Double) =
+            r.breaks.count { it.label == DynamicPeriods.LABEL_20S && it.startMillis >= h(a) && it.startMillis < h(b) }
+        assertEquals(0, lookAwaysIn(replay(record, alone), 10.0, 12.5), "the computer alone: no screen from 10:00")
+        assertTrue(lookAwaysIn(replay(record, shared), 10.5, 11.5) > 0, "the phone's hour at a screen, corrected")
+    }
+
     @Test
     fun a_week_walked_again_with_a_pause_every_hour_is_cheap() {
         // `docs/invariants/display-hot-path.md`: a derive may run on the thread that owes a frame — the walk over the

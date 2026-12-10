@@ -61,6 +61,18 @@ Asked: *"Make sure docs\scheduler\ is fully satisfied"*, then *"Start open rows"
   classified. The readings: plan runs, steps and the chip banking what it lived = the generated script; another
   device's rules adopted and the past sleep materialized from collected device data = syncing (R126); the devices'
   states at the chip, the mode flips, a device sleep found on wake = mode rules; presses, timers = the user.
+- **R121–R124, the four elements at the chip** ✅. The app holds them as the chip's mode (`SchedulerDomain.tpMode`: 1 at a
+  screen, 2 Locked, 3 "no screen" without Locked). Over every combination of two computers and two phones (each locked,
+  in use, or unlocked and left by its user), with and without a 20s break at the chip — 312 cases — the mode is the one
+  the four elements give through `default_scheduler_rules.md`'s first rule and `Locked`. `ElementsAtTheChipTest`. The
+  inputs are taken as the engine makes them (read, not executed): a device whose user pressed "I'm away" has its
+  session finalized, so it counts as not in use; the account's away flag is any device's; a lock clears a device's flag.
+- **R126, syncing corrects the past** ✅. Its own example: the computer alone sees no screen from 10:00 to 12:30; the
+  phone's session 10:30–11:30 arrives later; the account's pauses lose that hour and the past walked again has the
+  look-aways of an hour at a screen there.
+  `PastConvergesTest.a_phone_session_learned_late_takes_its_hour_out_of_the_no_screen_behind_the_line`, with the
+  file's other cases (a pause learned late; two devices converging). The engine walks the past again at every sync
+  moment (`refreshDerivedPausesNow` → `replayPastBreaks`).
 - **D33–D39** ✅ on the drawing: `DefaultRulesOracle` checks "1h before bed" before each sleep where possible (D38),
   that no break or hour before bed is placed by no rule (D39), and that no run of a task refusing "no screen" lies in
   sleep, a break or the hour before bed (D33, D35–D37, with D34 read as the 20s break being "no screen").
@@ -230,7 +242,7 @@ device), R96 (mode switches are user edits that win), R114.
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
 | R66, R68, R69 | ❌ R66 for a mode rule of the user's · ⏳ the rest | a mode rule acts only at the chip (review of 2026-12-07) |
-| R121–R124 | ⏳ | the four elements at the chip, from every logged-in device |
+| R121–R124 | ✅ (review of 2026-12-10, `ElementsAtTheChipTest`) | the four elements at the chip, from every logged-in device |
 | R127 | ⏳ | |
 
 ## E. Who writes the line
@@ -316,7 +328,7 @@ Rows: R126, R127 · **Read with:** R73, C28, C34.
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
-| R126 | ⏳ | retroactive correction from another device's data |
+| R126 | ✅ (review of 2026-12-10, `PastConvergesTest`) | retroactive correction from another device's data |
 
 ## L. The default rules
 
