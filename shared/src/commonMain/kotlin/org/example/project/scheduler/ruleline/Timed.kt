@@ -23,6 +23,12 @@ package org.example.project.scheduler.ruleline
  */
 class TimedError(message: String) : IllegalArgumentException(message)
 
+/**
+ * R96 (*"If a result cannot be computed in reasonable time, the edit is refused"*): the evaluation ran past the time it
+ * was given ([evaluateTimed]'s `within`). Not a [TimedError]: the rules are not wrong on their face, only too slow here.
+ */
+class TimedTooSlow(message: String) : IllegalStateException(message)
+
 private val UNITS = mapOf("s" to 1L, "min" to 60L, "h" to 3600L, "d" to 86400L)
 private const val NUM = """\d+(?:/\d+|\.\d+)?"""
 private val TOKEN = Regex(
@@ -1629,7 +1635,18 @@ private fun content(vals: TimedLine): List<Triple<String, Rational, String>> =
     vals.flatMap { (k, by) -> by.filter { it.value.isNotEmpty() }.map { (v, g) -> Triple(k, v, g.toString()) } }
         .sortedWith(compareBy<Triple<String, Rational, String>>({ it.first }, { it.second }, { it.third }))
 
-private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val claims: List<Claim>, val now: Pos, val horizon: Pos, val mode: String? = null) {
+private class TimedEvaluator(
+    val rules: TimedRules, val baseLine: TimedLine, val claims: List<Claim>, val now: Pos, val horizon: Pos, val mode: String? = null,
+    val within: kotlin.time.Duration? = null,
+) {
+    private val started = kotlin.time.TimeSource.Monotonic.markNow()
+
+    /** Throws [TimedTooSlow] once the evaluation has run longer than [within]. */
+    private fun checkTime() {
+        val limit = within ?: return
+        if (started.elapsedNow() > limit) throw TimedTooSlow("the rules took longer than $limit to compute")
+    }
+
     /** The rules closed over the line: the closure rules, and the mode rules of the mode at the chip. */
     val closureRules: List<TimedRule> = rules.closure + rules.modeRules.filter { it.mode == mode }
 
@@ -2252,6 +2269,7 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
      */
     fun run(): TimedResult {
         repeat(64) {
+            checkTime()
             placed = ArrayList()
             contradictions = ArrayList()
             decisions = ArrayList()
@@ -2309,6 +2327,7 @@ private class TimedEvaluator(val rules: TimedRules, val baseLine: TimedLine, val
         val instances = LinkedHashMap<Instance, Pair<TimedRule, Interval>>()
         var ended = false
         for (step in 0 until STEPS) {
+            checkTime()
             val vals = line()
             var best: Triple<Triple<Pos, Int, Pos>, Pair<Int, Interval>, Pair<Instance, Pos>>? = null
             for ((n, rule) in rules.scheduling.withIndex()) {
@@ -2407,7 +2426,9 @@ fun evaluateTimed(
     rules: TimedRules, line: TimedLine, claims: List<Claim> = emptyList(), now: Pos = Pos.ZERO, horizon: Pos? = null,
     /** The mode at the chip, given from outside (R12): its mode rules act there. */
     mode: String? = null,
-): TimedResult = TimedEvaluator(rules, line, claims, now, horizon ?: Pos.INF, mode).run()
+    /** R96: the time the evaluation may take; past it, [TimedTooSlow]. Null: no limit. */
+    within: kotlin.time.Duration? = null,
+): TimedResult = TimedEvaluator(rules, line, claims, now, horizon ?: Pos.INF, mode, within).run()
 
 /** How far ahead of the chip [refusal] looks for a line that breaks no rule. */
 const val REFUSAL_HORIZON_SECONDS = 86_400L

@@ -6653,6 +6653,36 @@ object SchedulerDomain {
     }
 
     /**
+     * R96: *"If a result cannot be computed in reasonable time, the edit is refused and a pop-up tells the user that
+     * something is wrong with the rules."* **What reasonable time is for an edit**: half a second — the edit is the user's
+     * gesture, reduced where the frame waits (`StartupOnRealDbTest`'s edit budget is a second).
+     */
+    val EDIT_RULES_BUDGET: kotlin.time.Duration = kotlin.time.Duration.parse("500ms")
+
+    /** How far ahead of the chip an edit's result is computed for R96: the day the rules' refusal looks at too. */
+    const val EDIT_RULES_HORIZON_MILLIS: Long = 24L * 60 * 60 * 1000
+
+    /**
+     * R96: **whether the user's rules compute their result on [state]'s line within [within]** — the line as the break
+     * machine reads it (the user's blocks and periods, the nights), over [EDIT_RULES_HORIZON_MILLIS] ahead of
+     * [nowMillis]. True for an account with no rules of its own (the default rules are hand-written and bounded).
+     */
+    fun userRulesComputeInTime(
+        state: SchedulerState,
+        nowMillis: Long,
+        timeZone: TimeZone = TimeZone.currentSystemDefault(),
+        within: kotlin.time.Duration = EDIT_RULES_BUDGET,
+    ): Boolean {
+        if (state.userRules.isBlank()) return true
+        val untilMillis = nowMillis + EDIT_RULES_HORIZON_MILLIS
+        val panels = PanelRepeats.expand(statedPanels(state), nowMillis - USER_RULES_LOOKBACK_MILLIS, untilMillis, timeZone)
+        val standing = panels.filterNot { (it.sleep && it.id.startsWith("sleep/")) || it.id.startsWith(BEFORE_BED_PANEL_ID_PREFIX) }
+        val periods = restrictivePeriodsOf(standing, state.periodKindConfig) + projectedSleepPeriods(state, nowMillis, untilMillis, timeZone)
+        val items = userRulesItems(state, panels, periods, nowMillis, untilMillis)
+        return UserRules.computesWithin(state, items, nowMillis, untilMillis, DynamicPeriods.MODE_AT_SCREEN, within)
+    }
+
+    /**
      * `docs/scheduler/scheduler_requirements.md`: *"A set of rules that is impossible to satisfy is refused."* How far
      * each total of time of [state]'s rules can go from [nowMillis]: what was lived of it, plus every stretch ahead where
      * one of its tasks may run as the plan sees it — sleep, a period barring them, another task's pre-placed block taken

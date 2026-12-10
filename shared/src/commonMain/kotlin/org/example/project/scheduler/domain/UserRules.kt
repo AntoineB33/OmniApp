@@ -195,7 +195,37 @@ object UserRules {
         return out
     }
 
-    private fun evaluate(state: SchedulerState, rules: TimedRules, items: List<Item>, nowMillis: Long, untilMillis: Long, mode: Int): Outputs {
+    /**
+     * R96 (*"If a result cannot be computed in reasonable time, the edit is refused and a pop-up tells the user that
+     * something is wrong with the rules"*): false when [state]'s rules, read on [items], take longer than [within] to
+     * give what they require on [nowMillis, untilMillis]. True when they answer in time, and when they fail otherwise
+     * (that failure is [outputs]' to log, not a cost). An answer found in time is kept for the fill that follows.
+     */
+    fun computesWithin(state: SchedulerState, items: List<Item>, nowMillis: Long, untilMillis: Long, mode: Int, within: kotlin.time.Duration): Boolean {
+        val text = state.userRules
+        if (text.isBlank() || untilMillis <= nowMillis) return true
+        val key = Key(text, items, nowMillis, untilMillis, mode)
+        if (recent.any { it.first == key }) return true
+        val formal = UserGoals.withoutGoals(TimeTotals.withoutTotals(text))
+        if (formal.isBlank()) return true
+        return try {
+            val out = evaluate(state, parse(state, formal), items, nowMillis, untilMillis, mode, within)
+            recent = (listOf(key to out) + recent).take(4)
+            true
+        } catch (e: org.example.project.scheduler.ruleline.TimedTooSlow) {
+            org.example.project.scheduler.platform.Diagnostics.log("user rules: ${e.message}: the edit is refused (R96)")
+            false
+        } catch (e: IllegalArgumentException) {
+            true
+        } catch (e: IllegalStateException) {
+            true
+        }
+    }
+
+    private fun evaluate(
+        state: SchedulerState, rules: TimedRules, items: List<Item>, nowMillis: Long, untilMillis: Long, mode: Int,
+        within: kotlin.time.Duration? = null,
+    ): Outputs {
         val hundred = Rational.of(100)
         val line =
             lineOf(items.filter { it.present }.map { TimedItem(it.element, seconds(it.startMillis, nowMillis), seconds(it.endMillis, nowMillis), hundred) })
@@ -208,7 +238,7 @@ object UserRules {
                     if (key.second) hundred else null,
                 )
             }
-        val res = evaluateTimed(rules, line, claims, Pos.ZERO, seconds(untilMillis, nowMillis), mode.toString())
+        val res = evaluateTimed(rules, line, claims, Pos.ZERO, seconds(untilMillis, nowMillis), mode.toString(), within)
         val periods = ArrayList<RestrictivePeriod>()
         val blocks = ArrayList<PlanBlock>()
         for (placed in res.placed + res.absent) {

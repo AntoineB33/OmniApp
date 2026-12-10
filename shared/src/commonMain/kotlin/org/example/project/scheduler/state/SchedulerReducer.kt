@@ -261,11 +261,38 @@ object SchedulerReducer {
      * same reason: whether a task is still in a task tree is a question about the account's own trees, and
      * inside a projection every task would appear to leave.
      */
-    fun reduce(state: SchedulerState, intent: SchedulerIntent): SchedulerState =
-        SearchDomain.withLastTreePathsStamped(
-            state,
-            CategoryRules.settle(state, settleDefaultSubtree(reduceIntent(state, intent))),
-        )
+    fun reduce(state: SchedulerState, intent: SchedulerIntent): SchedulerState {
+        val next =
+            SearchDomain.withLastTreePathsStamped(
+                state,
+                CategoryRules.settle(state, settleDefaultSubtree(reduceIntent(state, intent))),
+            )
+        return refusedWhenTooSlow(state, next) ?: next
+    }
+
+    /**
+     * `docs/scheduler/scheduler_requirements.md` R96: *"If a result cannot be computed in reasonable time, the edit is
+     * refused and a pop-up tells the user that something is wrong with the rules."* An edit of the line — a change of
+     * what the user placed on it ([SchedulerDomain.isUsersEdit]) — while the account has rules of its own, whose result
+     * those rules do not compute within [SchedulerDomain.EDIT_RULES_BUDGET]: [state] as it was, with the notice. Null
+     * otherwise. Free on an account with no rules of its own, and on every reduction that leaves the panels alone.
+     */
+    private fun refusedWhenTooSlow(state: SchedulerState, next: SchedulerState): SchedulerState? {
+        if (next.userRules.isBlank() || next.panels === state.panels) return null
+        if (next.userRules != state.userRules) return null
+        fun usersEdits(s: SchedulerState) = s.panels.filter(SchedulerDomain::isUsersEdit)
+        if (usersEdits(next) == usersEdits(state)) return null
+        if (SchedulerDomain.userRulesComputeInTime(next, clock.nowMillis(), within = editRulesBudget)) return null
+        return state.copy(categoryRuleError = EDIT_TOO_SLOW_MESSAGE)
+    }
+
+    /** R96: the time an edit's result may take ([SchedulerDomain.EDIT_RULES_BUDGET]); a seam for the tests. */
+    var editRulesBudget: kotlin.time.Duration = SchedulerDomain.EDIT_RULES_BUDGET
+
+    /** R96's pop-up. */
+    const val EDIT_TOO_SLOW_MESSAGE: String =
+        "This edit is refused: something is wrong with the rules. They could not compute what the edit leads to in " +
+            "reasonable time. Simplify the rules in the calendar's settings (Rules), then make the edit again."
 
     /**
      * PRD §4 **Default sub-tree**: every sub-list of the template is titled task cells ending in ONE empty cell,

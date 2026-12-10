@@ -203,4 +203,41 @@ class UserRulesTest {
         assertNull(back, "only the default order left: no goals line")
         assertEquals(1, G.parse("goals: MinimumTimes ≫ PresenceRatios").minimumTier)
     }
+
+    /**
+     * R96: *"If a result cannot be computed in reasonable time, the edit is refused and a pop-up tells the user that
+     * something is wrong with the rules."* The time an edit's result may take is forced to nothing: the edit is refused
+     * (the line as it was, the notice raised); with the real budget the same edit is taken; an account with no rules of
+     * its own never pays the check.
+     */
+    @Test
+    fun an_edit_whose_result_the_rules_cannot_compute_in_time_is_refused_with_a_notice() {
+        val clock = SchedulerReducer.clock
+        val budget = SchedulerReducer.editRulesBudget
+        SchedulerReducer.clock = object : org.example.project.time.AppClock { override fun nowMillis() = now }
+        try {
+            val ruled = SchedulerReducer.reduce(account(), SchedulerIntent.SetUserRules("- \"gym\" → \"no screen\" on [l + 1h, l + 2h]"))
+            assertNull(ruled.categoryRuleError)
+            val edit = SchedulerIntent.AddRestrictivePeriod("gym", now + 5 * h, now + 6 * h)
+
+            SchedulerReducer.editRulesBudget = kotlin.time.Duration.ZERO
+            val refused = SchedulerReducer.reduce(ruled, edit)
+            assertEquals(SchedulerReducer.EDIT_TOO_SLOW_MESSAGE, refused.categoryRuleError)
+            assertEquals(ruled.panels, refused.panels, "a refused edit changed the line")
+            assertEquals(ruled.histories, refused.histories, "a refused edit left a history unit")
+
+            // Without rules of its own the account takes it, whatever the budget.
+            val plain = SchedulerReducer.reduce(account(), edit)
+            assertNull(plain.categoryRuleError)
+            assertTrue(plain.panels.size > account().panels.size)
+
+            SchedulerReducer.editRulesBudget = budget
+            val taken = SchedulerReducer.reduce(ruled, edit)
+            assertNull(taken.categoryRuleError)
+            assertTrue(taken.panels.size > ruled.panels.size, "the edit was not taken with the real budget")
+        } finally {
+            SchedulerReducer.clock = clock
+            SchedulerReducer.editRulesBudget = budget
+        }
+    }
 }
