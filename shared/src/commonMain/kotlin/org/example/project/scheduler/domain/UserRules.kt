@@ -241,7 +241,17 @@ object UserRules {
         val res = evaluateTimed(rules, line, claims, Pos.ZERO, seconds(untilMillis, nowMillis), mode.toString(), within)
         val periods = ArrayList<RestrictivePeriod>()
         val blocks = ArrayList<PlanBlock>()
-        for (placed in res.placed + res.absent) {
+        // What the closure rules added (a rule written with no position, `"A" → "B" or "C"`: the requirements' own
+        // form) is on the result's line only, never in `placed` — until 2026-12-10 such a rule required nothing here.
+        val closed =
+            res.line.flatMap { (kind, byValue) ->
+                byValue.mapNotNull { (value, where) ->
+                    val scheduled = res.placed.filter { it.kind == kind && it.value == value }.fold(IntervalSet.EMPTY) { a, p -> a or p.where }
+                    val added = where - (line[kind]?.get(value) ?: IntervalSet.EMPTY) - scheduled
+                    if (value.sign == 0 || added.isEmpty) null else org.example.project.scheduler.ruleline.Placed("closure", kind, value, added)
+                }
+            }
+        for (placed in res.placed + closed + res.absent) {
             val spans =
                 placed.where.intervals.mapNotNull { iv ->
                     val a = millis(iv.lo, nowMillis, untilMillis)

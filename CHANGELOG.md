@@ -7,6 +7,20 @@ Newest first within each section.
 
 ---
 
+### The user's rules: a rule with no position now acts; the "or" no longer steps ε at a time — 2026-12-10
+
+User: *"continue"* (the open rows of `docs/scheduler_compliance.md`), and R78 answered: *"Unpinning a block means the new
+published generated script can remove it."*
+
+- **A rule written with no position** (`"A" → "B" or "C"`, the requirements' own form) required nothing in the app:
+  `UserRules` read only the scheduling rules' placements, and the closure rules' answer is on the engine's line only.
+  It now reads what the closure added too.
+- **The formal engine's "or" sweep** took no boundary of a rule with no distance, nor of the user's edits, and stepped ε at
+  a time — the requirements' R96 example ran for minutes. Each boundary is now a candidate as it is, and the user's
+  edits are boundaries; the R96 time limit is checked inside the sweep too.
+- `EditOrderTest` (R96–R100's example, R103–R105's other order, R78), `LineWritersTest` (R73: every intent the engine
+  dispatches is one of the five writers).
+
 ### docs/scheduler open rows: R96's refusal, R91, the drawing's stability — 2026-12-10
 
 User: *"Make sure docs\scheduler\ is fully satisfied"*, then *"Start open rows"*.

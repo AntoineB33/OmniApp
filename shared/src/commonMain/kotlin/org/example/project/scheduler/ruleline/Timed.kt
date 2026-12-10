@@ -2030,6 +2030,7 @@ private class TimedEvaluator(
             return cur
         }
         fun can(i: Int, s: IntervalSet): Boolean {
+            checkTime()
             val add = outs(i, s)
             if (add.any { (it.where and forbidden(it.kind, it.value)).isNotEmpty() }) return false
             val saved = inSweep
@@ -2069,7 +2070,14 @@ private class TimedEvaluator(
                 if (iv.lo.isFinite) bounds.add(iv.lo)
                 if (iv.hi.isFinite) bounds.add(iv.hi + Pos.EPS)
             }
-            return bounds.flatMap { b -> offsets.map { b + it } }.distinct().sorted()
+            // The user's edits are boundaries too (R96): where an operand is forbidden starts and ends, at p.
+            for (op in items) for ((k, v, d) in op) for (iv in forbidden(k, v).shift(-d).intervals) {
+                if (iv.lo.isFinite) bounds.add(iv.lo)
+                if (iv.hi.isFinite) bounds.add(iv.hi + Pos.EPS)
+            }
+            // Each boundary itself (distance 0) and moved by every distance the rules write: a rule with no distance
+            // (`"A" → "B" or "C"`) left none, and the sweep stepped ε at a time across a whole stretch (2026-12-10).
+            return bounds.flatMap { b -> (offsets + Pos.ZERO).map { b + it } }.distinct().sorted()
         }
         // rightward from 0 over [0, +∞), then leftward from 0 over (-∞, 0)
         val right = rest and IntervalSet.of(Interval.of(Pos.ZERO, Pos.INF, true, false))
@@ -2080,6 +2088,7 @@ private class TimedEvaluator(
             var epsSteps = 0
             repeat(STEPS) {
                 if (todo.isEmpty) return@repeat
+                checkTime()
                 val x = if (dir == 1) todo.inf() else todo.sup()
                 if (x.isInfinite) {
                     assign(fallback(todo), todo)

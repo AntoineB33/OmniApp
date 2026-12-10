@@ -73,6 +73,24 @@ class FormalRulesTest {
         assertEquals("{3/2}", where(res, "C"))
     }
 
+    /**
+     * R96 with B not yet on the line: the sweep places it. A on [0, 7200], the user's "no B" on [1800, 3600]: B on the
+     * rest of A, C where B is refused. Until 2026-12-10 a rule writing no distance gave the sweep no boundary to stop
+     * at, and it stepped ε at a time (minutes of CPU, then "finds no choice").
+     */
+    @Test
+    fun an_edit_of_the_user_wins_where_the_or_places_both_operands() {
+        val started = kotlin.time.TimeSource.Monotonic.markNow()
+        val res = run(
+            "- \"A\" → \"B\" or \"C\"\n",
+            listOf(TimedItem("A", Pos.of(0), Pos.of(7200), hundred)),
+            claims = listOf(Claim("B", IntervalSet.of(Interval.of(Pos.of(1800), Pos.of(3600), true, false)))),
+        )
+        assertEquals("[0, 1800) U [3600, 7200)", where(res, "B"))
+        assertEquals("[1800, 3600)", where(res, "C"))
+        kotlin.test.assertTrue(started.elapsedNow().inWholeSeconds < 5, "the or took ${started.elapsedNow()}")
+    }
+
     /** R14–R23, written as the requirements write them (user 2026-12-07: the user must be able to edit them). */
     @Test
     fun percentage_rules_are_read_and_held() {

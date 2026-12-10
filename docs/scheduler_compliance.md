@@ -42,6 +42,25 @@ Asked: *"Make sure docs\scheduler\ is fully satisfied"*, then *"Start open rows"
 - **R129, the default q adjusted per device** ✅. `DevicePlanResources.of(cores, phone)`: 0.35 on this 22-thread
   machine, halved on a phone. `PlanResourcesTest`. Measured on the real account: a run from scratch costs ~88 s of CPU
   over 98 s (about one core of 22) for 100 h of plan; heap after a run 37 MB.
+- **R78** ✅. The user answered (2026-12-10): *"Unpinning a block means the new published generated script can remove
+  it."* — what the app does (`isPinnedByUser`; the fill cuts an unpinned block, `RemovalPeriodTest`). A pinned block the
+  user placed outlives a re-plan: `EditOrderTest.a_pinned_block_the_user_placed_outlives_a_replan`.
+- **R96–R100, the requirements' example** ✅ — after two fixes it exposed. `"A" → "B" or "C"` with "no B" on a part of
+  A: B on the rest of A, C only there (the fewest older elements changed). `EditOrderTest`,
+  `FormalRulesTest.an_edit_of_the_user_wins_where_the_or_places_both_operands`. **Fixed:** (1) the formal engine's "or"
+  sweep had no boundary to stop at for a rule writing no distance, nor at the user's edits, and stepped ε at a time
+  (10 min of CPU and counting on the example); (2) `UserRules` read only the scheduling rules' placements, so a rule
+  written with no position (the requirements' own form) required nothing in the app. The engine's time limit (R96) is
+  now also checked inside the sweep.
+- **R103–R105, the other order** ✅: a "no screen" period (older), a block of a task refusing it placed over its middle
+  hour (newer, wins there; the period kept elsewhere), the block taken back: the period applies again over its whole
+  span. `EditOrderTest.a_period_cut_by_a_newer_block_applies_again_when_the_block_is_taken_back`, with
+  `OlderEditAppliesAgainTest` for the first order.
+- **R73, who writes the line** ✅ for the engine: every intent `scheduler/engine/` dispatches is classified as one of
+  the five writers R73 allows, or as touching no element of the line; a new dispatch fails `LineWritersTest` until it is
+  classified. The readings: plan runs, steps and the chip banking what it lived = the generated script; another
+  device's rules adopted and the past sleep materialized from collected device data = syncing (R126); the devices'
+  states at the chip, the mode flips, a device sleep found on wake = mode rules; presses, timers = the user.
 - **D33–D39** ✅ on the drawing: `DefaultRulesOracle` checks "1h before bed" before each sleep where possible (D38),
   that no break or hour before bed is placed by no rule (D39), and that no run of a task refusing "no screen" lies in
   sleep, a break or the hour before bed (D33, D35–D37, with D34 read as the 20s break being "no screen").
@@ -162,7 +181,7 @@ reach for the optimization goals nearly instantly"*).
 | R73 who writes the line | ✅ (read) | plan runs, adopted rules, the unrolled cycle = the script; presses, timers, edits = the user; mode switches and screen-state records = mode rules; a run cut at a device sleep found on wake = what the chip met moving continuously (R3); the server's Inactivity bands = syncing (R126). No other writer found |
 | R81 resume a run after a program sleep | ✅ 2026-12-07 (was ❌ / ⚠️: fixed by `874b7cf6`, `RunResumesAfterSleepTest`; the text after this is the old finding) | at every wake the engine walks the line over the sleep and then asks a new plan from scratch (`sweepNowLineTo` → `requestReschedule`), cancelling the run in flight. R79 allows a restart when the generator is called again — but it is called at every wake, so nothing ever resumes. **Question:** must the run in flight resume (and be restarted only when the wake changed what it plans for)? |
 | R115 the run's snapshot of the line and the chip | ✅ | since 2026-12-07 a run takes a snapshot (state, chip, the line's seams) once the instant ten seconds are laid, plans every step on it and publishes what each step changed from the chip on (`PublishPlanStep`). `RunSnapshotTest`; `docs/invariants/scheduler.md` § *The run's snapshot* |
-| R78 never remove an element the user added | ⚠️ | blocks the user places are pinned; one the user UNPINS is cut by the next re-plan (`fillScheduleUninstrumented`: "unpinning is what makes the scheduler stop seeing it"). **Question:** is unpinning the user's edit removing it, or must it stay? |
+| R78 never remove an element the user added | ✅ (user 2026-12-10: unpinning lets the script remove it) | blocks the user places are pinned; one the user UNPINS is cut by the next re-plan (`fillScheduleUninstrumented`: "unpinning is what makes the scheduler stop seeing it"). **Question:** is unpinning the user's edit removing it, or must it stay? |
 | R75/R76 the breaks drawn ahead are a script | ✅ breaks (review of 2026-12-10) | the stability property — drawn at t₁, lived as drawn to t₂, drawn again: the same after t₂ — is not tested yet |
 
 ---
@@ -236,9 +255,9 @@ Writers found so far (2026-12-06; to be classified against the five R73 allows, 
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
-| R73 | ⏳ | classify every writer above |
+| R73 | ✅ the engine's writers (review of 2026-12-10, `LineWritersTest`) | classify every writer above |
 | R77 | ⏳ | the fill keeps what is behind the chip? (`fillScheduleUninstrumented`, `isRegeneratedPanel`) |
-| R78 | ⏳ | user elements never removed: `isRegeneratedPanel` (`SchedulerDomain.kt:5582`) keeps non-auto panels; a break the user drags is their period of its kind (`DragBlock`, 2026-12-06), synced, read by the machine as that break |
+| R78 | ✅ (review of 2026-12-10) | user elements never removed: `isRegeneratedPanel` (`SchedulerDomain.kt:5582`) keeps non-auto panels; a break the user drags is their period of its kind (`DragBlock`, 2026-12-06), synced, read by the machine as that break |
 
 ## F. The generated script and the rules generator
 
@@ -278,8 +297,8 @@ C27.
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
-| R96–R100 | ⏳ · ✅ the pop-up (review of 2026-12-10) | edits win; fewest older elements changed; refused with a pop-up when not computable in reasonable time (the pop-up: review of 2026-12-07) |
-| R103–R105 | ✅ one case (`OlderEditAppliesAgainTest`) · ⏳ the rest | the line from every edit in order; newer wins; an older edit applies again when the contradiction goes |
+| R96–R100 | ✅ the example and the pop-up (review of 2026-12-10) | edits win; fewest older elements changed; refused with a pop-up when not computable in reasonable time (the pop-up: review of 2026-12-07) |
+| R103–R105 | ✅ both orders (`OlderEditAppliesAgainTest`, `EditOrderTest`) | the line from every edit in order; newer wins; an older edit applies again when the contradiction goes |
 | R106–R111 | ✅ one case (review of 2026-12-10) · ⏳ the rest | a rule's consequence of an edit leaves with its reason |
 
 ## J. Instantaneous calculation, and memory
