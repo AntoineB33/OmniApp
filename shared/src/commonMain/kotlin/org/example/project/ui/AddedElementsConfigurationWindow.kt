@@ -524,14 +524,14 @@ private fun AddedActionList(
                 }
                 // User 2026-12-09 (*"Under the 'run' row, the row is on 3 lines when it could be 3 rows instead. And at the
                 // right of each row, a button to show all pairs of element-value"*): each timer's run as three rows — its
-                // countdown and buttons, Elapsed, when it ends — the two holding a value of their own with the button.
+                // countdown and buttons, Elapsed, when it ends — each with the button (user 2026-12-10: Elapsed too — given by moving the countdown).
                 SearchDomain.AddedAction.TimerRun -> {
                     val timers = members.filter { it.kind == SearchDomain.Kind.Timer }
                     val perTimer = timers.flatMap { timer ->
                         val tKey = SearchDomain.keyOf(timer)
                         val subject = setOf(AlarmWindowSubject((timer as SearchDomain.ItemResult).id, AlarmWindowSubject.Kind.Timer))
                         androidx.compose.runtime.key(tKey) {
-                            // One row of the run; [value]: the action its pairs read and give (none: Elapsed, the countdown read backwards).
+                            // One row of the run; [value]: the action its pairs read and give.
                             @Composable
                             fun part(part: RunPart, value: SearchDomain.AddedAction?): SubRowSpec = androidx.compose.runtime.key(part) {
                                 val shownKey = row.id + "|" + tKey + "|" + part.name
@@ -554,13 +554,14 @@ private fun AddedActionList(
                                     } },
                                     warning = model?.warning(),
                                     warningInfo = model?.warningInfo(),
+                                    inlineWithRows = true,
                                 )
                             }
                             headed(
                                 timer.name, timers.size,
                                 listOf(
                                     part(RunPart.Countdown, SearchDomain.AddedAction.TimerRun),
-                                    part(RunPart.Elapsed, null),
+                                    part(RunPart.Elapsed, SearchDomain.AddedAction.TimerElapsed),
                                     part(RunPart.Ends, SearchDomain.AddedAction.TimerEnds),
                                 ),
                             )
@@ -962,9 +963,11 @@ internal class SubRowSpec(
     /** User 2026-12-09: what is wrong with what the row holds, said red beside it, and why at length (its info bubble). */
     val warning: String? = null,
     val warningInfo: String? = null,
+    /** User 2026-12-10: its controls stay on the row itself while rows are listed under it (a run's row and its pairs). */
+    val inlineWithRows: Boolean = false,
 ) {
     /** User 2026-11-26: its controls on the row itself, after its title ([SearchDomain.SubRow.inline]) — none under it. */
-    val inline: Boolean get() = content != null && children.isEmpty() && !under
+    val inline: Boolean get() = content != null && (children.isEmpty() || inlineWithRows) && !under
 }
 
 /** The actions whose open row lists rows under it ([SubRowSpec]) and draws nothing of its own. */
@@ -1999,12 +2002,15 @@ private fun AddedActionBlocks(
             // PRD §18 / `alarms-and-timers.md`: a timer's run IS its countdown — the three fields reading down (and
             // editable, each by its own unit) and Elapsed, the countdown in reverse. Each added timer's own, drawn by
             // the Alarms window's row over the same callbacks; the buttons below them act on every added timer at once.
-            // User 2026-12-09: a pair's "states" row of "Run" ([RunPart]) is the countdown and its buttons alone, a line each.
+            // User 2026-12-09 (*"you added the three rows after the 3 line tall row instead of replacing it"*): in an actions
+            // section the open row draws nothing — its three rows are under it ([SUB_ROW_ACTIONS]); a pair's "states" row
+            // is the countdown and its buttons alone. A lateral-menu item made from it ("menu/…") still draws the whole run.
             if ("/context/" in rowId) TimerPartRows(SearchDomain.addedTimers(state, added), handlers, RunPart.Countdown)
-            else TimerRunBlocks(SearchDomain.addedTimers(state, added), handlers, onStep = { run(SearchDomain.AddedCommand.TimersRun(it)) })
+            else if (rowId.startsWith("menu/")) TimerRunBlocks(SearchDomain.addedTimers(state, added), handlers, onStep = { run(SearchDomain.AddedCommand.TimersRun(it)) })
         }
         // User 2026-12-09: "Ends", a row of "Run" ([SearchDomain.PART_ACTIONS]) — its pairs' "states" row.
         SearchDomain.AddedAction.TimerEnds -> TimerPartRows(SearchDomain.addedTimers(state, added), handlers, RunPart.Ends)
+        SearchDomain.AddedAction.TimerElapsed -> TimerPartRows(SearchDomain.addedTimers(state, added), handlers, RunPart.Elapsed)
         // User rule 2026-10-14 (anomaly: the chrono had only three buttons where the timer has its countdown): a chrono's
         // run IS its count — the Alarms window's row, its count and its buttons, each added chrono's own.
         SearchDomain.AddedAction.ChronoRun ->

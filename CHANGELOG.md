@@ -7,6 +7,16 @@ Newest first within each section.
 
 ---
 
+### "Run"'s three rows replace its three lines; a button on each; Elapsed is a value — 2026-12-10
+
+User: *"you added the three rows after the 3 line tall row instead of replacing it. Also, the countdown has too big
+vertical paddings, and I don't see the button to show all the pairs at the right end of each of the three rows."* The
+section's "Run" row draws nothing of its own now (a lateral-menu item made from it still draws the whole run); a row whose
+controls are on itself draws its end button after them (`SearchWindow`'s inline trailing); the countdown's fields are one
+text line tall in a row (`CountdownField`'s `dense`); Elapsed is a value of its own (`TimerElapsed`, given by moving the
+countdown). An elapsed time longer than a timer's run, or an end already past, for one that never goes below zero, is a
+red row (`EveryCombinationTest` found the silent wrong write).
+
 ### An action row pinned while the added elements answer a condition — 2026-12-09
 
 User: *"In the action section, there should be an action to define if an action row should be pinned by default when the

@@ -7481,6 +7481,8 @@ object SearchDomain {
          * its row's pairs read and give ([ownActionState], [actionStateWrites]).
          */
         TimerEnds(Kind.Timer, "Ends"),
+        /** User 2026-12-10: **how long a timer has run** — a row of "Run" too ([PART_ACTIONS]), given by moving its countdown. */
+        TimerElapsed(Kind.Timer, "Elapsed"),
         ChronoRun(Kind.Chrono, "Run"),
         // The period edit window's sections (removed 2026-10-01), over every added period.
         /**
@@ -7724,6 +7726,7 @@ object SearchDomain {
             AddedAction.TimerRun -> timer()?.let { runPhase(it.running, it.paused) }
             // When it ends (it would end, not running), to the second: two timers ending together share it.
             AddedAction.TimerEnds -> timer()?.let { TimerDomain.endMomentMillis(it, org.example.project.time.SystemAppClock.nowMillis()) / 1000L }
+            AddedAction.TimerElapsed -> timer()?.let { TimerDomain.elapsedMillis(it, org.example.project.time.SystemAppClock.nowMillis()) / 1000L }
             AddedAction.ChronoRun -> state.chronos.firstOrNull { it.id == id }?.let { runPhase(it.running, it.paused) }
             else -> null
         }
@@ -7791,6 +7794,7 @@ object SearchDomain {
                 val left = t.endsAtMillis?.let { it - nowMillis } ?: t.remainingMillis ?: (t.durationSeconds * 1000L)
                 (if (t.endsAtMillis != null) "running" else if (t.remainingMillis != null) "paused" else "idle") + ", " + durationText(left) + " left"
             }
+            AddedAction.TimerElapsed -> state.timers.firstOrNull { it.id == id }?.let { t -> durationText(TimerDomain.elapsedMillis(t, nowMillis)) + " elapsed" }
             AddedAction.TimerEnds -> state.timers.firstOrNull { it.id == id }?.let { t ->
                 (if (t.endsAtMillis != null) "ends " else "would end ") + factTime(TimerDomain.endMomentMillis(t, nowMillis), TimeZone.currentSystemDefault())
             }
@@ -7981,12 +7985,25 @@ object SearchDomain {
                 val next = state.mdElements.map { if (it.id in targets) it.copy(of = md.of) else it }
                 if (next == state.mdElements) emptyList() else one(AddedCommand.Raw(SchedulerIntent.SetMdElements(next)))
             }
+            // How long it has run: each one's countdown moved by the difference (the "Ends" fields' own nudge), in its state.
+            AddedAction.TimerElapsed -> timer?.let { t ->
+                val now = org.example.project.time.SystemAppClock.nowMillis()
+                val elapsed = TimerDomain.elapsedMillis(t, now) / 1000L
+                state.timers.filter { it.id in ids().toSet() }.mapNotNull { target ->
+                    // Longer than its run, for one that never goes below zero: not a value it can hold — said red.
+                    if (!target.goesNegative && elapsed * 1000L > (target.runMillis ?: target.durationMillis)) return null
+                    val delta = (TimerDomain.elapsedMillis(target, now) / 1000L - elapsed) * 1000L
+                    if (delta == 0L) null else StateWrite(to, AddedCommand.Raw(SchedulerIntent.NudgeTimerRemaining(target.id, delta, now)))
+                }
+            }
             // When it ends: each moved to end then, in the state it is in (the "Ends" fields' own nudge).
             AddedAction.TimerEnds -> timer?.let { t ->
                 val now = org.example.project.time.SystemAppClock.nowMillis()
                 val end = TimerDomain.endMomentMillis(t, now) / 1000L * 1000L
                 state.timers.filter { it.id in ids().toSet() }.mapNotNull { target ->
                     val delta = end - TimerDomain.endMomentMillis(target, now) / 1000L * 1000L
+                    // An end already past, for one that never goes below zero: not a value it can hold — said red.
+                    if (!target.goesNegative && delta != 0L && end <= now) return null
                     if (delta == 0L) null else StateWrite(to, AddedCommand.Raw(SchedulerIntent.NudgeTimerRemaining(target.id, delta, now)))
                 }
             }
@@ -8103,8 +8120,12 @@ object SearchDomain {
                 ?: return PairsOutcome.Problem(
                     "not possible: the state of ${names(keyOf(from))} cannot be given to ${said(moved.map(::keyOf))}",
                     pairsExplanation(
-                        if (action == AddedAction.ChronoRun) "a chrono is paused once it has counted time: an idle one can be started, then paused"
-                        else "this value cannot be given to them",
+                        when (action) {
+                            AddedAction.ChronoRun -> "a chrono is paused once it has counted time: an idle one can be started, then paused"
+                            AddedAction.TimerElapsed -> "a timer that does not go below zero cannot have run longer than its run"
+                            AddedAction.TimerEnds -> "a timer that does not go below zero cannot end before now"
+                            else -> "this value cannot be given to them"
+                        },
                     ),
                 )
         }
@@ -9418,6 +9439,7 @@ object SearchDomain {
             AddedAction.ClaudeSoundsVolume -> "sound volume % chime ring done waiting voice"
             AddedAction.TimerRun -> "start pause reset all elapsed ends day"
             AddedAction.TimerEnds -> "ends end would time day"
+            AddedAction.TimerElapsed -> "elapsed run time"
             AddedAction.ChronoRun -> "start resume pause reset all compact expand"
             AddedAction.TimerLowestCountdown -> "timers select all start pause reset all elapsed ends day run"
             AddedAction.ChronoHighestCount -> "chronos select all start pause reset all run compact expand"
@@ -9833,7 +9855,7 @@ object SearchDomain {
      * User 2026-12-09: **the actions that are a row of another one** — "Ends", a row of a timer's "Run" ([RunPart]): never
      * listed on their own, read and given by that row's pairs.
      */
-    val PART_ACTIONS: Set<AddedAction> = setOf(AddedAction.TimerEnds)
+    val PART_ACTIONS: Set<AddedAction> = setOf(AddedAction.TimerEnds, AddedAction.TimerElapsed)
 
     val RETIRED_ACTIONS: Set<AddedAction> =
         setOf(

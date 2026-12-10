@@ -2318,7 +2318,18 @@ fun SearchWindow(
                                             warningInfo = actionRow.warningInfo,
                                             fittedNames = actionRow.names,
                                             // User 2026-11-26: a row that is its field ("context", "states") draws it on itself.
-                                            trailing = if (inlineRow) { { actionRows.content(actionRow) } } else actionRows.trailingOf(actionRow),
+                                            // User 2026-12-10 (*"I don't see the button to show all the pairs at the right end of each of
+                                            // the three rows"*): its own end (the pairs' button, a bin) after the field it draws.
+                                            trailing = if (inlineRow) {
+                                                val end = actionRows.trailingOf(actionRow)
+                                                if (end == null) { { actionRows.content(actionRow) } }
+                                                else { {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Box(Modifier.weight(1f)) { actionRows.content(actionRow) }
+                                                        end()
+                                                    }
+                                                } }
+                                            } else actionRows.trailingOf(actionRow),
                                             trailingFills = inlineRow,
                                             showArrow = !inlineRow,
                                             leading = actionRows.leadingOf(actionRow),

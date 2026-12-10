@@ -1035,6 +1035,7 @@ private fun TimerRowEditor(
                     onNudge = onNudge,
                     editable = countdownEditable,
                     running = running,
+                    dense = part != null,
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -1337,6 +1338,8 @@ private fun CountdownField(
     onNudge: (Long) -> Unit,
     editable: Boolean,
     running: Boolean,
+    /** User 2026-12-10 (*"the countdown has too big vertical paddings"*): one line of a row — the field as tall as its text. */
+    dense: Boolean = false,
 ) {
     fun padded(value: Int) = value.toString().padStart(pad, '0')
     val own = draft?.takeIf { it.field == field }
@@ -1355,7 +1358,7 @@ private fun CountdownField(
             },
             readOnly = !editable,
             singleLine = true,
-            textStyle = MaterialTheme.typography.titleMedium.copy(
+            textStyle = (if (dense) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium).copy(
                 textAlign = TextAlign.Center,
                 color =
                     if (running) MaterialTheme.colorScheme.primary
@@ -1372,7 +1375,7 @@ private fun CountdownField(
                     },
                     RoundedCornerShape(4.dp),
                 )
-                .padding(horizontal = 6.dp, vertical = 8.dp)
+                .padding(horizontal = 6.dp, vertical = if (dense) 1.dp else 8.dp)
                 // Edit mode ends on the first press outside the field, wherever it lands — a text field alone
                 // keeps the caret when the press hits something that takes no focus, and the held fields with it.
                 .leaveOnOutsidePress(own != null) {

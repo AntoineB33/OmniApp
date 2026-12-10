@@ -183,15 +183,28 @@ class ActionContextsTest {
      * the two holding a value of their own with the button (Elapsed is the countdown read backwards: none).
      */
     @Test
-    fun a_timer_s_run_is_three_rows_two_with_the_button() {
+    fun a_timer_s_run_is_three_rows_each_with_the_button() {
         val withTimer = account.copy(timers = listOf(org.example.project.scheduler.model.TimerEntry(id = "t", label = "tea")))
         val closed = SearchDomain.Config(kinds = setOf(Kind.Timer), added = listOf("Timer/t"), actionsExpanded = true)
         val run = actionRows(SearchDomain.resolve(withTimer, listOf("Timer/t"), { emptyMap() }), closed).first { it.action == AddedAction.TimerRun }
         val window = closed.copy(toggledActionRows = setOf(run.id))
-        val texts = drawnTexts(window, height = 1600, shown = withTimer)
+        val handlers = { config: SearchDomain.Config ->
+            drawnTexts(
+                config, height = 1600, shown = withTimer,
+                timerRun = { _, _ -> androidx.compose.material3.Text("the whole run") },
+                timerRunPart = { _, part -> androidx.compose.material3.Text("part " + part.name) },
+            )
+        }
+        val before = handlers(closed)
+        val texts = handlers(window)
         assertFalse("Ends" in actionRows(SearchDomain.resolve(withTimer, listOf("Timer/t"), { emptyMap() }), closed).map { it.title }, "never listed on its own")
         for (row in listOf("Countdown", "Elapsed", "Ends")) assertTrue(row in texts, "$row: $texts")
-        assertEquals(2, texts.count { it == "every element's value" }, texts.toString())
+        // User 2026-12-10: *"you added the three rows after the 3 line tall row instead of replacing it"*.
+        assertEquals(before.count { it == "the whole run" }, texts.count { it == "the whole run" }, "the three rows replace the run's three lines: $texts")
+        for (part in listOf("Countdown", "Elapsed", "Ends")) assertEquals(1, texts.count { it == "part $part" }, "$part drawn on its row: $texts")
+        // User 2026-12-10: *"I don't see the button to show all the pairs at the right end of each of the three rows"*.
+        val button = "every element's value"
+        assertEquals(before.count { it == button } + 3, texts.count { it == button }, "one button on each of the three rows: $texts")
     }
 
     /** User 2026-12-09 (*"Names, then a count"*): as many whole names as fit on the line, then how many more. */
@@ -323,6 +336,9 @@ class ActionContextsTest {
         scrollActionsToEnd: Boolean = false,
         /** The account drawn: [account] unless a test gives its own. */
         shown: SchedulerState = account,
+        /** What the section's run handlers draw: none unless a test gives them. */
+        timerRun: @androidx.compose.runtime.Composable (Set<org.example.project.ui.AlarmWindowSubject>, Boolean) -> Unit = { _, _ -> },
+        timerRunPart: @androidx.compose.runtime.Composable (Set<org.example.project.ui.AlarmWindowSubject>, org.example.project.ui.RunPart) -> Unit = { _, _ -> },
     ): List<String> {
         val scene = onEdt {
             ImageComposeScene(width, height, density = Density(1f)) {
@@ -340,7 +356,7 @@ class ActionContextsTest {
                         onDeepCopyCell = {},
                         actionHandlers = AddedActionHandlers(
                             onStartNow = {}, onEdit = {}, onGoToTaskTree = {}, onDeepCopyCell = {}, onOpenResilienceSearch = {},
-                            onOpenKindSearch = {}, timerRun = { _, _ -> }, reminderEditor = {}, onCreate = {},
+                            onOpenKindSearch = {}, timerRun = timerRun, timerRunPart = timerRunPart, reminderEditor = {}, onCreate = {},
                             onDuplicate = { _, _ -> emptyList() }, onPlaceOnCalendar = {},
                         ),
                         onIntent = {},

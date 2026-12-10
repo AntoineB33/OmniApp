@@ -1740,9 +1740,13 @@ suggestions before it was ever entered.
     then holds the rows OPENED), and its elements' names drawn as many whole as fit, then "and N more"
     (`SearchDomain.namesOnOneLine`, `NamesOnOneLine` measuring; every name stays in the context field and the deep copy).
     **A timer's "Run" is three rows** (user 2026-12-09, *"the row is on 3 lines when it could be 3 rows instead"*):
-    Countdown (its buttons, the phase's pairs, `TimerRun`), Elapsed (read off the countdown: no value, no button), Ends
-    (`TimerEnds`, in `PART_ACTIONS`: never listed on its own, given through `NudgeTimerRemaining`), each line drawn by the
-    Alarms window's own `TimerRowEditor` (`RunPart`). **Every combination is checked, not a sample**
+    Countdown (its buttons, the phase's pairs, `TimerRun`), Elapsed (`TimerElapsed`) and Ends (`TimerEnds`) — the two in
+    `PART_ACTIONS`, never listed on their own, given through `NudgeTimerRemaining` — each line drawn by the Alarms window's
+    own `TimerRowEditor` (`RunPart`, its countdown fields one text line tall), each with the button at its end, its
+    controls staying on the row while its pairs are listed under it (`SubRowSpec.inlineWithRows`). They REPLACE the run's
+    three lines in the section (user 2026-12-10); a lateral-menu item made from "Run" still draws the whole run. A pair's
+    "states" row acts on that pair's elements alone. A timer that never goes below zero cannot be given an elapsed time
+    longer than its run, or an end already past: red, said why. **Every combination is checked, not a sample**
     (`EveryCombinationTest`): every value with pairs, every element moved into every other pair, read back there — or a
     red row said why (an idle chrono given "paused"). A value read as the scheduler reads it (a task's resilience: its
     effective values, not the stored map); an element holding another value with nothing written for it is red, never a
