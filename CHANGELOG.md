@@ -7,6 +7,23 @@ Newest first within each section.
 
 ---
 
+### Menus list their entries, pop-ups are Search windows, everything is in a row, nothing is squished — 2026-12-10
+
+Four anomalies, each fixed with a check of its whole kind.
+1. *"The right-click menu in a field of the countdown of a timer is empty."* The countdown fields drew their own copy of
+   the time menu, whose entries the menu's code "Entries, in order" ("time steps") did not name: all hidden. They take
+   THE time menu (`NudgeMenu`) in their unit. `UiContract` now reports a menu whose code hides an entry its caller gives,
+   and every scene test (`onEdt`) fails on it.
+2. *"The right-click menu in the field of the elapsed row doesn't seem to be a normal window."* It was the text field's
+   own menu, bare items. The Elapsed field takes the time menu (more elapsed, less left); a text field's own menu is an
+   `ActionMenu`; the md editor's menu, the day field's drop-down (its weekdays and its month's calendar, each a row) and
+   "Resilience values" are Search windows. `PopupsAreSearchWindowsTest` keeps bare menus out.
+3. *"Elements squished, one letter on each line."* The countdown line and the alert chips wrap (`FlowRow`); the row grows.
+4. *"Under 'Open or remove from the list' something is not a row."* An open action's controls are drawn inside its row
+   (`ItemResultRow`'s `under`). `EverythingInRowsTest` scrolls a Search window with every action open and fails on a text
+   or control outside a row, or a text broken inside a word (it also found the added list's ✕ beside its row, and
+   "Vibrate" squished).
+
 ### "Run"'s three rows replace its three lines; a button on each; Elapsed is a value — 2026-12-10
 
 User: *"you added the three rows after the 3 line tall row instead of replacing it. Also, the countdown has too big

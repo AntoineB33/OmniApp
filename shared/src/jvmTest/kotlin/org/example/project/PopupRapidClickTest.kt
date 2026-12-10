@@ -112,6 +112,12 @@ class PopupRapidClickTest {
             frames(2)
         }
 
+        /** The gesture over: past [PopupOpener.SAME_GESTURE] on the clock and on the input events' own (their times). */
+        fun gestureOver() {
+            Thread.sleep(PopupOpener.SAME_GESTURE.inWholeMilliseconds + 100)
+            time += PopupOpener.SAME_GESTURE.inWholeMilliseconds + 100
+        }
+
         fun close() = onEdt { scene.close() }
     }
 
@@ -143,18 +149,18 @@ class PopupRapidClickTest {
             assertTrue(open(), "click ${i + 1} of a rapid run: the menu is open")
         }
         // The gesture over: the next click closes it.
-        Thread.sleep(PopupOpener.SAME_GESTURE.inWholeMilliseconds + 100)
+        h.gestureOver()
         h.click(face)
         h.frames(4)
         assertFalse(open(), "a click on its field after the gesture closes it")
         // A double click on it closed opens it, and leaves it open.
-        Thread.sleep(PopupOpener.SAME_GESTURE.inWholeMilliseconds + 100)
+        h.gestureOver()
         h.click(face)
         h.click(face)
         h.frames(4)
         assertTrue(open(), "a double click is one click")
         // A press elsewhere still closes it.
-        Thread.sleep(PopupOpener.SAME_GESTURE.inWholeMilliseconds + 100)
+        h.gestureOver()
         val away = Offset(800f, 800f)
         h.move(away)
         h.click(away)
@@ -239,7 +245,7 @@ class PopupRapidClickTest {
         pending.forEach(PopupOpeners::expire)
         assertEquals(0, lost, "no loss left waiting once its click came")
         // The gesture over: a click on the arrow closes the pinned pop-up.
-        Thread.sleep(PopupOpener.SAME_GESTURE.inWholeMilliseconds + 100)
+        h.gestureOver()
         h.press(arrow)
         lossReported()
         h.frames(1)
@@ -248,7 +254,7 @@ class PopupRapidClickTest {
         assertFalse(open(), "a click after the gesture closes the pinned pop-up (the toggle)")
         assertEquals(0, lost, "closed by its click, not by the loss")
         // Open again, a press away from the arrow is a loss like any other.
-        Thread.sleep(PopupOpener.SAME_GESTURE.inWholeMilliseconds + 100)
+        h.gestureOver()
         h.click(arrow)
         h.frames(4)
         assertTrue(open())

@@ -50,10 +50,13 @@ fun AlertSettingsEditor(
     /** Shown before the chips; null for a row too narrow to spare the width. */
     label: String? = "Alert",
 ) {
-    Row(
+    // Anomaly 2026-12-10 (*"some elements, when not enough horizontal space, are squished … it should return on the line"*):
+    // the chips wrap to the next line where the room ends — "Vibrate" was narrowed to a letter a line.
+    androidx.compose.foundation.layout.FlowRow(
         modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
+        itemVerticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (label != null) {
             Text(text = label, style = MaterialTheme.typography.bodySmall)

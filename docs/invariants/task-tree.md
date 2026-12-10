@@ -990,6 +990,17 @@ suggestions before it was ever entered.
 → PRD §7 *Search*. `scheduler/domain/SearchDomain.kt` decides what is found and keeps the last path;
 `ui/SearchWindow.kt` draws it.
 
+#### Everything a list draws is in a row, and nothing is squished
+
+- **Every text and control of a list is inside one of its rows** (anomaly 2026-12-10: *"Under the row 'v Open or remove
+  from the list', there is something that is not a row"*; `docs/general.md`: *"A row can vary in height"*). An open
+  action's controls are drawn INSIDE its row (`ItemResultRow`'s `under`): a press between them is the row's, its menu the
+  row's. A list's places and rows say so in the semantics (`ListPart`); `EverythingInRowsTest` draws a Search window, every
+  action open, scrolls its actions section to the end, and fails on a text or control under a place and in no row.
+- **No text is narrowed below a word** (anomaly 2026-12-10: the countdown's Start, one letter a line): controls that share
+  a line wrap to the next one where the room ends (`FlowRow`: the countdown and its buttons, the alert chips), and the
+  row grows. The same test fails on a text broken inside a word, at widths down to 560 px.
+
 #### What counts as in a tree, and the last path
 
 - **"In a task tree" means under the root** — a title-bearing cell reachable from it (`shortestTaskTreePaths`'s

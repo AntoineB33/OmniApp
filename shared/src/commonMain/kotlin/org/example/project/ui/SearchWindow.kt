@@ -2248,13 +2248,14 @@ fun SearchWindow(
                             // the rows that appear there"*): the row itself is outlined ([rowOutlined]), never the box that
                             // also holds what it opens.
                             val rowOutlined = elementKeyOf(rowKey) in addedOutlined
-                            Box(arranged.then(if (notAddedRow) Modifier.alpha(NOT_ADDED_ALPHA) else Modifier)) {
+                            Box(Modifier.listPart(ListPart.Item).then(arranged).then(if (notAddedRow) Modifier.alpha(NOT_ADDED_ALPHA) else Modifier)) {
                             // The left-side menu's items: drawn by the menu, selected and arranged by the list.
                             val given = (result as? SearchDomain.ItemResult)?.takeIf { it.kind == SearchDomain.Kind.MenuItem }?.let { menuList?.byKey?.get(it.id) }
                             if (menuList != null && given != null) {
                                 Box(
                                     Modifier
                                         .fillMaxWidth()
+                                        .listPart(ListPart.Row)
                                         .outsidePressPart(resultRows)
                                         .then(selectionLook(rowSelected(index), rowInSelection(index)))
                                         .then(
@@ -2333,16 +2334,10 @@ fun SearchWindow(
                                             trailingFills = inlineRow,
                                             showArrow = !inlineRow,
                                             leading = actionRows.leadingOf(actionRow),
-                                        )
-                                        // An open action's controls — and a row's under an action that draws some (user rule 2026-11-26).
-                                        val hasContent = actionRow.action != null || actionRow.sub?.hasContent == true
-                                        if (actionRow.open && hasContent && !inlineRow) {
-                                            // Hanging under the open action: its line, and its groups' (anomaly 2026-11-19).
-                                            Box(
-                                                Modifier.fillMaxWidth()
-                                                    .nestingGuideLines(actionRow.depth + 1, NESTING_STEP, itemArrowCenter(result.kind, resultKindWidth))
-                                                    .padding(start = NESTING_STEP * (actionRow.depth + 1)),
-                                            ) {
+                                            // An open action's controls — and a row's under an action that draws some (user rule
+                                            // 2026-11-26). Anomaly 2026-12-10 (*"Everything must be in rows"*): IN the row, which
+                                            // grows to hold them ([ItemResultRow]'s `under`) — a press between them is the row's.
+                                            under = if (actionRow.open && (actionRow.action != null || actionRow.sub?.hasContent == true) && !inlineRow) { {
                                                 val walk = remember { RowContentWalk() }
                                                 walk.out = { step -> walkOutOf(index, step) }
                                                 val walkKey = resultKeys.getOrNull(index)
@@ -2355,8 +2350,8 @@ fun SearchWindow(
                                                 androidx.compose.runtime.CompositionLocalProvider(LocalRowContentWalk provides walk) {
                                                     actionRows.content(actionRow)
                                                 }
-                                            }
-                                        }
+                                            } } else null,
+                                        )
                                     }
                                 }
                                 return@itemsIndexed
@@ -3316,6 +3311,11 @@ internal fun OptionSearchMenu(
     offset: androidx.compose.ui.unit.DpOffset = androidx.compose.ui.unit.DpOffset(0.dp, 0.dp),
     /** A right-click menu ([ActionMenu]): its context is its own ([ContextDomain.menuContextId]), else a drop-down's. */
     rightClick: Boolean = false,
+    /**
+     * Anomaly 2026-12-10 (*"the calendar must be in a row"*): what its rows taller than the standard height add to it (a
+     * month's calendar in its row) — docs/general.md: *"A row can vary in height"*.
+     */
+    extraHeight: Dp = 0.dp,
 ) {
     // User rule 2026-11-25: what it opens with is its context's default — the user's where changed ([ContextDomain]).
     val contextDefaults = LocalContextDefaults.current
@@ -3388,6 +3388,17 @@ internal fun OptionSearchMenu(
         // User 2026-12-09: its entries are its configuration's "Entries of its field" answer — one an older build kept under
         // "Types: option" is read so ([SearchDomain.Config.decode]). A build of 2026-11-21 kept it on no type: healed.
         val config = kept.let { if (it.kinds.isEmpty()) it.copy(kinds = keptOpened.kinds, filters = it.filters.copy(optionsOf = keptOpened.filters.optionsOf)) else it }.copy(query = typed)
+        // Anomaly 2026-12-10 (*"the right-click menu in a field of the countdown of a timer is empty"*): the code's own
+        // "Entries, in order" of a menu named none of the entries its caller gave, and hid them all. The user may hide an
+        // entry; the code never does it silently — told ([UiContract]) wherever the code's list misses a given entry.
+        if (rightClick && shown) {
+            val codeEntries = org.example.project.scheduler.domain.ContextDomain.MENU_ENTRIES[name]
+            if (codeEntries != null && config.entries == codeEntries) {
+                val hidden = options.options.map { (id, label) -> options.elementIds[id] ?: label }
+                    .filter { it != SEPARATOR_ID && it !in codeEntries }.distinct()
+                if (hidden.isNotEmpty()) UiContract.report("menu \"$name\" hides entries its caller gives, its code's \"Entries, in order\" naming none of them: $hidden")
+            }
+        }
         val setConfig = { next: SearchDomain.Config ->
             val queryChanged = next.query != typed
             typed = next.query
@@ -3402,7 +3413,7 @@ internal fun OptionSearchMenu(
         // No account is searched: the options are the rows.
         val nothing = remember { SchedulerState.empty() }
         val rows = (options.integers?.let { it.count + 1 } ?: options.options.size) + (if (options.checked != null) 1 else 0) + (if (options.onCreate != null) 1 else 0)
-        val height = (OPTION_MENU_BAR_HEIGHT + RESULT_ROW_HEIGHT * rows.coerceAtLeast(1)).coerceAtMost(OPTION_MENU_MAX_HEIGHT)
+        val height = (OPTION_MENU_BAR_HEIGHT + RESULT_ROW_HEIGHT * rows.coerceAtLeast(1) + extraHeight).coerceAtMost(OPTION_MENU_MAX_HEIGHT)
         RegisterEmbeddedSearch(listId, name, config, open = true, saved = false, set = setConfig, parts = splits)
         SearchWindow(
             state = nothing,
@@ -3742,7 +3753,8 @@ internal fun DropButtonRow(drop: (() -> Unit)?, content: @Composable () -> Unit)
         content()
         return
     }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+    // Anomaly 2026-12-10 (*"Everything must be in rows"*): the cross is the row's own, so the two are one row ([ListPart]).
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().listPart(ListPart.Row)) {
         Box(Modifier.weight(1f)) { content() }
         CrossButton(onClick = drop)
     }
@@ -5337,6 +5349,12 @@ internal fun ItemResultRow(
     namePath: String? = null,
     /** False: no kind section — its list is of one kind its owner names (the ▾ tree's search configurations). */
     kindShown: Boolean = true,
+    /**
+     * Anomaly 2026-12-10 (*"Under the row 'v Open or remove from the list', there is something that is not a row … Everything
+     * must be in rows"*): what the row holds under its line — an open action's controls. Drawn INSIDE the row (docs/general.md:
+     * *"A row can vary in height, from standard row height to higher"*), so a press between its controls is the row's.
+     */
+    under: (@Composable () -> Unit)? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     // Where the row and its control are laid out: a press on the control is the control's ([pickOnRelease]'s skip).
@@ -5354,7 +5372,7 @@ internal fun ItemResultRow(
         // the indent stands outside the row's background and selection outline, as a task cell's does.
         // Anomaly 2026-11-19: the guide-lines of the levels it hangs from, as a tree cell has ([nestingGuideLines]).
         modifier = Modifier.nestingGuideLines(depth, NESTING_STEP, itemArrowCenter(item.kind, kindWidth))
-            .padding(start = NESTING_STEP * depth).then(resultRowModifier(selected, inSelection))
+            .padding(start = NESTING_STEP * depth).listPart(ListPart.Row).then(resultRowModifier(selected, inSelection))
             .then(if (outlined) Modifier.addedOutline() else Modifier)
             .then(if (warning != null) Modifier.background(MaterialTheme.colorScheme.errorContainer) else Modifier)
             .then(if (enabled) Modifier else Modifier.alpha(0.38f))
@@ -5378,6 +5396,7 @@ internal fun ItemResultRow(
             ),
         contentAlignment = Alignment.CenterStart,
     ) {
+        Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -5514,6 +5533,8 @@ internal fun ItemResultRow(
                     Box((if (trailingFills) Modifier.weight(TRAILING_FILL_WEIGHT) else Modifier).onPlaced { trailingCoords[0] = it }) { trailing() }
                 }
             }
+        }
+        if (under != null) Box(Modifier.fillMaxWidth().padding(start = NESTING_STEP, bottom = 4.dp)) { under() }
         }
         // User rule 2026-11-12: the menu is a Search window of its entries.
         // EVERY row adds (user rule 2026-10-03): this Search window is every element's own window (2026-10-01), so "add" and
@@ -6006,3 +6027,47 @@ internal fun NamesOnOneLine(names: List<String>, style: androidx.compose.ui.text
 
 /** A row's field ([ItemResultRow]'s `trailingFills`) against its name's weight of 1: the room it gets of what is free. */
 private const val TRAILING_FILL_WEIGHT: Float = 3f
+
+/**
+ * Anomaly 2026-12-10 (*"there is something that is not a row … Everything must be in rows"*, docs/general.md: *"The UI of the
+ * app is composed of rows"*): **what a list's parts are**, said in the semantics so a test can find, in any drawn Search
+ * window, a control or a text of a list that is in no row (`EverythingInRowsTest`). An [ListPart.Item] is a place of the
+ * list; whatever it draws must be inside a [ListPart.Row].
+ */
+enum class ListPart { Item, Row }
+
+val ListPartKey: androidx.compose.ui.semantics.SemanticsPropertyKey<ListPart> =
+    androidx.compose.ui.semantics.SemanticsPropertyKey("ListPart")
+
+internal fun Modifier.listPart(part: ListPart): Modifier =
+    this.then(Modifier.semantics { this[ListPartKey] = part })
+
+/** [ListPart] for a test drawing a list of its own (`EverythingInRowsTest`'s check of its detectors). */
+object TestListParts {
+    fun item(): Modifier = Modifier.listPart(ListPart.Item)
+    fun row(): Modifier = Modifier.listPart(ListPart.Row)
+}
+
+/**
+ * Anomalies 2026-12-10: **what the UI drew against its own rules**, told where it is drawn — a menu whose code hides the
+ * entries its caller gives ([OptionSearchMenu]). The app goes on; every headless test of a scene (`onEdt`) fails on one.
+ */
+object UiContract {
+    // A compare-and-set, not `synchronized`: this is common code, and JS and Wasm have no monitors.
+    private val told = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(emptyList())
+
+    fun report(what: String) {
+        while (true) {
+            val was = told.value
+            if (what in was || told.compareAndSet(was, was + what)) return
+        }
+    }
+
+    /** What was told since the last call, and forgotten. */
+    fun take(): List<String> {
+        while (true) {
+            val was = told.value
+            if (told.compareAndSet(was, emptyList())) return was
+        }
+    }
+}

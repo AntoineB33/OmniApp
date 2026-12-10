@@ -12,8 +12,17 @@ import javax.swing.SwingUtilities
  * thread for both, and the two can no longer cross.
  */
 internal fun <T> onEdt(block: () -> T): T {
-    if (SwingUtilities.isEventDispatchThread()) return block()
+    if (SwingUtilities.isEventDispatchThread()) return block().also { failOnUiContract() }
     var result: Result<T>? = null
     SwingUtilities.invokeAndWait { result = runCatching(block) }
-    return result!!.getOrThrow()
+    return result!!.getOrThrow().also { failOnUiContract() }
+}
+
+/**
+ * Anomaly 2026-12-10: what a scene drew against the UI's own rules ([org.example.project.ui.UiContract]) fails the test
+ * that drew it — every test of a scene runs here, so every menu any of them opens is held to it.
+ */
+private fun failOnUiContract() {
+    val told = org.example.project.ui.UiContract.take()
+    if (told.isNotEmpty()) throw AssertionError("the UI broke its own rules: $told")
 }

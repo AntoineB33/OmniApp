@@ -37,15 +37,11 @@ class FieldDropdownCallersTest {
             signature = "internal fun OptionSearchMenu(",
             context = "FieldDropdownMenuContext(rightClick = rightClick)",
         )
-        assertMenuInsideContext(
-            path = "shared/src/commonMain/kotlin/org/example/project/ui/QuotaEditors.kt",
-            signature = "internal fun DayField(",
-            context = "FieldDropdownMenuContext {",
-        )
-        assertMenuInsideContext(
-            path = "shared/src/commonMain/kotlin/org/example/project/ui/QuotaEditors.kt",
-            signature = "internal fun QuotaResilienceEditor(",
-            context = "FieldDropdownMenuContext {",
-        )
+        // Anomaly 2026-12-10: a day field's and the resilience values' drop-downs are Search windows — an OptionSearchMenu,
+        // whose field is its caller (above).
+        for (signature in listOf("internal fun DayField(", "internal fun QuotaResilienceEditor(")) {
+            val body = functionBody("shared/src/commonMain/kotlin/org/example/project/ui/QuotaEditors.kt", signature)
+            assertTrue(body.any { "OptionSearchMenu(" in it } && body.none { "AppDropdownMenu(" in it }, "$signature opens an OptionSearchMenu")
+        }
     }
 }

@@ -41,6 +41,7 @@ class PopupOpener {
     internal var isOpen: () -> Boolean = { false }
 
     private var lastClick: TimeMark? = null
+    private var lastClickAtMillis: Long? = null
     private var lastOpenAfter = false
 
     /**
@@ -49,13 +50,19 @@ class PopupOpener {
      * category's row). A click within [SAME_GESTURE] of the last answers as that one did. The keyboard losses waiting for
      * this click are answered with it.
      */
-    fun click(isOpen: Boolean, closes: Boolean): Boolean {
-        val sameGesture = lastClick?.let { it.elapsedNow() < SAME_GESTURE } == true
+    fun click(isOpen: Boolean, closes: Boolean, atMillis: Long? = null): Boolean {
+        // [atMillis]: the press's own time (its input event's), which says when the user clicked — a click and the last
+        // both timed so are one gesture by those times; else by when they reached here.
+        val last = lastClickAtMillis
+        val sameGesture =
+            if (atMillis != null && last != null) atMillis - last in 0 until SAME_GESTURE.inWholeMilliseconds
+            else lastClick?.let { it.elapsedNow() < SAME_GESTURE } == true
         val openAfter = when {
             sameGesture -> lastOpenAfter
             !isOpen -> true
             else -> !closes
         }
+        lastClickAtMillis = atMillis
         lastClick = TimeSource.Monotonic.markNow()
         lastOpenAfter = openAfter
         PopupOpeners.answered(this, openAfter)

@@ -996,7 +996,15 @@ private fun TimerRowEditor(
                 }
             }
         }
-        if (!settingsOnly && (part == null || part == RunPart.Countdown)) Row(verticalAlignment = Alignment.CenterVertically) {
+        // Anomaly 2026-12-10 (*"some elements, when not enough horizontal space, are squished and end up having one letter on
+        // each line … the start button of the countdown row, it should return on the line and increase the height of the row"*):
+        // the countdown, then each button, wrapping to the next line where the room ends — never narrowed under its text.
+        if (!settingsOnly && (part == null || part == RunPart.Countdown)) androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
             // Past zero (a timer that goes below it): the three fields hold the magnitude, and the sign stands
             // before them.
             if (TimerDomain.displayedCountdown(shown, draft?.held, draft?.field).negative) {
@@ -1038,7 +1046,7 @@ private fun TimerRowEditor(
                     dense = part != null,
                 )
             }
-            Spacer(Modifier.width(8.dp))
+            }
             if (running) {
                 TimerActionChip(text = "Pause", onClick = onPause, width = TIMER_RUN_BUTTON_WIDTH)
             } else {
@@ -1053,7 +1061,6 @@ private fun TimerRowEditor(
                     width = TIMER_RUN_BUTTON_WIDTH,
                 )
             }
-            Spacer(Modifier.width(6.dp))
             TimerActionChip(
                 text = "Reset",
                 enabled = running || paused,
@@ -1080,6 +1087,10 @@ private fun TimerRowEditor(
             if (part != RunPart.Ends) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(text = "Elapsed", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.width(6.dp))
+                // Anomaly 2026-12-10 (*"the right-click menu in the field of the elapsed row of a timer doesn't seem to be a
+                // normal window"*): it opened the text field's own cut/copy menu. Its menu is THE time menu ([NudgeMenu]):
+                // more elapsed is less left, the countdown moved the other way.
+                NudgeMenu(enabled = countdownEditable, stepsMillis = LENGTH_NUDGE_MILLIS, onNudge = { delta -> onNudge(-delta) }) {
                 OutlinedTextField(
                     value = (if (elapsed < 0L) "−" else "") + TimerDomain.formatCountdown(abs(elapsed)),
                     onValueChange = {},
@@ -1093,6 +1104,7 @@ private fun TimerRowEditor(
                     ),
                     modifier = Modifier.width(120.dp),
                 )
+                }
             }
             if (part != RunPart.Elapsed) TimerEndFields(entry, nowMillis, clock, onNudge)
         }
@@ -1346,9 +1358,11 @@ private fun CountdownField(
     // The one reading of "what the countdown shows while a field is edited" — the Elapsed field mirrors it too.
     val shownText =
         own?.text ?: padded(TimerDomain.displayedCountdown(live, draft?.held, draft?.field).component(field))
-    var menuOpen by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
-    Box {
+    // Anomaly 2026-12-10 (*"the right-click menu in a field of the countdown of a timer is empty"*): its own copy of the
+    // time menu gave entries its context did not name ("Entries, in order": "time steps"), and the menu listed none. It is
+    // THE time menu ([NudgeMenu]), in this field's own unit: one funnel, one context.
+    NudgeMenu(enabled = editable, stepsMillis = NUDGE_STEPS.map { it * field.unitMillis }, onNudge = onNudge) {
         BasicTextField(
             value = shownText.ifBlank { padded(0) },
             onValueChange = { text ->
@@ -1382,18 +1396,6 @@ private fun CountdownField(
                     focusManager.clearFocus()
                     if (draft?.field == field) onDraftChange(null)
                 }
-                // Initial pass, and consumed: the right-click is this menu's, never the text field's own.
-                .pointerInput(editable) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
-                                event.changes.forEach { it.consume() }
-                                if (editable) menuOpen = true
-                            }
-                        }
-                    }
-                }
                 .onFocusChanged { state ->
                     if (state.isFocused) {
                         // Held from here on: this field and every one to its left stop reading down.
@@ -1403,25 +1405,8 @@ private fun CountdownField(
                     }
                 },
         )
-        // User rule 2026-11-12: the menu is a Search window of its entries.
-        // The menu STAYS OPEN: "+10 s" three times is three clicks, not three right-clicks. It leaves like any menu, on the
-        // first press outside it (popups.md).
-        ActionMenu("time nudge menu",
-            open = menuOpen,
-            onDismiss = { menuOpen = false },
-            actions = NUDGE_STEPS.map { step ->
-                MenuAction((if (step > 0) "+" else "−") + abs(step) + " " + unitLabel(field), keepsOpen = true) { onNudge(step * field.unitMillis) }
-            },
-        )
     }
 }
-
-private fun unitLabel(field: TimerDomain.TimerField): String =
-    when (field) {
-        TimerDomain.TimerField.HOURS -> "h"
-        TimerDomain.TimerField.MINUTES -> "min"
-        TimerDomain.TimerField.SECONDS -> "s"
-    }
 
 /** A countdown field's right-click menu, top to bottom — in that field's own unit. */
 private val NUDGE_STEPS: List<Long> = listOf(10L, 5L, 1L, -1L, -5L, -10L)

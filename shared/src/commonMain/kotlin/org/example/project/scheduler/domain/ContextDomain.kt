@@ -58,7 +58,8 @@ object ContextDomain {
         "priority weight column menu" to "a weight table's percentage",
         "RelativePriorityWindow" to "a relative priority row",
         "NudgeMenu" to "a time nudge button",
-        "time nudge menu" to "an alarm's time nudge",
+        TEXT_FIELD_MENU to "a text field",
+        "md edit menu" to "an md element being edited",
         "TreeRowMenu" to "a row of the configurations tree",
     )
 
@@ -117,6 +118,8 @@ object ContextDomain {
             "CalendarElementDisplay" to "the calendar's displayed elements",
             "EditModeSelector" to "the edit mode",
             "LengthField" to "a length",
+            "day field" to "a day field (its weekday and its month's calendar)",
+            "resilience values" to "a quota's resilience values",
             "ClaudeFilterEditor" to "a Claude Code logs filter",
             "sort by" to "the sorting methods",
             "row parts" to "a row's parts, whatever its type",
@@ -185,6 +188,9 @@ object ContextDomain {
      */
     const val SECTION_BACKGROUND_MENU: String = "SearchPartsMenu section"
 
+    /** Anomaly 2026-12-10: **a text field's own right-click menu** (cut, copy, paste, select all) — a Search window as every menu. */
+    const val TEXT_FIELD_MENU: String = "text field menu"
+
     /**
      * User rule 2026-11-25 (*"Make sure the logic is the same everywhere."*): **the default "Entries, in order" of every
      * right-click menu** — the row menus' [ROW_MENU_ENTRIES], and each other menu's own. A row that stands for data (a
@@ -217,7 +223,8 @@ object ContextDomain {
             "priority weight column menu" to listOf("Add column to the right", "Reset to default", "Delete column"),
             "RelativePriorityWindow" to listOf("relative to"),
             "NudgeMenu" to listOf("time steps"),
-            "time nudge menu" to listOf("time steps"),
+            TEXT_FIELD_MENU to listOf("Cut", "Copy", "Paste", "Select All"),
+            "md edit menu" to listOf("Link an existing note", "Create a child note"),
             "TreeRowMenu" to listOf("add"),
         )
     }

@@ -26,17 +26,25 @@ import org.example.project.ui.MenuAction
 class MenuEntriesOrderTest {
     private fun shown(defaults: List<ContextDefault>): List<String> {
         val labels = listOf("copy path", "unnamed entry", "add", "copy id (ctrl c)")
+        val told = ArrayList<String>()
         val scene = onEdt {
-            ImageComposeScene(800, 800, density = Density(1f)) {
+            ImageComposeScene(800, 800, density = Density(1f))
+        }
+        onEdt {
+            scene.setContent {
                 CompositionLocalProvider(LocalContextDefaults provides defaults) {
                     Box(Modifier.fillMaxSize()) {
                         ActionMenu("task cell menu", open = true, onDismiss = {}, actions = labels.map { MenuAction(it) {} })
                     }
                 }
             }
+            told += org.example.project.ui.UiContract.take()
         }
         try {
-            repeat(6) { onEdt { scene.render() } }
+            // "unnamed entry" is given on purpose: the code's list hiding it is told ([org.example.project.ui.UiContract]), and
+            // that report is this test's, taken here — only when the code's own list is the menu's.
+            repeat(6) { onEdt { scene.render(); told += org.example.project.ui.UiContract.take() } }
+            if (defaults.isEmpty()) kotlin.test.assertTrue(told.any { "unnamed entry" in it }, "the hidden entry is told: $told")
             val texts = onEdt {
                 scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
                     .mapNotNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } }

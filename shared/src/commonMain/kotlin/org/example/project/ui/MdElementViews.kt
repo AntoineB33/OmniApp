@@ -236,23 +236,18 @@ internal fun MdBlock(
                 }
                 .then(contextMenuModifier(enabled = true, key = md.id to "md-edit", pass = PointerEventPass.Initial) { linkMenuOpen = true }),
         )
-        AppDropdownMenu(
-            expanded = linkMenuOpen,
-            onDismissRequest = { linkMenuOpen = false },
-            properties = PopupProperties(focusable = false),
+        // Anomaly 2026-12-10 (a menu that is no Search window, as the Elapsed field's was): user rule 2026-11-12, every menu
+        // is a Search window of its entries.
+        ActionMenu(
+            "md edit menu",
+            open = linkMenuOpen,
+            onDismiss = { linkMenuOpen = false },
+            actions = listOfNotNull(
+                MenuAction("Link an existing note") { insertOpenLink(false) },
+                onLinkNew?.let { MenuAction("Create a child note") { insertOpenLink(true) } },
+            ),
             atPointer = true,
-        ) {
-            DropdownMenuItem(
-                text = { Text("Link an existing note") },
-                onClick = { insertOpenLink(false) },
-            )
-            if (onLinkNew != null) {
-                DropdownMenuItem(
-                    text = { Text("Create a child note") },
-                    onClick = { insertOpenLink(true) },
-                )
-            }
-        }
+        )
         if (link != null && dismissed != link.start) {
             // Keyed by the link: once it is closed (or another is begun) this pop-up is gone with it.
             androidx.compose.runtime.key(link.start) {

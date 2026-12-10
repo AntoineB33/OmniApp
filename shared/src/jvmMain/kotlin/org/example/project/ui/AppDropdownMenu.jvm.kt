@@ -910,22 +910,18 @@ object OwnWindowContextMenuRepresentation : androidx.compose.foundation.ContextM
         state: androidx.compose.foundation.ContextMenuState,
         items: () -> List<androidx.compose.foundation.ContextMenuItem>,
     ) {
-        val status = state.status as? androidx.compose.foundation.ContextMenuState.Status.Open ?: return
+        val open = state.status is androidx.compose.foundation.ContextMenuState.Status.Open
         val close = { state.status = androidx.compose.foundation.ContextMenuState.Status.Closed }
-        // Set by the desktop's `main` alone, so there is a window; without one there is nothing to open it in.
-        val owner = remember { owningWindow() } ?: return
-        transientMenuDismissal(open = true, onDismiss = close)
-        HangingMenu(owner, at = status.rect.center, DpOffset(0.dp, 0.dp), focusable = false, onDismissRequest = close, Modifier) {
-            items().forEach { item ->
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { androidx.compose.material3.Text(item.label) },
-                    onClick = {
-                        close()
-                        item.onClick()
-                    },
-                )
-            }
-        }
+        // Anomaly 2026-12-10 (*"the right-click menu in the field of the elapsed row of a timer doesn't seem to be a normal
+        // window"*): it was a bare list of items. User rule 2026-11-12: every menu is a Search window of its entries
+        // ([ActionMenu]) — this one too, at the pointer, closed once its entry has acted on the field.
+        ActionMenu(
+            org.example.project.scheduler.domain.ContextDomain.TEXT_FIELD_MENU,
+            open = open,
+            onDismiss = close,
+            actions = if (!open) emptyList() else items().map { item -> MenuAction(item.label) { item.onClick(); close() } },
+            atPointer = true,
+        )
     }
 }
 

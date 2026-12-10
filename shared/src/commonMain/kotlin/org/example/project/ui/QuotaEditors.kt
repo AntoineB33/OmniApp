@@ -485,44 +485,65 @@ internal fun DayField(date: LocalDate?, blank: String, today: LocalDate, enabled
                 .then(if (enabled) Modifier.menuToggleClickable(open, popupOpener) { open = it } else Modifier)
                 .padding(horizontal = 10.dp, vertical = fieldFaceVerticalPadding()),
         )
-        transientMenuDismissal(open) { open = false }
-        FieldDropdownMenuContext {
-        AppDropdownMenu(expanded = open, onDismissRequest = { open = false }, properties = PopupProperties(focusable = false)) {
-            Column(Modifier.width(250.dp).padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    DayOfWeek.entries.forEach { weekday ->
-                        val picked = date?.dayOfWeek == weekday
-                        Text(
-                            text = WEEKDAY_SHORT[weekday.ordinal],
-                            style = MaterialTheme.typography.labelMedium,
-                            textAlign = TextAlign.Center,
-                            color = if (picked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
-                                .clickable {
-                                    open = false
-                                    onPick(QuotaDomain.latestWeekday(weekday, today))
+        // Anomaly 2026-12-10 (*"Everything must be in rows (the calendar must be in a row)"*): the drop-down is a Search window
+        // (docs/general.md: a pop-up is one) of two rows — the week's days, then the month's calendar in its own row, as
+        // tall as it needs. It was a bare pop-up of a strip and a grid.
+        OptionSearchMenu(
+            "day field",
+            open = open,
+            onDismiss = { open = false },
+            width = DAY_MENU_WIDTH,
+            extraHeight = DAY_MENU_CALENDAR_HEIGHT,
+            // As it was: the field keeps the pointer's clicks — a second click of one gesture leaves it open.
+            focusable = false,
+            options = SearchOptions(
+                options = listOf(DAY_ROW_WEEKDAY to "weekday", DAY_ROW_DATE to "date"),
+                checked = null,
+                onClick = {},
+                trailing = { id ->
+                    when (id) {
+                        DAY_ROW_WEEKDAY -> { {
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                DayOfWeek.entries.forEach { weekday ->
+                                    val picked = date?.dayOfWeek == weekday
+                                    Text(
+                                        text = WEEKDAY_SHORT[weekday.ordinal],
+                                        style = MaterialTheme.typography.labelMedium,
+                                        textAlign = TextAlign.Center,
+                                        softWrap = false,
+                                        color = if (picked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .width(34.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
+                                            .clickable {
+                                                open = false
+                                                onPick(QuotaDomain.latestWeekday(weekday, today))
+                                            }
+                                            .padding(vertical = 6.dp),
+                                    )
                                 }
-                                .padding(vertical = 6.dp),
-                        )
+                            }
+                        } }
+                        DAY_ROW_DATE -> { {
+                            Box(Modifier.width(250.dp).padding(vertical = 4.dp)) {
+                                MiniMonth(
+                                    monthAnchor = month,
+                                    onMonthAnchorChange = { month = it },
+                                    selectedDate = date ?: today,
+                                    today = today,
+                                    onSelectDate = {
+                                        open = false
+                                        onPick(it)
+                                    },
+                                )
+                            }
+                        } }
+                        else -> null
                     }
-                }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                MiniMonth(
-                    monthAnchor = month,
-                    onMonthAnchorChange = { month = it },
-                    selectedDate = date ?: today,
-                    today = today,
-                    onSelectDate = {
-                        open = false
-                        onPick(it)
-                    },
-                )
-            }
-        }
-        }
+                },
+            ),
+        )
     }}
 }
 
@@ -772,24 +793,25 @@ internal fun QuotaResilienceEditor(state: SchedulerState, quotas: List<QuotaEntr
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
             FrameButton("Resilience values  ▾", enabled = quotas.isNotEmpty() && kinds.isNotEmpty()) { open = true }
-            FieldDropdownMenuContext {
-            AppDropdownMenu(expanded = open, onDismissRequest = { open = false }, properties = PopupProperties(focusable = true)) {
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (kind in kinds) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                kind,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.width(190.dp),
-                            )
+            // Anomaly 2026-12-10 (a pop-up that is no Search window): docs/general.md, a pop-up IS a Search window — each period
+            // a row of it, its field at its right ([SearchOptions.trailing]), found by its bar.
+            OptionSearchMenu(
+                "resilience values",
+                open = open,
+                onDismiss = { open = false },
+                options = SearchOptions(
+                    options = kinds.map { it to it },
+                    checked = null,
+                    onClick = {},
+                    trailing = { kind ->
+                        {
                             ResilienceField(quotas.map { QuotaDomain.resilienceFor(it, kind) }) { value ->
                                 write(state, quotas, run) { it.copy(resilience = it.resilience + (kind to value)) }
                             }
                         }
-                    }
-                    }
-                }
-            }
+                    },
+                ),
+            )
         }
         Text(
             when {
@@ -1015,3 +1037,9 @@ private fun ParticularLoopRow(
         )
     }
 }
+
+/** [DayField]'s drop-down: its rows' ids, its width, and what its calendar row adds to the standard height. */
+private const val DAY_ROW_WEEKDAY = "weekday"
+private const val DAY_ROW_DATE = "date"
+private val DAY_MENU_WIDTH = 360.dp
+private val DAY_MENU_CALENDAR_HEIGHT = 230.dp

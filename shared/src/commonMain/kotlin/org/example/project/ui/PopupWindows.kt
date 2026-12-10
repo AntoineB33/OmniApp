@@ -413,6 +413,9 @@ val LocalEnclosingMenus = androidx.compose.runtime.compositionLocalOf<List<Any>>
 fun Modifier.menuToggleClickable(open: Boolean, opener: PopupOpener? = null, onOpenChange: (Boolean) -> Unit): Modifier {
     val composedOpen by rememberUpdatedState(open)
     val openAtPress = remember { booleanArrayOf(false) }
+    // When the press was, by the input event's own clock: two clicks are one gesture by when the user made them, never by
+    // how long the menu the first one opened took to draw (`docs/PLATFORMS.md`: decided per input event).
+    val pressAt = remember { longArrayOf(-1L) }
     val own = opener ?: rememberPopupOpener()
     return this
         // Anomaly 2026-11-20: the field is its menu's opener — a press on it is its click's, never the root's to close
@@ -423,7 +426,10 @@ fun Modifier.menuToggleClickable(open: Boolean, opener: PopupOpener? = null, onO
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
-                    if (event.type == PointerEventType.Press) openAtPress[0] = composedOpen
+                    if (event.type == PointerEventType.Press) {
+                        openAtPress[0] = composedOpen
+                        pressAt[0] = event.changes.firstOrNull()?.uptimeMillis ?: -1L
+                    }
                 }
             }
         }
@@ -431,7 +437,9 @@ fun Modifier.menuToggleClickable(open: Boolean, opener: PopupOpener? = null, onO
             // `open` too, for a click that is not a press (the keyboard's), which no dismissal preceded.
             val wasOpen = openAtPress[0] || open
             openAtPress[0] = false
-            onOpenChange(own.click(wasOpen, closes = true))
+            val at = pressAt[0].takeIf { it >= 0L }
+            pressAt[0] = -1L
+            onOpenChange(own.click(wasOpen, closes = true, atMillis = at))
         }
 }
 
