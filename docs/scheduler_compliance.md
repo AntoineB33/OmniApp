@@ -68,8 +68,12 @@ rest on them are marked †: R35–R49 (the formal syntax), R91, R123, R124, D3,
 
 | Row | Status | Evidence |
 | --- | --- | --- |
-| D1–D5 the givens (D3 †) | ⏳ | tasks, tree rules, the sleep formula, presence ratios, minimum times |
-| D7 the goals | ⏳ | `minimize "inactivity"` ≫ (presence ratios, minimum times): the score's order not yet checked against it |
+| D1 the tasks of the tree | ✅ read | the plan's tasks are the tree's leaf tasks (`planTasksOf`, `isLeafTask`) |
+| D2 the tree's rules | ✅ drawn | each task's resilience to a period kind, its refusal of sleep and of breaks: the checker reads them per run; "A 100 % → no task B" holds by construction, one task at a position unless the user places two sharing (R96) |
+| D3 the sleep formula † | ✅ drawn | `SleepSchedule` repeats without end (`sleepRegions`); every night drawn is checked |
+| D4 presence ratios | ✅ test | criterion 1 of the score, the shares from the priorities (`ScheduleScoreTest.the_requirements_three_task_example_is_the_best_score`, `PresenceRatioFormulaTest`) |
+| D5 minimum times | ✅ test | criterion 2 (`ScheduleScoreTest.two_50_percent_tasks_alternate_at_their_minimum_not_at_an_hour`, `MinimumTimeWeightTest`) |
+| D7 the goals | ✅ test | "inactivity" first: nobody's time is legal only where no task may run (`ScoreModel.choicesAt`, `permitted`), so it is never traded for D4–D5 — `InactivityGoalFirstTest` (10 random accounts, minimums mostly longer than the stretches between breaks: no instant without a task outside a break); D4 and D5 are one tier, `J = J₁ + w·J₂` (`ScoreModel.minimumTierOffset` 0), their order not given |
 | D9 Locked, D10 the chip | ✅ test | `ElementsAtTheChipTest` |
 | D12–D38 | ✅ drawn | the checker's readings are in `DefaultRulesOracle`'s header |
 | D39 | ✅ drawn · ⏳ its `reserved:` (R44) | |
