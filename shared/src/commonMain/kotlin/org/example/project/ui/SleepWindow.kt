@@ -58,20 +58,15 @@ fun SleepWindow(
         modifier = modifier,
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                // weight, not a heightIn cap: the window is resizable, so its content follows the height the
-                // user gave it instead of a number written here (see [AppWindowFrame]).
-                .weight(1f)
-                .verticalScrollWithBar(rememberScrollState())
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            SleepScheduleFields(sleep, onSave)
-        }
-    }
+        // docs/general.md: its content is a row of its Search window — the schedule's fields, the one drawing of them.
+        rows = listOf(
+            WindowRow("sleep schedule", "Sleep schedule") {
+                Column(Modifier.fillMaxWidth().padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SleepScheduleFields(sleep, onSave)
+                }
+            },
+        ),
+    )
 }
 
 /**

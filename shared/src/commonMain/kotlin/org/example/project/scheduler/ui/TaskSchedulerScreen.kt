@@ -1977,8 +1977,9 @@ internal fun PriorityWeightWindow(
         // Its rows ARE task cells (PRD §4), so it answers keystrokes itself and takes the keyboard off the
         // tree while it is the focused window.
         claimsKeyboard = true,
-        modifier = keyed,
-        content = { content() },
+        contentModifier = keyed,
+        // docs/general.md: the table is a row of its Search window, as tall as the window shows (it scrolls itself).
+        rows = listOf(org.example.project.ui.WindowRow("weight table", "Weight table", fill = true) { content() }),
     )
 }
 
@@ -2383,7 +2384,8 @@ internal fun RelativePriorityWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Relative priority"),
             claimsKeyboard = true,
             modifier = modifier,
-            content = { content() },
+            // docs/general.md: its content is a row of its Search window.
+            rows = listOf(org.example.project.ui.WindowRow("relative priority", "Relative priority", fill = true) { content() }),
         )
     }
 }
@@ -3960,9 +3962,10 @@ internal fun TaskEditWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Task"),
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
-        ) {
+            // docs/general.md: its content is a row of its Search window.
+            rows = listOf(org.example.project.ui.WindowRow("task", "Task") {
             Column(
-                Modifier.weight(1f).verticalScrollWithBar(rememberScrollState()).padding(16.dp),
+                Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // Section 0: where the task sits, and where else it may go. Structural, so applied at once — each
@@ -4088,7 +4091,8 @@ internal fun TaskEditWindow(
                     ) { Text("Save") }
                 }
             }
-        }
+            }),
+        )
     }
 }
 
@@ -4172,9 +4176,10 @@ internal fun DeepCopyWindow(
                         false
                     }
                 },
-        ) {
+            // docs/general.md: its content is a row of its Search window.
+            rows = listOf(org.example.project.ui.WindowRow("deep copy", "Deep copy") {
             Column(
-                Modifier.weight(1f).verticalScrollWithBar(rememberScrollState()).padding(16.dp),
+                Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
 
@@ -4274,7 +4279,8 @@ internal fun DeepCopyWindow(
                     }
                 }
             }
-        }
+            }),
+        )
     }
 }
 

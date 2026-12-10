@@ -103,15 +103,14 @@ fun CategoriesWindow(
         modifier = modifier,
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
-    ) {
+        // docs/general.md: its content is a row of its Search window.
+        rows = listOf(org.example.project.ui.WindowRow("categories", "Categories") {
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 // Follows the height the window was given (it is resizable), then scrolls — an
                 // account may hold many categories.
-                .weight(1f)
-                .verticalScrollWithBar(rememberScrollState())
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -156,7 +155,8 @@ fun CategoriesWindow(
                 width = 420.dp,
             )
         }
-    }
+        }),
+    )
 }
 
 /**

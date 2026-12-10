@@ -2426,6 +2426,7 @@ fun SearchWindow(
                                         // before its name: at the row's far end it stood past the menu's edge, out of view.
                                         trailing = option?.trailing?.takeIf { !selectAll }?.invoke(result.id),
                                         trailingFills = false,
+                                        under = option?.under?.takeIf { !selectAll }?.invoke(result.id),
                                         leading = run {
                                             val mark = option?.leading?.takeIf { !selectAll }
                                             if (hoverPopup == null) mark?.let { draw -> { draw(result.id) } }
@@ -2967,7 +2968,7 @@ fun SearchWindow(
             androidx.compose.runtime.CompositionLocalProvider(LocalSearchPopupWindow provides null) { windowContent() }
         }
     } else {
-        AppWindowFrame(
+        AppWindowFrameContent(
             title = SearchDomain.windowTitle(config),
             // The notifications window is a default window of its own: its colours are not the Search windows'.
             colorKind = org.example.project.scheduler.domain.WindowColorSpace.UNFOCUSED_NOTIF.takeIf { SearchDomain.isNotificationsWindow(config) },
@@ -3027,6 +3028,11 @@ class SearchOptions(
     val trailing: ((String) -> (@Composable () -> Unit)?)? = null,
     /** A supplied entry's Search row kind; absent entries remain ordinary options. */
     val rowKinds: Map<String, SearchDomain.Kind> = emptyMap(),
+    /**
+     * docs/general.md (*"Everything must be in rows"*, 2026-12-10): what an option's row holds under its name, inside the
+     * row ([ItemResultRow]'s `under`) — a window's part, its fields and buttons ([WindowRows]). Null: nothing under it.
+     */
+    val under: ((String) -> (@Composable () -> Unit)?)? = null,
 )
 
 internal fun SearchOptions.givenRows(): List<SearchDomain.ItemResult> =
@@ -3348,7 +3354,7 @@ internal fun OptionSearchMenu(
         leading = options.leading, onNearEnd = options.onNearEnd, onDrop = options.onDrop, canDrop = options.canDrop,
         disabled = options.disabled, onCreate = options.onCreate?.let(::holding), integers = options.integers,
         hoverPopup = options.hoverPopup, listName = name, separators = options.separators, elementIds = options.elementIds,
-        asGiven = givenNow, trailing = options.trailing, rowKinds = options.rowKinds,
+        asGiven = givenNow, trailing = options.trailing, rowKinds = options.rowKinds, under = options.under,
     )
     // Anomaly 2026-11-21 (*"The right-click doesn't work..."*): the ONE registration of this menu with the host that closes
     // menus on a press outside them. A caller registering the same menu again was closed by this one opening — the host
@@ -3370,11 +3376,46 @@ internal fun OptionSearchMenu(
         atPointer = atPointer,
     ) {
         androidx.compose.runtime.CompositionLocalProvider(LocalPopupChrome provides PopupChrome(), LocalEnclosingMenus provides enclosingMenus + menuKey) {
-        val opened = remember(contextDefaults, name, rightClick, options.integers != null) {
-            org.example.project.scheduler.domain.ContextDomain.configOf(
-                contextDefaults,
-                if (options.integers != null) "integers" else org.example.project.scheduler.domain.ContextDomain.menuContextId(name, rightClick),
-            )
+        val rows = (options.integers?.let { it.count + 1 } ?: options.options.size) + (if (options.checked != null) 1 else 0) + (if (options.onCreate != null) 1 else 0)
+        val height = (OPTION_MENU_BAR_HEIGHT + RESULT_ROW_HEIGHT * rows.coerceAtLeast(1) + extraHeight).coerceAtMost(OPTION_MENU_MAX_HEIGHT)
+        OptionSearchList(
+            name = name,
+            contextId = if (options.integers != null) "integers" else org.example.project.scheduler.domain.ContextDomain.menuContextId(name, rightClick),
+            options = options,
+            onDismiss = close,
+            syncedQuery = syncedQuery,
+            onSyncedQueryChange = onSyncedQueryChange,
+            focusSearchBarOnOpen = focusSearchBarOnOpen,
+            checkHidden = rightClick && shown,
+            modifier = Modifier.width(width).height(height).dismissesMenusOnPress(),
+        )
+        }
+    }
+    }
+    }
+}
+
+/**
+ * **The list a drop-down or a window shows: a Search window drawn inside it** (user rule 2026-11-12 for a drop-down,
+ * docs/general.md for a window, [WindowRows]) — its rows the [options] given, its configuration its context's
+ * ([contextId]) as the user left it, kept by its [name] under the window it is drawn in. The ONE body of both.
+ */
+@Composable
+internal fun OptionSearchList(
+    name: String,
+    contextId: String,
+    options: SearchOptions,
+    onDismiss: () -> Unit,
+    syncedQuery: String? = null,
+    onSyncedQueryChange: ((String) -> Unit)? = null,
+    focusSearchBarOnOpen: Boolean = false,
+    /** A right-click menu shown: tell ([UiContract]) where its code's entries hide some the caller gives. */
+    checkHidden: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val contextDefaults = LocalContextDefaults.current
+        val opened = remember(contextDefaults, contextId) {
+            org.example.project.scheduler.domain.ContextDomain.configOf(contextDefaults, contextId)
         }
         // User rule 2026-11-13: a drop-down's list has an id — the window's it opens over, and its [name], which says
         // what list it is (written where it is called: a place in the code would change from one build to the next).
@@ -3391,7 +3432,7 @@ internal fun OptionSearchMenu(
         // Anomaly 2026-12-10 (*"the right-click menu in a field of the countdown of a timer is empty"*): the code's own
         // "Entries, in order" of a menu named none of the entries its caller gave, and hid them all. The user may hide an
         // entry; the code never does it silently — told ([UiContract]) wherever the code's list misses a given entry.
-        if (rightClick && shown) {
+        if (checkHidden) {
             val codeEntries = org.example.project.scheduler.domain.ContextDomain.MENU_ENTRIES[name]
             if (codeEntries != null && config.entries == codeEntries) {
                 val hidden = options.options.map { (id, label) -> options.elementIds[id] ?: label }
@@ -3412,8 +3453,6 @@ internal fun OptionSearchMenu(
         var splits by rememberKeptParts(listId, EMBEDDED_SEARCH_SPLITS) { it.copy(scrolls = emptyList()) }
         // No account is searched: the options are the rows.
         val nothing = remember { SchedulerState.empty() }
-        val rows = (options.integers?.let { it.count + 1 } ?: options.options.size) + (if (options.checked != null) 1 else 0) + (if (options.onCreate != null) 1 else 0)
-        val height = (OPTION_MENU_BAR_HEIGHT + RESULT_ROW_HEIGHT * rows.coerceAtLeast(1) + extraHeight).coerceAtMost(OPTION_MENU_MAX_HEIGHT)
         RegisterEmbeddedSearch(listId, name, config, open = true, saved = false, set = setConfig, parts = splits)
         SearchWindow(
             state = nothing,
@@ -3423,7 +3462,7 @@ internal fun OptionSearchMenu(
             onDeepCopyCell = {},
             actionHandlers = OPTION_HANDLERS,
             onIntent = {},
-            onDismiss = close,
+            onDismiss = onDismiss,
             config = config,
             onConfigChange = setConfig,
             splits = splits,
@@ -3434,13 +3473,9 @@ internal fun OptionSearchMenu(
             options = options,
             onDrop = options.onDrop?.let { drop -> { row -> (row as? SearchDomain.ItemResult)?.id?.let(drop) } },
             canDrop = { row -> (row as? SearchDomain.ItemResult)?.id?.let { it != SearchDomain.SELECT_ALL_OPTION && options.canDrop(it) } == true },
-            modifier = Modifier.width(width).height(height).dismissesMenusOnPress(),
+            modifier = modifier,
         )
         }
-        }
-    }
-    }
-    }
 }
 
 /**

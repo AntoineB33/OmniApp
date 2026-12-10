@@ -155,7 +155,14 @@ fun TaskPickerMenu(
         tonalElevation = 3.dp,
         shadowElevation = 8.dp,
     ) {
-        Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+        // docs/general.md (anomalies 2026-12-10, *"Everything must be in rows"*): the picker is a Search window, its list and
+        // its field each a row of it ([WindowRows]); the keys above still mean the list.
+        WindowRows(
+            contextId = org.example.project.scheduler.domain.ContextDomain.frameContextId("Task picker"),
+            onDismiss = onDismiss,
+            modifier = Modifier.fillMaxSize().padding(4.dp),
+            rows = listOf(
+        WindowRow("tasks", "Tasks to switch to") {
             Text(
                 text = "Choose the task to do now",
                 style = MaterialTheme.typography.labelMedium,
@@ -168,7 +175,7 @@ fun TaskPickerMenu(
                 modifier = Modifier.padding(bottom = 6.dp),
             )
 
-            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            Box(modifier = Modifier.fillMaxWidth().heightIn(max = TASK_PICKER_LIST_HEIGHT)) {
                 if (entries.isEmpty()) {
                     Text(
                         text = "No other task to switch to.",
@@ -192,9 +199,8 @@ fun TaskPickerMenu(
                     ListScrollbar(listState, Modifier.align(Alignment.CenterEnd))
                 }
             }
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
+        },
+        WindowRow("find", "Find a task") {
             // Escape closes the picker: the bar does not take it ([SearchBar]).
             SearchBar(draft, { draft = it }, "Find a task", modifier = Modifier.fillMaxWidth().focusRequester(fieldFocus), escapeReverts = false)
             // User rule 2026-10-14: typing in the bar brings the suggestions under it back to their top.
@@ -203,7 +209,7 @@ fun TaskPickerMenu(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 200.dp)
+                    .heightIn(max = TASK_PICKER_SUGGESTIONS_HEIGHT)
                     .verticalScrollWithBar(suggestionsScroll),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -232,9 +238,15 @@ fun TaskPickerMenu(
                     focusPreserving = true,
                 )
             }
-        }
+        },
+            ),
+        )
     }
 }
+
+/** The list's height in its row, and the suggestions' under the field: both rows in view in the picker's window. */
+private val TASK_PICKER_LIST_HEIGHT = 200.dp
+private val TASK_PICKER_SUGGESTIONS_HEIGHT = 110.dp
 
 /** One row of the picker's list: what the task is, and when the now-line was last on it. */
 @Composable

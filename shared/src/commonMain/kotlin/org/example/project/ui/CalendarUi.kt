@@ -2632,18 +2632,18 @@ fun ChoresManagerWindow(
         // (the title field, menu rows, other inputs/buttons) consume their own taps, so this only fires
         // for clicks that land on bare window chrome.
         modifier = modifier.pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
-    ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScrollWithBar(rememberScrollState())
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Body()
-        }
-    }
+        // docs/general.md: its content is a row of its Search window.
+        rows = listOf(
+            WindowRow("reminder", if (defaults) "Default reminder" else "Reminder") {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Body()
+                }
+            },
+        ),
+    )
 
 }
 
@@ -2947,7 +2947,8 @@ fun HistoryManagerWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("History"),
             onRaise = onRaise,
             onGeometryChange = onGeometryChange,
-        ) {
+            // docs/general.md: its content is a row of its Search window.
+            rows = listOf(org.example.project.ui.WindowRow("history", "History", fill = true) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3081,7 +3082,8 @@ fun HistoryManagerWindow(
                     }
                 }
             }
-        }
+            }),
+        )
 
         // PRD §6: the row's own information window, opened by a double click. About ONE row, so opening it
         // on another row replaces it — but, like every window now, it stays until it is closed.
@@ -3661,11 +3663,10 @@ private fun HistoryEntryInfoWindow(
         },
         // The same button in the head's right-click menu (user rule 2026-10-15).
         headMenu = listOf(HeadMenuEntry("Copy all") { writeSystemClipboardText(infos.joinToString("\n") { "${it.label}: ${it.value}" }) }),
-    ) {
+        // docs/general.md: its content is a row of its Search window.
+        rows = listOf(org.example.project.ui.WindowRow("history unit", "History unit") {
         Column(
             modifier = Modifier
-                .weight(1f)
-                .verticalScrollWithBar(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -3674,7 +3675,8 @@ private fun HistoryEntryInfoWindow(
             }
             infos.forEach { info -> HistoryInfoLine(info) }
         }
-    }
+        }),
+    )
 }
 
 /**
@@ -10531,9 +10533,10 @@ fun ManualEntryEditWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Edit task"),
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
-        ) {
+            // docs/general.md: its content is a row of its Search window.
+            rows = listOf(org.example.project.ui.WindowRow("edit task", "Edit task") {
             Column(
-                Modifier.weight(1f).verticalScrollWithBar(rememberScrollState()).padding(16.dp),
+                Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
 
@@ -10667,7 +10670,8 @@ fun ManualEntryEditWindow(
                     }
                 }
             }
-        }
+            }),
+        )
     }
 }
 
@@ -10847,9 +10851,10 @@ fun PeriodEditWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Period"),
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
-        ) {
+            // docs/general.md: its content is a row of its Search window.
+            rows = listOf(org.example.project.ui.WindowRow("period", "Period") {
             Column(
-                Modifier.weight(1f).verticalScrollWithBar(rememberScrollState()).padding(16.dp),
+                Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
@@ -10905,7 +10910,8 @@ fun PeriodEditWindow(
                     }
                 }
             }
-        }
+            }),
+        )
     }
 }
 
@@ -11085,9 +11091,10 @@ fun ReminderEditWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Add reminder"),
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
-        ) {
+            // docs/general.md: its content is a row of its Search window.
+            rows = listOf(org.example.project.ui.WindowRow("add reminder", "Add reminder") {
             Column(
-                Modifier.weight(1f).verticalScrollWithBar(rememberScrollState()).padding(16.dp),
+                Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
 
@@ -11165,7 +11172,8 @@ fun ReminderEditWindow(
                     }
                 }
             }
-        }
+            }),
+        )
     }
 }
 
@@ -11219,9 +11227,10 @@ fun ReminderConstraintEditWindow(
                 sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Constrain to reminder"),
                 claimsKeyboard = true,
                 modifier = Modifier.align(Alignment.Center),
-            ) {
+                // docs/general.md: its content is a row of its Search window.
+                rows = listOf(org.example.project.ui.WindowRow("constraint", "Constrain to reminder") {
                 Column(
-                    Modifier.weight(1f).verticalScrollWithBar(rememberScrollState()).padding(16.dp),
+                    Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
 
@@ -11268,7 +11277,8 @@ fun ReminderConstraintEditWindow(
                         Button(onClick = { onSave(effectiveReminderId) }) { Text("Save") }
                     }
                 }
-            }
+                }),
+            )
         }
     }
 }

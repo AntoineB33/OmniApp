@@ -97,6 +97,15 @@ window, a period's, a category's, a notice — is the same thing with the same m
   Gated by `PopupsAreSearchWindowsTest` (no bare `DropdownMenuItem`; every `AppDropdownMenu` a Search window's) and by
   `UiContract`: a right-click menu whose code's "Entries, in order" ([`ContextDomain.MENU_ENTRIES`]) names none of an entry
   its caller gives reports it, and every scene test (`onEdt`) fails on a report.
+- **Every window is a Search window, its content rows** (`docs/general.md`; anomaly 2026-12-10: *"Everything must be in
+  rows"*). `AppWindowFrame` takes `rows` (`WindowRow`: an id, the name its line shows and its bar finds, what it holds
+  under that line) and draws them as the rows of a Search window drawn in it (`WindowRows`, over `OptionSearchList`, the
+  one body it shares with a drop-down): its bar, its ▾ configuration window, its scrollbar, its configuration the window's
+  context's (`ContextDomain.FRAMES`, `OPTION_SEARCH` with the window's size). A row that scrolls itself (a table) is
+  `fill`: as tall as the list shows. The frame around free content, `AppWindowFrameContent`, is a Search window's own
+  alone, or a frame whose whole content is a Search window (a notice, the configurations tree) — `WindowsAreRowsTest`
+  lists where, and draws the Sleep, Online and Task relations windows and the task picker (`TaskPickerMenu`, the one
+  surface in an OS window of its own: its list and its field are two rows), every text and control under the bar in a row.
 - **A notice is a Search window** (`docs/general.md`; `MessagePopup`, `NoticeIsASearchWindowTest`): in its frame, a
   Search window whose rows are what it says and "OK" (a click closes it), with its bar's ▾. A long message grows its row.
 - **The blank row ending a list of children shows a POP-UP, never a window** (user rule 2026-11-25: *"instead of opening a

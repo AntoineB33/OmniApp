@@ -132,9 +132,10 @@ fun CalendarElementsWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Calendar elements"),
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
-        ) {
+            // docs/general.md: its content is a row of its Search window.
+            rows = listOf(org.example.project.ui.WindowRow("calendar element", "Calendar element") {
             Column(
-                Modifier.weight(1f).verticalScrollWithBar(rememberScrollState()).padding(16.dp),
+                Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 // --- 1. What to put here -------------------------------------------------------------
@@ -250,7 +251,8 @@ fun CalendarElementsWindow(
                     ) { Text("Save") }
                 }
             }
-        }
+            }),
+        )
     }
 }
 

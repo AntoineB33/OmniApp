@@ -138,12 +138,12 @@ fun AddedElementsConfigurationWindow(
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
         claimsKeyboard = true,
-    ) {
+        // docs/general.md: its content is a row of its Search window.
+        rows = listOf(org.example.project.ui.WindowRow("configurations", "Added elements configurations", fill = true) {
         CompactFields {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
                 .padding(horizontal = 10.dp, vertical = 6.dp)
                 .keepsWidthAbove(COMPACT_SECTION_MIN_WIDTH),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -183,7 +183,8 @@ fun AddedElementsConfigurationWindow(
             )
         }
         }
-    }
+        }),
+    )
     }
 }
 

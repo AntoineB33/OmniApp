@@ -382,7 +382,7 @@ internal fun ConfigurationTreeWindow(
     }
     val frame = rememberWindowFrameState(CONFIGURATION_SEARCH_FRAME_ID, initialOffset, initialSize)
     val drawn = LocalEmbeddedSearch.current
-    AppWindowFrame(
+    AppWindowFrameContent(
         title = SearchDomain.windowTitle(own),
         state = frame,
         onClose = onDismiss,

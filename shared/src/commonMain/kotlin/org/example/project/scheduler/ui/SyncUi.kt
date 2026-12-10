@@ -100,13 +100,13 @@ fun OnlineWindow(
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
         claimsKeyboard = true,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().weight(1f).verticalScrollWithBar(rememberScrollState()).padding(16.dp),
-        ) {
-            OnlineContent(state, account, offline, onSetOffline, onSignIn, onCreateAccount, onSignOut, onFetch)
-        }
-    }
+        // docs/general.md: its content is a row of its Search window.
+        rows = listOf(
+            org.example.project.ui.WindowRow("online", "Online") {
+                OnlineContent(state, account, offline, onSetOffline, onSignIn, onCreateAccount, onSignOut, onFetch)
+            },
+        ),
+    )
 }
 
 /**

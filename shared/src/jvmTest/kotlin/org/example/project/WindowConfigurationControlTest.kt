@@ -13,7 +13,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import kotlin.test.Test
 import kotlin.test.assertTrue
-import org.example.project.ui.AppWindowFrame
+import org.example.project.ui.AppWindowFrameContent
 import org.example.project.ui.LocalWindowConfigurationControl
 import org.example.project.ui.WindowFrameState
 
@@ -24,7 +24,7 @@ class WindowConfigurationControlTest {
         val scene = onEdt {
             ImageComposeScene(800, 600, density = Density(1f)) {
                 CompositionLocalProvider(LocalWindowConfigurationControl provides { Text("▾") }) {
-                    AppWindowFrame(
+                    AppWindowFrameContent(
                         title = "Editor",
                         state = WindowFrameState("Editor#1", Offset.Zero, Size(500f, 400f)),
                         onClose = {},

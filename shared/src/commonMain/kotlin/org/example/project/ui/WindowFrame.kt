@@ -1537,9 +1537,41 @@ private val RESIZE_CORNER_SIZE: Dp = 14.dp
  * ([ContextDomain.fitted]). Both sides are explicit — never "as tall as the content" — because a window whose height
  * is its content's cannot be given a *different* height by dragging its bottom edge. [content] is laid out in a column below the head, so a scrolling list inside
  * it takes `Modifier.weight(1f)` and follows the window's height instead of a `heightIn(max = …)` cap.
+ *
+ * docs/general.md (anomalies 2026-12-10): **a window's content is [rows]**, drawn as a Search window's ([WindowRows]) —
+ * no window draws anything outside a row. [contentModifier] is put on that Search window (a window's own key handlers).
  */
 @Composable
 fun AppWindowFrame(
+    title: String,
+    state: WindowFrameState,
+    onClose: () -> Unit,
+    sizeContext: String,
+    modifier: Modifier = Modifier,
+    onRaise: () -> Unit = {},
+    onGeometryChange: (Offset, Size) -> Unit = { _, _ -> },
+    claimsKeyboard: Boolean = false,
+    keyboardFocus: FocusRequester? = null,
+    canMinimize: Boolean = true,
+    headTrailing: @Composable RowScope.() -> Unit = {},
+    headMenu: List<HeadMenuEntry> = emptyList(),
+    colorKind: String? = null,
+    contentModifier: Modifier = Modifier,
+    rows: List<WindowRow>,
+) = AppWindowFrameContent(
+    title = title, state = state, onClose = onClose, sizeContext = sizeContext, modifier = modifier, onRaise = onRaise,
+    onGeometryChange = onGeometryChange, claimsKeyboard = claimsKeyboard, keyboardFocus = keyboardFocus, canMinimize = canMinimize,
+    headTrailing = headTrailing, headMenu = headMenu, colorKind = colorKind,
+) {
+    WindowRows(sizeContext, rows, onClose, Modifier.weight(1f).fillMaxWidth().then(contentModifier))
+}
+
+/**
+ * The frame around free [content]: **a Search window's own frame alone** ([SearchWindow], whose content is its sections of
+ * rows) — every other window gives rows ([AppWindowFrame]). `PopupsAreSearchWindowsTest` holds it so.
+ */
+@Composable
+internal fun AppWindowFrameContent(
     title: String,
     state: WindowFrameState,
     onClose: () -> Unit,

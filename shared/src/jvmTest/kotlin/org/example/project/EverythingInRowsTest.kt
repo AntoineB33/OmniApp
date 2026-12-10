@@ -58,7 +58,9 @@ class EverythingInRowsTest {
             chronos = listOf(ChronoEntry(id = "c", label = "run")),
             alarms = listOf(AlarmEntry(id = "a", label = "wake")),
         )
-    private val added = listOf("Timer/t", "Chrono/c", "Alarm/a")
+    // Anomaly 2026-12-10, *"the calendar must be in a row"*: the calendar element too, its grid drawn by `App`
+    // ([org.example.project.ui.LocalCalendarElement], here a stand-in grid with a text and a button).
+    private val added = listOf("Timer/t", "Chrono/c", "Alarm/a", "Calendar/" + SearchDomain.CALENDAR_ID)
 
     private fun everyRowOpen(config: SearchDomain.Config): SearchDomain.Config {
         val resolved = SearchDomain.resolve(account, config.added, { emptyMap() })
@@ -82,13 +84,22 @@ class EverythingInRowsTest {
      * actions section scrolled a step at a time to its end, read at each step.
      */
     private fun scan(width: Int, height: Int): Scan {
-        val initial = everyRowOpen(SearchDomain.Config(kinds = setOf(Kind.Timer, Kind.Chrono, Kind.Alarm), added = added, actionsExpanded = true))
+        val initial = everyRowOpen(SearchDomain.Config(kinds = setOf(Kind.Timer, Kind.Chrono, Kind.Alarm, Kind.Calendar), added = added, actionsExpanded = true))
         val scene = onEdt {
             ImageComposeScene(width, height, density = Density(1f)) {
                 var config by remember { mutableStateOf(initial) }
                 val inside = remember { ArrowSearches(read = { config.inside }, write = { _, next -> config = config.copy(inside = next) }) }
                 var splits by remember { mutableStateOf(SearchSplits(left = 0.3f, topRight = 0.8f)) }
-                CompositionLocalProvider(LocalArrowSearches provides inside, LocalArrowOwner provides "Search", LocalArrowRoot provides "Search") {
+                val calendar: @androidx.compose.runtime.Composable (org.example.project.ui.CalendarPart) -> Unit = { part ->
+                    androidx.compose.foundation.layout.Column {
+                        androidx.compose.material3.Text("CALENDAR $part")
+                        androidx.compose.material3.TextButton(onClick = {}) { androidx.compose.material3.Text("calendar button") }
+                    }
+                }
+                CompositionLocalProvider(
+                    LocalArrowSearches provides inside, LocalArrowOwner provides "Search", LocalArrowRoot provides "Search",
+                    org.example.project.ui.LocalCalendarElement provides calendar,
+                ) {
                     SearchWindow(
                         state = account,
                         openers = SearchRowOpeners(onOpenTaskEdit = {}, onOpenCategory = {}, onOpenPeriodKind = {}, onEditAlarmOrTimer = {}, onEditReminder = {}),
@@ -209,7 +220,7 @@ class EverythingInRowsTest {
             val seen = scan(width, 1400)
             assertTrue(seen.rows > 0, "rows are drawn at $width px")
             // The anomalies' own places are among what was read: "Open or remove from the list" and the timer's run rows.
-            for (expected in listOf("Open all", "Remove from list", "Countdown", "Start", "Elapsed", "Would end")) {
+            for (expected in listOf("Open all", "Remove from list", "Countdown", "Start", "Elapsed", "Would end", "CALENDAR Grid", "calendar button")) {
                 assertTrue(expected in seen.texts, "\"$expected\" is drawn at $width px: ${seen.texts}")
             }
             assertTrue(seen.outside.isEmpty(), "at $width px, drawn in a list outside every row: ${seen.outside}")

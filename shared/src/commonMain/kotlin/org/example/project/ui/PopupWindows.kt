@@ -480,7 +480,7 @@ fun MessagePopup(message: String, onDismiss: () -> Unit, id: String = "Notice") 
     val frame = rememberWindowFrameState(id)
     val latestDismiss by rememberUpdatedState(onDismiss)
     TransientPopupLayer(frame.id) {
-        AppWindowFrame(
+        AppWindowFrameContent(
             title = "Notice",
             state = frame,
             onClose = onDismiss,

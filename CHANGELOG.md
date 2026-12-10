@@ -7,6 +7,19 @@ Newest first within each section.
 
 ---
 
+### Every window is a Search window, its content rows; the calendar in a row — 2026-12-10
+
+`docs/general.md`: the 23 windows drawn by `AppWindowFrame` around free content (Online, Priority weights, Relative
+priority, Task, Deep copy, Added elements configurations, Alarms, Calendar elements, Reminder, History, History unit, Edit
+task, Period, Add reminder, Constrain to reminder, Categories, Category, Default sub-tree, Keyboard shortcuts, Sleep, Task
+relations, …) and the task picker in its OS window now give rows (`WindowRow`), drawn as a Search window's (`WindowRows`): a bar, a ▾ configuration window, a
+scrollbar, each part inside its row. `AppWindowFrame` takes nothing else; `AppWindowFrameContent` is left to the Search
+window's own frame and the two frames whose content is a Search window (a notice, the configurations tree). The windows'
+contexts (`ContextDomain.FRAMES`) open with a drop-down's configuration (`OPTION_SEARCH`) at their size. Each window is
+one row for now, its form or table under the row's line; splitting a window into finer rows is its own change.
+`OptionSearchList` is the one body of a drop-down's list and a window's rows. Gated by `WindowsAreRowsTest`; the calendar's
+grid is checked in a row by `EverythingInRowsTest`.
+
 ### Menus list their entries, pop-ups are Search windows, everything is in a row, nothing is squished — 2026-12-10
 
 Four anomalies, each fixed with a check of its whole kind.

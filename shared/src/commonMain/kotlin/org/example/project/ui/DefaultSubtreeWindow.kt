@@ -102,7 +102,8 @@ fun DefaultSubtreeWindow(
         modifier = modifier,
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
-    ) {
+        // docs/general.md: its content is a row of its Search window.
+        rows = listOf(org.example.project.ui.WindowRow("default sub-tree", "Default sub-tree", fill = true) {
         Text(
             text =
                 "This tree appears under every task you create — whenever you type a title into an " +
@@ -144,7 +145,8 @@ fun DefaultSubtreeWindow(
             onSetEditCategory = onSetEditCategory,
             onSetDeepCopyCell = onSetDeepCopyCell,
         )
-    }
+        }),
+    )
 }
 
 /**

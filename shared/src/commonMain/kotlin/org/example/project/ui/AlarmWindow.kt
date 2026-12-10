@@ -643,20 +643,20 @@ fun AlarmWindow(
             runCatching { windowFocus.requestFocus() }
         },
         onGeometryChange = onGeometryChange,
-    ) {
+        // docs/general.md: its content is a row of its Search window.
+        rows = listOf(org.example.project.ui.WindowRow("alarms", "Alarms") {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 // Follows the height the window was given (it is resizable), then scrolls — an account
                 // may hold many alarms.
-                .weight(1f)
-                .verticalScrollWithBar(rememberScrollState())
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Body()
         }
-    }
+        }),
+    )
 }
 
 /**

@@ -101,14 +101,13 @@ fun TaskRelationsWindow(
         modifier = modifier,
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
-    ) {
+        // docs/general.md: its content is a row of its Search window.
+        rows = listOf(org.example.project.ui.WindowRow("task relations", "Task relations") {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 // Follows the height the window was given (it is resizable), then scrolls — an
                 // account may hold many pairs.
-                .weight(1f)
-                .verticalScrollWithBar(rememberScrollState())
                 .padding(vertical = 8.dp),
         ) {
             if (rows.isEmpty()) {
@@ -156,7 +155,8 @@ fun TaskRelationsWindow(
                 }
             }
         }
-    }
+        }),
+    )
 }
 
 /** A section's number, name and the one line saying what puts a pair into it. */

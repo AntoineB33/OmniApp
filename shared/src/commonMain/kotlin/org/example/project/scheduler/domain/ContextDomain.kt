@@ -233,8 +233,9 @@ object ContextDomain {
     const val FRAME_PREFIX: String = "window:"
 
     /**
-     * User rule 2026-11-27 (*"For a context element, there should be a width and height values"*): **the windows that are
-     * no Search window, by the name each opens its size under** (`AppWindowFrame`'s `sizeContext`, `contextSize`), what
+     * User rule 2026-11-27 (*"For a context element, there should be a width and height values"*): **the windows drawn by
+     * `AppWindowFrame`, by the name each opens its size under** — each a Search window of its rows since 2026-12-10
+     * (docs/general.md, `WindowRows`: its context's configuration is a drop-down's, [SearchDomain.OPTION_SEARCH], at its size) (`AppWindowFrame`'s `sizeContext`, `contextSize`), what
      * the user calls it, and the size the code gives it ([SearchDomain.WindowSize]). Each is a context of its own, so its
      * size is set like any context's value ([sizeOf]). A Search window's is its own context's ([SEARCH_WINDOW]'s where
      * that sets none). `ContextCatalogTest` lists every name the code opens a window under.
@@ -268,6 +269,8 @@ object ContextDomain {
         Triple("Field", "a field's pop-up window", SearchDomain.WindowSize(480, 440)),
         Triple("Children search", "the pop-up of an element's children", SearchDomain.WindowSize(760, 480)),
         Triple("Priority weights pop-up", "a task row's priority weights pop-up", SearchDomain.WindowSize(760, 480)),
+        // Its OS window's own size (`TASK_PICKER_WIDTH` x `TASK_PICKER_HEIGHT`); the context gives its rows' configuration.
+        Triple("Task picker", "the task picker (choose the task to do now)", SearchDomain.WindowSize(460, 520)),
     )
 
     /** A Search window's size where its own context sets none: the code's ([SEARCH_WINDOW]'s default). */
@@ -294,7 +297,8 @@ object ContextDomain {
                 SearchContext(DROP_DOWN_PREFIX + name, "default of the drop-down of $what", config)
             } +
             SearchDomain.WINDOW_CONTEXTS.map { (id, title, config) -> SearchContext(id, title, config) } +
-            FRAMES.map { (name, what, size) -> SearchContext(frameContextId(name), "default of $what", SearchDomain.Config(size = size)) }
+            // docs/general.md: a window's content is rows of a Search window ([WindowRows]) — its given parts, as a drop-down's.
+            FRAMES.map { (name, what, size) -> SearchContext(frameContextId(name), "default of $what", SearchDomain.OPTION_SEARCH.copy(size = size)) }
         // User 2026-12-01 (*"A context element is associated to the context of apparition of a window"*): the ▾ of each
         // list is a context of its own, and the ▾ of that ▾ too, as deep as the arrows go ([ARROW_DEPTH]).
         val openers = listed.filter { it.id.startsWith(FRAME_PREFIX).not() && it.id.startsWith(MENU_PREFIX).not() }

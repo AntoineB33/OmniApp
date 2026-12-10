@@ -14,7 +14,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import org.example.project.scheduler.domain.ContextDomain
 import org.example.project.scheduler.domain.SearchDomain
-import org.example.project.ui.AppWindowFrame
+import org.example.project.ui.AppWindowFrameContent
 import org.example.project.ui.LocalContextDefaults
 import org.example.project.ui.LocalWindowFrameHost
 import org.example.project.ui.WindowFrameHost
@@ -33,7 +33,7 @@ class WindowOpensAtContextSizeTest {
                 MaterialTheme {
                     CompositionLocalProvider(LocalWindowFrameHost provides WindowFrameHost(), LocalContextDefaults provides defaults) {
                         Box(Modifier.fillMaxSize()) {
-                            AppWindowFrame(title = "w", state = state, onClose = {}, sizeContext = ContextDomain.frameContextId("Alarms")) {
+                            AppWindowFrameContent(title = "w", state = state, onClose = {}, sizeContext = ContextDomain.frameContextId("Alarms")) {
                                 Text("inside")
                             }
                         }

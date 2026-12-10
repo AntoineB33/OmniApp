@@ -80,9 +80,10 @@ fun CategoryEditWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Category"),
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
-        ) {
+            // docs/general.md: its content is a row of its Search window.
+            rows = listOf(org.example.project.ui.WindowRow("category", "Category") {
             Column(
-                Modifier.weight(1f).verticalScrollWithBar(rememberScrollState()).padding(16.dp),
+                Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 CategoryEditor(state, categoryId, onIntent, onDeleted = onDismiss)
@@ -90,7 +91,8 @@ fun CategoryEditWindow(
                     TextButton(onClick = onDismiss) { Text("Close") }
                 }
             }
-        }
+            }),
+        )
     }
 }
 

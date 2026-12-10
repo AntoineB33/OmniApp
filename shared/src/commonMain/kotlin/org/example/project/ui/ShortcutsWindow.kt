@@ -196,14 +196,13 @@ fun ShortcutsWindow(
         modifier = modifier.then(captureModifier),
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
-    ) {
+        // docs/general.md: its content is a row of its Search window.
+        rows = listOf(org.example.project.ui.WindowRow("shortcuts", "Keyboard shortcuts") {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 // Follows the height the window was given (it is resizable) and scrolls inside it,
                 // rather than growing past the bottom of the app.
-                .weight(1f)
-                .verticalScrollWithBar(rememberScrollState())
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -323,7 +322,8 @@ fun ShortcutsWindow(
                 }
             }
         }
-    }
+        }),
+    )
 }
 
 /** What a listening row is listening FOR: one of the app's system-wide shortcuts, or a window's own chord. */

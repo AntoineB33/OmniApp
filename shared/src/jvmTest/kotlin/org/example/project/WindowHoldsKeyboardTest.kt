@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import org.example.project.ui.AppWindowFrame
+import org.example.project.ui.AppWindowFrameContent
 import org.example.project.ui.LocalWindowFrameHost
 import org.example.project.ui.TabWalk
 import org.example.project.ui.WindowFrameHost
@@ -58,7 +58,7 @@ class WindowHoldsKeyboardTest {
                         ) {
                             for (id in open) {
                                 androidx.compose.runtime.key(id) {
-                                    AppWindowFrame(
+                                    AppWindowFrameContent(
                                         title = id,
                                         state = androidx.compose.runtime.remember { WindowFrameState(id) },
                                         // As the app's close: noted now, the window gone at the next frame — never a
