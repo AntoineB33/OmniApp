@@ -11114,13 +11114,16 @@ object SearchDomain {
         /** The line and the engine's break record: the screen breaks drawn over that stretch ([breakBlocks]); null: none. */
         nowMillis: Long? = null,
         frozen: FrozenScreenBreaks? = null,
+        /** The Inactivity bands the calendar draws ([inactivityBlocks]). */
+        inactivityBands: List<TaskTimeRange> = emptyList(),
     ): List<CalendarBlock> {
         val owners = blockOwners(added).toSet()
         if (owners.isEmpty()) return emptyList()
         val placed = (calendarBlocks(state, timeZone).filter { it.owner in owners } + scriptBlocks(state, owners)).sortedBy { it.startMillis }
         if (patternsFrom == null || patternsUntil == null) return placed
         return (placed + patternBlocks(state, owners, patternsFrom, patternsUntil, timeZone) + recordBlocks(state, owners, patternsFrom - RECORD_BLOCKS_BACK_MILLIS, patternsUntil) +
-            (if (nowMillis == null) emptyList() else breakBlocks(state, owners, patternsFrom - RECORD_BLOCKS_BACK_MILLIS, patternsUntil, nowMillis, timeZone, frozen)))
+            (if (nowMillis == null) emptyList() else breakBlocks(state, owners, patternsFrom - RECORD_BLOCKS_BACK_MILLIS, patternsUntil, nowMillis, timeZone, frozen)) +
+            inactivityBlocks(owners, inactivityBands))
             .distinctBy { it.id }.sortedBy { it.startMillis }
     }
 
@@ -11132,7 +11135,7 @@ object SearchDomain {
      */
     fun pickedBlocks(
         state: SchedulerState, added: List<Result>, picked: Set<String>, fromMillis: Long, timeZone: TimeZone,
-        nowMillis: Long? = null, frozen: FrozenScreenBreaks? = null,
+        nowMillis: Long? = null, frozen: FrozenScreenBreaks? = null, inactivityBands: List<TaskTimeRange> = emptyList(),
     ): List<CalendarBlock> {
         if (picked.isEmpty()) return emptyList()
         val placed = blocksOfAdded(state, added, timeZone).filter { it.id in picked }
@@ -11140,7 +11143,8 @@ object SearchDomain {
         val owners = blockOwners(added).toSet()
         val patterns =
             (patternBlocks(state, owners, fromMillis, fromMillis + PICKED_PATTERN_REACH_MILLIS, timeZone) + recordBlocks(state, owners, fromMillis - PICKED_PATTERN_REACH_MILLIS, fromMillis + PICKED_PATTERN_REACH_MILLIS) +
-                (if (nowMillis == null) emptyList() else breakBlocks(state, owners, fromMillis - RECORD_BLOCKS_BACK_MILLIS, fromMillis + PATTERN_BREAK_REACH_MILLIS, nowMillis, timeZone, frozen)))
+                (if (nowMillis == null) emptyList() else breakBlocks(state, owners, fromMillis - RECORD_BLOCKS_BACK_MILLIS, fromMillis + PATTERN_BREAK_REACH_MILLIS, nowMillis, timeZone, frozen)) +
+                inactivityBlocks(owners, inactivityBands))
                 .filter { it.id in picked }
         return (placed + patterns).distinctBy { it.id }.sortedBy { it.startMillis }
     }
@@ -11189,6 +11193,31 @@ object SearchDomain {
             CalendarBlock("$BREAK_BLOCK_PREFIX$kind/$a/$b", periodKey(kind), PeriodKinds.periodTitle(kind), a, b)
         }
     }
+
+    /**
+     * `calendar_requirements.md`: *"Any interval of element can be associated with a category"* — **the Inactivity bands
+     * the calendar draws** ([bands]: read off what it draws on the days it shows, the one place they are worked out),
+     * when [owners] holds the "inactivity" element. Taken as the user's where they stand ([blockAdoptIntent]: an
+     * Inactivity period the user placed over the band). Named by the span ([inactivityOf]).
+     */
+    fun inactivityBlocks(owners: Set<String>, bands: List<TaskTimeRange>): List<CalendarBlock> {
+        val owner = Kind.RestrictivePeriod.name + "/" + PeriodKinds.INACTIVITY
+        if (owner !in owners) return emptyList()
+        return bands.filter { it.endEpochMillis > it.startEpochMillis }.distinct().map {
+            CalendarBlock("$INACTIVITY_BLOCK_PREFIX${it.startEpochMillis}/${it.endEpochMillis}", owner, PeriodKinds.periodTitle(PeriodKinds.INACTIVITY), it.startEpochMillis, it.endEpochMillis)
+        }
+    }
+
+    /** The span an [inactivityBlocks] block names; null for any other block. */
+    fun inactivityOf(block: CalendarBlock): TaskTimeRange? {
+        if (!block.id.startsWith(INACTIVITY_BLOCK_PREFIX)) return null
+        val rest = block.id.removePrefix(INACTIVITY_BLOCK_PREFIX)
+        val start = rest.substringBefore("/").toLongOrNull() ?: return null
+        val end = rest.substringAfter("/").toLongOrNull() ?: return null
+        return TaskTimeRange(start, end)
+    }
+
+    private const val INACTIVITY_BLOCK_PREFIX: String = "inactivity-block/"
 
     /** The kind and the span a [breakBlocks] block names; null for any other block. */
     fun breakOf(block: CalendarBlock): Triple<String, Long, Long>? {
@@ -11418,6 +11447,10 @@ object SearchDomain {
      */
     fun blockAdoptIntent(state: SchedulerState, block: CalendarBlock): SchedulerIntent? {
         if (state.panels.any { it.id == block.id }) return null
+        inactivityOf(block)?.let { span ->
+            // A band of Inactivity the calendar draws: an Inactivity period the user placed over it.
+            return SchedulerIntent.AddRestrictivePeriod(PeriodKinds.INACTIVITY, span.startEpochMillis, span.endEpochMillis)
+        }
         breakOf(block)?.let { (kind, start, end) ->
             // A screen break the line banked or its walk lays: a break of that kind the user placed there.
             return SchedulerIntent.AddRestrictivePeriod(kind, start, end)

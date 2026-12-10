@@ -54,12 +54,14 @@ internal fun CalendarBlocksEditor(
     // occurrences are listed over a stretch from today on, which grows as the list is scrolled to its bottom.
     val patternsFrom = remember { instantOf(today, 0, tz) }
     var patternDays by remember { mutableStateOf(PATTERN_DAYS_STEP) }
+    // The Inactivity bands as the calendar draws them on the days it shows (where they are worked out, `App.kt`).
+    val bands = drawnInactivityBands(LocalCalendarElementDrag.current.columns.values.flatMap { it.records() })
     // (read again when the account or the stretch changes, not at every recomposition: the breaks are a walk of the line)
     val blocks =
-        remember(state, added, patternDays) {
+        remember(state, added, patternDays, bands) {
             SearchDomain.blocksOfAdded(
                 state, added, tz, patternsFrom, patternsFrom + patternDays * DAY_MILLIS,
-                nowMillis(), org.example.project.scheduler.state.SchedulerReducer.frozenScreenBreaks(),
+                nowMillis(), org.example.project.scheduler.state.SchedulerReducer.frozenScreenBreaks(), bands,
             )
         }
     val endless = blocks.any(SearchDomain::blockIsOfPattern)
@@ -272,3 +274,14 @@ internal fun CalendarBlockFields(
         }
     }
 }
+
+/**
+ * `calendar_requirements.md`: *"Any interval of element can be associated with a category"* — **the Inactivity bands
+ * among [drawn]**, what the calendar draws: a band no panel holds (one the user placed is listed as theirs), whole
+ * ([PlacedRecord.fullStartMillis]: a band crossing midnight is one), never one open-ended into the past ("∞", its start
+ * is no instant).
+ */
+internal fun drawnInactivityBands(drawn: List<PlacedRecord>): List<org.example.project.scheduler.model.TaskTimeRange> =
+    drawn.filter { it.inactivity && it.layer == null && !it.sleep && !it.screenBreak && it.entryId == null && it.entryIds.isEmpty() && !it.openStart }
+        .map { org.example.project.scheduler.model.TaskTimeRange(it.fullStartMillis, it.fullEndMillis) }
+        .distinct()

@@ -222,4 +222,42 @@ class PanelCategoryTest {
     }
 
     private fun day() = 24 * HOUR
+
+    /** An Inactivity band the calendar draws behind the line: it becomes the user's Inactivity period there, labelled. */
+    @Test
+    fun an_inactivity_band_can_be_given_a_category() {
+        val (s, category) = account()
+        val band = org.example.project.scheduler.model.TaskTimeRange(T0 - 5 * HOUR, T0 - 4 * HOUR)
+        val search = org.example.project.scheduler.domain.SearchDomain
+        val inactivity = org.example.project.scheduler.domain.PeriodKinds.INACTIVITY
+        val added = search.resolve(s, listOf("RestrictivePeriod/$inactivity"))
+        val block = search.inactivityBlocks(search.blockOwners(added).toSet(), listOf(band)).single()
+        assertEquals(block, search.pickedBlocks(s, added, setOf(block.id), T0, kotlinx.datetime.TimeZone.UTC, inactivityBands = listOf(band)).single())
+        val adopt = assertNotNull(search.blockAdoptIntent(s, block))
+        val given = SchedulerReducer.reduce(s, SchedulerIntent.SetPanelsCategory(emptyList(), category, on = true, adopt = listOf(adopt)))
+        val period = given.panels.single { it.isRestrictivePeriod && it.restrictiveKind == inactivity && it.startEpochMillis == band.startEpochMillis }
+        assertEquals(band.endEpochMillis, period.endEpochMillis)
+        assertEquals(listOf(category), period.categoryIds)
+        assertEquals(SchedulerDomain.PanelOutline.User, SchedulerDomain.panelOutline(period))
+    }
+
+    /** The bands the Search window reads off what the calendar draws: a derived band whole, never a panel or "∞". */
+    @Test
+    fun the_inactivity_bands_read_are_the_derived_ones_drawn() {
+        fun rec(start: Long, end: Long, entryId: String? = null, openStart: Boolean = false, sleep: Boolean = false) =
+            org.example.project.ui.PlacedRecord(
+                "Inactivity", 0f, 1f, scheduled = false, entryId = entryId, inactivity = true, sleep = sleep,
+                fullStartMillis = start, fullEndMillis = end, openStart = openStart,
+            )
+        val drawn = listOf(
+            rec(T0, T0 + HOUR), rec(T0, T0 + HOUR), // one band crossing midnight, drawn in two columns
+            rec(T0 + 2 * HOUR, T0 + 3 * HOUR, entryId = "mine"), // the user's period: listed as theirs
+            rec(T0 - 9 * HOUR, T0 - 8 * HOUR, openStart = true), // "∞": no instant to start at
+            rec(T0 + 4 * HOUR, T0 + 5 * HOUR, sleep = true),
+        )
+        assertEquals(
+            listOf(org.example.project.scheduler.model.TaskTimeRange(T0, T0 + HOUR)),
+            org.example.project.ui.drawnInactivityBands(drawn),
+        )
+    }
 }

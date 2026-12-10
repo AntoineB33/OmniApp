@@ -14,7 +14,8 @@ Newest first within each section.
 given a category, a past run becomes the user's block over the same span (`PinRecordAsPanel`) and a break a break of
 that kind the user placed there (the machine enters it there: the line drawn is unchanged). The "Checked blocks"
 actions found a checked night or repeat occurrence nowhere (they looked without the stretch patterns are listed over):
-`SearchDomain.pickedBlocks`. `PanelCategoryTest`. Still without: an Inactivity band.
+`SearchDomain.pickedBlocks`. An Inactivity band the calendar draws (read off what it draws, never worked out a second
+time) becomes the user's Inactivity period there. `PanelCategoryTest`.
 
 R127: *"Info is collected by the app as best as it can, within the limit of each platform."* Android answered "cannot
 tell" for its lock history; the phone keeps its screen and keyguard events (`UsageStatsManager`, API 28+), now read

@@ -111,7 +111,7 @@ rest on them are marked †: R35–R49 (the formal syntax), R91, R123, R124, D3,
 
 | Row | Status | Evidence |
 | --- | --- | --- |
-| K1 an interval can have a category | ✅ test · ❌ for an Inactivity band | `PanelCategoryTest`: a block, a period, a night of the Sleep schedule, a later occurrence of a repeating block, a past run of a task, a screen break the calendar draws (each taken as the user's where it stands, then labelled), found as the Search window finds a checked block (`SearchDomain.pickedBlocks`). An Inactivity band is drawn from the gaps of what the calendar shows behind the line, inside `App.kt`; the Search window does not list it |
+| K1 an interval can have a category | ✅ test | `PanelCategoryTest`: a block, a period, a night of the Sleep schedule, a later occurrence of a repeating block, a past run of a task, a screen break the calendar draws (each taken as the user's where it stands, then labelled), found as the Search window finds a checked block (`SearchDomain.pickedBlocks`). An Inactivity band too: read off what the calendar draws on the days it shows (`drawnInactivityBands`, the one place bands are worked out is `App.kt`), it becomes the user's Inactivity period there. Not an open-ended band ("∞": its start is no instant) |
 | K3 a user's addition: blue, never removed | ✅ test | pinned and the user's → blue (`panelOutline`); the fill keeps it (`EditOrderTest`) |
 | K4 a removal places a blue "x → no B" | ✅ test | `RemovalPeriodTest`; `DefaultRulesFuzzTest` removes blocks |
 | K5 unpinned: not blue, removable | ✅ test | `RemovalPeriodTest` |
