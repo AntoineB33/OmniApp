@@ -95,6 +95,26 @@ Asked: *"Make sure docs\scheduler\ is fully satisfied"*, then *"Start open rows"
   `DeviceForgettingTest`, `DeviceForgettingSyncTest`; the server's `forget_old_history` the same way); the edit replay
   (the undo history) capped per category, its oldest units dropped. No pop-up offers alternatives when the replay
   loses units: R117 says pop-ups *can* offer them, so none is required.
+- **R1, the infinite line** ✅ by reading. Positions are milliseconds with `BreakMachine.START_OF_LINE` standing for −∞
+  and the reach of a run for what lies past it; C30 allows a discrete optimizer wrapped in a real line, and C23 says
+  what is left undefined limits nothing.
+- **R3, the chip after a sleep** ✅. The line's walker carried over a stretch in one leap, as a wake carries it, leaves
+  the breaks and the chip that moving a second at a time leaves: 24 random pasts, stretches up to 36 h, each mode, 882
+  breaks compared. `ChipAfterSleepTest`. The leap is told the mode at the start of the stretch, as the wake's sweep
+  tells it (`sweepNowLineTo`): a leap that is not walks the stretch in the mode before it — which the test caught
+  while it was being written, so it bites.
+- **R4, R6–R10, the elements** ✅ by reading. A state of the line is intervals of element types: the formal engine holds
+  the line as a set of positions per kind (`ruleline/Timed.kt`), so one type is at most once at a position by
+  construction; on the calendar two blocks of one kind over the same stretch are one element there (the lower hidden
+  under the higher, `TimelineLevels`; `NoScreenPeriodUnifyTest`). Percentages: R14–R23 above.
+- **R12, modes** ✅ by reading. One mode at the chip (`SchedulerDomain.tpMode`, `ElementsAtTheChipTest`); its
+  transitions are the devices' lock and unlock events and the "I'm away" button — given externally, finitely many in
+  any bounded stretch since each is an event of a device.
+- **R92, "ultra optimized for the default rules"** ✅ by reading, with measurements. The default rules have their own
+  engine (`BreakMachine`, hand-written, an armed trigger and nothing before it) beside the general one, and the release
+  account's numbers this day: the instant script published 126 ms after the request, the final one after 97.6 s at
+  q = 0.35, 22 MB of heap. "Ultra" is no measurable bar: tell me a number if you want one held by a test.
+- **D39's mechanism** stays ⏳ with section F (who places a reserved element), whose rows R75–R79 are still open.
 - **D33–D39** ✅ on the drawing: `DefaultRulesOracle` checks "1h before bed" before each sleep where possible (D38),
   that no break or hour before bed is placed by no rule (D39), and that no run of a task refusing "no screen" lies in
   sleep, a break or the hour before bed (D33, D35–D37, with D34 read as the 20s break being "no screen").
@@ -227,10 +247,10 @@ C30 (a discrete optimizer wrapped in a real line is allowed), C17.
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
-| R1 | ⏳ | |
-| R3 | ⏳ | the continuous chip after a sleep: `FrozenScreenBreaks.lineMillis`, `catchUpAfterNotRunning` to read |
-| R4, R6–R10 | ⏳ | element types, percentages, one type once per position |
-| R12 | ⏳ | modes, finitely many transitions, given externally |
+| R1 | ✅ by reading (review of 2026-12-10) | |
+| R3 | ✅ (review of 2026-12-10, `ChipAfterSleepTest`) | the continuous chip after a sleep: `FrozenScreenBreaks.lineMillis`, `catchUpAfterNotRunning` to read |
+| R4, R6–R10 | ✅ by reading (review of 2026-12-10) | element types, percentages, one type once per position |
+| R12 | ✅ by reading (review of 2026-12-10) | modes, finitely many transitions, given externally |
 | R14, R16–R23 | ✅ 100 % or absent; other percentages refused (review of 2026-12-10) | percentage rules: where (if anywhere) the app has them |
 
 ## B. The rule language and how a set of rules is read
@@ -314,7 +334,7 @@ Rows: R85–R87, R89, R91, R92 · **Read with:** R83, C4 ("almost instantly" has
 | --- | --- | --- |
 | R85–R87 | ✅ | the instantaneous scheduler answers a change of the rules at once on the device it was made on (`instantStageNow`: the ten seconds kept where legal, the rest of the old plan let go, so every open window past them draws the instant schedule of the new rules); a device the change arrives at holds no plan of the old rules (stripped from the wire) and draws the same from the line (`PulledChangeTest`); time passing, a flip (`SwitchTpMode`) and the windows opened change no rule. The big scheduler runs to the stored-run budget (`RunReachTest`). `FirstTenSecondsTest` |
 | R89 | ✅ | every run from scratch starts with the instant ten seconds; the big scheduler's steps are extensions from there (never [now, t_def]), the first reaching t_start + 10 s + 10 min, each step's search paced to the ten seconds (`pacedStepSearchMillis`). `FirstTenSecondsTest`, `RunSnapshotTest`, `SchedulerFillTest.progressive_stages_never_rewrite_what_an_earlier_stage_made_definitive` |
-| R91, R92 | ✅ R91 (review of 2026-12-10) · ⏳ R92 | the default rules keep both paces; "ultra optimized"; R91: no rule set of the user's to adapt to (review of 2026-12-07) |
+| R91, R92 | ✅ (review of 2026-12-10; R92 by reading, with measurements) | the default rules keep both paces; "ultra optimized"; R91: no rule set of the user's to adapt to (review of 2026-12-07) |
 
 ## H. The probability finder
 
