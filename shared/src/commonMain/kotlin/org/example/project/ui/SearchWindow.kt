@@ -5454,7 +5454,10 @@ internal fun ItemResultRow(
                     )
                 }
                 if (trailing != null) {
-                    Box((if (trailingFills) Modifier.weight(1f) else Modifier).onPlaced { trailingCoords[0] = it }) { trailing() }
+                    // User 2026-12-10 (*"the hidden start button was squished … Even though there are lots of space at the right"*):
+                    // weighted 1 beside a name weighted 1, a field took half the row whatever the name left — a run's line
+                    // wrapped its buttons. It weighs [TRAILING_FILL_WEIGHT] names: a name still wraps in its share.
+                    Box((if (trailingFills) Modifier.weight(TRAILING_FILL_WEIGHT) else Modifier).onPlaced { trailingCoords[0] = it }) { trailing() }
                 }
             } else if (timerRun != null) {
                 timerRun()
@@ -5505,7 +5508,10 @@ internal fun ItemResultRow(
                     )
                 }
                 if (trailing != null) {
-                    Box((if (trailingFills) Modifier.weight(1f) else Modifier).onPlaced { trailingCoords[0] = it }) { trailing() }
+                    // User 2026-12-10 (*"the hidden start button was squished … Even though there are lots of space at the right"*):
+                    // weighted 1 beside a name weighted 1, a field took half the row whatever the name left — a run's line
+                    // wrapped its buttons. It weighs [TRAILING_FILL_WEIGHT] names: a name still wraps in its share.
+                    Box((if (trailingFills) Modifier.weight(TRAILING_FILL_WEIGHT) else Modifier).onPlaced { trailingCoords[0] = it }) { trailing() }
                 }
             }
         }
@@ -5997,3 +6003,6 @@ internal fun NamesOnOneLine(names: List<String>, style: androidx.compose.ui.text
         else Text(names.first() + if (names.size > 1) " and ${names.size - 1} more" else "", style = style)
     }
 }
+
+/** A row's field ([ItemResultRow]'s `trailingFills`) against its name's weight of 1: the room it gets of what is free. */
+private const val TRAILING_FILL_WEIGHT: Float = 3f

@@ -16,6 +16,9 @@ controls are on itself draws its end button after them (`SearchWindow`'s inline 
 text line tall in a row (`CountdownField`'s `dense`); Elapsed is a value of its own (`TimerElapsed`, given by moving the
 countdown). An elapsed time longer than a timer's run, or an end already past, for one that never goes below zero, is a
 red row (`EveryCombinationTest` found the silent wrong write).
+Then (user: *"the hidden start button was squished and took space vertically. Even though there are lots of space at the
+right"*): a row's field was weighted 1 beside its name's 1, so it got half the row whatever the name left; it now weighs
+3 (`TRAILING_FILL_WEIGHT`), so a run's line has the row's width (`a_run_s_row_gives_its_line_the_row_s_width`).
 
 ### An action row pinned while the added elements answer a condition — 2026-12-09
 

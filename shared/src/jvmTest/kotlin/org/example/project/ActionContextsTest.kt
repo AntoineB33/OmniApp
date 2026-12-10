@@ -1,5 +1,6 @@
 package org.example.project
 
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -207,6 +208,26 @@ class ActionContextsTest {
         assertEquals(before.count { it == button } + 3, texts.count { it == button }, "one button on each of the three rows: $texts")
     }
 
+    /**
+     * User 2026-12-10 (*"the hidden start button was squished and took space vertically. Even though there are lots of
+     * space at the right of the 'every element's value' button"*): a run's row gives its line the row's width, the
+     * button at the row's end.
+     */
+    @Test
+    fun a_run_s_row_gives_its_line_the_row_s_width() {
+        val withTimer = account.copy(timers = listOf(org.example.project.scheduler.model.TimerEntry(id = "t", label = "tea")))
+        val closed = SearchDomain.Config(kinds = setOf(Kind.Timer), added = listOf("Timer/t"), actionsExpanded = true)
+        val run = actionRows(SearchDomain.resolve(withTimer, listOf("Timer/t"), { emptyMap() }), closed).first { it.action == AddedAction.TimerRun }
+        val bounds = HashMap<String, androidx.compose.ui.geometry.Rect>()
+        drawnTexts(
+            closed.copy(toggledActionRows = setOf(run.id)), width = 1600, height = 1600, shown = withTimer, boundsOf = bounds,
+            timerRunPart = { _, part -> androidx.compose.material3.Text("part " + part.name, modifier = androidx.compose.ui.Modifier.width(androidx.compose.ui.unit.Dp(500f))) },
+        )
+        val line = bounds.getValue("part Countdown")
+        assertEquals(500f, line.width, "the countdown's line is given its width: $line")
+        assertTrue(line.height <= bounds.getValue("Countdown").height + 2f, "one line tall: $line")
+    }
+
     /** User 2026-12-09 (*"Names, then a count"*): as many whole names as fit on the line, then how many more. */
     @Test
     fun a_pair_s_names_fit_one_line_then_a_count() {
@@ -339,6 +360,8 @@ class ActionContextsTest {
         /** What the section's run handlers draw: none unless a test gives them. */
         timerRun: @androidx.compose.runtime.Composable (Set<org.example.project.ui.AlarmWindowSubject>, Boolean) -> Unit = { _, _ -> },
         timerRunPart: @androidx.compose.runtime.Composable (Set<org.example.project.ui.AlarmWindowSubject>, org.example.project.ui.RunPart) -> Unit = { _, _ -> },
+        /** Filled, when given, with each drawn text's bounds in the window. */
+        boundsOf: MutableMap<String, androidx.compose.ui.geometry.Rect>? = null,
     ): List<String> {
         val scene = onEdt {
             ImageComposeScene(width, height, density = Density(1f)) {
@@ -387,6 +410,7 @@ class ActionContextsTest {
             }
             return onEdt {
                 scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                    .onEach { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString { it.text }?.let { t -> boundsOf?.let { m -> m[if (t in m) t + "#" + m.keys.count { it.startsWith(t) } else t] = n.boundsInRoot } } }
                     .mapNotNull { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString { it.text } }
             }
         } finally {
