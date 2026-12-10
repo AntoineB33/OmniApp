@@ -7,6 +7,16 @@ Newest first within each section.
 
 ---
 
+### The user's rules hold on the plan they are read on — 2026-12-10
+
+R43: *"The rules hold all at once: a rule reads the line that meets all of them, what the other rules place included"*.
+A rule whose left side is a task the plan lays (`"Work" → no "Read" on [r, r + 10min]`) was read on the last plan, at
+most three times, and the plan returned could break it: 216 of 550 readings over 12 random rule sets
+(`RulesHoldOnThePlanTest`). Each pass now keeps the refusals read on the plans before it, so they only grow and the
+passes settle (16 at most). A plan that does not settle returns its last plan that meets its own reading. 40 rule sets:
+0 of 1,259 readings broken. Also R44: the runs a plan laid of a reserved task are no longer on the line the rules read
+(the pass reading them found its own rule met and refused the run).
+
 ### `reserved:` keeps a task to where the rules require it — 2026-12-10
 
 R44: *"'reserved: E' means the generated script places E only where the right side of a rule requires it"*. A reserved

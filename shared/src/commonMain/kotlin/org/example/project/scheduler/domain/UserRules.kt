@@ -236,6 +236,10 @@ object UserRules {
         state: SchedulerState, rules: TimedRules, items: List<Item>, nowMillis: Long, untilMillis: Long, mode: Int,
         within: kotlin.time.Duration? = null,
     ): Outputs {
+        // R44: a reserved task is on the line only where the rules require it, or where the user put it: the runs a plan laid
+        // of it are no reason for anything, itself included (the pass that reads them would otherwise find its rule met).
+        val reservedTasks = rules.restricted.keys.filterTo(HashSet()) { kindOfElement(state, it) == null }
+        val items = if (reservedTasks.isEmpty()) items else items.filter { it.usersEdit || it.element !in reservedTasks }
         val hundred = Rational.of(100)
         val line =
             lineOf(items.filter { it.present }.map { TimedItem(it.element, seconds(it.startMillis, nowMillis), seconds(it.endMillis, nowMillis), hundred) })
@@ -287,8 +291,17 @@ object UserRules {
         // period kind needs nothing: the plan lays a period only where a rule or the user does.
         for (reserved in rules.restricted.keys) {
             if (kindOfElement(state, reserved) != null) continue
+            // Where the rules require it, whether or not the line read already holds it there (a block is laid only where
+            // it is missing; the plan a pass reads may hold the rule's own run already).
+            val required =
+                (res.placed + closed).filter { it.kind == reserved && it.value.sign != 0 }.flatMap { p ->
+                    p.where.intervals.mapNotNull { iv ->
+                        val a = millis(iv.lo, nowMillis, untilMillis)
+                        val b = millis(iv.hi, nowMillis, untilMillis)
+                        if (b > a) org.example.project.scheduler.model.TaskTimeRange(a, b) else null
+                    }
+                }
             for (task in tasksOfElement(state, reserved)) {
-                val required = blocks.filter { it.taskId == task }.map { org.example.project.scheduler.model.TaskTimeRange(it.startMillis, it.endMillis) }
                 for (free in SchedulerDomain.subtractRegions(listOf(org.example.project.scheduler.model.TaskTimeRange(nowMillis, untilMillis)), SchedulerDomain.mergeOccupied(required))) {
                     if (free.endEpochMillis > free.startEpochMillis) {
                         periods += RestrictivePeriod(free.startEpochMillis, free.endEpochMillis, PeriodKinds.noTaskKind(task), "reserved \"$reserved\"")

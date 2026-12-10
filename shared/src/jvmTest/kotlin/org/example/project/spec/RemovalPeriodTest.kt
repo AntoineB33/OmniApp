@@ -94,6 +94,23 @@ class RemovalPeriodTest {
         assertTrue(PeriodKinds.noTaskKind(work) !in loaded.allPeriodKinds, "x's kind offered among the kinds the user picks")
     }
 
+    /** `consequences.md`: *"If a user edit forbids "20s break" on [now, +∞), then there is no 20s break in the future."* */
+    @Test
+    fun a_user_edit_forbidding_the_20s_break_ahead_leaves_none() {
+        var state = planned(account())
+        val far = now + 3 * day
+        state = SchedulerReducer.reduce(state, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.noPeriodKind(PeriodKinds.BREAK_20S), now, far))
+        state = planned(state)
+        val env = SchedulerDomain.breakEnvironment(state, now, far, TimeZone.UTC)
+        val record = SchedulerDomain.stepScreenBreaks(state.screenBreaks, null, now, env.periods, DynamicPeriods.MODE_AT_SCREEN).record
+        val line = DrawnLine.of(state, now, far, TimeZone.UTC, record)
+        // (far stands for +∞: a 20s break may start where the edit ends)
+        val twenties = line.breaks20.filter { it.end > now && it.start < far }
+        assertTrue(twenties.isEmpty(), "20s breaks ahead: ${twenties.take(5).map { DefaultRulesOracle.clock(it.start) }}")
+        // and the other breaks still stand (the edit is no "no screen")
+        assertTrue(line.breaks5.any { it.start > now }, "no 5min break left either")
+    }
+
     @Test
     fun removing_a_period_places_x_and_the_rules_lay_nothing_of_its_kind_there() {
         // `calendar_requirements.md` names no kind of block: B a period, "x -> no B" refuses B's kind. Here B is a "no

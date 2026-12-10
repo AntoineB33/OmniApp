@@ -34,7 +34,7 @@ rest on them are marked †: R35–R49 (the formal syntax), R91, R123, R124, D3,
 | R14, R16–R23 percentage rules | ✅ test | the formal engine reads and holds them (`FormalRulesTest.percentage_rules_are_read_and_held`); the app's line holds 100 % or nothing, so a user's rule placing another percentage is refused (`UserRulesTest`; R71) |
 | R25–R33 element rules, examples | ✅ test | the user writes rules in the calendar's Rules field; the formal engine evaluates them and the plan obeys them (`UserRulesTest`, `FormalRulesTest`, `EditOrderTest`) |
 | R35–R42, R45–R49 the formal syntax † | ✅ test | parsed and evaluated by `ruleline/Timed.kt` (`FormalRulesTest`, `UserRulesTest`); the default rules parse (`FormalRulesTest.the_default_rules_are_accepted`) |
-| R43 the rules hold all at once † | ⏳ | the plan reads the user's rules again on what it made, up to three passes; not shown to reach the fixed point in general |
+| R43 the rules hold all at once † | ✅ test within the rules · ✅ probed with the plan, not proven | Within one reading: the engine sweeps, reads the whole line again and vetoes what is there only because of its own right side until it settles (`FormalRulesTest`). With the plan: `RulesHoldOnThePlanTest`, 40 random sets of refusals between two tasks, 0 of 1,259 readings broken (2026-12-10: 216 of 550 broken before; each pass now keeps the refusals read on the plans before it, 16 passes at most). Not shown to settle in general: a plan that does not settle returns its last plan that meets its own reading, else logs it |
 | R44 `reserved:` † | ✅ test | `UserRulesTest.a_reserved_task_is_placed_only_where_a_rule_requires_it`, `…a_reserved_task_is_no_reason_for_itself` (2026-12-10: a reserved task was laid anywhere it could run; now refused outside what the rules require). A reserved period kind: the plan lays a period only where a rule or the user does |
 | R51 determinism | ✅ test | `DrawnFutureIsStableTest` (default rules; 150 random pasts) |
 | R53–R61 the "or" tie-breaker | ✅ test | `FormalRulesTest.the_or_tie_breaker_example`, `the_leftmost_operand_where_it_can_be_chosen`, `an_edit_of_the_user_wins_where_the_or_places_both_operands` |
@@ -84,7 +84,28 @@ rest on them are marked †: R35–R49 (the formal syntax), R91, R123, R124, D3,
 
 | Row | Status | Evidence |
 | --- | --- | --- |
-| C1–C33 (C4, C9, C14, C15, C20 †) | ⏳ | each is read with the requirement it answers; none judged on its own |
+| C3, C4 †, C22, C23 undefined concepts, "almost instantly", how to read | — limits nothing | reading guidance; no behaviour to hold |
+| C5 a 20s break at the unlock | ✅ test | `ChipAfterSleepTest.the_20s_break_due_during_a_lock_is_taken_at_the_unlock` (locks of 25, 40, 90 min) |
+| C6 and is not or | ✅ drawn | `DefaultRulesOracle` reads every and as and (`specCheck`, `DefaultRulesFuzzTest`) |
+| C7 a user edit forbidding the 20s break ahead | ✅ test | `RemovalPeriodTest.a_user_edit_forbidding_the_20s_break_ahead_leaves_none` |
+| C8 bed in 10 minutes | ✅ test | `SleepWindowNoIdlingTest` (the hour before bed laid whole ahead of the line) |
+| C9 † shut = no … unlocked | ✅ test | `UserRulesTest.the_spec_names_of_the_screen_elements_are_the_apps_kinds`, `ElementsAtTheChipTest` |
+| C10 a 5min break due behind the chip | ✅ test | `ScreenBreakChainPullBackTest` (placed at the right of the chip), `DefaultRulesOracle` |
+| C11 the screen elements are 100% | ✅ test | `UserRulesTest` (a rule placing one at another percentage is refused) |
+| C12 i = −∞ | ✅ test | `StartStateTest`, `DefaultRulesOracle` |
+| C13 a 5min and a 15min break at one position | ✅ drawn | `DefaultRulesOracle` ("cancels"), `DefaultRulesOnDefaultAccountTest` |
+| C14 †, C15 †, C20 † the check to roll back, done once | ✅ drawn · no case of their own | judged by `DefaultRulesOracle` over `DefaultRulesFuzzTest`'s random locks; `ScreenBreakChainPullBackTest`, `BreakMachineTest` hold the pulls |
+| C16 the goals' grouping | ✅ test | `UserRulesTest.goals_are_refused_where_they_do_not_read` and `…a_goal_of_the_users_is_what_the_plan_minimizes` (the `≫` order the score is minimized in); the grouping of 2 and 3 is the formal goals line's own |
+| C17 a 20s break is [t, t + 20s] | ✅ drawn | `DefaultRulesOracle` (each break its exact duration) |
+| C18 the start state is no user edit | ✅ test | `StartStateTest` |
+| C19 "usually" no computer / phone unlocked | ✅ drawn | `DefaultRulesOracle` (a no-screen period laid as both) |
+| C21 locked when a 5min break falls due | ✅ test | `ScreenBreakChainPullBackTest` |
+| C24 fast changes, no published run | — limits nothing | `OneRunAtATimeTest` holds the one run |
+| C25 the past satisfies the constraints | ✅ test | `PastConvergesTest`, `DefaultRulesOracle` (nothing judged behind the chip) |
+| C26 the choice order cannot get stuck | ✅ test within the rules | `FormalRulesTest` (the engine settles or reports it) |
+| C27–C32 what may write the line, the mode at the chip, two generators, discrete points, more goals, two engines | — limits nothing | descriptions and permissions; C32 is used: the user's rules run on the plan without optimization (R43) |
+| C33 the big scheduler's pace | ✅ test | `HardRulesPaceTest` |
+| C34 a synced 5min break implies its no screen | ✅ | the companions are derived, never synced (`companionPeriods`; `persistence.md`) |
 
 ## `calendar_requirements.md`
 

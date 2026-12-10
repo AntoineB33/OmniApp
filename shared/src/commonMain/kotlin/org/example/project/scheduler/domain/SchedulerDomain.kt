@@ -6106,7 +6106,11 @@ object SchedulerDomain {
         // Only the fill itself is measured: describing it is a diagnostic the two plan reductions ask for,
         // and folding its cost into `scheduler.fillSchedule` would misreport what a re-plan costs a user
         // (CLAUDE.md — the section is how the re-plan cost is checked rather than assumed).
-        fun fillOnce(planned: List<TaskPanel>): List<TaskPanel> =
+        fun fillOnce(
+            planned: List<TaskPanel>,
+            held: List<RestrictivePeriod> = emptyList(),
+            read: ((UserRules.Outputs) -> Unit)? = null,
+        ): List<TaskPanel> =
             fillScheduleUninstrumented(
                 state, nowMillis, timeZone, liveRest, noScreenEvidence, horizonMillis,
                 keepExistingUntilMillis, tpMode, if (rulesSink == null) null else ({ ruleState = it }), cycleSink,
@@ -6114,6 +6118,7 @@ object SchedulerDomain {
                 searchSink = searchSink, repeatBeyondMillis = repeatBeyondMillis, frozenBreaks = frozenBreaks,
                 idleSink = idleSink, unrollOnly = unrollOnly, instant = instant,
                 noPast = noPast, lineBranches = lineBranches, userRulesPlanned = planned,
+                userRulesHeld = held, userRulesSink = read,
             )
         val panels =
             Perf.measure("scheduler.fillSchedule") {
@@ -6121,16 +6126,38 @@ object SchedulerDomain {
                 // The user's rules hold all at once (R43): they also read what the plan placed. Each pass reads the
                 // plan the last one returned, until what the rules require of it stops moving ([USER_RULES_PASSES]:
                 // C32, the user's rules run unoptimized). An account without any does one pass, as it always did.
+                //
+                // Read on each plan alone, the passes need not settle: refusing B after where A ended moves where A ends
+                // (2026-12-10, `RulesHoldOnThePlanTest`: 216 of 550 readings broken with three passes, 113 of 430 with
+                // twelve). So the refusals ("no B") read on every plan so far are KEPT for the passes after it: they
+                // only grow, and a refusal places nothing — it only keeps a task out where the plan then lays another.
+                // A plan is sound when no run of it is in a refusal the rules read on it; the last sound one is what
+                // the fill returns when the passes run out before the plan stops moving (40 random sets of refusals between two
+                // tasks: 0 of 1,259 readings broken with [USER_RULES_PASSES] = 16, one set not settled and its last sound plan
+                // returned; 8 passes still broke 8).
                 if (state.userRules.isNotBlank()) {
+                    val held = ArrayList<RestrictivePeriod>()
+                    var sound: List<TaskPanel>? = null
+                    var settled = false
                     for (pass in 1 until USER_RULES_PASSES) {
                         val planned = out.filter { it.auto && it.taskId != null && !it.isRestrictivePeriod && it.endEpochMillis > nowMillis }
-                        val next = fillOnce(planned)
+                        var read = UserRules.Outputs()
+                        val next = fillOnce(planned, held.toList()) { read = it }
+                        // `read`: what the rules require of `out`.
+                        val refusals = read.periods.filter { PeriodKinds.refusedTaskOf(it.kind) != null }
+                        if (!runsInRefusals(out, refusals, nowMillis)) sound = out
                         if (next.map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) } ==
                             out.map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) }
                         ) {
+                            settled = true
                             break
                         }
+                        for (r in refusals) if (r !in held) held += r
                         out = next
+                    }
+                    if (!settled) {
+                        sound?.let { out = it }
+                            ?: org.example.project.scheduler.platform.Diagnostics.log("user rules: the plan did not settle in $USER_RULES_PASSES passes; a run may stand in a refusal")
                     }
                 }
                 out
@@ -6602,8 +6629,20 @@ object SchedulerDomain {
      * on every one of its exits — CLAUDE.md's rule is that a re-plan happens on a rule change and never on a
      * tick, and this section is how that is checked rather than assumed.
      */
-    /** How many times a fill may read the user's rules on the plan it made ([fillSchedule]). */
-    const val USER_RULES_PASSES: Int = 3
+    /** How many times a fill may read the user's rules on the plan it made ([fillSchedule]); it stops as soon as the plan stops moving. */
+    const val USER_RULES_PASSES: Int = 16
+
+    /** R43: whether a run of [plan] ahead of [nowMillis] stands in one of [refusals] of its own task ("no B"). */
+    private fun runsInRefusals(plan: List<TaskPanel>, refusals: List<RestrictivePeriod>, nowMillis: Long): Boolean {
+        if (refusals.isEmpty()) return false
+        val byTask = refusals.groupBy { PeriodKinds.refusedTaskOf(it.kind) }
+        return plan.any { p ->
+            val task = p.taskId ?: return@any false
+            if (p.isRestrictivePeriod || p.endEpochMillis <= nowMillis) return@any false
+            val start = maxOf(p.startEpochMillis, nowMillis)
+            byTask[task.value].orEmpty().any { it.startMillis < p.endEpochMillis && it.endMillis > start }
+        }
+    }
 
     /** How far back the user's rules read the line: a day, so `l` of what crosses the chip is found. */
     private const val USER_RULES_LOOKBACK_MILLIS: Long = 24L * 60 * 60 * 1000
@@ -6732,6 +6771,12 @@ object SchedulerDomain {
         lineBranches: Boolean = true,
         /** The runs the last pass planned, for the user's rules to read ([UserRules]); empty on the first. */
         userRulesPlanned: List<TaskPanel> = emptyList(),
+        /**
+         * R43: the refusals ("no B") the user's rules required of the plans earlier passes made ([fillSchedule]), kept so
+         * the passes settle; and where this fill's reading of the rules is handed.
+         */
+        userRulesHeld: List<RestrictivePeriod> = emptyList(),
+        userRulesSink: ((UserRules.Outputs) -> Unit)? = null,
         /** Only how far each total of time can go ([quantityMost]): handed here, and the fill searches nothing. */
         quantityMostSink: ((List<Pair<PlanQuantity, Long>>) -> Unit)? = null,
     ): List<TaskPanel> {
@@ -6985,7 +7030,8 @@ object SchedulerDomain {
         val userRuleOutputs =
             if (state.userRules.isBlank()) UserRules.Outputs()
             else UserRules.outputs(state, userRulesItems(state, kept + userRulesPlanned, periodOwn, nowMillis, searchEnd), nowMillis, searchEnd, tpMode)
-        val periodOwnAndRules = periodOwn + userRuleOutputs.periods
+        userRulesSink?.invoke(userRuleOutputs)
+        val periodOwnAndRules = periodOwn + userRuleOutputs.periods + userRulesHeld
         val standingRestrictions =
             (
                 periodOwnAndRules +
