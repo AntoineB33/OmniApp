@@ -113,6 +113,33 @@ class TpModeSwitchTest {
         }
     }
 
+    /**
+     * `scheduler_requirements.md` R114: *"the user changes a mode that must cut the element the chip was pushing
+     * forward, but it takes time … when the calculation is done, the element has a hole behind the chip as if it started
+     * to cut the element at the chip's position when the mode was changed"*. The flip carries the instant of the change
+     * and the reducer reads no wall time for it: finished 40 s later, the line is the one an instantaneous flip gives,
+     * and the on-screen task running at the flip is cut there.
+     */
+    @Test
+    fun a_flip_finished_late_is_the_line_of_an_instantaneous_one() {
+        val s = planned()
+        val x = NOW + 37 * MIN
+        val running = taskAt(SchedulerDomain.placementsAhead(s.panels, NOW), x)
+        assertTrue(running != null && running != id(s, "Read"), "the case needs an on-screen task at the flip")
+        val clock = SchedulerReducer.clock
+        fun flipComputedAt(wall: Long): SchedulerState {
+            SchedulerReducer.clock = object : org.example.project.time.AppClock { override fun nowMillis() = wall }
+            return try { switchTo(s, DynamicPeriods.MODE_AWAY, x) } finally { SchedulerReducer.clock = clock }
+        }
+        val instant = flipComputedAt(x)
+        val late = flipComputedAt(x + 40_000)
+        assertEquals(instant.panels, late.panels)
+        assertTrue(
+            late.panels.none { it.taskId == running && it.startEpochMillis < x + 40_000 && it.endEpochMillis > x },
+            "the task running at the flip is cut at the flip, not at the end of the calculation",
+        )
+    }
+
     @Test
     fun a_flip_is_the_same_answer_on_every_device() {
         // Nothing searched, no wall time read: the same state and the same switch give the same line, wherever.
