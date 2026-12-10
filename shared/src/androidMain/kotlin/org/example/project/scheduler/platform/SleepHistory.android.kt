@@ -15,8 +15,39 @@ actual fun lastWakeAfterLongSleepMillis(minSleepMillis: Long): Long? = null
 actual fun recentSleepGaps(sinceMillis: Long): List<DeviceSleepGap> = emptyList()
 
 /**
- * PRD §8 (Android): no readable lock/unlock or sleep/wake HISTORY — the phone learns of a lock only as it
- * happens (`AndroidUnlockTracker`), and nothing records the past. Return null, the documented "cannot tell"
- * answer, so the calendar assumes this device was unlocked rather than inventing a week of locked time.
+ * PRD §8 (Android), R127 (*"Info is collected by the app as best as it can, within the limit of each platform"*): the
+ * phone keeps its own screen and keyguard events for a few days (`UsageStatsManager`, API 28+), readable once the user
+ * has given the app usage access (`MainActivity` opens that setting once). Read from a day before [sinceMillis], so the
+ * state at it is known, and turned into locked stretches by [LockEventHistory]. Null, the documented "cannot tell" (the
+ * calendar then assumes this device was unlocked), below API 28, without the access, or with nothing kept.
  */
-actual fun deviceLockedIntervals(sinceMillis: Long, untilMillis: Long): List<DeviceSleepGap>? = null
+actual fun deviceLockedIntervals(sinceMillis: Long, untilMillis: Long): List<DeviceSleepGap>? {
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) return null
+    val context = AndroidUnlockTracker.appContext ?: return null
+    if (!hasUsageAccess(context)) return null
+    val usm = context.getSystemService(android.content.Context.USAGE_STATS_SERVICE) as? android.app.usage.UsageStatsManager ?: return null
+    val read = runCatching { usm.queryEvents(sinceMillis - 24 * 3_600_000L, untilMillis) }.getOrNull() ?: return null
+    val events = ArrayList<LockEventHistory.Event>()
+    val e = android.app.usage.UsageEvents.Event()
+    while (read.hasNextEvent()) {
+        read.getNextEvent(e)
+        val kind =
+            when (e.eventType) {
+                android.app.usage.UsageEvents.Event.SCREEN_INTERACTIVE -> LockEventHistory.Kind.SCREEN_ON
+                android.app.usage.UsageEvents.Event.SCREEN_NON_INTERACTIVE -> LockEventHistory.Kind.SCREEN_OFF
+                android.app.usage.UsageEvents.Event.KEYGUARD_SHOWN -> LockEventHistory.Kind.KEYGUARD_SHOWN
+                android.app.usage.UsageEvents.Event.KEYGUARD_HIDDEN -> LockEventHistory.Kind.KEYGUARD_HIDDEN
+                else -> null
+            } ?: continue
+        events += LockEventHistory.Event(e.timeStamp, kind)
+    }
+    return LockEventHistory.lockedIntervals(events, sinceMillis, untilMillis)
+}
+
+/** Whether the user gave the app usage access (Settings → Usage access), which [deviceLockedIntervals] reads. */
+fun hasUsageAccess(context: android.content.Context): Boolean {
+    val ops = context.getSystemService(android.content.Context.APP_OPS_SERVICE) as? android.app.AppOpsManager ?: return false
+    @Suppress("DEPRECATION")
+    val mode = ops.checkOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName)
+    return mode == android.app.AppOpsManager.MODE_ALLOWED
+}

@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
         captureBreakOverrides()
         maybeRequestNotificationPermission()
         maybePromptKeepAliveOnce()
+        maybePromptUsageAccessOnce()
 
         // The foreground service owns the single shared scheduler (VM + engine); start it and render that
         // same instance, so the UI and the background service never run two competing copies of the state.
@@ -102,6 +103,29 @@ class MainActivity : ComponentActivity() {
         val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
         if (!granted) requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    /**
+     * R127 (*"Info is collected by the app as best as it can, within the limit of each platform"*), ONE-TIME: the
+     * phone's lock history behind the line is readable only with usage access, a special access the user grants in
+     * Settings (`deviceLockedIntervals`). Opened once (flag in SharedPreferences), skipped by the same debug extra as
+     * the keep-alive prompt; a denial leaves the history unread, as before.
+     */
+    private fun maybePromptUsageAccessOnce() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        if (intent?.getStringExtra("omniapp_skip_keepalive_prompt") == "true") return
+        if (org.example.project.scheduler.platform.hasUsageAccess(this)) return
+        val prefs = getSharedPreferences("omniapp_prompts", MODE_PRIVATE)
+        if (prefs.getBoolean("usage_access_prompted", false)) return
+        prefs.edit().putBoolean("usage_access_prompted", true).apply()
+        runCatching {
+            startActivity(
+                android.content.Intent(
+                    android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS,
+                    android.net.Uri.parse("package:$packageName"),
+                ),
+            )
+        }.onFailure { runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)) } }
     }
 
     /**

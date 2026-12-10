@@ -61,7 +61,7 @@ rest on them are marked †: R35–R49 (the formal syntax), R91, R123, R124, D3,
 | R117 memory limits | ✅ test | `DeviceForgettingTest`, `DeviceForgettingSyncTest` (oldest history first); the undo history capped, oldest first; no pop-up ("can") |
 | R121–R124 the elements at the chip (123, 124 †) | ✅ test | `ElementsAtTheChipTest`: 312 combinations of devices |
 | R126 syncing corrects the past | ✅ test | `PastConvergesTest` (R126's own example) |
-| R127 info collected as best as it can | ⏳ gaps | `docs/PLATFORMS.md`: Windows reads session lock/unlock and the power log. Not collected though the platform offers it: Android's lock history behind the line (`UsageStatsManager`, a special access the user grants), a browser tab's visibility (Page Visibility, held back by the server-quota budget), anything on iOS (no Mac build) |
+| R127 info collected as best as it can | ✅ Windows, Android (with usage access) · ⏳ browser, iOS | Windows: session lock/unlock and the power log. Android: the screen and keyguard events the phone keeps (`UsageStatsManager`; `LockEventHistoryTest`), read once the user grants usage access, asked once at first launch (2026-12-10; before, the code said Android offers no history). Not collected: a browser tab's visibility (Page Visibility, held back by the server-quota budget), anything on iOS (no Mac build) |
 | R129 the default q per device | ✅ test | `PlanResourcesTest.the_automatic_q_follows_the_device` (0.35 on a 22-thread computer) |
 
 ## `default_scheduler_rules.md`
@@ -111,7 +111,7 @@ rest on them are marked †: R35–R49 (the formal syntax), R91, R123, R124, D3,
 
 | Row | Status | Evidence |
 | --- | --- | --- |
-| K1 an interval can have a category | ✅ test for blocks, periods, nights of a rule, occurrences · ❌ for a break the machine draws, a past run, an Inactivity band | `PanelCategoryTest` (2026-12-10: a night of the Sleep schedule and an occurrence of a repeating block now take one, out of their pattern where they stand). The breaks ahead, the past runs (task records) and the Inactivity bands are not listed in the Search window's blocks, so nothing can be given a category there |
+| K1 an interval can have a category | ✅ test · ❌ for an Inactivity band | `PanelCategoryTest`: a block, a period, a night of the Sleep schedule, a later occurrence of a repeating block, a past run of a task, a screen break the calendar draws (each taken as the user's where it stands, then labelled), found as the Search window finds a checked block (`SearchDomain.pickedBlocks`). An Inactivity band is drawn from the gaps of what the calendar shows behind the line, inside `App.kt`; the Search window does not list it |
 | K3 a user's addition: blue, never removed | ✅ test | pinned and the user's → blue (`panelOutline`); the fill keeps it (`EditOrderTest`) |
 | K4 a removal places a blue "x → no B" | ✅ test | `RemovalPeriodTest`; `DefaultRulesFuzzTest` removes blocks |
 | K5 unpinned: not blue, removable | ✅ test | `RemovalPeriodTest` |

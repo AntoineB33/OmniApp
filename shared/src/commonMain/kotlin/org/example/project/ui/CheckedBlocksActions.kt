@@ -37,7 +37,9 @@ internal fun CheckedBlocksActionEditor(
     onIntent: (SchedulerIntent) -> Unit,
 ) {
     val tz = remember { TimeZone.currentSystemDefault() }
-    val blocks = SearchDomain.blocksOfAdded(state, added, tz).filter { it.id in config.pickedBlocks }
+    // (from the start of today, where "Blocks on the calendar" lists the occurrences of a pattern from)
+    val patternsFrom = remember { instantOf(localOf(nowMillis(), tz).date, 0, tz) }
+    val blocks = remember(state.panels, state.sleep, state.tasks, added, config.pickedBlocks) { SearchDomain.pickedBlocks(state, added, config.pickedBlocks, patternsFrom, tz, nowMillis(), org.example.project.scheduler.state.SchedulerReducer.frozenScreenBreaks()) }
     val panels = blocks.mapNotNull { block -> SearchDomain.blockPanel(state, block)?.let { block to it } }
     val tasks = panels.filter { !it.second.chore && !it.second.isRestrictivePeriod }
     val periods = panels.filter { it.second.isRestrictivePeriod }

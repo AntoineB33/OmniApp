@@ -11111,13 +11111,117 @@ object SearchDomain {
         /** The stretch whose PATTERN occurrences are listed too ([patternBlocks]); null: none. */
         patternsFrom: Long? = null,
         patternsUntil: Long? = null,
+        /** The line and the engine's break record: the screen breaks drawn over that stretch ([breakBlocks]); null: none. */
+        nowMillis: Long? = null,
+        frozen: FrozenScreenBreaks? = null,
     ): List<CalendarBlock> {
         val owners = blockOwners(added).toSet()
         if (owners.isEmpty()) return emptyList()
         val placed = (calendarBlocks(state, timeZone).filter { it.owner in owners } + scriptBlocks(state, owners)).sortedBy { it.startMillis }
         if (patternsFrom == null || patternsUntil == null) return placed
-        return (placed + patternBlocks(state, owners, patternsFrom, patternsUntil, timeZone)).distinctBy { it.id }.sortedBy { it.startMillis }
+        return (placed + patternBlocks(state, owners, patternsFrom, patternsUntil, timeZone) + recordBlocks(state, owners, patternsFrom - RECORD_BLOCKS_BACK_MILLIS, patternsUntil) +
+            (if (nowMillis == null) emptyList() else breakBlocks(state, owners, patternsFrom - RECORD_BLOCKS_BACK_MILLIS, patternsUntil, nowMillis, timeZone, frozen)))
+            .distinctBy { it.id }.sortedBy { it.startMillis }
     }
+
+    /**
+     * **The blocks of [added] that [picked] names**, wherever they are: those the state holds and the script placed, and
+     * the occurrences of a pattern (a night, its hour before bed, a later occurrence of a repeating block — listed in
+     * "Blocks on the calendar" over a stretch from [fromMillis] that grows as its list is scrolled), looked for over
+     * [PICKED_PATTERN_REACH_MILLIS] from it. What the "Checked blocks" actions act on.
+     */
+    fun pickedBlocks(
+        state: SchedulerState, added: List<Result>, picked: Set<String>, fromMillis: Long, timeZone: TimeZone,
+        nowMillis: Long? = null, frozen: FrozenScreenBreaks? = null,
+    ): List<CalendarBlock> {
+        if (picked.isEmpty()) return emptyList()
+        val placed = blocksOfAdded(state, added, timeZone).filter { it.id in picked }
+        if (placed.size == picked.size) return placed
+        val owners = blockOwners(added).toSet()
+        val patterns =
+            (patternBlocks(state, owners, fromMillis, fromMillis + PICKED_PATTERN_REACH_MILLIS, timeZone) + recordBlocks(state, owners, fromMillis - PICKED_PATTERN_REACH_MILLIS, fromMillis + PICKED_PATTERN_REACH_MILLIS) +
+                (if (nowMillis == null) emptyList() else breakBlocks(state, owners, fromMillis - RECORD_BLOCKS_BACK_MILLIS, fromMillis + PATTERN_BREAK_REACH_MILLIS, nowMillis, timeZone, frozen)))
+                .filter { it.id in picked }
+        return (placed + patterns).distinctBy { it.id }.sortedBy { it.startMillis }
+    }
+
+    /**
+     * `calendar_requirements.md`: *"Any interval of element can be associated with a category"* — **the past runs of
+     * [owners]' tasks** (each task's record) over `[fromMillis, untilMillis]`: an interval of the line the user can take
+     * as theirs and label ([blockAdoptIntent]). Named by the task and the span ([recordOf]).
+     */
+    fun recordBlocks(state: SchedulerState, owners: Set<String>, fromMillis: Long, untilMillis: Long): List<CalendarBlock> =
+        state.tasks.values.flatMap { task ->
+            val owner = taskKey(task.id).takeIf { it in owners } ?: return@flatMap emptyList()
+            task.record.filter { it.endEpochMillis > fromMillis && it.startEpochMillis < untilMillis && it.endEpochMillis > it.startEpochMillis }.map {
+                CalendarBlock("$RECORD_BLOCK_PREFIX${task.id.value}/${it.startEpochMillis}/${it.endEpochMillis}", owner, task.title.ifBlank { "(untitled)" }, it.startEpochMillis, it.endEpochMillis)
+            }
+        }
+
+    /**
+     * `calendar_requirements.md`: *"Any interval of element can be associated with a category"* — **the screen breaks of
+     * [owners]' kinds** the calendar draws over `[fromMillis, untilMillis]`: those the line banked ([frozen]'s record) and
+     * those its walk lays ahead of [nowMillis], read through the calls the calendar draws them with
+     * ([SchedulerDomain.breakEnvironment], [SchedulerDomain.screenBreakPanels]). Taken as the user's where they stand
+     * ([blockAdoptIntent]: a period of the break's kind the user placed, which the machine enters there). Named by the
+     * kind and the span ([breakOf]). None without the engine's record ([frozen] null).
+     */
+    fun breakBlocks(
+        state: SchedulerState, owners: Set<String>, fromMillis: Long, untilMillis: Long, nowMillis: Long, timeZone: TimeZone,
+        frozen: org.example.project.scheduler.domain.FrozenScreenBreaks?,
+    ): List<CalendarBlock> {
+        if (frozen == null) return emptyList()
+        fun periodKey(kind: String) = Kind.RestrictivePeriod.name + "/" + kind
+        val kinds = PeriodKinds.BREAK_KINDS.filter { periodKey(it) in owners }.toSet()
+        if (kinds.isEmpty() || untilMillis <= fromMillis) return emptyList()
+        val spans = ArrayList<Triple<String, Long, Long>>()
+        for (b in frozen.breaks) {
+            val kind = DynamicPeriods.breakKind(b.label)
+            if (kind in kinds && b.endMillis > fromMillis && b.startMillis < minOf(untilMillis, nowMillis)) spans += Triple(kind, b.startMillis, b.endMillis)
+        }
+        if (untilMillis > nowMillis) {
+            val env = SchedulerDomain.breakEnvironment(state, nowMillis, untilMillis, timeZone, frozen = frozen)
+            SchedulerDomain.screenBreakPanels(state.screenBreaks, nowMillis, untilMillis, env.periods, DynamicPeriods.MODE_AT_SCREEN, env.frozen)
+                .filter { it.periodKind in kinds && it.startEpochMillis >= nowMillis }
+                .forEach { spans += Triple(it.periodKind, it.startEpochMillis, it.endEpochMillis) }
+        }
+        return spans.distinct().map { (kind, a, b) ->
+            CalendarBlock("$BREAK_BLOCK_PREFIX$kind/$a/$b", periodKey(kind), PeriodKinds.periodTitle(kind), a, b)
+        }
+    }
+
+    /** The kind and the span a [breakBlocks] block names; null for any other block. */
+    fun breakOf(block: CalendarBlock): Triple<String, Long, Long>? {
+        if (!block.id.startsWith(BREAK_BLOCK_PREFIX)) return null
+        val rest = block.id.removePrefix(BREAK_BLOCK_PREFIX)
+        val end = rest.substringAfterLast("/").toLongOrNull() ?: return null
+        val head = rest.substringBeforeLast("/")
+        val start = head.substringAfterLast("/").toLongOrNull() ?: return null
+        return Triple(head.substringBeforeLast("/"), start, end)
+    }
+
+    private const val BREAK_BLOCK_PREFIX: String = "break-block/"
+
+    /** The task and the span a [recordBlocks] block names; null for any other block. */
+    fun recordOf(block: CalendarBlock): Triple<TaskId, Long, Long>? {
+        if (!block.id.startsWith(RECORD_BLOCK_PREFIX)) return null
+        val rest = block.id.removePrefix(RECORD_BLOCK_PREFIX)
+        val end = rest.substringAfterLast("/").toLongOrNull() ?: return null
+        val head = rest.substringBeforeLast("/")
+        val start = head.substringAfterLast("/").toLongOrNull() ?: return null
+        return Triple(TaskId(head.substringBeforeLast("/")), start, end)
+    }
+
+    private const val RECORD_BLOCK_PREFIX: String = "record-block/"
+
+    /** How far back the past runs are listed and looked for ([recordBlocks]): a week before the stretch asked. */
+    const val RECORD_BLOCKS_BACK_MILLIS: Long = 7L * 86_400_000L
+
+    /** How far ahead [pickedBlocks] looks for a checked occurrence of a pattern: a year and a day. */
+    const val PICKED_PATTERN_REACH_MILLIS: Long = 366L * 86_400_000L
+
+    /** How far ahead [pickedBlocks] walks the screen breaks for a checked one: a month and a day (the walk is not free). */
+    const val PATTERN_BREAK_REACH_MILLIS: Long = 31L * 86_400_000L
 
     /**
      * `docs/scheduler/calendar_requirements.md`: *"When a user edits an interval of an element, it becomes outlined in
@@ -11253,6 +11357,13 @@ object SearchDomain {
         if (block.id.startsWith(BLOCK_TIMER_PREFIX)) {
             return calendarRingMoveIntent(state, block.id.removePrefix(BLOCK_TIMER_PREFIX), true, block.startMillis, startMillis, nowMillis, timeZone)
         }
+        recordOf(block)?.let { (taskId, start, end) ->
+            // A past run of the task: the user's block at the span asked (as the calendar's drag of it makes it).
+            val task = state.tasks[taskId] ?: return null
+            if (task.record.none { it.startEpochMillis == start && it.endEpochMillis == end }) return null
+            if (startMillis == start && endMillis == end) return null
+            return SchedulerIntent.PinRecordAsPanel(taskId, start, end, taskId, task.title, startMillis, endMillis, SchedulerDomain.pinsAfterHandPlacement(PanelPins()))
+        }
         if (block.derivedKind != null) {
             // A night of the schedule (or its period before bed): it leaves the schedule and is the user's period.
             if (endMillis <= startMillis || (startMillis == block.startMillis && endMillis == block.endMillis)) return null
@@ -11307,6 +11418,18 @@ object SearchDomain {
      */
     fun blockAdoptIntent(state: SchedulerState, block: CalendarBlock): SchedulerIntent? {
         if (state.panels.any { it.id == block.id }) return null
+        breakOf(block)?.let { (kind, start, end) ->
+            // A screen break the line banked or its walk lays: a break of that kind the user placed there.
+            return SchedulerIntent.AddRestrictivePeriod(kind, start, end)
+        }
+        recordOf(block)?.let { (taskId, start, end) ->
+            // A past run of the task (its record): the user's block there, the same span (as a drag of it makes it).
+            val task = state.tasks[taskId] ?: return null
+            if (task.record.none { it.startEpochMillis == start && it.endEpochMillis == end }) return null
+            return SchedulerIntent.PinRecordAsPanel(
+                taskId, start, end, taskId, task.title, start, end, SchedulerDomain.pinsAfterHandPlacement(org.example.project.scheduler.model.PanelPins()),
+            )
+        }
         val kind = block.derivedKind ?: return null
         return SchedulerIntent.PlaceDerivedPeriod(kind, block.startMillis, block.endMillis, block.startMillis, block.endMillis)
     }

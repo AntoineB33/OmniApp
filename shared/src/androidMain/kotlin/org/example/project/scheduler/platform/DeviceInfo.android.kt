@@ -40,6 +40,10 @@ object AndroidUnlockTracker {
         private set
     private var installed = false
 
+    /** The application context, for the lock history ([deviceLockedIntervals]); set by [install]. */
+    @Volatile var appContext: Context? = null
+        private set
+
     /** Invoked (on the main thread) after every unlock/lock flip. */
     @Volatile var onChanged: (() -> Unit)? = null
 
@@ -48,6 +52,7 @@ object AndroidUnlockTracker {
         if (installed) return
         installed = true
         val app = context.applicationContext
+        appContext = app
         unlocked = readUnlocked(app)
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)

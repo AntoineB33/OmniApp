@@ -136,9 +136,11 @@ class PanelCategoryTest {
         val s = base.copy(sleep = SleepSchedule(anchorEpochDay = T0 / (24 * HOUR)))
         val nights = SchedulerDomain.sleepPanels(s.sleep, T0, T0 + 3 * 24 * HOUR, tz)
         val night = nights[1]
-        val block = org.example.project.scheduler.domain.SearchDomain.CalendarBlock(
-            night.id, "", "Sleep", night.startEpochMillis, night.endEpochMillis, org.example.project.scheduler.domain.PeriodKinds.SLEEP,
-        )
+        // As the Search window finds it: a checked night of the "sleep" element added to it, a day ahead.
+        val search = org.example.project.scheduler.domain.SearchDomain
+        val added = search.resolve(s, listOf("RestrictivePeriod/" + org.example.project.scheduler.domain.PeriodKinds.SLEEP))
+        val block = search.pickedBlocks(s, added, setOf(night.id), T0, tz).single()
+        assertEquals(night.startEpochMillis to night.endEpochMillis, block.startMillis to block.endMillis)
         val adopt = assertNotNull(org.example.project.scheduler.domain.SearchDomain.blockAdoptIntent(s, block))
         val given = SchedulerReducer.reduce(s, SchedulerIntent.SetPanelsCategory(emptyList(), category, on = true, adopt = listOf(adopt)))
         val period = given.panels.single { it.isRestrictivePeriod && it.startEpochMillis == night.startEpochMillis && it.endEpochMillis == night.endEpochMillis }
@@ -168,4 +170,56 @@ class PanelCategoryTest {
         assertTrue(given.panels.single { it.id == "mine" }.categoryIds.isEmpty(), "the pattern itself carries no category")
         assertEquals(s.panels, SchedulerReducer.reduce(given, SchedulerIntent.Undo).panels, "one edit, one Ctrl+Z: back in its pattern")
     }
+
+    /** A past run of a task (its record): it becomes the user's block over the same span, carrying the category. */
+    @Test
+    fun a_past_run_can_be_given_a_category() {
+        val (base, category) = account()
+        val a = base.tasks.values.first { it.title == "A" }.id
+        val run = org.example.project.scheduler.model.TaskTimeRange(T0 - 3 * HOUR, T0 - 2 * HOUR)
+        val s = base.copy(tasks = base.tasks + (a to base.tasks[a]!!.copy(record = listOf(run))))
+        val search = org.example.project.scheduler.domain.SearchDomain
+        val added = search.resolve(s, listOf("Task/" + a.value))
+        val block = search.recordBlocks(s, search.blockOwners(added).toSet(), T0 - day(), T0).single()
+        assertEquals(block, search.pickedBlocks(s, added, setOf(block.id), T0, kotlinx.datetime.TimeZone.UTC).single())
+        val adopt = assertNotNull(search.blockAdoptIntent(s, block))
+        val given = SchedulerReducer.reduce(s, SchedulerIntent.SetPanelsCategory(emptyList(), category, on = true, adopt = listOf(adopt)))
+        val panel = given.panels.single { it.taskId == a && it.startEpochMillis == run.startEpochMillis && it.endEpochMillis == run.endEpochMillis }
+        assertEquals(listOf(category), panel.categoryIds)
+        assertEquals(SchedulerDomain.PanelOutline.User, SchedulerDomain.panelOutline(panel))
+        assertTrue(given.tasks[a]!!.record.isEmpty(), "the run is the block now, not counted twice")
+    }
+
+
+    /** A screen break the calendar draws ahead: it becomes a break the user placed there, carrying the category. */
+    @Test
+    fun a_screen_break_ahead_can_be_given_a_category() {
+        val (base, category) = account()
+        val s = base.copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
+        val tz = kotlinx.datetime.TimeZone.UTC
+        val env = SchedulerDomain.breakEnvironment(s, T0, T0 + day(), tz)
+        val frozen = SchedulerDomain.stepScreenBreaks(s.screenBreaks, null, T0, env.periods, org.example.project.scheduler.domain.DynamicPeriods.MODE_AT_SCREEN).record
+        val search = org.example.project.scheduler.domain.SearchDomain
+        val five = org.example.project.scheduler.domain.PeriodKinds.BREAK_5MIN
+        val added = search.resolve(s, listOf("RestrictivePeriod/$five"))
+        val blocks = search.breakBlocks(s, search.blockOwners(added).toSet(), T0, T0 + 4 * HOUR, T0, tz, frozen)
+        val block = blocks.first()
+        assertEquals(five, search.breakOf(block)!!.first)
+        assertEquals(block, search.pickedBlocks(s, added, setOf(block.id), T0, tz, T0, frozen).single())
+        val adopt = assertNotNull(search.blockAdoptIntent(s, block))
+        val given = SchedulerReducer.reduce(s, SchedulerIntent.SetPanelsCategory(emptyList(), category, on = true, adopt = listOf(adopt)))
+        val period = given.panels.single { it.isRestrictivePeriod && it.restrictiveKind == five && it.startEpochMillis == block.startMillis }
+        assertEquals(block.endMillis, period.endEpochMillis)
+        assertEquals(listOf(category), period.categoryIds)
+        assertEquals(SchedulerDomain.PanelOutline.User, SchedulerDomain.panelOutline(period))
+        // The machine enters the user's break there: the line drawn is the same, that break now the user's panel.
+        fun walk(state: SchedulerState): List<Pair<String, Long>> {
+            val e = SchedulerDomain.breakEnvironment(state, T0, T0 + 4 * HOUR, tz, frozen = frozen)
+            return SchedulerDomain.screenBreakPanels(state.screenBreaks, T0, T0 + 4 * HOUR, e.periods, org.example.project.scheduler.domain.DynamicPeriods.MODE_AT_SCREEN, e.frozen)
+                .map { it.periodKind to it.startEpochMillis }
+        }
+        assertEquals(walk(s) - (five to block.startMillis), walk(given))
+    }
+
+    private fun day() = 24 * HOUR
 }

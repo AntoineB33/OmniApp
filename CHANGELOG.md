@@ -7,6 +7,19 @@ Newest first within each section.
 
 ---
 
+### A past run and a screen break take a category; the phone reads its own lock history — 2026-12-10
+
+`calendar_requirements.md`: *"Any interval of element can be associated with a category."* The Search window's
+"Blocks on the calendar" now also lists a task's past runs (a week back) and the screen breaks the calendar draws;
+given a category, a past run becomes the user's block over the same span (`PinRecordAsPanel`) and a break a break of
+that kind the user placed there (the machine enters it there: the line drawn is unchanged). The "Checked blocks"
+actions found a checked night or repeat occurrence nowhere (they looked without the stretch patterns are listed over):
+`SearchDomain.pickedBlocks`. `PanelCategoryTest`. Still without: an Inactivity band.
+
+R127: *"Info is collected by the app as best as it can, within the limit of each platform."* Android answered "cannot
+tell" for its lock history; the phone keeps its screen and keyguard events (`UsageStatsManager`, API 28+), now read
+once the user grants usage access (asked once, at first launch; `PACKAGE_USAGE_STATS`). `LockEventHistoryTest`.
+
 ### The user's rules hold on the plan they are read on — 2026-12-10
 
 R43: *"The rules hold all at once: a rule reads the line that meets all of them, what the other rules place included"*.

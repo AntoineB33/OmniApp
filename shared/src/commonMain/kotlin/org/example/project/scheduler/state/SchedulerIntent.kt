@@ -1735,8 +1735,9 @@ sealed interface SchedulerIntent {
      * placed, or one the user unpinned, is the user's and pinned from then on. One calendar unit.
      *
      * A later occurrence of a repeating block named in [panelIds] is taken out of its pattern where it stands, in the
-     * same unit. [adopt]: the nights a rule lays that the state holds no panel of — a night of the Sleep schedule, its
-     * hour before bed ([PlaceDerivedPeriod] over its own span, as a drag of it does); the period that takes its place is
+     * same unit. [adopt]: the intervals the state holds no panel of — a night of the Sleep schedule, its
+     * hour before bed ([PlaceDerivedPeriod] over its own span, as a drag of it does), a past run ([PinRecordAsPanel], same
+     * span); the panel that takes its place is
      * given the category too. A unit for each, then the category's.
      */
     data class SetPanelsCategory(

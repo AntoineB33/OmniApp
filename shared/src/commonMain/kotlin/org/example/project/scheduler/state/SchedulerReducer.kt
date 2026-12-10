@@ -3913,7 +3913,7 @@ object SchedulerReducer {
             var adopted = state
             val ids = intent.panelIds.toMutableList()
             for (move in intent.adopt) {
-                if (move !is SchedulerIntent.PlaceDerivedPeriod) continue
+                if (move !is SchedulerIntent.PlaceDerivedPeriod && move !is SchedulerIntent.PinRecordAsPanel && move !is SchedulerIntent.AddRestrictivePeriod) continue
                 val before = adopted.panels.mapTo(HashSet()) { it.id }
                 adopted = reduce(adopted, move)
                 ids += adopted.panels.filter { it.id !in before }.map { it.id }

@@ -54,7 +54,14 @@ internal fun CalendarBlocksEditor(
     // occurrences are listed over a stretch from today on, which grows as the list is scrolled to its bottom.
     val patternsFrom = remember { instantOf(today, 0, tz) }
     var patternDays by remember { mutableStateOf(PATTERN_DAYS_STEP) }
-    val blocks = SearchDomain.blocksOfAdded(state, added, tz, patternsFrom, patternsFrom + patternDays * DAY_MILLIS)
+    // (read again when the account or the stretch changes, not at every recomposition: the breaks are a walk of the line)
+    val blocks =
+        remember(state, added, patternDays) {
+            SearchDomain.blocksOfAdded(
+                state, added, tz, patternsFrom, patternsFrom + patternDays * DAY_MILLIS,
+                nowMillis(), org.example.project.scheduler.state.SchedulerReducer.frozenScreenBreaks(),
+            )
+        }
     val endless = blocks.any(SearchDomain::blockIsOfPattern)
     val byId = blocks.associateBy { it.id }
     val checked = config.pickedBlocks.filterTo(LinkedHashSet()) { it in byId }
