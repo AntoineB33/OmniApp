@@ -68,11 +68,11 @@ class EveryCombinationTest {
         }
 
     /**
-     * The moves no write can make — the pairs turn red, said why ([SearchDomain.contextPairsOutcome]): an idle chrono
-     * given "paused" (paused is a chrono that has counted time); a 5-min timer given another's 5 min 20 s elapsed (one that
-     * never goes below zero cannot have run longer than its run).
+     * The moves no write can make — the pairs turn red, said why ([SearchDomain.contextPairsOutcome]): a 5-min timer given
+     * another's 5 min 20 s elapsed (one that never goes below zero cannot have run longer than its run). A run is its start
+     * button's two states since 2026-12-10, running or stopped: an idle chrono given "stopped" is no longer impossible.
      */
-    private val IMPOSSIBLE = setOf("ChronoRun: run", "TimerElapsed: tea")
+    private val IMPOSSIBLE = setOf("TimerElapsed: tea")
 
     @Test
     fun every_element_moved_into_every_pair_of_every_value_holds_it() {

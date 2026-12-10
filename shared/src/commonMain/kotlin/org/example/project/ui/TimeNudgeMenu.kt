@@ -1,6 +1,7 @@
 package org.example.project.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,8 +39,13 @@ internal fun nudgedTimeOfDay(minutes: Int, deltaMinutes: Int): Int = ((minutes +
  * to step from) the right-click opens nothing.
  */
 @Composable
-internal fun TimeNudgeMenu(enabled: Boolean = true, onNudge: (deltaMinutes: Int) -> Unit, field: @Composable () -> Unit) =
-    NudgeMenu(enabled, TIME_NUDGE_MINUTES.map { it * 60_000L }, { delta -> onNudge((delta / 60_000L).toInt()) }, field)
+internal fun TimeNudgeMenu(
+    enabled: Boolean = true,
+    onNudge: (deltaMinutes: Int) -> Unit,
+    /** User 2026-12-10: each step's B ([NudgeMenu]); null: none. */
+    others: NudgeOthers? = null,
+    field: @Composable () -> Unit,
+) = NudgeMenu(enabled, TIME_NUDGE_MINUTES.map { it * 60_000L }, { delta -> onNudge((delta / 60_000L).toInt()) }, others, field)
 
 /**
  * What the right-click menu of a field that holds a LENGTH to the second ("Add to the calendar"'s end, user rule
@@ -73,8 +79,26 @@ internal fun TimeTextNudgeMenu(text: String, onText: (String) -> Unit, field: @C
 
 /** The menu itself, over any steps ([stepsMillis], in the order it lists them); [TimeNudgeMenu]'s rules. */
 @Composable
-internal fun NudgeMenu(enabled: Boolean, stepsMillis: List<Long>, onNudge: (deltaMillis: Long) -> Unit, field: @Composable () -> Unit) {
+internal fun NudgeMenu(
+    enabled: Boolean,
+    stepsMillis: List<Long>,
+    onNudge: (deltaMillis: Long) -> Unit,
+    /**
+     * User 2026-12-10 (*"the user right-clicks on the minute field of the countdown, finds the row to add 1 minute, clicks
+     * on B on this row, which displays an element selector row below"*): each step's B, where the field stands on elements
+     * a step can be given to; null: none (a form's field, kept by its window until it saves, or one for the account).
+     */
+    others: NudgeOthers? = null,
+    field: @Composable () -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
+    // The step whose B is shown, and the elements its selector holds — the field's own first.
+    var shownFor by remember { mutableStateOf<Long?>(null) }
+    var keys by remember(others?.ownKeys) { mutableStateOf(others?.ownKeys.orEmpty()) }
+    val problem = if (others != null && shownFor != null) {
+        val chosen = remember(keys, others.state) { org.example.project.scheduler.domain.SearchDomain.resolve(others.state, keys, { emptyMap() }) }
+        org.example.project.scheduler.domain.SearchDomain.selectorProblem(others.kind, others.label, chosen)
+    } else null
     Box(
         Modifier.pointerInput(enabled) {
             awaitPointerEventScope {
@@ -94,7 +118,32 @@ internal fun NudgeMenu(enabled: Boolean, stepsMillis: List<Long>, onNudge: (delt
         ActionMenu("NudgeMenu",
             open = open,
             onDismiss = { open = false },
-            actions = stepsMillis.map { delta -> MenuAction(nudgeLabel(delta), keepsOpen = true, id = "time steps") { onNudge(delta) } },
+            actions = stepsMillis.flatMap { delta ->
+                val shown = others != null && shownFor == delta
+                // Its B shown: the step acts on every element of its selector (user 2026-12-10), nothing while it is red.
+                val step = MenuAction(
+                    nudgeLabel(delta),
+                    enabled = !(shown && problem != null),
+                    keepsOpen = true,
+                    id = "time steps",
+                    trailing = others?.let { { OnOthersButton(shown) { shownFor = if (shown) null else delta } } },
+                ) { if (shown && others != null) others.apply(keys, delta) else onNudge(delta) }
+                if (!shown || others == null) listOf(step)
+                else listOf(
+                    step,
+                    MenuAction(
+                        org.example.project.scheduler.domain.SearchDomain.SELECTOR_ROW_TITLE,
+                        keepsOpen = true,
+                        id = "time steps",
+                        trailing = {
+                            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                problem?.let { SelectorWarning(it) }
+                                ElementSelectorField(others.state, keys, { keys = it }, "nudge:" + others.label + ":" + delta, Modifier.width(MENU_FIELD_WIDTH))
+                            }
+                        },
+                    ) {},
+                )
+            },
         )
     }
 }

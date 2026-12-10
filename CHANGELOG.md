@@ -7,6 +7,30 @@ Newest first within each section.
 
 ---
 
+### B: an action for several elements at once; a run is two values — 2026-12-10
+
+User: *"If the user wants to do an action for several elements at once, but it is not a value, a button B will show a
+single element selector as a child of the action row … If a row has several B buttons, for example the countdown row of a
+timer which can have a resume and a reset button, the rows don't appear as children of the row, but in a pop-up window …
+The start button is a two state button, so the possible values should be only two."* Then: *"the value changer applies to
+all the rows selected"*, *"the value changer row appears also in the pop-up window"*, *"the three states variable is
+computed from two variables (the start and reset button)"*, *"I mean every action rows that do actions"*, *"when the user
+selects impossible elements, the action parent gets red with messages"*.
+
+- **Every action row that does something carries B** (`SearchDomain.SELECTOR_ACTIONS`: commands, forms adding a rule,
+  parents and categories, duplicates, deletes): its "elements" row under it, the row's own elements first; the row's own
+  control then acts on all of them. One of another kind: the row is red, its bubble says why, nothing is done
+  (`selectorProblem`).
+- **A run's value is its start button's: running or stopped** (it was idle, running or paused). Idle and paused are told
+  apart by the reset button, an action. The countdown row's start and reset buttons, and a chrono's, each carry a B
+  opening a pop-up: the start button's pairs (two values), the reset button's "elements" row and a "Reset" row acting on
+  them (`RunButtonB`, `BPopupButton`). The countdown row's B at its end is gone; Elapsed and Ends keep theirs. "An idle
+  chrono given paused" (a red pair) can no longer happen.
+- **A menu's step carries B** where its field stands in an actions section: a timer's countdown and elapsed fields, an
+  alarm's time (`NudgeMenu`'s `others`). Its "elements" row is listed under the step, which then moves each of them.
+- Guards: `ElementSelectorTest`, `ElementSelectorSceneTest`; `ActionContextsTest`, `EveryCombinationTest` updated. View
+  state only: no stored shape changed, no migration.
+
 ### Each window a row per field, entry or part — 2026-12-10
 
 User *"split them"*: a window is no longer one row holding all of it. Categories (a row per category, then "Add a

@@ -1,0 +1,219 @@
+package org.example.project
+
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import org.example.project.scheduler.domain.SearchDomain
+import org.example.project.scheduler.domain.SearchDomain.Kind
+import org.example.project.scheduler.model.TimerEntry
+import org.example.project.scheduler.state.SchedulerIntent
+import org.example.project.scheduler.state.SchedulerState
+import org.example.project.ui.AddedActionHandlers
+import org.example.project.ui.AlarmWindow
+import org.example.project.ui.AlarmWindowSubject
+import org.example.project.ui.ArrowSearches
+import org.example.project.ui.LocalArrowOwner
+import org.example.project.ui.LocalArrowRoot
+import org.example.project.ui.LocalArrowSearches
+import org.example.project.ui.LocalRunButtonB
+import org.example.project.ui.LocalSelectorContext
+import org.example.project.ui.RunButton
+import org.example.project.ui.RunPart
+import org.example.project.ui.SearchRowOpeners
+import org.example.project.ui.SearchSplits
+import org.example.project.ui.SearchWindow
+import org.example.project.ui.SelectorContext
+
+/**
+ * User rule 2026-12-10, drawn and pressed: B of an action row that does something shows its "elements" row under it; B of a
+ * menu's step shows it under the step, which then acts on the selector's elements; the countdown row's two Bs open pop-ups —
+ * the start button's its pairs (two values), the reset button's its "elements" row and the "Reset" row.
+ */
+@OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
+class ElementSelectorSceneTest {
+
+    /** A scene, pressed by text: [click] a text's middle, [rightClick] a node, [texts] what is drawn. */
+    private class Scene(val scene: ImageComposeScene) {
+        var time = 0L
+        fun frames() = repeat(8) { onEdt { time += 16L; scene.render(time * 1_000_000L) } }
+        fun nodes(): List<SemanticsNode> = onEdt { scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) } }
+        fun texts(): List<String> = nodes().flatMap { n ->
+            n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + listOfNotNull(n.config.getOrNull(SemanticsProperties.EditableText)?.text)
+        }
+        fun node(text: String, last: Boolean = false): SemanticsNode {
+            val found = nodes().filter { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == text } }
+            check(found.isNotEmpty()) { "no \"$text\" in ${texts()}" }
+            return if (last) found.last() else found.first()
+        }
+        fun press(at: Offset, secondary: Boolean = false) {
+            onEdt {
+                scene.sendPointerEvent(PointerEventType.Move, at, timeMillis = ++time)
+                scene.sendPointerEvent(
+                    PointerEventType.Press, at, timeMillis = ++time,
+                    buttons = PointerButtons(isPrimaryPressed = !secondary, isSecondaryPressed = secondary),
+                    button = if (secondary) PointerButton.Secondary else PointerButton.Primary,
+                )
+                scene.sendPointerEvent(PointerEventType.Release, at, timeMillis = ++time, buttons = PointerButtons(), button = if (secondary) PointerButton.Secondary else PointerButton.Primary)
+            }
+            frames()
+        }
+        fun click(text: String, last: Boolean = false) = press(node(text, last).boundsInWindow.center)
+    }
+
+    private fun <T> inScene(width: Int, height: Int, content: @Composable () -> Unit, test: Scene.() -> T): T {
+        val scene = onEdt { ImageComposeScene(width, height, density = Density(1f)) { MaterialTheme { content() } } }
+        return try {
+            Scene(scene).apply { frames() }.test()
+        } finally {
+            onEdt { scene.close() }
+        }
+    }
+
+    @Test
+    fun b_of_a_countdown_step_shows_its_selector_and_the_step_acts_on_its_elements() {
+        val timer = TimerEntry(id = "t", label = "tea", durationSeconds = 600)
+        val state = SchedulerState.empty().copy(timers = listOf(timer))
+        val written = mutableListOf<SchedulerIntent>()
+        val nudgedByOwnField = mutableListOf<Long>()
+        inScene(900, 900, {
+            CompositionLocalProvider(LocalSelectorContext provides SelectorContext(state, { written += it }, { 1_000_000L })) {
+                AlarmWindow(
+                    alarms = emptyList(), onChange = { _, _ -> },
+                    timers = listOf(timer), onTimersChange = { _, _ -> },
+                    onStartTimer = {}, onPauseTimer = {}, onResetTimer = {},
+                    onSetTimerCountdownField = { _, _, _, _ -> }, onNudgeTimerRemaining = { _, d -> nudgedByOwnField += d },
+                    nowMillis = { 1_000_000L }, onDismiss = {}, onUndo = {}, onRedo = {},
+                    embeddedSubjects = setOf(AlarmWindowSubject("t", AlarmWindowSubject.Kind.Timer)),
+                    embeddedRunOnly = true,
+                    embeddedPart = RunPart.Countdown,
+                )
+            }
+        }) {
+            val minutes = nodes().first { it.config.getOrNull(SemanticsProperties.EditableText)?.text == "10" }
+            press(minutes.boundsInWindow.center, secondary = true)
+            val menu = texts()
+            assertTrue("+1 min" in menu && SearchDomain.ON_OTHERS_LABEL in menu, "each step carries B: $menu")
+            assertTrue(SearchDomain.SELECTOR_ROW_TITLE !in menu, "no selector before B: $menu")
+            // B of "+1 min": the selector row under it, holding the field's own timer.
+            val steps = nodes().filter { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == SearchDomain.ON_OTHERS_LABEL } }
+            val plusOne = node("+1 min").boundsInWindow.center.y
+            press(steps.minBy { kotlin.math.abs(it.boundsInWindow.center.y - plusOne) }.boundsInWindow.center)
+            val opened = texts()
+            assertTrue(SearchDomain.SELECTOR_ROW_TITLE in opened && "tea" in opened, "the elements row, its timer first: $opened")
+            assertTrue(node(SearchDomain.SELECTOR_ROW_TITLE).boundsInWindow.width > 0f, "its title keeps its room beside the field")
+            // The step now acts on the selector's elements, through the account's intents.
+            click("+1 min")
+            assertEquals(listOf<SchedulerIntent>(SchedulerIntent.NudgeTimerRemaining("t", 60_000L, 1_000_000L)), written)
+            assertEquals(emptyList(), nudgedByOwnField, "not the field's own nudge: its B is shown")
+        }
+    }
+
+    private fun searchWindow(state: SchedulerState, initial: SearchDomain.Config, onIntent: (SchedulerIntent) -> Unit, timerRunPart: @Composable (Set<AlarmWindowSubject>, RunPart) -> Unit): @Composable () -> Unit = {
+        var config by remember { mutableStateOf(initial) }
+        val inside = remember { ArrowSearches(read = { config.inside }, write = { _, next -> config = config.copy(inside = next) }) }
+        var splits by remember { mutableStateOf(SearchSplits(left = 0.3f, topRight = 0.8f)) }
+        CompositionLocalProvider(LocalArrowSearches provides inside, LocalArrowOwner provides "Search", LocalArrowRoot provides "Search") {
+            SearchWindow(
+                state = state,
+                openers = SearchRowOpeners(onOpenTaskEdit = {}, onOpenCategory = {}, onOpenPeriodKind = {}, onEditAlarmOrTimer = {}, onEditReminder = {}),
+                onStartTaskNow = {}, onGoToTaskTree = { _, _ -> }, onDeepCopyCell = {},
+                actionHandlers = AddedActionHandlers(
+                    onStartNow = {}, onEdit = {}, onGoToTaskTree = {}, onDeepCopyCell = {}, onOpenResilienceSearch = {},
+                    onOpenKindSearch = {}, timerRun = { _, _ -> }, timerRunPart = timerRunPart, reminderEditor = {}, onCreate = {},
+                    onDuplicate = { _, _ -> emptyList() }, onPlaceOnCalendar = {},
+                ),
+                onIntent = onIntent, onDismiss = {},
+                config = config, onConfigChange = { config = it },
+                splits = splits, onSplitsChange = { splits = it },
+                initialSize = Size(1600f, 1600f),
+            )
+        }
+    }
+
+    @Test
+    fun b_of_an_action_row_shows_its_elements_row_under_it() {
+        val state = SchedulerState.empty().copy(timers = listOf(TimerEntry(id = "t", label = "tea")))
+        val config = SearchDomain.Config(kinds = setOf(Kind.Timer), added = listOf("Timer/t"), actionsExpanded = true)
+        inScene(1600, 1600, searchWindow(state, config, {}) { _, _ -> }) {
+            assertTrue(SearchDomain.ON_OTHERS_LABEL in texts(), "an action row that does something carries B: ${texts()}")
+            click(SearchDomain.ON_OTHERS_LABEL)
+            val shown = texts()
+            assertTrue(SearchDomain.SELECTOR_ROW_TITLE in shown && SearchDomain.ON_OTHERS_HIDE_LABEL in shown, "its elements row: $shown")
+            assertTrue("tea" in shown, "the row's own element first: $shown")
+            assertTrue(node(SearchDomain.SELECTOR_ROW_TITLE).boundsInWindow.width > 0f, "its title keeps its room beside the field")
+            click(SearchDomain.ON_OTHERS_HIDE_LABEL)
+            assertTrue(SearchDomain.SELECTOR_ROW_TITLE !in texts(), "hidden again: ${texts()}")
+        }
+    }
+
+    @Test
+    fun the_countdown_s_two_b_open_pop_ups() {
+        val paused = TimerEntry(id = "t", label = "tea", remainingMillis = 60_000L)
+        val state = SchedulerState.empty().copy(timers = listOf(paused, TimerEntry(id = "u", label = "eggs", endsAtMillis = 9_000_000_000_000L)))
+        val written = mutableListOf<SchedulerIntent>()
+        val base = SearchDomain.Config(kinds = setOf(Kind.Timer), added = listOf("Timer/t"), actionsExpanded = true)
+        val added = SearchDomain.resolve(state, listOf("Timer/t"), { emptyMap() })
+        val sections = SearchDomain.actionsFor(SearchDomain.addedActions(base.actionQuery, Kind.entries.toSet(), SearchDomain.actionKindsOf(added)), added)
+        val run = SearchDomain.actionListRows(SearchDomain.shownActionGroups(sections, added, base, org.example.project.claudelogs.ClaudeLogCatalog.EMPTY), base, expandAll = true)
+            .first { it.action == SearchDomain.AddedAction.TimerRun }
+        val config = base.copy(toggledActionRows = setOf(run.id))
+        inScene(1600, 1600, searchWindow(state, config, { written += it }) { _, part ->
+            Row {
+                Text("part " + part.name)
+                LocalRunButtonB.current?.invoke(RunButton.Start)
+                LocalRunButtonB.current?.invoke(RunButton.Reset)
+            }
+        }) {
+            // The reset button's B: its elements row and the Reset row acting on them.
+            val countdown = node("part Countdown").boundsInWindow.center.y
+            val resetB = nodes().filter { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == SearchDomain.ON_OTHERS_LABEL } }
+                .minBy { kotlin.math.abs(it.boundsInWindow.center.y - countdown) }
+            press(resetB.boundsInWindow.center)
+            val popup = texts()
+            assertTrue(SearchDomain.SELECTOR_ROW_TITLE in popup && popup.count { it == "Reset" } >= 2, "the elements row and the Reset row: $popup")
+            assertTrue(node(SearchDomain.SELECTOR_ROW_TITLE).boundsInWindow.width > 0f, "its title keeps its room beside the field")
+            click("Reset", last = true)
+            assertEquals(listOf<SchedulerIntent>(SchedulerIntent.ResetTimer("t")), written.filter { it !is SchedulerIntent.SelectInWindow }, "the Reset row resets its elements")
+        }
+        written.clear()
+        inScene(1600, 1600, searchWindow(state, config, { written += it }) { _, part ->
+            Row {
+                Text("part " + part.name)
+                LocalRunButtonB.current?.invoke(RunButton.Start)
+                LocalRunButtonB.current?.invoke(RunButton.Reset)
+            }
+        }) {
+            // The start button's B: the pairs of its two values, tea stopped, eggs running.
+            val countdown = node("part Countdown").boundsInWindow.center.y
+            val startB = nodes().filter { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "every element's value" } }
+                .minBy { kotlin.math.abs(it.boundsInWindow.center.y - countdown) }
+            press(startB.boundsInWindow.center)
+            val popup = texts()
+            assertTrue("tea" in popup && "eggs" in popup && "a new pair" in popup, "its pairs and the +: $popup")
+            assertTrue(SearchDomain.RUN_RUNNING in popup && SearchDomain.RUN_STOPPED in popup, "two values: $popup")
+            assertTrue("idle" !in popup && "paused" !in popup, "no third value: $popup")
+        }
+    }
+}

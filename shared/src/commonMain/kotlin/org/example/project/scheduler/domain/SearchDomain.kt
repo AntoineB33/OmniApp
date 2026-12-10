@@ -6865,6 +6865,83 @@ object SearchDomain {
         ) + CLAUDE_ENTRY_ACTIONS
     }
 
+    /**
+     * User rule 2026-12-10 (*"If the user wants to do an action for several elements at once, but it is not a value, a
+     * button B will show a single element selector as a child of the action row"*; *"I mean every action rows that do
+     * actions"*): **the action rows that do something to their elements** — a command, a form adding a rule over them, a
+     * change of their parents or categories, a duplicate, a delete. Their row carries B ([hasElementSelector]): its selector
+     * row lists the elements the row's own control then acts on, the row's own first. Never a value ([hasValuePairs]: its
+     * pairs are its B), never "New" (it makes an element, acts on none), never what is one for the account.
+     */
+    val SELECTOR_ACTIONS: Set<AddedAction> by lazy {
+        AddedAction.entries.filterTo(HashSet()) { it.label == "Duplicate" || it.label == "Delete" } + setOf(
+            AddedAction.TaskEdit, AddedAction.TaskGoToTree, AddedAction.TaskGoToCalendar, AddedAction.PeriodTaskSearch,
+            AddedAction.WorkplaceApply, AddedAction.MdAskClaude, AddedAction.TaskDefaultSubtree, AddedAction.TaskAddUnder,
+            AddedAction.ShortcutWindow, AddedAction.CategoryAddRule, AddedAction.TaskStartNow,
+            AddedAction.TaskTimeTotal, AddedAction.TaskGoal, AddedAction.CategoryTimeTotal, AddedAction.CategoryGoal,
+            AddedAction.ElementAddParent, AddedAction.ElementRemoveParent, AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory,
+            AddedAction.TaskAddCategory, AddedAction.TaskRemoveCategory, AddedAction.TaskAddCategoryUnder, AddedAction.TaskRemoveCategoryUnder,
+            AddedAction.TaskCopyIds, AddedAction.TaskCollapseSubtrees, AddedAction.TaskAddDefaultSubtree, AddedAction.TaskDeepCopy,
+            AddedAction.AlarmTimeNow, AddedAction.ReminderTimeNow, AddedAction.TaskRelationKeep, AddedAction.TaskRelationDrop,
+            AddedAction.PlaceOnCalendar,
+        )
+    }
+
+    /** **Whether the row of [action] carries B, the element selector** ([SELECTOR_ACTIONS]); a value's B is its pairs. */
+    fun hasElementSelector(action: AddedAction): Boolean = action in SELECTOR_ACTIONS
+
+    /**
+     * User 2026-12-10 (*"when the user selects impossible elements, the action parent gets red with messages"*): **what is
+     * wrong with the elements [chosen] in the selector of [action]** — one of another kind than the action's — as the pairs
+     * say theirs ([PairsOutcome.Problem]: the warning beside the red row, why in its bubble); null: nothing, the action acts
+     * on them all. An action about any element ([AddedAction.section] null) takes any.
+     */
+    fun selectorProblem(action: AddedAction, chosen: List<Result>): PairsOutcome.Problem? =
+        selectorProblem(action.section, action.label, chosen)
+
+    /** [selectorProblem] of an action named [label] about the elements of [kind] (any, where null): a run's reset, a menu's step. */
+    fun selectorProblem(kind: Kind?, label: String, chosen: List<Result>): PairsOutcome.Problem? {
+        if (kind == null) return null
+        val wrong = chosen.filter { actionKindOf(it) != kind }
+        if (wrong.isEmpty()) return null
+        val names = wrong.joinToString(", ") { it.name }
+        val warning = "not a ${kind.label}: $names"
+        return PairsOutcome.Problem(
+            warning,
+            "Why: \"$label\" acts on ${kind.plural} alone, and $names ${if (wrong.size == 1) "is not one" else "are not"}. " +
+                "While this row is red, the action does nothing: take them out of its elements (its \"$SELECTOR_ROW_TITLE\" row).",
+        )
+    }
+
+    /**
+     * User 2026-12-10: **a run's start button given to the elements [keys]** — [running]: each timer or chrono not running
+     * started (or resumed); else each running one paused. The value a pair of the start button's B gives.
+     */
+    fun runValueIntents(state: SchedulerState, keys: List<String>, running: Boolean, nowMillis: Long): List<SchedulerIntent> {
+        val ids = keys.toSet()
+        val timers = state.timers.filter { Kind.Timer.name + "/" + it.id in ids && it.running != running }.map { t ->
+            if (running) SchedulerIntent.StartTimer(t.id, nowMillis) else SchedulerIntent.PauseTimer(t.id, nowMillis)
+        }
+        val chronos = state.chronos.filter { Kind.Chrono.name + "/" + it.id in ids && it.running != running }.map { c ->
+            if (running) SchedulerIntent.StartChrono(c.id, nowMillis) else SchedulerIntent.PauseChrono(c.id, nowMillis)
+        }
+        return timers + chronos
+    }
+
+    /** User 2026-12-10: **a run's reset button over the elements [keys]**: each timer or chrono not idle set back to idle. */
+    fun runResetIntents(state: SchedulerState, keys: List<String>): List<SchedulerIntent> {
+        val ids = keys.toSet()
+        return state.timers.filter { Kind.Timer.name + "/" + it.id in ids && !it.idle }.map { SchedulerIntent.ResetTimer(it.id) } +
+            state.chronos.filter { Kind.Chrono.name + "/" + it.id in ids && !it.idle }.map { SchedulerIntent.ResetChrono(it.id) }
+    }
+
+    /** B of an action row that does something ([hasElementSelector]): its words, shown and hidden. */
+    const val ON_OTHERS_LABEL: String = "on other elements"
+    const val ON_OTHERS_HIDE_LABEL: String = "hide its elements"
+
+    /** The title of B's selector row ([hasElementSelector]). */
+    const val SELECTOR_ROW_TITLE: String = "elements"
+
     /** The "Contexts and states" row menu's entry making a pair ([withNewPair]); its id is the menu's "create". */
     const val NEW_PAIR_MENU_LABEL: String = "create a context-state"
 
@@ -7721,19 +7798,37 @@ object SearchDomain {
             AddedAction.WorkplaceOsChoice -> state.workplaceSetups.firstOrNull { it.id == id }?.os
             AddedAction.WorkplaceWindows -> state.workplaceSetups.firstOrNull { it.id == id }?.windows
             AddedAction.MdAssociated -> state.mdElements.firstOrNull { it.id == id && row.kind == Kind.Md }?.of?.toSet()
-            // User 2026-12-09 (*"run every timer created earlier that day"*): a run is chosen — idle, running or paused; only its
-            // count moves by itself, and that is no value to give.
-            AddedAction.TimerRun -> timer()?.let { runPhase(it.running, it.paused) }
+            // User 2026-12-10 (*"The start button is a two state button, so the possible values should be only two"*; *"the
+            // three states variable is computed from two variables (the start and reset button)"*): the value is the start
+            // button's, running or stopped. Idle or paused is the reset button's, an action ([SELECTOR_ACTIONS]' way).
+            AddedAction.TimerRun -> timer()?.let { runValue(it.running) }
             // When it ends (it would end, not running), to the second: two timers ending together share it.
             AddedAction.TimerEnds -> timer()?.let { TimerDomain.endMomentMillis(it, org.example.project.time.SystemAppClock.nowMillis()) / 1000L }
             AddedAction.TimerElapsed -> timer()?.let { TimerDomain.elapsedMillis(it, org.example.project.time.SystemAppClock.nowMillis()) / 1000L }
-            AddedAction.ChronoRun -> state.chronos.firstOrNull { it.id == id }?.let { runPhase(it.running, it.paused) }
+            AddedAction.ChronoRun -> state.chronos.firstOrNull { it.id == id }?.let { runValue(it.running) }
             else -> null
         }
     }
 
-    /** What a run holds as a value ([ownActionState]): "running", "paused" or "idle". */
-    private fun runPhase(running: Boolean, paused: Boolean): String = if (running) "running" else if (paused) "paused" else "idle"
+    /**
+     * What a run holds as a value ([ownActionState]): its start button's two states, [RUN_RUNNING] or [RUN_STOPPED] (user
+     * 2026-12-10). Idle and paused are both stopped: telling them apart is the reset button's, an action.
+     */
+    private fun runValue(running: Boolean): String = if (running) RUN_RUNNING else RUN_STOPPED
+
+    /** The two values of a run ([runValue]). */
+    const val RUN_RUNNING: String = "running"
+    const val RUN_STOPPED: String = "stopped"
+
+    /**
+     * **What a pair's row says of the value its elements share**: [actionValueText], but a run's two states ([runValue]) —
+     * "paused, 5:00 left" said of a pair of stopped timers would name one of them.
+     */
+    fun pairValueText(state: SchedulerState, action: AddedAction, row: Result): String? =
+        when (action) {
+            AddedAction.TimerRun, AddedAction.ChronoRun -> ownActionState(state, action, row) as? String
+            else -> actionValueText(state, action, row)
+        }
 
     /** The tasks that count [taskId] towards their fulfilment, each with its fraction: what "Fulfilled by" holds for it. */
     private fun fulfilledByOf(state: SchedulerState, taskId: TaskId): Map<TaskId, Double> =
@@ -8007,32 +8102,26 @@ object SearchDomain {
                     if (delta == 0L) null else StateWrite(to, AddedCommand.Raw(SchedulerIntent.NudgeTimerRemaining(target.id, delta, now)))
                 }
             }
-            // A run's phase, through the intents its own buttons write; paused from idle is a start then a pause.
+            // The start button's two states (user 2026-12-10), through the intents it writes: running starts or resumes one
+            // stopped; stopped pauses one running and leaves an idle one idle.
             AddedAction.TimerRun -> timer?.let { t ->
-                val phase = runPhase(t.running, t.paused)
                 val now = org.example.project.time.SystemAppClock.nowMillis()
-                state.timers.filter { it.id in ids().toSet() }.flatMap { target ->
-                    val start = SchedulerIntent.StartTimer(target.id, now)
-                    val pause = SchedulerIntent.PauseTimer(target.id, now)
-                    when (phase) {
-                        "running" -> listOfNotNull(start.takeIf { !target.running })
-                        "paused" -> if (target.running) listOf(pause) else if (target.idle) listOf(start, pause) else emptyList()
-                        else -> listOfNotNull(SchedulerIntent.ResetTimer(target.id).takeIf { !target.idle })
-                    }.map { StateWrite(to, AddedCommand.Raw(it)) }
+                state.timers.filter { it.id in ids().toSet() }.mapNotNull { target ->
+                    when {
+                        t.running && !target.running -> SchedulerIntent.StartTimer(target.id, now)
+                        !t.running && target.running -> SchedulerIntent.PauseTimer(target.id, now)
+                        else -> null
+                    }?.let { StateWrite(to, AddedCommand.Raw(it)) }
                 }
             }
             AddedAction.ChronoRun -> state.chronos.firstOrNull { it.id == id }?.let { c ->
-                val phase = runPhase(c.running, c.paused)
                 val now = org.example.project.time.SystemAppClock.nowMillis()
-                state.chronos.filter { it.id in ids().toSet() }.flatMap { target ->
-                    val start = SchedulerIntent.StartChrono(target.id, now)
-                    val pause = SchedulerIntent.PauseChrono(target.id, now)
-                    when (phase) {
-                        "running" -> listOfNotNull(start.takeIf { !target.running })
-                        // A chrono paused at 0:00 is idle: an idle one cannot be given "paused" — said red, never written as nothing.
-                        "paused" -> if (target.idle) return null else listOfNotNull(pause.takeIf { target.running })
-                        else -> listOfNotNull(SchedulerIntent.ResetChrono(target.id).takeIf { !target.idle })
-                    }.map { StateWrite(to, AddedCommand.Raw(it)) }
+                state.chronos.filter { it.id in ids().toSet() }.mapNotNull { target ->
+                    when {
+                        c.running && !target.running -> SchedulerIntent.StartChrono(target.id, now)
+                        !c.running && target.running -> SchedulerIntent.PauseChrono(target.id, now)
+                        else -> null
+                    }?.let { StateWrite(to, AddedCommand.Raw(it)) }
                 }
             }
             // Its notes: each target is associated with the notes [from] is, and with no other.

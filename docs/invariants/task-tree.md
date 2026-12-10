@@ -1730,7 +1730,7 @@ suggestions before it was ever entered.
     (`actionStateWrites`) — name, title, inputs, fulfilment and "Fulfilled by", a category's "progress only on", a period's
     notices and timeline switch, a workplace's title, OS and windows, a note's "Associated with" included — **or is named in
     `SearchDomain.NO_VALUE_ACTIONS` with why**: a command; "Start now" (it reads whether it can act); a form adding a rule
-    of the user's (a total of time, a goal); what moves by itself (a quota's progress — a timer's or chrono's **run** is a value: idle, running or paused, given through its own start, pause and reset); the element's place in the tree and its
+    of the user's (a total of time, a goal); what moves by itself (a quota's progress — a timer's or chrono's **run** is a value: its start button's two states, running or stopped — user 2026-12-10, *"The start button is a two state button"*; idle or paused is the reset button's, an action); the element's place in the tree and its
     relations to siblings (children, paths, relative priority, weights); what each place of a task holds (task cell
     categories); a chord (two shortcuts cannot share one); what is one for the account (the sleep schedule, the period
     combinations, the calendar's switches, a new task's defaults); what was recorded (history); a list of pairs itself. A
@@ -1751,17 +1751,40 @@ suggestions before it was ever entered.
     then holds the rows OPENED), and its elements' names drawn as many whole as fit, then "and N more"
     (`SearchDomain.namesOnOneLine`, `NamesOnOneLine` measuring; every name stays in the context field and the deep copy).
     **A timer's "Run" is three rows** (user 2026-12-09, *"the row is on 3 lines when it could be 3 rows instead"*):
-    Countdown (its buttons, the phase's pairs, `TimerRun`), Elapsed (`TimerElapsed`) and Ends (`TimerEnds`) — the two in
+    Countdown (its buttons, `TimerRun`), Elapsed (`TimerElapsed`) and Ends (`TimerEnds`) — the two in
     `PART_ACTIONS`, never listed on their own, given through `NudgeTimerRemaining` — each line drawn by the Alarms window's
-    own `TimerRowEditor` (`RunPart`, its countdown fields one text line tall), each with the button at its end, its
+    own `TimerRowEditor` (`RunPart`, its countdown fields one text line tall), Elapsed and Ends with the button at their
+    end (the countdown's two B stand beside its two buttons, in pop-ups: *B* below), its
     controls staying on the row while its pairs are listed under it (`SubRowSpec.inlineWithRows`). They REPLACE the run's
     three lines in the section (user 2026-12-10); a lateral-menu item made from "Run" still draws the whole run. A pair's
     "states" row acts on that pair's elements alone. A timer that never goes below zero cannot be given an elapsed time
     longer than its run, or an end already past: red, said why. **Every combination is checked, not a sample**
     (`EveryCombinationTest`): every value with pairs, every element moved into every other pair, read back there — or a
-    red row said why (an idle chrono given "paused"). A value read as the scheduler reads it (a task's resilience: its
+    red row said why. A value read as the scheduler reads it (a task's resilience: its
     effective values, not the stored map); an element holding another value with nothing written for it is red, never a
     pair that silently stays.
+  - **B: an action for several elements at once** (user rule 2026-12-10, *"If the user wants to do an action for several
+    elements at once, but it is not a value, a button B will show a single element selector as a child of the action
+    row"*; *"I mean every action rows that do actions"*). **A value's B is its pairs** (above). **An action row that does
+    something carries B** (`SearchDomain.SELECTOR_ACTIONS`, `hasElementSelector`: a command, a form adding a rule over its
+    elements, a change of their parents or categories, a duplicate, a delete — never "New", never a value): pressed, an
+    **"elements" row** is listed under it (`ElementSelectorField`, the pair's "context" field: pop-up window B, the chosen
+    elements in its added elements list), the row's own elements first, and **the row's own control then acts on every
+    element of it** (*"the value changer applies to all the rows selected"*). **One of another kind turns the row red,
+    said why in its bubble, and the row does nothing** (`SearchDomain.selectorProblem`, the pairs' `PairsOutcome.Problem`).
+    **A row with several B shows them in pop-ups, never as children** (*"the countdown row of a timer which can have a
+    resume and a reset button"*; `RunButtonB`, `BPopupButton`, `LocalRunButtonB` read by the timer's and chrono's run
+    editors): the start button's B, its pairs — two values, running or stopped (`SearchDomain.runValueIntents`) — and the
+    reset button's B, its "elements" row and **the "Reset" row acting on them** (*"the value changer row appears also in
+    the pop-up window"*; `runResetIntents`). *"The three states variable is computed from two variables (the start and
+    reset button)"*: idle, paused, running are no value of their own. **A menu's step carries B too** (*"the user
+    right-clicks on the minute field of the countdown, finds the row to add 1 minute, clicks on B on this row, which
+    displays an element selector row below"*; `NudgeMenu`'s `others`, `NudgeOthers`): its "elements" row under it, the
+    step then given to each element of it — a timer's countdown and elapsed fields, an alarm's time — where the field
+    stands in an actions section (`LocalSelectorContext`); a form's field kept by its window until it saves, or one for
+    the account, has none. No B on what a B shows (a pair's rows, the "elements" row). A selector's field is given a width
+    of its own: the row's title keeps its room beside it. View state: shown or not, and the chosen elements, are not kept.
+    `ElementSelectorTest`, `ElementSelectorSceneTest`.
     What is drawn in the section is inside it: its fields' windows are `<window>/actions/field:…`, its own actions
     section `<window>/actions/actions`.
   - **The section is a Search window whose results are actions** (user rule 2026-11-12: *"The action section is

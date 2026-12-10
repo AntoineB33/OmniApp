@@ -67,7 +67,7 @@ class EveryValuePairsTest {
         assertEquals(false, SearchDomain.hasValuePairs(state, AddedAction.TaskEdit, a))
         // What it reads is whether it can act, not a value chosen.
         assertEquals(false, SearchDomain.hasValuePairs(state, AddedAction.TaskStartNow, a))
-        // A run is chosen (user 2026-12-09): idle, running or paused.
+        // A run is chosen (user 2026-12-10): its start button's two states, running or stopped.
         assertEquals(true, SearchDomain.hasValuePairs(state, AddedAction.TimerRun, listOf(timer(state))))
         // About a set as such: the account's sound.
         assertEquals(false, SearchDomain.hasValuePairs(state, AddedAction.SoundVolume, a))

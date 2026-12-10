@@ -448,6 +448,8 @@ private fun AddedActionList(
     val rawIntent = { members: List<SearchDomain.Result> ->
         { intent: SchedulerIntent -> SearchDomain.addedIntents(state, members, SearchDomain.AddedCommand.Raw(intent), nowMillis()).forEach(onIntent) }
     }
+    // This section as its own rows' pairs see it ([ownHost], made from [editor] below): read by the editor as it draws.
+    val ownHostRef = arrayOfNulls<ActionSectionHost>(1)
     // One action over some of its elements, as the section shows it — and what a row under an action draws ([SubRowSpec]).
     val editor: @Composable (SearchDomain.ActionListRow, List<SearchDomain.Result>, String) -> Unit = { row, members, rowId ->
         val action = row.action
@@ -461,7 +463,16 @@ private fun AddedActionList(
             }
             // User rule 2026-11-21: its fields' windows are called by this group's elements — another set, another caller,
             // whose windows open with no added element of this one's ([LocalFieldCaller]).
-            androidx.compose.runtime.CompositionLocalProvider(LocalFieldCaller provides SearchDomain.fieldCallerOf(members.map(SearchDomain::keyOf))) {
+            // User 2026-12-10: a chrono's run holds a start and a reset button, each with its B in a pop-up ([RunButtonB]).
+            val host = ownHostRef[0]
+            val runB: (@Composable (RunButton) -> Unit)? =
+                if (action == SearchDomain.AddedAction.ChronoRun && host != null && row.sub == null) { b ->
+                    RunButtonB(b, host, row, action, SearchDomain.Kind.Chrono, members.map(SearchDomain::keyOf), onIntent, nowMillis)
+                } else LocalRunButtonB.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalFieldCaller provides SearchDomain.fieldCallerOf(members.map(SearchDomain::keyOf)),
+                LocalRunButtonB provides runB,
+            ) {
                 AddedActionEditor(
                     state, action, members, config, onConfigChange, handlers, run, nowMillis,
                     onOpenEach = { onOpenEach(members) }, onClear = { onClear(members) }, titled = false, rowId = rowId,
@@ -477,10 +488,45 @@ private fun AddedActionList(
     val valueRows = HashSet<String>()
     for (row in baseRows) {
         val action = row.action ?: continue
-        if (row.sub == null && action !in SUB_ROW_ACTIONS && SearchDomain.hasValuePairs(state, action, row.group.members)) valueRows += row.id
+        // User 2026-12-10: a chrono's run holds two buttons, each with its B in a pop-up ([RunButtonB]), never one at the row's end.
+        if (row.sub == null && action !in SUB_ROW_ACTIONS && action != SearchDomain.AddedAction.ChronoRun &&
+            SearchDomain.hasValuePairs(state, action, row.group.members)) valueRows += row.id
     }
     // This section as the pairs of one of its own rows see it: a pair's "states" row is drawn by this section's editor.
     val ownHost = ActionSectionHost(state, emptyMap(), editor, outerHost)
+    ownHostRef[0] = ownHost
+    // User rule 2026-12-10 (*"If the user wants to do an action for several elements at once, but it is not a value, a button
+    // B will show a single element selector as a child of the action row"*; *"the value changer applies to all the rows
+    // selected"*): an action row that does something ([SearchDomain.hasElementSelector]) carries B; shown, its "elements" row
+    // under it holds the elements the row's own control then acts on — the row's own first, chosen in the selector's pop-up
+    // window's added elements. One of another kind turns the row red, said why, and the row does nothing
+    // ([SearchDomain.selectorProblem]). View state, as the pairs shown.
+    var shownSelectors by remember { mutableStateOf(emptySet<String>()) }
+    var selections by remember { mutableStateOf(emptyMap<String, List<String>>()) }
+    val selectorRows = HashSet<String>()
+    val actingMembers = HashMap<String, List<SearchDomain.Result>>()
+    val blocked = HashSet<String>()
+    for (row in baseRows) {
+        val action = row.action ?: continue
+        if (row.sub != null || action in SUB_ROW_ACTIONS || row.id in valueRows || !SearchDomain.hasElementSelector(action)) continue
+        selectorRows += row.id
+        if (!row.open || row.id !in shownSelectors) continue
+        val keys = selections[row.id] ?: row.group.members.map(SearchDomain::keyOf)
+        val chosen = SearchDomain.resolve(state, keys, { emptyMap() })
+        val problem = SearchDomain.selectorProblem(action, chosen)
+        if (problem != null) {
+            warnings[row.id] = problem.warning
+            warningInfos[row.id] = problem.explanation
+            blocked += row.id
+        } else actingMembers[row.id] = chosen
+        val rowId = row.id
+        subSpecs[row.id] = listOf(
+            SubRowSpec(
+                "elements", SearchDomain.SELECTOR_ROW_TITLE, ids = keys,
+                content = { ElementSelectorField(state, keys, { next -> selections = selections + (rowId to next) }, "$rowId/elements") },
+            ),
+        )
+    }
     for (row in baseRows) {
         val action = row.action ?: continue
         if (!row.open || row.id !in valueRows || row.id !in shownValues) continue
@@ -544,7 +590,17 @@ private fun AddedActionList(
                                 val add = model?.let { m -> { m.setPairs(SearchDomain.withNewPair(m.pairs)) } }
                                 SubRowSpec(
                                     part.name.lowercase(), part.label,
-                                    content = { handlers.timerRunPart(subject, part) },
+                                    // User 2026-12-10 (*"If a row has several B buttons, for example the countdown row of a
+                                    // timer which can have a resume and a reset button, the rows don't appear as children of
+                                    // the row, but in a pop-up window"*): the countdown's B are after its start and its reset.
+                                    content = {
+                                        if (part != RunPart.Countdown) handlers.timerRunPart(subject, part)
+                                        else androidx.compose.runtime.CompositionLocalProvider(
+                                            LocalRunButtonB provides { b ->
+                                                RunButtonB(b, ownHost, row, SearchDomain.AddedAction.TimerRun, SearchDomain.Kind.Timer, listOf(tKey), onIntent, nowMillis)
+                                            },
+                                        ) { handlers.timerRunPart(subject, part) }
+                                    },
                                     children = model?.let(::contextPairSpecs).orEmpty(),
                                     trailing = if (value == null) null else { {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -560,7 +616,8 @@ private fun AddedActionList(
                             headed(
                                 timer.name, timers.size,
                                 listOf(
-                                    part(RunPart.Countdown, SearchDomain.AddedAction.TimerRun),
+                                    // Its value is its start button's, its B a pop-up beside it ([RunButtonB]), not the row's end.
+                                    part(RunPart.Countdown, null),
                                     part(RunPart.Elapsed, SearchDomain.AddedAction.TimerElapsed),
                                     part(RunPart.Ends, SearchDomain.AddedAction.TimerEnds),
                                 ),
@@ -699,7 +756,12 @@ private fun AddedActionList(
     RegisterEmbeddedSearch(sectionId, "actions", config, open = true, saved = true, set = onConfigChange, parts = splits)
     HighlightsSearch(highlighted) {
       // What is drawn in the section is inside IT: its id names its fields' windows and its own actions section's.
-      androidx.compose.runtime.CompositionLocalProvider(LocalArrowOwner provides sectionId, LocalActionSectionHost provides host) {
+      androidx.compose.runtime.CompositionLocalProvider(
+          LocalArrowOwner provides sectionId,
+          LocalActionSectionHost provides host,
+          // User 2026-12-10: a menu of its rows (a countdown field's steps) has B over the account ([NudgeMenu]).
+          LocalSelectorContext provides SelectorContext(state, onIntent, nowMillis),
+      ) {
         SearchWindow(
             state = state,
             openers = OPTION_OPENERS,
@@ -717,7 +779,11 @@ private fun AddedActionList(
             actionRows = ActionSearchRows(
                 source = source,
                 onToggle = toggle,
-                content = { row -> editor(row, row.group.members, row.id) },
+                // User 2026-12-10: a row whose B is shown acts on its selector's elements; red, on none.
+                content = { row ->
+                    if (row.id in blocked) NoteText("Nothing is done while this row is red.")
+                    else editor(row, actingMembers[row.id] ?: row.group.members, row.id)
+                },
                 // User rule 2026-10-08: while the lateral menu is being customized, a right-click on an action offers "add in
                 // the left-side menu" — the action, with the elements it acts on here ([AddableAction]).
                 wrap = { row, draw ->
@@ -748,6 +814,14 @@ private fun AddedActionList(
                                     // A closed row opens with them: they are listed under its controls.
                                     if (!shown && !row.open) toggle(row.id)
                                 }
+                            }
+                        } }
+                        // User 2026-12-10: B of an action row that does something, showing its "elements" row.
+                        row.id in selectorRows -> { {
+                            val shown = row.id in shownSelectors && row.open
+                            OnOthersButton(shown) {
+                                shownSelectors = if (shown) shownSelectors - row.id else shownSelectors + row.id
+                                if (!shown && !row.open) toggle(row.id)
                             }
                         } }
                         add != null -> { { NewPairButton(add) } }
@@ -819,7 +893,7 @@ internal val LocalActionSectionHost = androidx.compose.runtime.compositionLocalO
  * would find in the action section of A, B or C"*), "no state" for the pair the action is about none of. What the pairs
  * are, for the action row [row] of the section [host].
  */
-private class ContextPairs(
+internal class ContextPairs(
     val host: ActionSectionHost,
     val row: SearchDomain.ActionListRow,
     val action: SearchDomain.AddedAction,
@@ -854,7 +928,7 @@ private class ContextPairs(
 
 /** The pairs of [row]'s action in [host] ([ContextPairs]), kept as the state changes; what B changes is view state. */
 @Composable
-private fun rememberContextPairs(
+internal fun rememberContextPairs(
     host: ActionSectionHost,
     row: SearchDomain.ActionListRow,
     action: SearchDomain.AddedAction,
@@ -1115,7 +1189,7 @@ private fun headed(item: String, count: Int, specs: List<SubRowSpec>, addPair: (
  * again, hides them.
  */
 @Composable
-private fun EveryValueButton(shown: Boolean, onPress: () -> Unit) {
+internal fun EveryValueButton(shown: Boolean, onPress: () -> Unit) {
     Text(
         if (shown) EVERY_VALUE_HIDE_LABEL else EVERY_VALUE_LABEL,
         style = MaterialTheme.typography.bodySmall,
@@ -1126,7 +1200,7 @@ private fun EveryValueButton(shown: Boolean, onPress: () -> Unit) {
 
 /** User 2026-12-09 (*"There should be a bin button for every pair, and a + button to add a new pair"*): the + of a row listing pairs. */
 @Composable
-private fun NewPairButton(onPress: () -> Unit) {
+internal fun NewPairButton(onPress: () -> Unit) {
     InfoHint(text = "A new pair, empty: choose its elements in its \"context\" row.") {
         Text(
             SearchDomain.NEW_PAIR_BUTTON,
@@ -1139,7 +1213,7 @@ private fun NewPairButton(onPress: () -> Unit) {
 
 /** User 2026-12-09: a pair's bin — its elements are in no pair until moved to another (the row says so, red). */
 @Composable
-private fun PairBinButton(onPress: () -> Unit) {
+internal fun PairBinButton(onPress: () -> Unit) {
     InfoHint(text = "Remove this pair. Its elements are then in no pair: move them to another, or the row stays red and nothing is written.") {
         Text(
             SearchDomain.PAIR_BIN_BUTTON,
@@ -1222,7 +1296,7 @@ private fun pairRowSpec(
  * User 2026-11-26: a pair's title — every one of its contexts by name ([SearchDomain.contextPairTitle]); the "no state" pair's
  * every other element of the account, once listed.
  */
-private fun pairNames(pair: SearchDomain.ContextPair, model: ContextPairs): List<String>? {
+internal fun pairNames(pair: SearchDomain.ContextPair, model: ContextPairs): List<String>? {
     if (pair.keys == null && model.listedOthers == null) return null
     val keys = model.keysOf(pair)
     val missing = keys.filter { it !in model.byKey && it !in model.otherNames }
@@ -1237,12 +1311,12 @@ private fun stateSaid(pair: SearchDomain.ContextPair, model: ContextPairs): Stri
     val first = model.valuesOf(pair).firstOrNull { model.kind == null || it.kind == model.kind } ?: return ""
     // User rule 2026-11-27: every state said, through the one funnel ([SearchDomain.actionValueText]) — a list, a time, a
     // text included, not a number alone, so the pair's deep copy carries it.
-    return SearchDomain.actionValueText(model.host.state, model.action, first).orEmpty()
+    return SearchDomain.pairValueText(model.host.state, model.action, first).orEmpty()
 }
 
 /** A pair's "context" row: the field opening pop-up window B, every context in its results, the pair's added. */
 @Composable
-private fun ContextPairContext(model: ContextPairs, index: Int) {
+internal fun ContextPairContext(model: ContextPairs, index: Int) {
     val pair = model.pairs.getOrNull(index) ?: return
     val keys = model.keysOf(pair)
     val fieldId = model.row.id + "/context/" + index
@@ -4215,3 +4289,68 @@ private fun TimerPartRows(timers: List<TimerEntry>, handlers: AddedActionHandler
         }
     }
 }
+
+/**
+ * User 2026-12-10 (*"Clicking B of the resume button shows a pop-up window with the element-value pairs, and clicking B of
+ * the reset button shows a pop-up window with the element selector row for this action"*; *"If instead it opens a pop-up
+ * window, the value changer row appears also in the pop-up window"*): **B of one of a run's two buttons** ([RunButton]),
+ * its rows in a pop-up. The start button's: the pairs of [value] — the start button's two states, running or stopped
+ * ([SearchDomain.pairValueText]) — every element of [kind] gathered by its state, [ownKeys]' pair first, each with its
+ * "context" field, its two values and its bin, the + after them; the same pairs and writes as everywhere
+ * ([rememberContextPairs]). The reset button's: its "elements" row and the "Reset" row acting on them, red where one is no
+ * [kind] ([SearchDomain.selectorProblem]).
+ */
+@Composable
+private fun RunButtonB(
+    button: RunButton,
+    host: ActionSectionHost,
+    row: SearchDomain.ActionListRow,
+    value: SearchDomain.AddedAction,
+    kind: SearchDomain.Kind,
+    ownKeys: List<String>,
+    onIntent: (SchedulerIntent) -> Unit,
+    nowMillis: () -> Long,
+) {
+    val state = host.state
+    when (button) {
+        RunButton.Start -> BPopupButton(EVERY_VALUE_LABEL, "Run: every element's value") {
+            val model = rememberContextPairs(host, row.copy(action = value), value, first = ownKeys.toSet()) { writes ->
+                writes.forEach { w -> SearchDomain.addedIntents(state, w.to, w.command, nowMillis()).forEach(onIntent) }
+            }
+            val pairs = model.pairs.mapIndexedNotNull { index, pair ->
+                if (pair.removed) return@mapIndexedNotNull null
+                val running = model.valuesOf(pair).firstOrNull()
+                    ?.let { SearchDomain.pairValueText(state, value, it) }
+                    ?.let { it == SearchDomain.RUN_RUNNING }
+                BRow("pair$index", SearchDomain.contextPairTitle(pairNames(pair, model).orEmpty()), trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(B_FIELD_WIDTH)) { ContextPairContext(model, index) }
+                        RunValueChips(running) { r -> SearchDomain.runValueIntents(state, model.keysOf(pair), r, nowMillis()).forEach(onIntent) }
+                        PairBinButton { model.setPairs(SearchDomain.withoutPair(model.pairs, index)) }
+                    }
+                })
+            }
+            val warning = model.warning()?.let { said ->
+                BRow("warning", said, trailing = { SelectorWarning(SearchDomain.PairsOutcome.Problem(said, model.warningInfo().orEmpty())) })
+            }
+            listOfNotNull(warning) + pairs + BRow("new", "a new pair", trailing = { NewPairButton { model.setPairs(SearchDomain.withNewPair(model.pairs)) } })
+        }
+        RunButton.Reset -> BPopupButton(SearchDomain.ON_OTHERS_LABEL, "Reset: on other elements") {
+            var keys by remember { mutableStateOf(ownKeys) }
+            val chosen = remember(keys, state) { SearchDomain.resolve(state, keys, { emptyMap() }) }
+            val problem = SearchDomain.selectorProblem(kind, RESET_LABEL, chosen)
+            listOf(
+                BRow("elements", SearchDomain.SELECTOR_ROW_TITLE, trailing = {
+                    ElementSelectorField(state, keys, { keys = it }, row.id + "/reset/" + ownKeys.joinToString(","), Modifier.width(B_FIELD_WIDTH))
+                }),
+                BRow("reset", RESET_LABEL, trailing = {
+                    if (problem != null) SelectorWarning(problem)
+                    else FrameButton(RESET_LABEL) { SearchDomain.runResetIntents(state, keys).forEach(onIntent) }
+                }),
+            )
+        }
+    }
+}
+
+/** A run's reset button's name, its B's "value changer" row ([RunButtonB]). */
+internal const val RESET_LABEL: String = "Reset"

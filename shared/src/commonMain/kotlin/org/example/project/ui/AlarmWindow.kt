@@ -693,6 +693,7 @@ private fun AlarmRowEditor(
                 val time = parseAlarmTime(row.timeText)
                 TimeNudgeMenu(
                     enabled = time != null,
+                    others = alarmNudgeOthers(LocalSelectorContext.current, row.id),
                     onNudge = { delta ->
                         time?.let { onRowChange(row.copy(timeText = formatAlarmTime(nudgedTimeOfDay(it, delta))), null) }
                     },
@@ -1020,11 +1021,13 @@ private fun TimerRowEditor(
                     editable = countdownEditable,
                     running = running,
                     dense = part != null,
+                    others = timerNudgeOthers(LocalSelectorContext.current, entry?.id, "Countdown"),
                 )
             }
             }
             if (running) {
                 TimerActionChip(text = "Pause", onClick = onPause, width = TIMER_RUN_BUTTON_WIDTH)
+                LocalRunButtonB.current?.invoke(RunButton.Start)
             } else {
                 // Resuming and starting are the same button: one continues from what a pause banked, the
                 // other from the full duration, and TimerDomain.started is what tells them apart. A countdown
@@ -1036,6 +1039,7 @@ private fun TimerRowEditor(
                     onClick = onStart,
                     width = TIMER_RUN_BUTTON_WIDTH,
                 )
+                LocalRunButtonB.current?.invoke(RunButton.Start)
             }
             TimerActionChip(
                 text = "Reset",
@@ -1043,6 +1047,7 @@ private fun TimerRowEditor(
                 onClick = onReset,
                 width = TIMER_RESET_BUTTON_WIDTH,
             )
+            LocalRunButtonB.current?.invoke(RunButton.Reset)
         }
         // PRD §18: the seconds, moved WITHOUT stopping the countdown. Typing into the seconds field cannot do
         // that — the digit is itself reading down, so a typed value only sticks if the row stops — which is
@@ -1066,7 +1071,7 @@ private fun TimerRowEditor(
                 // Anomaly 2026-12-10 (*"the right-click menu in the field of the elapsed row of a timer doesn't seem to be a
                 // normal window"*): it opened the text field's own cut/copy menu. Its menu is THE time menu ([NudgeMenu]):
                 // more elapsed is less left, the countdown moved the other way.
-                NudgeMenu(enabled = countdownEditable, stepsMillis = LENGTH_NUDGE_MILLIS, onNudge = { delta -> onNudge(-delta) }) {
+                NudgeMenu(enabled = countdownEditable, stepsMillis = LENGTH_NUDGE_MILLIS, onNudge = { delta -> onNudge(-delta) }, others = timerNudgeOthers(LocalSelectorContext.current, entry?.id, "Elapsed", sign = -1L)) {
                 OutlinedTextField(
                     value = (if (elapsed < 0L) "−" else "") + TimerDomain.formatCountdown(abs(elapsed)),
                     onValueChange = {},
@@ -1174,14 +1179,19 @@ private fun ChronoRowEditor(
         Spacer(Modifier.width(8.dp))
         if (running) {
             TimerActionChip(text = "Pause", onClick = onPause)
+            LocalRunButtonB.current?.invoke(RunButton.Start)
         } else {
             TimerActionChip(text = if (paused) "Resume" else "Start", enabled = entry != null, onClick = onStart)
+            LocalRunButtonB.current?.invoke(RunButton.Start)
         }
         Spacer(Modifier.width(6.dp))
         TimerActionChip(text = "Reset", enabled = running || paused, onClick = onReset)
+        LocalRunButtonB.current?.invoke(RunButton.Reset)
     }
     if (runOnly) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // User 2026-12-10: its buttons and their B wrap to the next line where the room ends, never squeezed inside a word
+        // (as the timer's countdown line, 2026-12-10).
+        androidx.compose.foundation.layout.FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
             if (oneRow) {
                 Text(
                     text = row.label.ifBlank { "Chrono" },
@@ -1328,6 +1338,8 @@ private fun CountdownField(
     running: Boolean,
     /** User 2026-12-10 (*"the countdown has too big vertical paddings"*): one line of a row — the field as tall as its text. */
     dense: Boolean = false,
+    /** User 2026-12-10: each step's B ([NudgeMenu]), where the countdown stands in an actions section. */
+    others: NudgeOthers? = null,
 ) {
     fun padded(value: Int) = value.toString().padStart(pad, '0')
     val own = draft?.takeIf { it.field == field }
@@ -1338,7 +1350,7 @@ private fun CountdownField(
     // Anomaly 2026-12-10 (*"the right-click menu in a field of the countdown of a timer is empty"*): its own copy of the
     // time menu gave entries its context did not name ("Entries, in order": "time steps"), and the menu listed none. It is
     // THE time menu ([NudgeMenu]), in this field's own unit: one funnel, one context.
-    NudgeMenu(enabled = editable, stepsMillis = NUDGE_STEPS.map { it * field.unitMillis }, onNudge = onNudge) {
+    NudgeMenu(enabled = editable, stepsMillis = NUDGE_STEPS.map { it * field.unitMillis }, onNudge = onNudge, others = others) {
         BasicTextField(
             value = shownText.ifBlank { padded(0) },
             onValueChange = { text ->
