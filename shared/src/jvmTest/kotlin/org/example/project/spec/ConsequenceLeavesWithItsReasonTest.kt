@@ -46,4 +46,47 @@ class ConsequenceLeavesWithItsReasonTest {
             java.util.TimeZone.setDefault(zone)
         }
     }
+
+    /**
+     * The same, for any edit: random edits of the user's — a period of "no screen", of a kind of their own that a rule of
+     * theirs triggers on (`"gym" → "no screen" on [r, r + 1h]`, `"gym" → no "20s break" on [l − 30min, l]`), the hour
+     * before bed, a night, a removal of a 5min break — each drawn then taken back: the line drawn ahead is the one before
+     * it (its breaks, its no-screen periods, its nights and hours before bed).
+     */
+    @Test
+    fun any_edit_taken_back_leaves_the_line_drawn_as_it_was() {
+        val zone = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+        try {
+            val t0 = 1_900_800_000_000L / day * day
+            val now = t0 + 9 * h
+            var base = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS, focusedWindow = org.example.project.scheduler.state.HistoryWindow.Calendar)
+            base = SchedulerReducer.reduce(base, SchedulerIntent.AddPeriodKind("gym"))
+            base = SchedulerReducer.reduce(base, SchedulerIntent.SetUserRules("- \"gym\" → \"no screen\" on [r, r + 1h]\n- \"gym\" → no \"20s break\" on [l - 30min, l]"))
+            kotlin.test.assertNull(base.categoryRuleError)
+            base = SchedulerReducer.reduce(base, SchedulerIntent.AddRestrictivePeriod("gym", now + 12 * h, now + 13 * h))
+            fun drawn(s: SchedulerState): List<String> {
+                val line = DrawnLine.of(s, now, now + day, TimeZone.UTC)
+                fun spans(k: String, l: List<DefaultRulesOracle.Span>) = l.map { "$k ${(it.start - now) / 1000}..${(it.end - now) / 1000}" }
+                return breaks(line) + spans("no screen", DefaultRulesOracle.merge(line.noScreenPeriods)) + spans("sleep", line.sleeps) + spans("before bed", line.beforeBeds)
+            }
+            val before = drawn(base)
+            val kinds = listOf(PeriodKinds.NO_SCREEN, "gym", PeriodKinds.BEFORE_BED, PeriodKinds.SLEEP, PeriodKinds.noPeriodKind(PeriodKinds.BREAK_5MIN))
+            var moved = 0
+            for (seed in 0 until 30) {
+                val rnd = kotlin.random.Random(seed)
+                val kind = kinds[seed % kinds.size]
+                val start = now + 10 * 60_000L + rnd.nextLong(20 * h) / 60_000L * 60_000L
+                val edited = SchedulerReducer.reduce(base, SchedulerIntent.AddRestrictivePeriod(kind, start, start + (5 + rnd.nextLong(115)) * 60_000L))
+                if (drawn(edited) != before) moved++
+                val back = SchedulerReducer.reduce(edited, SchedulerIntent.Undo)
+                assertEquals(base.panels, back.panels, "seed $seed: Ctrl+Z took the $kind back")
+                assertEquals(before, drawn(back), "seed $seed: a $kind at ${(start - now) / 60_000} min taken back")
+            }
+            println("$moved of 30 edits moved the line drawn")
+            kotlin.test.assertTrue(moved >= 20, "too few edits had consequences ($moved)")
+        } finally {
+            java.util.TimeZone.setDefault(zone)
+        }
+    }
 }

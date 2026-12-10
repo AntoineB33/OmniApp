@@ -55,13 +55,13 @@ rest on them are marked †: R35–R49 (the formal syntax), R91, R123, R124, D3,
 | R94 the probability finder | ✅ test | `ruleline/Probability.kt`, used by `ModeProbability` to time the re-plan after a flip (`ModeProbabilityTest`) |
 | R96–R100 the user's edits win; the example | ✅ test | `FormalRulesTest.an_edit_of_the_user_wins` (the example); an edit the rules cannot compute in time is refused with a notice (`UserRulesTest`) |
 | R103–R105 edits in order | ✅ test | `OlderEditAppliesAgainTest`, `EditOrderTest` |
-| R106–R111 a consequence leaves with its edit | ✅ test for the example · ⏳ in general | `ConsequenceLeavesWithItsReasonTest` (add then remove a "no screen" period: the breaks as they were) |
+| R106–R111 a consequence leaves with its edit | ✅ test | `ConsequenceLeavesWithItsReasonTest`: the example, and 30 random edits of five kinds (a "no screen" period, a period of the user's own kind that two rules of theirs trigger on, the hour before bed, a night, a removal of a 5min break), each taken back: the line drawn ahead is the one before it (20 of 30 had moved it). The rules' outputs are laid again at every plan, never stored |
 | R114 calculations are instantaneous | ✅ test | `TpModeSwitchTest.a_flip_finished_late_is_the_line_of_an_instantaneous_one` |
 | R115 the run's snapshot | ✅ test | `RunSnapshotTest` |
 | R117 memory limits | ✅ test | `DeviceForgettingTest`, `DeviceForgettingSyncTest` (oldest history first); the undo history capped, oldest first; no pop-up ("can") |
 | R121–R124 the elements at the chip (123, 124 †) | ✅ test | `ElementsAtTheChipTest`: 312 combinations of devices |
 | R126 syncing corrects the past | ✅ test | `PastConvergesTest` (R126's own example) |
-| R127 info collected as best as it can | ⏳ | |
+| R127 info collected as best as it can | ⏳ gaps | `docs/PLATFORMS.md`: Windows reads session lock/unlock and the power log. Not collected though the platform offers it: Android's lock history behind the line (`UsageStatsManager`, a special access the user grants), a browser tab's visibility (Page Visibility, held back by the server-quota budget), anything on iOS (no Mac build) |
 | R129 the default q per device | ✅ test | `PlanResourcesTest.the_automatic_q_follows_the_device` (0.35 on a 22-thread computer) |
 
 ## `default_scheduler_rules.md`
