@@ -7,6 +7,16 @@ Newest first within each section.
 
 ---
 
+### docs/scheduler open rows: R96's refusal, R91, the drawing's stability — 2026-12-10
+
+User: *"Make sure docs\scheduler\ is fully satisfied"*, then *"Start open rows"*.
+
+- **R96**: an edit whose result the user's own rules cannot compute within half a second is refused, the line kept,
+  and the notice says something is wrong with the rules (`SchedulerReducer.refusedWhenTooSlow`; the formal engine's
+  time limit, `TimedTooSlow`). No cost on an account without rules of its own.
+- **R91, R75/R76, R51, R106**: held by tests (`HardRulesPaceTest`, `DrawnFutureIsStableTest`,
+  `ConsequenceLeavesWithItsReasonTest`); no behaviour change. Verdicts: `docs/scheduler_compliance.md` § *Review of 2026-12-10*.
+
 ### B: an action for several elements at once; a run is two values — 2026-12-10
 
 User: *"If the user wants to do an action for several elements at once, but it is not a value, a button B will show a

@@ -13,7 +13,39 @@ requirements together before calling one a flaw"*). A verdict says what would ch
 given; no smaller reading is chosen silently) · ⏳ not yet judged. Done = every row ✅.
 
 **Status:** the counts this line gave on 2026-12-06 no longer match the tables below and are not kept; read each row's
-verdict. Last updated 2026-12-07.
+verdict. Last updated 2026-12-10.
+
+### Review of 2026-12-10 — the open rows taken up
+
+Asked: *"Make sure docs\scheduler\ is fully satisfied"*, then *"Start open rows"*. Each verdict below rests on a test run
+2026-12-10; the rows a section further down still lists as ⏳ and does not name here were not judged.
+
+- **R96, the edit refused with a pop-up** ✅ (was a limit). An edit of what the user placed on the line, on an account
+  with rules of its own, is reduced only if those rules give its result within half a second
+  (`SchedulerDomain.EDIT_RULES_BUDGET`, `userRulesComputeInTime`); otherwise the line stays as it was and the notice says
+  something is wrong with the rules. The formal engine stops at its time limit (`TimedTooSlow`). The default rules are
+  hand-written and bounded, so an account without rules of its own never pays the check.
+  `UserRulesTest.an_edit_whose_result_the_rules_cannot_compute_in_time_is_refused_with_a_notice`.
+- **R91, the paces modified for a hard set** ✅. A step's search is granted what the ten-second pace leaves after the
+  measured cost of its own passes, the user's rules included (`pacedStepSearchMillis`): a set whose step costs the pace
+  or more searches nothing and steps at its own cost — the pace becomes that cost. `HardRulesPaceTest`. The default
+  rules keep both paces on the real account: the instant script in 126 ms, then a ten-minute step every ~0.16 s
+  (measured 2026-12-10 on a copy of the release DB, q = 0.35).
+- **R75, R76, R79: the breaks drawn ahead are a script the line follows** ✅ for the breaks. Drawn at t₁, the line living
+  exactly what was drawn to t₂ (away in the 5min/15min breaks and nights drawn, at a screen elsewhere), drawn again: the
+  same breaks for the next 12 h. 150 random pasts, 5,061 breaks compared, 0 changed; living it wrongly (always at a
+  screen) changes 146 of 150, so the check bites. `DrawnFutureIsStableTest`. The task plan is not covered by it.
+- **R51, determinism** ✅ for the default rules: the same line drawn twice is the same (`DrawnFutureIsStableTest`).
+  The search may use randomness (R51's exception).
+- **R106–R111, a consequence leaves with its reason** ✅ one case: a "no screen" period the user draws moves the breaks
+  after it; Ctrl+Z takes it back and the drawing is the one before it. `ConsequenceLeavesWithItsReasonTest`.
+- **R129, the default q adjusted per device** ✅. `DevicePlanResources.of(cores, phone)`: 0.35 on this 22-thread
+  machine, halved on a phone. `PlanResourcesTest`. Measured on the real account: a run from scratch costs ~88 s of CPU
+  over 98 s (about one core of 22) for 100 h of plan; heap after a run 37 MB.
+- **D33–D39** ✅ on the drawing: `DefaultRulesOracle` checks "1h before bed" before each sleep where possible (D38),
+  that no break or hour before bed is placed by no rule (D39), and that no run of a task refusing "no screen" lies in
+  sleep, a break or the hour before bed (D33, D35–D37, with D34 read as the 20s break being "no screen").
+  `DefaultRulesFuzzTest`, `specCheck` (2026-12-10: every rule holds over the next 48 h of the release account).
 
 ### Review of 2026-12-07 — what is not satisfied, and what turned out to be
 
@@ -131,7 +163,7 @@ reach for the optimization goals nearly instantly"*).
 | R81 resume a run after a program sleep | ✅ 2026-12-07 (was ❌ / ⚠️: fixed by `874b7cf6`, `RunResumesAfterSleepTest`; the text after this is the old finding) | at every wake the engine walks the line over the sleep and then asks a new plan from scratch (`sweepNowLineTo` → `requestReschedule`), cancelling the run in flight. R79 allows a restart when the generator is called again — but it is called at every wake, so nothing ever resumes. **Question:** must the run in flight resume (and be restarted only when the wake changed what it plans for)? |
 | R115 the run's snapshot of the line and the chip | ✅ | since 2026-12-07 a run takes a snapshot (state, chip, the line's seams) once the instant ten seconds are laid, plans every step on it and publishes what each step changed from the chip on (`PublishPlanStep`). `RunSnapshotTest`; `docs/invariants/scheduler.md` § *The run's snapshot* |
 | R78 never remove an element the user added | ⚠️ | blocks the user places are pinned; one the user UNPINS is cut by the next re-plan (`fillScheduleUninstrumented`: "unpinning is what makes the scheduler stop seeing it"). **Question:** is unpinning the user's edit removing it, or must it stay? |
-| R75/R76 the breaks drawn ahead are a script | ⏳ | the stability property — drawn at t₁, lived as drawn to t₂, drawn again: the same after t₂ — is not tested yet |
+| R75/R76 the breaks drawn ahead are a script | ✅ breaks (review of 2026-12-10) | the stability property — drawn at t₁, lived as drawn to t₂, drawn again: the same after t₂ — is not tested yet |
 
 ---
 
@@ -169,7 +201,7 @@ device").
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
-| R51 | ⏳ | same input + logic + resources ⇒ same result, randomness only in optimization |
+| R51 | ✅ default rules (review of 2026-12-10) | same input + logic + resources ⇒ same result, randomness only in optimization |
 
 ## D. Modes and the mode rules at the chip
 
@@ -229,7 +261,7 @@ Rows: R85–R87, R89, R91, R92 · **Read with:** R83, C4 ("almost instantly" has
 | --- | --- | --- |
 | R85–R87 | ✅ | the instantaneous scheduler answers a change of the rules at once on the device it was made on (`instantStageNow`: the ten seconds kept where legal, the rest of the old plan let go, so every open window past them draws the instant schedule of the new rules); a device the change arrives at holds no plan of the old rules (stripped from the wire) and draws the same from the line (`PulledChangeTest`); time passing, a flip (`SwitchTpMode`) and the windows opened change no rule. The big scheduler runs to the stored-run budget (`RunReachTest`). `FirstTenSecondsTest` |
 | R89 | ✅ | every run from scratch starts with the instant ten seconds; the big scheduler's steps are extensions from there (never [now, t_def]), the first reaching t_start + 10 s + 10 min, each step's search paced to the ten seconds (`pacedStepSearchMillis`). `FirstTenSecondsTest`, `RunSnapshotTest`, `SchedulerFillTest.progressive_stages_never_rewrite_what_an_earlier_stage_made_definitive` |
-| R91, R92 | ❌ R91 · ⏳ R92 | the default rules keep both paces; "ultra optimized"; R91: no rule set of the user's to adapt to (review of 2026-12-07) |
+| R91, R92 | ✅ R91 (review of 2026-12-10) · ⏳ R92 | the default rules keep both paces; "ultra optimized"; R91: no rule set of the user's to adapt to (review of 2026-12-07) |
 
 ## H. The probability finder
 
@@ -246,9 +278,9 @@ C27.
 
 | Row | Verdict | Evidence / question |
 | --- | --- | --- |
-| R96–R100 | ⏳ · ❌ the pop-up | edits win; fewest older elements changed; refused with a pop-up when not computable in reasonable time (the pop-up: review of 2026-12-07) |
+| R96–R100 | ⏳ · ✅ the pop-up (review of 2026-12-10) | edits win; fewest older elements changed; refused with a pop-up when not computable in reasonable time (the pop-up: review of 2026-12-07) |
 | R103–R105 | ✅ one case (`OlderEditAppliesAgainTest`) · ⏳ the rest | the line from every edit in order; newer wins; an older edit applies again when the contradiction goes |
-| R106–R111 | ⏳ | a rule's consequence of an edit leaves with its reason |
+| R106–R111 | ✅ one case (review of 2026-12-10) · ⏳ the rest | a rule's consequence of an edit leaves with its reason |
 
 ## J. Instantaneous calculation, and memory
 
@@ -307,9 +339,9 @@ occurrence (`SchedulerDomain.isUsersEdit`; `a_users_repeating_block_is_theirs_on
 | D7 | ⏳ | goals: `minimize "inactivity"` ≫ (presence ratios, minimum times) — the score (`docs/scheduler_score.md`) |
 | D9, D10, D12 | ✅ D12's reverse ahead, on behaviour · ⏳ the rest | Locked; the chip; "no screen" ↔ … (review of 2026-12-07) |
 | D13–D32 | ✅ on the drawing (D16–D32 as read by the checker) · ⏳ on the mechanism (F) | `DefaultRulesFuzzTest`, `specCheck`; the readings in `DefaultRulesOracle`'s header are the user's to overrule |
-| D33–D37 | ⏳ | implications to "no screen" / "not on …" |
-| D38 | ⏳ | "1h before bed" before each sleep "where possible" — checked on the drawing |
-| D39 | ⏳ | reserved — depends on F |
+| D33–D37 | ✅ on the drawing (review of 2026-12-10) | implications to "no screen" / "not on …" |
+| D38 | ✅ on the drawing (review of 2026-12-10) | "1h before bed" before each sleep "where possible" — checked on the drawing |
+| D39 | ✅ on the drawing (review of 2026-12-10) · ⏳ on the mechanism | reserved — depends on F |
 | D40 | ✅ on behaviour | "inactivity" ↔ no Tasks (review of 2026-12-07) |
 | D41, D42 | ⏳ | the start state: Locked and inactivity on (−∞, +∞), not a user edit — the fresh-start fix of 2026-12-05 |
 
