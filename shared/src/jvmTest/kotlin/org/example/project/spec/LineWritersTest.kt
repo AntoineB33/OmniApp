@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
  * intent changes no element of the line (settings, the log of notifications).
  *
  * The classification is a reading of each intent (its doc in `SchedulerIntent.kt`), recorded in
- * `docs/scheduler_compliance.md` § E; the user may overrule any row.
+ * `docs/scheduler_compliance.md`, R73; the user may overrule any row.
  */
 class LineWritersTest {
     private val writers: Map<String, String> =

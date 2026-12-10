@@ -90,7 +90,7 @@ class DefaultRulesFuzzTest {
         // refuses it): drawn after the past, so a seed's past is the one it lived before they were added. Into the nights
         // too: a night gives way to a block placed in it (R96, `SchedulerDomain.placedRefusing`). Not over another
         // no-screen period of the past's (a lock the past left ahead, a period a pose laid): which one wins there is the
-        // order of the user's edits (R103–R105), open (`docs/scheduler_compliance.md` § I).
+        // order of the user's edits (R103–R105), open (`docs/scheduler_compliance.md`, R103–R105).
         if (withTask && random.nextInt(3) == 0) {
             val work = state.tasks.entries.first { it.value.title == "Work" }.key
             val nights = SchedulerDomain.projectedSleepPeriods(state, now, now + window, TimeZone.UTC)

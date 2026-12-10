@@ -135,7 +135,7 @@ class DefaultRulesOnDefaultAccountTest {
      * at 22:17 to its end, 23:15 (R42). The 15min one places nothing there (its window holds the night's start), so the
      * 5min one is not cancelled by it: it starts at 23:15 (`let u = first x ≥ l(Locked, t) for "5min break" from x`).
      * Judged on the breaks alone: that the night does not give way to the block is R96's, open
-     * (`docs/scheduler_compliance.md` § L).
+     * (`docs/scheduler_compliance.md`, D12–D38).
      */
     @Test
     /**
