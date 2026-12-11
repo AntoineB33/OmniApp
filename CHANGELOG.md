@@ -7,7 +7,7 @@ Newest first within each section.
 
 ---
 
-### A calendar window's instant script under 0.1 s, right after a launch too — 2026-12-11
+### A calendar window's instant script under 0.1 s — 2026-12-11
 
 R86 (the instantaneous scheduler publishes a script for the next 10 s and every open calendar window under 0.1 s).
 Met after an edit since the morning; not for the week a calendar drew right after a launch (387 ms, 1.5 s with
@@ -19,7 +19,7 @@ nothing drawn before). Now:
   breaks refuse once per kind of refusal, and predicts the breaks ahead once (60 → 20 ms warm for seven days);
 - `InstantWarmUp` runs that code on a made-up account while the account is read from disk;
 - the big scheduler's steps run on lower-priority threads (`bigSchedulerDispatcher`, `SchedulerEngine.stepDispatcher`).
-Release account, three launches: this week drawn 26–47 ms after the launch's 10-s script (60–2,800 ms before); edits
+Release account, three launches: this week drawn 26–47 ms after the launch's 10-s script (the launch itself still misses R86: its 10-s script lands ~0.6 s after the engine starts, behind the walk through the closed stretch) (60–2,800 ms before); edits
 12–38 ms from the keypress to their 10-s script. The probe now runs as a foreground app (`ProbeForeground`): Windows
 power-throttles a JVM Gradle forks, which made the same fill 15–1,200 ms.
 `display-hot-path.md` § the instant plan; `:shared:scriptsProbe -PprobeOnly=launch`.
