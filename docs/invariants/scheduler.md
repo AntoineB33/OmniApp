@@ -787,7 +787,14 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   no other task's pre-placed block is entered (`ScoreModel.runLimit`), the rest given by the instant schedule's ruled
   policy up to where the old script holds again, on a model from the fill's start: no past replayed, nothing scored.
   The replay of every task's past and the offsets `InstantSchedule.plan` scores per part were most of its cost (67–400
-  ms on account 3). With quantities, or nothing in force, the instant schedule plans it as before.
+  ms on account 3). With quantities, or nothing in force, the instant schedule plans it as before. **The mode-1 branch
+  repairs too** (`lineBranchPanels`' `previousBranch`, 2026-12-11): an instant fill asked to repair (never a follower
+  laying the leader's runs, `SchedulerPeerProtocolTest`) has each carrier span repair the
+  `line/` runs it held there last instead of planning from its past — that replay was 110–130 ms of an edit's 10-s
+  script once the repair of the plan's own runs had made the rest ~1 ms (`SleepWindowNoIdlingTest.
+  a_repairing_fill_keeps_the_branch_it_held_for_the_night`). A warm-up of this code at launch was tried and dropped
+  (2026-12-11): run beside the walk through the stretch the app was closed, it made the walk 3.5× slower for ~50 ms
+  gained. Timed step by step by `:shared:scriptsProbe` through `perf.InstantTrace`.
   `firstSecondsGapFillable` still decides whether the run starts at once on this device, without the debounce.
   **The check reads the periods as the rules give them at the line in the line's mode** (anomaly 2026-10-07): a
   period that gives way to a mode-1 line (`retractsAtLine`: it is or carries "no screen" — the schedule's Sleep

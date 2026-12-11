@@ -274,6 +274,7 @@ internal object ScheduleFill {
     internal var observeInput: ((Input) -> Unit)? = null
 
     fun run(input: Input): Result {
+        if (input.instant) org.example.project.perf.InstantTrace.mark("ScheduleFill.run start")
         observeInput?.invoke(input)
         val states = input.ruleStates ?: return runSegment(input, firstOnly = false)
         if (input.unrollOnly) return runSegment(input.copy(ruleState = states.at(input.startMillis)), firstOnly = false)
@@ -359,6 +360,7 @@ internal object ScheduleFill {
         // the 0.1 s (R86).
         val repairable = input.adopted
         if (input.instant && !firstOnly && repairable != null && quantities.isEmpty()) {
+            org.example.project.perf.InstantTrace.mark("fill: repair")
             val model =
                 ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, input.startMillis, to), input.startMillis, to, input.minimumWeight, quantities, input.minimumTierOffset)
             val emitU = model.uAt(emitEnd)

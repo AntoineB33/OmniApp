@@ -7292,6 +7292,14 @@ object SchedulerDomain {
                     quantities = TimeTotals.quantitiesOf(working, nowMillis),
                     usedIds = keptIds,
                     titleOf = { id -> working.tasks[id]?.title.orEmpty() },
+                    // R86 (the instantaneous scheduler repairs the script in force): an instant fill asked to repair repairs
+                    // the branch's runs too, as the plan's own — replayed from the past it cost 110–130 ms on account 3,
+                    // most of an edit's instant script (2026-12-11). Not a follower laying the leader's runs: it plans
+                    // them as the leader does.
+                    previousBranch =
+                        if (adoptedPlacements == null || !instant) null
+                        else stateIn.panels.filter { isLineBranch(it) && it.taskId != null && it.endEpochMillis > nowMillis }
+                            .map { org.example.project.scheduler.model.RulePlacement(it.taskId!!, it.startEpochMillis, it.endEpochMillis, it.alternativeTaskId, it.alternativeSpans) },
                 )
             }
         // PRD §9: two consecutive auto panels of the same task merge into one block. Screen-break and sleep
@@ -7336,6 +7344,11 @@ object SchedulerDomain {
         minimumTierOffset: Int,
         usedIds: Set<String>,
         titleOf: (TaskId) -> String,
+        /**
+         * The branch's runs the line was shown, when the fill repairs the script in force (R86): each carrier span then
+         * repairs those over it ([InstantSchedule.repair]) instead of planning from its past. Null: planned.
+         */
+        previousBranch: List<org.example.project.scheduler.model.RulePlacement>? = null,
     ): List<TaskPanel> {
         val poseSpans = mergeOccupied(poses.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) })
         // What a line at a screen never gives up: the 20s breaks (*"not on computer" … if a 20s break is at the chip*).
@@ -7415,6 +7428,7 @@ object SchedulerDomain {
                         // User rule 2026-11-18: the answer for a path the plan was not made for is the instant
                         // schedule's policy — the same one a mode flip lays (`SchedulerReducer.reduceSwitchTpMode`).
                         instant = true,
+                        adopted = previousBranch?.filter { it.endMillis > from && it.startMillis < span.endEpochMillis },
                     ),
                 )
             for (p in branch.placements) {

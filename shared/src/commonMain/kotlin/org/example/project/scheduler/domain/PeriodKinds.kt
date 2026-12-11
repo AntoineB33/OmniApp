@@ -606,7 +606,28 @@ object PeriodKinds {
         !kind.startsWith(BREAK_REFUSED_PREFIX) && !kind.startsWith(BREAK_PLACED_PREFIX) && !kind.startsWith(BREAK_REMOVED_PREFIX)
 
     /** Trim + collapse whitespace, so "  deep   work " and "deep work" are one kind and not two. */
-    fun normalize(raw: String): String = raw.trim().split(WHITESPACE).filter { it.isNotEmpty() }.joinToString(" ")
+    fun normalize(raw: String): String = if (isNormal(raw)) raw else raw.trim().split(WHITESPACE).filter { it.isNotEmpty() }.joinToString(" ")
+
+    /**
+     * Already what [normalize] returns: no whitespace at either end, none but single spaces inside. Nearly every kind
+     * read is, and [TaskPanel.restrictiveKind] reads one per access — a regex split there was 13 % of a week's drawing
+     * (2026-12-11).
+     */
+    private fun isNormal(raw: String): Boolean {
+        if (raw.isEmpty()) return true
+        if (raw.first().isWhitespace() || raw.last().isWhitespace()) return false
+        var previousSpace = false
+        for (c in raw) {
+            if (c == ' ') {
+                if (previousSpace) return false
+                previousSpace = true
+            } else {
+                if (c.isWhitespace()) return false
+                previousSpace = false
+            }
+        }
+        return true
+    }
 
     private val WHITESPACE = Regex("""\s+""")
 }

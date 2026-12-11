@@ -4033,7 +4033,9 @@ object SchedulerReducer {
         // Superseded before it even got the CPU (a burst of edits, a stage queued behind a longer one):
         // stop before the advance rather than at the first checkpoint inside the search.
         if (abandoned(generation)) throw PlanAbandoned()
+        if (instant) org.example.project.perf.InstantTrace.mark("reduce start")
         val advanced = if (bank) commitRecordChanges(state, advanceSchedule(state, nowMillis, noScreenEvidence())) else state
+        if (instant) org.example.project.perf.InstantTrace.mark("banked")
         if (!advanced.automaticSchedule) return advanced
         val horizon = cappedHorizon(nowMillis, horizonCapMillis)
         val mode = tpMode()
@@ -4065,7 +4067,9 @@ object SchedulerReducer {
                     score = cost
                 },
             )
+        if (instant) org.example.project.perf.InstantTrace.mark("fill done")
         val result = withPlan(advanced, filled, cycle, idle, nowMillis, bigRunOwed = kind == SchedulerRunEntry.Kind.ModeSwitch)
+        if (instant) org.example.project.perf.InstantTrace.mark("withPlan done")
         // A run on a HELD input (a negative generation, `SchedulerEngine.planHeld`) is nobody's set of rules yet.
         if (generation >= 0L) recordRun(kind, nowMillis, mode, horizon, result, rules, search, score)
         return result

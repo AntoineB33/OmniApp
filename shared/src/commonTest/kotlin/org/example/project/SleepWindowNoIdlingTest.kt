@@ -293,6 +293,36 @@ class SleepWindowNoIdlingTest {
         assertEquals(emptyList(), uncovered, "the stretch a mode-1 line walked from bedtime on must carry its task")
     }
 
+    /**
+     * R86 (the instantaneous scheduler repairs the script in force): a fill asked to repair ([SchedulerDomain.fillSchedule]
+     * `adoptedPlacements`, the engine's instant stage) repairs the branch too — the runs it held at the line for the hour
+     * before bed and the night stay as they were where still legal, instead of being planned again from the past. Still
+     * one task, held at the line, at every instant of them.
+     */
+    @Test
+    fun a_repairing_fill_keeps_the_branch_it_held_for_the_night() {
+        val evening = utc(17, 20, 0)
+        val state = account()
+        val planned = fill(state, now = evening, horizon = evening + 24 * HOUR)
+        val later = evening + 10 * MIN
+        val repaired =
+            SchedulerDomain.fillSchedule(
+                state.copy(panels = planned), later, timeZone = tz, horizonMillis = evening + 24 * HOUR,
+                tpMode = DynamicPeriods.MODE_AT_SCREEN, instant = true,
+                adoptedPlacements = SchedulerDomain.planInForce(state.copy(panels = planned), later),
+            )
+        val windDown = repaired.single { it.restrictiveKind == PeriodKinds.BEFORE_BED && it.startEpochMillis > evening }
+        val night = sleepBands(repaired).single { it.startEpochMillis > evening }
+        var t = windDown.startEpochMillis
+        while (t < night.endEpochMillis) {
+            val work = workAt(repaired, t)
+            assertEquals(1, work.size, "at ${t - evening} ms past 20:00 the repaired rules must name one task for a mode-1 line: $work")
+            assertTrue(work.single().lineBound, "a run there is held at the line, never laid in the night")
+            assertEquals(workAt(planned, t).single().taskId, work.single().taskId, "the branch it held there is kept (R96)")
+            t += 20 * MIN
+        }
+    }
+
     @Test
     fun the_away_modes_lay_no_mode_one_branch() {
         // Asleep is what the night is for: in modes 2 and 3 the line is covered, and no run is held for it there.

@@ -2645,6 +2645,7 @@ class SchedulerEngine(
         // counts the user's own rewrites, and that count is the other half of what is watched. It used to plan inside
         // the edit instead, holding the thread the keystroke came in on (anomaly 2026-10-11).
         vm.state.map { SchedulerDomain.schedulingSignature(it) to it.recordRewrites }.distinctUntilChanged().collectLatest {
+            org.example.project.perf.InstantTrace.mark("collector")
             if (launching) {
                 launching = false
                 // The plan already on screen is kept; the horizon watcher extends it if it falls short.
@@ -2735,10 +2736,13 @@ class SchedulerEngine(
         val generation = planGeneration
         progressivePlan =
             scope.launch {
+                org.example.project.perf.InstantTrace.mark("instantStage body")
                 val now = clock.nowMillis()
                 val cap = now + SchedulerDomain.FIRST_DEFINITIVE_MILLIS
                 runPlan(SchedulerIntent.RefreshSchedule(now, cap, 0L, emptyList(), generation, instant = true, keepPrevious = true, bank = false))
+                org.example.project.perf.InstantTrace.mark("runPlan done")
                 stageSink(cap)
+                org.example.project.perf.InstantTrace.mark("stageSink done")
             }
     }
 
@@ -3372,7 +3376,14 @@ class SchedulerEngine(
      */
     private suspend fun runPlan(intent: SchedulerIntent, rebuild: () -> Boolean = { true }) {
         val dispatcher = planDispatcher
-        if (dispatcher == null) vm.dispatch(intent) else withContext(dispatcher) { vm.dispatch(intent) }
+        if (dispatcher == null) vm.dispatch(intent) else withContext(dispatcher) {
+            org.example.project.perf.InstantTrace.mark("plan dispatcher entered")
+            vm.dispatch(intent)
+            org.example.project.perf.InstantTrace.mark("plan dispatched")
+            if (intent is SchedulerIntent.RefreshSchedule && intent.instant && intent.horizonCapMillis == intent.nowMillis + SchedulerDomain.FIRST_DEFINITIVE_MILLIS) {
+                org.example.project.perf.InstantTrace.mark(org.example.project.perf.InstantTrace.TEN_SECONDS_PUBLISHED)
+            }
+        }
         // A set of rules the scheduler FOUND (a mode flip lays one already held, which is not a run of it).
         if (intent !is SchedulerIntent.SwitchTpMode && rebuild()) rebuildBreaksFromHistory()
     }

@@ -182,7 +182,9 @@ class GeneratedScriptsProbe {
                 vm = vm, clock = SystemAppClock, scope = scope, planDispatcher = Dispatchers.Default,
                 planSearch = true, planReachByWork = true, autoPlanResources = true,
                 speak = {}, postNotification = { _, _, _ -> }, clearNotifications = {},
-                lockedIntervalsQuery = { _, _ -> emptyList() },
+                // As `startupCheck`: the stretch the copy was closed for is read as the device locked (a night), not as
+                // a screen in use for all of it — which held a 15min break owed at the line for good.
+                lockedIntervalsQuery = { since, until -> listOf(org.example.project.scheduler.platform.DeviceSleepGap(since, until)) },
                 sleepGapStore = store as? DeviceSleepGapStore, sleepScanCheckpoint = store as? SleepScanCheckpointStore,
                 declaredAwayStore = store as? DeclaredAwayStore, frozenBreakStore = store as? FrozenScreenBreakStore,
                 activeSessionStore = store as? ActiveSessionStore, pauseCue = vm.pauseCue, schedulerPeers = vm.schedulerPeers,
@@ -192,12 +194,23 @@ class GeneratedScriptsProbe {
                 vm.state.value.panels.filter { SchedulerDomain.isPlanRun(it) && it.endEpochMillis > now }.sortedBy { it.startEpochMillis }
             fun onWire(p: List<org.example.project.scheduler.model.TaskPanel>) =
                 Json.encodeToString(wire, p.map { PeerMessage.placementOf(it.taskId!!, it.startEpochMillis, it.endEpochMillis, it.alternativeTaskId, it.alternativeSpans) })
-            fun dump(name: String, now: Long, header: String) {
-                val p = plan(now)
+            fun dump(name: String, now: Long, header: String, panels: List<org.example.project.scheduler.model.TaskPanel> = vm.state.value.panels, periodsUntil: Long? = null) {
+                val p = panels.filter { SchedulerDomain.isPlanRun(it) && it.endEpochMillis > now }.sortedBy { it.startEpochMillis }
                 File(out, "$name.json").writeText(onWire(p))
+                // The text adds what the line is on wherever a mode-1 line would be held ([SchedulerDomain.isLineBranch]):
+                // part of the script (the rules for every path of modes), not of what is sent. With [periodsUntil], the
+                // breaks and periods over [now, periodsUntil] too: why a stretch holds no run.
+                val held = panels.filter { SchedulerDomain.isLineBranch(it) && it.endEpochMillis > now }
+                val periods =
+                    if (periodsUntil == null) emptyList()
+                    else panels.filter { (it.screenBreak || it.isRestrictivePeriod) && it.endEpochMillis > now && it.startEpochMillis < periodsUntil }
                 File(out, "$name.txt").writeText(
-                    header + "\n" + p.joinToString("\n") {
-                        "${t(it.startEpochMillis)} -> ${t(it.endEpochMillis)}  %6.1f min  %s".format((it.endEpochMillis - it.startEpochMillis) / 60_000.0, it.title)
+                    header + "\n" + (p + held + periods).sortedBy { it.startEpochMillis }.joinToString("\n") {
+                        "${t(it.startEpochMillis)} -> ${t(it.endEpochMillis)}  %6.1f min  %s%s".format(
+                            (it.endEpochMillis - it.startEpochMillis) / 60_000.0,
+                            if (it.screenBreak || it.isRestrictivePeriod) "(period) " + it.restrictiveKind.ifEmpty { it.title } else it.title,
+                            if (SchedulerDomain.isLineBranch(it)) "  [held at the line: if a screen is still in use there]" else "",
+                        )
                     },
                 )
             }
@@ -205,15 +218,31 @@ class GeneratedScriptsProbe {
             data class Pub(val atMs: Long, val runs: Int, val reachHours: Double, val bytes: Int)
 
             /** Triggers a run from scratch and records what is published until the engine says the run ended. */
-            fun run(label: String, name: String, timeoutMs: Long, trigger: () -> Unit) {
+            fun run(label: String, name: String, timeoutMs: Long, stopAfterInstant: Boolean = false, trigger: () -> Unit) {
                 val before = field("lastRunEndedAtMillis") as Long?
                 val pubs = ArrayList<Pub>()
                 var lastPanels: Any? = null
                 var lastSig: List<Triple<Any?, Long, Long>>? = null
-                var instantDumped = false
                 var peakHeap = 0L
                 val cpu0 = os.processCpuTime
                 val wall0 = System.currentTimeMillis()
+                val t0 = System.nanoTime()
+                // The instantaneous scheduler's script: the panels as the reducer published them, read at the publication
+                // itself ([org.example.project.perf.InstantTrace.TEN_SECONDS_PUBLISHED]). Polling the state for "a plan of
+                // ten seconds" raced it, and took the walk through the closed stretch dropping the old plan for it.
+                val runTrace = java.util.concurrent.ConcurrentLinkedQueue<String>()
+                val instantAt = java.util.concurrent.atomic.AtomicLong(-1L)
+                var instantPanels: List<org.example.project.scheduler.model.TaskPanel> = emptyList()
+                var instantNow = 0L
+                org.example.project.perf.InstantTrace.sink = { what ->
+                    val at = (System.nanoTime() - t0) / 1e6
+                    if (instantAt.get() < 0L) runTrace += "%s %.1f".format(what, at)
+                    if (what == org.example.project.perf.InstantTrace.TEN_SECONDS_PUBLISHED && instantAt.get() < 0L) {
+                        instantNow = SystemAppClock.nowMillis()
+                        instantPanels = vm.state.value.panels
+                        instantAt.set((System.nanoTime() - t0) / 1_000L)
+                    }
+                }
                 trigger()
                 while (true) {
                     val now = System.currentTimeMillis()
@@ -225,27 +254,30 @@ class GeneratedScriptsProbe {
                         if (sig != lastSig) {
                             lastSig = sig
                             pubs += Pub(now - wall0, p.size, ((p.lastOrNull()?.endEpochMillis ?: now) - now) / 3_600_000.0, onWire(p).length)
-                            // The instantaneous scheduler's script: the plan let go of past its ten seconds. (The first
-                            // change seen is the old plan losing what the edit took away, not a script.)
-                            if (!instantDumped && pubs.size > 1 && (p.isEmpty() || p.last().endEpochMillis - now <= 15_000L)) {
-                                instantDumped = true
-                                dump("$name-1-instant", now, "$label: the instantaneous scheduler's script, ${now - wall0} ms after the trigger: ${p.size} runs in [now, now + 10 s]")
-                            }
                         }
                     }
                     val rt = Runtime.getRuntime()
                     peakHeap = maxOf(peakHeap, rt.totalMemory() - rt.freeMemory())
+                    if (stopAfterInstant && instantAt.get() >= 0L) break
                     val ended = field("lastRunEndedAtMillis") as Long?
                     if (ended != null && ended >= wall0 && ended != before) break
                     if (now - wall0 > timeoutMs) { say("$label: no last script within ${timeoutMs / 1000} s"); break }
                     Thread.sleep(10)
                 }
+                org.example.project.perf.InstantTrace.sink = null
+                val instantMs = instantAt.get().takeIf { it >= 0L }?.let { it / 1000.0 }
+                if (instantMs != null) {
+                    dump("$name-1-instant", instantNow, "$label: the instantaneous scheduler's script, published %.1f ms after the trigger (the next 10 s)".format(instantMs), instantPanels, periodsUntil = instantNow + SchedulerDomain.FIRST_DEFINITIVE_MILLIS)
+                }
+                say("  $label trace (ms after the trigger, to the 10-s script): " + runTrace.toList().takeLast(16).joinToString(" | "))
+                say("  $label: the 10-s script published ${instantMs?.let { "%.1f ms".format(it) } ?: "never"} after the trigger")
+                if (stopAfterInstant) return
                 val now = System.currentTimeMillis()
                 val final = pubs.lastOrNull()
                 dump("$name-2-final", now, "$label: the big scheduler's last script, published ${final?.atMs} ms after the trigger")
                 val cpu = (os.processCpuTime - cpu0) / 1_000_000
                 say("== $label (q ${vm.state.value.planQ()}, automatic ${DevicePlanResources.auto}) ==")
-                say("  instant script: +${pubs.getOrNull(1)?.atMs} ms; last script: +${final?.atMs} ms, ${final?.runs} runs, ${"%.1f".format(final?.reachHours ?: 0.0)} h ahead, ${final?.bytes} bytes as JSON")
+                say("  instant script: +${instantMs?.let { "%.1f".format(it) }} ms; last script: +${final?.atMs} ms, ${final?.runs} runs, ${"%.1f".format(final?.reachHours ?: 0.0)} h ahead, ${final?.bytes} bytes as JSON")
                 say("  ${pubs.size} publications; the run's work ${field("lastRunWorkMillis")} ms; process CPU $cpu ms over ${now - wall0} ms (${"%.2f".format(cpu.toDouble() / (now - wall0))} of ${Runtime.getRuntime().availableProcessors()} processors); peak heap ${peakHeap / 1_000_000} MB")
                 val behind = pubs.count { it.runs > 0 && it.reachHours < it.atMs / 10_000.0 * (10.0 / 60) - 10.0 / 60 }
                 say("  publications behind the pace (10 min of plan per 10 s): $behind")
@@ -254,7 +286,55 @@ class GeneratedScriptsProbe {
                 )
             }
 
-            run("launch", "launch", 15 * 60_000L) { uiExecutor.submit { engine.start() }.get() }
+            val launchOnly = System.getProperty("omniapp.scriptsProbeOnly") == "launch"
+            // What the calendar showed before the launch: the stored plan, the runs a window past the front repairs.
+            val launchPlanInForce = SchedulerDomain.planInForce(vm.state.value, SystemAppClock.nowMillis())
+            run("launch", "launch", 15 * 60_000L, stopAfterInstant = launchOnly) { uiExecutor.submit { engine.start() }.get() }
+            if (launchOnly) {
+                // R86's other half of $i_r$: the calendar's window, this week, as App.kt asks for it past the front — the
+                // runs it drew before (the plan in force at launch) repaired. First call after the launch, then warm.
+                val tzl = kotlinx.datetime.TimeZone.currentSystemDefault()
+                repeat(3) { k ->
+                    val st = vm.state.value
+                    val now = SystemAppClock.nowMillis()
+                    val weekEnd = SchedulerDomain.currentWeekEndMillis(now, tzl)
+                    val front = SchedulerDomain.firstFreeMoment(st.panels, now)
+                    val t1 = System.nanoTime()
+                    val drawn = SchedulerDomain.instantDisplayPlan(st, now, front, weekEnd - 7 * 86_400_000L, weekEnd, tzl, previous = launchPlanInForce)
+                    say("  this week drawn past the front (call ${k + 1}): %.1f ms, %d plan runs".format((System.nanoTime() - t1) / 1e6, drawn.count { SchedulerDomain.isPlanRun(it) }))
+                }
+                if (System.getProperty("omniapp.scriptsProbeProfile") != null) {
+                    // Where this week's drawing spends its time: this thread's stack sampled each millisecond.
+                    val me = Thread.currentThread()
+                    val incl = HashMap<String, Int>()
+                    var samples = 0
+                    val on = java.util.concurrent.atomic.AtomicBoolean(true)
+                    val sampler = Thread {
+                        while (on.get()) {
+                            val st = me.stackTrace
+                            if (st.isNotEmpty()) {
+                                samples++
+                                st.filter { it.className.startsWith("org.example") }.map { it.className.substringAfterLast('.') + "." + it.methodName }.distinct()
+                                    .forEach { incl[it] = (incl[it] ?: 0) + 1 }
+                            }
+                            Thread.sleep(1)
+                        }
+                    }.apply { start() }
+                    repeat(10) {
+                        val st = vm.state.value
+                        val now = SystemAppClock.nowMillis()
+                        val weekEnd = SchedulerDomain.currentWeekEndMillis(now, tzl)
+                        SchedulerDomain.instantDisplayPlan(st, now, SchedulerDomain.firstFreeMoment(st.panels, now), weekEnd - 7 * 86_400_000L, weekEnd, tzl, previous = launchPlanInForce)
+                    }
+                    on.set(false)
+                    sampler.join()
+                    say("  PROFILE this week ($samples samples, inclusive):")
+                    incl.entries.sortedByDescending { it.value }.take(40).forEach { say("    %5.1f%%  %s".format(100.0 * it.value / samples, it.key)) }
+                }
+                File(out, "summary.txt").writeText(log.toString())
+                println("written to ${out.absolutePath}")
+                return
+            }
             Thread.sleep(5_000)
             val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
             run("edit (tomorrow night's Sleep start + 15 min)", "edit", 15 * 60_000L) {
@@ -280,30 +360,34 @@ class GeneratedScriptsProbe {
                     val intent = SearchDomain.blockEditIntent(st, night, night.startMillis + shift, night.endMillis, from, tz) ?: error("no edit")
                     val before = vm.state.value.panels
                     val t0 = System.nanoTime()
+                    val trace = java.util.concurrent.ConcurrentLinkedQueue<String>()
+                    // The 10-s script published: marked by the engine at the publication itself (a watcher polling the
+                    // state for a plan of ten seconds raced it, 2026-12-11).
+                    val published = java.util.concurrent.atomic.AtomicLong(-1L)
+                    org.example.project.perf.InstantTrace.sink = { what ->
+                        val at = System.nanoTime() - t0
+                        trace += "%s %.1f [%s]".format(what, at / 1e6, Thread.currentThread().name.substringBefore("-worker"))
+                        if (what == org.example.project.perf.InstantTrace.TEN_SECONDS_PUBLISHED) published.compareAndSet(-1L, at)
+                    }
                     vm.dispatch(intent)
-                    // The 10-s script published: the panels moved past the edit's own reduce, the plan let go past ten seconds.
                     val reduced = (System.nanoTime() - t0) / 1_000_000
+                    trace += "edit reduced $reduced"
                     Thread {
                         val limit = System.nanoTime() + 5_000_000_000L
-                        var seen = vm.state.value.panels
-                        while (System.nanoTime() < limit) {
-                            val p = vm.state.value.panels
-                            if (p !== seen && p !== before) {
-                                val now = SystemAppClock.nowMillis()
-                                val plan = p.filter { SchedulerDomain.isPlanRun(it) && it.endEpochMillis > now }
-                                if (plan.isEmpty() || plan.last().endEpochMillis - now <= 15_000L) {
-                                    say("  edit #$k: reduced in $reduced ms; the instant script published ${(System.nanoTime() - t0) / 1_000_000} ms after the edit")
-                                    return@Thread
-                                }
-                                seen = p
-                            }
-                            Thread.sleep(1)
-                        }
-                        say("  edit #$k: no instant script within 5 s")
+                        while (published.get() < 0L && System.nanoTime() < limit) Thread.sleep(1)
+                        val at = published.get()
+                        if (at < 0L) say("  edit #$k: no instant script within 5 s")
+                        else say("  edit #$k: reduced in $reduced ms; the instant script published %.1f ms after the edit (%.1f ms after its reduce)".format(at / 1e6, at / 1e6 - reduced))
+                        Thread.sleep(300)
+                        say("    trace: " + trace.joinToString(" | "))
                     }.apply { start() }
                 }.get()
                 Thread.sleep(1_500)
             }
+            // Idle: once the last edit's run has ended (its last script published), what the app costs doing nothing.
+            val editsDone = System.currentTimeMillis()
+            while (((field("lastRunEndedAtMillis") as Long?) ?: 0L) < editsDone && System.currentTimeMillis() - editsDone < 15 * 60_000L) Thread.sleep(200)
+            say("the last edit's run ended ${System.currentTimeMillis() - editsDone} ms after the edits")
             val c0 = os.processCpuTime
             val w0 = System.currentTimeMillis()
             Thread.sleep(60_000)
