@@ -281,6 +281,7 @@ val scriptsProbe by tasks.registering(Test::class) {
     val copyDir = layout.buildDirectory.dir("scripts-probe").get().asFile
     val outRoot = rootProject.layout.buildDirectory.dir("generated-scripts").get().asFile
     systemProperty("omniapp.scriptsProbeDir", copyDir.absolutePath)
+    providers.gradleProperty("probeOnly").orNull?.let { systemProperty("omniapp.scriptsProbeOnly", it) }
     systemProperty("omniapp.stateDir", copyDir.absolutePath)
     maxHeapSize = "4g"
     testLogging { showStandardStreams = true }

@@ -48,7 +48,7 @@ rest on them are marked †: R35–R49 (the formal syntax), R91, R123, R124, D3,
 | R79 the start; one run at a time | ✅ test | a fresh account plans at launch (`RestartKeepsPlanTest`); every launch cancels the run in flight (`OneRunAtATimeTest`, `PlanAbandonedTest`, `AdoptionAbandonsTheRunInFlightTest`) |
 | R81 resume after a program sleep | ✅ test | `RunResumesAfterSleepTest` |
 | R83 q | ✅ test | `PlanResourcesTest` (a step searches q of the pace; re-plan after a flip sooner with a higher q), `RunReachTest` (budget and patience grow with q, unbounded at 1) |
-| R85–R87 the two schedulers | ✅ test | `FirstTenSecondsTest`, `PulledChangeTest`, `RunReachTest`; release account at q = 0.35: the instant script 126 ms after the request (2026-12-10); 0.2–2.3 s after an edit or a launch, measured end to end by `:shared:scriptsProbe` (2026-12-11) |
+| R85–R87 the two schedulers | ❌ the instantaneous scheduler | R86 (user edit 2026-12-11) bounds "almost instantly": a script making $i_r$ — the next 10 s AND every open calendar window — satisfy docs/scheduler, under 0.1 s (only a user-made impossible set may miss it). Measured on the release account, q = 0.35 (`:shared:scriptsProbe`, `-PprobeOnly=pieces`, 2026-12-11): the 10-s instant script 0.23 s after an edit, 1.9–2.7 s after a launch (a 2 s catch-up walk of the stretch the app was closed, then a cold fill of 1.4–2.3 s); warm, one instant fill 67–160 ms and the week a calendar draws past it 130–400 ms — both mostly `ScoreModel.advance` replaying every task's past. The big scheduler (R87, R89) is held: `FirstTenSecondsTest`, `PulledChangeTest`, `RunReachTest`; 81–105 h in 93–96 s, no publication behind the pace |
 | R89 the progressive pace | ✅ test | `FirstTenSecondsTest`, `RunSnapshotTest`, `SchedulerFillTest.progressive_stages_never_rewrite_what_an_earlier_stage_made_definitive`; release account: 100.5 h of plan in 97.6 s, where the pace asks 100.5 h within 6,030 s; `:shared:scriptsProbe` (2026-12-11): 81–105 h in 93–96 s, no publication behind the pace |
 | R91 the paces under a hard rule set † | ✅ test | `HardRulesPaceTest` (default rules on the release account: a step every ~0.16 s, measured 2026-12-10) |
 | R92 ultra optimized for the default rules | ✅ read | the default rules have a hand-written engine (`BreakMachine`) beside the formal one (C32); figures in R85–R89 |
@@ -84,7 +84,7 @@ rest on them are marked †: R35–R49 (the formal syntax), R91, R123, R124, D3,
 
 | Row | Status | Evidence |
 | --- | --- | --- |
-| C3, C4 †, C22, C23 undefined concepts, "almost instantly", how to read | — limits nothing | reading guidance; no behaviour to hold |
+| C3, C4 †, C22, C23 undefined concepts, "almost instantly", how to read | — limits nothing, except C4 | C4 (agent-written) says "almost instantly" sets no time limit; since the user's R86 edit of 2026-12-11 the requirements give one (0.1 s) — R86 wins, C4 reads only where no figure is given |
 | C5 a 20s break at the unlock | ✅ test | `ChipAfterSleepTest.the_20s_break_due_during_a_lock_is_taken_at_the_unlock` (locks of 25, 40, 90 min) |
 | C6 and is not or | ✅ drawn | `DefaultRulesOracle` reads every and as and (`specCheck`, `DefaultRulesFuzzTest`) |
 | C7 a user edit forbidding the 20s break ahead | ✅ test | `RemovalPeriodTest.a_user_edit_forbidding_the_20s_break_ahead_leaves_none` |

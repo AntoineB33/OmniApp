@@ -62,9 +62,78 @@ class GeneratedScriptsProbe {
         SchedulerReducer.deviceId = previousDeviceId
     }
 
+    /** What the instantaneous scheduler's pieces cost on the real account, each alone, warm and cold. */
+    @Test
+    fun instant_pieces_cost() {
+        val dir = System.getProperty("omniapp.scriptsProbeDir")?.let(::File) ?: return
+        if (System.getProperty("omniapp.scriptsProbeOnly") != "pieces") return
+        val store = createDefaultSchedulerStore()!!
+        val state0 = org.example.project.scheduler.persistence.SchedulerStateCodec.decodeSnapshot(store.load()!!)!!
+        println("loaded: ${state0.tasks.size} tasks, ${state0.panels.size} panels")
+        val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
+        org.example.project.perf.Perf.enabled = true
+        fun ms(t0: Long) = (System.nanoTime() - t0) / 1_000_000
+        val now = SystemAppClock.nowMillis()
+        repeat(4) { i ->
+            org.example.project.perf.Perf.reset()
+            val t0 = System.nanoTime()
+            val next = SchedulerReducer.reduce(state0, org.example.project.scheduler.state.SchedulerIntent.RefreshSchedule(now + i, now + i + 10_000L, 0L, emptyList(), 0L, instant = true, keepPrevious = true, bank = false))
+            val top = org.example.project.perf.Perf.snapshot().sections.sortedByDescending { it.totalNanos }.take(12).joinToString("; ") { it.name + " " + it.totalNanos / 1_000_000 + "ms x" + it.calls }
+            println("instant refresh #$i: ${ms(t0)} ms (${next.panels.size} panels)   $top")
+        }
+        val front = SchedulerDomain.firstFreeMoment(state0.panels, now)
+        val weekStart = SchedulerDomain.currentWeekEndMillis(now, tz) - 7 * 86_400_000L
+        repeat(3) { i ->
+            org.example.project.perf.Perf.reset()
+            val t0 = System.nanoTime()
+            val shown = SchedulerDomain.instantDisplayPlan(state0, now, front, weekStart, weekStart + 7 * 86_400_000L, tz)
+            val top = org.example.project.perf.Perf.snapshot().sections.sortedByDescending { it.totalNanos }.take(12).joinToString("; ") { it.name + " " + it.totalNanos / 1_000_000 + "ms x" + it.calls }
+            println("instant display week #$i (no cache): ${ms(t0)} ms, ${shown.size} blocks   $top")
+        }
+        org.example.project.perf.Perf.enabled = false
+        // Where a warm instant refresh and a week's display spend their time: sampled stacks, inclusive counts.
+        fun profile(label: String, times: Int, block: () -> Unit) {
+            val me = Thread.currentThread()
+            val incl = HashMap<String, Int>()
+            val self = HashMap<String, Int>()
+            var samples = 0
+            val on = java.util.concurrent.atomic.AtomicBoolean(true)
+            val sampler = Thread {
+                while (on.get()) {
+                    val st = me.stackTrace
+                    if (st.isNotEmpty()) {
+                        samples++
+                        st.map { it.className.substringAfterLast('.') + "." + it.methodName }.distinct().forEach { incl[it] = (incl[it] ?: 0) + 1 }
+                        val top = st.first { it.className.startsWith("org.example") || it === st.last() }
+                        val k = top.className.substringAfterLast('.') + "." + top.methodName + ":" + top.lineNumber
+                        self[k] = (self[k] ?: 0) + 1
+                    }
+                    Thread.sleep(1)
+                }
+            }
+            sampler.start()
+            val t0 = System.nanoTime()
+            repeat(times) { block() }
+            val each = ms(t0) / times
+            on.set(false)
+            sampler.join()
+            println("PROFILE $label: $each ms each, $samples samples")
+            incl.entries.filter { !it.key.startsWith("Thread.") }.sortedByDescending { it.value }.take(60)
+                .forEach { println("  incl %5.1f%%  %s".format(100.0 * it.value / samples, it.key)) }
+            self.entries.sortedByDescending { it.value }.take(25).forEach { println("  self %5.1f%%  %s".format(100.0 * it.value / samples, it.key)) }
+        }
+        profile("instant refresh", 20) {
+            SchedulerReducer.reduce(state0, org.example.project.scheduler.state.SchedulerIntent.RefreshSchedule(now, now + 10_000L, 0L, emptyList(), 0L, instant = true, keepPrevious = true, bank = false))
+        }
+        profile("instant display week", 10) {
+            SchedulerDomain.instantDisplayPlan(state0, now, front, weekStart, weekStart + 7 * 86_400_000L, tz)
+        }
+    }
+
     @Test
     fun generated_scripts_of_a_real_account() {
         val dir = System.getProperty("omniapp.scriptsProbeDir")?.let(::File) ?: return
+        if (System.getProperty("omniapp.scriptsProbeOnly") == "pieces") return
         check(File(dir, "scheduler-state.db").isFile) { "no database copy in $dir" }
         val out = File(System.getProperty("omniapp.scriptsProbeOut") ?: File(dir, "out").path).apply { mkdirs() }
         val uiExecutor = Executors.newSingleThreadExecutor { Thread(it, "scripts-probe-ui") }
