@@ -7,6 +7,19 @@ Newest first within each section.
 
 ---
 
+### The lock history read in-process — 2026-12-11
+
+A launch's walk through the stretch the app was closed waits for this device's lock history, and `powershell
+Get-WinEvent` answered it 3.3–5 s after the engine started (release log). `NativePowerLog` asks the Windows Event Log
+API (`wevtapi.dll`, JNA) the same query and prints the same lines, so `WindowsPowerLog.transitions` reads both;
+`powershell` stays the fallback where the API cannot answer (`WindowsPowerLog.read`, every caller).
+`WindowsPowerLogTest.the_native_reader_answers_what_the_script_answers` compares them on this machine's own log: 14
+days, 190 events, the same transitions; ~0.3 s.
+
+R86 at a launch is still not met: the walk itself took 7.5 s on a copy of the release account closed 26 h with five
+unlocked stretches, and the 10-s script waits for it. `:shared:scriptsProbe` now reads the real lock history
+(`-PprobeLockStub` for the old all-locked reading, which put that walk at 0.6 s).
+
 ### A calendar window's instant script under 0.1 s — 2026-12-11
 
 R86 (the instantaneous scheduler publishes a script for the next 10 s and every open calendar window under 0.1 s).

@@ -317,4 +317,41 @@ class WindowsPowerLogTest {
         assertTrue(lines.any { it == "OK" }, "the sentinel is missing from a large answer")
         assertEquals(4000, lines.count { it.endsWith(",42") }, "the answer was truncated")
     }
+
+    /**
+     * The in-process reader ([NativePowerLog], R86 2026-12-11) answers what the `powershell` script answers, on this
+     * machine's own log: the same events, window and the state before it, and the unbounded newest events. It replaced
+     * the script at a launch, where the script made the catch-up wait 3–5 s.
+     */
+    @Test
+    fun the_native_reader_answers_what_the_script_answers() {
+        if (!System.getProperty("os.name").orEmpty().startsWith("Windows")) return
+        val now = System.currentTimeMillis()
+        val since = now - 14 * 24 * hour
+        val native = org.example.project.scheduler.platform.NativePowerLog.lines(1000, since, now)
+        assertTrue(native != null, "the event log API could not be read on Windows")
+        val script = WindowsPowerLog.run(WindowsPowerLog.script(1000, since, now), timeoutSeconds = 30)
+        assertTrue(script != null && script.any { it == "OK" }, "powershell could not read the log")
+        fun events(lines: List<String>) = lines.filter { it != "OK" && it.isNotEmpty() }.sorted()
+        assertEquals(events(script), events(native), "the two readers disagree over the window")
+        assertEquals(WindowsPowerLog.transitions(script), WindowsPowerLog.transitions(native))
+        val nativeRecent = org.example.project.scheduler.platform.NativePowerLog.lines(240, null, null)!!
+        val scriptRecent = WindowsPowerLog.run(WindowsPowerLog.script(240), timeoutSeconds = 30)!!
+        assertEquals(events(scriptRecent), events(nativeRecent), "the two readers disagree over the newest events")
+        val t = System.nanoTime()
+        org.example.project.scheduler.platform.NativePowerLog.lines(1000, since, now)
+        println("native read of 14 days: ${(System.nanoTime() - t) / 1_000_000} ms, ${events(native).size} events")
+    }
+
+    @Test
+    fun a_rendered_power_loss_carries_the_bytes_of_its_systemtime() {
+        val xml =
+            "<Event><System><Provider Name='EventLog'/><EventID Qualifiers='32768'>6008</EventID>" +
+                "<TimeCreated SystemTime='2026-10-06T19:09:53.1234567Z'/></System><EventData><Data>21:07:11</Data>" +
+                "<Binary>EA070A0002000600150007000B00AB030000000000000000</Binary></EventData></Event>"
+        assertEquals(
+            "${java.time.Instant.parse("2026-10-06T19:09:53.123Z").toEpochMilli()},6008,234 7 10 0 2 0 6 0 21 0 7 0 11 0 171 3",
+            org.example.project.scheduler.platform.NativePowerLog.line(xml),
+        )
+    }
 }

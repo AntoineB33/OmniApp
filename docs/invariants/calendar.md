@@ -61,7 +61,9 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
 - **A layer is read from the DEVICE'S OS HISTORY** (`deviceLockedIntervals`), never from the app's own
   sessions or from banked panels. Both of those were shipped and both were wrong.
 - **`WindowsPowerLog` is the ONLY reading of that history** — the ids, the debounce, the pairing, the query.
-  All three `SleepHistory` actuals go through it; a second copy is how the layer and the record bank start
+  All three `SleepHistory` actuals go through `WindowsPowerLog.read`: the Event Log API in-process (`NativePowerLog`,
+  ~0.3 s; 2026-12-11) printing the lines the `powershell` script prints (3–5 s, the fallback), so one parser reads
+  both (`WindowsPowerLogTest.the_native_reader_answers_what_the_script_answers`). A second copy is how the layer and the record bank start
   disagreeing about whether the user was there. Four rules it exists to hold: **a shut-down machine logs no
   sleep event** (so the boot/shutdown ids are in the set, or a power-off overnight reads as time at the
   desk); **an id means nothing without its provider** (`1` is Kernel-Power "resumed" *and* Kernel-General

@@ -162,6 +162,13 @@ internal object WindowsPowerLog {
         }.getOrNull()
     }
 
+    /**
+     * **The one way the log is read**: in-process ([NativePowerLog], a few milliseconds), else the [script] through
+     * `powershell` ([run], 3–5 s at a launch) where the API cannot answer. Both give the lines [transitions] reads.
+     */
+    fun read(maxEvents: Int, sinceMillis: Long? = null, untilMillis: Long? = null, timeoutSeconds: Long): List<String>? =
+        NativePowerLog.lines(maxEvents, sinceMillis, untilMillis) ?: run(script(maxEvents, sinceMillis, untilMillis), timeoutSeconds)
+
     /** How long the drain thread is given to finish once the process itself has exited. */
     private const val DRAIN_JOIN_MILLIS = 5_000L
 

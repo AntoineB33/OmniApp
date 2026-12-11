@@ -53,7 +53,9 @@ import org.example.project.time.SystemAppClock
  *
  * Opt-in: does nothing unless `omniapp.scriptsProbeDir` names the directory holding the copy.
  *
- * The JVM runs as a foreground app ([ProbeForeground]; `-PprobeBackground` to leave Windows' power throttling on).
+ * The JVM runs as a foreground app ([ProbeForeground]; `-PprobeBackground` to leave Windows' power throttling on). The
+ * stretch the copy was closed is read from this device's real lock history (`-PprobeLockStub`: all of it locked).
+ * `-PprobeOnly=load` times the load of the account, cold then warm.
  * `-PprobeOnly=launch` stops after the launch's 10-s script and times the week a calendar draws right after
  * (`-PprobePrevious=inForce`: repairing the plan in force, as App.kt does; `-PprobeProfile` samples where it goes);
  * `-PprobeOnly=pieces` times the instant pieces alone. `-PprobeWarm=N`, `-PprobeWarmReal=N`, `-PprobeStepDefault`,
@@ -68,6 +70,45 @@ class GeneratedScriptsProbe {
         SchedulerReducer.deviceId = previousDeviceId
     }
 
+
+    /** `-PprobeOnly=load`: where a launch's load of the account goes, cold, piece by piece, then the same warm. */
+    @Test
+    fun launch_load_cost() {
+        val dir = System.getProperty("omniapp.scriptsProbeDir")?.let(::File) ?: return
+        if (System.getProperty("omniapp.scriptsProbeOnly") != "load") return
+        println("as a foreground app (no power throttling): ${ProbeForeground.apply()}")
+        val samples = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        val main = Thread.currentThread()
+        val sampling = java.util.concurrent.atomic.AtomicBoolean(true)
+        val sampler = Thread {
+            while (sampling.get()) {
+                val st = main.stackTrace
+                val seen = HashSet<String>()
+                st.take(60).forEach { e -> val k = e.className.substringAfterLast('.') + "." + e.methodName; if (seen.add(k)) samples.merge(k, 1, Int::plus) }
+                Thread.sleep(2)
+            }
+        }.apply { isDaemon = true }
+        repeat(2) { pass ->
+            fun ms(t0: Long) = (System.nanoTime() - t0) / 1_000_000
+            if (pass == 0) sampler.start()
+            var t = System.nanoTime()
+            val store = createDefaultSchedulerStore()!!
+            println("[$pass] open store                 ${ms(t)} ms"); t = System.nanoTime()
+            val raw = store.load()!!
+            println("[$pass] store.load()               ${ms(t)} ms"); t = System.nanoTime()
+            val decoded = org.example.project.scheduler.persistence.SchedulerStateCodec.decodeSnapshot(raw)!!
+            println("[$pass] decodeSnapshot             ${ms(t)} ms"); t = System.nanoTime()
+            TaskSchedulerViewModel.prepareLoadedState(decoded)
+            println("[$pass] prepareLoadedState         ${ms(t)} ms"); t = System.nanoTime()
+            val vm = TaskSchedulerViewModel(store = store)
+            println("[$pass] whole view model (again)   ${ms(t)} ms  (${vm.state.value.tasks.size} tasks)")
+            if (pass == 0) {
+                sampling.set(false)
+                val total = samples["GeneratedScriptsProbe.launch_load_cost"] ?: 1
+                samples.entries.sortedByDescending { it.value }.take(70).forEach { println("  %5.1f%%  %s".format(100.0 * it.value / total, it.key)) }
+            }
+        }
+    }
     /** What the instantaneous scheduler's pieces cost on the real account, each alone, warm and cold. */
     @Test
     fun instant_pieces_cost() {
@@ -199,7 +240,11 @@ class GeneratedScriptsProbe {
                 speak = {}, postNotification = { _, _, _ -> }, clearNotifications = {},
                 // As `startupCheck`: the stretch the copy was closed for is read as the device locked (a night), not as
                 // a screen in use for all of it — which held a 15min break owed at the line for good.
-                lockedIntervalsQuery = { since, until -> listOf(org.example.project.scheduler.platform.DeviceSleepGap(since, until)) },
+                lockedIntervalsQuery =
+                    // This device's real lock history, as the app reads it (`-PprobeLockStub`: the whole stretch locked, as
+                    // `startupCheck` reads it — which hid a 7.5 s walk through a day with five unlocked stretches, 2026-12-11).
+                    if (System.getProperty("omniapp.scriptsProbeLockStub") == null) { since, until -> org.example.project.scheduler.platform.deviceLockedIntervals(since, until) }
+                    else { since, until -> listOf(org.example.project.scheduler.platform.DeviceSleepGap(since, until)) },
                 sleepGapStore = store as? DeviceSleepGapStore, sleepScanCheckpoint = store as? SleepScanCheckpointStore,
                 declaredAwayStore = store as? DeclaredAwayStore, frozenBreakStore = store as? FrozenScreenBreakStore,
                 activeSessionStore = store as? ActiveSessionStore, pauseCue = vm.pauseCue, schedulerPeers = vm.schedulerPeers,

@@ -27,7 +27,7 @@ private const val WINDOW_EVENTS = 1000
  * Best-effort and side-effect-free; called once at launch off the UI thread.
  */
 actual fun lastWakeAfterLongSleepMillis(minSleepMillis: Long): Long? {
-    val lines = WindowsPowerLog.run(WindowsPowerLog.script(RECENT_EVENTS), timeoutSeconds = 8)
+    val lines = WindowsPowerLog.read(RECENT_EVENTS, timeoutSeconds = 8)
     val transitions = WindowsPowerLog.transitions(lines) ?: return null
     return WindowsPowerLog.intervals(transitions)
         .lastOrNull { it.endMillis - it.startMillis >= minSleepMillis }
@@ -41,7 +41,7 @@ actual fun lastWakeAfterLongSleepMillis(minSleepMillis: Long): Long? {
  * coarse tick-gap interval.
  */
 actual fun recentSleepGaps(sinceMillis: Long): List<DeviceSleepGap> {
-    val lines = WindowsPowerLog.run(WindowsPowerLog.script(RECENT_EVENTS), timeoutSeconds = 8)
+    val lines = WindowsPowerLog.read(RECENT_EVENTS, timeoutSeconds = 8)
     val transitions = WindowsPowerLog.transitions(lines) ?: return emptyList()
     return WindowsPowerLog.intervals(transitions).filter { it.endMillis >= sinceMillis }
 }
@@ -70,8 +70,7 @@ actual fun recentSleepGaps(sinceMillis: Long): List<DeviceSleepGap> {
  */
 actual fun deviceLockedIntervals(sinceMillis: Long, untilMillis: Long): List<DeviceSleepGap>? {
     if (untilMillis <= sinceMillis) return emptyList()
-    val script = WindowsPowerLog.script(WINDOW_EVENTS, sinceMillis, untilMillis)
-    val transitions = WindowsPowerLog.transitions(WindowsPowerLog.run(script, timeoutSeconds = 20)) ?: return null
+    val transitions = WindowsPowerLog.transitions(WindowsPowerLog.read(WINDOW_EVENTS, sinceMillis, untilMillis, timeoutSeconds = 20)) ?: return null
     return WindowsPowerLog.intervals(transitions, openEndMillis = untilMillis)
         .map { DeviceSleepGap(maxOf(it.startMillis, sinceMillis), minOf(it.endMillis, untilMillis)) }
         .filter { it.endMillis > it.startMillis }
