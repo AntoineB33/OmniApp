@@ -2902,7 +2902,7 @@ object SchedulerDomain {
      * *"a 'no screen' period that extends to [t1;t2] … become[s] ]$now line$;t2] when $now line$ is in [t1;t2[. When
      * $now line$ >= t2, then this 'no screen' period is removed."*
      *
-     * - The span of the period the line is IN runs from the line to the period's end, not one millisecond: the
+     * - For a "no screen" period, the span of the one the line is IN runs from the line to its end, not one millisecond: the
      *   rules it returns are *"task A from 00:40 to $now line$, until 01:25"*, and naming 01:25 means searching past
      *   the line. Those runs are held AT THE LINE ([TaskPanel.lineBound], read by [atLine]): nothing is laid ahead
      *   of the line, so the band there reads ]$now line$;t2].
@@ -2924,7 +2924,16 @@ object SchedulerDomain {
         if (tpMode != DynamicPeriods.MODE_AT_SCREEN) return emptyList()
         return mergeOccupied(
             periods.filter { retractsAtLine(it, nowMillis, config) && it.endMillis > nowMillis }
-                .map { TaskTimeRange(maxOf(it.startMillis, nowMillis), it.endMillis) },
+                .map {
+                    // A CARRIER the line is in (a night, the hour before bed) gives way at the chip, not over the rest of it:
+                    // *"A 'mode rule' … can add or remove elements only at the position of the chip"*, and the sleep formula
+                    // still requires the rest (user 2026-10-01: *"the sleep period must retract to the now line"*; 2026-11-06:
+                    // eaten by the line *as it moves*). What a line still at a screen is on there is the mode-1 branch's
+                    // ([lineBranchPanels]), as for a night ahead. Until 2026-12-11 the whole rest gave way: the plan worked
+                    // through the night the line was in (21:38 → 06:28 on account 3) while every later night stood.
+                    if (it.kind == PeriodKinds.NO_SCREEN) TaskTimeRange(maxOf(it.startMillis, nowMillis), it.endMillis)
+                    else TaskTimeRange(nowMillis, nowMillis + 1)
+                },
         )
     }
 
@@ -2941,7 +2950,9 @@ object SchedulerDomain {
      * bed` and any kind the account's rules make carry `no screen`. A kind that carries none (`inactivity` by
      * default, an account's own kind) never gives way.
      *
-     * **A carrier gives way only where the line is IN it**: a night still ahead stays an obstacle in the plan (user
+     * **A carrier gives way only where the line is IN it, and there only AT the chip** (2026-12-11, [retractedAtLineSpans]:
+     * a mode rule acts at the chip; the rest of the night the line is in stands as a night ahead does, its line
+     * covered by the mode-1 branch). A night still ahead stays an obstacle in the plan (user
      * rule, 2026-10-01). Retracting it too would plan every future night and wind-down hour as working time — the
      * morning's plan, the shares and the repeating cycle all built as if nobody slept. What a line that reaches bedtime
      * still at a screen is on there is found beside the plan, ahead of time — the mode-1 branch ([isLineBranch], user rule
@@ -3087,13 +3098,21 @@ object SchedulerDomain {
         retracted: List<TaskTimeRange>,
         nowMillis: Long,
         config: PeriodKindConfig,
+        /**
+         * The mode-1 branch's reading ([lineBranchPanels]): a carrier gives up all of [retracted], the span it searches
+         * as a line at a screen inside it. Otherwise a carrier gives way at the chip only ([retractedAtLineSpans]), so a
+         * span its own no-screen companion gives up ahead does not carve it.
+         */
+        carriersGiveUpAll: Boolean = false,
     ): List<RestrictivePeriod> {
         if (retracted.isEmpty()) return periods
+        val atChip = listOf(TaskTimeRange(nowMillis, nowMillis + 1)).takeIf { retracted.any { it.startEpochMillis <= nowMillis && nowMillis < it.endEpochMillis } }.orEmpty()
         return periods.flatMap { period ->
             if (!retractsAtLine(period, nowMillis, config)) {
                 listOf(period)
             } else {
-                subtractRegions(listOf(TaskTimeRange(period.startMillis, period.endMillis)), retracted)
+                val cut = if (carriersGiveUpAll || period.kind == PeriodKinds.NO_SCREEN) retracted else atChip
+                subtractRegions(listOf(TaskTimeRange(period.startMillis, period.endMillis)), cut)
                     .map { period.copy(startMillis = it.startEpochMillis, endMillis = it.endEpochMillis) }
             }
         }
@@ -7336,7 +7355,8 @@ object SchedulerDomain {
     }
 
     /**
-     * The mode-1 branch's runs ([isLineBranch]) over every no-screen carrier starting after [nowMillis], from
+     * The mode-1 branch's runs ([isLineBranch]) over every no-screen carrier not over at [nowMillis] (the one the line is
+     * in too, from the line: it stands ahead of the line, 2026-12-11), from
      * [fromMillis] to [horizon] — see the call in [fillScheduleUninstrumented]. Each carrier span (adjacent carriers
      * as one: the hour before bed runs into the night) is searched from its start, the carrier given up there as it
      * is to a mode-1 line inside it and the rest of the timeline as the plan has it, with [planBefore] (the frozen
@@ -7384,7 +7404,7 @@ object SchedulerDomain {
                 mergeOccupied(
                     standingRestrictions
                         .filter {
-                            it.kind != PeriodKinds.NO_SCREEN && config.isOrImpliesNoScreen(it.kind) && it.startMillis > nowMillis &&
+                            it.kind != PeriodKinds.NO_SCREEN && config.isOrImpliesNoScreen(it.kind) && it.endMillis > nowMillis &&
                                 (it !in posePeriods)
                         }
                         .map { TaskTimeRange(it.startMillis, it.endMillis) } + poseSpans,
@@ -7412,6 +7432,7 @@ object SchedulerDomain {
                     givenUp,
                     span.endEpochMillis - 1,
                     config,
+                    carriersGiveUpAll = true,
                 )
             val branchTasks = ruleStateAt(from)
             // How far back the branch reads its past is the fill's own rule ([ScheduleFill.pastLookbackMillis]) taken

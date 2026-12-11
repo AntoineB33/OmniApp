@@ -192,8 +192,9 @@ class PeriodCompanionsAndDrawingsTest {
         val periods = listOf(period(PeriodKinds.INACTIVITY, NOW - HOUR, NOW + HOUR))
         assertTrue(SchedulerDomain.retractedAtLineSpans(periods, NOW, DynamicPeriods.MODE_AT_SCREEN, DEFAULT).isEmpty())
         val config = styled(PeriodKinds.INACTIVITY to setOf(PeriodKinds.NO_SCREEN))
+        // At the chip only (2026-12-11): a mode rule acts at the chip; the rest of the period stands ahead of the line.
         assertEquals(
-            listOf(TaskTimeRange(NOW, NOW + HOUR)),
+            listOf(TaskTimeRange(NOW, NOW + 1)),
             SchedulerDomain.retractedAtLineSpans(periods, NOW, DynamicPeriods.MODE_AT_SCREEN, config),
         )
     }

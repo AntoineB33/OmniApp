@@ -290,6 +290,7 @@ val scriptsProbe by tasks.registering(Test::class) {
     providers.gradleProperty("probeStepDefault").orNull?.let { systemProperty("omniapp.scriptsProbeStepDefault", it) }
     providers.gradleProperty("probeBackground").orNull?.let { systemProperty("omniapp.scriptsProbeBackground", it) }
     providers.gradleProperty("probeLockStub").orNull?.let { systemProperty("omniapp.scriptsProbeLockStub", it) }
+    systemProperty("omniapp.scriptsProbeDocs", rootProject.file("docs/scheduler").absolutePath)
     systemProperty("omniapp.stateDir", copyDir.absolutePath)
     maxHeapSize = "4g"
     testLogging { showStandardStreams = true }

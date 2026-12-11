@@ -59,6 +59,14 @@ class TaskSchedulerViewModel(
     // when sync is enabled.
     snapshotSubscription: SnapshotChangeSubscription? = null,
 ) : ViewModel() {
+    // Declared before every `init`: one starts collectors that [dispatch] from other threads while the constructor still
+    // runs, and read before their initializer these were null (a dropped intent, 2026-12-11).
+    private val _held = MutableStateFlow<HeldDisplay?>(null)
+    val held: StateFlow<HeldDisplay?> = _held.asStateFlow()
+
+    /** The intents [dispatch] was given while [held]; null outside a hold. */
+    private val _queued = MutableStateFlow<List<SchedulerIntent>?>(null)
+
     // `docs/invariants/persistence.md` § *One history, per-device undo*: every unit this device commits is stamped with
     // its sync device id — set BEFORE the state below is loaded, whose units the load claims for this device.
     init {
@@ -409,12 +417,6 @@ class TaskSchedulerViewModel(
         val state: SchedulerState,
         val frozenBreaks: org.example.project.scheduler.domain.FrozenScreenBreaks?,
     )
-
-    private val _held = MutableStateFlow<HeldDisplay?>(null)
-    val held: StateFlow<HeldDisplay?> = _held.asStateFlow()
-
-    /** The intents [dispatch] was given while [held]; null outside a hold. */
-    private val _queued = MutableStateFlow<List<SchedulerIntent>?>(null)
 
     /** Shows [display] until [releaseDisplay], and holds every [dispatch] until then. */
     fun holdDisplay(display: HeldDisplay) {

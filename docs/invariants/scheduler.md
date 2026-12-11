@@ -276,12 +276,13 @@ model exists to prevent.
     '1h before bed'"* is the band AHEAD of the line, which stands whole (]line; end]): a mode rule acts at the line
     only. `SleepWindowNoIdlingTest.the_wind_down_hour_retracts_at_a_line_still_at_a_screen`. A period that carries `no
     screen` cannot stand at the line without its no-screen period standing there too, so a user still at a screen when
-    sleep was scheduled retracts the WINDOW at the line, not only its companion. **A carrier gives way only where the line is IN it**
+    sleep was scheduled retracts the WINDOW at the line, not only its companion. **A carrier gives way only where the line is IN it, and there only at the chip** (2026-12-11: *"A 'mode rule' … can add or remove elements only at the position of the chip"*, user 2026-10-01 *"retract to the now line"*; the rest of the night the line is in stands, its line covered by the mode-1 branch below, `NightTheLineIsInTest` — until then the plan worked through the whole rest of it)
     (`startMillis <= now`): a night or a wind-down hour still ahead stays an obstacle in the plan, or every future
     night would be planned as working time (the morning plan, the shares and `scheduleCycle` all built as if nobody
     slept — `ScheduleCycleTest` caught it). **What a line reaching bedtime still at a
     screen is on there is in the rules already** (user rule 2026-11-06, `SchedulerDomain.isLineBranch`,
-    `lineBranchPanels`): the mode-1 fill searches each carrier ahead once more from its start (the hour before bed and
+    `lineBranchPanels`): the mode-1 fill searches each carrier ahead once more from its start, and the one the line is in
+    from the line (2026-12-11) (the hour before bed and
     the night as one), the carrier given up as
     it is to a line inside it, the plan before it as its past — read back by `ScheduleFill.pastLookbackMillis` from the
     carrier's OWN start, never from the line's, or every night re-replays the whole plan before it and a fill costs

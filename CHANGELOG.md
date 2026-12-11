@@ -7,6 +7,22 @@ Newest first within each section.
 
 ---
 
+### The night the line is in stands ahead of it; the probe writes a verification package — 2026-12-11
+
+Anomaly (account 3, `:shared:scriptsProbe` at 21:38, the computer unlocked inside the 20:58 → 04:58 night): the big
+scheduler's final script worked through the whole rest of the night (21:38 → 06:28) while every later night stood
+empty. A carrier the line was in (a night, the hour before bed) gave up everything from the line to its end, and its
+no-screen companion's span carved it again in `retractAtLine`. `docs/scheduler/scheduler_requirements.md`: *"A 'mode
+rule' … can add or remove elements only at the position of the chip"*; user 2026-10-01: *"the sleep period must retract
+to the now line"*; 2026-11-06: eaten by the line as it moves, the line on a task. Now such a carrier gives way at the
+chip only (`retractedAtLineSpans`, `retractAtLine`); the rest of it stands in the plan as a night ahead does, and the
+mode-1 branch covers it from the line, held at the line (`lineBranchPanels`: carriers not over, not only carriers
+ahead). `NightTheLineIsInTest` (red before). Docs: `scheduler.md` § the carrier at the line.
+`:shared:scriptsProbe` also writes `<run>-verification/` (`VerificationPackage`): `docs/scheduler/` verbatim, the givens
+the default rules name as this account holds them, the line before the chip with the device's lock history, and both
+scripts complete (runs, breaks, periods, the user's edits, the runs held at the line), with the app's reading of the
+spec's words stated so a reviewer can contest it. Client rebuild only.
+
 ### A launch publishes its ten seconds first; the walk through the closed stretch runs behind the display — 2026-12-11
 
 `docs/scheduler/scheduler_requirements.md` l. 3 (the chip at the clock after a sleep), 86 (the instantaneous

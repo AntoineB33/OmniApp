@@ -48,6 +48,8 @@ import org.example.project.time.SystemAppClock
  * - `<run>-1-instant.txt|json` — the instantaneous scheduler's script (`[now, now + 10 s]`), as soon as it is published;
  * - `<run>-2-final.txt|json` — the big scheduler's last script of the run;
  * - `<run>-publications.csv` — every publication between them: when, how many runs, how far ahead, its size;
+ * - `<run>-verification/` — what a reviewer needs to check the two scripts against `docs/scheduler/` alone
+ *   ([VerificationPackage]): the spec verbatim, the givens, the line before the chip, both scripts complete;
  * - `summary.txt` — `q`, wall time, CPU, heap, and the CPU spent idle for a minute after.
  * The JSON is what a script is on the wire to the other devices ([PeerPlacement]); the text is one line per run.
  *
@@ -338,6 +340,24 @@ class GeneratedScriptsProbe {
                 val now = System.currentTimeMillis()
                 val final = pubs.lastOrNull()
                 dump("$name-2-final", now, "$label: the big scheduler's last script, published ${final?.atMs} ms after the trigger")
+                // The package a reviewer checks the two scripts with, against docs/scheduler/ alone ([VerificationPackage]).
+                runCatching {
+                    val finalState = vm.state.value
+                    val reachAt = finalState.panels.filter { SchedulerDomain.isPlanRun(it) || SchedulerDomain.isLineBranch(it) }.maxOfOrNull { it.endEpochMillis } ?: now
+                    val chip = if (instantNow > 0L) instantNow else wall0
+                    val locked = runCatching { org.example.project.scheduler.platform.deviceLockedIntervals(chip - 48 * 3_600_000L, chip)?.map { it.startMillis to it.endMillis } }.getOrNull()
+                    VerificationPackage.write(
+                        out = File(out, "$name-verification"),
+                        label = label,
+                        trigger = if (name == "edit") "The run follows a user edit made at the chip: tomorrow night's sleep starts 15 min later (a user edit of the sleep formula's output)." else "The run follows the app's launch; the app had been closed since ${t(field("lastRunEndedAtMillis") as Long? ?: chip)} or earlier.",
+                        docsDir = System.getProperty("omniapp.scriptsProbeDocs")?.let(::File),
+                        state = finalState,
+                        nowMillis = chip,
+                        instant = if (instantNow > 0L) VerificationPackage.Script("$label: the instantaneous scheduler's script, published %.1f ms after the trigger".format(instantMs ?: -1.0), instantNow, instantNow + SchedulerDomain.FIRST_DEFINITIVE_MILLIS, instantPanels) else null,
+                        final = VerificationPackage.Script("$label: the big scheduler's last script, published ${final?.atMs} ms after the trigger", now, reachAt, finalState.panels),
+                        lockedIntervals = locked,
+                    )
+                }.onFailure { say("  $label: no verification package: $it") }
                 val cpu = (os.processCpuTime - cpu0) / 1_000_000
                 say("== $label (q ${vm.state.value.planQ()}, automatic ${DevicePlanResources.auto}) ==")
                 say("  instant script: +${instantMs?.let { "%.1f".format(it) }} ms; last script: +${final?.atMs} ms, ${final?.runs} runs, ${"%.1f".format(final?.reachHours ?: 0.0)} h ahead, ${final?.bytes} bytes as JSON")
