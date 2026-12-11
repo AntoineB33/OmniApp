@@ -94,7 +94,8 @@ class CatchUpAtUnlockedScreenTest {
             engine.start()
             // The walk waits for the OS's answer off the caller's thread.
             val deadline = System.currentTimeMillis() + 20_000
-            while ((engine.frozenBreaks.value?.machine?.atMillis ?: Long.MIN_VALUE) < T0 - SEC) {
+            // …behind the display (`SchedulerEngine.catchUpBehindTheDisplay`): caught up once the window shows the line again.
+            while ((engine.frozenBreaks.value?.machine?.atMillis ?: Long.MIN_VALUE) < T0 - SEC || vm.held.value != null) {
                 assertTrue(System.currentTimeMillis() < deadline, "the catch-up never walked the line to the clock")
                 Thread.sleep(20)
             }

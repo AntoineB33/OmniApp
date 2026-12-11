@@ -617,7 +617,12 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // records (PRD §8) while the Task Scheduler screen drives the same state.
         val vm: TaskSchedulerViewModel =
             host?.vm ?: viewModel { TaskSchedulerViewModel(store = store, syncEngine = syncEngine) }
-        val schedulerState by vm.state.collectAsState()
+        val liveSchedulerState by vm.state.collectAsState()
+        // `docs/scheduler/scheduler_requirements.md` l. 114: while a calculation runs behind the display (the launch's walk
+        // through the stretch the app was closed, [TaskSchedulerViewModel.holdDisplay]), the window shows the line as it
+        // was when it began, going on with the clock, and then its result at once.
+        val heldDisplay by vm.held.collectAsState()
+        val schedulerState = heldDisplay?.state ?: liveSchedulerState
         // PRD §6/§9: the History window's scheduler-engine rows — this session's runs of the scheduler and
         // the rule set each one read. RAM-only (see [TaskSchedulerViewModel.schedulerRuns]).
         val schedulerRuns by vm.schedulerRuns.collectAsState()
@@ -1404,7 +1409,9 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         val observedNoScreenEvidence by engine.noScreenEvidence.collectAsState()
         // the screen breaks the line has banked — the calendar
         // draws the past from them and every placement continues from their front.
-        val frozenBreaks by engine.frozenBreaks.collectAsState()
+        val liveFrozenBreaks by engine.frozenBreaks.collectAsState()
+        // R114: while the launch's walk runs behind the display, the breaks the line held when it began.
+        val frozenBreaks = heldDisplay?.frozenBreaks ?: liveFrozenBreaks
         // PRD §7/§15: what claim the OS granted the system-wide chords — shown in the keyboard-shortcuts window,
         // since a chord another application already owns is otherwise indistinguishable from a broken app.
         val globalHotkeyClaim by GlobalHotkeys.claim.collectAsState()

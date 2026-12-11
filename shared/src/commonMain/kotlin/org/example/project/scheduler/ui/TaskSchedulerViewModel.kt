@@ -385,6 +385,61 @@ class TaskSchedulerViewModel(
      * upstream (CLAUDE.md: *time passing must never re-plan*), not something to fix here.
      */
     fun dispatch(intent: SchedulerIntent) {
+        // R114: while a calculation is held behind the display ([holdDisplay]), an intent waits for it, and is reduced
+        // when it ends as if it had been at once (each intent carries its own instant).
+        var queued = false
+        if (_queued.value != null) {
+            _queued.update { q ->
+                queued = q != null
+                q?.plus(intent)
+            }
+            if (queued) return
+        }
+        dispatchNow(intent)
+    }
+
+    /**
+     * **What the window shows while a calculation runs behind it** (`docs/scheduler/scheduler_requirements.md` l. 114:
+     * *"During the calculation, the display of the line doesn't stop and continues to update smoothly, then when it is
+     * complete it updates as if the calculation happened instantly"*). Null outside one. The launch's walk through the
+     * stretch the app was closed is one ([org.example.project.scheduler.engine.SchedulerEngine.start]): the window
+     * shows the line as loaded, with the instantaneous scheduler's script on it, the now-line going on with the clock.
+     */
+    class HeldDisplay(
+        val state: SchedulerState,
+        val frozenBreaks: org.example.project.scheduler.domain.FrozenScreenBreaks?,
+    )
+
+    private val _held = MutableStateFlow<HeldDisplay?>(null)
+    val held: StateFlow<HeldDisplay?> = _held.asStateFlow()
+
+    /** The intents [dispatch] was given while [held]; null outside a hold. */
+    private val _queued = MutableStateFlow<List<SchedulerIntent>?>(null)
+
+    /** Shows [display] until [releaseDisplay], and holds every [dispatch] until then. */
+    fun holdDisplay(display: HeldDisplay) {
+        _queued.update { it ?: emptyList() }
+        _held.value = display
+    }
+
+    /** Reduces the intents held, in their order, then shows the state again. */
+    fun releaseDisplay() {
+        while (true) {
+            val q = _queued.value ?: break
+            if (q.isEmpty()) {
+                if (_queued.compareAndSet(q, null)) break else continue
+            }
+            if (!_queued.compareAndSet(q, emptyList())) continue
+            q.forEach(::dispatchNow)
+        }
+        _held.value = null
+    }
+
+    /**
+     * [dispatch], never held: the engine's own intents. A calculation held behind the display is made of them, and the
+     * intents it holds are the ones that come in from the outside meanwhile.
+     */
+    fun dispatchNow(intent: SchedulerIntent) {
         // Perf: timed per intent CLASS, not as one lump — "the reducer costs 30 ms/s" says nothing, while
         // "RefreshSchedule costs 30 ms/s and fires 8x a second" names both the intent and the sender. The
         // simple name is the intent's own, so a keystroke (UpdateEditText) and a tick (RefreshSchedule) are
@@ -645,7 +700,8 @@ class TaskSchedulerViewModel(
     fun setSleepMode(sleepingUntilMillis: Long?, byUser: Boolean = false) {
         val intent = SchedulerIntent.SetSleepMode(sleepingUntilMillis, byUser)
         // The button stands in the left-side menu: undone from whichever window has the focus.
-        dispatch(if (byUser) SchedulerIntent.MadeIn(org.example.project.scheduler.state.HistoryWindow.Menu, "", intent) else intent)
+        // The engine's own (a lapsed wake) is never held behind the display ([dispatchNow]); the user's is.
+        if (byUser) dispatch(SchedulerIntent.MadeIn(org.example.project.scheduler.state.HistoryWindow.Menu, "", intent)) else dispatchNow(intent)
         publishSleepMode(sleepingUntilMillis)
     }
 

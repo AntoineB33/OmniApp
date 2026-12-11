@@ -215,6 +215,10 @@ Global rules that always apply: `CLAUDE.md`.
   policy alone, no past replayed and nothing scored — the engine's own instant fill with no plan in force lays it the
   same way. The scored plan (`InstantSchedule.plan`, offsets tried per part) was most of a launch's 1.5 s week; the
   ratios stay roughly kept (`InstantDisplayPlanTest`'s shares within ±40 %, two years and a thousand years out too).
+- **While the launch walks the stretch the app was closed, the window shows a HELD line** (`vm.held`, 2026-12-11):
+  `App.kt` draws `heldDisplay?.state ?: vm.state` and `heldDisplay?.frozenBreaks ?: engine.frozenBreaks` — the line as
+  loaded with the instantaneous scheduler's ten seconds on it, derived at the clock like any state — until the walk ends
+  (`screen-breaks.md` § the walk behind the display). Nothing per frame is added: two flows read, one null test.
 - **Under 0.1 s right after a launch too** (R86, 2026-12-11). On a JIT the first fills of a process run interpreted:
   `InstantWarmUp` runs the same calls on a made-up three-task account once, in the background, while
   `TaskSchedulerViewModel` reads the account from disk (~1–2 s, done before the walk through the closed stretch; run

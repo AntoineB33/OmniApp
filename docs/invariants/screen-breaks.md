@@ -305,6 +305,16 @@ persisted keys.
   (`reportTimeGap`'s `atScreenSpans`); only the rest is mode 2 and noted as swept. A history that cannot be read walks it
   all in mode 2. Walking an unlocked stretch in mode 2 barred the 5-min break for the hour after every restart (account
   3). Nothing that can bank is launched until the walk has landed (`start` → `startRunning`).
+- **That walk is a calculation BEHIND THE DISPLAY** (`catchUpBehindTheDisplay`, 2026-12-11; `docs/scheduler/` l. 3, 86,
+  114, 126). The instantaneous scheduler's ten seconds are laid first, on the line as loaded, with no rebuild of the
+  breaks from the history (the walk sets out from the machine where the line stopped); then the window is held on that
+  line (`TaskSchedulerViewModel.holdDisplay`: the calendar goes on with the clock from it, the breaks it held), the walk
+  runs OFF the main thread (`planDispatcher`, `Dispatchers.Default` in both apps; a host passing none walks on the
+  engine's scope, as the tests' virtual time needs; its landing's run is asked back on the engine's scope,
+  `landingOwed`), the line it lands on gets its ten seconds, and only then are the intents dispatched meanwhile reduced
+  (`dispatch` holds them; the engine's own go through `dispatchNow`) and the window shows the result, at once. It ran on
+  the main thread before and never yielded: the window froze for the whole walk (7.5 s on a copy of the release account)
+  and the ten seconds came at its end. `LaunchBehindTheDisplayTest`.
 - **A mode flip applies the plan for the new mode CLASS, at once and on this device** (`launchTpModeReschedule` →
   `switchTpModePlan`), and moves the break machine at the edge (`advanceBreaks`), not at the next tick.
 - **The SCHEDULER RETURNS A SET OF RULES, and that set is the whole of what the server is told about where breaks fall**

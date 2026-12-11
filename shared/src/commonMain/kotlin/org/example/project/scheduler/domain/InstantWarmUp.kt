@@ -13,7 +13,8 @@ import org.example.project.scheduler.state.SchedulerState
  * right after a launch took 180–850 ms where it takes ~40 ms warm (`:shared:scriptsProbe -PprobeOnly=launch`,
  * 2026-12-11). So while the account's state is read from disk — seconds that run other code — this runs the same calls
  * ([SchedulerDomain.instantDisplayPlan], drawn and repaired) on a small made-up account of its own, off the threads that
- * owe a frame. Nothing of it is kept: it touches no state, no store and no seam.
+ * owe a frame, and the reducer's instant act a launch publishes first. Nothing of it is kept: it writes no state, no
+ * store and no seam (its runs are of a held input, a negative generation, which no history records).
  *
  * Not beside the walk through the stretch the app was closed: run there, it made that walk 3.5× slower (2026-12-11).
  */
@@ -23,6 +24,9 @@ object InstantWarmUp {
      * first week after a launch at 190 ms, 60 brought it to 59–98 ms. About a second of one core.
      */
     const val PASSES: Int = 60
+
+    /** Of the passes, how many also run the reducer's instant act. */
+    private const val INSTANT_ACTS: Int = 20
 
     @kotlin.concurrent.Volatile
     private var started = false
@@ -57,6 +61,16 @@ object InstantWarmUp {
             val drawn = SchedulerDomain.instantDisplayPlan(state, at, at, at, at + 7 * day, tz, previous = previous)
             previous = drawn.filter { SchedulerDomain.isPlanRun(it) }.map { RulePlacement(it.taskId!!, it.startEpochMillis, it.endEpochMillis, it.alternativeTaskId, it.alternativeSpans) }
             if (k % 2 == 1) previous = emptyList()
+            // …and the reducer's own instant act: the next ten seconds, the plan in force kept where it is legal — what a launch
+            // publishes first, before the walk (`SchedulerEngine.catchUpBehindTheDisplay`). Its classes were ~40 % of that
+            // first act on the release account, loaded there for the first time (2026-12-11). A NEGATIVE generation is a held
+            // input's: nobody's set of rules, recorded nowhere; no banking.
+            if (k < INSTANT_ACTS) {
+                val planned = if (k % 2 == 0) state else SchedulerReducer.reduce(state, SchedulerIntent.RefreshSchedule(at, at + 3_600_000L, 0L, emptyList(), -1L, instant = true, bank = false))
+                runCatching {
+                    SchedulerReducer.reduce(planned, SchedulerIntent.RefreshSchedule(at, at + SchedulerDomain.FIRST_DEFINITIVE_MILLIS, 0L, emptyList(), -1L, instant = true, keepPrevious = true, bank = false))
+                }
+            }
         }
         return started.elapsedNow().inWholeMilliseconds
     }

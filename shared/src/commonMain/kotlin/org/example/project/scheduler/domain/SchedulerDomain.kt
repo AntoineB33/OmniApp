@@ -6168,7 +6168,7 @@ object SchedulerDomain {
         rulesSink?.invoke(
             SchedulerRunRules(
                 ruleState = ruleState,
-                rules = describeScheduleRules(panels, nowMillis, tpMode, state.tasks),
+                rules = LazyLines { describeScheduleRules(panels, nowMillis, tpMode, state.tasks) },
             ),
         )
         return panels
@@ -6531,8 +6531,8 @@ object SchedulerDomain {
             horizonMillis = planned.maxOf { it.endEpochMillis },
             panelCount = state.panels.size,
             // The rule state input the kept plan answers: the same reading a fill makes of the state.
-            ruleState = planTasksOf(state, nowMillis).map { describePlanRule(it, state.tasks[it.id]?.title.orEmpty()) },
-            rules = describeScheduleRules(state.panels, nowMillis, tpMode, state.tasks),
+            ruleState = LazyLines { planTasksOf(state, nowMillis).map { describePlanRule(it, state.tasks[it.id]?.title.orEmpty()) } },
+            rules = LazyLines { describeScheduleRules(state.panels, nowMillis, tpMode, state.tasks) },
             nowMillis = nowMillis,
             tpMode = tpMode,
         )
@@ -6938,7 +6938,7 @@ object SchedulerDomain {
 
         // PRD §6: hand the RULE STATE this fill read to whoever asked for it, spelled with the titles it
         // already has. What the fill answers with it is described from the returned panels, in [fillSchedule].
-        ruleStateSink?.invoke(planTasks.map { describePlanRule(it, working.tasks[it.id]?.title.orEmpty()) })
+        ruleStateSink?.invoke(LazyLines { planTasks.map { describePlanRule(it, working.tasks[it.id]?.title.orEmpty()) } })
         // --- `side-dev/README.md` § *3 Dynamic Restrictive Period*: where the three fall.
         //
         // They are placed by the recurrence bars ([DynamicPeriods]) over the environment they interrupt, so
@@ -9874,4 +9874,16 @@ class InstantDisplayCache {
         /** Chunks kept: a few windows' worth around where the calendar is. */
         const val MAX_CHUNKS: Int = 16
     }
+}
+
+/**
+ * **Lines worded only when they are first read** — the rule state a run read and the rules it returned, as the History
+ * window shows them ([SchedulerRunRules], `SchedulerRunEntry`). Worded inside the fill they were ~15 % of the
+ * instantaneous scheduler's first ten seconds after a launch (R86, 2026-12-11), for a window nobody may open.
+ * What they are worded from is immutable, so reading them later reads the same.
+ */
+internal class LazyLines(compute: () -> List<String>) : AbstractList<String>() {
+    private val lines by lazy(compute)
+    override val size: Int get() = lines.size
+    override fun get(index: Int): String = lines[index]
 }

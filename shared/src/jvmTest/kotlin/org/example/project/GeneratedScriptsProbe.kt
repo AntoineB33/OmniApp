@@ -292,11 +292,13 @@ class GeneratedScriptsProbe {
                 // ten seconds" raced it, and took the walk through the closed stretch dropping the old plan for it.
                 val runTrace = java.util.concurrent.ConcurrentLinkedQueue<String>()
                 val instantAt = java.util.concurrent.atomic.AtomicLong(-1L)
+                val startedAt = java.util.concurrent.atomic.AtomicLong(-1L)
                 var instantPanels: List<org.example.project.scheduler.model.TaskPanel> = emptyList()
                 var instantNow = 0L
                 org.example.project.perf.InstantTrace.sink = { what ->
                     val at = (System.nanoTime() - t0) / 1e6
                     if (instantAt.get() < 0L) runTrace += "%s %.1f".format(what, at)
+                    if (what == org.example.project.perf.InstantTrace.INSTANT_STARTED && startedAt.get() < 0L) startedAt.set((System.nanoTime() - t0) / 1_000L)
                     if (what == org.example.project.perf.InstantTrace.TEN_SECONDS_PUBLISHED && instantAt.get() < 0L) {
                         instantNow = SystemAppClock.nowMillis()
                         instantPanels = vm.state.value.panels
@@ -331,6 +333,7 @@ class GeneratedScriptsProbe {
                 }
                 say("  $label trace (ms after the trigger, to the 10-s script): " + runTrace.toList().takeLast(16).joinToString(" | "))
                 say("  $label: the 10-s script published ${instantMs?.let { "%.1f ms".format(it) } ?: "never"} after the trigger")
+                if (instantMs != null && startedAt.get() >= 0L) say("  $label: the 10-s script published %.1f ms after the instantaneous scheduler started (R86)".format(instantMs - startedAt.get() / 1000.0))
                 if (stopAfterInstant) return
                 val now = System.currentTimeMillis()
                 val final = pubs.lastOrNull()
@@ -364,7 +367,50 @@ class GeneratedScriptsProbe {
                 }.apply { isDaemon = true; start() }
             }
             say("  background warm-up at the launch: ${org.example.project.scheduler.domain.InstantWarmUp.lastRunMillis} ms (-1: still running)")
+            // `-PprobeProfile` with `launch`: every thread's stack, every millisecond, until the 10-s script is published.
+            val launchSamples = java.util.concurrent.ConcurrentHashMap<String, Int>()
+            val launchSelf = java.util.concurrent.ConcurrentHashMap<String, Int>()
+            val launchSampling = java.util.concurrent.atomic.AtomicBoolean(launchOnly && System.getProperty("omniapp.scriptsProbeProfile") != null)
+            val launchSampleCount = java.util.concurrent.atomic.AtomicInteger()
+            if (launchSampling.get()) Thread {
+                while (launchSampling.get()) {
+                    for ((th, st) in Thread.getAllStackTraces()) {
+                        if (th === Thread.currentThread() || st.none { it.className.contains("org.example.project.scheduler") }) continue
+                        if (th.state != Thread.State.RUNNABLE) continue
+                        launchSampleCount.incrementAndGet()
+                        val seen = HashSet<String>()
+                        st.take(80).forEach { e -> val k = e.className.substringAfterLast('.') + "." + e.methodName; if (seen.add(k)) launchSamples.merge(k, 1, Int::plus) }
+                        st.firstOrNull { it.className.startsWith("org.example") }?.let { e -> launchSelf.merge(e.className.substringAfterLast('.') + "." + e.methodName + ":" + e.lineNumber, 1, Int::plus) }
+                    }
+                    Thread.sleep(1)
+                }
+            }.apply { isDaemon = true; start() }
+            if (launchOnly) { org.example.project.perf.Perf.reset(); org.example.project.perf.Perf.enabled = true }
+            say("  launch trigger at JVM uptime ${java.lang.management.ManagementFactory.getRuntimeMXBean().uptime} ms")
             run("launch", "launch", 15 * 60_000L, stopAfterInstant = launchOnly) { uiExecutor.submit { engine.start() }.get() }
+            if (launchOnly) {
+                org.example.project.perf.Perf.enabled = false
+                launchSampling.set(false)
+                val nS = launchSampleCount.get().coerceAtLeast(1)
+                launchSamples.entries.sortedByDescending { it.value }.filter { !it.key.startsWith("Thread.") }.take(70).forEach { say("    incl %5.1f%%  %s".format(100.0 * it.value / nS, it.key)) }
+                launchSelf.entries.sortedByDescending { it.value }.take(25).forEach { say("    self %5.1f%%  %s".format(100.0 * it.value / nS, it.key)) }
+                org.example.project.perf.Perf.snapshot().sections.sortedByDescending { it.totalNanos }.take(30).forEach { say("    perf %-60s %7.1f ms x%d".format(it.name, it.totalNanos / 1e6, it.calls)) }
+            }
+            // The walk through the stretch the copy was closed, behind the display (`SchedulerEngine.catchUpBehindTheDisplay`):
+            // how long the window showed the held line, and how long the main thread was held meanwhile.
+            val heldFrom = System.nanoTime()
+            val uiStalls = java.util.concurrent.atomic.AtomicLong(0L)
+            val stallProbe = Thread {
+                while (vm.held.value != null) {
+                    val t = System.nanoTime()
+                    uiExecutor.submit {}.get()
+                    uiStalls.accumulateAndGet((System.nanoTime() - t) / 1_000_000, ::maxOf)
+                    Thread.sleep(5)
+                }
+            }.apply { isDaemon = true; start() }
+            while (vm.held.value != null && System.nanoTime() - heldFrom < 120_000_000_000L) Thread.sleep(5)
+            stallProbe.join(1_000)
+            say("  launch: the window held while the closed stretch was walked, %.0f ms more after the 10-s script; the main thread's longest wait meanwhile %d ms".format((System.nanoTime() - heldFrom) / 1e6, uiStalls.get()))
             if (launchOnly) {
                 // R86's other half of $i_r$: the calendar's window, this week, as App.kt asks for it past the front. What it
                 // repairs: nothing by default — a window's drawn runs are not kept across a launch, so App.kt's first draw

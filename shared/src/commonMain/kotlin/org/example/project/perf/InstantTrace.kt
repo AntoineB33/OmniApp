@@ -14,6 +14,9 @@ object InstantTrace {
     /** Marked right after the instantaneous scheduler's 10-s script is published (the reducer's compare-and-set). */
     const val TEN_SECONDS_PUBLISHED: String = "ten-second script published"
 
+    /** The instantaneous scheduler asked for the line's ten seconds at a launch (R86 times its publication from here). */
+    const val INSTANT_STARTED: String = "instantaneous scheduler started"
+
     fun mark(what: String) {
         sink?.invoke(what)
     }

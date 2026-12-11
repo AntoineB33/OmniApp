@@ -1012,9 +1012,6 @@ class SchedulerEngine(
         if (started) return
         started = true
         Diagnostics.log("engine started (device=$activeSessionDeviceId)")
-        pauseCue?.let { gateway ->
-            realtimePresence = DeviceHeartbeatPublisher(scope = scope, gateway = gateway).also { it.start() }
-        }
         // `side-dev/README.md`: the recurrence bars read the rest stretches out of the TIMELINE, so this
         // device's live ongoing pause reaches every placement as the period it is
         // ([SchedulerDomain.liveRestPeriod] off [SchedulerReducer.liveRestGap]) rather than as an overlay on
@@ -1074,10 +1071,83 @@ class SchedulerEngine(
         launchSoundVolume()
         val gap = notRunningGap()
         if (gap == null) startRunning()
-        else scope.launch {
-            catchUpAfterNotRunning(gap.first, gap.second)
+        // UNDISPATCHED: the instantaneous scheduler's ten seconds are asked from here, at once, not after whatever this thread
+        // has queued meanwhile (48 ms on the release account, 2026-12-11; R86).
+        else scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            catchUpBehindTheDisplay(gap.first, gap.second)
             startRunning()
         }
+        // After the line's ten seconds are asked: the presence beacon is nothing they wait for.
+        pauseCue?.let { gateway ->
+            realtimePresence = DeviceHeartbeatPublisher(scope = scope, gateway = gateway).also { it.start() }
+        }
+    }
+
+    /**
+     * **The walk through the stretch the app was closed, as a calculation behind the display** (2026-12-11;
+     * `docs/scheduler/scheduler_requirements.md` l. 3, 86, 114, 126).
+     *
+     * l. 3: the chip is where it would have been had it moved while the program slept — at the clock. l. 86: the line
+     * at the chip is then the instantaneous scheduler's to answer, at once. l. 114: every calculation but the rules
+     * generator's run is instantaneous for the state of the line — the display goes on, then shows its result as if
+     * it had been at once. l. 126: what is learnt late (here, this device's lock history over the stretch) corrects the
+     * past.
+     *
+     * So: the instantaneous scheduler's ten seconds are laid FIRST, on the line as loaded; the window is held on that
+     * ([TaskSchedulerViewModel.holdDisplay]: the now-line and the calendar go on with the clock, and what is dispatched
+     * from outside waits); the walk ([catchUpAfterNotRunning]: the OS asked, then the line walked) runs OFF the main
+     * thread; the line it lands on gets its ten seconds; then the held intents are reduced and the window shows it.
+     *
+     * Until then the walk ran on the engine's scope — the main thread — and never yielded: the window froze for all of
+     * it (7.5 s on a copy of the release account closed 26 h, five stretches of it unlocked), and the first ten seconds
+     * were published at its end, 8 s after the engine started, behind a 3–5 s `powershell` read of the lock history.
+     */
+    private suspend fun catchUpBehindTheDisplay(lastLine: Long, now: Long) {
+        org.example.project.perf.InstantTrace.mark(org.example.project.perf.InstantTrace.INSTANT_STARTED)
+        // On the line as loaded, and nothing else: the breaks are not rebuilt from the history up to the clock here, or the
+        // walk would set out from a machine already at its end.
+        instantTenSeconds(rebuildBreaks = false)
+        vm.holdDisplay(TaskSchedulerViewModel.HeldDisplay(vm.state.value, _frozenBreaks.value))
+        try {
+            landingOwed = false
+            catchingUpOffThread = true
+            try {
+                // Off the main thread on [planDispatcher] (the production hosts pass [Dispatchers.Default]); a host that passes
+                // none (the tests' virtual time) walks on the engine's scope, as the instant fills run there.
+                val walkOn = planDispatcher
+                if (walkOn == null) catchUpAfterNotRunning(lastLine, now) else withContext(walkOn) { catchUpAfterNotRunning(lastLine, now) }
+            } finally {
+                catchingUpOffThread = false
+            }
+            instantTenSeconds()
+        } finally {
+            vm.releaseDisplay()
+        }
+        // The landing's run, asked here on the engine's scope rather than from inside the walk on another thread.
+        if (landingOwed) {
+            landingOwed = false
+            requestReschedule(local = true)
+        }
+    }
+
+    /** True while [catchUpBehindTheDisplay] walks on another thread: the landing's run is asked once it is back. */
+    @kotlin.concurrent.Volatile
+    private var catchingUpOffThread = false
+
+    @kotlin.concurrent.Volatile
+    private var landingOwed = false
+
+    /** The instantaneous scheduler alone, now: the next ten seconds, the plan in force kept where it is still legal. */
+    private suspend fun instantTenSeconds(rebuildBreaks: Boolean = true) {
+        if (!vm.state.value.automaticSchedule) return
+        val now = clock.nowMillis()
+        runPlan(
+            SchedulerIntent.RefreshSchedule(
+                now, now + SchedulerDomain.FIRST_DEFINITIVE_MILLIS, 0L, emptyList(), planGeneration,
+                instant = true, keepPrevious = true, bank = false,
+            ),
+            rebuild = { rebuildBreaks },
+        )
     }
 
     /** Everything [start] launches once the line has caught up with the clock. */
@@ -1337,7 +1407,7 @@ class SchedulerEngine(
      */
     private fun recordMissedRing(missed: ArmedAlarm) {
         val title = missed.kind.label
-        vm.dispatch(
+        vm.dispatchNow(
             SchedulerIntent.RecordNotification(
                 title,
                 missed.label.ifBlank { title } + MISSED_RING_NOTE,
@@ -1346,7 +1416,7 @@ class SchedulerEngine(
                 SpokenMessages.SILENT,
             ),
         )
-        if (missed.timer) vm.dispatch(SchedulerIntent.TimerRang(missed.alarmId, clock.nowMillis()))
+        if (missed.timer) vm.dispatchNow(SchedulerIntent.TimerRang(missed.alarmId, clock.nowMillis()))
     }
 
     /**
@@ -1432,13 +1502,13 @@ class SchedulerEngine(
             // instant it reached zero — unless it goes negative, in which case it counts on below zero
             // (TimerDomain.rang). The engine's clock, not the ring's instant: the phone's is converted to real
             // time for the OS. Unknown id = deleted meanwhile; nothing to do.
-            vm.dispatch(SchedulerIntent.TimerRang(armed.alarmId, clock.nowMillis()))
+            vm.dispatchNow(SchedulerIntent.TimerRang(armed.alarmId, clock.nowMillis()))
         } else {
             // A one-off alarm has now rung: disarm it so it doesn't come round again tomorrow (the row stays
             // in the window, ready to be re-armed). Unknown id = deleted meanwhile; nothing to disarm.
             val entry = vm.state.value.alarms.firstOrNull { it.id == armed.alarmId }
             if (entry != null && !entry.repeats) {
-                vm.dispatch(SchedulerIntent.SetAlarmEnabled(entry.id, false))
+                vm.dispatchNow(SchedulerIntent.SetAlarmEnabled(entry.id, false))
             }
         }
         // Re-arm from the state as it is AFTER that dispatch, so a one-off (or a just-reset timer) doesn't
@@ -1615,7 +1685,7 @@ class SchedulerEngine(
                 SchedulerDomain.intersectRegions(
                     SchedulerDomain.sleepRegions(sleep, from, until, tz), listOf(TaskTimeRange(from, until)),
                 )
-            if (crossed.isNotEmpty()) vm.dispatch(SchedulerIntent.MaterializePastSleep(crossed))
+            if (crossed.isNotEmpty()) vm.dispatchNow(SchedulerIntent.MaterializePastSleep(crossed))
         }
         awayFromMillis = if (away) until else null
         sleepFreezeAtMillis = if (away) nextSleepEndAfter(until) else Long.MAX_VALUE
@@ -1642,7 +1712,7 @@ class SchedulerEngine(
         val changed = panels !== crossingArmedFor
         crossingArmedFor = panels
         atScreenWalk.moveTo(now, mode == DynamicPeriods.MODE_AT_SCREEN, changed)?.let {
-            vm.dispatch(SchedulerIntent.RecordAtScreenCrossing(it.startEpochMillis, it.endEpochMillis))
+            vm.dispatchNow(SchedulerIntent.RecordAtScreenCrossing(it.startEpochMillis, it.endEpochMillis))
         }
         _atScreenSince.value = atScreenWalk.since
     }
@@ -1746,7 +1816,7 @@ class SchedulerEngine(
     ) {
         if (vm.state.value.notificationsEnabled == enabled) return
         val intent = SchedulerIntent.SetNotificationsEnabled(enabled)
-        vm.dispatch(if (madeIn != null) SchedulerIntent.MadeIn(madeIn, "", intent) else intent)
+        vm.dispatchNow(if (madeIn != null) SchedulerIntent.MadeIn(madeIn, "", intent) else intent)
         if (!enabled) runCatching { clearNotifications() }
         else if (fromChord) notifyUser(NOTIFICATIONS_ON_TITLE, NOTIFICATIONS_ON_MESSAGE, spoken = SpokenMessages.NOTIFICATIONS_ON)
     }
@@ -1879,7 +1949,7 @@ class SchedulerEngine(
         // Append to the History Manager's local-only Notifications column (capped, non-syncing). Written
         // whether or not the OS is told: the switch silences the interruption, never the record, so the
         // column still answers "what did the app decide to say while I had it muted".
-        vm.dispatch(SchedulerIntent.RecordNotification(title, message, now, cue, spoken))
+        vm.dispatchNow(SchedulerIntent.RecordNotification(title, message, now, cue, spoken))
         if (posted) postNotification(title, message, target)
         if (speaks && utterance != null) speak(utterance)
     }
@@ -1954,7 +2024,7 @@ class SchedulerEngine(
         journeyPlanFrontMillis =
             vm.state.value.panels.asSequence().filter { SchedulerDomain.isPlanRun(it) }.maxOfOrNull { it.endEpochMillis }
         if (atScreenSpans.none { it.startEpochMillis <= sleepStart && sleepStart < it.endEpochMillis }) {
-            vm.dispatch(SchedulerIntent.ReportDeviceSleep(sleepStart, sleepEnd))
+            vm.dispatchNow(SchedulerIntent.ReportDeviceSleep(sleepStart, sleepEnd))
         }
         // `side-dev/README.md` § *Progressive Calculation*, direct consequence: *"If the device bearing the
         // running process is put to sleep, then when the program wakes up, the now line does a fast move
@@ -2099,7 +2169,10 @@ class SchedulerEngine(
         }
         // The landing: the line is back in the live mode, whose plan applies from the arrival on. A run the program slept
         // in resumes there; otherwise the landing re-plans.
-        if (mode != null && !resumeAfterSleep(toMillis)) requestReschedule(local = true)
+        if (mode != null && !resumeAfterSleep(toMillis)) {
+            // Off the main thread ([catchUpBehindTheDisplay]): the run is asked once the walk is back on the engine's scope.
+            if (catchingUpOffThread) landingOwed = true else requestReschedule(local = true)
+        }
         if (widened) {
             Diagnostics.log(
                 "now-line swept ${(toMillis - fromMillis) / 60_000}min in $steps step(s) " +
@@ -2115,7 +2188,7 @@ class SchedulerEngine(
      */
     private fun layHeldModePlan(lineMillis: Long, planMode: Int, journeyMode: Int) {
         if (!SchedulerDomain.tpModeFlipChangesPlan(planMode, journeyMode)) return
-        vm.dispatch(SchedulerIntent.SwitchTpMode(lineMillis, journeyPlanFrontMillis?.takeIf { it > lineMillis }))
+        vm.dispatchNow(SchedulerIntent.SwitchTpMode(lineMillis, journeyPlanFrontMillis?.takeIf { it > lineMillis }))
     }
 
     /**
@@ -2130,7 +2203,7 @@ class SchedulerEngine(
         val front = SchedulerDomain.firstFreeMoment(state.panels, lineMillis)
         if (front > lineMillis) return front
         if (state.scheduleCycle == null) return Long.MAX_VALUE
-        vm.dispatch(SchedulerIntent.ExtendSchedule(lineMillis, cap, unrollOnly = true))
+        vm.dispatchNow(SchedulerIntent.ExtendSchedule(lineMillis, cap, unrollOnly = true))
         return minOf(cap, SchedulerReducer.scheduleHorizonEndMillis(lineMillis)).coerceAtLeast(lineMillis + 1)
     }
 
@@ -2544,10 +2617,10 @@ class SchedulerEngine(
             val slept = SchedulerDomain.intersectRegions(SchedulerDomain.sleepRegions(sleep, fromMillis, now, tz), SchedulerDomain.mergeOccupied(pauses))
             // (added to what this device froze, never in place of it: a lock only this device saw — the session it left
             // open as the process ended — is not in the account's pauses yet)
-            vm.dispatch(SchedulerIntent.MaterializePastSleep(slept))
+            vm.dispatchNow(SchedulerIntent.MaterializePastSleep(slept))
         }
         // …and what the line crossed at a screen of the periods that give way there.
-        vm.dispatch(SchedulerIntent.RecordAtScreenCrossing(fromMillis, now, accountPauses = pauses))
+        vm.dispatchNow(SchedulerIntent.RecordAtScreenCrossing(fromMillis, now, accountPauses = pauses))
         // The line moved the record meanwhile: the next derive walks it again.
         // The same breaks behind the line: the past agrees, and the machine the line carries stays as it is.
         if (step.added.isEmpty() && step.removed.isEmpty()) return
@@ -3394,9 +3467,9 @@ class SchedulerEngine(
      */
     private suspend fun runPlan(intent: SchedulerIntent, rebuild: () -> Boolean = { true }) {
         val dispatcher = planDispatcher
-        if (dispatcher == null) vm.dispatch(intent) else withContext(dispatcher) {
+        if (dispatcher == null) vm.dispatchNow(intent) else withContext(dispatcher) {
             org.example.project.perf.InstantTrace.mark("plan dispatcher entered")
-            vm.dispatch(intent)
+            vm.dispatchNow(intent)
             org.example.project.perf.InstantTrace.mark("plan dispatched")
             if (intent is SchedulerIntent.RefreshSchedule && intent.instant && intent.horizonCapMillis == intent.nowMillis + SchedulerDomain.FIRST_DEFINITIVE_MILLIS) {
                 org.example.project.perf.InstantTrace.mark(org.example.project.perf.InstantTrace.TEN_SECONDS_PUBLISHED)
@@ -3578,7 +3651,7 @@ class SchedulerEngine(
         if (bank && (elapsePending || programRecompiled)) {
             elapsePending = false
             programRecompiled = false
-            vm.dispatch(SchedulerIntent.AdvanceSchedule(now))
+            vm.dispatchNow(SchedulerIntent.AdvanceSchedule(now))
         }
         if (breakEvents.isNotEmpty() || crossed.elapsed) guardPlanAtLine(now)
         // The break machine stepped (or its inputs were rebuilt): the dues the server judges a walk-away on are
@@ -4836,7 +4909,7 @@ class SchedulerEngine(
             // line at once, on [press, press + 20 s], ahead of the chip — never written into the past once it ended.
             // A newer press replaces the one it interrupts (the reducer); the app stopping mid-run leaves it there,
             // the chip having gone on moving through it.
-            vm.dispatch(
+            vm.dispatchNow(
                 SchedulerIntent.RecordConductedBreak(lookAway.title, startedAt, startedAt + lookAway.durationMillis),
             )
             requestReschedule(startedAt)
@@ -4871,7 +4944,7 @@ class SchedulerEngine(
         // it where the line is, so the press reads it rather than searching the plan for it.
         val cursor = ruleCursorFor(vm.state.value, now)
         cursor.moveTo(now)
-        vm.dispatch(SchedulerIntent.ForceTaskSwitch(now, SchedulerIntent.RulesAlternative(cursor.alternative)))
+        vm.dispatchNow(SchedulerIntent.ForceTaskSwitch(now, SchedulerIntent.RulesAlternative(cursor.alternative)))
     }
 
     /**

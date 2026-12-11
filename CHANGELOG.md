@@ -7,6 +7,25 @@ Newest first within each section.
 
 ---
 
+### A launch publishes its ten seconds first; the walk through the closed stretch runs behind the display — 2026-12-11
+
+`docs/scheduler/scheduler_requirements.md` l. 3 (the chip at the clock after a sleep), 86 (the instantaneous
+scheduler's script under 0.1 s from its start), 114 (a calculation shown as if instantaneous, the display going on
+meanwhile), 126 (what is learnt late corrects the past). At a launch after the app was closed, the walk through the
+closed stretch ran first, on the main thread, never yielding: the window froze for all of it (7.5 s on a copy of the
+release account closed 26 h, five stretches unlocked) and the first ten seconds were published at its end, 8 s after
+the engine started. Now (`SchedulerEngine.catchUpBehindTheDisplay`):
+- the instantaneous scheduler lays the next ten seconds at once, on the line as loaded;
+- the window is held on that line (`TaskSchedulerViewModel.holdDisplay`, `vm.held`), going on with the clock; what is
+  dispatched from outside waits (`dispatch`; the engine's own intents go through `dispatchNow`);
+- the walk runs off the main thread; the line it lands on gets its ten seconds; the waiting intents are reduced; the
+  window shows the result at once.
+Also: `InstantWarmUp` runs the reducer's instant act too; the engine asks for the ten seconds before starting its
+presence beacon, undispatched; a run's rules are worded for the History window when read (`LazyLines`).
+Release account, three launches: the 10-s script 68–75 ms after the instantaneous scheduler started (92–110 ms after
+`engine.start`), the walk 1.8–2.0 s behind it, the main thread's longest wait meanwhile 15–47 ms.
+`LaunchBehindTheDisplayTest`; `:shared:scriptsProbe -PprobeOnly=launch` prints both times and the hold.
+
 ### The lock history read in-process — 2026-12-11
 
 A launch's walk through the stretch the app was closed waits for this device's lock history, and `powershell
