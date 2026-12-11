@@ -3757,6 +3757,11 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // The plans already shown, kept across windows: an instant shows the same whatever window it is seen in
         // (`docs/scheduler/`: the line is one state), and scrolling back plans nothing again.
         val instantCache = remember { org.example.project.scheduler.domain.InstantDisplayCache() }
+        // R86 (the user, 2026-12-11): the instantaneous scheduler REPAIRS the script the windows show — what they drew last,
+        // laid again where the rules still let it stand ([org.example.project.scheduler.domain.InstantSchedule.repair]) —
+        // rather than planning it again: under 0.1 s, and the fewest older elements changed (R96). Held outside the
+        // composition's state: written once per new plan drawn, read when the far plan is asked again.
+        val drawnRuns = remember { arrayOf<List<TaskPanel>>(emptyList()) }
         LaunchedEffect(
             visibleSpanStartMillis, visibleSpanBeyondNearHorizon, visibleSpanEndMillis, farDetached, farLiveKey,
             farSignature, farMode,
@@ -3784,6 +3789,9 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         cache = instantCache,
                         attachedKey = listOf(frozenBreaks, observedNoScreenEvidence, inactiveSince, activeSince, farSignature, farMode, tz),
                         chunkKey = listOf(farSignature, farMode, tz),
+                        previous = drawnRuns[0].map {
+                            org.example.project.scheduler.model.RulePlacement(it.taskId!!, it.startEpochMillis, it.endEpochMillis, it.alternativeTaskId, it.alternativeSpans)
+                        },
                     )
                 }
             farWeekPlan = fill
@@ -3803,9 +3811,12 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     !farWeekCalculating -> far
                     else ->
                         schedulerState.panels +
-                            far.filter { SchedulerDomain.isPlanRun(it) && it.startEpochMillis >= definitiveFrontMillis }
+                            drawnRuns[0].filter { it.startEpochMillis >= definitiveFrontMillis }
                 }
             }
+        // The plan runs drawn, for the next repair (above). Read off [planPanels] once per new list, never per frame.
+        val planRunsDrawn = remember(planPanels) { planPanels.filter { SchedulerDomain.isPlanRun(it) } }
+        SideEffect { drawnRuns[0] = planRunsDrawn }
         // Held on what it reads, so the memos keyed on this list see the same instance until one of those moves.
         val workPlanPanels =
             remember(planPanels, visibleSpanStartMillis, visibleSpanEndMillis, tz) {

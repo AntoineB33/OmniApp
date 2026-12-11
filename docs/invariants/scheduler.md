@@ -781,6 +781,13 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   again 2026-12-07 with the answer asked only where the held plan was wrong, which never held one). Until 2026-12-06 only a fillable gap took the ten seconds, and a covered line went
   straight to a first step that re-planned from the line after a search of up to seven seconds: it rewrote
   [now, $t_{start}$ + 10 s] and the seconds the chip had lived during the search. `FirstTenSecondsTest`.
+  **It repairs, it does not plan again** (R86 as the user wrote it 2026-12-11: under 0.1 s; R96: *"The fewest older
+  elements are changed"*). With a script in force (`adoptedPlacements`) and no total of time to count from the past,
+  the instant fill is `InstantSchedule.repair`: the old runs laid as they are wherever the task is still permitted and
+  no other task's pre-placed block is entered (`ScoreModel.runLimit`), the rest given by the instant schedule's ruled
+  policy up to where the old script holds again, on a model from the fill's start: no past replayed, nothing scored.
+  The replay of every task's past and the offsets `InstantSchedule.plan` scores per part were most of its cost (67–400
+  ms on account 3). With quantities, or nothing in force, the instant schedule plans it as before.
   `firstSecondsGapFillable` still decides whether the run starts at once on this device, without the debounce.
   **The check reads the periods as the rules give them at the line in the line's mode** (anomaly 2026-10-07): a
   period that gives way to a mode-1 line (`retractsAtLine`: it is or carries "no screen" — the schedule's Sleep

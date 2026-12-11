@@ -352,6 +352,30 @@ internal object ScheduleFill {
         val quantities = quantitiesAt(input)
         val ruleStateHash = if (quantities.isEmpty()) tasks.hashCode() else 31 * tasks.hashCode() + quantities.hashCode()
 
+        // The instantaneous scheduler with a script in force to repair ([InstantSchedule.repair], R86, R96): what the
+        // script in force may still hold, laid as it is, the rest given by the instant schedule's ruled policy — on a model
+        // from this fill's start, no past replayed, nothing scored. Only where the user's totals of time must be counted
+        // from the past does the instant schedule below plan it as before: a set of rules the user customized may miss
+        // the 0.1 s (R86).
+        val repairable = input.adopted
+        if (input.instant && !firstOnly && repairable != null && quantities.isEmpty()) {
+            val model =
+                ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, input.startMillis, to), input.startMillis, to, input.minimumWeight, quantities, input.minimumTierOffset)
+            val emitU = model.uAt(emitEnd)
+            val runs =
+                InstantSchedule(model).repair(
+                    model.cursor(model.uAt(input.startMillis)),
+                    adoptedRuns(model, repairable, input.startMillis, alternatives = true),
+                    emitU,
+                    forcedFirst = input.forcedFirst?.let { model.indexOf[it] } ?: -1,
+                    refusedFirst = input.refusedFirst?.let { model.indexOf[it] } ?: -1,
+                    among = firstAmong(input, model),
+                )
+            emit(model, runs, raw, emitU)
+            val laid = group(raw)
+            return Result(laid, null, idle = idleSpans(model, laid, input.startMillis, emitEnd))
+        }
+
         // `docs/invariants/scheduler.md` § *One device plans*: another device of the account searched; lay its runs —
         // when they are a legal continuation HERE. The peer planned over its own environment; a stretch it had a break
         // in that this device does not (a gap here, which is not a decision to leave it to nobody), or a period only
@@ -470,7 +494,7 @@ internal object ScheduleFill {
      * [adopted] as runs on [model]'s clock, read exactly as [layAdopted] lays them (the first run pulled back onto the
      * line within [ADOPT_SKEW_MILLIS]), so the legality asked of them is the legality of what would be laid.
      */
-    private fun adoptedRuns(model: ScoreModel, adopted: List<RulePlacement>, startMillis: Long): List<ScheduleOptimizer.Run> {
+    private fun adoptedRuns(model: ScoreModel, adopted: List<RulePlacement>, startMillis: Long, alternatives: Boolean = false): List<ScheduleOptimizer.Run> {
         val sorted = adopted.filter { model.indexOf.containsKey(it.taskId) && it.endMillis > startMillis }.sortedBy { it.startMillis }
         return sorted.mapIndexedNotNull { k, p ->
             val task = model.indexOf.getValue(p.taskId)
@@ -479,7 +503,8 @@ internal object ScheduleFill {
                 else maxOf(p.startMillis, startMillis)
             val a = model.uAt(start)
             val b = model.uAt(p.endMillis)
-            if (b <= a + ScoreModel.EPS) null else ScheduleOptimizer.Run(task, a, b, -1)
+            if (b <= a + ScoreModel.EPS) null
+            else ScheduleOptimizer.Run(task, a, b, if (alternatives) p.alternativeTaskId?.let { model.indexOf[it] } ?: -1 else -1)
         }
     }
 
@@ -491,7 +516,8 @@ internal object ScheduleFill {
                 val task = model.indexOf[p.taskId] ?: return@mapNotNull null
                 val a = model.uAt(maxOf(p.startMillis, startMillis))
                 val b = model.uAt(p.endMillis)
-                if (b <= a + ScoreModel.EPS) null else ScheduleOptimizer.Run(task, a, b, -1)
+                if (b <= a + ScoreModel.EPS) null
+            else ScheduleOptimizer.Run(task, a, b, -1)
             }
             .sortedBy { it.fromU }
             .toList()

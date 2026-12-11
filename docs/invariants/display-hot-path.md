@@ -201,6 +201,11 @@ Global rules that always apply: `CLAUDE.md`.
   target (`fillSchedule(noPast = true)`), nothing between walked. Walked from the front, a window two years out took
   140 s on account 3 (2026-11-12) and was drawn empty all along (`InstantDisplayPlanTest`). A chunk
   is keyed on its place, the rules and the mode only — the front moving and the line's live inputs do not re-run it.
+- **A window past the front repairs what it drew** (R86, 2026-12-11). App.kt keeps the plan runs it last drew
+  (`drawnRuns`, written once per new list) and hands them to `instantDisplayPlan(previous = …)`, which gives each
+  segment's fill the ones over it as `adoptedPlacements`: `InstantSchedule.repair` lays them again where the new rules
+  let them stand. While the next fill computes, those runs past the front are what the window shows. A segment with
+  nothing drawn before is planned by the instant schedule as before (`InstantDisplayPlanTest`).
 - **A display fill carries no line branch** (`fillSchedule(lineBranches = false)`, anomaly 2026-11-30). The mode-1
   branch over the nights ahead is held at the line, so nothing of it is drawn ahead of it, and it was a search per
   break-cut piece of every night, each replaying the whole lookback: nine tenths of the fill (16 s for a week five

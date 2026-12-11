@@ -74,21 +74,38 @@ class GeneratedScriptsProbe {
         org.example.project.perf.Perf.enabled = true
         fun ms(t0: Long) = (System.nanoTime() - t0) / 1_000_000
         val now = SystemAppClock.nowMillis()
-        repeat(4) { i ->
+        fun top() = org.example.project.perf.Perf.snapshot().sections.sortedByDescending { it.totalNanos }.take(8).joinToString("; ") { it.name + " " + it.totalNanos / 1_000_000 + "ms x" + it.calls }
+        fun <T> timed(label: String, block: () -> T): T {
             org.example.project.perf.Perf.reset()
             val t0 = System.nanoTime()
-            val next = SchedulerReducer.reduce(state0, org.example.project.scheduler.state.SchedulerIntent.RefreshSchedule(now + i, now + i + 10_000L, 0L, emptyList(), 0L, instant = true, keepPrevious = true, bank = false))
-            val top = org.example.project.perf.Perf.snapshot().sections.sortedByDescending { it.totalNanos }.take(12).joinToString("; ") { it.name + " " + it.totalNanos / 1_000_000 + "ms x" + it.calls }
-            println("instant refresh #$i: ${ms(t0)} ms (${next.panels.size} panels)   $top")
+            val r = block()
+            println("%-58s %6d ms   %s".format(label, ms(t0), top()))
+            return r
         }
-        val front = SchedulerDomain.firstFreeMoment(state0.panels, now)
+        fun instant(st: org.example.project.scheduler.state.SchedulerState, at: Long) =
+            SchedulerReducer.reduce(st, org.example.project.scheduler.state.SchedulerIntent.RefreshSchedule(at, at + 10_000L, 0L, emptyList(), 0L, instant = true, keepPrevious = true, bank = false))
         val weekStart = SchedulerDomain.currentWeekEndMillis(now, tz) - 7 * 86_400_000L
-        repeat(3) { i ->
-            org.example.project.perf.Perf.reset()
-            val t0 = System.nanoTime()
-            val shown = SchedulerDomain.instantDisplayPlan(state0, now, front, weekStart, weekStart + 7 * 86_400_000L, tz)
-            val top = org.example.project.perf.Perf.snapshot().sections.sortedByDescending { it.totalNanos }.take(12).joinToString("; ") { it.name + " " + it.totalNanos / 1_000_000 + "ms x" + it.calls }
-            println("instant display week #$i (no cache): ${ms(t0)} ms, ${shown.size} blocks   $top")
+        val weekEnd = weekStart + 7 * 86_400_000L
+        // The edit: tomorrow night's Sleep start + 15 min, as the calendar dispatches it.
+        val owners = org.example.project.scheduler.domain.SearchDomain.resolve(state0, listOf("RestrictivePeriod/${org.example.project.scheduler.domain.PeriodKinds.SLEEP}"))
+        val night = org.example.project.scheduler.domain.SearchDomain.blocksOfAdded(state0, owners, tz, now, now + 30 * 86_400_000L)
+            .filter { it.derivedKind == org.example.project.scheduler.domain.PeriodKinds.SLEEP }[1]
+        val edited = SchedulerReducer.reduce(state0, org.example.project.scheduler.domain.SearchDomain.blockEditIntent(state0, night, night.startMillis + 15 * 60_000L, night.endMillis, now, tz)!!)
+        val previous = SchedulerDomain.planInForce(state0, now)
+        println("plan in force: ${previous.size} runs to ${previous.lastOrNull()?.endMillis?.let { (it - now) / 3_600_000.0 }} h")
+        for (round in 0 until 4) {
+            val at = now + round
+            val afterInstant = timed("[$round] instant 10 s stage after the edit") { instant(edited, at) }
+            val front = SchedulerDomain.firstFreeMoment(afterInstant.panels, at)
+            timed("[$round] this week drawn past the front, repaired") {
+                SchedulerDomain.instantDisplayPlan(afterInstant, at, front, weekStart, weekEnd, tz, previous = previous)
+            }
+            timed("[$round] this week drawn past the front, planned (old)") {
+                SchedulerDomain.instantDisplayPlan(afterInstant, at, front, weekStart, weekEnd, tz)
+            }
+            timed("[$round] a week 3 weeks out, nothing to repair") {
+                SchedulerDomain.instantDisplayPlan(afterInstant, at, front, weekStart + 21 * 86_400_000L, weekEnd + 21 * 86_400_000L, tz)
+            }
         }
         org.example.project.perf.Perf.enabled = false
         // Where a warm instant refresh and a week's display spend their time: sampled stacks, inclusive counts.
@@ -122,12 +139,12 @@ class GeneratedScriptsProbe {
                 .forEach { println("  incl %5.1f%%  %s".format(100.0 * it.value / samples, it.key)) }
             self.entries.sortedByDescending { it.value }.take(25).forEach { println("  self %5.1f%%  %s".format(100.0 * it.value / samples, it.key)) }
         }
-        profile("instant refresh", 20) {
-            SchedulerReducer.reduce(state0, org.example.project.scheduler.state.SchedulerIntent.RefreshSchedule(now, now + 10_000L, 0L, emptyList(), 0L, instant = true, keepPrevious = true, bank = false))
-        }
-        profile("instant display week", 10) {
-            SchedulerDomain.instantDisplayPlan(state0, now, front, weekStart, weekStart + 7 * 86_400_000L, tz)
-        }
+        val edited2 = edited
+        profile("instant 10 s stage after the edit", 20) { instant(edited2, now) }
+        val after2 = instant(edited2, now)
+        val front2 = SchedulerDomain.firstFreeMoment(after2.panels, now)
+        profile("this week repaired", 10) { SchedulerDomain.instantDisplayPlan(after2, now, front2, weekStart, weekEnd, tz, previous = previous) }
+        profile("a week 3 weeks out", 10) { SchedulerDomain.instantDisplayPlan(after2, now, front2, weekStart + 21 * 86_400_000L, weekEnd + 21 * 86_400_000L, tz) }
     }
 
     @Test
@@ -247,8 +264,45 @@ class GeneratedScriptsProbe {
                     val owners = SearchDomain.resolve(st, listOf("RestrictivePeriod/${PeriodKinds.SLEEP}"))
                     val night = SearchDomain.blocksOfAdded(st, owners, tz, from, from + 30 * 86_400_000L)
                         .filter { it.derivedKind == PeriodKinds.SLEEP }.getOrNull(1) ?: error("no night tomorrow")
-                    vm.dispatch(SearchDomain.blockEditIntent(st, night, night.startMillis + 15 * 60_000L, night.endMillis, from, tz) ?: error("no edit"))
+                    val intent = SearchDomain.blockEditIntent(st, night, night.startMillis + 15 * 60_000L, night.endMillis, from, tz) ?: error("no edit")
+                    vm.dispatch(intent)
                 }.get()
+            }
+            repeat(6) { k ->
+                Thread.sleep(4_000)
+                uiExecutor.submit {
+                    val st = vm.state.value
+                    val from = SystemAppClock.nowMillis()
+                    val owners = SearchDomain.resolve(st, listOf("RestrictivePeriod/${PeriodKinds.SLEEP}"))
+                    val night = SearchDomain.blocksOfAdded(st, owners, tz, from, from + 30 * 86_400_000L)
+                        .filter { it.derivedKind == PeriodKinds.SLEEP }.getOrNull(1) ?: error("no night tomorrow")
+                    val shift = if (k % 2 == 0) -15 * 60_000L else 15 * 60_000L
+                    val intent = SearchDomain.blockEditIntent(st, night, night.startMillis + shift, night.endMillis, from, tz) ?: error("no edit")
+                    val before = vm.state.value.panels
+                    val t0 = System.nanoTime()
+                    vm.dispatch(intent)
+                    // The 10-s script published: the panels moved past the edit's own reduce, the plan let go past ten seconds.
+                    val reduced = (System.nanoTime() - t0) / 1_000_000
+                    Thread {
+                        val limit = System.nanoTime() + 5_000_000_000L
+                        var seen = vm.state.value.panels
+                        while (System.nanoTime() < limit) {
+                            val p = vm.state.value.panels
+                            if (p !== seen && p !== before) {
+                                val now = SystemAppClock.nowMillis()
+                                val plan = p.filter { SchedulerDomain.isPlanRun(it) && it.endEpochMillis > now }
+                                if (plan.isEmpty() || plan.last().endEpochMillis - now <= 15_000L) {
+                                    say("  edit #$k: reduced in $reduced ms; the instant script published ${(System.nanoTime() - t0) / 1_000_000} ms after the edit")
+                                    return@Thread
+                                }
+                                seen = p
+                            }
+                            Thread.sleep(1)
+                        }
+                        say("  edit #$k: no instant script within 5 s")
+                    }.apply { start() }
+                }.get()
+                Thread.sleep(1_500)
             }
             val c0 = os.processCpuTime
             val w0 = System.currentTimeMillis()

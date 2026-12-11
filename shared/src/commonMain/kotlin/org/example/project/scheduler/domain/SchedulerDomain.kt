@@ -6221,8 +6221,16 @@ object SchedulerDomain {
         attachedKey: Any? = null,
         /** What a chunk's plan is a function of, besides its place (the caller's key). */
         chunkKey: Any? = null,
+        /**
+         * The runs the window showed before (R86, the instantaneous scheduler: the script in force, REPAIRED where the
+         * rules no longer let it stand — [InstantSchedule.repair] — rather than planned again; R96: *"The fewest older
+         * elements are changed"*). Null, or none over a segment: that segment is planned by the instant schedule.
+         */
+        previous: List<org.example.project.scheduler.model.RulePlacement>? = null,
     ): List<TaskPanel> {
         val attachedEnd = instantAttachedEndMillis(state, frontMillis, timeZone)
+        fun previousOver(from: Long, until: Long) =
+            previous?.filter { it.endMillis > from && it.startMillis < until }?.takeIf { it.isNotEmpty() }
         val attachedSegment by lazy {
             val compute = {
                 fillSchedule(
@@ -6234,6 +6242,7 @@ object SchedulerDomain {
                     frozenBreaks = frozenBreaks,
                     instant = true,
                     lineBranches = false,
+                    adoptedPlacements = previousOver(frontMillis, attachedEnd),
                 )
             }
             InstantSegment(Long.MIN_VALUE, attachedEnd, cache?.attached(listOf(frontMillis, attachedKey), compute) ?: compute())
@@ -6247,6 +6256,7 @@ object SchedulerDomain {
                     instant = true,
                     noPast = true,
                     lineBranches = false,
+                    adoptedPlacements = previousOver(seam(k) - INSTANT_WARM_UP_MILLIS, seam(k + 1)),
                 )
             }
             return InstantSegment(seam(k), seam(k + 1), cache?.chunk(chunkKey, k, compute) ?: compute())

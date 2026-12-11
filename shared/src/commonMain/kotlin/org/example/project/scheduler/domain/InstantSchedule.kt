@@ -76,6 +76,68 @@ class InstantSchedule(val model: ScoreModel) {
         return ScheduleOptimizer.coalesce(out)
     }
 
+    /**
+     * **The instantaneous scheduler: the script in force, repaired** (`docs/scheduler/scheduler_requirements.md`, R86 as
+     * the user wrote it 2026-12-11: *"As soon as $i_c$ has a schedule that is obviously wrong or doesn't satisfy
+     * docs\scheduler\, the instantaneous scheduler starts. When it runs, it almost instantly publishes a generated script
+     * … under 0.1s"*; R96: *"The fewest older elements are changed"*). [previous] — the runs the line was shown — laid as
+     * they are wherever they are still legal (the task permitted there, no other task's pre-placed block entered: what
+     * [ScoreModel.runLimit] stops at), and only what is left — a stretch a run may no longer hold, a gap where a task may
+     * run — given by the [ruled] policy, as far as where [previous] holds again. With nothing to repair, it is [ruled]
+     * from [start] to [untilU].
+     *
+     * Cheap by construction: no past replayed (the caller hands a cursor at the repair's start, every lag at zero) and
+     * nothing scored — the offsets [plan] tries, each settled and scored per part, and the replay of every task's past
+     * before them were most of an instant fill's cost (67–400 ms on a 336-task account, 2026-12-11). The big scheduler's
+     * steps replace what it lays.
+     */
+    fun repair(
+        start: ScoreCursor,
+        previous: List<ScheduleOptimizer.Run>,
+        untilU: Double,
+        forcedFirst: Int = -1,
+        refusedFirst: Int = -1,
+        among: Set<Int> = emptySet(),
+    ): List<ScheduleOptimizer.Run> {
+        val cursor = start.copy()
+        // The line's first run is the one [ScheduleOptimizer.firstOptions] allows (§7/§13, a restriction at the line): a run
+        // of [previous] it does not allow is no run here, and [ruled] decides it.
+        var decided = false
+        val out = ArrayList<ScheduleOptimizer.Run>()
+        val sorted = previous.filter { it.task >= 0 && it.toU > cursor.u + ScoreModel.EPS }.sortedBy { it.fromU }
+        var idx = 0
+        var guard = 0
+        while (cursor.u < untilU - ScoreModel.EPS && guard++ < MAX_DECISIONS) {
+            val u = cursor.u
+            while (idx < sorted.size && sorted[idx].toU <= u + ScoreModel.EPS) idx++
+            val r = sorted.getOrNull(idx)
+            if (model.fixedAt(u) >= 0) decided = true
+            if (r != null && r.fromU <= u + ScoreModel.EPS && model.fixedAt(u) < 0 && model.permitted(r.task, u) &&
+                (decided || r.task in ScheduleOptimizer.firstOptions(model.choicesAt(u), forcedFirst, refusedFirst, among))
+            ) {
+                val e = minOf(r.toU, untilU, model.runLimit(r.task, cursor))
+                if (e > u + ScoreModel.EPS) {
+                    model.serve(cursor, r.task, e)
+                    out += ScheduleOptimizer.Run(r.task, u, e, r.alternative)
+                    decided = true
+                    continue
+                }
+            }
+            // A gap of [previous], or a stretch its run may no longer hold: the policy, up to where [previous] may hold
+            // again — its next run's start, or the next edge of the environment inside a run refused here.
+            val resume =
+                when {
+                    r == null -> untilU
+                    r.fromU > u + ScoreModel.EPS -> r.fromU
+                    else -> minOf(r.toU, model.nextEdge(u))
+                }
+            out += ruled(cursor, minOf(untilU, maxOf(resume, u + ScoreModel.EPS)), REPAIR_OFFSET, !decided, forcedFirst, refusedFirst, among)
+            decided = true
+            if (cursor.u <= u + ScoreModel.EPS) break
+        }
+        return ScheduleOptimizer.coalesce(out)
+    }
+
     /** The ruled base policy from [cursor] to [untilU] (see the class); the cursor is served as it goes. */
     private fun ruled(
         cursor: ScoreCursor,
@@ -195,6 +257,9 @@ class InstantSchedule(val model: ScoreModel) {
 
         /** The phases the policy is tried at on each part (how early a task falls due). */
         val OFFSETS: DoubleArray = doubleArrayOf(0.25, 0.5, 0.75)
+
+        /** The phase [repair] fills with: the middle of [OFFSETS], nothing scored. */
+        const val REPAIR_OFFSET: Double = 0.5
 
         private const val MAX_PARTS: Int = 1_000_000
         private const val MAX_DECISIONS: Int = 100_000
