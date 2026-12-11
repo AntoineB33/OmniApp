@@ -64,6 +64,7 @@ Two different questions, answered in two different places:
 | System-wide shortcuts, task picker overlay | Yes (`Ctrl+Shift+Alt+…`) | Unsupported | Unsupported | Unsupported |
 | Every action recorded to the second (the calendar's "Recorded actions" lines) | Yes — the low-level keyboard and mouse hooks (`InputActivityRecorder`, `LocalInputActivity`) | None (no switch) | None | None |
 | Scheduler solver | Built-in search **+ OR-Tools MIP** | Built-in search | Built-in search | Built-in search |
+| The big scheduler's threads (`bigSchedulerDispatcher`) | Lowest priority (`Thread.MIN_PRIORITY`): the instant scheduler wins the cores | Background priority | The default dispatcher (no priority to ask for) | The default dispatcher |
 | "The app is in focus" (the unfocused-notif window) | **The OS's answer**: one of the app's windows is the active one (`LocalAppInFocus`, AWT `activeWindow`) | The window's own flag (`isWindowFocused`) | The window's own flag | The window's own flag |
 | Window placement memory, app window chrome | Yes | — | — | — |
 | Launch-script login / start offline | System properties (`account*.bat`) | Intent extras | — | — |

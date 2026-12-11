@@ -6231,10 +6231,15 @@ object SchedulerDomain {
         val attachedEnd = instantAttachedEndMillis(state, frontMillis, timeZone)
         fun previousOver(from: Long, until: Long) =
             previous?.filter { it.endMillis > from && it.startMillis < until }?.takeIf { it.isNotEmpty() }
+        // R86, under 0.1 s: the plan continuing from the front is made as far as the window needs it — to the first night
+        // after the window's end (where no run and no break goes on, so a longer plan lays the same up to there), never to
+        // [attachedEnd] whatever is shown: planned that far, a week drawn right after a launch took 1.5 s (2026-12-11).
+        val attachedUntil =
+            minOf(attachedEnd, instantNightAtOrAfter(state, maxOf(windowEndMillis, frontMillis), timeZone) ?: attachedEnd)
         val attachedSegment by lazy {
-            val compute = {
+            val compute = { until: Long ->
                 fillSchedule(
-                    state, nowMillis, timeZone = timeZone, horizonMillis = attachedEnd,
+                    state, nowMillis, timeZone = timeZone, horizonMillis = until,
                     liveRest = liveRest,
                     noScreenEvidence = noScreenEvidence,
                     keepExistingUntilMillis = frontMillis,
@@ -6242,10 +6247,17 @@ object SchedulerDomain {
                     frozenBreaks = frozenBreaks,
                     instant = true,
                     lineBranches = false,
-                    adoptedPlacements = previousOver(frontMillis, attachedEnd),
+                    // Repaired — what was drawn there laid again where it may stand, the rest given by the instant
+                    // schedule's ruled policy ([InstantSchedule.repair]) — and, with nothing drawn, the ruled policy
+                    // alone: no past replayed, nothing scored. The scored plan ([InstantSchedule.plan]) was most of
+                    // the 1.5 s.
+                    adoptedPlacements = previousOver(frontMillis, until).orEmpty(),
                 )
             }
-            InstantSegment(Long.MIN_VALUE, attachedEnd, cache?.attached(listOf(frontMillis, attachedKey), compute) ?: compute())
+            InstantSegment(
+                Long.MIN_VALUE, attachedEnd,
+                cache?.attached(listOf(frontMillis, attachedKey), attachedUntil, compute) ?: compute(attachedUntil),
+            )
         }
         fun seam(k: Long) = instantSeamMillis(state, k, timeZone)
         fun chunk(k: Long): InstantSegment {
@@ -6256,7 +6268,7 @@ object SchedulerDomain {
                     instant = true,
                     noPast = true,
                     lineBranches = false,
-                    adoptedPlacements = previousOver(seam(k) - INSTANT_WARM_UP_MILLIS, seam(k + 1)),
+                    adoptedPlacements = previousOver(seam(k) - INSTANT_WARM_UP_MILLIS, seam(k + 1)).orEmpty(),
                 )
             }
             return InstantSegment(seam(k), seam(k + 1), cache?.chunk(chunkKey, k, compute) ?: compute())
@@ -6370,6 +6382,11 @@ object SchedulerDomain {
         return sleepRegions(state.sleep, line, line + INSTANT_CHUNK_MILLIS, timeZone)
             .map { it.startEpochMillis }.filter { it >= line && it < line + INSTANT_CHUNK_MILLIS }.minOrNull() ?: line
     }
+
+    /** The start of the first night ([sleepRegions]) at or after [t], within two days of it; null with none. */
+    private fun instantNightAtOrAfter(state: SchedulerState, t: Long, timeZone: TimeZone): Long? =
+        sleepRegions(state.sleep, t, t + 2 * 24 * 60 * 60 * 1000L, timeZone)
+            .map { it.startEpochMillis }.filter { it >= t }.minOrNull()
 
     private fun gridIndex(t: Long): Long =
         if (t >= 0) t / INSTANT_CHUNK_MILLIS else -((-t + INSTANT_CHUNK_MILLIS - 1) / INSTANT_CHUNK_MILLIS)
@@ -6983,8 +7000,9 @@ object SchedulerDomain {
         // **The plan is built around the breaks of the PROBABLE path** ([breaksTheLineWillMeet], user rule 2026-12-01):
         // the breaks the calendar draws — a line at a screen expected away in every known no-screen period — so the big
         // scheduler's work goes to the path that is likely, not to a line held at a screen through every night.
-        val obstructingSidePanels =
-            breaksTheLineWillMeet(state.screenBreaks, nowMillis, searchEnd, dynamicBase, tpMode, frozenBreaks)
+        // [breaksTheLineWillMeet] over the same span, environment, mode and record: the breaks just drawn less the one the
+        // line drags — read off them rather than predicted a second time (R86: the prediction was a quarter of a fill).
+        val obstructingSidePanels = envSidePanels.filterNot(::isDraggedScreenBreak)
         // **modes 2 & 3**: *"$now line$ must be covered by
         // the period 'no on-screen task'"*, and its own consequence example — *"the gap between the end of the 15min
         // period and $now line$ is covered by a period 'no on-screen task', filled with tasks that have a non-zero
@@ -7209,17 +7227,24 @@ object SchedulerDomain {
         // task is laid under a break. (Where the line carries the break on past this, [atLine] reads it.)
         val breaksAhead = sidePanels.filter { it.screenBreak && it.endEpochMillis > nowMillis }
         val underBreaks = HashMap<TaskId, List<TaskTimeRange>>()
+        // What the breaks ahead refuse a task is a function of which of their kinds it refuses ([breakRefusedRanges]):
+        // read once per such set, not once per task (R86: a tenth of an instant fill on a 336-task account).
+        val breakKindsAhead by lazy { breaksAhead.flatMap(::screenBreakPeriods).map { it.kind }.distinct() }
+        val underBreaksByRefusal = HashMap<List<Boolean>, List<TaskTimeRange>>()
         fun heldAtTheLine(taskId: TaskId): List<TaskTimeRange> =
             if (breaksAhead.isEmpty()) atTheLine
             else underBreaks.getOrPut(taskId) {
-                mergeOccupied(
-                    atTheLine + breaksAhead.flatMap { band ->
-                        breakRefusedRanges(band, working.tasks[taskId]).mapNotNull { r ->
-                            TaskTimeRange(maxOf(r.startEpochMillis, nowMillis), r.endEpochMillis)
-                                .takeIf { it.endEpochMillis > it.startEpochMillis }
-                        }
-                    },
-                )
+                val task = working.tasks[taskId]
+                underBreaksByRefusal.getOrPut(breakKindsAhead.map { task == null || task.resilienceFor(it) <= 0.0 }) {
+                    mergeOccupied(
+                        atTheLine + breaksAhead.flatMap { band ->
+                            breakRefusedRanges(band, task).mapNotNull { r ->
+                                TaskTimeRange(maxOf(r.startEpochMillis, nowMillis), r.endEpochMillis)
+                                    .takeIf { it.endEpochMillis > it.startEpochMillis }
+                            }
+                        },
+                    )
+                }
             }
         val generated =
             placements.map { p ->
@@ -9815,19 +9840,22 @@ class InstantDisplayCache {
     private class Snapshot(
         val attachedKey: Any?,
         val attached: List<TaskPanel>?,
+        /** How far [attached] was made: a window reaching further makes it again, further. */
+        val attachedUntil: Long,
         val chunkKey: Any?,
         val chunks: Map<Long, List<TaskPanel>>,
     )
 
     @kotlin.concurrent.Volatile
-    private var snapshot = Snapshot(null, null, null, emptyMap())
+    private var snapshot = Snapshot(null, null, Long.MIN_VALUE, null, emptyMap())
 
-    fun attached(key: Any?, compute: () -> List<TaskPanel>): List<TaskPanel> {
+    /** The plan continuing from the front, made to [until] at least ([compute] is asked to make it to [until]). */
+    fun attached(key: Any?, until: Long, compute: (Long) -> List<TaskPanel>): List<TaskPanel> {
         val now = snapshot
-        if (now.attached != null && now.attachedKey == key) return now.attached
-        val plan = compute()
+        if (now.attached != null && now.attachedKey == key && now.attachedUntil >= until) return now.attached
+        val plan = compute(until)
         val after = snapshot
-        snapshot = Snapshot(key, plan, after.chunkKey, after.chunks)
+        snapshot = Snapshot(key, plan, until, after.chunkKey, after.chunks)
         return plan
     }
 
@@ -9838,7 +9866,7 @@ class InstantDisplayCache {
         val after = snapshot
         val kept = if (after.chunkKey == key) after.chunks else emptyMap()
         val trimmed = if (kept.size < MAX_CHUNKS) kept else kept.entries.sortedBy { kotlin.math.abs(it.key - k) }.take(MAX_CHUNKS - 1).associate { it.toPair() }
-        snapshot = Snapshot(after.attachedKey, after.attached, key, trimmed + (k to plan))
+        snapshot = Snapshot(after.attachedKey, after.attached, after.attachedUntil, key, trimmed + (k to plan))
         return plan
     }
 

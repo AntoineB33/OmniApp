@@ -794,7 +794,8 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   script once the repair of the plan's own runs had made the rest ~1 ms (`SleepWindowNoIdlingTest.
   a_repairing_fill_keeps_the_branch_it_held_for_the_night`). A warm-up of this code at launch was tried and dropped
   (2026-12-11): run beside the walk through the stretch the app was closed, it made the walk 3.5× slower for ~50 ms
-  gained. Timed step by step by `:shared:scriptsProbe` through `perf.InstantTrace`.
+  gained; the one kept (`InstantWarmUp`) runs on a made-up account while the account is read from disk, before that
+  walk (`display-hot-path.md`). Timed step by step by `:shared:scriptsProbe` through `perf.InstantTrace`.
   `firstSecondsGapFillable` still decides whether the run starts at once on this device, without the debounce.
   **The check reads the periods as the rules give them at the line in the line's mode** (anomaly 2026-10-07): a
   period that gives way to a mode-1 line (`retractsAtLine`: it is or carries "no screen" — the schedule's Sleep
@@ -994,6 +995,10 @@ placed (`screenBreak`). Pre-placed blocks, user-drawn periods and sleep windows 
   does not move — same intent, same reducer — but nothing may read the new plan straight off
   `vm.state.value` after asking for one. The in-reducer re-plans (`ForceTaskSwitch`, `ForceTaskStart`,
   `SetSleepSchedule`, `RemoveRecordPeriod`, the no-screen strip) stay synchronous: they answer a press.
+  **The big scheduler's steps run on `stepDispatcher`** (2026-12-11, R86): threads of a lower priority on the JVM and
+  Android (`platform.bigSchedulerDispatcher`), so the instantaneous scheduler — a run's first act (an instant
+  `RefreshSchedule`, kept on `planDispatcher` by `dispatcherFor`) and every calendar window's fill — wins the cores
+  the big scheduler wants at the same moment. `display-hot-path.md` § the instant plan has the figures.
 - **A SUPERSEDED FILL STOPS WHERE IT STANDS** (2026-09-22; `PlanAbandonedTest`). The user's rule: *"if the
   scheduler was already running, then it stops abruptly and runs again with the new data"*. A fill is
   straight-line CPU, so cancelling the coroutine around it stops nothing. Every engine re-plan carries a

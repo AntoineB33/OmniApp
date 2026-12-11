@@ -88,6 +88,8 @@ object SchedulerHolder {
                 // The service scope is Dispatchers.Main (see [scope]); the fill inside a re-plan is the one
                 // thing on this engine too expensive to run there. See SchedulerEngine.planDispatcher.
                 planDispatcher = Dispatchers.Default,
+                // R86: the big scheduler on threads of a lower priority (SchedulerEngine.stepDispatcher).
+                stepDispatcher = org.example.project.scheduler.platform.bigSchedulerDispatcher,
                 // Spend what the progressive pace leaves on reaching the best score (SchedulerEngine.planSearch).
                 planSearch = true,
                 planReachByWork = true,

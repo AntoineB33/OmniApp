@@ -52,6 +52,12 @@ import org.example.project.time.SystemAppClock
  * The JSON is what a script is on the wire to the other devices ([PeerPlacement]); the text is one line per run.
  *
  * Opt-in: does nothing unless `omniapp.scriptsProbeDir` names the directory holding the copy.
+ *
+ * The JVM runs as a foreground app ([ProbeForeground]; `-PprobeBackground` to leave Windows' power throttling on).
+ * `-PprobeOnly=launch` stops after the launch's 10-s script and times the week a calendar draws right after
+ * (`-PprobePrevious=inForce`: repairing the plan in force, as App.kt does; `-PprobeProfile` samples where it goes);
+ * `-PprobeOnly=pieces` times the instant pieces alone. `-PprobeWarm=N`, `-PprobeWarmReal=N`, `-PprobeStepDefault`,
+ * `-PprobeJvmArgs="…"`: the experiments behind `InstantWarmUp` and `bigSchedulerDispatcher` (2026-12-11).
  */
 class GeneratedScriptsProbe {
     // The view model points the global device id at its sync engine's: put it back for the tests after this one.
@@ -66,6 +72,7 @@ class GeneratedScriptsProbe {
     @Test
     fun instant_pieces_cost() {
         val dir = System.getProperty("omniapp.scriptsProbeDir")?.let(::File) ?: return
+        if (System.getProperty("omniapp.scriptsProbeBackground") == null) println("as a foreground app (no power throttling): ${ProbeForeground.apply()}")
         if (System.getProperty("omniapp.scriptsProbeOnly") != "pieces") return
         val store = createDefaultSchedulerStore()!!
         val state0 = org.example.project.scheduler.persistence.SchedulerStateCodec.decodeSnapshot(store.load()!!)!!
@@ -91,6 +98,11 @@ class GeneratedScriptsProbe {
         val night = org.example.project.scheduler.domain.SearchDomain.blocksOfAdded(state0, owners, tz, now, now + 30 * 86_400_000L)
             .filter { it.derivedKind == org.example.project.scheduler.domain.PeriodKinds.SLEEP }[1]
         val edited = SchedulerReducer.reduce(state0, org.example.project.scheduler.domain.SearchDomain.blockEditIntent(state0, night, night.startMillis + 15 * 60_000L, night.endMillis, now, tz)!!)
+        run {
+            val editIntent = org.example.project.scheduler.domain.SearchDomain.blockEditIntent(state0, night, night.startMillis + 15 * 60_000L, night.endMillis, now, tz)!!
+            println("the edit's intent: ${editIntent::class.simpleName}")
+            repeat(8) { k -> timed("[$k] the edit's own reduce") { SchedulerReducer.reduce(state0, editIntent) } }
+        }
         val previous = SchedulerDomain.planInForce(state0, now)
         println("plan in force: ${previous.size} runs to ${previous.lastOrNull()?.endMillis?.let { (it - now) / 3_600_000.0 }} h")
         for (round in 0 until 4) {
@@ -150,6 +162,7 @@ class GeneratedScriptsProbe {
     @Test
     fun generated_scripts_of_a_real_account() {
         val dir = System.getProperty("omniapp.scriptsProbeDir")?.let(::File) ?: return
+        if (System.getProperty("omniapp.scriptsProbeBackground") == null) println("as a foreground app (no power throttling): ${ProbeForeground.apply()}")
         if (System.getProperty("omniapp.scriptsProbeOnly") == "pieces") return
         check(File(dir, "scheduler-state.db").isFile) { "no database copy in $dir" }
         val out = File(System.getProperty("omniapp.scriptsProbeOut") ?: File(dir, "out").path).apply { mkdirs() }
@@ -179,7 +192,9 @@ class GeneratedScriptsProbe {
             }.get()
             say("account: ${vm.state.value.tasks.size} tasks, ${vm.state.value.panels.size} panels; ${Runtime.getRuntime().availableProcessors()} processors")
             val engine = SchedulerEngine(
-                vm = vm, clock = SystemAppClock, scope = scope, planDispatcher = Dispatchers.Default,
+                vm = vm, clock = SystemAppClock, scope = scope,
+                planDispatcher = Dispatchers.Default,
+                stepDispatcher = if (System.getProperty("omniapp.scriptsProbeStepDefault") != null) Dispatchers.Default else org.example.project.scheduler.platform.bigSchedulerDispatcher,
                 planSearch = true, planReachByWork = true, autoPlanResources = true,
                 speak = {}, postNotification = { _, _, _ -> }, clearNotifications = {},
                 // As `startupCheck`: the stretch the copy was closed for is read as the device locked (a night), not as
@@ -289,47 +304,100 @@ class GeneratedScriptsProbe {
             val launchOnly = System.getProperty("omniapp.scriptsProbeOnly") == "launch"
             // What the calendar showed before the launch: the stored plan, the runs a window past the front repairs.
             val launchPlanInForce = SchedulerDomain.planInForce(vm.state.value, SystemAppClock.nowMillis())
+            System.getProperty("omniapp.scriptsProbeWarm")?.let { say("  warm-up (InstantWarmUp, before the launch): ${org.example.project.scheduler.domain.InstantWarmUp.run(it.toInt())} ms") }
+            if (System.getProperty("omniapp.scriptsProbeWarmReal") != null) {
+                val tzw = kotlinx.datetime.TimeZone.currentSystemDefault()
+                val sw = vm.state.value
+                Thread {
+                    val t0 = System.nanoTime()
+                    repeat(System.getProperty("omniapp.scriptsProbeWarmReal")!!.toInt()) {
+                        val nw = SystemAppClock.nowMillis()
+                        val we = SchedulerDomain.currentWeekEndMillis(nw, tzw)
+                        SchedulerDomain.instantDisplayPlan(sw, nw, nw + 10_000L, we - 7 * 86_400_000L, we, tzw, previous = launchPlanInForce)
+                    }
+                    println("real-account warm-up beside the launch: ${(System.nanoTime() - t0) / 1_000_000} ms")
+                }.apply { isDaemon = true; start() }
+            }
+            say("  background warm-up at the launch: ${org.example.project.scheduler.domain.InstantWarmUp.lastRunMillis} ms (-1: still running)")
             run("launch", "launch", 15 * 60_000L, stopAfterInstant = launchOnly) { uiExecutor.submit { engine.start() }.get() }
             if (launchOnly) {
-                // R86's other half of $i_r$: the calendar's window, this week, as App.kt asks for it past the front — the
-                // runs it drew before (the plan in force at launch) repaired. First call after the launch, then warm.
+                // R86's other half of $i_r$: the calendar's window, this week, as App.kt asks for it past the front. What it
+                // repairs: nothing by default — a window's drawn runs are not kept across a launch, so App.kt's first draw
+                // has none (`-PprobePrevious=inForce` gives it the plan in force at launch). First call after the launch,
+                // then warm; `-PprobeProfile=1` samples where the FIRST call spends its time.
                 val tzl = kotlinx.datetime.TimeZone.currentSystemDefault()
-                repeat(3) { k ->
-                    val st = vm.state.value
-                    val now = SystemAppClock.nowMillis()
-                    val weekEnd = SchedulerDomain.currentWeekEndMillis(now, tzl)
-                    val front = SchedulerDomain.firstFreeMoment(st.panels, now)
-                    val t1 = System.nanoTime()
-                    val drawn = SchedulerDomain.instantDisplayPlan(st, now, front, weekEnd - 7 * 86_400_000L, weekEnd, tzl, previous = launchPlanInForce)
-                    say("  this week drawn past the front (call ${k + 1}): %.1f ms, %d plan runs".format((System.nanoTime() - t1) / 1e6, drawn.count { SchedulerDomain.isPlanRun(it) }))
-                }
-                if (System.getProperty("omniapp.scriptsProbeProfile") != null) {
-                    // Where this week's drawing spends its time: this thread's stack sampled each millisecond.
+                val previousGiven = if (System.getProperty("omniapp.scriptsProbePrevious") == "inForce") launchPlanInForce else emptyList()
+                val profiling = System.getProperty("omniapp.scriptsProbeProfile") != null
+                fun <T> sampled(label: String, on: Boolean, block: () -> T): T {
+                    if (!on) return block()
                     val me = Thread.currentThread()
                     val incl = HashMap<String, Int>()
+                    val self = HashMap<String, Int>()
                     var samples = 0
-                    val on = java.util.concurrent.atomic.AtomicBoolean(true)
+                    val running = java.util.concurrent.atomic.AtomicBoolean(true)
                     val sampler = Thread {
-                        while (on.get()) {
+                        while (running.get()) {
                             val st = me.stackTrace
                             if (st.isNotEmpty()) {
                                 samples++
                                 st.filter { it.className.startsWith("org.example") }.map { it.className.substringAfterLast('.') + "." + it.methodName }.distinct()
                                     .forEach { incl[it] = (incl[it] ?: 0) + 1 }
+                                val top = st.first()
+                                val k = top.className.substringAfterLast('.') + "." + top.methodName
+                                self[k] = (self[k] ?: 0) + 1
                             }
                             Thread.sleep(1)
                         }
                     }.apply { start() }
-                    repeat(10) {
-                        val st = vm.state.value
-                        val now = SystemAppClock.nowMillis()
-                        val weekEnd = SchedulerDomain.currentWeekEndMillis(now, tzl)
-                        SchedulerDomain.instantDisplayPlan(st, now, SchedulerDomain.firstFreeMoment(st.panels, now), weekEnd - 7 * 86_400_000L, weekEnd, tzl, previous = launchPlanInForce)
-                    }
-                    on.set(false)
+                    val r = block()
+                    running.set(false)
                     sampler.join()
-                    say("  PROFILE this week ($samples samples, inclusive):")
-                    incl.entries.sortedByDescending { it.value }.take(40).forEach { say("    %5.1f%%  %s".format(100.0 * it.value / samples, it.key)) }
+                    say("  PROFILE $label ($samples samples, inclusive):")
+                    incl.entries.sortedByDescending { it.value }.take(60).forEach { say("    %5.1f%%  %s".format(100.0 * it.value / samples, it.key)) }
+                    say("  PROFILE $label (self):")
+                    self.entries.sortedByDescending { it.value }.take(25).forEach { say("    %5.1f%%  %s".format(100.0 * it.value / samples, it.key)) }
+                    return r
+                }
+                org.example.project.perf.Perf.enabled = false // (the big scheduler's own fills would be counted in it)
+                repeat(5) { k ->
+                    val st = vm.state.value
+                    val now = SystemAppClock.nowMillis()
+                    val weekEnd = SchedulerDomain.currentWeekEndMillis(now, tzl)
+                    val front = SchedulerDomain.firstFreeMoment(st.panels, now)
+                    if (k == 0) {
+                        say("  week ${t(weekEnd - 7 * 86_400_000L)} -> ${t(weekEnd)}; front ${t(front)}; attached to ${t(SchedulerDomain.instantAttachedEndMillis(st, front, tzl))}; previous ${previousGiven.size} runs")
+                    }
+                    val t1 = System.nanoTime()
+                    val drawn = sampled("this week, call ${k + 1}, the big scheduler running", profiling && k < 2) {
+                        SchedulerDomain.instantDisplayPlan(st, now, front, weekEnd - 7 * 86_400_000L, weekEnd, tzl, previous = previousGiven)
+                    }
+                    say("  this week drawn past the front (call ${k + 1}): %.1f ms, %d plan runs   %s".format((System.nanoTime() - t1) / 1e6, drawn.count { SchedulerDomain.isPlanRun(it) }, ""))
+                }
+                // The same windows with the big scheduler stopped: what the drawing costs alone, and where (Perf sections).
+                val st0 = vm.state.value
+                val now0 = SystemAppClock.nowMillis()
+                val front0 = SchedulerDomain.firstFreeMoment(st0.panels, now0)
+                scope.cancel()
+                Thread.sleep(2_000)
+                org.example.project.perf.Perf.enabled = true
+                fun top() = org.example.project.perf.Perf.snapshot().sections.sortedByDescending { it.totalNanos }.take(10)
+                    .joinToString("; ") { it.name + " " + it.totalNanos / 1_000_000 + "ms x" + it.calls }
+                for ((label, from, until) in listOf(
+                    Triple("this week", SchedulerDomain.currentWeekEndMillis(now0, tzl) - 7 * 86_400_000L, SchedulerDomain.currentWeekEndMillis(now0, tzl)),
+                    Triple("the next 7 days", now0, now0 + 7 * 86_400_000L),
+                )) {
+                    repeat(4) { k ->
+                        org.example.project.perf.Perf.reset()
+                        val t1 = System.nanoTime()
+                        SchedulerDomain.instantDisplayPlan(st0, now0, front0, from, until, tzl, previous = previousGiven)
+                        say("  $label, the big scheduler stopped (call ${k + 1}): %.1f ms   %s".format((System.nanoTime() - t1) / 1e6, top()))
+                    }
+                }
+                org.example.project.perf.Perf.enabled = false
+                if (profiling) {
+                    sampled("the next 7 days x40, warm, the big scheduler stopped", true) {
+                        repeat(40) { SchedulerDomain.instantDisplayPlan(st0, now0, front0, now0, now0 + 7 * 86_400_000L, tzl, previous = previousGiven) }
+                    }
                 }
                 File(out, "summary.txt").writeText(log.toString())
                 println("written to ${out.absolutePath}")

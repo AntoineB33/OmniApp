@@ -497,6 +497,17 @@ class SchedulerEngine(
      */
     private val planDispatcher: CoroutineDispatcher? = null,
     /**
+     * R86/R89: where the big scheduler's steps are computed (a progressive step, a held input's) — [planDispatcher] unless
+     * a host gives the big scheduler a dispatcher of its own. The production hosts pass
+     * [org.example.project.scheduler.platform.bigSchedulerDispatcher]: threads of a LOWER priority, so the
+     * instantaneous scheduler's fills — the 10-s script and every calendar window's, on [planDispatcher] and the
+     * calendar's own dispatcher — win the cores the big scheduler wants at the same time. Measured on the release
+     * account (`:shared:scriptsProbe -PprobeOnly=launch`, 2026-12-11): the week a calendar draws right after a launch
+     * went from 60–2,800 ms (the big scheduler starting beside it) to 39–88 ms (26–47 ms with the probe run as a foreground app). The big scheduler's pace asks 10 min of
+     * plan per 10 s, which a lower priority does not threaten.
+     */
+    private val stepDispatcher: CoroutineDispatcher? = planDispatcher,
+    /**
      * `docs/scheduler_score.md` § *Degradation*: whether the engine's re-plans spend the time the progressive pace
      * leaves each stage on REACHING the best score (the exhaustive search, the desktop's solver). Wall time, so the
      * default is off: tests reduce on a virtual clock and would otherwise wait on a real one. Both production hosts
@@ -2866,7 +2877,7 @@ class SchedulerEngine(
         override suspend fun run(intent: SchedulerIntent) {
             val next =
                 runCatching {
-                    val dispatcher = planDispatcher
+                    val dispatcher = dispatcherFor(intent)
                     if (dispatcher == null) SchedulerReducer.reduce(planned, intent)
                     else withContext(dispatcher) { SchedulerReducer.reduce(planned, intent) }
                 }.getOrNull()
@@ -3044,7 +3055,7 @@ class SchedulerEngine(
                 runPlan(intent, rebuild = { stamped == generation })
                 return
             }
-            val dispatcher = planDispatcher
+            val dispatcher = dispatcherFor(intent)
             val next = if (dispatcher == null) SchedulerReducer.reduce(basis, intent) else withContext(dispatcher) { SchedulerReducer.reduce(basis, intent) }
             // Abandoned (the same instance), or the program slept in it: nothing of it is published.
             if (next === basis || stamped != generation) return
@@ -3358,6 +3369,13 @@ class SchedulerEngine(
             )
         }
     }
+
+    /**
+     * Where a run's act is computed: the instantaneous scheduler's (the first act's 10-s script, R86) on [planDispatcher],
+     * the big scheduler's steps on [stepDispatcher].
+     */
+    private fun dispatcherFor(intent: SchedulerIntent): CoroutineDispatcher? =
+        if (intent is SchedulerIntent.RefreshSchedule && intent.instant) planDispatcher else stepDispatcher
 
     /**
      * Run one of the two expensive plan intents ([SchedulerIntent.RefreshSchedule] /

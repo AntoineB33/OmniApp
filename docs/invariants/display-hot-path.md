@@ -184,9 +184,15 @@ Global rules that always apply: `CLAUDE.md`.
 - **What the instant plan shows at a moment depends on that moment and the state, NEVER on the window** (ADR 0018
   § *The four writers*, item 5, 2026-12-04: what is drawn must be the line, the same however it is looked at). A day
   window and the week holding it show the same runs and breaks to the millisecond
-  (`InstantDisplayPlanTest.an_instant_shows_the_same_plan_in_a_day_window_and_in_a_week_window`). So no fill ends at
-  the displayed end: the extension from the front always runs to `instantAttachedEndMillis` (the first chunk seam past
-  `front + INSTANT_DETACH_AFTER_MILLIS + INSTANT_WARM_UP_MILLIS`, 8–15 days past the front), and past it the line is
+  (`InstantDisplayPlanTest.an_instant_shows_the_same_plan_in_a_day_window_and_in_a_week_window`). So the extension from
+  the front is laid as one plan from the front — `instantAttachedEndMillis` is where it gives way to the chunks (the
+  first chunk seam past `front + INSTANT_DETACH_AFTER_MILLIS + INSTANT_WARM_UP_MILLIS`, 8–15 days past the front) — but
+  **made only as far as the window needs it**: to the first night after the window's end (R86, 2026-12-11). A night is
+  where no run and no break goes on, so a longer plan lays the same up to there (the test above compares a day with a
+  wide window over it); the cache keeps how far it made it, and a window reaching further makes it again, further.
+  Made to `instantAttachedEnd` whatever was shown, a week drawn right after a launch was 1.5 s. Past
+  `instantAttachedEnd` the line is
+
   cut in **chunks of a fixed epoch grid** (`INSTANT_CHUNK_MILLIS`, 7 days), each seamed at the first night on or after
   its grid line (`instantSeamMillis`: nobody runs in a night, so two chunks meet without a cut run), each planned on its
   own. A window shows the segments it reaches; where a seam has no night, a run or break straddling it is taken from
@@ -205,7 +211,23 @@ Global rules that always apply: `CLAUDE.md`.
   (`drawnRuns`, written once per new list) and hands them to `instantDisplayPlan(previous = …)`, which gives each
   segment's fill the ones over it as `adoptedPlacements`: `InstantSchedule.repair` lays them again where the new rules
   let them stand. While the next fill computes, those runs past the front are what the window shows. A segment with
-  nothing drawn before is planned by the instant schedule as before (`InstantDisplayPlanTest`).
+  nothing drawn before is repaired from nothing (`adoptedPlacements = emptyList()`): the instant schedule's ruled
+  policy alone, no past replayed and nothing scored — the engine's own instant fill with no plan in force lays it the
+  same way. The scored plan (`InstantSchedule.plan`, offsets tried per part) was most of a launch's 1.5 s week; the
+  ratios stay roughly kept (`InstantDisplayPlanTest`'s shares within ±40 %, two years and a thousand years out too).
+- **Under 0.1 s right after a launch too** (R86, 2026-12-11). On a JIT the first fills of a process run interpreted:
+  `InstantWarmUp` runs the same calls on a made-up three-task account once, in the background, while
+  `TaskSchedulerViewModel` reads the account from disk (~1–2 s, done before the walk through the closed stretch; run
+  beside that walk instead it made the walk 3.5× slower, and a warm-up on the real account beside it 2× slower). And
+  the big scheduler's steps run on threads of a lower priority (`SchedulerEngine.stepDispatcher`,
+  `platform.bigSchedulerDispatcher`), so a window's fill wins the cores it wants at the same moment: with both, this
+  week on the release account was drawn 26–47 ms after the launch's 10-s script, 14–28 ms after (three launches,
+  `:shared:scriptsProbe -PprobeOnly=launch -PprobePrevious=inForce`, the probe run as a foreground app: Windows
+  power-throttles a JVM Gradle forks, `ProbeForeground`); throttled, 39–88 ms; without either change 60–2,800 ms. Per fill, three reads
+  are made once per distinct input rather than once per task or per stretch (`ScheduleFill.windowsFor` by set of
+  kinds, `ScoreModel`'s multipliers by the windows over a segment, the breaks' refusals by which break kinds a task
+  refuses), and the breaks ahead are predicted once (`breaksTheLineWillMeet` read off the drawn breaks): ~60 → ~20 ms
+  warm for seven days.
 - **A display fill carries no line branch** (`fillSchedule(lineBranches = false)`, anomaly 2026-11-30). The mode-1
   branch over the nights ahead is held at the line, so nothing of it is drawn ahead of it, and it was a search per
   break-cut piece of every night, each replaying the whole lookback: nine tenths of the fill (16 s for a week five

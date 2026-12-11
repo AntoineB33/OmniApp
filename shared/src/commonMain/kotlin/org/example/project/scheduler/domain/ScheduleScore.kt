@@ -288,6 +288,7 @@ class ScoreModel(
         wallSchedulable = BooleanArray(segCount)
         var wi = 0
         val active = ArrayList<PlanWindow>()
+        val multByWindows = HashMap<MultKey, DoubleArray>()
         var bi = 0
         for (s in 0 until segCount) {
             val a = edges[s]
@@ -309,14 +310,23 @@ class ScoreModel(
                     fixed = NOBODY
                 }
             } else {
-                for (i in 0 until n) {
-                    var m = 1.0
-                    val id = tasks[i].id
-                    for (w in active) {
-                        m *= w.multiplierFor(id)
-                        if (m <= 0.0) break
+                // A function of the windows over the segment alone, and stretches of the same windows' multipliers recur
+                // (every 20s break of a week: [ScheduleFill.windowsFor] hands the same map to each): read once per set.
+                val key = MultKey(active)
+                val known = multByWindows[key]
+                if (known != null) {
+                    known.copyInto(mult)
+                } else {
+                    for (i in 0 until n) {
+                        var m = 1.0
+                        val id = tasks[i].id
+                        for (w in active) {
+                            m *= w.multiplierFor(id)
+                            if (m <= 0.0) break
+                        }
+                        mult[i] = m.coerceIn(0.0, 1.0)
                     }
-                    mult[i] = m.coerceIn(0.0, 1.0)
+                    multByWindows[key] = mult.copyOf()
                 }
             }
             segMult += mult
@@ -1359,4 +1369,24 @@ object Scores {
 
     fun plus(a: DoubleArray, b: DoubleArray): DoubleArray = DoubleArray(a.size) { a[it] + b[it] }
     fun minus(a: DoubleArray, b: DoubleArray): DoubleArray = DoubleArray(a.size) { a[it] - b[it] }
+}
+
+/**
+ * The windows over a segment of [ScoreModel]'s wall timeline, as the key of what they give each task: the same
+ * multipliers (by identity: [ScheduleFill.windowsFor] hands one map to every stretch of the same kinds) with the same
+ * defaults, in the same order. The hash reads only what identical maps share, so it stays cheap on a 336-task map.
+ */
+private class MultKey(windows: List<PlanWindow>) {
+    private val maps: Array<Map<*, Double>> = Array(windows.size) { windows[it].multipliers }
+    private val defaults: DoubleArray = DoubleArray(windows.size) { windows[it].defaultMultiplier }
+    private val hash: Int =
+        windows.fold(windows.size) { h, w -> 31 * h + 17 * w.kinds.hashCode() + 7 * w.multipliers.size + w.defaultMultiplier.hashCode() }
+
+    override fun hashCode(): Int = hash
+
+    override fun equals(other: Any?): Boolean {
+        if (other !is MultKey || other.hash != hash || other.maps.size != maps.size) return false
+        for (k in maps.indices) if (maps[k] !== other.maps[k] || defaults[k] != other.defaults[k]) return false
+        return true
+    }
 }

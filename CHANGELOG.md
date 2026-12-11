@@ -7,6 +7,23 @@ Newest first within each section.
 
 ---
 
+### A calendar window's instant script under 0.1 s, right after a launch too — 2026-12-11
+
+R86 (the instantaneous scheduler publishes a script for the next 10 s and every open calendar window under 0.1 s).
+Met after an edit since the morning; not for the week a calendar drew right after a launch (387 ms, 1.5 s with
+nothing drawn before). Now:
+- the plan a window continues from the front is made to the first night after the window, not 8–15 days ahead
+  whatever is shown, and with nothing drawn before it is the instant schedule's ruled policy (`InstantSchedule.repair`
+  from nothing), no longer the scored plan;
+- a fill reads the task windows once per set of kinds, the score's multipliers once per set of windows, what the
+  breaks refuse once per kind of refusal, and predicts the breaks ahead once (60 → 20 ms warm for seven days);
+- `InstantWarmUp` runs that code on a made-up account while the account is read from disk;
+- the big scheduler's steps run on lower-priority threads (`bigSchedulerDispatcher`, `SchedulerEngine.stepDispatcher`).
+Release account, three launches: this week drawn 26–47 ms after the launch's 10-s script (60–2,800 ms before); edits
+12–38 ms from the keypress to their 10-s script. The probe now runs as a foreground app (`ProbeForeground`): Windows
+power-throttles a JVM Gradle forks, which made the same fill 15–1,200 ms.
+`display-hot-path.md` § the instant plan; `:shared:scriptsProbe -PprobeOnly=launch`.
+
 ### A past run and a screen break take a category; the phone reads its own lock history — 2026-12-10
 
 `calendar_requirements.md`: *"Any interval of element can be associated with a category."* The Search window's

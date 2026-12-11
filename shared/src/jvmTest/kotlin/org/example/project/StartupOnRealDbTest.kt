@@ -113,6 +113,7 @@ class StartupOnRealDbTest {
                     },
                     scope = scope,
                     planDispatcher = Dispatchers.Default,
+                    stepDispatcher = org.example.project.scheduler.platform.bigSchedulerDispatcher,
                     planSearch = true,
                     planReachByWork = true,
                     autoPlanResources = true,

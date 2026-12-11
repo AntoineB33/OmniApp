@@ -1222,6 +1222,8 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     // drop four frames every time a rule change settled; that one job goes to a background
                     // dispatcher (see SchedulerEngine.planDispatcher).
                     planDispatcher = Dispatchers.Default,
+                    // R86: the big scheduler on threads of a lower priority (SchedulerEngine.stepDispatcher).
+                    stepDispatcher = org.example.project.scheduler.platform.bigSchedulerDispatcher,
                     // `docs/scheduler_score.md` § *Degradation*: spend what the progressive pace leaves on reaching
                     // the best score (SchedulerEngine.planSearch).
                     planSearch = true,

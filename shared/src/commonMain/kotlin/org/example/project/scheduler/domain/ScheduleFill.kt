@@ -998,6 +998,10 @@ internal object ScheduleFill {
         val active = ArrayList<RestrictivePeriod>()
         var next = 0
         val out = ArrayList<PlanWindow>()
+        // What a window gives each task is a function of the kinds over it alone: read once per set of kinds, not once per
+        // stretch — a week of 20s breaks is hundreds of stretches of the same few sets, each read for every task (R86:
+        // 17 % of an instant fill on a 336-task account, 2026-12-11).
+        val byKinds = HashMap<Set<String>, PlanWindow>()
         for (k in 0 until sorted.size - 1) {
             val a = sorted[k]
             val b = sorted[k + 1]
@@ -1005,7 +1009,7 @@ internal object ScheduleFill {
             active.removeAll { it.endMillis <= a }
             val kinds = active.mapTo(HashSet()) { it.kind }
             if (kinds.isEmpty()) continue
-            out += PlanWindow.of(a, b, kinds, tasks)
+            out += byKinds.getOrPut(kinds) { PlanWindow.of(a, b, kinds, tasks) }.copy(startMillis = a, endMillis = b)
         }
         return out
     }

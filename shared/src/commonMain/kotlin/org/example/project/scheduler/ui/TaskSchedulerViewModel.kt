@@ -63,6 +63,11 @@ class TaskSchedulerViewModel(
     // its sync device id — set BEFORE the state below is loaded, whose units the load claims for this device.
     init {
         syncEngine?.let { engine -> SchedulerReducer.deviceId = { engine.deviceId } }
+        // R86: the instantaneous scheduler's code run once while the account below is read from disk, so the first
+        // calendar window drawn after the launch is not drawn by code still interpreted
+        // ([org.example.project.scheduler.domain.InstantWarmUp]). Only for an app reading an account (a store).
+        @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
+        if (store != null) org.example.project.scheduler.domain.InstantWarmUp.startOnce(kotlinx.coroutines.GlobalScope)
     }
 
     // PRD §5 Initialization: load from local persistence when present, otherwise start

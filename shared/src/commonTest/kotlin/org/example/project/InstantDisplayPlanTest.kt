@@ -91,14 +91,17 @@ class InstantDisplayPlanTest {
         val end = start + 2 * DAY
         assertFalse(SchedulerDomain.instantDisplayDetached(s, NOW, start, tz))
         val plan = SchedulerDomain.instantDisplayPlan(s, NOW, NOW, start, end, tz)
+        // Up to the window's end: the plan continuing from the front is made as far as the window needs it (R86), and a
+        // longer one lays the same there. With nothing drawn before, the instant schedule's ruled policy alone
+        // (`InstantSchedule.repair` with nothing to repair), as the engine's own instant fill lays it.
         fun key(panels: List<TaskPanel>) =
-            panels.map { Triple(it.taskId?.value, it.startEpochMillis, it.endEpochMillis) }
+            panels.filter { it.startEpochMillis < end }.map { Triple(it.taskId?.value, it.startEpochMillis, it.endEpochMillis) }
                 .sortedWith(compareBy({ it.second }, { it.third }, { it.first }))
         assertEquals(
             key(
                 SchedulerDomain.fillSchedule(
                     s, NOW, timeZone = tz, horizonMillis = SchedulerDomain.instantAttachedEndMillis(s, NOW, tz),
-                    keepExistingUntilMillis = NOW, instant = true, lineBranches = false,
+                    keepExistingUntilMillis = NOW, instant = true, lineBranches = false, adoptedPlacements = emptyList(),
                 ),
             ),
             key(plan),
@@ -120,7 +123,7 @@ class InstantDisplayPlanTest {
         val start = NOW + 3 * DAY - (NOW + 3 * DAY) % DAY
         val end = start + 3 * DAY
         val horizon = SchedulerDomain.instantAttachedEndMillis(s, NOW, tz)
-        val withBranch = SchedulerDomain.fillSchedule(s, NOW, timeZone = tz, horizonMillis = horizon, keepExistingUntilMillis = NOW, instant = true)
+        val withBranch = SchedulerDomain.fillSchedule(s, NOW, timeZone = tz, horizonMillis = horizon, keepExistingUntilMillis = NOW, instant = true, adoptedPlacements = emptyList())
         assertTrue(withBranch.any(SchedulerDomain::isLineBranch), "the nights ahead carry a line branch here")
         var fills = 0
         // Only this case's fills (its timeline, its nights): the hook is global, and another test's engine may still be
@@ -138,7 +141,7 @@ class InstantDisplayPlanTest {
         assertFalse(plan.any(SchedulerDomain::isLineBranch))
         fun drawn(panels: List<TaskPanel>) =
             SchedulerDomain.atLine(panels, NOW)
-                .filter { it.endEpochMillis > it.startEpochMillis }
+                .filter { it.endEpochMillis > it.startEpochMillis && it.startEpochMillis < end }
                 .map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) }
                 .sortedWith(compareBy({ it.second }, { it.third }, { it.first?.value }))
         assertEquals(drawn(withBranch), drawn(plan))
