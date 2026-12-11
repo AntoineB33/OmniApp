@@ -135,6 +135,8 @@ private fun actionOf(text: String): Action {
     if (text == ConstraintEditAction.toString()) return ConstraintEditAction
     if (text == ShowLine.toString()) return ShowLine
     CHANGE_RE.matchEntire(text)?.let { m -> return ChangeAction(m.groupValues[1] == "add to", m.groupValues[2], eventOf(m.groupValues[3])) }
+    // (the reference wrote "from the chip, ..." and could not read it back: OmniApp reads it, 2026-12-12)
+    if (text.startsWith(FROM_CHIP)) return EditAction(text.removePrefix(FROM_CHIP).split(Regex(""", (?=put |take )""")).map { opOf(it) }, fromChip = true)
     return EditAction(text.split(Regex(""", (?=put |take )""")).map { opOf(it) })
 }
 
@@ -250,6 +252,13 @@ private fun triggerOf(text: String): Trigger {
         if (h.sign <= 0 || !(lo < hi)) throw IllegalArgumentException("a length > 0, and positions in [$lo, $hi), are expected: ${pyRepr(text)}")
         return PresenceAbove(m.groupValues[1], number(m.groupValues[2]), y, h, Pos(lo), Pos(hi), m.groups[7]?.value)
     }
+    Regex("""the chip goes through \[([^,]+), ([^,]+)\)(?: and mode is (\w+))?""").matchEntire(text)?.let { t ->
+        val lo = position(t.groupValues[1])
+        val hi = position(t.groupValues[2])
+        if (!(lo < hi)) throw IllegalArgumentException("no position is in [$lo, $hi)")
+        return ChipThrough(lo, hi, t.groups[3]?.value)
+    }
+    chipOnOf(text)?.let { return it }
     val m = Regex("""the chip is (?:in \[([^,]+), ([^,]+)\)|at or after ([^,]+?))(?: and mode is (\w+))?""").matchEntire(text)
         ?: throw IllegalArgumentException("this condition is not understood: ${pyRepr(text)}")
     val at = m.groups[3]?.value
@@ -257,6 +266,24 @@ private fun triggerOf(text: String): Trigger {
     val hi = if (at != null) Pos.INF else Pos(number(m.groupValues[2]))
     if (!(Pos(lo) < hi)) throw IllegalArgumentException("no position is in [$lo, ${if (hi == Pos.INF) "inf" else hi.toString()})")
     return ChipIn(Pos(lo), hi, m.groups[4]?.value)
+}
+
+private const val FROM_CHIP = "from the chip, "
+
+/**
+ * [ChipOn] read back from its text ("the chip is on K", "K is less than d after the chip", "the chip has been on K for
+ * d", then " and is not on U", then " and mode is m"); null where the text is none of these. The reference wrote these
+ * for its pushes and could not read them (ADR 0018, layer 5): OmniApp reads them since 2026-12-12.
+ */
+private fun chipOnOf(text: String): ChipOn? {
+    val m = Regex("""(.+?)(?: and is not on (\S+))?(?: and mode is (\w+))?""").matchEntire(text) ?: return null
+    val where = m.groupValues[1]
+    val unless = m.groups[2]?.value
+    val mode = m.groups[3]?.value
+    Regex("""the chip has been on (\S+) for (\S+)""").matchEntire(where)?.let { return ChipOn(it.groupValues[1], mode, lasted = number(it.groupValues[2]), unless = unless) }
+    Regex("""the chip is on (\S+)""").matchEntire(where)?.let { return ChipOn(it.groupValues[1], mode, unless = unless) }
+    Regex("""(\S+) is less than (\S+) after the chip""").matchEntire(where)?.let { return ChipOn(it.groupValues[1], mode, within = number(it.groupValues[2]), unless = unless) }
+    return null
 }
 
 private fun eventOf(line: String): Event {

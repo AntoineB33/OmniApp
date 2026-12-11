@@ -7,6 +7,23 @@ Newest first within each section.
 
 ---
 
+### Every scheduler run produces a generated script, a `ruleline` Script — 2026-12-12
+
+User: *"I want the script, not an md file"*; the script *"dynamically changes things when event happens, for example
+the user is still working on the screen when a 5min break is due, so the script makes the 5min break at [now,
+now+5min]"*, and the way it is generated may be pre-baked for the common rule sets. Until now a run's output was only
+panels; the reactions at the chip were the engine's fixed code. Stage 1 of the plan (`docs/adr/0018-…` step 7, the
+generated script): every plan run hands its script to `SchedulerReducer.publishGeneratedScript`
+(`TaskSchedulerViewModel.generatedScript`), built lazily by `ScriptOfPlan` — its placements, the runs held at the line
+for a chip at a screen, the breaks held at the line, and when to run again — as a `ruleline.Script` whose text reads
+back into the same script. Language: `ChipThrough` ("the chip goes through [a, b)", true at every position, for a run
+held at the line); the parser now reads the reference's own "from the chip, …" edits and "the chip is on K …"
+triggers (a reference bug, ADR 0018 layer 5): the golden cases whose expected answer was that refusal are removed,
+the rest of their refusals still checked (`GeneratorInputsGoldenTest`). `ScriptOfPlanTest`. `:shared:scriptsProbe`
+writes `<run>-1-instant.script`, `<run>-2-final.script`, and puts them in the verification package instead of the
+`.md` renderings. Nothing executes the script yet: the engine's own code still acts (stage 2, the script run in shadow,
+compares the two).
+
 ### The night the line is in stands ahead of it; the probe writes a verification package — 2026-12-11
 
 Anomaly (account 3, `:shared:scriptsProbe` at 21:38, the computer unlocked inside the 20:58 → 04:58 night): the big

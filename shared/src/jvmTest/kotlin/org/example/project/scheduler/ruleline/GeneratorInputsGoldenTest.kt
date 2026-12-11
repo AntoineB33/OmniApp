@@ -207,6 +207,25 @@ class GeneratorInputsGoldenTest {
 
     private fun mid(a: Pos, b: Pos): List<Pos> = if (a == b || a.x == b.x) emptyList() else listOf(Pos((a.x + b.x) / 2), Pos(a.x + (b.x - a.x) / 4))
 
+    /**
+     * REMOVED cases (2026-12-12): the reference's parser refused what its own generator writes — an edit "from the
+     * chip, …" and a trigger "the chip is on K …" (ADR 0018, layer 5, a bug reported then). The generated script is
+     * now the app's (`ScriptOfPlan`), and its text must read back into the same script (`ScriptOfPlanTest`), so the
+     * parser reads both: a case whose expected answer is that refusal is wrong now.
+     */
+    private fun readNow(line: String): Boolean =
+        line.contains("not 'from the chip") || line.contains("not understood: 'the chip is on ") ||
+            line.contains("not understood: 'the chip has been on ") || Regex("""not understood: '\S+ is less than""").containsMatchIn(line)
+
+    /** Where the case refused only those two: null (the case is removed). Else its refusals of anything else. */
+    private fun withoutWhatTheScriptReadsNow(want: Map<String, String>): Map<String, String>? {
+        val parsed = want["parsed"] ?: return want
+        if (!parsed.startsWith("ScriptError: ")) return want
+        val left = parsed.removePrefix("ScriptError: ").lines().filterNot { readNow(it) }
+        if (left.isEmpty()) return null
+        return want + ("parsed" to "ScriptError: " + left.joinToString("\n"))
+    }
+
     @Test
     fun generatorInputsAnswerAsTheReferenceDoes() {
         val cases = data.getValue("cases").jsonArray
@@ -215,7 +234,7 @@ class GeneratorInputsGoldenTest {
         var failures = 0
         for ((n, c0) in cases.withIndex()) {
             val c = c0.jsonObject
-            val want = c.getValue("expected").jsonObject.mapValues { it.value.jsonPrimitive.content }
+            val want = withoutWhatTheScriptReadsNow(c.getValue("expected").jsonObject.mapValues { it.value.jsonPrimitive.content }) ?: continue
             val got = eval(c)
             for ((k, w) in want) {
                 val g = got[k]

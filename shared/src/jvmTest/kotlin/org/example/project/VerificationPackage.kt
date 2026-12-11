@@ -65,8 +65,24 @@ object VerificationPackage {
             |  formula, the goals), and the user's own rules and edits, as this account holds them.
             |- `20-line-before-the-chip.md` — the left of the chip: what the line holds there (it can no longer change),
             |  and the device's lock history, which is what the mode rules of `calendar_requirements.md` read.
-            |- `30-instant-script.md` — the instantaneous scheduler's script ($instantSpan).
-            |- `40-final-script.md` — the big scheduler's last script of the run, from the chip to its reach.
+            |- `30-instant.script` — the instantaneous scheduler's generated script ($instantSpan), as the app produced it.
+            |- `40-final.script` — the big scheduler's last generated script of the run, as the app produced it.
+            |
+            |## How to read a generated script
+            |
+            |The two `.script` files are the scripts themselves (`Script.text()` of the app's line engine), not a description:
+            |the app reads that text back into the same script. Their first lines, down to the first empty line, are a
+            |header naming the positions' origin and every kind. Then:
+            |- `every 1/20 s:` — the instructions below are evaluated every 1/20 s of the chip's movement, in order.
+            |- `if the chip is at or after x, then put K 100% on (a, b].` — once the chip is at x: K is placed on (a, b].
+            |- `if the chip goes through [a, b) and mode is 1, then from the chip, put K 100% on [0, 1/20).` — at every
+            |  position the chip goes through in [a, b) at a screen, K at the chip (positions after "from the chip" are
+            |  relative to the chip).
+            |- `if the chip is on K and mode is m, then from the chip, take K off (0, +inf), put K 100% on (0, d].` — while
+            |  the chip is on K in mode m, K is moved along with the chip: K on `]chip, chip + d]`.
+            |- `if ..., then run the generator again.` — when the scheduler runs again, and its new script replaces this one.
+            |- `if the user edits what the rules, the constraints or the problems read, then …` — at such an edit.
+            |Modes: 1 at a screen, 2 every device locked, 3 on a break. Positions are exact seconds after the header's origin.
             |
             |## How the app's data maps onto the spec's words (the app's reading — contest it if it is wrong)
             |
@@ -75,8 +91,6 @@ object VerificationPackage {
             |- A **task's resilience** to a period kind (10-givens) is a rule of `TreeRules`: resilience 0 to kind K reads
             |  `X → no K` (X can't be where K is); 1 means no rule; a fraction scales X's share inside K.
             |- **Kind rules** ("sleep" → "no screen" and the like) are element rules (`→`).
-            |- Each script has two parts: **what it places** on the line, and **rules it adds** for a chip still at a screen
-            |  where the script expects the computer locked (written in the spec's syntax, acting at the chip only).
             |- A row marked **[user edit]** was placed by the user (outlined in blue): no script may remove it.
             |- "inactivity" is every stretch with no task (`"inactivity" ↔ no Tasks`): it is not written as rows.
             |""".trimMargin(),
@@ -139,38 +153,6 @@ object VerificationPackage {
         past.forEach { l.appendLine("- ${t(it.startEpochMillis)} → ${t(it.endEpochMillis)}  ${row(it)}") }
         File(out, "20-line-before-the-chip.md").writeText(l.toString())
 
-        fun script(file: String, s: Script) {
-            val all = s.panels.filter { it.endEpochMillis > s.nowMillis && it.startEpochMillis < s.untilMillis && (it.taskId != null || it.isRestrictivePeriod || it.screenBreak) }
-                .sortedWith(compareBy({ it.startEpochMillis }, { it.endEpochMillis }))
-            val (held, placed) = all.partition { SchedulerDomain.isLineBranch(it) }
-            val b = StringBuilder()
-            b.appendLine("# ${s.header}").appendLine()
-            b.appendLine("The chip at ${t(s.nowMillis)}; the script covers the line from there to ${t(s.untilMillis)}. A generated script")
-            b.appendLine("is the output of a rules generator: what it places on the line, and the rules it adds for what the chip meets.").appendLine()
-            b.appendLine("## 1. What the script places (${placed.size} elements)").appendLine()
-            b.appendLine("Every task run, period and break, overlapping where they overlap. Start → end, length in minutes, element.").appendLine()
-            b.appendLine("```")
-            placed.forEach { b.appendLine("${t(it.startEpochMillis)} → ${t(it.endEpochMillis)}  %9s  %s".format(min(it.startEpochMillis, it.endEpochMillis).removeSuffix(" min"), row(it))) }
-            b.appendLine("```").appendLine()
-            b.appendLine("## 2. The script's rules for a chip still at a screen (${held.size} rules)").appendLine()
-            if (held.isEmpty()) b.appendLine("None.")
-            else {
-                b.appendLine("Where the script expects the computer locked (a night, the hour before bed, a 5- or 15-min break), the user may")
-                b.appendLine("still be at the screen when the chip gets there. Then the mode rules of `calendar_requirements.md` keep")
-                b.appendLine("\"no computer unlocked\" and \"not on computer\" off the chip, so \"no screen\" cannot be at the chip and neither can")
-                b.appendLine("what implies it there. For that case the script adds these rules, in the syntax of `scheduler_requirements.md`.")
-                b.appendLine("They act at the chip only, and only while it is in their interval; nothing of them is placed ahead of the chip.")
-                b.appendLine("\"not on computer\" is at the chip whenever a 20s break is (`calendar_requirements.md`), so they yield to the 20s breaks.").appendLine()
-                b.appendLine("```")
-                held.forEach {
-                    b.appendLine("chip on [${t(it.startEpochMillis)}, ${t(it.endEpochMillis)}) and no \"no computer unlocked\" at chip and no \"not on computer\" at chip → \"${it.title}\" at chip where possible")
-                }
-                b.appendLine("```")
-            }
-            File(out, file).writeText(b.toString())
-        }
-        instant?.let { script("30-instant-script.md", it) }
-        script("40-final-script.md", final)
     }
 
     private fun row(it: TaskPanel): String {

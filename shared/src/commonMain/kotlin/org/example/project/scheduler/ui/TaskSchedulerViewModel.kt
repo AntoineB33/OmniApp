@@ -104,6 +104,10 @@ class TaskSchedulerViewModel(
     private val _schedulerRuns = MutableStateFlow<List<SchedulerRunEntry>>(emptyList())
     val schedulerRuns: StateFlow<List<SchedulerRunEntry>> = _schedulerRuns.asStateFlow()
 
+    /** The generated script of the last plan run (`docs/scheduler/`: what a rules generator produces); null before the first. */
+    private val _generatedScript = MutableStateFlow<org.example.project.scheduler.domain.GeneratedScript?>(null)
+    val generatedScript: StateFlow<org.example.project.scheduler.domain.GeneratedScript?> = _generatedScript.asStateFlow()
+
     /** PRD §5 sync status for an indicator; null when sync is disabled. */
     val syncState: StateFlow<SyncState>? = syncEngine?.state
 
@@ -184,6 +188,7 @@ class TaskSchedulerViewModel(
         // PRD §6/§9: collect the scheduler's own runs. The reducer reduces plan intents on the plan
         // dispatcher as well as on the caller's thread ([dispatch] publishes by compare-and-set), so the
         // sink has to be safe off the main thread — `update` is.
+        SchedulerReducer.publishGeneratedScript = { _generatedScript.value = it }
         SchedulerReducer.recordSchedulerRun = { entry ->
             _schedulerRuns.update { runs -> (runs + entry).takeLast(SchedulerRunEntry.MAX_ENTRIES) }
         }

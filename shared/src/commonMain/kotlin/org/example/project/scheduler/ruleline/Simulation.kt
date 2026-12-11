@@ -449,6 +449,10 @@ class Simulation(
             val c = chip.position(t)
             trig.holds(state, Pos(c), modes.modeAt(Pos(c)))
         }
+        is ChipThrough -> {
+            val c = chip.position(t)
+            trig.holds(Pos(c), modes.modeAt(Pos(c)))
+        }
         is ScoreBelow -> score(gen.problems, state, Pos(chip.position(t))) < trig.z
         is TransitionCount -> script.since >= trig.k
         is Viewed -> false
@@ -661,7 +665,7 @@ class Simulation(
                 lookMap[key] = Watch.look(ev.trigger, state, Pos(c), mode, problems)
                 var rising = now && key !in sc.trueEvents
                 if (now) sc.trueEvents.add(key) else sc.trueEvents.remove(key)
-                if (ev.trigger is TransitionCount) rising = now && key !in sc.fired else if (ev.trigger is Edited || ev.trigger is ChipOn) rising = now
+                if (ev.trigger is TransitionCount) rising = now && key !in sc.fired else if (ev.trigger is Edited || ev.trigger is ChipOn || ev.trigger is ChipThrough) rising = now
                 if (!rising) continue
                 sc.fired.add(key)
                 if (ev.trigger is Edited) edited = false // this edit is answered

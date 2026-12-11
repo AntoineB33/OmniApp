@@ -59,6 +59,19 @@ data class ChipIn(val lo: Pos, val hi: Pos, val mode: String? = null) : Trigger 
 }
 
 /**
+ * True at EVERY position the chip goes through in [lo, hi) (in mode [mode], if not null), where [ChipIn] is true only
+ * where it gets in: an edit "from the chip" it triggers is written all along the stretch, as the chip goes. OmniApp's
+ * addition to the language (2026-12-12, `ScriptOfPlan`): what a run held at the line for a chip still at a screen
+ * ("if the chip is in [a, b) and the mode is m, X at the chip") needs, which no trigger of the reference wrote.
+ */
+data class ChipThrough(val lo: Pos, val hi: Pos, val mode: String? = null) : Trigger {
+    fun holds(chip: Pos, mode: String): Boolean = lo <= chip && chip < hi && (this.mode == null || this.mode == mode)
+
+    override fun toString(): String =
+        "the chip goes through [${fmtNum(lo)}, ${fmtNum(hi)})" + (if (mode != null) " and mode is $mode" else "")
+}
+
+/**
  * True while the chip is in an interval of [kind], or one is less than [within] after it, and (if [mode] is not null)
  * the mode at the chip is [mode]. With [lasted]: [kind] has been on the chip for [lasted]. With [unless]: and the chip
  * is not on [unless].

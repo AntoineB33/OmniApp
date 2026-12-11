@@ -111,6 +111,12 @@ object SchedulerReducer {
     var planSearchSink: (SearchReport, Double?) -> Unit = { _, _ -> }
 
     /**
+     * The generated script of each plan run ([org.example.project.scheduler.domain.GeneratedScript], built lazily):
+     * an OUTPUT seam like [recordSchedulerRun]. Not engine-owned: the ViewModel installs it.
+     */
+    var publishGeneratedScript: (org.example.project.scheduler.domain.GeneratedScript) -> Unit = {}
+
+    /**
      * **Whether the plan reduction of this GENERATION has been superseded** — the user's rule: *"if the
      * scheduler was already running, then it stops abruptly and runs again with the new data"*.
      *
@@ -4044,13 +4050,16 @@ object SchedulerReducer {
         var idle: List<TaskTimeRange> = emptyList()
         var search: SearchReport? = null
         var score: Double? = null
+        val liveRest = liveRestGap()
+        val evidence = noScreenEvidence()
+        val frozen = frozenScreenBreaks()
         val filled =
             SchedulerDomain.fillSchedule(
                 advanced,
                 nowMillis,
-                liveRest = liveRestGap(),
-                noScreenEvidence = noScreenEvidence(),
-                frozenBreaks = frozenScreenBreaks(),
+                liveRest = liveRest,
+                noScreenEvidence = evidence,
+                frozenBreaks = frozen,
                 tpMode = mode,
                 horizonMillis = horizon,
                 rulesSink = { rules = it },
@@ -4071,8 +4080,48 @@ object SchedulerReducer {
         val result = withPlan(advanced, filled, cycle, idle, nowMillis, bigRunOwed = kind == SchedulerRunEntry.Kind.ModeSwitch)
         if (instant) org.example.project.perf.InstantTrace.mark("withPlan done")
         // A run on a HELD input (a negative generation, `SchedulerEngine.planHeld`) is nobody's set of rules yet.
-        if (generation >= 0L) recordRun(kind, nowMillis, mode, horizon, result, rules, search, score)
+        if (generation >= 0L) {
+            recordRun(kind, nowMillis, mode, horizon, result, rules, search, score)
+            publishScript(result, nowMillis, mode, horizon, instant, liveRest, evidence, frozen)
+        }
         return result
+    }
+
+    /**
+     * Hands the run's generated script to [publishGeneratedScript], to be built when read: the inputs the break machine
+     * reads are taken now (they change with the line), the rest is the run's result.
+     */
+    private fun publishScript(
+        result: SchedulerState,
+        nowMillis: Long,
+        mode: Int,
+        horizonMillis: Long,
+        instant: Boolean,
+        liveRest: SchedulerDomain.LiveRest?,
+        evidence: List<TaskTimeRange>,
+        frozen: org.example.project.scheduler.domain.FrozenScreenBreaks?,
+    ) {
+        publishGeneratedScript(
+            org.example.project.scheduler.domain.GeneratedScript(instant, nowMillis, mode) {
+                val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
+                val until = maxOf(
+                    horizonMillis,
+                    result.panels.asSequence().filter { SchedulerDomain.isPlanRun(it) || SchedulerDomain.isLineBranch(it) }.maxOfOrNull { it.endEpochMillis } ?: nowMillis,
+                )
+                val origin = org.example.project.scheduler.domain.ScriptOfPlan.originOf(nowMillis, tz)
+                val env = SchedulerDomain.breakEnvironment(result, nowMillis, until, tz, liveRest, evidence, mode, frozen)
+                val breaks = SchedulerDomain.breaksTheLineWillMeet(result.screenBreaks, nowMillis, until, env.periods, mode, env.frozen)
+                org.example.project.scheduler.domain.GeneratedScript.Built(
+                    origin,
+                    org.example.project.scheduler.domain.ScriptOfPlan.header(result, instant, nowMillis, mode, origin, until, tz),
+                    org.example.project.scheduler.domain.ScriptOfPlan.build(
+                        result, nowMillis, mode, until, breaks,
+                        refillDueMillis = SchedulerDomain.horizonRefillDueMillis(result.panels, nowMillis, null, tz),
+                        originMillis = origin,
+                    ),
+                )
+            },
+        )
     }
 
     /**
@@ -4126,6 +4175,7 @@ object SchedulerReducer {
             )
         val result = withPlan(advanced, filled, cycle, idle, nowMillis)
         recordRun(SchedulerRunEntry.Kind.Adopted, nowMillis, mode, horizon, result, rules)
+        publishScript(result, nowMillis, mode, horizon, instant = false, liveRestGap(), noScreenEvidence(), frozenScreenBreaks())
         return result
     }
 
@@ -4429,7 +4479,10 @@ object SchedulerReducer {
             if (filled == advanced.panels && cycle == advanced.scheduleCycle && idle == advanced.plannedIdle) advanced
             else advanced.copy(panels = filled, scheduleCycle = cycle, plannedIdle = idle)
         val result = extended
-        if (generation >= 0L) recordRun(SchedulerRunEntry.Kind.Extension, nowMillis, mode, horizon, result, rules, search, score)
+        if (generation >= 0L) {
+            recordRun(SchedulerRunEntry.Kind.Extension, nowMillis, mode, horizon, result, rules, search, score)
+            publishScript(result, nowMillis, mode, horizon, instant = false, if (line != null) line.liveRest else liveRestGap(), evidence, if (line != null) line.frozenBreaks else frozenScreenBreaks())
+        }
         return result
     }
 

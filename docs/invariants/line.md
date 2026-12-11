@@ -32,6 +32,19 @@ generator's inputs, the generator, the two schedulers and the simulation); the f
   how it stops instead (`ScreenBreaks.around`), or compute exactly another way (`limitDenominatorOf`: the closest
   fraction of a float whose exact denominator no `Long` holds, `LimitDenominatorTest` against CPython).
 
+### The generated script of a run is a `Script` (`domain/ScriptOfPlan.kt`)
+
+- Every plan run (the reducer's `RefreshSchedule`, `AdoptScheduleRules`) hands a `GeneratedScript` to
+  `SchedulerReducer.publishGeneratedScript`, built lazily: a run that nobody reads the script of pays nothing for it.
+  Its text (`GeneratedScript.text()`: a header, then `Script.text()`) reads back into the same script (`ScriptOfPlanTest`).
+- The default rules' generation is pre-baked (user, 2026-12-12): the fill and `BreakMachine` decide, `ScriptOfPlan`
+  writes their decisions as instructions. A run held at the line is `ChipThrough` (true at every position, unlike
+  `ChipIn`, true where the chip gets in); a break held at the line is a push (`ChipOn` + an edit from the chip).
+- Positions are exact seconds after the local start of the run's day; kinds are one word (`task:<id>`, `Break20s`,
+  `Break5`, `Break15`); modes are the app's numbers (`DynamicPeriods`).
+- Stage 1 only: nothing executes the script yet; the engine's code still acts. A change to what the engine does at the
+  chip changes `ScriptOfPlan` with it, until the script is what runs (ADR 0018 step 7).
+
 ### Timed rules: the default rules as written (`Timed.kt` = `timed.py`)
 
 - `docs/scheduler/default_scheduler_rules.md` is read by `parseDocument` (durations, placement restrictions, R1–R7;
