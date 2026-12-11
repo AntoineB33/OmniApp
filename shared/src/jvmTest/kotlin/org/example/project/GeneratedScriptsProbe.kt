@@ -357,6 +357,9 @@ class GeneratedScriptsProbe {
                         final = VerificationPackage.Script("$label: the big scheduler's last script, published ${final?.atMs} ms after the trigger", now, reachAt, finalState.panels),
                         lockedIntervals = locked,
                     )
+                    say("  $label: the rules a script can be judged on by itself, checked row by row:")
+                    VerificationPackage.selfCheck(finalState, finalState.panels, now, reachAt).forEach { say("    final: $it") }
+                    if (instantNow > 0L) VerificationPackage.selfCheck(finalState, instantPanels, instantNow, instantNow + SchedulerDomain.FIRST_DEFINITIVE_MILLIS).forEach { say("    instant: $it") }
                 }.onFailure { say("  $label: no verification package: $it") }
                 val cpu = (os.processCpuTime - cpu0) / 1_000_000
                 say("== $label (q ${vm.state.value.planQ()}, automatic ${DevicePlanResources.auto}) ==")

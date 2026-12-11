@@ -75,9 +75,8 @@ object VerificationPackage {
             |- A **task's resilience** to a period kind (10-givens) is a rule of `TreeRules`: resilience 0 to kind K reads
             |  `X → no K` (X can't be where K is); 1 means no rule; a fraction scales X's share inside K.
             |- **Kind rules** ("sleep" → "no screen" and the like) are element rules (`→`).
-            |- A row marked **[held at the line]** is the script's answer for a line still at a screen there (mode 1):
-            |  what the chip is on IF a screen is still in use when it gets there. It is not placed ahead of the chip; it
-            |  is what the chip pushes forward while a screen stays in use (the mode rules act at the chip only).
+            |- Each script has two parts: **what it places** on the line, and **rules it adds** for a chip still at a screen
+            |  where the script expects the computer locked (written in the spec's syntax, acting at the chip only).
             |- A row marked **[user edit]** was placed by the user (outlined in blue): no script may remove it.
             |- "inactivity" is every stretch with no task (`"inactivity" ↔ no Tasks`): it is not written as rows.
             |""".trimMargin(),
@@ -141,15 +140,33 @@ object VerificationPackage {
         File(out, "20-line-before-the-chip.md").writeText(l.toString())
 
         fun script(file: String, s: Script) {
-            val rows = s.panels.filter { it.endEpochMillis > s.nowMillis && it.startEpochMillis < s.untilMillis && (it.taskId != null || it.isRestrictivePeriod || it.screenBreak) }
+            val all = s.panels.filter { it.endEpochMillis > s.nowMillis && it.startEpochMillis < s.untilMillis && (it.taskId != null || it.isRestrictivePeriod || it.screenBreak) }
                 .sortedWith(compareBy({ it.startEpochMillis }, { it.endEpochMillis }))
+            val (held, placed) = all.partition { SchedulerDomain.isLineBranch(it) }
             val b = StringBuilder()
             b.appendLine("# ${s.header}").appendLine()
-            b.appendLine("The chip at ${t(s.nowMillis)}; the script from there to ${t(s.untilMillis)}. ${rows.size} rows: every task run,")
-            b.appendLine("every period and every break, overlapping where they overlap. Start → end, length, element.").appendLine()
+            b.appendLine("The chip at ${t(s.nowMillis)}; the script covers the line from there to ${t(s.untilMillis)}. A generated script")
+            b.appendLine("is the output of a rules generator: what it places on the line, and the rules it adds for what the chip meets.").appendLine()
+            b.appendLine("## 1. What the script places (${placed.size} elements)").appendLine()
+            b.appendLine("Every task run, period and break, overlapping where they overlap. Start → end, length in minutes, element.").appendLine()
             b.appendLine("```")
-            rows.forEach { b.appendLine("${t(it.startEpochMillis)} → ${t(it.endEpochMillis)}  %9s  %s".format(min(it.startEpochMillis, it.endEpochMillis).removeSuffix(" min"), row(it))) }
-            b.appendLine("```")
+            placed.forEach { b.appendLine("${t(it.startEpochMillis)} → ${t(it.endEpochMillis)}  %9s  %s".format(min(it.startEpochMillis, it.endEpochMillis).removeSuffix(" min"), row(it))) }
+            b.appendLine("```").appendLine()
+            b.appendLine("## 2. The script's rules for a chip still at a screen (${held.size} rules)").appendLine()
+            if (held.isEmpty()) b.appendLine("None.")
+            else {
+                b.appendLine("Where the script expects the computer locked (a night, the hour before bed, a 5- or 15-min break), the user may")
+                b.appendLine("still be at the screen when the chip gets there. Then the mode rules of `calendar_requirements.md` keep")
+                b.appendLine("\"no computer unlocked\" and \"not on computer\" off the chip, so \"no screen\" cannot be at the chip and neither can")
+                b.appendLine("what implies it there. For that case the script adds these rules, in the syntax of `scheduler_requirements.md`.")
+                b.appendLine("They act at the chip only, and only while it is in their interval; nothing of them is placed ahead of the chip.")
+                b.appendLine("\"not on computer\" is at the chip whenever a 20s break is (`calendar_requirements.md`), so they yield to the 20s breaks.").appendLine()
+                b.appendLine("```")
+                held.forEach {
+                    b.appendLine("chip on [${t(it.startEpochMillis)}, ${t(it.endEpochMillis)}) and no \"no computer unlocked\" at chip and no \"not on computer\" at chip → \"${it.title}\" at chip where possible")
+                }
+                b.appendLine("```")
+            }
             File(out, file).writeText(b.toString())
         }
         instant?.let { script("30-instant-script.md", it) }
@@ -169,5 +186,102 @@ object VerificationPackage {
                 "[user edit]".takeIf { _ -> SchedulerDomain.isUserPlaced(it) },
             )
         return (listOf(what) + marks).joinToString("  ")
+    }
+
+    /**
+     * **The rules a script can be judged on by itself, checked row by row** — printed by the probe (never written into the
+     * package, so the reviewer is not told the answer). Each line is a rule and what was found; an empty list of
+     * violations is "satisfied over the script's span".
+     */
+    fun selfCheck(state: SchedulerState, panels: List<TaskPanel>, nowMillis: Long, untilMillis: Long): List<String> {
+        val MIN = 60_000L
+        val config = state.periodKindConfig
+        val inSpan = panels.filter { it.endEpochMillis > nowMillis && it.startEpochMillis < untilMillis }
+        val held = inSpan.filter { SchedulerDomain.isLineBranch(it) }
+        val placed = inSpan - held.toSet()
+        val tasks = placed.filter { it.taskId != null && !it.isRestrictivePeriod && !it.screenBreak }
+        val breaks = placed.filter { it.screenBreak }
+        val periods = placed.filter { it.isRestrictivePeriod && !it.screenBreak }
+        fun dur(p: TaskPanel) = p.endEpochMillis - p.startEpochMillis
+        fun overlaps(a: TaskPanel, s: Long, e: Long) = a.startEpochMillis < e && s < a.endEpochMillis
+        val out = ArrayList<String>()
+        fun report(rule: String, bad: List<String>) {
+            out += "$rule: ${if (bad.isEmpty()) "satisfied" else "${bad.size} VIOLATIONS"}"
+            bad.take(5).forEach { out += "    $it" }
+        }
+        val zone = java.time.ZoneId.systemDefault()
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
+        fun t(ms: Long) = fmt.format(java.time.Instant.ofEpochMilli(ms).atZone(zone))
+        // No-screen elements on the line: breaks, and periods whose kind is or implies "no screen".
+        val noScreen = breaks.map { it to setOf(org.example.project.scheduler.domain.PeriodKinds.NO_SCREEN) } +
+            periods.filter { config.isOrImpliesNoScreen(it.restrictiveKind) }.map { it to config.kindsOf(it.restrictiveKind) }
+        report(
+            "TreeRules: a task never where a kind it is not resilient to is",
+            tasks.flatMap { task ->
+                (noScreen.map { it.first to it.second } + periods.map { it to config.kindsOf(it.restrictiveKind) })
+                    .filter { (p, kinds) -> overlaps(task, p.startEpochMillis, p.endEpochMillis) && SchedulerDomain.taskResilienceIn(state, task.taskId!!, kinds) == 0.0 }
+                    .map { (p, _) -> "${task.title} ${t(task.startEpochMillis)}–${t(task.endEpochMillis)} under ${p.restrictiveKind.ifEmpty { p.title }} ${t(p.startEpochMillis)}–${t(p.endEpochMillis)}" }
+            }.distinct(),
+        )
+        val sorted = tasks.sortedBy { it.startEpochMillis }
+        report("one task at a time (each is 100 %)", sorted.zipWithNext().filter { (a, b) -> b.startEpochMillis < a.endEpochMillis }.map { (a, b) -> "${a.title} ${t(a.startEpochMillis)}–${t(a.endEpochMillis)} / ${b.title} ${t(b.startEpochMillis)}" })
+        // The breaks' spacing, read where the script expects a screen: a gap is excused by a stretch of "no screen" in it.
+        val sleepLike = periods.filter { config.isOrImpliesNoScreen(it.restrictiveKind) }
+        fun excused(s: Long, e: Long, atLeast: Long) = sleepLike.any { it.startEpochMillis < e && s < it.endEpochMillis && minOf(it.endEpochMillis, e) - maxOf(it.startEpochMillis, s) >= atLeast } ||
+            breaks.any { dur(it) >= 5 * MIN - 1000 && it.startEpochMillis < e && s < it.endEpochMillis }
+        val looks = breaks.filter { dur(it) <= 21_000L }.sortedBy { it.startEpochMillis }
+        report(
+            "20s break: no 20 min without one where the line is expected at a screen",
+            looks.zipWithNext().filter { (a, b) -> b.startEpochMillis - a.endEpochMillis > 20 * MIN + 1000 && !excused(a.endEpochMillis, b.startEpochMillis, 1) }
+                .map { (a, b) -> "${t(a.endEpochMillis)} → ${t(b.startEpochMillis)} (${(b.startEpochMillis - a.endEpochMillis) / MIN} min)" },
+        )
+        report(
+            "20s break: never closer than 20 min after the last one ends",
+            looks.zipWithNext().filter { (a, b) -> b.startEpochMillis - a.endEpochMillis < 20 * MIN - 1000 }.map { (a, b) -> "${t(a.endEpochMillis)} → ${t(b.startEpochMillis)}" },
+        )
+        // "E for ≥ d" and "end of E" read the LARGEST continuous interval of E: touching no-screen elements (a night, a
+        // break right after it) are one stretch of "no screen".
+        val stretches = run {
+            val spans = (breaks + sleepLike).map { it.startEpochMillis to it.endEpochMillis }.sortedBy { it.first }
+            val merged = ArrayList<Pair<Long, Long>>()
+            for ((s, e) in spans) if (merged.isNotEmpty() && s <= merged.last().second) merged[merged.size - 1] = merged.last().first to maxOf(merged.last().second, e) else merged += s to e
+            merged
+        }
+        val longStretches = stretches.filter { it.second - it.first >= 15 * MIN }
+        val fives = breaks.filter { dur(it) in (5 * MIN - 1000)..(5 * MIN + 1000) }
+        // An anchor p is inside the script's span and its window ends before the span does.
+        fun followed(p: Long, window: Long, by: List<Pair<Long, Long>>) = by.any { (s, e) -> e > p && s <= p + window + 1000 }
+        report(
+            "5min break: after the end of a 5min break or of 15 min of no screen, one within the hour (or 15 min of no screen)",
+            (fives.map { it.endEpochMillis } + longStretches.map { it.second }).filter { it >= nowMillis && it + 60 * MIN < untilMillis }.sorted()
+                .filterNot { p -> followed(p, 60 * MIN, fives.filter { it.startEpochMillis > p }.map { it.startEpochMillis to it.endEpochMillis } + longStretches.filter { it.first > p || it.second > p + 1000 }) }
+                .map { "from ${t(it)}: nothing by ${t(it + 60 * MIN)}" },
+        )
+        report(
+            "15min break: after the end of 15 min of no screen, 15 min of no screen within 2 h",
+            longStretches.map { it.second }.filter { it >= nowMillis && it + 120 * MIN < untilMillis }
+                .filterNot { p -> followed(p, 120 * MIN, longStretches.filter { it.first > p }) }
+                .map { "from ${t(it)}: nothing by ${t(it + 120 * MIN)}" },
+        )
+        val nights = periods.filter { it.sleep }
+        val beds = periods.filter { it.restrictiveKind == org.example.project.scheduler.domain.PeriodKinds.BEFORE_BED }
+        report(
+            "\"sleep\" → \"1h before bed\" on [l − 1h, l) where possible",
+            nights.filter { it.startEpochMillis - HOUR >= nowMillis }.filter { n -> beds.none { it.startEpochMillis <= n.startEpochMillis - HOUR + 1000 && it.endEpochMillis >= n.startEpochMillis - 1000 } }.map { "night from ${t(it.startEpochMillis)}" },
+        )
+        report(
+            "the rules for a chip at a screen only where the script expects no screen",
+            held.filter { h -> noScreen.none { (p, _) -> p.startEpochMillis <= h.startEpochMillis && h.endEpochMillis <= p.endEpochMillis } &&
+                !(noScreen.filter { (p, _) -> overlaps(h, p.startEpochMillis, p.endEpochMillis) }.let { cover -> cover.isNotEmpty() && cover.minOf { it.first.startEpochMillis } <= h.startEpochMillis && cover.maxOf { it.first.endEpochMillis } >= h.endEpochMillis }) }
+                .map { "${it.title} ${t(it.startEpochMillis)}–${t(it.endEpochMillis)}" },
+        )
+        report("inactivity: no stretch the line is expected at a screen with no task", run {
+            val busy = (tasks + breaks + sleepLike).sortedBy { it.startEpochMillis }
+            var at = maxOf(nowMillis, busy.firstOrNull()?.startEpochMillis ?: nowMillis)
+            val gaps = ArrayList<String>()
+            for (p in busy) { if (p.startEpochMillis > at + 1000) gaps += "${t(at)} → ${t(p.startEpochMillis)}"; at = maxOf(at, p.endEpochMillis) }
+            gaps
+        })
+        return out
     }
 }
