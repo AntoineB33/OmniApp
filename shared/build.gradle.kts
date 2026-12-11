@@ -1,3 +1,5 @@
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -257,6 +259,42 @@ val startupCheck by tasks.registering(Test::class) {
             val f = File(source.path + suffix)
             if (f.isFile) f.copyTo(File(copyDir, "scheduler-state.db$suffix"), overwrite = true)
         }
+    }
+}
+
+// `GeneratedScriptsProbe`: what the two schedulers publish on a copy of the release DB with the device's automatic q
+// (the instant script, the last one, every publication between, the time and CPU it took). A measurement, not a gate:
+// not in `checkChange` (~4 min). Writes to the repo's `build/generated-scripts/<date-time>/`, which a later run keeps.
+val scriptsProbe by tasks.registering(Test::class) {
+    group = "verification"
+    description = "Records the generated scripts the schedulers publish on a copy of the release DB (build/generated-scripts/)."
+    val testCompilation = kotlin.jvm().compilations.getByName("test")
+    testClassesDirs = testCompilation.output.classesDirs
+    classpath = files(testCompilation.output.allOutputs, testCompilation.runtimeDependencyFiles)
+    dependsOn("jvmTestClasses")
+    filter { includeTestsMatching("org.example.project.GeneratedScriptsProbe") }
+    val source =
+        File(
+            providers.gradleProperty("startupDb").orNull
+                ?: (System.getProperty("user.home") + "/.omniapp-release/scheduler-state.db"),
+        )
+    val copyDir = layout.buildDirectory.dir("scripts-probe").get().asFile
+    val outRoot = rootProject.layout.buildDirectory.dir("generated-scripts").get().asFile
+    systemProperty("omniapp.scriptsProbeDir", copyDir.absolutePath)
+    systemProperty("omniapp.stateDir", copyDir.absolutePath)
+    maxHeapSize = "4g"
+    testLogging { showStandardStreams = true }
+    outputs.upToDateWhen { false }
+    doFirst {
+        require(source.isFile) { "no database at $source (pass -PstartupDb=<path>)" }
+        copyDir.deleteRecursively()
+        copyDir.mkdirs()
+        for (suffix in listOf("", "-wal")) {
+            val f = File(source.path + suffix)
+            if (f.isFile) f.copyTo(File(copyDir, "scheduler-state.db$suffix"), overwrite = true)
+        }
+        val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"))
+        systemProperty("omniapp.scriptsProbeOut", File(outRoot, stamp).absolutePath)
     }
 }
 

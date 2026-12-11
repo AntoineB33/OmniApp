@@ -48,8 +48,8 @@ rest on them are marked †: R35–R49 (the formal syntax), R91, R123, R124, D3,
 | R79 the start; one run at a time | ✅ test | a fresh account plans at launch (`RestartKeepsPlanTest`); every launch cancels the run in flight (`OneRunAtATimeTest`, `PlanAbandonedTest`, `AdoptionAbandonsTheRunInFlightTest`) |
 | R81 resume after a program sleep | ✅ test | `RunResumesAfterSleepTest` |
 | R83 q | ✅ test | `PlanResourcesTest` (a step searches q of the pace; re-plan after a flip sooner with a higher q), `RunReachTest` (budget and patience grow with q, unbounded at 1) |
-| R85–R87 the two schedulers | ✅ test | `FirstTenSecondsTest`, `PulledChangeTest`, `RunReachTest`; release account at q = 0.35: the instant script 126 ms after the request (2026-12-10) |
-| R89 the progressive pace | ✅ test | `FirstTenSecondsTest`, `RunSnapshotTest`, `SchedulerFillTest.progressive_stages_never_rewrite_what_an_earlier_stage_made_definitive`; release account: 100.5 h of plan in 97.6 s, where the pace asks 100.5 h within 6,030 s |
+| R85–R87 the two schedulers | ✅ test | `FirstTenSecondsTest`, `PulledChangeTest`, `RunReachTest`; release account at q = 0.35: the instant script 126 ms after the request (2026-12-10); 0.2–2.3 s after an edit or a launch, measured end to end by `:shared:scriptsProbe` (2026-12-11) |
+| R89 the progressive pace | ✅ test | `FirstTenSecondsTest`, `RunSnapshotTest`, `SchedulerFillTest.progressive_stages_never_rewrite_what_an_earlier_stage_made_definitive`; release account: 100.5 h of plan in 97.6 s, where the pace asks 100.5 h within 6,030 s; `:shared:scriptsProbe` (2026-12-11): 81–105 h in 93–96 s, no publication behind the pace |
 | R91 the paces under a hard rule set † | ✅ test | `HardRulesPaceTest` (default rules on the release account: a step every ~0.16 s, measured 2026-12-10) |
 | R92 ultra optimized for the default rules | ✅ read | the default rules have a hand-written engine (`BreakMachine`) beside the formal one (C32); figures in R85–R89 |
 | R94 the probability finder | ✅ test | `ruleline/Probability.kt`, used by `ModeProbability` to time the re-plan after a flip (`ModeProbabilityTest`) |
