@@ -1,6 +1,5 @@
 given: Tasks, element types // the tasks of the task tree
 given: TreeRules, rules // the constraints of the task tree, for example: task A 100% → no task B; task A 80% → no task B or task B 20%; task A >0% → "exhausting the eyes"
-given: Nights, periodic intervals // the current sleep frequency configuration, at the first startup of the program
 given: PresenceRatios, goals // reach the presence ratio targets
 given: MinimumTimes, goals // reach the minimum time targets
 
@@ -9,6 +8,7 @@ goals: minimize "inactivity" ≫ (PresenceRatios, MinimumTimes)
 Resting = no "exhausting the eyes"
 chip // the position of the "now line" chip when the rule is read
 
+- kept: "sleep"
 - "user action" → "exhausting the eyes"
 - "20s break" → "20s break" on [l, l + 20s] and end of "20s break" at l + 20s
 - "5min break" → "5min break" on [l, l + 5min] and end of "5min break" at l + 5min
@@ -38,5 +38,3 @@ chip // the position of the "now line" chip when the rule is read
 - "sleep" → "1h before bed" on [l − 1h, l) where possible
 - reserved: "20s break", "5min break", "15min break", "1h before bed", "sleep"
 - "inactivity" ↔ no Tasks
-- start:
-  - not user edit: "inactivity" on (−∞, +∞), "sleep" on Nights, "exhausting the eyes" on (−∞, +∞) where possible

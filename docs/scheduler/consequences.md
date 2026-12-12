@@ -33,3 +33,4 @@ This file compiles answers to questions about the requirements. Those answers do
 - If the syncing mechanism sees there was actually a "5min break", it doesn't need to see anything else to know that "exhausting the eyes" was absent there. If it sees there was a "user action", it knows "exhausting the eyes" was present at that point.
 - After the startup, the two schedulers never place "sleep": it is reserved, and no default rule requires it. So a change of the sleep frequency configuration changes the nights only as a user edit.
 - At the startup, "exhausting the eyes" is everywhere except where "sleep" or "1h before bed" is. After that, a task that requires "exhausting the eyes" brings it where it is placed.
+- "sleep" can't be removed by a generated script, even to reduce "inactivity". The user can still move or remove a night: the edits from the user win over what is on the line.

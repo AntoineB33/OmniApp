@@ -765,6 +765,8 @@ class TimedRules(
     val given: List<Pair<String, String>> = emptyList(),
     /** (formal) the percentage rules (R14): kind -> the percentages it can have, each with its condition. */
     val percent: Map<String, PercentRule> = emptyMap(),
+    /** (formal) the element types a generated script never removes (`kept:`). */
+    val kept: Set<String> = emptySet(),
 ) {
     val closure: List<TimedRule>
     val scheduling: List<TimedRule>
@@ -1448,6 +1450,7 @@ fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List
     val given = ArrayList<Pair<String, String>>()
     var goals = ""
     val reserved = ArrayList<String>()
+    val kept = LinkedHashSet<String>()
     val start = ArrayList<Triple<String, String, Boolean>>()
     val items = ArrayList<String>()
     val chips = ArrayList<String>()
@@ -1516,6 +1519,13 @@ fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List
                 if (pm.groupValues[2].startsWith("is always") && opts.isEmpty()) throw TimedError("'is always' is followed by a percentage")
                 continue
             }
+            if (body.startsWith("kept:")) {
+                for (part in topSplit(body.substring("kept:".length))) {
+                    if (!(part.startsWith("\"") && part.endsWith("\""))) throw TimedError("an element type is expected after 'kept:', not ${pyRepr(part)}")
+                    kept.add(part.substring(1, part.length - 1))
+                }
+                continue
+            }
             if (body.startsWith("reserved:")) {
                 for (part in topSplit(body.substring("reserved:".length))) {
                     if (!(part.startsWith("\"") && part.endsWith("\""))) throw TimedError("an element type is expected after 'reserved:', not ${pyRepr(part)}")
@@ -1549,7 +1559,7 @@ fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List
     for (k in reserved) restricted[k] = rules.filter { r -> r.places().any { it.first == k } }.map { it.label }
     val percent = LinkedHashMap<String, PercentRule>()
     for ((kind, written) in percents) percent[kind] = percentRule(kind, written.second, written.first)
-    return TimedRules(rules, durations, restricted, goals, start, given, percent)
+    return TimedRules(rules, durations, restricted, goals, start, given, percent, kept)
 }
 
 // ---------------------------------------------------------------- the line

@@ -307,5 +307,6 @@ Plan, replacing stages (3)–(6) above:
 Settled (user, 2026-12-12): an action is a point and nothing more. Between two actions the line is in the break, so a
 stretch worked through past a due break stays a break on the line, without "exhausting the eyes".
 
-Open: nothing in the rules keeps a generated script from removing the nights of the startup (not user edits, required by
-no rule, and "inactivity" comes first). Told to the user, who owns the draft; settle it before A.
+Settled (user, 2026-12-12): `"sleep" can't be removed` by a generated script (`kept: "sleep"`, `TimedRules.kept`; a user
+edit still moves or removes a night). The startup state is no rule any more: it is at the end of
+`scheduler_requirements.md`.

@@ -123,21 +123,29 @@ class FormalRulesTest {
         assertEquals(true, refusal(parseFormal("- mode 1 → \"D\"\n- \"D\" → no \"D\"\n")) != null, "impossible in mode 1")
     }
 
-    private val defaultRules: TimedRules by lazy {
+    private val defaultText: String by lazy {
         val repo = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "docs/scheduler").isDirectory }
-        parseFormal(java.io.File(repo, "docs/scheduler/default_scheduler_rules.md").readText())
+        java.io.File(repo, "docs/scheduler/default_scheduler_rules.md").readText()
     }
 
-    /** `start:` of the default rules: the nights given, the hour before each kept free, "exhausting the eyes" elsewhere. */
+    /** The first startup (end of `scheduler_requirements.md`) under the default rules: the nights, "exhausting the eyes" elsewhere. */
     @Test
     fun the_first_startup_exhausts_the_eyes_outside_the_nights_and_the_hour_before() {
         val h = 3_600L
         val night = IntervalSet.of(Interval.make(Pos.of(22 * h), Pos.of(30 * h), true, false)!!)
-        val line = startLine(defaultRules, mapOf("Nights" to night))
+        val start = "\n- start:\n  - not user edit: \"inactivity\" on (−∞, +∞), \"sleep\" on Nights, \"exhausting the eyes\" on (−∞, +∞) where possible\n"
+        val rules = parseFormal("given: Nights, periodic intervals\n" + defaultText + start)
+        val line = startLine(rules, mapOf("Nights" to night))
         fun on(kind: String) = line[kind].orEmpty().values.fold(IntervalSet.EMPTY) { a, b -> a or b }.toString()
         assertEquals("[79200, 108000)", on("sleep"))
         assertEquals("(-inf, 75600) U [108000, +inf)", on("exhausting the eyes"))
         assertEquals("(-inf, +inf)", on("inactivity"))
+    }
+
+    /** "sleep" can't be removed by a generated script (the English draft, 2026-12-12). */
+    @Test
+    fun the_default_rules_keep_sleep() {
+        assertEquals(setOf("sleep"), parseFormal(defaultText).kept)
     }
 
     /** The default rules, as the document holds them, are accepted. */
