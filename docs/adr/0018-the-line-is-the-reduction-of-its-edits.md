@@ -310,3 +310,12 @@ stretch worked through past a due break stays a break on the line, without "exha
 Settled (user, 2026-12-12): `"sleep" can't be removed` by a generated script (`kept: "sleep"`, `TimedRules.kept`; a user
 edit still moves or removes a night). The startup state is no rule any more: it is at the end of
 `scheduler_requirements.md`.
+
+**Stage A, the judge: done (2026-12-12).** `jvmTest/.../spec/EyesRulesOracle.kt`, beside `DefaultRulesOracle`, which still
+judges the app until C. 10,000 random pasts (actions, rests, edits refusing a break) each have a line it accepts. Found on
+the way: a 5min or 15min break falling due inside a 20s break rolls back to its start, taking away the "exhausting the
+eyes" that 20s break needed. No line satisfies both rules unless each is read without what is there only through it,
+*"directly or through other rules"*: then both start together. `BreakMachine` (C) must do the same.
+It does not judge the goals. **Left of A:** the rule engine letting an element of the startup state give way
+(`Timed.kt`, `freeFromSet`); needed for customized rule sets (H), not for the default rules' own path. The fuzz of the app's
+own drawing moves to this judge with C, since the app draws the former rules until then.
