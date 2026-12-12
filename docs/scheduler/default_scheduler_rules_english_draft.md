@@ -5,6 +5,7 @@
 - Reach the minimum time targets as much as possible.
 
 constraints:
+- a point in time with a user action on a device also has "exhausting the eyes"
 - a "20s break" lasts 20 seconds
 - a "5min break" lasts 5 minutes
 - a "15min break" lasts 15 minutes
