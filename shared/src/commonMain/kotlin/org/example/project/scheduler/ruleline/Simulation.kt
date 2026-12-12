@@ -453,6 +453,10 @@ class Simulation(
             val c = chip.position(t)
             trig.holds(Pos(c), modes.modeAt(Pos(c)))
         }
+        is ChipBefore -> {
+            val c = chip.position(t)
+            trig.holds(state, Pos(c), modes.modeAt(Pos(c)))
+        }
         is ScoreBelow -> score(gen.problems, state, Pos(chip.position(t))) < trig.z
         is TransitionCount -> script.since >= trig.k
         is Viewed -> false
@@ -597,8 +601,21 @@ class Simulation(
         val nxt = modes.transitions.map { it.first }.filter { it > c }
         if (nxt.isNotEmpty()) cands.add(chip.firstTime(nxt[0]))
         for (ev in script.events) {
-            val tr = ev.trigger as? ChipIn ?: continue
-            for (x in listOf(tr.lo, tr.hi)) if (x != Pos.INF && x > Pos(c)) cands.add(chip.firstTime(x.x))
+            when (val tr = ev.trigger) {
+                is ChipIn -> for (x in listOf(tr.lo, tr.hi)) if (x != Pos.INF && x > Pos(c)) cands.add(chip.firstTime(x.x))
+                // OmniApp's triggers (2026-12-12) are read at each step of the chip where they can act ("the STEP loop is
+                // exact": each trigger at its positions), and at the first position they can act from otherwise.
+                is ChipThrough -> if (Pos(c) < tr.lo) cands.add(chip.firstTime(tr.lo.x)) else if (Pos(c) < tr.hi) cands.add(t + STEP)
+                is ChipBefore -> {
+                    val pres = state.line.presence(tr.kind)
+                    if ((pres and Region.of(Interval.of(Pos(c), Pos(c + tr.within + STEP), true, true))).isNotEmpty()) cands.add(t + STEP)
+                    else pres.on(Pos(c), Pos.INF).intervals.firstOrNull { it.lo.isFinite }?.let { iv ->
+                        val x = iv.lo.x - tr.within
+                        if (x > c) cands.add(chip.firstTime(x))
+                    }
+                }
+                else -> {}
+            }
         }
         val g = grid
         if (g != null && rules.modeRules.isNotEmpty()) cands.add(chip.firstTime(g * Rational.of((c / g).floor() + 1)))
@@ -665,7 +682,7 @@ class Simulation(
                 lookMap[key] = Watch.look(ev.trigger, state, Pos(c), mode, problems)
                 var rising = now && key !in sc.trueEvents
                 if (now) sc.trueEvents.add(key) else sc.trueEvents.remove(key)
-                if (ev.trigger is TransitionCount) rising = now && key !in sc.fired else if (ev.trigger is Edited || ev.trigger is ChipOn || ev.trigger is ChipThrough) rising = now
+                if (ev.trigger is TransitionCount) rising = now && key !in sc.fired else if (ev.trigger is Edited || ev.trigger is ChipOn || ev.trigger is ChipThrough || ev.trigger is ChipBefore) rising = now
                 if (!rising) continue
                 sc.fired.add(key)
                 if (ev.trigger is Edited) edited = false // this edit is answered

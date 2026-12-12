@@ -7,6 +7,20 @@ Newest first within each section.
 
 ---
 
+### The generated scripts, executed by the line engine, make the app's breaks — 2026-12-12
+
+Stage 2 of the generated script (ADR 0018 § *2026-12-12*). `ScriptShadowTest` runs the app's scripts through
+`ruleline.Simulation` (`domain/ScriptShadow.kt`) along a path of the devices, each rerun answered by the app's generator
+at that instant, and holds them to the breaks `BreakMachine` takes on the same path. It found four faults of stage 1's
+scripts, all fixed in `ScriptOfPlan`: a held break pushed to `]chip, chip + d]` left behind it the slice the chip
+crossed (now `ChipBefore`, a new trigger: pushed one step ahead while the line has not entered it); a script left in
+place what an earlier one had placed ahead of the chip (now taken back first, the user's blocks kept); a 20s break
+due with every device locked was in no script (`ScriptOfPlan.heldBreaks`: at its due, or where a known night ends);
+no rerun where the line was locked inside a break or unlocked into one (3↔2, now asked for). `Simulation` reads
+`ChipThrough`/`ChipBefore` only at the steps where they can act. Synthetic paths, random 4-h paths (8 in `jvmTest`, 25 run once), and a copy of
+account 3's DB over its night: no difference. `ScriptOfPlanTest` updated for the new forms. Still nothing executes the
+script in the app (stage 3).
+
 ### Every scheduler run produces a generated script, a `ruleline` Script — 2026-12-12
 
 User: *"I want the script, not an md file"*; the script *"dynamically changes things when event happens, for example

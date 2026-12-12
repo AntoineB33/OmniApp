@@ -6,18 +6,16 @@ import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.model.TaskPanel
 import org.example.project.scheduler.ruleline.ChipIn
-import org.example.project.scheduler.ruleline.ChipOn
+import org.example.project.scheduler.ruleline.ChipBefore
 import org.example.project.scheduler.ruleline.ChipThrough
 import org.example.project.scheduler.ruleline.EditAction
 import org.example.project.scheduler.ruleline.Edited
 import org.example.project.scheduler.ruleline.RerunAction
 import org.example.project.scheduler.ruleline.Script
 import org.example.project.scheduler.ruleline.parseScript
-import org.example.project.scheduler.ruleline.pushOf
 import org.example.project.scheduler.state.SchedulerState
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -56,16 +54,18 @@ class ScriptOfPlanTest {
     fun a_run_s_script_places_its_runs_and_breaks_holds_the_line_branch_and_the_breaks_and_asks_for_reruns() {
         val s = script()
         val events = s.events
-        val places = events.filter { it.trigger is ChipIn && it.actions.single() is EditAction }
-        assertEquals(listOf("task:a", "task:b", ScriptOfPlan.BREAK_5MIN), places.map { (it.actions.single() as EditAction).ops.single().kind })
+        val edits = events.filter { it.trigger is ChipIn && it.actions.single() is EditAction }.map { it.actions.single() as EditAction }
+        val takes = edits.first()
+        assertTrue(takes.ops.all { it.action == "take" } && takes.ops.map { it.kind }.containsAll(listOf("task:a", "task:b", ScriptOfPlan.BREAK_5MIN)), "it takes back first what an earlier script planned")
+        assertEquals(listOf("task:a", "task:b", ScriptOfPlan.BREAK_5MIN), edits.drop(1).map { it.ops.single().kind })
         val branch = events.single { it.trigger is ChipThrough }
         assertEquals("1", (branch.trigger as ChipThrough).mode)
         assertTrue((branch.actions.single() as EditAction).fromChip)
-        val held5 = events.first { (it.trigger as? ChipOn)?.kind == ScriptOfPlan.BREAK_5MIN }
-        val push = assertNotNull(pushOf(held5), "the held 5min break is a push of the chip")
-        assertEquals("1", push.mode)
-        val held20 = events.first { (it.trigger as? ChipOn)?.kind == ScriptOfPlan.BREAK_20S }
-        assertEquals("2", (held20.trigger as ChipOn).mode)
+        val held5 = events.filter { (it.trigger as? ChipBefore)?.kind == ScriptOfPlan.BREAK_5MIN }
+        assertEquals(setOf("1", "3"), held5.map { (it.trigger as ChipBefore).mode }.toSet(), "held at a screen, inside a 20s break too")
+        assertTrue(held5.all { e -> (e.actions.single() as EditAction).let { it.fromChip && it.ops.last().action == "put" } })
+        val held20 = events.single { (it.trigger as? ChipBefore)?.kind == ScriptOfPlan.BREAK_20S }
+        assertEquals("2", (held20.trigger as ChipBefore).mode)
         val reruns = events.filter { e -> e.actions.any { it is RerunAction } }
         assertTrue(reruns.any { it.trigger is Edited })
         assertTrue(reruns.any { (it.trigger as? ChipIn)?.mode == "2" } && reruns.any { (it.trigger as? ChipIn)?.mode == "3" })

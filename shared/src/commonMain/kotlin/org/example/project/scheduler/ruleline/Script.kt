@@ -72,6 +72,24 @@ data class ChipThrough(val lo: Pos, val hi: Pos, val mode: String? = null) : Tri
 }
 
 /**
+ * True while an interval of [kind] is less than [within] after the chip and the chip is not on [kind] (in mode [mode],
+ * if not null): a break held at the line, ahead of it, and not one the line is in. OmniApp's addition (2026-12-12,
+ * `ScriptOfPlan`): the reference held a break by a push the mode rules keep; a script read at its instants holds it by
+ * an edit "from the chip" at each of them, one step ahead, and stops where the line has entered it.
+ */
+data class ChipBefore(val kind: String, val within: Rational, val mode: String? = null) : Trigger {
+    fun holds(state: LineState, chip: Pos, mode: String): Boolean {
+        if (this.mode != null && this.mode != mode) return false
+        val pres = state.line.presence(kind)
+        if (pres.contains(chip)) return false
+        return (pres and Region.of(Interval.of(chip, chip + within, false, true))).isNotEmpty()
+    }
+
+    override fun toString(): String =
+        "$kind is less than ${fmtNum(within)} after the chip, which is not on it" + (if (mode != null) " and mode is $mode" else "")
+}
+
+/**
  * True while the chip is in an interval of [kind], or one is less than [within] after it, and (if [mode] is not null)
  * the mode at the chip is [mode]. With [lasted]: [kind] has been on the chip for [lasted]. With [unless]: and the chip
  * is not on [unless].

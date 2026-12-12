@@ -38,12 +38,19 @@ generator's inputs, the generator, the two schedulers and the simulation); the f
   `SchedulerReducer.publishGeneratedScript`, built lazily: a run that nobody reads the script of pays nothing for it.
   Its text (`GeneratedScript.text()`: a header, then `Script.text()`) reads back into the same script (`ScriptOfPlanTest`).
 - The default rules' generation is pre-baked (user, 2026-12-12): the fill and `BreakMachine` decide, `ScriptOfPlan`
-  writes their decisions as instructions. A run held at the line is `ChipThrough` (true at every position, unlike
-  `ChipIn`, true where the chip gets in); a break held at the line is a push (`ChipOn` + an edit from the chip).
+  writes their decisions as instructions. A script first takes back what an earlier one placed ahead of the chip of
+  what it plans. A run held at the line is `ChipThrough` (true at every position, unlike `ChipIn`, true where the chip
+  gets in); a break held at the line is `ChipBefore` + an edit from the chip, pushing it one step (1/20) ahead while the
+  line has not entered it — a push to `]chip, chip + d]` left the slice the chip crossed behind it, a break the line was
+  never on. `Simulation` reads both at each step only where they can act (`nextInstant`), not every step of a day.
 - Positions are exact seconds after the local start of the run's day; kinds are one word (`task:<id>`, `Break20s`,
-  `Break5`, `Break15`); modes are the app's numbers (`DynamicPeriods`).
-- Stage 1 only: nothing executes the script yet; the engine's code still acts. A change to what the engine does at the
-  chip changes `ScriptOfPlan` with it, until the script is what runs (ADR 0018 step 7).
+  `Break5`, `Break15`); modes are the app's numbers (`DynamicPeriods`). A run is asked for at every device mode change,
+  3↔2 included (locked inside a break, unlocked into one): without it a lock begun inside a 20s break held nothing.
+- Stage 2 (`ScriptShadowTest`, `domain/ScriptShadow.kt`): the scripts, executed by `Simulation` along a path of the
+  devices with each rerun answered by the app's generator at that instant, make the breaks `BreakMachine` takes on the
+  same path, to a step — synthetic paths, 8 random ones (25 once), and (`OMNIAPP_SHADOW_DB`, a copy) a release DB's nights. A
+  change to what the engine does at the chip changes `ScriptOfPlan` with it until the script is what runs (stage 3,
+  ADR 0018 step 7); this test says where they part.
 
 ### Timed rules: the default rules as written (`Timed.kt` = `timed.py`)
 

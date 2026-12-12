@@ -258,6 +258,9 @@ private fun triggerOf(text: String): Trigger {
         if (!(lo < hi)) throw IllegalArgumentException("no position is in [$lo, $hi)")
         return ChipThrough(lo, hi, t.groups[3]?.value)
     }
+    Regex("""(\S+) is less than (\S+) after the chip, which is not on it(?: and mode is (\w+))?""").matchEntire(text)?.let { b ->
+        return ChipBefore(b.groupValues[1], number(b.groupValues[2]), b.groups[3]?.value)
+    }
     chipOnOf(text)?.let { return it }
     val m = Regex("""the chip is (?:in \[([^,]+), ([^,]+)\)|at or after ([^,]+?))(?: and mode is (\w+))?""").matchEntire(text)
         ?: throw IllegalArgumentException("this condition is not understood: ${pyRepr(text)}")

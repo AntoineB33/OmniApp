@@ -4110,7 +4110,11 @@ object SchedulerReducer {
                 )
                 val origin = org.example.project.scheduler.domain.ScriptOfPlan.originOf(nowMillis, tz)
                 val env = SchedulerDomain.breakEnvironment(result, nowMillis, until, tz, liveRest, evidence, mode, frozen)
-                val breaks = SchedulerDomain.breaksTheLineWillMeet(result.screenBreaks, nowMillis, until, env.periods, mode, env.frozen)
+                val planned = SchedulerDomain.breaksTheLineWillMeet(result.screenBreaks, nowMillis, until, env.periods, mode, env.frozen)
+                val machine = SchedulerDomain.breakMachineAt(result.screenBreaks, env.frozen, nowMillis, env.periods, mode)
+                val breaks = planned + org.example.project.scheduler.domain.ScriptOfPlan.heldBreaks(
+                    machine, org.example.project.scheduler.domain.BreakMachine.chainsOf(env.periods), SchedulerDomain.dynamicPeriodSpecs(result.screenBreaks, env.periods), nowMillis, planned,
+                )
                 org.example.project.scheduler.domain.GeneratedScript.Built(
                     origin,
                     org.example.project.scheduler.domain.ScriptOfPlan.header(result, instant, nowMillis, mode, origin, until, tz),
