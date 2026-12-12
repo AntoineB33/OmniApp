@@ -34,9 +34,12 @@ import org.example.project.ui.AddedActionHandlers
 import org.example.project.ui.AlarmWindow
 import org.example.project.ui.AlarmWindowSubject
 import org.example.project.ui.ArrowSearches
+import org.example.project.ui.FieldSearchPopupHost
 import org.example.project.ui.LocalArrowOwner
 import org.example.project.ui.LocalArrowRoot
 import org.example.project.ui.LocalArrowSearches
+import org.example.project.ui.LocalEmbeddedSearch
+import org.example.project.ui.LocalFieldSearchPopupHost
 import org.example.project.ui.LocalRunButtonB
 import org.example.project.ui.LocalSelectorContext
 import org.example.project.ui.RunButton
@@ -100,8 +103,13 @@ class ElementSelectorSceneTest {
         val state = SchedulerState.empty().copy(timers = listOf(timer))
         val written = mutableListOf<SchedulerIntent>()
         val nudgedByOwnField = mutableListOf<Long>()
+        val popups = FieldSearchPopupHost()
         inScene(900, 900, {
-            CompositionLocalProvider(LocalSelectorContext provides SelectorContext(state, { written += it }, { 1_000_000L })) {
+            CompositionLocalProvider(
+                LocalSelectorContext provides SelectorContext(state, { written += it }, { 1_000_000L }),
+                LocalFieldSearchPopupHost provides popups,
+                LocalEmbeddedSearch provides { _, _ -> },
+            ) {
                 AlarmWindow(
                     alarms = emptyList(), onChange = { _, _ -> },
                     timers = listOf(timer), onTimersChange = { _, _ -> },
@@ -130,6 +138,11 @@ class ElementSelectorSceneTest {
             click("+1 min")
             assertEquals(listOf<SchedulerIntent>(SchedulerIntent.NudgeTimerRemaining("t", 60_000L, 1_000_000L)), written)
             assertEquals(emptyList(), nudgedByOwnField, "not the field's own nudge: its B is shown")
+            // User 2026-12-12: the field's pop-up lists the timers and "New timer" alone, this timer in its added elements.
+            click("tea", last = true)
+            val popup = popups.requests.single().embedded.config
+            assertEquals(setOf(Kind.Timer), popup.kinds)
+            assertEquals(listOf("Timer/t"), popup.added)
         }
     }
 

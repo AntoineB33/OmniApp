@@ -138,7 +138,7 @@ internal fun NudgeMenu(
                         trailing = {
                             androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 problem?.let { SelectorWarning(it) }
-                                ElementSelectorField(others.state, keys, { keys = it }, "nudge:" + others.label + ":" + delta, Modifier.width(MENU_FIELD_WIDTH))
+                                ElementSelectorField(others.state, others.kind, keys, { keys = it }, "nudge:" + others.label + ":" + delta, Modifier.width(MENU_FIELD_WIDTH))
                             }
                         },
                     ) {},

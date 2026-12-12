@@ -71,6 +71,32 @@ class ElementSelectorTest {
         assertNotNull(SearchDomain.selectorProblem(Kind.Timer, "Reset", task))
     }
 
+    /** User 2026-12-12: *"the pop-up window should only show timer elements and a timer creation element"*. */
+    @Test
+    fun the_selector_s_window_lists_the_action_s_kind_and_its_creation_row() {
+        fun listed(kind: Kind?) = SearchDomain.elementSelectorConfig(kind).let { SearchDomain.results(account, it.kinds, it.query, filters = it.filters, sorts = it.sorts) }
+        val timers = listed(Kind.Timer)
+        assertEquals(Kind.Creation.name + "/" + Kind.Timer.name, SearchDomain.keyOf(timers.first()), "\"New timer\" first")
+        assertEquals(setOf("Timer/idle", "Timer/paused", "Timer/running"), timers.drop(1).map(SearchDomain::keyOf).toSet())
+        // Every action of one kind: nothing its own red row would refuse, as the window opens.
+        for (action in SearchDomain.SELECTOR_ACTIONS) {
+            val kind = action.section ?: continue
+            assertEquals(setOf(kind), SearchDomain.elementSelectorConfig(kind).kinds, "$action")
+        }
+        // About any element: every kind.
+        assertTrue(listed(null).map { it.kind }.containsAll(listOf(Kind.Timer, Kind.Chrono, Kind.Task)))
+    }
+
+    @Test
+    fun a_selector_s_window_kept_by_an_older_build_opens_on_its_kind_and_the_user_s_choice_stays() {
+        val opened = SearchDomain.elementSelectorConfig(Kind.Timer)
+        // What the previous build wrote: the pair's field's context, every type.
+        val older = SearchDomain.Config.decode(SearchDomain.contextFieldConfig(emptyList()).copy(addedFor = "").encode())!!
+        assertEquals(opened, SearchDomain.elementSelectorKept(older, opened))
+        val widened = SearchDomain.Config.decode(opened.copy(kinds = setOf(Kind.Timer, Kind.Task), addedFor = "").encode())!!
+        assertEquals(setOf(Kind.Timer, Kind.Task), SearchDomain.elementSelectorKept(widened, opened).kinds)
+    }
+
     @Test
     fun a_run_s_value_is_its_start_button_s_two_states() {
         for ((action, kind) in listOf(AddedAction.TimerRun to Kind.Timer, AddedAction.ChronoRun to Kind.Chrono)) {

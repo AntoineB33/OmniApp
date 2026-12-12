@@ -7,6 +7,15 @@ Newest first within each section.
 
 ---
 
+### "on other elements" opens on the kind its action takes — 2026-12-12
+
+User: *"the pop-up window should only show timer elements and a timer creation element below the search bar"*; of the red row
+of 2026-12-10: *"It was in case the user changes the search configuration so that they can select something other than a
+timer"*. An "elements" field's window opened on every kind (it was a pair's "context" field's). It opens on the action's kind
+alone, "New …" first (`SearchDomain.elementSelectorConfig`, a context of its own, `element-selector`); an action about any
+element lists them all. The type is the window's filter, widened in its ▾. One kept by an older build opens on the new
+default (`elementSelectorKept`). Guard: `ElementSelectorTest`. Client rebuild only.
+
 ### What an arrow opens is rows under its row, for every action — 2026-12-13
 
 User: *"the row I see right after, '> Text', shows the text content of a md file not in a row child to 'v Text', but inside

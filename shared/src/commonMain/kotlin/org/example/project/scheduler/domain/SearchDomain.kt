@@ -661,6 +661,7 @@ object SearchDomain {
             c(MINIMUM_EVOLUTIONS_CONTEXT, "default of a task's minimum evolutions field", evolutionsFieldDefault(EvolutionTarget.Minimum)),
             c(CONTEXTS_CONTEXT, "default of a list of contexts", Config(kinds = setOf(Kind.Context))),
             c(CONTEXT_FIELD_CONTEXT, "default of a pair's context field", Config(kinds = CONTEXT_KINDS)),
+            c(ELEMENT_SELECTOR_CONTEXT, "default of an action's \"elements\" field", Config(kinds = CONTEXT_KINDS)),
             c(ADD_PARENT_CONTEXT, "default of \"add a parent\"", Config(kinds = setOf(Kind.Task), sorts = PICKER_SORTS, sortFollowsDefault = false)),
             c(PARENTS_LIST_CONTEXT, "default of a list of parents", Config(dropButtons = true, kinds = ElementTree.PARENT_KINDS.toSet(), pageTypesOnly = false)),
             c(CALENDAR_ADD_CONTEXT, "default of the calendar's \"add…\"", Config(
@@ -787,6 +788,7 @@ object SearchDomain {
     const val MINIMUM_EVOLUTIONS_CONTEXT: String = "minimum-evolutions"
     const val CONTEXTS_CONTEXT: String = "contexts"
     const val CONTEXT_FIELD_CONTEXT: String = "context-field"
+    const val ELEMENT_SELECTOR_CONTEXT: String = "element-selector"
     const val ADD_PARENT_CONTEXT: String = "add-parent"
     const val PARENTS_LIST_CONTEXT: String = "parents-list"
     const val CALENDAR_ADD_CONTEXT: String = "calendar-add"
@@ -7144,6 +7146,24 @@ object SearchDomain {
      * in its added elements — the tasks of "45 minutes" for "Minimum time", one less once one of them is changed.
      */
     fun contextFieldConfig(keys: List<String>): Config = contextDefault(CONTEXT_FIELD_CONTEXT).copy(added = keys)
+
+    /**
+     * User 2026-12-12 (*"the pop-up window should only show timer elements and a timer creation element"*): **the pop-up of an
+     * "elements" field** (B, [hasElementSelector]) of an action on the elements of [kind] — the kind [selectorProblem] judges
+     * by: that type alone checked, its creation row first ([withCreatedKindRows], [defaultSortsOf]). The type is the window's
+     * own configuration, changed in its ▾: an element of another kind can be chosen then, which is what turns the action red.
+     * An action about any element ([kind] null) lists them all.
+     */
+    fun elementSelectorConfig(kind: Kind?): Config {
+        val default = contextDefault(ELEMENT_SELECTOR_CONTEXT)
+        return if (kind == null) default else withDefaultSort(default.copy(kinds = setOf(kind)))
+    }
+
+    /**
+     * What an "elements" field's window comes back with: [kept], unless it was kept before 2026-12-12, in the context of a
+     * pair's field, every type checked by no choice of the user's — then [opened].
+     */
+    fun elementSelectorKept(kept: Config, opened: Config): Config = if (kept.context == opened.context) kept else opened
 
     /** The calendar element's id ([Kind.Calendar]): there is one. */
     const val CALENDAR_ID: String = "calendar"

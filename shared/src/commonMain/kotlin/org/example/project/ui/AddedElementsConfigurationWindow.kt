@@ -523,7 +523,7 @@ private fun AddedActionList(
         subSpecs[row.id] = listOf(
             SubRowSpec(
                 "elements", SearchDomain.SELECTOR_ROW_TITLE, ids = keys,
-                content = { ElementSelectorField(state, keys, { next -> selections = selections + (rowId to next) }, "$rowId/elements") },
+                content = { ElementSelectorField(state, action.section, keys, { next -> selections = selections + (rowId to next) }, "$rowId/elements") },
             ),
         )
     }
@@ -4373,7 +4373,7 @@ private fun RunButtonB(
             val problem = SearchDomain.selectorProblem(kind, RESET_LABEL, chosen)
             listOf(
                 BRow("elements", SearchDomain.SELECTOR_ROW_TITLE, trailing = {
-                    ElementSelectorField(state, keys, { keys = it }, row.id + "/reset/" + ownKeys.joinToString(","), Modifier.width(B_FIELD_WIDTH))
+                    ElementSelectorField(state, kind, keys, { keys = it }, row.id + "/reset/" + ownKeys.joinToString(","), Modifier.width(B_FIELD_WIDTH))
                 }),
                 BRow("reset", RESET_LABEL, trailing = {
                     if (problem != null) SelectorWarning(problem)

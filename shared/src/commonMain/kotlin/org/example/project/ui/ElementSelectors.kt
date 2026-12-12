@@ -43,26 +43,29 @@ import org.example.project.scheduler.state.SchedulerState
  */
 
 /**
- * **B's element selector**: the field opening pop-up window B — every element in its results, the [keys] chosen in its added
- * elements list; what B adds or removes is given to [onKeys]. The same field a pair's "context" row is ([ContextPairContext]).
+ * **B's element selector**: the field opening pop-up window B — the elements its action takes in its results ([kind], null:
+ * any; [SearchDomain.elementSelectorConfig]), the [keys] chosen in its added elements list; what B adds or removes is given
+ * to [onKeys]. The same field a pair's "context" row is ([ContextPairContext]).
  */
 @Composable
 internal fun ElementSelectorField(
     state: SchedulerState,
+    kind: SearchDomain.Kind?,
     keys: List<String>,
     onKeys: (List<String>) -> Unit,
     fieldId: String,
     modifier: Modifier = Modifier.fillMaxWidth(),
 ) {
-    val opened = SearchDomain.contextFieldConfig(emptyList())
-    var fieldConfig by rememberInsideConfig(embeddedSearchId("field:$fieldId"), opened)
+    val opened = remember(kind) { SearchDomain.elementSelectorConfig(kind) }
+    var keptConfig by rememberInsideConfig(embeddedSearchId("field:$fieldId"), opened)
+    val fieldConfig = SearchDomain.elementSelectorKept(keptConfig, opened)
     val chosen = remember(keys, state) { SearchDomain.resolve(state, keys, { emptyMap() }) }
     PopupSearchField(
         placeholder = selectorSaid(chosen),
         state = state,
         config = fieldConfig.copy(added = keys),
         onConfigChange = { next ->
-            fieldConfig = next.copy(added = emptyList())
+            keptConfig = next.copy(added = emptyList())
             if (next.added != keys) onKeys(next.added)
         },
         openedConfig = opened.copy(added = keys),

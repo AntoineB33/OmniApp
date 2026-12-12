@@ -1772,7 +1772,9 @@ suggestions before it was ever entered.
     something carries B** (`SearchDomain.SELECTOR_ACTIONS`, `hasElementSelector`: a command, a form adding a rule over its
     elements, a change of their parents or categories, a duplicate, a delete — never "New", never a value): pressed, an
     **"elements" row** is listed under it (`ElementSelectorField`, the pair's "context" field: pop-up window B, the chosen
-    elements in its added elements list), the row's own elements first, and **the row's own control then acts on every
+    elements in its added elements list; **its type filter is the action's kind, its creation row first** (user 2026-12-12:
+    *"only show timer elements and a timer creation element"*; `elementSelectorConfig`), every kind where the action is
+    about any element: a filter of its ▾, so another kind is chosen only once the user widens it), the row's own elements first, and **the row's own control then acts on every
     element of it** (*"the value changer applies to all the rows selected"*). **One of another kind turns the row red,
     said why in its bubble, and the row does nothing** (`SearchDomain.selectorProblem`, the pairs' `PairsOutcome.Problem`).
     **A row with several B shows them in pop-ups, never as children** (*"the countdown row of a timer which can have a
