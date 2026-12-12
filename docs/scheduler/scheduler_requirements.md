@@ -117,13 +117,9 @@ For the rules generator however, when a new generated script is published, it is
 To not hit memory limits, information gets deteriorated or removed, starting from the most useless data. It can even deteriorate some features like the edit replay, in which case some pop-up windows can offer the user alternatives to avoid exceeding memory limits.
 
 
+Each device recorded to have been using this account is associated with a period, to show in the timeline which was unlocked and when.
 
-- "no computer unlocked" at now line chip if and only if no computer logged in this account is unlocked
-- "no phone unlocked" at now line chip if and only if no phone logged in this account is unlocked
-- "not on computer" at now line chip if and only if every computer logged in this account that is unlocked is in mode "the user left", or if a 20s break is at the chip
-- "not on phone" at now line chip if and only if every phone logged in this account that is unlocked is in mode "the user left", or if a 20s break is at the chip
-
-Delays in syncing between devices can modify data retroactively. For example, if the computer discovers that some time in the past flagged as "no screen" actually had a phone the user was working on, then it will correct the state of the timeline. 
+Delays in syncing between devices can modify data retroactively.
 Info is collected by the app as best as it can, within the limit of each platform.
 
-The default q value is automatically adjusted for each device for the app to be lightweight.
+The default q value is automatically adjusted for each device for the app to be lightweight most of the time.

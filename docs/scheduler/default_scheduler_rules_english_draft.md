@@ -5,30 +5,29 @@
 - Reach the minimum time targets as much as possible.
 
 constraints:
-- ("no computer unlocked" or "not on computer”) and ("no phone unlocked" or "not on phone") <-> "no screen"
 - a "20s break" lasts 20 seconds
 - a "5min break" lasts 5 minutes
 - a "15min break" lasts 15 minutes
-- For every i, where i is -infinity or the end of a continuous "20s break" stretch of 20 seconds that doesn't have a continuous "20s break" stretch of 20 seconds overlapping (i, i+20min], a "20s break" appears at t, where t is from the right as close as possible to i at least 20 minutes after it, verifies not ("no computer unlocked" and "no phone unlocked”).
-- For every i, where i is the end of a continuous "5min break" stretch of 5 minutes or a continuous "no screen" stretch of 15 minutes that doesn't have a continuous "5min break" stretch of 5 minutes or a continuous "no screen" stretch of 15 minutes overlapping (i, i+1h], a "5min break" appears at t, where t is from the right as close as possible to i at least 1 hour after it.
-- For every i, where i is the end of a continuous “no screen” stretch of 15 minutes that doesn't have a continuous "no screen" stretch of 15 minutes overlapping (i, i+2h], a "15min break" appears at t, where t is from the right as close as possible to $i$ at least 2 hours after it.
-- Check to roll back: In the two previous rules, the 5 or 15 minute break placed at t must check one thing, once per break to check. If there is an $a$ where ("no computer unlocked" and "no phone unlocked") is true for every b such as a <= b < t, then the first position p of the break is from the right as close as possible to the start of this period.
+- For every i, where i is -infinity or the end of a continuous "20s break" stretch of 20 seconds that doesn't have a continuous "20s break" stretch of 20 seconds overlapping (i, i+20min], a "20s break" appears at t, where t is as close as possible to i at least 20 minutes after it and verifies "exhausting the eyes".
+- For every i, where i is the end of a continuous "5min break" stretch of 5 minutes or a continuous not "exhausting the eyes" stretch of 15 minutes that doesn't have a continuous "5min break" stretch of 5 minutes or a continuous not "exhausting the eyes" stretch of 15 minutes overlapping (i, i+1h], a "5min break" appears at t, where t is from the right as close as possible to i at least 1 hour after it.
+- For every i, where i is the end of a continuous not "exhausting the eyes" stretch of 15 minutes that doesn't have a continuous not "exhausting the eyes" stretch of 15 minutes overlapping (i, i+2h], a "15min break" appears at t, where t is from the right as close as possible to $i$ at least 2 hours after it.
+- Check to roll back: In the two previous rules, the 5 or 15 minute break placed at t must check one thing, once per break to check. If there is an $a$ where not "exhausting the eyes" is true for every b such as $a \le b \lt t$, then the break starts at the start of this not "exhausting the eyes" period. $p$ is the start of the break, excluded or not.
   If it is a “5min break”:
-  - If there is an $a$ where ("no computer unlocked" and "no phone unlocked") is true for every b such as a <= b < p, then the now line is excluded from the “5min break”.
-  - If a “15min break” ends up at p with those rules, then the “5min break” is canceled.
-- “sleep”  -> “no screen”
-- "20s break" → "not on computer” and “not on phone”
-- “5min break” -> “no screen”
-- “15min break” -> “no screen”
-- "1h before bed" -> “no screen”
+  - If there is an $a$ where not "exhausting the eyes" is true for every b such as $a \le b \lt p$, then the now line is excluded from the “5min break”.
+  - If a “15min break” ends up at $p$, then the “5min break” is canceled.
+- "20s break" → not "exhausting the eyes"
+- “5min break” -> not "exhausting the eyes"
+- “15min break” -> not "exhausting the eyes"
+- "1h before bed" -> not "exhausting the eyes"
 - "sleep" -> "1h before bed" -1h at l where it is possible
 - the three screen breaks, “1h before bed" and "sleep" are reserved to those rules: the scheduler can’t place them outside of those rules.
 - "Inactivity" is where there is no task.
 - constraints of a task tree, for example:
         - task A 100% -> no task B
         - task A 80% -> no task B or task B 20%
-        - task A >0% -> no "no screen"
-- "sleep" is placed to infinity by a sophisticated formula
-- elements placed by the program at startup:
-  - "no computer unlocked", "no phone unlocked" and “inactivity” on (−∞, +∞)
+        - task A >0% -> "exhausting the eyes"
+- elements placed by the program at its first startup:
+  - “inactivity” on (−∞, +∞)
+  - "sleep", applying the current sleep frequency configuration in the whole timeline
+  - "exhausting the eyes" everywhere else
 
