@@ -4,7 +4,9 @@
 - Reach the presence ratio targets as much as possible.
 - Reach the minimum time targets as much as possible.
 
-constraints:
+# constraints
+
+- "sleep" can't be removed
 - a point in time with a user action on a device also has "exhausting the eyes"
 - a "20s break" lasts 20 seconds
 - a "5min break" lasts 5 minutes
@@ -28,8 +30,3 @@ constraints:
         - task A 100% -> no task B
         - task A 80% -> no task B or task B 20%
         - task A >0% -> "exhausting the eyes"
-- elements placed by the program at its first startup:
-  - “inactivity” on (−∞, +∞)
-  - "sleep", applying the current sleep frequency configuration in the whole timeline
-  - "exhausting the eyes" everywhere else
-

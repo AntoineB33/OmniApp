@@ -124,3 +124,8 @@ Delays in syncing between devices can modify data retroactively.
 Info is collected by the app as best as it can, within the limit of each platform.
 
 The default q value is automatically adjusted for each device for the app to be lightweight most of the time.
+
+Elements placed in the timeline by the program at its first startup:
+  - “inactivity” on (−∞, +∞)
+  - "sleep", applying the current sleep frequency configuration in the whole timeline
+  - "exhausting the eyes" everywhere else
