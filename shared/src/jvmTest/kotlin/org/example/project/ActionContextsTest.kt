@@ -422,7 +422,11 @@ class ActionContextsTest {
             return onEdt {
                 scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
                     .onEach { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString { it.text }?.let { t -> boundsOf?.let { m -> m[if (t in m) t + "#" + m.keys.count { it.startsWith(t) } else t] = n.boundsInRoot } } }
-                    .mapNotNull { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString { it.text } }
+                    // A point (user 2026-12-12) is read by its name.
+                    .mapNotNull { n ->
+                        n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString { it.text }
+                            ?: n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)?.joinToString()
+                    }
             }
         } finally {
             onEdt { scene.close() }

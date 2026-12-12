@@ -7,6 +7,25 @@ Newest first within each section.
 
 ---
 
+### Recorded actions shown by default; a B is a point; two child rows; a summoned window's bar in edit mode — 2026-12-12
+
+User: *"The calendar should show the action points by default. “every element’s value” or “on other elements” should be
+little clickable points … Clicking on the expansion button of the row “> Open or remove from the list” should show children
+rows below … There should be search configurations set to on by default … so that when the user makes W appear from a caller,
+the search bar in the first row must be in edit mode"*.
+
+- **"Recorded actions" is on by default** in every calendar window. Only the switch turned off is stored (`no-actions`); a
+  text an older build wrote, where off was the default and said nothing, shows them. Desktop alone records them.
+- **"every element's value" and "on other elements" are points** (`RowPoint`), full while hidden, a ring while shown; the
+  words are the info bubble and the accessibility name. Everywhere a B is drawn: rows, a run's two buttons, a menu's steps.
+- **"Open or remove from the list" lists two rows** under it ("Its window", "The added elements"), each its button on it
+  (`SUB_ROW_ACTIONS`); a lateral-menu item made from it keeps its button.
+- **New search configuration "Search bar in edit mode on opening"** (`Setting.BarInEditMode`, `Config.barInEditMode`, on by
+  default, off in the sections): a window, a drop-down, a right-click menu and a ▾ pop-up open with the caret in their bar
+  (`SearchWindow`'s `summoned`). Not a pop-up shown by hovering a row, nor a list whose field keeps the caret. New optional
+  stored field: absent = on.
+- Guards: `RowPointsAndBarInEditModeTest`, `InputActivityTest`, `ElementSelectorSceneTest`. Client rebuild only.
+
 ### The app's breaks follow the rewritten rules; "Ping this time" replaces "I'm away" — 2026-12-12
 
 ADR 0018 stages B, C and E, on the rules the user rewrote the same day. `EyeBreaks` places the three breaks from the breaks

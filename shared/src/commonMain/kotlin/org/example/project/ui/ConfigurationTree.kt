@@ -304,6 +304,7 @@ internal fun ConfigurationTreeArrow(
             width = TREE_ROOT_POPUP_WIDTH,
             state = state, nowMillis = nowMillis, windows = windows, claudeLogs = claudeLogs, onPickOnCalendar = onPickOnCalendar,
             arrowDepth = depth + 1,
+            summoned = true,
         ) { onFit ->
             ConfigurationTreeColumns(
                 state, config, openedConfig, onConfigChange, own, path, { path = it }, nowMillis, windows, claudeLogs, depth,
@@ -846,6 +847,8 @@ private fun TreeSearchWindow(
     claudeLogs: org.example.project.claudelogs.ClaudeLogCatalog,
     onPickOnCalendar: (SearchDomain.BoxBound) -> Unit,
     arrowDepth: Int,
+    /** Made to appear by a press on its ▾ — a category's, by hovering its row, takes no caret from the bar being typed in. */
+    summoned: Boolean = false,
     tree: @Composable (onFit: (Int) -> Unit) -> Unit,
 ) {
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -885,7 +888,7 @@ private fun TreeSearchWindow(
                 EmbeddedSearchRequest(
                     config = own, onConfigChange = onOwnChange, onDrop = null,
                     treeList = treeList, splits = parts, onSplitsChange = onPartsChange,
-                    openedConfig = SearchDomain.CONFIGURATION_SEARCH, onDismiss = onClose,
+                    openedConfig = SearchDomain.CONFIGURATION_SEARCH, onDismiss = onClose, summoned = summoned,
                 ),
                 modifier,
             )
@@ -895,7 +898,7 @@ private fun TreeSearchWindow(
                 actionHandlers = OPTION_HANDLERS, onIntent = {}, windows = windows, nowMillis = nowMillis,
                 onPickOnCalendar = onPickOnCalendar, claudeLogs = claudeLogs, onDismiss = onClose,
                 config = own, onConfigChange = onOwnChange, openedConfig = SearchDomain.CONFIGURATION_SEARCH,
-                splits = parts, onSplitsChange = onPartsChange, embedded = true,
+                splits = parts, onSplitsChange = onPartsChange, embedded = true, summoned = summoned,
                 treeList = treeList, modifier = modifier,
             )
         }

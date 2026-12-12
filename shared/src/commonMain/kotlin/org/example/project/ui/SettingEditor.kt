@@ -221,6 +221,8 @@ private fun SettingControl(
         SearchDomain.Setting.NavigationTree ->
             CompactSwitch(checked = config.navigationTree, onCheckedChange = { onChange(config.copy(navigationTree = it)) })
         // User rule 2026-11-12: a button on every element of the list to drop it.
+        SearchDomain.Setting.BarInEditMode ->
+            CompactSwitch(checked = config.barInEditMode, onCheckedChange = { onChange(config.copy(barInEditMode = it)) })
         SearchDomain.Setting.DropButtons ->
             CompactSwitch(checked = config.dropButtons, onCheckedChange = { onChange(config.copy(dropButtons = it)) })
         // User 2026-12-05: a click adds the row, a second takes it out ([SearchDomain.Config.clickAdds]).

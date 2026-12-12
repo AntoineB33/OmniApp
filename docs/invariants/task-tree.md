@@ -1540,7 +1540,7 @@ suggestions before it was ever entered.
     search bar sorts it with them** (user rule later that day: *"it should be affected by the search bar matching
     sort"* — it was held first whatever the bar held for a few hours); first is where it stands while the bar is
     empty. "Remove every element from the list" is no longer an action
-    of its own (`RETIRED_ACTIONS`); as an item of the lateral menu the group shows "Open" alone — there is no list
+    of its own (`RETIRED_ACTIONS`). **Open, it lists a row per button** (user 2026-12-12, `SUB_ROW_ACTIONS`); as an item of the lateral menu the group shows "Open" alone — there is no list
     there to take anything off.
   - **A row of the added elements can leave ITS groups open alone** (user rule 2026-10-13, widened 2026-11-02 to every
     macro group holding it, the rule of a new element: "show only its actions", `SearchDomain.withOnlyGroupsOf`,

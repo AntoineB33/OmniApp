@@ -19,23 +19,24 @@ object CalendarNotifications {
      * What a calendar window keeps of its own: the notifications it shows, by id, in no particular order — and whether
      * it shows the actions recorded on the computer ([showsActions], user rule 2026-10-15, `InputActivity`).
      */
-    data class WindowConfig(val notifications: List<String> = emptyList(), val showsActions: Boolean = false) {
+    data class WindowConfig(val notifications: List<String> = emptyList(), val showsActions: Boolean = true) {
         /** Stored text; blank for the default, so a calendar that shows nothing of the two writes nothing. */
         fun encode(): String =
             listOfNotNull(
                 notifications.takeIf { it.isNotEmpty() }?.let { PREFIX + it.distinct().joinToString(SEPARATOR) },
-                ACTIONS.takeIf { showsActions },
+                NO_ACTIONS.takeIf { !showsActions },
             ).joinToString(PART_SEPARATOR)
 
         companion object {
             private const val PREFIX = "notifications="
             private const val SEPARATOR = ","
-            private const val ACTIONS = "actions"
+            private const val NO_ACTIONS = "no-actions"
             private const val PART_SEPARATOR = ";"
 
             /**
-             * A missing, blank or foreign text is the default: a calendar that shows no notification and no action. A
-             * text written before the actions existed is its notifications alone.
+             * A missing, blank or foreign text is the default: a calendar that shows no notification, and the
+             * recorded actions (user 2026-12-12: *"The calendar should show the action points by default"*). Only a switch
+             * turned off is written: a text of an older build, where off was the default and on was "actions", shows them.
              */
             fun decode(text: String?): WindowConfig {
                 if (text.isNullOrBlank()) return WindowConfig()
@@ -43,7 +44,7 @@ object CalendarNotifications {
                 val notifications =
                     parts.firstOrNull { it.startsWith(PREFIX) }?.removePrefix(PREFIX)?.split(SEPARATOR)
                         ?.filter { it.isNotBlank() }?.distinct().orEmpty()
-                return WindowConfig(notifications, showsActions = ACTIONS in parts)
+                return WindowConfig(notifications, showsActions = NO_ACTIONS !in parts)
             }
         }
     }

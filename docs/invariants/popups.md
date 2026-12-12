@@ -41,6 +41,9 @@ window, a period's, a category's, a notice — is the same thing with the same m
 "sort 1, a window" and "sort 2, a transient pop-up that leaves the moment anything else takes focus" is
 **gone**: nothing takes a window away any more.
 
+- **What a caller makes appear opens with its search bar in edit mode** (user 2026-12-12; `Setting.BarInEditMode`, on by
+  default, `SearchWindow`'s `summoned`): a window, a drop-down, a right-click menu, a ▾. Never a section of a window, a
+  pop-up shown by hovering (it would take the caret from the bar being typed in), nor a list whose field keeps the caret.
 - **A window stays until it is closed.** No press anywhere else dismisses one. A half-typed edit is not
   thrown away by a click aimed at something behind it, and a window put on screen is still there after the
   user has looked at what it covers.

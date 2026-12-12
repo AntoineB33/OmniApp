@@ -6046,6 +6046,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                 onSplitsChange = request.onSplitsChange,
                                 treeList = request.treeList,
                                 embedded = true,
+                                summoned = request.summoned,
                                 embeddedId = request.id,
                                 onDrop = request.onDrop,
                                 canDrop = request.canDrop,

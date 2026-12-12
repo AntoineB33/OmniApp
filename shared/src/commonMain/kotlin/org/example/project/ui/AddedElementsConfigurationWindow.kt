@@ -638,6 +638,15 @@ private fun AddedActionList(
                     )
                     perTimer + all
                 }
+                // User 2026-12-12: "Open or remove from the list" lists a row per command, each its button on it.
+                SearchDomain.AddedAction.OpenEach -> listOf(
+                    SubRowSpec("open", if (members.size == 1) "Its window" else "Their windows", content = {
+                        FrameButton(if (members.size == 1) "Open" else "Open all", enabled = members.isNotEmpty()) { onOpenEach(members) }
+                    }),
+                    SubRowSpec("remove", "The added elements", content = {
+                        FrameButton("Remove from list", enabled = members.isNotEmpty()) { onClear(members) }
+                    }),
+                )
                 SearchDomain.AddedAction.ConfigurationContextStates ->
                     configurationContextStateRows(state, members, rawIntent(members), handlers.onOpenSearch, handlers.claudeLogs())
                 SearchDomain.AddedAction.ElementPresses -> elementPressRows(state, members, handlers.onOpenSearch, onIntent)
@@ -1053,6 +1062,8 @@ internal val SUB_ROW_ACTIONS: Set<SearchDomain.AddedAction> = setOf(
     SearchDomain.AddedAction.TaskPriorityWeights,
     // User 2026-12-09 (*"the row is on 3 lines when it could be 3 rows"*): a timer's run, its countdown, elapsed and end.
     SearchDomain.AddedAction.TimerRun,
+    // User 2026-12-12 (*"Clicking on the expansion button of the row … should show children rows below"*): its two commands.
+    SearchDomain.AddedAction.OpenEach,
 )
 
 /**
@@ -1190,12 +1201,8 @@ private fun headed(item: String, count: Int, specs: List<SubRowSpec>, addPair: (
  */
 @Composable
 internal fun EveryValueButton(shown: Boolean, onPress: () -> Unit) {
-    Text(
-        if (shown) EVERY_VALUE_HIDE_LABEL else EVERY_VALUE_LABEL,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = 6.dp).clickable(onClick = onPress),
-    )
+    val label = if (shown) EVERY_VALUE_HIDE_LABEL else EVERY_VALUE_LABEL
+    RowPoint(label, label, shown, Modifier.clickable(onClick = onPress))
 }
 
 /** User 2026-12-09 (*"There should be a bin button for every pair, and a + button to add a new pair"*): the + of a row listing pairs. */
@@ -1635,8 +1642,10 @@ private fun AddedActionBlocks(
             }
         // User rule 2026-10-13: the two buttons about the group's elements as rows of the list, in ONE micro group —
         // the first of every group of elements ([SearchDomain.actionGroups]).
+        // User 2026-12-12: in an actions section its buttons are rows under it ([SUB_ROW_ACTIONS]); here, what a lateral-menu
+        // item made from it ("menu/…") and a pair's "states" row ("/context/") draw.
         SearchDomain.AddedAction.OpenEach ->
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            if (rowId.startsWith("menu/") || "/context/" in rowId) Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 FrameButton(if (added.size == 1) "Open" else "Open all", enabled = added.isNotEmpty(), onClick = onOpenEach)
                 if (onClear != null) FrameButton("Remove from list", enabled = added.isNotEmpty(), onClick = onClear)
             }

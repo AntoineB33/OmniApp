@@ -584,8 +584,11 @@ fun SearchWindow(
      * no focus on appearing. Which parts it shows is [splits]' word, as for any Search window.
      */
     embedded: Boolean = false,
-    /** Focus the search bar on open even when this window is embedded in a menu. */
-    focusBarOnOpen: Boolean = false,
+    /**
+     * User 2026-12-12: an [embedded] one that a caller made appear (a drop-down, a right-click menu, a ▾), not a section of
+     * a window: its bar opens in edit mode too, while its configuration says so ([SearchDomain.Config.barInEditMode]).
+     */
+    summoned: Boolean = false,
     /** Drawn inside another ([embedded]): its own id, its ▾'s owner ([EmbeddedSearchRequest.id]). */
     embeddedId: String? = null,
     /**
@@ -691,7 +694,10 @@ fun SearchWindow(
     // The bar holds the focus from the moment the window opens: it is where the user types.
     // A picker's is not: the caret is in the cell (`task-tree.md`: the first letters typed are never lost).
     // Nor an embedded one's: it appears inside a window the user is working in.
-    LaunchedEffect(Unit) { if ((picker == null && !embedded) || focusBarOnOpen) runCatching { fieldFocus.requestFocus() } }
+    // User 2026-12-12: its configuration's word, on by default ([SearchDomain.Setting.BarInEditMode]).
+    LaunchedEffect(Unit) {
+        if (config.barInEditMode && ((picker == null && !embedded) || summoned)) runCatching { fieldFocus.requestFocus() }
+    }
     // The task tree's rule (its selector's name field above it): while the user is in the search BAR, no row is
     // selected. ↓ or Enter there moves into the list, a click on a row does too, and ↑ on the first row goes back.
     var fieldFocused by remember { mutableStateOf(!embedded) }
@@ -3303,8 +3309,6 @@ internal fun OptionSearchMenu(
     syncedQuery: String? = null,
     /** Reports edits made in this menu's search bar to the field supplying [syncedQuery]. */
     onSyncedQueryChange: ((String) -> Unit)? = null,
-    /** Focus the search bar when this menu opens. */
-    focusSearchBarOnOpen: Boolean = false,
     modifier: Modifier = Modifier,
     width: Dp = OPTION_MENU_WIDTH,
     /**
@@ -3385,7 +3389,8 @@ internal fun OptionSearchMenu(
             onDismiss = close,
             syncedQuery = syncedQuery,
             onSyncedQueryChange = onSyncedQueryChange,
-            focusSearchBarOnOpen = focusSearchBarOnOpen,
+            // One that does not take the focus leaves the caret in its field ([focusable]).
+            summoned = focusable,
             checkHidden = rightClick && shown,
             modifier = Modifier.width(width).height(height).dismissesMenusOnPress(),
         )
@@ -3408,7 +3413,8 @@ internal fun OptionSearchList(
     onDismiss: () -> Unit,
     syncedQuery: String? = null,
     onSyncedQueryChange: ((String) -> Unit)? = null,
-    focusSearchBarOnOpen: Boolean = false,
+    /** Made to appear by a caller ([SearchWindow]'s `summoned`). */
+    summoned: Boolean = true,
     /** A right-click menu shown: tell ([UiContract]) where its code's entries hide some the caller gives. */
     checkHidden: Boolean = false,
     modifier: Modifier = Modifier,
@@ -3468,7 +3474,7 @@ internal fun OptionSearchList(
             splits = splits,
             onSplitsChange = { splits = it },
             embedded = true,
-            focusBarOnOpen = focusSearchBarOnOpen,
+            summoned = summoned,
             openedConfig = keptOpened,
             options = options,
             onDrop = options.onDrop?.let { drop -> { row -> (row as? SearchDomain.ItemResult)?.id?.let(drop) } },
@@ -3502,6 +3508,8 @@ class EmbeddedSearchRequest(
     val openedConfig: SearchDomain.Config? = null,
     /** Its head's ✕. */
     val onDismiss: () -> Unit = {},
+    /** Made to appear by a caller's press ([SearchWindow]'s `summoned`): a ▾'s pop-up. */
+    val summoned: Boolean = false,
     /** The left-side menu's items, its list's first rows ([MenuSearchRows]); null for any other window. */
     val menuList: MenuSearchRows? = null,
     /** What its ▾'s "Relevant here" leads with. */

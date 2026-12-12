@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +20,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.example.project.scheduler.domain.SearchDomain
@@ -79,15 +84,34 @@ internal fun selectorSaid(chosen: List<SearchDomain.Result>): String =
 /** **B of an action row that does something** ([SearchDomain.hasElementSelector]): shows or hides its selector. */
 @Composable
 internal fun OnOthersButton(shown: Boolean, onPress: () -> Unit) {
-    InfoHint(text = "Do this on other elements too: choose them in the \"${SearchDomain.SELECTOR_ROW_TITLE}\" row, the row's own first.") {
-        Text(
-            if (shown) SearchDomain.ON_OTHERS_HIDE_LABEL else SearchDomain.ON_OTHERS_LABEL,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 6.dp).clickable(onClick = onPress),
+    val label = if (shown) SearchDomain.ON_OTHERS_HIDE_LABEL else SearchDomain.ON_OTHERS_LABEL
+    RowPoint(
+        label, "$label — choose them in the \"${SearchDomain.SELECTOR_ROW_TITLE}\" row, the row's own first.", shown,
+        Modifier.clickable(onClick = onPress),
+    )
+}
+
+/**
+ * User 2026-12-12 (*"“every element’s value” or “on other elements” should be little clickable points"*): **what opens the
+ * values or the elements of a row is a point**, full while they are hidden, a ring while they are shown ([shown]) — never its
+ * words on the row: they are its info bubble ([hint]) and its name for a screen reader ([label]).
+ */
+@Composable
+internal fun RowPoint(label: String, hint: String, shown: Boolean, press: Modifier) {
+    val color = MaterialTheme.colorScheme.primary
+    InfoHint(text = hint) {
+        Box(
+            press.size(ROW_POINT_PRESS).semantics { contentDescription = label }.drawBehind {
+                val radius = ROW_POINT_RADIUS.toPx()
+                if (shown) drawCircle(color, radius, style = Stroke(1.5.dp.toPx())) else drawCircle(color, radius)
+            },
         )
     }
 }
+
+/** The room a [RowPoint] is pressed in, and the point itself. */
+private val ROW_POINT_PRESS: Dp = 20.dp
+private val ROW_POINT_RADIUS: Dp = 3.5.dp
 
 /** What is wrong with a selector's elements, said red, why in its bubble ([SearchDomain.selectorProblem]). */
 @Composable
@@ -107,14 +131,8 @@ internal class BRow(val id: String, val label: String, val trailing: (@Composabl
 @Composable
 internal fun BPopupButton(label: String, name: String, width: Dp = B_POPUP_WIDTH, rows: @Composable () -> List<BRow>) {
     var open by remember { mutableStateOf(false) }
-    // Its whole words its least width: a wrapping row (the countdown's) moves it to the next line, never breaks it inside a word.
-    Box(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 4.dp).menuToggleClickable(open) { open = it },
-        )
+    Box {
+        RowPoint(label, name, open, Modifier.menuToggleClickable(open) { open = it })
         if (open) {
             val list = rows()
             OptionSearchMenu(

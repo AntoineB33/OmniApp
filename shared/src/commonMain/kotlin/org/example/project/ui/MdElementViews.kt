@@ -366,7 +366,6 @@ private fun MdLinkPopup(
         open = true,
         onDismiss = onDismiss,
         focusable = true,
-        focusSearchBarOnOpen = true,
         syncedQuery = typed,
         onSyncedQueryChange = onQueryChange,
         options = SearchOptions(

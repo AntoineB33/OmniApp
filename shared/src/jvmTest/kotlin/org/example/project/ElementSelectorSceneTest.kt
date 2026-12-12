@@ -59,11 +59,14 @@ class ElementSelectorSceneTest {
         var time = 0L
         fun frames() = repeat(8) { onEdt { time += 16L; scene.render(time * 1_000_000L) } }
         fun nodes(): List<SemanticsNode> = onEdt { scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) } }
+        /** What a node is: its text, or a point's name (user 2026-12-12: a B is a point, its words its name). */
+        fun named(n: SemanticsNode): List<String> =
+            n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + n.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
         fun texts(): List<String> = nodes().flatMap { n ->
-            n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } + listOfNotNull(n.config.getOrNull(SemanticsProperties.EditableText)?.text)
+            named(n) + listOfNotNull(n.config.getOrNull(SemanticsProperties.EditableText)?.text)
         }
         fun node(text: String, last: Boolean = false): SemanticsNode {
-            val found = nodes().filter { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == text } }
+            val found = nodes().filter { n -> text in named(n) }
             check(found.isNotEmpty()) { "no \"$text\" in ${texts()}" }
             return if (last) found.last() else found.first()
         }
@@ -117,7 +120,7 @@ class ElementSelectorSceneTest {
             assertTrue("+1 min" in menu && SearchDomain.ON_OTHERS_LABEL in menu, "each step carries B: $menu")
             assertTrue(SearchDomain.SELECTOR_ROW_TITLE !in menu, "no selector before B: $menu")
             // B of "+1 min": the selector row under it, holding the field's own timer.
-            val steps = nodes().filter { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == SearchDomain.ON_OTHERS_LABEL } }
+            val steps = nodes().filter { n -> SearchDomain.ON_OTHERS_LABEL in named(n) }
             val plusOne = node("+1 min").boundsInWindow.center.y
             press(steps.minBy { kotlin.math.abs(it.boundsInWindow.center.y - plusOne) }.boundsInWindow.center)
             val opened = texts()
@@ -158,6 +161,10 @@ class ElementSelectorSceneTest {
         val config = SearchDomain.Config(kinds = setOf(Kind.Timer), added = listOf("Timer/t"), actionsExpanded = true)
         inScene(1600, 1600, searchWindow(state, config, {}) { _, _ -> }) {
             assertTrue(SearchDomain.ON_OTHERS_LABEL in texts(), "an action row that does something carries B: ${texts()}")
+            // User 2026-12-12: *"should be little clickable points"* — a point, its words never written on the row.
+            val point = node(SearchDomain.ON_OTHERS_LABEL)
+            assertTrue(point.config.getOrNull(SemanticsProperties.Text) == null, "a point, not a text")
+            assertTrue(point.boundsInWindow.width <= 20f && point.boundsInWindow.height <= 20f, "little: ${point.boundsInWindow}")
             click(SearchDomain.ON_OTHERS_LABEL)
             val shown = texts()
             assertTrue(SearchDomain.SELECTOR_ROW_TITLE in shown && SearchDomain.ON_OTHERS_HIDE_LABEL in shown, "its elements row: $shown")
@@ -188,7 +195,7 @@ class ElementSelectorSceneTest {
         }) {
             // The reset button's B: its elements row and the Reset row acting on them.
             val countdown = node("part Countdown").boundsInWindow.center.y
-            val resetB = nodes().filter { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == SearchDomain.ON_OTHERS_LABEL } }
+            val resetB = nodes().filter { n -> SearchDomain.ON_OTHERS_LABEL in named(n) }
                 .minBy { kotlin.math.abs(it.boundsInWindow.center.y - countdown) }
             press(resetB.boundsInWindow.center)
             val popup = texts()
@@ -207,7 +214,7 @@ class ElementSelectorSceneTest {
         }) {
             // The start button's B: the pairs of its two values, tea stopped, eggs running.
             val countdown = node("part Countdown").boundsInWindow.center.y
-            val startB = nodes().filter { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "every element's value" } }
+            val startB = nodes().filter { n -> "every element's value" in named(n) }
                 .minBy { kotlin.math.abs(it.boundsInWindow.center.y - countdown) }
             press(startB.boundsInWindow.center)
             val popup = texts()

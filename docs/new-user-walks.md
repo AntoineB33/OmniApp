@@ -408,7 +408,7 @@ titled **Run**, T's **Start**, **Pause** and **Reset** under it. Every timer is 
 version of this walk began "T › Run › Start": the user asked for today's timers, not T — user: *"What?"*.)
 
 1. *"Start would start T alone, and T may not be today's. Is there a way to reach the others from here?"* At the right
-   end of the Run row, in small blue letters, **every element's value**. Click: under T's buttons, one row per value
+   end of the Run row, a small blue point; hovered, it says **every element's value**. Click: under T's buttons, one row per value
    the timers hold — here one, titled by every timer's name, **idle** beside it, with a **context** row and a
    **states** row under it. No row of the elements that are no timers (user 2026-12-09).
 2. *"No group of running ones: I'll make one."* Beside "every element's value", a **+**. Click: a new row at the bottom,

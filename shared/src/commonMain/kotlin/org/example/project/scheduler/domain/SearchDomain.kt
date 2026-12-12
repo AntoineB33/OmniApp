@@ -706,6 +706,8 @@ object SearchDomain {
             // User 2026-12-05: its rows are its filter's answer - the actions on the elements added in the window it stands in.
             c(ACTIONS_SECTION_CONTEXT, "default of an actions section", Config(
                 kinds = setOf(Kind.Action), pageTypesOnly = false, filters = Filters(actionsOf = ADDED_IN_THIS_WINDOW),
+                // User 2026-12-12: a section appears with its window, from no caller: no caret of its own.
+                barInEditMode = false,
             )),
             c(HISTORY_CONTEXT, "default of the History window", Config(
                 kinds = setOf(Kind.HistoryUnit),
@@ -747,7 +749,7 @@ object SearchDomain {
         Config(
             kinds = Kind.entries.toSet(),
             pageTypesOnly = false,
-            filters = Filters(menuOf = MENU_OF_THIS_PAGE),
+            filters = Filters(menuOf = MENU_OF_THIS_PAGE), barInEditMode = false,
             pinned = listOf(PINNED_SEARCH_BAR, PAGE_SELECTOR_KEY),
             filtersFrom = mapOf(Setting.SearchText to 2),
         )
@@ -931,7 +933,7 @@ object SearchDomain {
             kinds = Kind.entries.toSet(), pageTypesOnly = false, dropButtons = true,
             filters = Filters(addedIn = ADDED_IN_THIS_WINDOW),
             sorts = ADDED_ORDER_SORTS, sortFollowsDefault = false,
-            addedListMode = true,
+            addedListMode = true, barInEditMode = false,
         )
     }
 
@@ -1495,6 +1497,11 @@ object SearchDomain {
          */
         val pinWhen: List<PinWhen> = DEFAULT_PIN_WHEN,
         /**
+         * User 2026-12-12, a search configuration ([Setting.BarInEditMode]), on by default: **when the window appears from
+         * its caller, its search bar is in edit mode** — the caret in it, the first letters typed its query.
+         */
+        val barInEditMode: Boolean = true,
+        /**
          * User rule 2026-11-12, a search configuration ([Setting.GroupByAddedElements]): **the actions grouped by the
          * added elements they act on**, from the largest set of them to the smallest — each group a row whose children
          * are its actions ([actionGroups]). Off: one flat list of action rows, each naming the elements it acts on.
@@ -1806,6 +1813,7 @@ object SearchDomain {
                     toggledActionRows = toggledActionRows.sorted(),
                     pinnedActionRow = pinnedActionRow,
                     pinOpenedRows = pinOpenedRows.sorted(),
+                    barInEditMode = barInEditMode,
                     pinWhen = pinWhen.map { StoredPinWhen(it.action.name, it.kind.name, it.count) },
                     actionsGrouped = actionsGrouped,
                     actionsExpanded = actionsExpanded,
@@ -2014,6 +2022,7 @@ object SearchDomain {
                     pinOpenedRows = stored.pinOpenedRows.toSet(),
                     // New 2026-12-09: absent from an older build's = the default (an md element alone pins its text); a
                     // rule naming an action or a type this build does not know is dropped.
+                    barInEditMode = stored.barInEditMode,
                     pinWhen = stored.pinWhen?.mapNotNull { rule ->
                         val action = AddedAction.entries.firstOrNull { it.name == rule.action } ?: return@mapNotNull null
                         val kind = Kind.entries.firstOrNull { it.name == rule.kind } ?: return@mapNotNull null
@@ -3297,6 +3306,9 @@ object SearchDomain {
         PinnedRows(null, "Rows pinned at the top"),
         /** User 2026-12-09: an action row pinned while the added elements answer a condition ([Config.pinWhen]). */
         PinWhen(null, "Pinned by the added elements"),
+
+        /** User 2026-12-12: the bar in edit mode as the window appears from its caller ([Config.barInEditMode]). */
+        BarInEditMode(null, "Search bar in edit mode on opening"),
         /** User request 2026-11-29: whether the element carries a category at all, whatever its type ([Filters.hasCategory]). */
         HasCategory(null, "Has a category"),
         IncludedElements(null, "Included elements"),
@@ -3470,7 +3482,8 @@ object SearchDomain {
             setting == Setting.DropButtons || setting == Setting.CompletionList || setting == Setting.MenuCustomizing ||
                 setting == Setting.ButtonFollowsExpansion || setting == Setting.RowLayout || setting == Setting.Separators || setting == Setting.Entries ||
                 setting == Setting.RightClickChecksAlone || setting == Setting.Size || setting == Setting.AddedListMode || setting == Setting.ClickAdds ||
-                setting == Setting.RowText || setting == Setting.PinnedRows || setting == Setting.PinWhen -> SettingRole.Display
+                setting == Setting.RowText || setting == Setting.PinnedRows || setting == Setting.PinWhen ||
+                setting == Setting.BarInEditMode -> SettingRole.Display
             setting == Setting.ResetSearch -> null
             else -> SettingRole.Filter
         }
@@ -3520,6 +3533,7 @@ object SearchDomain {
             Setting.RowText -> config.rowText
             Setting.PinnedRows -> config.pinned
             Setting.PinWhen -> config.pinWhen
+            Setting.BarInEditMode -> config.barInEditMode
             else ->
                 if (setting.sorts && setting.section != null) config.sorts.filter { it.kind == setting.section }
                 else config.filters.valueOf(setting)
@@ -3568,6 +3582,7 @@ object SearchDomain {
             // window W, we can find [...] a search bar row at the top"*: the bar is a row its configuration pins, said as any.
             Setting.PinnedRows.takeIf { config.pinned.isNotEmpty() },
             Setting.PinWhen.takeIf { config.pinWhen.isNotEmpty() },
+            Setting.BarInEditMode.takeIf { config.barInEditMode },
         )
 
     /**
@@ -3941,7 +3956,7 @@ object SearchDomain {
                 "display", "Display", "How the window and its rows are drawn, and what pressing them does.",
                 // Walked 2026-11-29 (*"customize the display of every row"*): what a row shows is display first, not "Tasks".
                 Setting.Size, Setting.RowLayout, Setting.RowText, Setting.PinnedRows, Setting.ExpandResults, Setting.ShowExpandedChildren, Setting.NavigationTree,
-                Setting.GroupByAddedElements, Setting.PinWhen, Setting.Separators,
+                Setting.GroupByAddedElements, Setting.PinWhen, Setting.BarInEditMode, Setting.Separators,
                 node(
                     "display/interaction", "Interaction & menus", "What a press, a right-click or a drag does on a row, and what a menu lists.",
                     Setting.ClickAdds, Setting.AddedListMode, Setting.MenuCustomizing, Setting.DropButtons, Setting.RightClickChecksAlone, Setting.ButtonFollowsExpansion, Setting.Entries, Setting.CompletionList,
@@ -4358,6 +4373,8 @@ object SearchDomain {
                 "An action row pinned in the actions section while the added elements are as many as said, every one of the " +
                     "type said: opened, the list scrolled to it. Unpinned once they no longer are. The first rule that holds wins. " +
                     "By default, one md element alone pins its \"Text\"."
+            Setting.BarInEditMode ->
+                "When the window appears, the caret is in its search bar: type at once. Off, click the bar to type in it."
             Setting.HasCategory -> "Yes: only the elements carrying a category, of any type. No: only those with none."
             Setting.AddedListMode ->
                 "The rows are a window's added elements: a row's menu removes it from the window's list, keeps it alone or shows its actions alone, where another list's adds it."
@@ -4703,6 +4720,8 @@ object SearchDomain {
         val pinOpenedRows: List<String> = emptyList(),
         /** New 2026-12-09: absent = [DEFAULT_PIN_WHEN] ([Config.pinWhen]); an empty list is none. */
         val pinWhen: List<StoredPinWhen>? = null,
+        /** New 2026-12-12: absent = in edit mode ([Config.barInEditMode]). */
+        val barInEditMode: Boolean = true,
         /** New 2026-11-12: absent = the actions grouped, closed, the bar sorting ([Config.actionsGrouped]…). */
         val actionsGrouped: Boolean = true,
         val actionsExpanded: Boolean = false,
@@ -6648,6 +6667,7 @@ object SearchDomain {
             Setting.Pickable -> listOf("pick", "picker", "eligible")
             Setting.PinnedRows -> listOf("search bar", "pinned", "top")
             Setting.PinWhen -> listOf("pin", "pinned", "condition", "action row")
+            Setting.BarInEditMode -> listOf("focus", "caret", "type", "open")
             Setting.ResetSearch -> listOf("Reset")
             // A type's own methods (not the relevance and name every list has), so "sort by date" finds its sorts alone.
             else -> if (setting.sorts && setting.section != null) SortKey.entries.filter { it.kind == setting.section }.map { it.label } else emptyList()

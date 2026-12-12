@@ -438,7 +438,8 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   configuration in the calendar that shows every recorded action on Windows with horizontal lines"*; `InputActivity`,
   `InputActivityTest`). A switch of each calendar window (`CalendarNotifications.WindowConfig.showsActions`, on its
   placement row beside its notifications), offered only where the platform records ([LocalInputActivity]: the
-  desktop's hooks, `PLATFORMS.md`). What is kept is the SECOND alone, one bit per second per UTC day
+  desktop's hooks, `PLATFORMS.md`), **on by default** (user 2026-12-12: *"The calendar should show the action points by
+  default"*; only the switch turned off is written). What is kept is the SECOND alone, one bit per second per UTC day
   (`SecondsByDay`, `input-activity/<day>.bin` beside the DB, 90 days, local-only, never synced). The column draws them
   as ONE node over its hours on screen, in one pass, at most one line per pixel row, under the rings, chips and tags;
   it reads the recorder in the DRAW phase, so a new second redraws the lines and recomposes nothing.

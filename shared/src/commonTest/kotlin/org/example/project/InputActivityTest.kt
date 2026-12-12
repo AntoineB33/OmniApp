@@ -52,9 +52,13 @@ class InputActivityTest {
     fun the_calendar_windows_switch_is_kept_beside_its_notifications() {
         val both = CalendarNotifications.WindowConfig(listOf("a", "b"), showsActions = true)
         assertEquals(both, CalendarNotifications.WindowConfig.decode(both.encode()))
-        val actionsOnly = CalendarNotifications.WindowConfig(showsActions = true)
-        assertEquals(actionsOnly, CalendarNotifications.WindowConfig.decode(actionsOnly.encode()))
-        // Written before the switch existed: the notifications, the switch off. Nothing chosen writes nothing.
+        val off = CalendarNotifications.WindowConfig(listOf("a"), showsActions = false)
+        assertEquals(off, CalendarNotifications.WindowConfig.decode(off.encode()))
+        // User 2026-12-12: *"The calendar should show the action points by default."* A text of a build whose default was
+        // off said nothing of them where off, "actions" where on: both show them. Nothing chosen writes nothing.
+        assertEquals(true, CalendarNotifications.WindowConfig().showsActions)
+        assertEquals(CalendarNotifications.WindowConfig(), CalendarNotifications.WindowConfig.decode("actions"))
+        assertEquals(CalendarNotifications.WindowConfig(listOf("x")), CalendarNotifications.WindowConfig.decode("notifications=x;actions"))
         assertEquals(CalendarNotifications.WindowConfig(listOf("x")), CalendarNotifications.WindowConfig.decode("notifications=x"))
         assertEquals("", CalendarNotifications.WindowConfig().encode())
         assertEquals(CalendarNotifications.WindowConfig(), CalendarNotifications.WindowConfig.decode("something else"))
