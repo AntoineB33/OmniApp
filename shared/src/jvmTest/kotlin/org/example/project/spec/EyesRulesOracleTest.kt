@@ -57,7 +57,7 @@ class EyesRulesOracleTest {
         // Acting again a minute later moves it again; left alone for 5 minutes, it is taken.
         val pushed = acted.copy(now = at(8, 3), actions = listOf(at(8, 2), at(8, 3)), breaks = listOf(twenty, Break(Kind.B5, Span(at(8), at(8, 7)))))
         assertEquals(listOf("8:03:00"), EyesRulesOracle.check(pushed).filter { it.kind == Kind.B5 }.map { clock(it.at) })
-        val taken = pushed.copy(now = at(8, 9), breaks = listOf(twenty, Break(Kind.B5, Span(at(8), at(8, 8)))))
+        val taken = pushed.copy(now = at(8, 9), breaks = listOf(twenty, Break(Kind.B5, Span(at(8), at(8, 8) + 1))))
         assertEquals(emptyList(), EyesRulesOracle.check(taken).filter { it.kind == Kind.B5 })
     }
 

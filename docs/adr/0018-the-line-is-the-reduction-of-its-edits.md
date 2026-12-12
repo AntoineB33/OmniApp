@@ -319,3 +319,11 @@ eyes" that 20s break needed. No line satisfies both rules unless each is read wi
 It does not judge the goals. **Left of A:** the rule engine letting an element of the startup state give way
 (`Timed.kt`, `freeFromSet`); needed for customized rule sets (H), not for the default rules' own path. The fuzz of the app's
 own drawing moves to this judge with C, since the app draws the former rules until then.
+
+**Stage C, the rules: done (2026-12-12), not wired.** `domain/EyeBreaks.kt` replaces `BreakMachine`'s 1,069 lines with one
+function without mode nor carried state: the breaks ahead of the chip from the breaks lived, the actions in a rest, the
+rests and the user's refusals. `EyeBreaksTest`: 10,000 days lived through it, the user acting in the breaks, judged by
+`EyesRulesOracle`. An action cuts the breaks it falls in (`EyeBreaks.cut`) and is kept only there. **Left of C, in one
+change with B:** `stepScreenBreaks`, `replayScreenBreaks`, `breakMachineAt` and their readers on `EyeBreaks`; the record
+keeps the breaks lived and the actions, the next break's start being the one thing armed; `t_p` modes and the pose held
+at the line go; the fill puts no task needing the eyes under a break.

@@ -77,7 +77,8 @@ internal object EyesRulesOracle {
 
     private fun Line.restingStretches() = cut(sleeps + beforeBeds + resting + breaks.map { it.span })
 
-    private fun Line.whole(kind: Kind) = cut(breaks.filter { it.kind == kind }.map { it.span }).filter { it.length >= kind.length - TOLERANCE }
+    /** (exactly: a 20s break an action cut at 19.5 s is not a continuous stretch of 20 seconds) */
+    private fun Line.whole(kind: Kind) = cut(breaks.filter { it.kind == kind }.map { it.span }).filter { it.length >= kind.length }
 
     /** "can be chosen": the first position from [x], right of the chip, where [kind] overlaps nothing refusing it. */
     private fun Line.chosenFrom(kind: Kind, x: Long): Long {
