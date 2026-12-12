@@ -24,6 +24,18 @@ import org.example.project.scheduler.state.SchedulerState
 class TimeTotalsTest {
     private val tz = TimeZone.UTC
     private val hour = 3_600_000L
+    private val realClock = SchedulerReducer.clock
+
+    /** The rules are checked against the reducer's clock: fixed, or the dates written here pass (2026-12-12: they did). */
+    @kotlin.test.BeforeTest
+    fun fixTheClock() {
+        SchedulerReducer.clock = object : org.example.project.time.AppClock { override fun nowMillis() = at("2026-12-10 00:00") }
+    }
+
+    @kotlin.test.AfterTest
+    fun giveTheClockBack() {
+        SchedulerReducer.clock = realClock
+    }
     private fun at(text: String) = TimeTotals.parseInstant(text, tz)!!
 
     private fun r(s: SchedulerState, i: SchedulerIntent) = SchedulerReducer.reduce(s, i)
