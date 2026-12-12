@@ -1,36 +1,36 @@
 This file compiles answers to questions about the requirements. Those answers don’t bring any more information, as they directly derive from them. It helps AI agents to not hallucinate when reading the requirements.
 
 - Undefined optimization concepts: if the requirements don’t define the optimization concepts, then it doesn’t limit what the program must do about it.
-- When the requirements say “almost instantly” without giving a concrete time limit, it means the requirements don’t impose a concrete time limit.
+- "Almost instantly" for the instantaneous scheduler means under 0.1s wherever that is possible. Where it isn't possible, the requirements give no other time limit.
 - A 20s break can happen while every device is locked, or as soon as the user unlocks one: locking a device doesn't remove "exhausting the eyes". Satisfying the requirements doesn't prevent the user from changing such rules.
 - In default_scheduler_rules.md, the and clauses must not be read as or clauses.
 - If a user edit forbids "20s break" on [now, +∞), then there is no 20s break in the future.
 - If the user is still on the computer but bed time is in 10 minutes, then with the default set of rules the next 10 minutes are scheduled with "1h before bed" where possible, except at the points where the user does an action on a device.
 - No default rule reads whether a device is locked or unlocked: that is only shown in the timeline. Of what happens on a device, the default rules only read "user action".
 - In default_scheduler_rules.md, a "5min break" whose i + 1h is already left of the "now line" chip isn't placed there: it takes the first position it can from the chip on, unless a "15min break" cancels it.
-- In default_scheduler_rules.md, "user action", "exhausting the eyes", "20s break", "5min break", "15min break", "1h before bed" and "sleep" are always 100%, since it is not specified otherwise.
+- What default_scheduler_rules.md places ("exhausting the eyes", "20s break", "5min break", "15min break" and "1h before bed") is placed at 100%, since no other percentage is written.
 - In default_scheduler_rules.md, i = −∞ places the first "20s break" at the first position it can take from the "now line" chip on.
-- A "5min break" that would start at p isn't placed if a "15min break" is at p, whether the check to roll back moved it or not. A "5min break" the user placed at p stays: a generated script never removes what the user added.
+- A "5min break" that would start at p isn't placed if a "15min break" is at p, whether the check to roll back moved it or not, except if that "15min break" is at p only because of this "5min break": a rule reads the line without what is there only because of its own right side. A "5min break" the user placed at p stays: a generated script never removes what the user added.
 - The 5min break's now line exclusion can only apply when the break couldn't start at the start of the stretch without "exhausting the eyes", for example because that stretch started left of the chip.
-- Take a 5-minute break whose due time t is inside a stretch without "exhausting the eyes" that started at i + 55 min, lasts less than 15 min and is still ahead of the chip. The check moves the break to the start of that stretch, which is inside (i, i+1h]. That break now "overlaps (i, i+1h]", but a rule reads the line without the break it places itself, so it isn't cancelled.
+- Take a 5-minute break whose due time t is inside a stretch without "exhausting the eyes" that started at i + 55 min, lasts less than 15 min and is still ahead of the chip. The check moves the break to the start of that stretch, which is inside (i, i+1h]. That break now "overlaps (i, i+1h]", but a rule reads the line without the break it places itself, so it isn't cancelled for that.
 - Only goal 1 is said to come before the others. The English doesn't say how 2 and 3 compare, so the formal version groups them in parentheses.
 - If the scheduler places a 20s break starting at t, then [t, t+20s] is 20s break.
 - The startup state is not a user edit.
-- A "user action" at a point where a 20s, 5min or 15min break was puts "exhausting the eyes" at that point. If the break wasn't finished, it isn't a continuous stretch of its duration, so it doesn't count as taken, and its rule places it again at the first position it can take right of the action: (now, now + 5min] for a 5min break. This happens at each action, so the break is pushed forward as long as the user keeps acting. The "now line" still goes through the break between two actions, so the line keeps the break there, without "exhausting the eyes".
+- A "user action" at a point where a 20s, 5min or 15min break was puts "exhausting the eyes" at that point. If the break wasn't finished, it isn't a continuous stretch of its duration, so it doesn't count as taken. If nothing else meets the rule that placed it, that rule places it again at the first position it can take right of the action: (now, now + 5min] for a 5min break. This happens at each action, so the break is pushed forward as long as the user keeps acting. The "now line" still goes through the break between two actions, so the line keeps the break there, without "exhausting the eyes".
 - A break doesn't defeat the window (i, i+20min], (i, i+1h] or (i, i+2h] of the rule that places it: a rule reads the line without what is there only because of its own right side.
 - If a "5min break" has to move back to a stretch without "exhausting the eyes" that started left of the chip and reaches it, it isn't cancelled for that: it takes the first position it can right of the chip, and the now line is excluded from it.
-- Leaving a concept undefined (where 0 is, how to compare infinite amounts, how changes are counted) is not a flaw: it doesn't limit the program.
+- A concept left undefined (where 0 is, how to compare infinite amounts, how changes are counted) doesn't limit the program.
 - Very fast changes can trigger fast re-runs that don't let time for a single run to publish a new generated script.
-- An interval in the past always satisfies the constraints, since the generated script can't change what is on the left of the now line.
-- The choice order ("closest to 0 first", "leftmost operand") can't get stuck: a choice that would leave a rule unsatisfiable anywhere on the line can't be chosen.
+- A generated script can't correct a constraint broken on the left of the now line, since it can't change what is there.
+- "Closest to 0 first" and "leftmost operand" only choose among the operands that can be chosen: a choice that would break a rule anywhere on the line isn't one of them.
 - A user edit, a mode rule or a generated script allow the element rules to take effect on the line.
 - The mode at the chip can be the combination of the states of all devices.
 - The two schedulers are two rules generators.
 - The requirements don't forbid an optimizer that sees a timeline scattered in discrete points and then wraps it in a real numbers timeline.
 - Strictly satisfying docs\scheduler\ doesn't prevent the user from adding context-switching costs, transition buffers, or one-off deadlines in the optimization goals.
-- If having a general formal-methods engine is impossible to optimize, then an ultra-fast engine for the default rules and an unoptimized one for user customized rules satisfies the requirements.
+- The requirements allow an ultra-fast engine for the default rules and a slower one for the rules customized by the user: the two paces are only imposed as they are on the default rules.
 - The pace of the big scheduler (10 minutes of schedule per 10 seconds) is a minimum, and the default rules have to keep it while the app stays lightweight most of the time.
 - If the syncing mechanism sees there was actually a "5min break", it doesn't need to see anything else to know that "exhausting the eyes" was absent there. If it sees there was a "user action", it knows "exhausting the eyes" was present at that point.
 - After the startup, the two schedulers never place "sleep": it is reserved, and no default rule requires it. So a change of the sleep frequency configuration changes the nights only as a user edit.
-- At the startup, "exhausting the eyes" is everywhere except where "sleep" or "1h before bed" is. After that, a task that requires "exhausting the eyes" brings it where it is placed.
+- A generated script can remove the "exhausting the eyes" placed at the first startup, since the user didn't add it and no rule keeps it. So the breaks and "1h before bed" can be placed there.
 - "sleep" can't be removed by a generated script, even to reduce "inactivity". The user can still move or remove a night: the edits from the user win over what is on the line.
