@@ -6915,23 +6915,23 @@ object SearchDomain {
     /**
      * User 2026-12-10 (*"when the user selects impossible elements, the action parent gets red with messages"*): **what is
      * wrong with the elements [chosen] in the selector of [action]** — one of another kind than the action's — as the pairs
-     * say theirs ([PairsOutcome.Problem]: the warning beside the red row, why in its bubble); null: nothing, the action acts
+     * say theirs ([RowProblem]: the warning on the red row, why in its bubble); null: nothing, the action acts
      * on them all. An action about any element ([AddedAction.section] null) takes any.
      */
-    fun selectorProblem(action: AddedAction, chosen: List<Result>): PairsOutcome.Problem? =
+    fun selectorProblem(action: AddedAction, chosen: List<Result>): RowProblem? =
         selectorProblem(action.section, action.label, chosen)
 
     /** [selectorProblem] of an action named [label] about the elements of [kind] (any, where null): a run's reset, a menu's step. */
-    fun selectorProblem(kind: Kind?, label: String, chosen: List<Result>): PairsOutcome.Problem? {
+    fun selectorProblem(kind: Kind?, label: String, chosen: List<Result>): RowProblem? {
         if (kind == null) return null
         val wrong = chosen.filter { actionKindOf(it) != kind }
         if (wrong.isEmpty()) return null
         val names = wrong.joinToString(", ") { it.name }
         val warning = "not a ${kind.label}: $names"
-        return PairsOutcome.Problem(
+        return RowProblem(
             warning,
-            "Why: \"$label\" acts on ${kind.plural} alone, and $names ${if (wrong.size == 1) "is not one" else "are not"}. " +
-                "While this row is red, the action does nothing: take them out of its elements (its \"$SELECTOR_ROW_TITLE\" row).",
+            why = "\"$label\" acts on ${kind.plural} alone, and $names ${if (wrong.size == 1) "is not one" else "are not"}",
+            meanwhile = "While this row is red, the action does nothing: take them out of its elements (its \"$SELECTOR_ROW_TITLE\" row).",
         )
     }
 
@@ -7079,11 +7079,11 @@ object SearchDomain {
     /**
      * User 2026-12-09 (*"the parent row of those pairs of element-value should be red with an error message and a text
      * explaining the problem in an info bubble when hovering over this red row. As long as this parent row is red, the
-     * element-value before it is red are still applied"*): **what the red row's info bubble says** — why, then that nothing
-     * of the change is written while it is red.
+     * element-value before it is red are still applied"*): **what the pairs' red row says happens
+     * while it is red** ([RowProblem.meanwhile]): nothing of the change is written.
      */
-    fun pairsExplanation(why: String): String =
-        "Why: $why. While this row is red, nothing of the change is written: every element keeps the value it had before, " +
+    const val PAIRS_MEANWHILE: String =
+        "While this row is red, nothing of the change is written: every element keeps the value it had before, " +
             "and the app and the schedulers read that one. Move the elements to the right pair (its \"context\" row), " +
             "or remove a pair with its bin."
 
@@ -8180,8 +8180,8 @@ object SearchDomain {
 
     /** What the pairs a "Contexts and states" is shown with ask of the account ([contextPairsOutcome]). */
     sealed interface PairsOutcome {
-        /** They make no sense: [warning] says why, and nothing is written. */
-        data class Problem(val warning: String, val explanation: String = "") : PairsOutcome
+        /** They make no sense: [problem] says why, and nothing is written. */
+        data class Problem(val problem: RowProblem) : PairsOutcome
 
         /** They make sense: [writes] give every moved context its pair's state (none: nothing moved). */
         data class Writes(val writes: List<StateWrite>) : PairsOutcome
@@ -8210,21 +8210,22 @@ object SearchDomain {
     ): PairsOutcome {
         fun said(keys: List<String>): String =
             keys.take(3).joinToString(", ") { names(it) } + if (keys.size > 3) " and ${keys.size - 3} more" else ""
+        fun problem(warning: String, why: String) = PairsOutcome.Problem(RowProblem(warning, why, PAIRS_MEANWHILE))
         fun be(keys: List<String>) = if (keys.size == 1) "is" else "are"
         val missing = contextsInNoPair(pairs, elements.keys.toList(), null)
-        contextsIncompleteWarning(missing, names)?.let { return PairsOutcome.Problem(it, pairsExplanation("every ${kind?.label ?: "element"} has one value: each must be in a pair, and no pair holds the ones left out")) }
+        contextsIncompleteWarning(missing, names)?.let { return problem(it, "every ${kind?.label ?: "element"} has one value: each must be in a pair, and no pair holds the ones left out") }
         if (kind != null) {
             val foreign = pairs.filter { it.stated }.flatMap { it.keys.orEmpty() }.filter { it !in elements }.distinct()
-            if (foreign.isNotEmpty()) return PairsOutcome.Problem(
+            if (foreign.isNotEmpty()) return problem(
                 "not possible: ${said(foreign)} ${be(foreign)} not ${kind.plural}",
-                pairsExplanation("${action.label} is a value of ${kind.plural} only: the other elements have none to be given"),
+                "${action.label} is a value of ${kind.plural} only: the other elements have none to be given",
             )
             val stateless = pairs.filter { !it.stated }.flatMap { it.keys.orEmpty() }.filter { it in elements }.distinct()
-            if (stateless.isNotEmpty()) return PairsOutcome.Problem("not possible: ${said(stateless)} cannot have no state", pairsExplanation("every ${kind.label} holds a value"))
+            if (stateless.isNotEmpty()) return problem("not possible: ${said(stateless)} cannot have no state", "every ${kind.label} holds a value")
         }
         val seen = HashSet<String>()
         val twice = pairs.flatMap { it.keys.orEmpty() }.filter { !seen.add(it) }.distinct()
-        if (twice.isNotEmpty()) return PairsOutcome.Problem("not possible: ${said(twice)} ${be(twice)} in two context-states", pairsExplanation("an element holds one value, so it is in one pair"))
+        if (twice.isNotEmpty()) return problem("not possible: ${said(twice)} ${be(twice)} in two context-states", "an element holds one value, so it is in one pair")
         // An action about a set as such has nothing to give; one about any element ([ANY_ELEMENT_VALUE_ACTIONS]) gives its value.
         if (kind == null && action !in ANY_ELEMENT_VALUE_ACTIONS) return PairsOutcome.Writes(emptyList())
         val writes = ArrayList<StateWrite>()
@@ -8238,24 +8239,22 @@ object SearchDomain {
             val moved = members.filter { actionStateOf(state, action, it) != holds }
             if (moved.isEmpty()) continue
             if (before.isEmpty()) {
-                return PairsOutcome.Problem(
+                return problem(
                     "not possible: ${said(members.map(::keyOf))} hold different states in one context-state",
-                    pairsExplanation("a new pair takes its value from its elements: they must hold one value, or be put in a pair that holds one"),
+                    "a new pair takes its value from its elements: they must hold one value, or be put in a pair that holds one",
                 )
             }
             // Elements holding another value and nothing written for them: a value that cannot be given, said red — never a
             // pair that silently stays as it was (EveryCombinationTest).
             writes += actionStateWrites(state, action, from, moved)?.takeIf { it.isNotEmpty() }
-                ?: return PairsOutcome.Problem(
+                ?: return problem(
                     "not possible: the state of ${names(keyOf(from))} cannot be given to ${said(moved.map(::keyOf))}",
-                    pairsExplanation(
-                        when (action) {
+                    when (action) {
                             AddedAction.ChronoRun -> "a chrono is paused once it has counted time: an idle one can be started, then paused"
                             AddedAction.TimerElapsed -> "a timer that does not go below zero cannot have run longer than its run"
                             AddedAction.TimerEnds -> "a timer that does not go below zero cannot end before now"
                             else -> "this value cannot be given to them"
                         },
-                    ),
                 )
         }
         return PairsOutcome.Writes(writes)
@@ -9735,11 +9734,10 @@ object SearchDomain {
         val sub: SubRow? = null,
         /**
          * User rule 2026-11-26: what is wrong with what the row holds — a "Contexts and states" with elements in no pair
-         * ([contextsIncompleteWarning]). The row is drawn red, this said beside it. Null: nothing is.
+         * ([contextsIncompleteWarning]), a selector's elements, a goal. The row is drawn red, its warning on it, why in its
+         * info bubble ([RowProblem], the one shape). Null: nothing is.
          */
-        val warning: String? = null,
-        /** User 2026-12-09: why [warning], at length: the red row's info bubble ([pairsExplanation]). */
-        val warningInfo: String? = null,
+        val problem: RowProblem? = null,
         /**
          * User 2026-12-09 (*"they must not be expanded by default, and only 1 line of height"*): the names its title lists —
          * a pair's elements — drawn on ONE line, as many whole names as fit then "and N more" (user's choice that day).

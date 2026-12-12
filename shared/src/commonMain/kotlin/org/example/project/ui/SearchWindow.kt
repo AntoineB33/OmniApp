@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import org.example.project.scheduler.domain.ElementTree
 import org.example.project.scheduler.domain.SchedulerDomain
+import org.example.project.scheduler.domain.RowProblem
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.model.CategoryId
 import org.example.project.scheduler.model.CellId
@@ -2326,8 +2327,7 @@ fun SearchWindow(
                                                 deepCopyPopup = actionRows.deepCopyOf(actionRow),
                                             ),
                                             depth = actionRow.depth,
-                                            warning = actionRow.warning,
-                                            warningInfo = actionRow.warningInfo,
+                                            problem = actionRow.problem,
                                             fittedNames = actionRow.names,
                                             // User 2026-11-26: a row that is its field ("context", "states") draws it on itself.
                                             // User 2026-12-10 (*"I don't see the button to show all the pairs at the right end of each of
@@ -2438,6 +2438,7 @@ fun SearchWindow(
                                         trailing = option?.trailing?.takeIf { !selectAll }?.invoke(result.id),
                                         trailingFills = false,
                                         under = option?.under?.takeIf { !selectAll }?.invoke(result.id),
+                                        problem = option?.problem?.takeIf { !selectAll }?.invoke(result.id),
                                         leading = run {
                                             val mark = option?.leading?.takeIf { !selectAll }
                                             if (hoverPopup == null) mark?.let { draw -> { draw(result.id) } }
@@ -3037,6 +3038,8 @@ class SearchOptions(
     val asGiven: androidx.compose.runtime.State<SearchOptions>? = null,
     /** User 2026-11-26: a control drawn after an option's name, on its row (the menu's "collapse" level field). */
     val trailing: ((String) -> (@Composable () -> Unit)?)? = null,
+    /** User 2026-12-12: what is wrong with an option's row, red then ([RowProblem]); null, nothing. */
+    val problem: ((String) -> RowProblem?)? = null,
     /** A supplied entry's Search row kind; absent entries remain ordinary options. */
     val rowKinds: Map<String, SearchDomain.Kind> = emptyMap(),
     /**
@@ -3083,6 +3086,8 @@ class MenuAction(
     val id: String = label,
     /** User 2026-11-26: a control on the entry's row, after its label (the "collapse" level field). */
     val trailing: (@Composable () -> Unit)? = null,
+    /** User 2026-12-12: what is wrong with what the entry would do: its row is red ([RowProblem]). */
+    val problem: RowProblem? = null,
     val onClick: () -> Unit,
 ) {
     companion object {
@@ -3178,6 +3183,7 @@ internal fun ActionMenu(name: String,
             separators = actions.indices.filter { actions[it].separator }.mapTo(HashSet()) { it.toString() },
             elementIds = actions.withIndex().associate { (i, action) -> i.toString() to action.id },
             trailing = if (actions.any { it.trailing != null }) { id -> id.toIntOrNull()?.let(latest::getOrNull)?.trailing } else null,
+            problem = { id -> id.toIntOrNull()?.let(latest::getOrNull)?.problem },
         ),
     )
 }
@@ -3363,7 +3369,7 @@ internal fun OptionSearchMenu(
         leading = options.leading, onNearEnd = options.onNearEnd, onDrop = options.onDrop, canDrop = options.canDrop,
         disabled = options.disabled, onCreate = options.onCreate?.let(::holding), integers = options.integers,
         hoverPopup = options.hoverPopup, listName = name, separators = options.separators, elementIds = options.elementIds,
-        asGiven = givenNow, trailing = options.trailing, rowKinds = options.rowKinds, under = options.under,
+        asGiven = givenNow, trailing = options.trailing, problem = options.problem, rowKinds = options.rowKinds, under = options.under,
     )
     // Anomaly 2026-11-21 (*"The right-click doesn't work..."*): the ONE registration of this menu with the host that closes
     // menus on a press outside them. A caller registering the same menu again was closed by this one opening — the host
@@ -5368,10 +5374,8 @@ internal fun ItemResultRow(
     enabled: Boolean = true,
     /** How many levels in the row stands: an action under its group in the actions section ([NESTING_STEP]). */
     depth: Int = 0,
-    /** User rule 2026-11-26: what is wrong with what the row holds ([SearchDomain.ActionListRow.warning]): drawn red, said. */
-    warning: String? = null,
-    /** User 2026-12-09: why, at length: the info bubble of the whole red row ([SearchDomain.ActionListRow.warningInfo]). */
-    warningInfo: String? = null,
+    /** User rule 2026-11-26: what is wrong with what the row holds: drawn red, said, why in its info bubble ([RowProblem]). */
+    problem: RowProblem? = null,
     /** User 2026-12-09: the names its title lists, drawn on ONE line ([NamesOnOneLine]); null: its name as it is. */
     fittedNames: List<String>? = null,
     /**
@@ -5421,7 +5425,7 @@ internal fun ItemResultRow(
         UiContract.report("row \"${item.name}\" has an arrow and draws what it opens inside itself, not in a row under it")
     }
     // User 2026-12-09: a red row explains itself in an info bubble, wherever the pointer rests on it.
-    InfoHint(text = warningInfo) {
+    InfoHint(text = problem?.info) {
     Box(
         // User rule 2026-11-15: a row under an open one has its RECTANGLE moved right, not only what is in it —
         // the indent stands outside the row's background and selection outline, as a task cell's does.
@@ -5429,8 +5433,9 @@ internal fun ItemResultRow(
         modifier = Modifier.nestingGuideLines(depth, NESTING_STEP, itemArrowCenter(item.kind, kindWidth))
             .padding(start = NESTING_STEP * depth).listPart(ListPart.Row).then(resultRowModifier(selected, inSelection))
             .then(if (outlined) Modifier.addedOutline() else Modifier)
-            .then(if (warning != null) Modifier.background(MaterialTheme.colorScheme.errorContainer) else Modifier)
-            .then(if (enabled) Modifier else Modifier.alpha(0.38f))
+            .redRow(problem)
+            // A red row that can do nothing is red, not greyed: what it says is to be read.
+            .then(if (enabled || problem != null) Modifier else Modifier.alpha(0.38f))
             .then(
                 if (onPrimaryRelease == null && onSecondaryRelease == null) Modifier
                 else Modifier.onPlaced { rowCoords[0] = it }.pickOnRelease(item.id, onPrimaryRelease, onSecondaryRelease) { at ->
@@ -5519,14 +5524,7 @@ internal fun ItemResultRow(
                         )
                     }
                 }
-                if (warning != null) {
-                    Text(
-                        text = warning,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                }
+                if (problem != null) ProblemText(problem, Modifier.weight(1f, fill = false))
                 if (trailing != null) {
                     // User 2026-12-10 (*"the hidden start button was squished … Even though there are lots of space at the right"*):
                     // weighted 1 beside a name weighted 1, a field took half the row whatever the name left — a run's line
@@ -5540,7 +5538,7 @@ internal fun ItemResultRow(
                 // ([SearchDomain.descriptionOf]) — the ▾ tree's rows had it, the result list's did not.
                 InfoHint(
                     // A red row says why instead (one bubble at a time).
-                    text = if (warningInfo != null) null else SearchDomain.descriptionOf(item),
+                    text = if (problem != null) null else SearchDomain.descriptionOf(item),
                     modifier = if (nameWidth != null) Modifier.width(nameWidth) else Modifier.weight(1f, fill = false),
                 ) {
                     Column {
@@ -5573,14 +5571,7 @@ internal fun ItemResultRow(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                 }
-                if (warning != null) {
-                    Text(
-                        text = warning,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                }
+                if (problem != null) ProblemText(problem, Modifier.weight(1f, fill = false))
                 if (trailing != null) {
                     // User 2026-12-10 (*"the hidden start button was squished … Even though there are lots of space at the right"*):
                     // weighted 1 beside a name weighted 1, a field took half the row whatever the name left — a run's line

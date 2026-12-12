@@ -7,6 +7,22 @@ Newest first within each section.
 
 ---
 
+### Every red row is one mechanism — 2026-12-12
+
+User: *"Is the red warning mechanism … the same code used everywhere, simply the logic of finding out if there is an error
+and the associated error message is specific to the context"*, then *"Yes, unify them"*. The pairs and an action's selector
+turned their row red; a menu's step and "Reset" wrote a red text beside a control; incoherent goals were a red list with one
+bubble for all. One shape now, `RowProblem` (warning, why, meanwhile), and one drawing, `ui/RowProblems.kt`: the row red, the
+warning on it, why in its bubble.
+
+- A menu's step whose elements are not its kind is red itself, not greyed; so is the "Reset" row, its button disabled.
+- "Presence ratio target" and "Minimum length target" turn red, open or not, for the added tasks' own incoherent goals, each
+  with its own why (`FormulaCoherence.Problem.why`); the account's others are red rows under it and over the calendar.
+- What happens meanwhile is unchanged: an action does nothing, a goal is read as it was before.
+- A text wrong as it is typed (a formula, a date, a name) stays said under its field.
+
+Guards: `PresenceRatioFormulaTest`, `ElementSelectorSceneTest`. View only: no stored shape changed. Client rebuild only.
+
 ### "on other elements" opens on the kind its action takes — 2026-12-12
 
 User: *"the pop-up window should only show timer elements and a timer creation element below the search bar"*; of the red row

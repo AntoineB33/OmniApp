@@ -64,7 +64,7 @@ class ElementSelectorTest {
         assertNull(SearchDomain.selectorProblem(AddedAction.TimerDelete, timers))
         val red = assertNotNull(SearchDomain.selectorProblem(AddedAction.TimerDelete, timers + task))
         assertTrue("not a timer" in red.warning && "A" in red.warning, red.warning)
-        assertTrue("does nothing" in red.explanation, red.explanation)
+        assertTrue("does nothing" in red.info, red.info)
         // About any element: anything goes.
         assertNull(SearchDomain.selectorProblem(AddedAction.ElementAddParent, timers + task))
         // A run's reset, and a menu's step, are judged the same way.

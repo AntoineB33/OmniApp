@@ -286,37 +286,22 @@ internal fun EvolutionRows(
         )
     }
 
-    FormulaProblems(state)
+    // Those of the added tasks' own goals are said by the action's row, red above these.
+    FormulaProblems(state, saidAbove = FormulaCoherence.problemsOf(state, target, s))
 }
 
 /**
- * User rule 2026-11-19: every incoherence of the account's formulas, a row each. User 2026-12-09 (*"As long as this
- * parent row is red, the element-value before it is red are still applied … I take this back"*, replacing 2026-12-05's
- * "ignored"): each says what the schedulers read instead — the goal's version before the change made it incoherent
- * ([FormulaCoherence.read]), or nothing where it has none — and the red title explains it in its info bubble.
+ * User rule 2026-11-19: every incoherence of the account's formulas but [saidAbove], a red row each ([ProblemRow]). User
+ * 2026-12-09 (*"As long as this parent row is red, the element-value before it is red are still applied … I take this
+ * back"*, replacing 2026-12-05's "ignored"): its info bubble says why, and what the schedulers read meanwhile
+ * ([FormulaCoherence.rowProblem]).
  */
 @Composable
-internal fun FormulaProblems(state: SchedulerState) {
-    val problems = FormulaCoherence.problems(state)
+internal fun FormulaProblems(state: SchedulerState, saidAbove: List<FormulaCoherence.Problem> = emptyList()) {
+    val problems = FormulaCoherence.problems(state) - saidAbove.toSet()
     if (problems.isEmpty()) return
-    val stillIgnored = FormulaCoherence.readIgnored(state)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        InfoHint(
-            "While a goal is red, the schedulers read the version it had before the change that made it incoherent, " +
-                "and every other goal as it is. A goal that never was coherent (new, or made incoherent by a task moved) " +
-                "is not read until it is fixed.",
-        ) {
-            NoteText(
-                "Incoherent goals: the schedulers read each one as it was before",
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.labelMedium,
-            )
-        }
-        for (p in problems) {
-            val read = if (p.evolutionIds.isNotEmpty() && p.evolutionIds.none { it in stillIgnored }) "read as before"
-            else "not read: no coherent version before"
-            NoteText("• " + p.message + " (" + read + ")", color = MaterialTheme.colorScheme.error)
-        }
+        for (p in problems) ProblemRow(FormulaCoherence.rowProblem(state, p))
     }
 }
 

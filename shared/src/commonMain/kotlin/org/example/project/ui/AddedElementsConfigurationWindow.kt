@@ -80,6 +80,8 @@ import org.example.project.scheduler.platform.writeSystemClipboardText
 import org.example.project.scheduler.state.defaultSubtreeIsEmpty
 import org.example.project.scheduler.ui.LocalCalendarGoTo
 import org.example.project.scheduler.ui.ScheduleUnitEditor
+import org.example.project.scheduler.domain.FormulaCoherence
+import org.example.project.scheduler.domain.RowProblem
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.model.CategoryId
 import org.example.project.scheduler.state.SchedulerIntent
@@ -439,10 +441,9 @@ private fun AddedActionList(
     val subTrailings = HashMap<String, @Composable () -> Unit>()
     val addPair = HashMap<String, () -> Unit>()
     val subSpecs = HashMap<String, List<SubRowSpec>>()
-    // User rule 2026-11-26: a "Contexts and states" with elements in no pair is drawn red, saying so.
-    val warnings = HashMap<String, String>()
-    // User 2026-12-09: and why, at length, in the red row's info bubble.
-    val warningInfos = HashMap<String, String>()
+    // User 2026-12-12: what is wrong with each row, whatever found it - the row is then red ([RowProblem], the one shape).
+    val problems = HashMap<String, List<RowProblem>>()
+    fun red(rowId: String, problem: RowProblem) { problems[rowId] = problems[rowId].orEmpty() + problem }
     // Anomaly 2026-11-27: a "Contexts and states" row's menu creates a pair — no pair without contexts is listed.
     val rowMenus = HashMap<String, List<MenuAction>>()
     val rawIntent = { members: List<SearchDomain.Result> ->
@@ -515,8 +516,7 @@ private fun AddedActionList(
         val chosen = SearchDomain.resolve(state, keys, { emptyMap() })
         val problem = SearchDomain.selectorProblem(action, chosen)
         if (problem != null) {
-            warnings[row.id] = problem.warning
-            warningInfos[row.id] = problem.explanation
+            red(row.id, problem)
             blocked += row.id
         } else actingMembers[row.id] = chosen
         val rowId = row.id
@@ -534,8 +534,7 @@ private fun AddedActionList(
             val model = rememberContextPairs(ownHost, row, action, first = row.group.members.mapTo(HashSet(), SearchDomain::keyOf)) { writes ->
                 writes.forEach { w -> SearchDomain.addedIntents(state, w.to, w.command, nowMillis()).forEach(onIntent) }
             }
-            model.warning()?.let { warnings[row.id] = it }
-            model.warningInfo()?.let { warningInfos[row.id] = it }
+            model.problem()?.let { red(row.id, it) }
             rowMenus[row.id] = listOf(MenuAction(SearchDomain.NEW_PAIR_MENU_LABEL, id = NEW_PAIR_MENU_ID) { model.setPairs(SearchDomain.withNewPair(model.pairs)) })
             addPair[row.id] = { model.setPairs(SearchDomain.withNewPair(model.pairs)) }
             subSpecs[row.id] = contextPairSpecs(model)
@@ -555,10 +554,7 @@ private fun AddedActionList(
                         val model = rememberContextPairs(outerHost, outerRow, outerAction) { writes ->
                             writes.forEach { w -> SearchDomain.addedIntents(state, w.to, w.command, nowMillis()).forEach(onIntent) }
                         }
-                        model.warning()?.let { said ->
-                            warnings[row.id] = listOfNotNull(warnings[row.id], if (members.size > 1) item.name + ": " + said else said).joinToString("; ")
-                            model.warningInfo()?.let { info -> warningInfos[row.id] = listOfNotNull(warningInfos[row.id], info).distinct().joinToString("\n") }
-                        }
+                        model.problem()?.let { red(row.id, if (members.size > 1) it.copy(warning = item.name + ": " + it.warning) else it) }
                         rowMenus[row.id] = rowMenus[row.id].orEmpty() + MenuAction(
                             if (members.size > 1) SearchDomain.NEW_PAIR_MENU_LABEL + " of " + item.name else SearchDomain.NEW_PAIR_MENU_LABEL,
                             id = NEW_PAIR_MENU_ID,
@@ -608,8 +604,7 @@ private fun AddedActionList(
                                             EveryValueButton(shown) { shownValues = if (shown) shownValues - shownKey else shownValues + shownKey }
                                         }
                                     } },
-                                    warning = model?.warning(),
-                                    warningInfo = model?.warningInfo(),
+                                    problem = model?.problem(),
                                     inlineWithRows = true,
                                 )
                             }
@@ -658,9 +653,19 @@ private fun AddedActionList(
             }
         }
     }
-    // What an open action lists under it, and a row's warning: drawn by the section, laid in the source's rows.
+    // The goals of the group's tasks, incoherent: their action's row is red, open or not ([FormulaCoherence]).
+    for (row in baseRows) {
+        val target = when (row.action.takeIf { row.sub == null }) {
+            SearchDomain.AddedAction.TaskPresenceFormula -> org.example.project.scheduler.domain.EvolutionTarget.Presence
+            SearchDomain.AddedAction.TaskMinimumFormula -> org.example.project.scheduler.domain.EvolutionTarget.Minimum
+            else -> continue
+        }
+        FormulaCoherence.problemsOf(state, target, SearchDomain.addedTaskIds(state, row.group.members))
+            .forEach { red(row.id, FormulaCoherence.rowProblem(state, it)) }
+    }
+    // What an open action lists under it, and what is wrong with a row: drawn by the section, laid in the source's rows.
     val source = base.decorated { all ->
-        all.flatMap { row -> listOf(warnings[row.id]?.let { row.copy(warning = it, warningInfo = warningInfos[row.id]) } ?: row) +
+        all.flatMap { row -> listOf(problems[row.id]?.let { row.copy(problem = RowProblem.of(it)) } ?: row) +
             // User 2026-12-13: every open action's controls are a child row of it ([SearchDomain.SubRow.body]), the rest after.
             (if (!row.open || row.sub != null || row.action == null || row.action in SUB_ROW_ACTIONS) emptyList()
             else listOf(bodyRowOf(row, subContents) {
@@ -928,10 +933,7 @@ internal class ContextPairs(
      * What its "Contexts and states" row warns of: why its pairs make no sense ([SearchDomain.contextPairsOutcome]) — an
      * element in no pair or in two, a state that cannot be given — or null.
      */
-    fun warning(): String? = (outcome as? SearchDomain.PairsOutcome.Problem)?.warning
-
-    /** Why, at length: the red row's info bubble ([SearchDomain.pairsExplanation]). */
-    fun warningInfo(): String? = (outcome as? SearchDomain.PairsOutcome.Problem)?.explanation?.takeIf { it.isNotEmpty() }
+    fun problem(): RowProblem? = (outcome as? SearchDomain.PairsOutcome.Problem)?.problem
 
     /** The pair's contexts, as rows: never the "no state" pair's (it has no state to edit; its title says how many). */
     fun valuesOf(pair: SearchDomain.ContextPair): List<SearchDomain.Result> =
@@ -1046,9 +1048,8 @@ internal class SubRowSpec(
     val closedByDefault: Boolean = false,
     /** User 2026-12-09: the names [title] lists, drawn on one line ([SearchDomain.ActionListRow.names]). Null: [title]. */
     val names: List<String>? = null,
-    /** User 2026-12-09: what is wrong with what the row holds, said red beside it, and why at length (its info bubble). */
-    val warning: String? = null,
-    val warningInfo: String? = null,
+    /** User 2026-12-09: what is wrong with what the row holds: the row is red ([RowProblem]). */
+    val problem: RowProblem? = null,
     /** User 2026-12-10: its controls stay on the row itself while rows are listed under it (a run's row and its pairs). */
     val inlineWithRows: Boolean = false,
 ) {
@@ -1107,7 +1108,7 @@ internal fun subRowsOf(
             out += SearchDomain.ActionListRow(
                 id, id, spec.title, spec.detail, depth, open, parent.group, null,
                 SearchDomain.SubRow(hasContent = spec.content != null, inline = spec.inline, closedByDefault = spec.closedByDefault),
-                warning = spec.warning, warningInfo = spec.warningInfo, names = spec.names,
+                problem = spec.problem, names = spec.names,
             )
             spec.leading?.let { leadings[id] = it }
             spec.trailing?.let { trailings[id] = it }
@@ -4362,9 +4363,7 @@ private fun RunButtonB(
                     }
                 })
             }
-            val warning = model.warning()?.let { said ->
-                BRow("warning", said, trailing = { SelectorWarning(SearchDomain.PairsOutcome.Problem(said, model.warningInfo().orEmpty())) })
-            }
+            val warning = model.problem()?.let { BRow("warning", "its pairs", problem = it) }
             listOfNotNull(warning) + pairs + BRow("new", "a new pair", trailing = { NewPairButton { model.setPairs(SearchDomain.withNewPair(model.pairs)) } })
         }
         RunButton.Reset -> BPopupButton(SearchDomain.ON_OTHERS_LABEL, "Reset: on other elements") {
@@ -4375,9 +4374,8 @@ private fun RunButtonB(
                 BRow("elements", SearchDomain.SELECTOR_ROW_TITLE, trailing = {
                     ElementSelectorField(state, kind, keys, { keys = it }, row.id + "/reset/" + ownKeys.joinToString(","), Modifier.width(B_FIELD_WIDTH))
                 }),
-                BRow("reset", RESET_LABEL, trailing = {
-                    if (problem != null) SelectorWarning(problem)
-                    else FrameButton(RESET_LABEL) { SearchDomain.runResetIntents(state, keys).forEach(onIntent) }
+                BRow("reset", RESET_LABEL, problem = problem, trailing = {
+                    FrameButton(RESET_LABEL, enabled = problem == null) { SearchDomain.runResetIntents(state, keys).forEach(onIntent) }
                 }),
             )
         }

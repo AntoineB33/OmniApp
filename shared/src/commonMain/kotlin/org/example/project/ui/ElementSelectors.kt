@@ -116,16 +116,8 @@ internal fun RowPoint(label: String, hint: String, shown: Boolean, press: Modifi
 private val ROW_POINT_PRESS: Dp = 20.dp
 private val ROW_POINT_RADIUS: Dp = 3.5.dp
 
-/** What is wrong with a selector's elements, said red, why in its bubble ([SearchDomain.selectorProblem]). */
-@Composable
-internal fun SelectorWarning(problem: SearchDomain.PairsOutcome.Problem) {
-    InfoHint(text = problem.explanation) {
-        Text(problem.warning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-    }
-}
-
-/** A row of a B's pop-up ([BPopupButton]): its [label], and what it holds at its end ([trailing]). */
-internal class BRow(val id: String, val label: String, val trailing: (@Composable () -> Unit)? = null)
+/** A row of a B's pop-up ([BPopupButton]): its [label], what it holds at its end ([trailing]), what is wrong with it ([problem]: red). */
+internal class BRow(val id: String, val label: String, val problem: org.example.project.scheduler.domain.RowProblem? = null, val trailing: (@Composable () -> Unit)? = null)
 
 /**
  * User 2026-12-10: **B of a control on a row holding several** — its rows in a pop-up window, a Search window of them
@@ -144,12 +136,13 @@ internal fun BPopupButton(label: String, name: String, width: Dp = B_POPUP_WIDTH
                 onDismiss = { open = false },
                 width = width,
                 // docs/general.md (*"A row can vary in height"*): a row holding a field or a pair is taller than a menu entry.
-                extraHeight = B_ROW_EXTRA_HEIGHT * list.count { it.trailing != null },
+                extraHeight = B_ROW_EXTRA_HEIGHT * list.count { it.trailing != null || it.problem != null },
                 options = SearchOptions(
                     options = list.map { it.id to it.label },
                     checked = null,
                     onClick = {},
                     trailing = { id -> list.firstOrNull { it.id == id }?.trailing },
+                    problem = { id -> list.firstOrNull { it.id == id }?.problem },
                 ),
             )
         }

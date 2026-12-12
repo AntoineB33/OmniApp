@@ -124,6 +124,7 @@ internal fun NudgeMenu(
                 val step = MenuAction(
                     nudgeLabel(delta),
                     enabled = !(shown && problem != null),
+                    problem = problem.takeIf { shown },
                     keepsOpen = true,
                     id = "time steps",
                     trailing = others?.let { { OnOthersButton(shown) { shownFor = if (shown) null else delta } } },
@@ -136,10 +137,7 @@ internal fun NudgeMenu(
                         keepsOpen = true,
                         id = "time steps",
                         trailing = {
-                            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                problem?.let { SelectorWarning(it) }
-                                ElementSelectorField(others.state, others.kind, keys, { keys = it }, "nudge:" + others.label + ":" + delta, Modifier.width(MENU_FIELD_WIDTH))
-                            }
+                            ElementSelectorField(others.state, others.kind, keys, { keys = it }, "nudge:" + others.label + ":" + delta, Modifier.width(MENU_FIELD_WIDTH))
                         },
                     ) {},
                 )

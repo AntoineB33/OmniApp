@@ -262,8 +262,9 @@ root of a task tree, child of the first task element."* — and, of the trees an
   each incoherent goal swapped for its kept version. A goal with none — new and incoherent at once, or made incoherent by
   no edit of the goals (a task moved under another) — or whose kept one is incoherent too, is still ignored WHOLE
   (`FormulaCoherence.readIgnored`): its tasks take what the weights give, as outside a period. Every task is scheduled,
-  the instant schedule and the search alike; the goal rows list each incoherence red, saying whether it is read as before
-  or not read, and explain it in the red title's info bubble.
+  the instant schedule and the search alike. The action's row ("Presence ratio target", "Minimum length target") of a task
+  one of whose goals is incoherent is red, open or not (`FormulaCoherence.problemsOf`, `rowProblem`); the account's other
+  incoherences are red rows under it and over the calendar, each bubble saying why and whether it is read as before or not.
 
 ### The tree has ONE root, and it is a real cell
 
@@ -1690,12 +1691,11 @@ suggestions before it was ever entered.
     makes no sense, the row red saying why and nothing written, while an element is in no pair or in two, one of
     another kind is in a pair, a new pair gathers elements holding different states, or the action's state cannot be
     given (one that shows the element; a category's rules; a formula). **The whole red row explains itself in its info
-    bubble** (user 2026-12-09; `PairsOutcome.Problem.explanation`, `SearchDomain.pairsExplanation`,
-    `ActionListRow.warningInfo`): why, and that while it is red nothing of the change is written — every element keeps
+    bubble** (user 2026-12-09; `RowProblem`): why, and that while it is red nothing of the change is written — every element keeps
     its value before, which the app and the schedulers read.
     The pairs shown are set back to the account's whenever it changes, and are not kept past the row retracted. **Elements in no pair** (user rule 2026-11-26: one taken out of a pair's
     contexts in B): the "Contexts and states" row is drawn red, *"not complete: … in no context-state"* beside it
-    (`ActionListRow.warning`, `SearchDomain.contextsInNoPair`), until a pair holds them again — the action's kind, and,
+    (`ActionListRow.problem`, `SearchDomain.contextsInNoPair`), until a pair holds them again — the action's kind, and,
     (user 2026-12-09: no pair holds the elements of another kind). **Its rows' menus**: "copy path" (the
     titles of the rows it hangs from) and "collapse" (the open rows under it; greyed where none is) act on the section's
     rows; "deep copy" of any of its rows — "Contexts and states" and its pairs among them — shows, while hovered, the
@@ -1776,7 +1776,13 @@ suggestions before it was ever entered.
     *"only show timer elements and a timer creation element"*; `elementSelectorConfig`), every kind where the action is
     about any element: a filter of its ▾, so another kind is chosen only once the user widens it), the row's own elements first, and **the row's own control then acts on every
     element of it** (*"the value changer applies to all the rows selected"*). **One of another kind turns the row red,
-    said why in its bubble, and the row does nothing** (`SearchDomain.selectorProblem`, the pairs' `PairsOutcome.Problem`).
+    said why in its bubble, and the row does nothing** (`SearchDomain.selectorProblem`), a menu's step and a run's "Reset" row
+    the same. **Every red row is one mechanism** (user 2026-12-12: *"the same code used everywhere, simply the logic of
+    finding out if there is an error and the associated error message is specific to the context"*): a context gives a check
+    answering a `RowProblem` (the warning, why, what happens meanwhile) and nothing else — `selectorProblem`,
+    `contextPairsOutcome`, `FormulaCoherence.rowProblem` — carried by the row (`ActionListRow`, `SubRowSpec`, `MenuAction`,
+    `SearchOptions`, `BRow`: `problem`) and drawn by `ui/RowProblems.kt` alone. Never a red text of its own beside a control.
+    What is wrong with a text being typed stays under its field.
     **A row with several B shows them in pop-ups, never as children** (*"the countdown row of a timer which can have a
     resume and a reset button"*; `RunButtonB`, `BPopupButton`, `LocalRunButtonB` read by the timer's and chrono's run
     editors): the start button's B, its pairs — two values, running or stopped (`SearchDomain.runValueIntents`) — and the

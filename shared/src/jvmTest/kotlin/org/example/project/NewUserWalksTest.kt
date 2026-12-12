@@ -300,7 +300,7 @@ class NewUserWalksTest {
         // Had B added an alarm, the row would be red and say why at length; nothing written.
         val foreign = SearchDomain.withPairValues(withNew, 1, found + "Alarm/x")
         val red = SearchDomain.contextPairsOutcome(state, action, Kind.Timer, foreign, pairs, byKey, others = null) { it } as SearchDomain.PairsOutcome.Problem
-        assertTrue("not timers" in red.warning && red.explanation.isNotEmpty(), red.toString())
+        assertTrue("not timers" in red.problem.warning && red.problem.info.isNotEmpty(), red.toString())
         // The fact a row is searched by says when it was created.
         val t2Row = SearchDomain.results(state, setOf(Kind.Timer), "").single { SearchDomain.keyOf(it) == "Timer/t2" }
         assertTrue(SearchDomain.factsOf(state, t2Row, now, zone).any { it.first == "Created" }, "a Created fact")

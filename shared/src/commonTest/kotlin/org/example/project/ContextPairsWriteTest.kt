@@ -66,8 +66,8 @@ class ContextPairsWriteTest {
         val derived = SearchDomain.actionContextPairs(state, action, elements(state).values.toList())
         val binned = SearchDomain.withoutPair(derived, 0)
         val red = outcome(state, binned) as PairsOutcome.Problem
-        assertTrue(red.warning.contains("in no context-state"))
-        assertTrue(red.explanation.contains("nothing of the change is written"))
+        assertTrue(red.problem.warning.contains("in no context-state"))
+        assertTrue(red.problem.info.contains("nothing of the change is written"))
         val moved = SearchDomain.withPairValues(binned, 1, listOf(key("b"), key("a"), key("c")))
         val writes = (outcome(state, moved) as PairsOutcome.Writes).writes
         var next = state
@@ -84,17 +84,17 @@ class ContextPairsWriteTest {
     @Test
     fun a_change_that_makes_no_sense_writes_nothing_and_says_why() {
         val inNone = listOf(ContextPair(listOf(key("a"), key("c")), true), ContextPair(emptyList(), true))
-        assertTrue((outcome(state, inNone) as PairsOutcome.Problem).warning.contains("in no context-state"))
+        assertTrue((outcome(state, inNone) as PairsOutcome.Problem).problem.warning.contains("in no context-state"))
         val inTwo = listOf(ContextPair(listOf(key("a"), key("c"), key("b")), true), ContextPair(listOf(key("b")), true))
-        assertTrue((outcome(state, inTwo) as PairsOutcome.Problem).warning.contains("in two"))
+        assertTrue((outcome(state, inTwo) as PairsOutcome.Problem).problem.warning.contains("in two"))
         val noState = listOf(ContextPair(listOf(key("a"), key("c")), true), ContextPair(listOf(key("b")), false))
-        assertTrue((outcome(state, noState) as PairsOutcome.Problem).warning.contains("cannot have no state"))
+        assertTrue((outcome(state, noState) as PairsOutcome.Problem).problem.warning.contains("cannot have no state"))
         val foreign = listOf(ContextPair(listOf(key("a"), key("c"), "Alarm/x"), true), ContextPair(listOf(key("b")), true))
-        assertTrue((outcome(state, foreign) as PairsOutcome.Problem).warning.contains("not tasks") ||
-            (outcome(state, foreign) as PairsOutcome.Problem).warning.contains("not task"))
+        assertTrue((outcome(state, foreign) as PairsOutcome.Problem).problem.warning.contains("not tasks") ||
+            (outcome(state, foreign) as PairsOutcome.Problem).problem.warning.contains("not task"))
         // A new pair gathering a (45) and b (30): no state of its own to give either.
         val mixed = listOf(ContextPair(listOf(key("c")), true), ContextPair(emptyList(), true), ContextPair(listOf(key("a"), key("b")), true))
-        assertTrue((outcome(state, mixed) as PairsOutcome.Problem).warning.contains("different states"))
+        assertTrue((outcome(state, mixed) as PairsOutcome.Problem).problem.warning.contains("different states"))
     }
 
     /** Every action whose state is read off the element can be given it, but those that show the element (each its own). */

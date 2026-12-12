@@ -411,6 +411,15 @@ class PresenceRatioFormulaTest {
         // A new goal incoherent from the start has nothing before it: not read, as before.
         val fresh = with(s0, evo("n1", listOf(id(s0, "A")), "0.7"), evo("n2", listOf(id(s0, "B")), "0.7"))
         assertEquals(setOf("n1", "n2"), FormulaCoherence.readIgnored(fresh))
+        // User 2026-12-12: said as every red row says it (RowProblem) - on the rows of these tasks' goals of that target alone.
+        fun rows(s: SchedulerState, target: EvolutionTarget, task: String) =
+            FormulaCoherence.problemsOf(s, target, listOf(id(s, task))).map { FormulaCoherence.rowProblem(s, it) }
+        val said = rows(red, EvolutionTarget.Presence, "A").single()
+        assertTrue("110" in said.warning && "never more" in said.info && "as it was before" in said.info, said.toString())
+        assertTrue("do not read this goal" in rows(fresh, EvolutionTarget.Presence, "B").single().info)
+        assertEquals(emptyList(), rows(red, EvolutionTarget.Presence, "Q"))
+        assertEquals(emptyList(), rows(red, EvolutionTarget.Minimum, "A"))
+        assertEquals(emptyList(), rows(coherent, EvolutionTarget.Presence, "A"))
     }
 
     @Test

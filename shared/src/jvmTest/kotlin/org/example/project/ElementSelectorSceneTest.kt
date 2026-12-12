@@ -27,8 +27,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.domain.SearchDomain.Kind
+import org.example.project.scheduler.domain.PresenceEvolution
+import org.example.project.scheduler.model.Task
+import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.model.TimerEntry
 import org.example.project.scheduler.state.SchedulerIntent
+import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 import org.example.project.ui.AddedActionHandlers
 import org.example.project.ui.AlarmWindow
@@ -100,7 +104,7 @@ class ElementSelectorSceneTest {
     @Test
     fun b_of_a_countdown_step_shows_its_selector_and_the_step_acts_on_its_elements() {
         val timer = TimerEntry(id = "t", label = "tea", durationSeconds = 600)
-        val state = SchedulerState.empty().copy(timers = listOf(timer))
+        val state = SchedulerState.empty().let { it.copy(timers = listOf(timer), tasks = it.tasks + (TaskId("a") to Task(TaskId("a"), "Garden"))) }
         val written = mutableListOf<SchedulerIntent>()
         val nudgedByOwnField = mutableListOf<Long>()
         val popups = FieldSearchPopupHost()
@@ -143,6 +147,14 @@ class ElementSelectorSceneTest {
             val popup = popups.requests.single().embedded.config
             assertEquals(setOf(Kind.Timer), popup.kinds)
             assertEquals(listOf("Timer/t"), popup.added)
+            // User 2026-12-12: an element of another kind chosen there, the step's own row is red, and does nothing.
+            val change = popups.requests.single().embedded.onConfigChange
+            onEdt { change(popup.copy(added = listOf("Timer/t", "Task/a"))) }
+            frames()
+            val warning = node("not a timer: Garden").boundsInWindow.center.y
+            assertTrue(kotlin.math.abs(warning - node("+1 min").boundsInWindow.center.y) < 20f, "said on the step's row: ${texts()}")
+            click("+1 min")
+            assertEquals(1, written.size, "nothing done while red")
         }
     }
 
@@ -186,6 +198,30 @@ class ElementSelectorSceneTest {
             click(SearchDomain.ON_OTHERS_HIDE_LABEL)
             assertTrue(SearchDomain.SELECTOR_ROW_TITLE !in texts(), "hidden again: ${texts()}")
         }
+    }
+
+    /** User 2026-12-12: goals that do not add up turn their action's row red, as any red row. */
+    @Test
+    fun incoherent_goals_turn_their_action_s_row_red() {
+        var s = SchedulerState.empty().copy(sleep = null)
+        fun id(title: String) = s.tasks.values.first { it.title == title }.id
+        s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds.last(), "P"))
+        for (title in listOf("A", "B")) {
+            s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.tasks[id("P")]!!.childListId!!]!!.cellIds.last(), title))
+        }
+        val goals = listOf("A", "B").map { PresenceEvolution("e" + it, listOf(id(it)), null, 1, emptyList(), "0.7") }
+        fun shown(state: SchedulerState): List<String> {
+            val key = SearchDomain.taskKey(id("A"))
+            val base = SearchDomain.Config(kinds = setOf(Kind.Task), added = listOf(key), actionsExpanded = true, actionSearch = "presence ratio target")
+            val added = SearchDomain.resolve(state, listOf(key), { emptyMap() })
+            val sections = SearchDomain.actionsFor(SearchDomain.addedActions("", Kind.entries.toSet(), SearchDomain.actionKindsOf(added)), added)
+            val opened = withActionRowOpen(base, sections, added, SearchDomain.AddedAction.TaskPresenceFormula)
+            return inScene(1600, 1600, searchWindow(state, opened, {}) { _, _ -> }) { texts() }
+        }
+        val red = shown(SchedulerReducer.reduce(s, SchedulerIntent.SetPresenceEvolutions(goals)))
+        assertEquals(1, red.count { "add up to 140" in it }, "said on the row, once: $red")
+        val fine = shown(SchedulerReducer.reduce(s, SchedulerIntent.SetPresenceEvolutions(goals.map { it.copy(formula = "0.5") })))
+        assertTrue(fine.none { "add up to" in it }, "coherent, no red: $fine")
     }
 
     @Test
