@@ -31,6 +31,8 @@ import org.example.project.scheduler.model.TimerEntry
 import org.example.project.scheduler.state.SchedulerState
 import org.example.project.ui.AddedActionHandlers
 import org.example.project.ui.ArrowSearches
+import org.example.project.ui.ListPart
+import org.example.project.ui.ListPartKey
 import org.example.project.ui.LocalArrowOwner
 import org.example.project.ui.LocalArrowRoot
 import org.example.project.ui.LocalArrowSearches
@@ -46,7 +48,10 @@ import org.example.project.ui.SearchWindow
  */
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 class RowPointsAndBarInEditModeTest {
-    private val state = SchedulerState.empty().copy(timers = listOf(TimerEntry(id = "t", label = "tea")))
+    private val state = SchedulerState.empty().copy(
+        timers = listOf(TimerEntry(id = "t", label = "tea")),
+        mdElements = listOf(org.example.project.scheduler.domain.MdElement(id = "m", text = "note\n\nthe note's words")),
+    )
 
     private class Scene(val scene: ImageComposeScene) {
         var time = 0L
@@ -116,6 +121,31 @@ class RowPointsAndBarInEditModeTest {
             }
             press(node("Remove from list").boundsInWindow.center)
             assertTrue(title !in texts(), "taken off the list: ${texts()}")
+        }
+    }
+
+    /**
+     * User 2026-12-13: *"'> Text' shows the text content of a md file not in a row child to 'v Text', but inside the same row"*:
+     * the text is in a row of its own, under the action's row, which keeps its one line.
+     */
+    @Test
+    fun an_md_element_s_text_is_in_a_row_under_text() {
+        inScene(window(SearchDomain.Config(kinds = setOf(Kind.Md), added = listOf("Md/m"), actionsExpanded = true, pinWhen = emptyList()))) {
+            fun rowOf(n: SemanticsNode): SemanticsNode =
+                generateSequence(n) { it.parent }.first { it.config.getOrNull(ListPartKey) == ListPart.Row }
+            fun editor() = nodes().firstOrNull { n ->
+                listOfNotNull(n.config.getOrNull(SemanticsProperties.EditableText)?.text).plus(n.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text })
+                    .any { "the note's words" in it }
+            }
+            assertEquals(null, editor()?.boundsInWindow, "closed")
+            val title = node("Text").boundsInWindow
+            val closedHeight = rowOf(node("Text")).boundsInWindow.height
+            press(nodes().filter { n -> n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "▸" } }
+                .map { it.boundsInWindow }.filter { abs(it.center.y - title.center.y) < 12f && it.center.x < title.center.x }.maxBy { it.center.x }.center)
+            val text = rowOf(node("Text")).boundsInWindow
+            val words = rowOf(assertNotNull(editor(), "its text shows: ${texts()}")).boundsInWindow
+            assertEquals(closedHeight, text.height, "\"Text\" keeps its one line")
+            assertTrue(words.top >= text.bottom && words.left > text.left, "a row under it, one level in: $words, $text")
         }
     }
 

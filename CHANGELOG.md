@@ -7,6 +7,16 @@ Newest first within each section.
 
 ---
 
+### What an arrow opens is rows under its row, for every action — 2026-12-13
+
+User: *"the row I see right after, '> Text', shows the text content of a md file not in a row child to 'v Text', but inside
+the same row. This means that you didn't really fix the issue."* The entry below had fixed "Open or remove from the list"
+alone. Now every open action's controls are a child row of it (`SearchDomain.SubRow.body`, `bodyRowOf`): no title, no arrow,
+one level in, and the action's row keeps its one line; a row listed under an action that has controls and an arrow (a weight
+table's chart) the same. No action draws its controls by another way. Guards: `ItemResultRow` tells `UiContract` of a row
+with an arrow drawing what it opens in itself, which fails every scene test; `EverythingInRowsTest` (every action of a
+timer, a chrono, an alarm and the calendar open); `RowPointsAndBarInEditModeTest` (an md element's "Text"). Client rebuild only.
+
 ### Recorded actions shown by default; a B is a point; two child rows; a summoned window's bar in edit mode — 2026-12-12
 
 User: *"The calendar should show the action points by default. “every element’s value” or “on other elements” should be

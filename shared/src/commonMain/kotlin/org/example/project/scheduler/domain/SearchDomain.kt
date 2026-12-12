@@ -9742,6 +9742,12 @@ object SearchDomain {
         val inline: Boolean = false,
         /** User 2026-12-09: closed until opened — a pair of "every element's value" (*"they must not be expanded by default"*). */
         val closedByDefault: Boolean = false,
+        /**
+         * User 2026-12-13 (*"shows the text content of a md file not in a row child to 'v Text', but inside the same row"*):
+         * **the child row an open row's controls are** — its controls alone, no title, no arrow. What an arrow opens is
+         * always rows under its row, never the row grown.
+         */
+        val body: Boolean = false,
     )
 
     /**

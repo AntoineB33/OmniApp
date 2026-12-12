@@ -660,7 +660,14 @@ private fun AddedActionList(
     }
     // What an open action lists under it, and a row's warning: drawn by the section, laid in the source's rows.
     val source = base.decorated { all ->
-        all.flatMap { row -> listOf(warnings[row.id]?.let { row.copy(warning = it, warningInfo = warningInfos[row.id]) } ?: row) + subSpecs[row.id]?.let { subRowsOf(row, it, closedParts, subContents, subLeadings, subTrailings) }.orEmpty() }
+        all.flatMap { row -> listOf(warnings[row.id]?.let { row.copy(warning = it, warningInfo = warningInfos[row.id]) } ?: row) +
+            // User 2026-12-13: every open action's controls are a child row of it ([SearchDomain.SubRow.body]), the rest after.
+            (if (!row.open || row.sub != null || row.action == null || row.action in SUB_ROW_ACTIONS) emptyList()
+            else listOf(bodyRowOf(row, subContents) {
+                // User 2026-12-10: a row whose B is shown acts on its selector's elements; red, on none.
+                if (row.id in blocked) NoteText("Nothing is done while this row is red.")
+                else editor(row, actingMembers[row.id] ?: row.group.members, row.id)
+            })) + subSpecs[row.id]?.let { subRowsOf(row, it, closedParts, subContents, subLeadings, subTrailings) }.orEmpty() }
     }
     val rows = source.rows
     // Anomaly 2026-11-27 (*"right-clicking … 'Contexts and states' doesn't show available deep copy"*): a row with rows under
@@ -788,11 +795,7 @@ private fun AddedActionList(
             actionRows = ActionSearchRows(
                 source = source,
                 onToggle = toggle,
-                // User 2026-12-10: a row whose B is shown acts on its selector's elements; red, on none.
-                content = { row ->
-                    if (row.id in blocked) NoteText("Nothing is done while this row is red.")
-                    else editor(row, actingMembers[row.id] ?: row.group.members, row.id)
-                },
+                content = { row -> subContents[row.id]?.invoke() },
                 // User rule 2026-10-08: while the lateral menu is being customized, a right-click on an action offers "add in
                 // the left-side menu" — the action, with the elements it acts on here ([AddableAction]).
                 wrap = { row, draw ->
@@ -1067,6 +1070,22 @@ internal val SUB_ROW_ACTIONS: Set<SearchDomain.AddedAction> = setOf(
 )
 
 /**
+ * User 2026-12-13: **the controls an open row [parent] shows, as a child row of it** ([SearchDomain.SubRow.body]), what it
+ * draws put in [contents] — the one way an arrow of the section shows controls.
+ */
+internal fun bodyRowOf(
+    parent: SearchDomain.ActionListRow,
+    contents: MutableMap<String, @Composable () -> Unit>,
+    content: @Composable () -> Unit,
+): SearchDomain.ActionListRow {
+    val id = parent.id + "/body"
+    contents[id] = content
+    return SearchDomain.ActionListRow(
+        id, id, parent.title, "", parent.depth + 1, open = false, parent.group, null, SearchDomain.SubRow(hasContent = true, body = true),
+    )
+}
+
+/**
  * **[specs] as rows of the actions section** under [parent]: each a row one level deeper, its id the parent's and its
  * keys', open but where [closed] holds it, its children listed while it is open; what each draws under it put in
  * [contents] by its id.
@@ -1090,10 +1109,14 @@ internal fun subRowsOf(
                 SearchDomain.SubRow(hasContent = spec.content != null, inline = spec.inline, closedByDefault = spec.closedByDefault),
                 warning = spec.warning, warningInfo = spec.warningInfo, names = spec.names,
             )
-            spec.content?.let { contents[id] = it }
             spec.leading?.let { leadings[id] = it }
             spec.trailing?.let { trailings[id] = it }
-            if (open) walk(id, spec.children, depth + 1)
+            val content = spec.content
+            if (content != null && spec.inline) contents[id] = content
+            if (open) {
+                if (content != null && !spec.inline) out += bodyRowOf(out.last(), contents, content)
+                walk(id, spec.children, depth + 1)
+            }
         }
     }
     walk(parent.id + "/sub", specs, parent.depth + 1)

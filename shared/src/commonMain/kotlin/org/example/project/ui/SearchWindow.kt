@@ -1171,7 +1171,9 @@ fun SearchWindow(
      */
     fun walkOutOf(index: Int, step: Int) {
         if (step < 0) {
-            selectRow(index)
+            // Out of a tree an open action draws in its child row: to the action's row, right above it.
+            val body = (results.getOrNull(index) as? SearchDomain.ItemResult)?.let { actionRows?.byKey?.get(it.id) }?.sub?.body == true
+            selectRow(if (body && index > 0) index - 1 else index)
             return
         }
         val order = shownRowOrder(state, results, visibleExpandedElements, windows, schedulerRuns, claudeLogs, typeRows)
@@ -1960,14 +1962,13 @@ fun SearchWindow(
                                     actionRows?.byKey?.get(id)?.depth ?: menuList?.byKey?.get(id)?.depth
                                 },
                                 // docs/general.md: rows shown beneath an expanded row count as rows; an open action's
-                                // fields are its own row's (a tall row), save the "Children" action's trees.
+                                // controls are a row one level under it ([SearchDomain.SubRow.body]), pinned by depth.
                                 holdsRows = { i ->
                                     when (val row = results.getOrNull(i)) {
                                         is SearchDomain.TaskResult -> config.showExpandedChildren && row.taskId in expandedTasks && row.taskId != resultNestedPin
                                         is SearchDomain.ItemResult ->
-                                            actionRows?.byKey?.get(row.id)?.let { it.open && it.action == SearchDomain.AddedAction.TaskChildren }
-                                                // An element opened by its arrow, its children under it (anomaly 2026-11-16, the same rule).
-                                                ?: (actionRows == null && RESULT_SURFACE + resultKey(row) in visibleExpandedElements)
+                                            // An element opened by its arrow, its children under it (anomaly 2026-11-16, the same rule).
+                                            actionRows == null && RESULT_SURFACE + resultKey(row) in visibleExpandedElements
                                         else -> false
                                     }
                                 },
@@ -2163,7 +2164,10 @@ fun SearchWindow(
                                             return@onPreviewKeyEvent true
                                         }
                                         // The same walk into the trees an open action's content draws (its "Children").
+                                        // The trees stand in the action's child row ([SearchDomain.SubRow.body]): ↓ onto that
+                                        // row goes into them at once.
                                         val intoContent = into?.let { contentWalks[resultKeys.getOrNull(it.index)] }
+                                            ?: target?.takeIf { down && it.child == null }?.let { contentWalks[resultKeys.getOrNull(it.index)] }
                                         if (intoContent != null && intoContent.enterAt(if (down) 1 else -1)) {
                                             // The tree's cell is the one selection shown now: this list's rows show none,
                                             // as after a press on that cell, until the walk comes back to one.
@@ -2276,6 +2280,7 @@ fun SearchWindow(
                             val actionRow = actionRows?.let { given -> (result as? SearchDomain.ItemResult)?.let { given.byKey[it.id] } }
                             if (actionRows != null && actionRow != null && result is SearchDomain.ItemResult) {
                                 val inlineRow = actionRow.sub?.inline == true
+                                val bodyRow = actionRow.sub?.body == true
                                 actionRows.wrap(actionRow) {
                                     Column(Modifier.fillMaxWidth().outsidePressPart(resultRows)) {
                                         ItemResultRow(
@@ -2339,11 +2344,11 @@ fun SearchWindow(
                                             } else actionRows.trailingOf(actionRow),
                                             trailingFills = inlineRow,
                                             showArrow = !inlineRow,
+                                            showLine = !bodyRow,
                                             leading = actionRows.leadingOf(actionRow),
-                                            // An open action's controls — and a row's under an action that draws some (user rule
-                                            // 2026-11-26). Anomaly 2026-12-10 (*"Everything must be in rows"*): IN the row, which
-                                            // grows to hold them ([ItemResultRow]'s `under`) — a press between them is the row's.
-                                            under = if (actionRow.open && (actionRow.action != null || actionRow.sub?.hasContent == true) && !inlineRow) { {
+                                            // An open row's controls are a child row of it, which draws them alone (user
+                                            // 2026-12-13, [SearchDomain.SubRow.body]): a press between them is that row's.
+                                            under = if (bodyRow) { {
                                                 val walk = remember { RowContentWalk() }
                                                 walk.out = { step -> walkOutOf(index, step) }
                                                 val walkKey = resultKeys.getOrNull(index)
@@ -5392,9 +5397,11 @@ internal fun ItemResultRow(
     namePath: String? = null,
     /** False: no kind section — its list is of one kind its owner names (the ▾ tree's search configurations). */
     kindShown: Boolean = true,
+    /** False: no line of its own — [under] is all the row draws ([SearchDomain.SubRow.body]). */
+    showLine: Boolean = true,
     /**
      * Anomaly 2026-12-10 (*"Under the row 'v Open or remove from the list', there is something that is not a row … Everything
-     * must be in rows"*): what the row holds under its line — an open action's controls. Drawn INSIDE the row (docs/general.md:
+     * must be in rows"*): what the row holds under its line — a window's fields, a body row's controls. Drawn INSIDE the row (docs/general.md:
      * *"A row can vary in height, from standard row height to higher"*), so a press between its controls is the row's.
      */
     under: (@Composable () -> Unit)? = null,
@@ -5408,6 +5415,11 @@ internal fun ItemResultRow(
     val currentOnSelect by rememberUpdatedState(onSelect)
     val currentOnSecondarySelect by rememberUpdatedState(onSecondarySelect)
     val currentOnDoubleClick by rememberUpdatedState(onDoubleClick)
+    // User 2026-12-13: what a row's arrow opens is rows under it, never controls in the row itself — every scene test fails on
+    // one that does ([UiContract]).
+    if (under != null && showLine && showArrow && item.kind != SearchDomain.Kind.Creation && !SearchDomain.isPickedRow(item.kind)) {
+        UiContract.report("row \"${item.name}\" has an arrow and draws what it opens inside itself, not in a row under it")
+    }
     // User 2026-12-09: a red row explains itself in an info bubble, wherever the pointer rests on it.
     InfoHint(text = warningInfo) {
     Box(
@@ -5440,7 +5452,7 @@ internal fun ItemResultRow(
         contentAlignment = Alignment.CenterStart,
     ) {
         Column(Modifier.fillMaxWidth()) {
-        Row(
+        if (showLine) Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(RESULT_ROW_GAP),
@@ -5577,7 +5589,7 @@ internal fun ItemResultRow(
                 }
             }
         }
-        if (under != null) Box(Modifier.fillMaxWidth().padding(start = NESTING_STEP, bottom = 4.dp)) { under() }
+        if (under != null) Box(Modifier.fillMaxWidth().padding(start = if (showLine) NESTING_STEP else 0.dp, bottom = 4.dp)) { under() }
         }
         // User rule 2026-11-12: the menu is a Search window of its entries.
         // EVERY row adds (user rule 2026-10-03): this Search window is every element's own window (2026-10-01), so "add" and

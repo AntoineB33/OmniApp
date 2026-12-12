@@ -1532,6 +1532,9 @@ suggestions before it was ever entered.
   - **A group is a set of added elements and the actions drawn over THAT set** — the editors are the same ones, handed
     the group's members as their added elements, so nothing is drawn by a second implementation. An action added to
     the lateral menu from a group carries that group's elements.
+  - **What a row's arrow opens is ROWS UNDER IT, never controls in the row itself** (user 2026-12-13; docs/general.md): an
+    open action's controls are its child row (`SubRow.body`, `bodyRowOf`), drawn alone; a new action gets it with no code
+    of its own. `UiContract` reports a row that breaks it.
   - **EVERY group of elements opens with ONE micro group holding "Open all" and "Remove from list"** (user rule
     2026-10-13: *"Both 'Open all' and 'Remove from list' buttons must be in the first micro group of each macro
     group"*; `AddedAction.OpenEach`, titled "Open or remove from the list"). Both act on the group's own elements

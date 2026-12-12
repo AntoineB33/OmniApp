@@ -299,6 +299,8 @@ class ParentsActionTest {
                 scrollTo("Parents", parentsRows)
                 assertTrue(texts().count { it == "Parents" } > parentsRows, "the group opened: ${texts()}")
                 openLast("Parents")
+                // Its field is a row under it (user 2026-12-13), below the short pop-up's edge until scrolled to.
+                scrollTo("list of parents", 1)
                 assertTrue(texts().count { it == "list of parents" } >= 2, "the nested field shows: ${texts()}")
                 // Brought fully into the short pop-up's view: a press must land on it, not past the pop-up's edge.
                 repeat(4) {

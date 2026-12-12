@@ -77,7 +77,7 @@ class EverythingInRowsTest {
     }
 
     /** What a scan saw: every text, and what broke a rule, over every page of the actions section. */
-    private class Scan(val texts: MutableSet<String> = LinkedHashSet(), val outside: MutableSet<String> = LinkedHashSet(), val squished: MutableSet<String> = LinkedHashSet(), var rows: Int = 0)
+    private class Scan(val texts: MutableSet<String> = LinkedHashSet(), val outside: MutableSet<String> = LinkedHashSet(), val squished: MutableSet<String> = LinkedHashSet(), val inOpened: MutableSet<String> = LinkedHashSet(), var rows: Int = 0)
 
     /**
      * The window drawn at [width] x [height] and read live — a layout read after the scene is closed is empty — then its
@@ -138,6 +138,7 @@ class EverythingInRowsTest {
                     seen.rows += nodes.count { it.config.getOrNull(ListPartKey) == ListPart.Row }
                     seen.outside += outsideRows(nodes)
                     seen.squished += squished(nodes)
+                    seen.inOpened += insideOpenedRows(nodes)
                 }
                 var atEnd = true
                 // The actions section's own list: the scrollable one holding its first row.
@@ -199,6 +200,19 @@ class EverythingInRowsTest {
             false
         }.map { it.label() }
 
+    /** User 2026-12-13: the controls an opened row (its arrow ▾) holds below its own line: they belong in rows under it. */
+    private fun insideOpenedRows(nodes: List<SemanticsNode>): List<String> =
+        nodes.filter { it.config.getOrNull(ListPartKey) == ListPart.Row }.flatMap { row ->
+            fun under(n: SemanticsNode): List<SemanticsNode> = n.children.flatMap { listOf(it) + under(it) }
+            val inside = under(row)
+            val arrow = inside.firstOrNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "▾" } == true }
+                ?: return@flatMap emptyList()
+            inside.filter {
+                (it.config.getOrNull(SemanticsActions.OnClick) != null || it.config.getOrNull(SemanticsProperties.EditableText) != null) &&
+                    it.positionInRoot.y > arrow.positionInRoot.y + arrow.size.height
+            }.map { it.label() }
+        }
+
     /** Texts broken inside a word: squished below the width of a word ([TextLayoutResult]'s lines). */
     private fun squished(nodes: List<SemanticsNode>): List<String> =
         nodes.mapNotNull { node ->
@@ -223,6 +237,7 @@ class EverythingInRowsTest {
             for (expected in listOf("Open all", "Remove from list", "Countdown", "Start", "Elapsed", "Would end", "CALENDAR Grid", "calendar button")) {
                 assertTrue(expected in seen.texts, "\"$expected\" is drawn at $width px: ${seen.texts}")
             }
+            assertTrue(seen.inOpened.isEmpty(), "at $width px, drawn inside an opened row, not in a row under it: ${seen.inOpened}")
             assertTrue(seen.outside.isEmpty(), "at $width px, drawn in a list outside every row: ${seen.outside}")
         }
     }
