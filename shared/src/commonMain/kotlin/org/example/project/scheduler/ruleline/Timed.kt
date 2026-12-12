@@ -2468,15 +2468,34 @@ fun refusal(rules: TimedRules): String? {
     return null
 }
 
-/** The line `start:` gives (R45), user edits or not. */
-fun startLine(rules: TimedRules): TimedLine {
-    val items = ArrayList<TimedItem>()
-    for ((kind, where, _) in rules.start) {
-        val iv = Interval.parse(where.replace("+∞", "inf").replace("-∞", "-inf").replace("∞", "inf"))
-        items.add(TimedItem(kind, iv.lo, if (iv.hi.isFinite) iv.hi + Pos.EPS else iv.hi, Rational.of(100)))
+/**
+ * The line `start:` gives (R45), user edits or not. [intervals]: the "periodic intervals" the user gives, by name (none
+ * given: none on the line). What is placed "where possible" comes last, only where nothing the others bring with them
+ * refuses it (`"sleep" → no "exhausting the eyes"`, and the hour before bed the night brings).
+ */
+fun startLine(rules: TimedRules, intervals: Map<String, IntervalSet> = emptyMap()): TimedLine {
+    val hundred = Rational.of(100)
+    val named = rules.given.filter { it.second == "periodic intervals" }.map { it.first }
+    fun where(text: String): IntervalSet {
+        if (text in named) return intervals[text] ?: IntervalSet.EMPTY
+        val iv = Interval.parse(text.replace("+∞", "inf").replace("-∞", "-inf").replace("∞", "inf"))
+        return IntervalSet.of(iv)
     }
-    return lineOf(items)
+    fun items(kind: String, on: IntervalSet) = on.intervals.map { TimedItem(kind, it.lo, if (it.hi.isFinite && it.hiClosed) it.hi + Pos.EPS else it.hi, hundred) }
+    val (possible, plain) = rules.start.partition { it.second.endsWith(WHERE_POSSIBLE) }
+    val placed = plain.flatMap { (kind, text, _) -> items(kind, where(text)) }
+    if (possible.isEmpty()) return lineOf(placed)
+    val still = TimedRules(rules.rules.filter { !it.scheduling }, rules.durations)
+    val line = evaluateTimed(still, lineOf(placed)).line
+    return lineOf(placed + possible.flatMap { (kind, text, _) ->
+        val refused = rules.rules.filter { r -> r.mode == null && r.windows.isEmpty() && placedKinds(r.rhs).any { it.first == kind && it.second.sign == 0 } }
+            .mapNotNull { (it.base as? Atom)?.kind }
+            .fold(IntervalSet.EMPTY) { acc, k -> line[k].orEmpty().filter { it.key.sign > 0 }.values.fold(acc) { a, b -> a or b } }
+        items(kind, where(text.removeSuffix(WHERE_POSSIBLE).trim()) - refused)
+    })
 }
+
+private const val WHERE_POSSIBLE = "where possible"
 
 fun showLine(vals: TimedLine): List<String> =
     vals.keys.sorted().flatMap { k -> vals.getValue(k).entries.sortedBy { it.key }.filter { it.value.isNotEmpty() }.map { (v, s) -> "${showKind(k)} $v%: $s" } }

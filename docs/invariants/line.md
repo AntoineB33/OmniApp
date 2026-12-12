@@ -57,8 +57,8 @@ generator's inputs, the generator, the two schedulers and the simulation); the f
 - `docs/scheduler/default_scheduler_rules.md` is read by `parseDocument` (durations, placement restrictions, R1–R7;
   an "(examples)" section is skipped). Editing that file means regenerating `timed-rules-golden.json`
   (`python -I scripts/ruleline-golden.py --timed`), which keeps the old file and says "NOT WRITTEN" while the
-  document holds a rule `timed.py` does not read; `TimedRulesGoldenTest.theDocumentAsItIsNowReads` checks that the
-  current file's R1–R7 (`ruleTexts`) still read as the golden's. The generator stores the document with the rule
+  document holds a rule `timed.py` does not read. Since the user rewrote the rules (2026-12-12) the golden keeps the
+  former document, as a test of the reader only; `FormalRulesTest` reads the file as it is. The generator stores the document with the rule
   blocks after R7 left out (`_first_rules`): (R8)–(R9) are examples.
 - The formal syntax since 2026-12-04 (`parseFormal`, `parse_formal`): a line `chip` names the anchor `now`;
   `E just before x` is read in a condition as `E at x − ε`; `end of "K" at x` on a right side places `"K" 0% at x + ε`;

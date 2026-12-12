@@ -7,7 +7,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -20,6 +19,10 @@ import kotlin.test.assertTrue
  *
  * Regenerate after a change to the reference or to the default rules: `python -I scripts/ruleline-golden.py --timed`
  * (or the whole script).
+ *
+ * The golden keeps the document as it was before 2026-12-12 ("no screen", the two devices' elements): it tests the
+ * reader. That the file as it is now still read as the golden's is no longer checked, the user having rewritten the rules
+ * ("exhausting the eyes", "user action"); `FormalRulesTest` reads the file itself.
  */
 class TimedRulesGoldenTest {
 
@@ -139,13 +142,5 @@ class TimedRulesGoldenTest {
             val expected: Any = if (exp is JsonPrimitive) exp.content else exp.jsonObject.mapValues { (_, v) -> strs(v) }
             assertEquals(expected, got, "case $n: $c")
         }
-    }
-
-    /** The file as it is now (the golden holds the text it was made from) reads as the golden's does. */
-    @Test
-    fun theDocumentAsItIsNowReads() {
-        val f = listOf("../docs/scheduler/default_scheduler_rules.md", "docs/scheduler/default_scheduler_rules.md").map { File(it) }.firstOrNull { it.exists() }
-            ?: error("docs/scheduler/default_scheduler_rules.md not found from ${File(".").absolutePath}")
-        assertEquals(default.rules.map { it.toString() }, parseFormal(f.readText()).rules.map { it.toString() })
     }
 }

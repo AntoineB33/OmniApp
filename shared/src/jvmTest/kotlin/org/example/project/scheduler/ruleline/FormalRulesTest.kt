@@ -123,6 +123,23 @@ class FormalRulesTest {
         assertEquals(true, refusal(parseFormal("- mode 1 → \"D\"\n- \"D\" → no \"D\"\n")) != null, "impossible in mode 1")
     }
 
+    private val defaultRules: TimedRules by lazy {
+        val repo = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "docs/scheduler").isDirectory }
+        parseFormal(java.io.File(repo, "docs/scheduler/default_scheduler_rules.md").readText())
+    }
+
+    /** `start:` of the default rules: the nights given, the hour before each kept free, "exhausting the eyes" elsewhere. */
+    @Test
+    fun the_first_startup_exhausts_the_eyes_outside_the_nights_and_the_hour_before() {
+        val h = 3_600L
+        val night = IntervalSet.of(Interval.make(Pos.of(22 * h), Pos.of(30 * h), true, false)!!)
+        val line = startLine(defaultRules, mapOf("Nights" to night))
+        fun on(kind: String) = line[kind].orEmpty().values.fold(IntervalSet.EMPTY) { a, b -> a or b }.toString()
+        assertEquals("[79200, 108000)", on("sleep"))
+        assertEquals("(-inf, 75600) U [108000, +inf)", on("exhausting the eyes"))
+        assertEquals("(-inf, +inf)", on("inactivity"))
+    }
+
     /** The default rules, as the document holds them, are accepted. */
     @Test
     fun the_default_rules_are_accepted() {

@@ -33,7 +33,7 @@ Examples:
 - A or B → C 100% 2 units on the right of l or D 100% 3 units on the left
 
 Formal syntax of a set of rules (E is an element or a boolean expression of elements):
-- An element type is written between quotation marks, a name given by "N = E" or "given:" without them: `no "no screen"` is "no screen" 0%.
+- An element type is written between quotation marks, a name given by "N = E" or "given:" without them: `no "exhausting the eyes"` is "exhausting the eyes" 0%.
 - "N = E" names E. An element without a percentage is >0% in a boolean expression and 100% on a right side. "no E" is E 0%, and not E when E is an expression of elements.
 - "A ↔ B" is the two rules "A → B" and "B → A".
 - Positions are written with p, l, durations and ±∞; ±∞ plus or minus a duration is ±∞. ±∞ is not a position of the line: written as a position, it stands for that end of the line, and what is placed there is placed at infinity. "E at x" is E at the position x, "E on I" is E at every position of the interval I, "no E on I" is E at no position of I, "E just before x" is met if E is at every position of some interval (y, x) with y < x. "E from x" is E at x and not E just before x.
@@ -118,6 +118,7 @@ To not hit memory limits, information gets deteriorated or removed, starting fro
 
 
 Each device recorded to have been using this account is associated with a period, to show in the timeline which was unlocked and when.
+"user action" is at the now line chip if and only if the user is doing an action on a device logged in this account, or uses the "ping this time" button, which only places a "user action" at the current time.
 
 Delays in syncing between devices can modify data retroactively.
 Info is collected by the app as best as it can, within the limit of each platform.

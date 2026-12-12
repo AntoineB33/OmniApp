@@ -7,6 +7,14 @@ Newest first within each section.
 
 ---
 
+### The default rules read "exhausting the eyes" and "user action" — 2026-12-12
+
+The user rewrote the default rules (English draft); `default_scheduler_rules.md`, `scheduler_requirements.md` and
+`consequences.md` follow at the user's request. Documents only: the app still works by the former rules ("no screen",
+locked devices, "I'm away") until the plan of ADR 0018 § *2026-12-12 (later)* is done. `Timed.kt` reads the new startup
+line (`startLine`: given nights, "where possible"; `FormalRulesTest`). The test that the file reads as the golden's
+document is removed: the golden keeps the former text.
+
 ### The generated scripts, executed by the line engine, make the app's breaks — 2026-12-12
 
 Stage 2 of the generated script (ADR 0018 § *2026-12-12*). `ScriptShadowTest` runs the app's scripts through
