@@ -304,4 +304,8 @@ Plan, replacing stages (3)–(6) above:
 - **H. The script persisted, shown, and editable by the user** (*"changed only when the generator finds a new one or the
   user edits it"*); then any rule set through `RulesGenerator`.
 
-Open, before B and C: what a point between two actions is worth (see the question put to the user, 2026-12-12).
+Settled (user, 2026-12-12): an action is a point and nothing more. Between two actions the line is in the break, so a
+stretch worked through past a due break stays a break on the line, without "exhausting the eyes".
+
+Open: nothing in the rules keeps a generated script from removing the nights of the startup (not user edits, required by
+no rule, and "inactivity" comes first). Told to the user, who owns the draft; settle it before A.

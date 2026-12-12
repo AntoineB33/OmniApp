@@ -18,12 +18,12 @@ chip // the position of the "now line" chip when the rule is read
   "20s break" from t
 - (end of ("5min break" for ≥ 5min) or end of (Resting for ≥ 15min)) and no ("5min break" for ≥ 5min or Resting for ≥ 15min) on (p, p + 1h] →
   let t = first x ≥ p + 1h for "5min break" from x;
-  if Resting just before t then
-    let u = first x ≥ l(Resting, t) for "5min break" from x;
-    if "15min break" at u then nothing
-    else if Resting just before u then "5min break" from u and no "5min break" at chip
-    else "5min break" from u
-  else "5min break" from t
+  let u = (if Resting just before t then first x ≥ l(Resting, t) for "5min break" from x else t);
+  if "15min break" at u then nothing
+  else if Resting just before u then
+    let v = first x ≥ u for "5min break" from x and no "5min break" at chip;
+    "5min break" from v and no "5min break" at chip
+  else "5min break" from u
 - end of (Resting for ≥ 15min) and no (Resting for ≥ 15min) on (p, p + 2h] →
   let t = first x ≥ p + 2h for "15min break" from x;
   if Resting just before t then
