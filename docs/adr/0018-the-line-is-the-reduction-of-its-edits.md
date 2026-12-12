@@ -327,3 +327,19 @@ rests and the user's refusals. `EyeBreaksTest`: 10,000 days lived through it, th
 change with B:** `stepScreenBreaks`, `replayScreenBreaks`, `breakMachineAt` and their readers on `EyeBreaks`; the record
 keeps the breaks lived and the actions, the next break's start being the one thing armed; `t_p` modes and the pose held
 at the line go; the fill puts no task needing the eyes under a break.
+
+**Stages B, C and E: done (2026-12-12).** `stepScreenBreaks`, `actScreenBreaks`, `replayScreenBreaks` and `breakMachineAt` run
+on `EyeBreaks`; `BreakMachine.State` keeps the breaks lived and the actions and arms the next start alone. The modes, the
+held poses, the retraction at a screen, the branch of runs held for it and the plan laid at a flip are gone, with their
+tests. Windows reports the time of the last input and Android the use of the phone (usage access, the user's choice over an
+accessibility service). Every judge of the drawn calendar is on `EyesRulesOracle`. Left, each needed before saying that
+`docs/scheduler/` is satisfied:
+
+- **User actions are not synced.** The requirements have one line per account; two devices may place breaks differently
+  until the points go by rows, within the server budget.
+- **On Android, a stretch the app was closed for** is walked without the actions of that stretch.
+- **A "no screen" or "inactivity" period the user draws is read as rest** (`PeriodKinds.coversNoScreen`): stage D renames it.
+- **The probability finder** (`scheduler_requirements.md`: it finds *"probability rules in the mode transitions pattern"*)
+  served the run asked after a mode change. No default rule reads a mode now, so nothing uses it; a user's mode rule could.
+- **`ruleline/` still knows the former breaks** (`ScreenBreaks`, the script language's break lines); the shadow test that
+  compared them is gone. The script's answer to an action is a rerun, not yet an instruction of its own: stage F.

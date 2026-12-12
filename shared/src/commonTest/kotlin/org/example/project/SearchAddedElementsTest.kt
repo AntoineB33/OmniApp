@@ -754,14 +754,14 @@ class SearchAddedElementsTest {
         assertEquals(setOf(night.id), SearchDomain.pickedBlocksFollowing(setOf(night.id), month, two))
         assertEquals(emptySet(), SearchDomain.pickedBlocksFollowing(emptySet(), month, afterDrag))
         // Anomaly 2026-10-11: "I still have the Sleep block starting today at 5:15, even though in the calendar it
-        // starts at now line." The calendar draws a night CUT where a line at a screen crossed it — through the very
+        // starts at now line." The calendar draws a night CUT where the user placed a task — through the very
         // funnel the display uses — and the block reads that span, not the schedule's.
         val line = night.startMillis + 3 * HOUR
         val drawnCut =
-            org.example.project.scheduler.domain.SchedulerDomain.retractOverAtScreenPast(
+            org.example.project.scheduler.domain.SchedulerDomain.giveWayToPlacedTasks(
                 org.example.project.scheduler.domain.SchedulerDomain.sleepPanels(schedule, from, from + 30 * day, TimeZone.UTC),
-                listOf(TaskTimeRange(night.startMillis - day, line)),
                 s.periodKindConfig,
+                placedTasks = listOf(TaskPanel("placed", TaskId("t"), "t", night.startMillis, line, pinned = true, pins = org.example.project.scheduler.model.PanelPins(existence = true))),
             ).filter { it.id == night.id }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
         assertEquals(TaskTimeRange(line, night.endMillis), SearchDomain.blockDrawnSpan(night, drawnCut))
         // Cut in two, it reads from the first piece to the last; nothing drawn of it, the rule's span stands (null).

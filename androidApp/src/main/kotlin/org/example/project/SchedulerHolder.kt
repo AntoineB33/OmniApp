@@ -97,6 +97,7 @@ object SchedulerHolder {
                 sleepGapStore = store as? DeviceSleepGapStore,
                 sleepScanCheckpoint = store as? SleepScanCheckpointStore,
                 declaredAwayStore = store as? DeclaredAwayStore,
+                lastActionBetween = { from, until -> org.example.project.scheduler.platform.lastUserActionMillis(from, until) },
                 frozenBreakStore = store as? org.example.project.scheduler.persistence.FrozenScreenBreakStore,
                 activeSessionStore = store as? ActiveSessionStore,
                 pauseCue = vm.pauseCue,

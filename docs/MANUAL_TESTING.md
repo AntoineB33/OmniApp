@@ -134,8 +134,7 @@ the desktop app signed in as account 1). Default dev run enables debug tooling (
         "then" has or / and / ( / ) / ⌫. A rule `sleep or <your kind>` → `before bed` hatches the zig-zags over
         both kinds' periods.
   - [ ] **Drawn "no screen" → layers (default rule):** add a "no screen" period on the calendar → both the `/` and
-        `\` layer hatches appear over it. Press "I'm away" over part of it first → no `/` (real computer) hatch
-        over the away spell, the dotted fake one stays. A 15-min break shows no layer hatch; a sleep window and its wind-down hour show both (solid ahead of the line; behind it, "not on a computer" over hours this computer was unlocked).
+        `\` layer hatches appear over it.. A 15-min break shows no layer hatch; a sleep window and its wind-down hour show both (solid ahead of the line; behind it, "not on a computer" over hours this computer was unlocked).
         Draw a "no screen" over an hour of the PAST this computer was unlocked for → there the computer band is the
         dotted "not on a computer" one (not a dotted `/` hatch); over any part it was locked, the solid `/`.
   - [ ] **Add a "no computer unlocked" period over a stretch you were REALLY at the machine for** (earlier
@@ -352,7 +351,7 @@ the desktop app signed in as account 1). Default dev run enables debug tooling (
 - [ ] **System-wide chords (Windows only, ADR 0011).** Open the lateral menu's **Keyboard shortcuts** window:
       the system-wide block must read *"Claimed exclusively"*. Then, with **another application focused**
       (a browser on a Google Doc is the case this was written for):
-  - [ ] `Ctrl+Shift+Alt+A` toggles "I'm away" / "I'm back" in OmniApp **and the focused application does
+  - [ ] `Ctrl+Shift+Alt+A` does "Ping this time" in OmniApp **and the focused application does
         nothing at all** (Docs must NOT open its comments pane — that regression is the whole point of the hook).
   - [ ] `Ctrl+Shift+Alt+E` starts the 20-second look-away (notification + voice cue), again with the focused
         application unaffected. Pressing it again mid-break restarts it.
@@ -392,19 +391,15 @@ the desktop app signed in as account 1). Default dev run enables debug tooling (
         says it worked).
   - [ ] The switch and the chord are one lever: flipping either moves the other, and the setting survives a
         relaunch and reaches a second device signed in to the same account.
-- [ ] **"I'm away" is turned off by an unlock (PRD §15).** Press **I'm away** (the button reads *I'm back*),
-      then lock the session (`Win+L`) — it must still read *I'm back* — and log back in: the button must be
-      back to **I'm away** within a moment, with no click, and `diagnostics.log` must show
-      `desktop session unlock` followed by `"I'm away" cleared: this device was unlocked`. Locking and
-      unlocking *without* having pressed the button must change nothing.
-- [ ] **"I'm away" does not silence the app; a lock does (PRD §15).** With the machine **unlocked**, press
-      **I'm away** and leave the app running: the ordinary notifications must keep arriving — wait for the
-      schedule to move to another task and check the **"Task to do now"** notification appears (the History
-      window's Notifications source lists it either way, so judge this on the OS notification itself, not on
-      the row). Then lock the session (`Win+L`) over the same kind of boundary: nothing must be shown at
-      the lock screen, and `diagnostics.log` must carry a `suppressed: device locked` line for it. Unlock:
-      the task the app could not announce must arrive within a tick, without the schedule having changed.
-      An **alarm** set to ring while the session is locked must still ring — that exception is deliberate.
+- [ ] **"Ping this time" places a point (PRD §15).** While a 5- or 15-minute break is running, press **Ping this time** →
+      the break starts again from now, at its full length, with no second announcement. Outside a break it changes nothing.
+- [ ] **Typing during a break does the same.** Let a break start and go on typing: the band stays one band and its end
+      keeps moving; after a 20 s break, "resume work" is heard only once the computer was left alone for all of it. On the phone, the
+      first launch asks for usage access; granted, using the phone during a break does the same there.
+- [ ] **A lock silences the app (PRD §15).** Lock the session (`Win+L`) over a task change: nothing must be shown at
+      the lock screen, and `diagnostics.log` must carry a `suppressed: device locked` line for it. Unlock: the task the
+      app could not announce must arrive within a tick, without the schedule having changed. An **alarm** set to ring
+      while the session is locked must still ring — that exception is deliberate.
 - [ ] **The History window's two filter fields (PRD §6).** Open **History**. The check box is clear, the
       **Window** field reads *All windows*, and the list holds only History Units. Rename a cell in the tree,
       then open **Categories** and add one there: each row must carry the window tag it was made in
@@ -549,24 +544,6 @@ rows, and re-derive right after each reconcile.
 - [ ] **Live tail.** Lock the desktop / walk away with the app open → the Inactivity band grows live
       behind the now-line (`live-inactivity-tail` note); come back → it stops growing and stays until a
       derive retires it.
-- [ ] **A declared absence hatches its layer (PRD §8).** With the machine **unlocked**, press **I'm away**
-      and leave it a couple of minutes → that stretch behind the now-line carries **both** oblique-line
-      layers (it is a mode-3 period, so it is a no-screen period), and the hover bubble names both.
-  - [ ] The lines of **this device's own** layer are **DOTTED** over that stretch — the machine was really
-        unlocked and only the button says otherwise. The peer layer's lines stay solid (a device nobody can
-        ask is assumed locked, not observed unlocked). The dots are not the blue outline in another guise:
-        the outline says a HAND placed a period (the away button places none at all), the dots say the lock
-        log DISAGREES — so a hand-drawn no-screen period over unlocked hours carries both marks, and this
-        stretch carries only the dots.
-  - [ ] **Let a real lock happen inside it.** Leave the button on and let the screen turn off / the machine
-        reach standby for a few minutes (on a Modern-Standby machine `Win+L` is what the power log records),
-        then unlock — which clears the button. Relaunch if the layer has not refreshed (the OS scan runs at
-        launch on a coarse bucket): the band is **one region** across the whole stretch, its span unchanged
-        and no panel displaced — but its lines go **solid** exactly where the lock was and dotted either
-        side of it, because over the lock nothing of the kind was unlocked and the hatch is a reading again.
-  - [ ] **The episode survives a restart** (schema v13). Press **I'm away**, wait a minute, press it again,
-        then close and relaunch the app: the stretch keeps its hatch and its dots. Before 2026-09-12 the
-        episodes lived in memory only and every restart erased them — a redeploy included.
 - [ ] **Peer coverage removes the band.** Desktop and phone signed into account 1, phone foregrounded
       while the desktop is closed → after each side has reconciled (make an edit on each, or press Sync to
       force it), the desktop-closed window shows **no** band (the phone covered it). A window where **both**
@@ -585,72 +562,22 @@ rows, and re-derive right after each reconcile.
 - [ ] **Freshly emptied account** (`account1-empty-and-open.bat`) shows the whole past as one Inactivity
       pause on first load — and **stays** that way (no phantom activity resurrected from an old install;
       `allowBackup=false` guards the Android side — `empty-account-whole-past-inactivity` note).
-- [ ] **Sleep-band carving.** Work through (or simulate, §16 time panel) a scheduled Sleep window on the
-      desktop → the "Sleep" band shows a gap over the active stretch, retracting live at the now-line.
-      The peer shows the same gap only after **both** sides have reconciled (any trigger; press Sync to
-      force it). Nights with no activity
-      evidence stay solid. Nothing is pushed by the carving itself (check §3a: zero writes).
+- [ ] **The Sleep band stays whole.** Work through a scheduled Sleep window on the desktop → the band is drawn whole, and
+      no task that needs the eyes is planned or recorded in it.
 
 ---
 
-## 4b. The two `t_p` modes — an owed POSE slides at the screen, happens when you leave
+## 4b. The three screen breaks
 
-The mode is two questions: **is any device of the account unlocked** (if so, mode 1), and where none is,
-**has one said "I'm away"** (mode 3 if so, mode 2 if not). The first is read off the same
-account-wide pause §4 draws as its Inactivity band — so the two can never disagree, and the band is how you
-read the mode off the screen. Enable the screen-break display switch in the calendar window first, and use a
-fast-break script (`*-fast-break*.bat`) so the bars fire in seconds rather than in hours.
+Use a fast-break script (`*-fast-break*.bat`) so they come in seconds, with the screen breaks shown on the calendar.
 
-- [ ] **Mode 1: the owed POSE parks at the now-line, and the line leaves TASK PANELS behind it.** Sit at the
-      unlocked desktop past a 5- or 15-minute pose's due → the band sits **on** the now-line and stays there as
-      the line advances (it never falls behind it). That is "you owe a break" as a period, not a hint. But the
-      stretch the line has swept while dragging it must be **solid task panels**: a dragged pose never happens,
-      so the plan runs straight through it (the requirements' *"creating task panels in its passing"*). A grey **"Inactivity" band growing behind the now-line** while the machine is unlocked is
-      the 2026-09-05 failure and means the drag has gone back to being an obstacle.
-- [ ] **The 20-second look-away is the exception: the line goes THROUGH it.** Sit at the unlocked desktop past
-      a look-away's due → the 20 s band stays exactly where it fell due, the now-line crosses it over about
-      twenty seconds (nothing is scheduled under it while it does), and it is then **behind** the line. It must
-      never park on the line, and it must never be the half-open form that starts one millisecond after it.
-- [ ] **…and it stays on the calendar afterwards.** Scroll back over the stretch you just worked through → the
-      20 s bands you crossed are still drawn where they happened, while the stretch holds task panels and **no
-      pose** (a pose the line reached was pushed ahead of it and never happened).
-- [ ] **…unless "Look away now" moves it.** Press `Ctrl+Shift+Alt+E` less than twenty minutes after a crossed
-      look-away and let it complete → the conducted break is recorded where it happened and the 20-second bar
-      re-anchors off it, so what the bars draw over that stretch may change. That is the one everyday way a
-      crossed look-away moves.
-- [ ] **The cue still fires once, at the due.** Each break is still announced (notification + voice cue)
-      exactly once as the line reaches its slot — **not** repeatedly while the period is parked. Repeats here
-      mean something started keying on the drawn start instead of the due (the 2026-07-12 failure).
-- [ ] **Serving it clears it.** Use "Look away now" (`Ctrl+Shift+Alt+E`) and let it complete → the conducted
-      break is recorded as a real period where it happened, the 20-second bar re-arms from it, and the line is
-      free again. A 5- or 15-minute period is cleared only by an actual rest of that length.
-- [ ] **Modes 2 and 3: leaving makes the break happen, and the two place it identically.** Lock the machine
-      (mode 2) or press "I'm away" (`Ctrl+Shift+Alt+A`, mode 3) → the Inactivity band opens at the now-line,
-      the mode flips, the plan **re-plans once** (not per tick) and the periods sit where the bars put them
-      instead of on the line. Nothing about *where* the three fall may differ between the two.
-- [ ] **A break the line crossed while away STAYS in the past.** Let the line run past the end of a
-      20 s / 5 min / 15 min band while away → the band is still drawn where it happened, at its own length. It
-      must **not** be stretched forward to keep touching the now-line, and it must not vanish. What fills the
-      gap from its end to the line is an **Inactivity** period (vertical lines and its label; or **Sleep**,
-      if you are inside a §17 sleep window), crossed by **both** oblique layers — solid in mode 2 and in
-      mode 3 alike.
-- [ ] **A break falling due while you are already away is credited to the time you have been away.** Walk away,
-      then let a break fall due → it does not start at the now-line: it starts where the pause did, so it may
-      already be over by the time you look. (Before 2026-09-10 it was pushed to the end of the pause, which
-      while the pause is running IS the now-line — so it rode the line and never happened.)
-- [ ] **Mode 2 announces NOTHING; mode 3 does.** With the machine merely locked, a break that falls due must
-      raise **no** notification and **no** voice cue — it is placed and drawn silently. Press "I'm away" for
-      the same stretch and the break is announced again. Check the History window's **Notifications** source:
-      in mode 2 there must be no record either, the crossing being dropped rather than muted. The wind-down
-      cue is not a screen break and is unaffected.
-- [ ] **Unlocking returns to mode 1**, because the unlock clears "I'm away" (§15) and closes the pause. One
-      re-plan, then the owed pose is back on the line.
-- [ ] **The Sleep/Work toggle changes none of this.** Switching to Sleep with the machine unlocked must leave
-      the placement identical — it says the user has gone to bed, not that no screen is in use. (It was what
-      the mode was wrongly read from until 2026-08-28.)
-- [ ] **A peer keeps you in mode 1.** With the desktop locked and the phone foregrounded, once both sides
-      have reconciled the desktop's Inactivity band is removed over that stretch and the placement is mode 1
-      again. Staleness here is reconcile-bounded, exactly as in §4.
+- [ ] **They fall where they are drawn, locked or not.** Leave the computer alone, then lock it: no break ahead moves.
+- [ ] **No task that needs the eyes is under a break**, at a screen or away.
+- [ ] **Acting in a break starts it again** (§ *Ping this time* above), and every break after it moves.
+- [ ] **Each is announced once**, as it starts, and the 20 s one's "resume work" once, when it was really taken. With every device locked
+      nothing is announced.
+- [ ] **A break behind the now line stays** where it was drawn, after a restart too.
+- [ ] **"Look away now"** (`Ctrl+Shift+Alt+E`) is a 20 s break: the next one comes twenty minutes after its end.
 
 ---
 

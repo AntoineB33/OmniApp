@@ -85,8 +85,7 @@ criteria are one score, defined in `docs/scheduler_score.md`. `SchedulerDomain.f
   read the rules, set this new task starting at $now line$, and run the scheduler again."* Both come out of one
   ranking of first runs (`Evaluation`): `choose(refused = …)` and `alternativeTo(…)`. Do not let the two drift
   into two answers.
-- **Do not answer a sliding period by re-planning per tick.** A mode-1 drag moves the owed pose with the
-  line, and the rules under it were returned at the last rule change: the answer is the one rules-reading funnel
+- **Do not answer a break by re-planning per tick.** What a run gives up to one is read by the one rules-reading funnel
   (`SchedulerDomain.atLine`, its overload taking the breaks ahead of the line): a run does not hold where a break
   ahead **refuses** its task — not where one merely covers it. The break is a rule parameterized by the line
   (`]line, line + d]`), so it is read with the rules, wherever it stands when asked; the stretches the fill itself
@@ -113,7 +112,7 @@ criteria are one score, defined in `docs/scheduler_score.md`. `SchedulerDomain.f
   `ScheduleRulesOutputTest`; 2026-10-08, after an outside reader took the first wording for four violations of the
   requirements). The pieces are **sequential and never overlap** — the timeline cut at every edge of a run, of a
   break and of a change of alternative, the cuts the two cursors make; inside a break that refuses the run's task the
-  piece is the break alone. The head states the **line's** mode: mode 3 while it stands in a 20-second break, whichever
+  piece is the break alone. The head states the **line's** mode: "on a break" while it stands in a break, whichever
   at-screen mode the class is named by. Offsets are **floored on both sides** of the line, so twenty seconds read
   twenty. A title two named tasks share carries the task's id. It is a rendering: nothing the runtime reads.
 - **What ran is banked once a plan panel has ENDED or the tree changed** (the cursor's armed trigger, acted on by the
@@ -259,63 +258,17 @@ model exists to prevent.
   period of one written without it decoded as a block of **work**. A payload that predates the field decodes
   to blank and `restrictiveKind` heals it out of the flags exactly as before. It is in `schedulingSignature`
   too, in place of the two flags: read off those, re-kinding a period re-planned nothing.
-- **A MODE-1 LINE RETRACTS THE PERIOD THAT SAYS NOBODY IS AT A SCREEN** (`SchedulerDomain.retractedAtLineSpans`
-  / `retractAtLine`, gated by the one predicate `retractsAtLine`; read in `fillScheduleUninstrumented` and
-  nowhere else). Mode 1 is *a device of the account is unlocked*, and the requirements' clause is flat —
-  *"$now line$ must not be covered by the period 'no on-screen task'. This means that if it reaches one of
-  those periods, the passing of the $now line$ line creates task panels not covered by the period."* So a
-  covering period that **is or carries `no screen`** (`PeriodKindConfig.isOrImpliesNoScreen`) gives up
-  `[now, its end)`, and the plan may then put a task at the line: what is left covering it is a layer
-  period, whose default resilience is `1` and which prevents nobody.
-  - **Every period that IS or CARRIES `no screen` retracts** (`SchedulerDomain.retractsAtLine` →
-    `PeriodKindConfig.isOrImpliesNoScreen`, user rule 2026-10-01; `default_scheduler_rules.md` (R1)/(R2)): a drawn
-    `no screen` period, its companions, and the period that carries one — a `sleep` window, the `before bed` hour,
-    `inactivity` or an account kind once a rule gives it the companion. **No exception, the hour before bed included**
-    (user, 2026-11-30: the stretch of it spent at a screen does not keep its label; 2026-11-29 → 11-30 it stood at
-    the line). `docs/scheduler/consequences.md`'s *"bed time is in 10 minutes … the next 10 minutes are scheduled with
-    '1h before bed'"* is the band AHEAD of the line, which stands whole (]line; end]): a mode rule acts at the line
-    only. `SleepWindowNoIdlingTest.the_wind_down_hour_retracts_at_a_line_still_at_a_screen`. A period that carries `no
-    screen` cannot stand at the line without its no-screen period standing there too, so a user still at a screen when
-    sleep was scheduled retracts the WINDOW at the line, not only its companion. **A carrier gives way only where the line is IN it, and there only at the chip** (2026-12-11: *"A 'mode rule' … can add or remove elements only at the position of the chip"*, user 2026-10-01 *"retract to the now line"*; the rest of the night the line is in stands, its line covered by the mode-1 branch below, `NightTheLineIsInTest` — until then the plan worked through the whole rest of it)
-    (`startMillis <= now`): a night or a wind-down hour still ahead stays an obstacle in the plan, or every future
-    night would be planned as working time (the morning plan, the shares and `scheduleCycle` all built as if nobody
-    slept — `ScheduleCycleTest` caught it). **What a line reaching bedtime still at a
-    screen is on there is in the rules already** (user rule 2026-11-06, `SchedulerDomain.isLineBranch`,
-    `lineBranchPanels`): the mode-1 fill searches each carrier ahead once more from its start, and the one the line is in
-    from the line (2026-12-11) (the hour before bed and
-    the night as one), the carrier given up as
-    it is to a line inside it, the plan before it as its past — read back by `ScheduleFill.pastLookbackMillis` from the
-    carrier's OWN start, never from the line's, or every night re-replays the whole plan before it and a fill costs
-    O(nights × distance) (2026-11-12) — (the instant schedule's policy since 2026-11-18, the one a flip lays; the step-bounded passes before), and lays those runs held at
-    the line where the plan left nobody. They are never a seed, never published, never the plan a flip leaves — every
-    mode-1 fill makes them again, the one laid at a flip included — and nothing is drawn of them before the line gets
-    there. Account 3, 2026-11-06: without them the line walked into the wind-down hour at 00:07 with no run, nothing
-    re-plans on time passing, and the calendar drew Inactivity from 00:07 to 02:29. `SleepWindowNoIdlingTest`. Only the single-kind closure counts: a no-screen period a
-    two-kind rule brings retracts itself and neither cause. (2026-09-28 → 2026-10-01 only the companion lifted and
-    the window stayed over the line; before that `sleep` retracted on PRD §17's *"carved by activity"*.) The
-    predicate is deliberately **not** `coversNoScreen`, or a grey period the user drew would be pulled out from
-    under them.
-  - **Across a retracted span the rules hold the task AT THE LINE, and nothing is laid in the period ahead**
-    (`TaskPanel.heldAtLine`, user rule 2026-10-04: *"the task must be found by reading the set of rules, not by a
-    strategy of hiding a task behind a 'no screen' period"*). The requirements' own shape — *"if $now line$ mode = 1,
-    then … task B at $now line$"*: the search still runs across the span (it must name which task holds and until
-    when, and the fill runs at a rule change, not on time passing), but `fillSchedule` records on each run the
-    stretches of it that hold only AT THE LINE: the retracted spans from the line on, and — per task — what a break
-    the fill lays ahead refuses it. There the run's extent is the line's: absent before the line reaches the stretch,
-    up to the line while it is in it, whole once passed. ONE funnel reads that — `SchedulerDomain.atLine` — for what
-    is drawn and what the calendar locks on; the forward cursor (`RuleProgram`) reads the run whole, which is how the
-    line finds its task. **One run, not pieces**: cutting a run into panels wherever a period crosses it fragmented
-    the plan (a run through a 20 s look-away became three panels, and every count of runs moved);
-    `mergeSameTaskPanels` unions the stretches. Persisted locally with the plan (`PersistedPanel.heldAtLine`, absent
-    = none), derived like every auto panel. The display clip it replaced (`clipPlanForRetractedPeriod`, which cut a
-    full panel out of the drawing) is gone — do not put a display-side cut back. Behind the line the band is already
-    gone by §17's own carve, so band-hole and task panels coincide; ahead the band is whole and a lock flips the mode
-    with nothing to undo. `LineBoundRunTest`. **Neither away mode retracts anything**: their clause is the
-    opposite one (the line must BE covered), which is what `DynamicPeriods.awayCover` is for.
-  - **Every no-screen period is treated alike, companions included**: the line-bound runs are cut from the FILL's own
-    retracted spans, so the no-screen period a wind-down hour carries, or the one two declared layers make (neither
-    has a band), holds no laid task ahead either. A test that "a no-screen period keeps an on-screen task out" asks
-    what the rules give at the line (`drawnAt`, commonTest); one about what the line will be on asks the rules.
+- **No device moves a period, a plan or a record** (2026-12-12, `default_scheduler_rules.md` rewritten on "exhausting the
+  eyes"). A night, the hour before bed and a "no screen" period stand whole over a line at a screen: a task that needs
+  the eyes is neither planned, drawn nor recorded there, and outside them work is planned and recorded whether the
+  devices are locked or not. Gone with it: the mode-1 retraction, the branch of runs held for a line reaching bedtime at
+  a screen (`line/` panels, dropped by `decode`), the away cover, the policy laid at a flip and the run asked after it.
+  Do not bring one back: a device's state is an input of no default rule. `DevicesChangeNoPlanTest`.
+  - **A rule-laid period does give way to a task panel the USER placed** that refuses it (`giveWayToPlacedTasks`).
+  - **A run laid across a break that refuses its task stays ONE panel** (`TaskPanel.heldAtLine`): the fill records on it
+    the stretches a break ahead refuses, and ONE funnel reads them — `SchedulerDomain.atLine` — for what is drawn and
+    what the calendar locks on. Cutting the run into panels at every break fragmented the plan (a run through a 20 s
+    look-away became three). Derived like every auto panel, persisted locally with the plan.
 - **The period before bed is as long as the schedule says, and is TITLED "No screen before bed"** (user rule
   2026-10-09; `SleepSchedule.beforeBedMinutes`, `SchedulerDomain.beforeBedMillis`, `SleepScheduleEditTest`). An hour
   by default, `0` lays none, half a day at most. The KIND keeps its name, `before bed`: resilience values, drawings
@@ -353,14 +306,13 @@ model exists to prevent.
   user-defined kind of that name collapses into it on decode, overrides intact).
 - **EVERY `before bed` PERIOD, AND EVERY §17 SLEEP WINDOW, CARRIES A `no screen` PERIOD BY DEFAULT** (user
   rule, 2026-09-13; the sleep half added 2026-09-18). A night is the plainest stretch there is of nobody being
-  at a screen, and the hour of wind-down running into it already said so. It is also what makes the mode-1
-  retraction above reach a sleep window (not the hour before bed itself since 2026-11-29: only its companion). Since 2026-09-18 this is a **COMPANION** — the period edit window's
+  at a screen, and the hour of wind-down running into it already said so. Since 2026-09-18 this is a **COMPANION** — the period edit window's
   *"periods always present when this period is present"* — since 2026-10-01 the combination rule `when sleep then
   no screen` (`PeriodKinds.DEFAULT_COMBINATIONS`, read through `PeriodKindConfig`), transitive, editable — and **`no screen` no longer carries the two layer periods** by default, so
   neither the night nor the hour hatches a layer unless the account says so. Companions reach everything
   through ONE funnel, `SchedulerDomain.companionPeriods`: the scheduler and the recurrence bars (via
   `restrictivePeriodsOf`, the fill's `dynamicBase`/`restrictions`), the record bank
-  (`assertedNoScreenRanges`), the mode-1 retraction. Per kind it subtracts the spans a period of that very kind
+  (`assertedNoScreenRanges`). Per kind it subtracts the spans a period of that very kind
   already covers, so a fractional resilience is never squared. Never lay a companion panel. **Whoever builds
   periods outside `state.panels` must hand them to `companionPeriods`/`restrictivePeriodsOf`/
   `projectedSleepPeriods`** — the fill's `dynamicBase` (the hours are laid by that very fill, not kept) and the
@@ -426,26 +378,12 @@ model exists to prevent.
   (PRD §15/§17) — it is not on the schedulable clock — where a stretch somebody ELSE may run in cuts it. That is
   about the panel's length, never about whether anything is placed.
 
-### A period the user stated gives way to a mode-1 line — and is never rewritten by it
+### What a line crossed of a period, in an older build
 
-`docs/scheduler/scheduler_requirements.md`: a "no screen" period the line is in at a screen is `]$now line$; t2]`, and is removed
-once the line is past `t2`. For the periods a rule lays that is `retractOverAtScreenPast` (above). For one the USER
-placed that is or carries "no screen" (`SchedulerDomain.retractsAtScreen`):
-
-- **The stored panel is the user's statement and the line never touches it.** A trimmed panel is a changed rule, and
-  time passing must never re-plan. What a mode-1 line crossed of it is kept beside it
-  (`SchedulerState.periodCrossings`, local-only) and subtracted wherever periods are READ —
-  `SchedulerDomain.afterCrossings` / `statedPanels`. **Every reader of the user's periods goes through it**: the fill's
-  environment, the break machine's, `planMismatchAtLine`, the calendar and the layers, the Search window's calendar
-  readers. A new reader that takes `state.panels` for "the periods on the timeline" draws a period the line has
-  removed; `schedulingSignature` is the one that must keep reading the statement.
-- **Banked at two armed triggers** (`AtScreenWalk`, in the one interpreter): the end of the next period that gives
-  way, and the edge out of mode 1. Never per tick — a write per tick of persisted state is the shape the engine
-  forbids. The calendar takes the stretch being walked live (`atScreenSince`), so the period reads `]line; t2]` between
-  two triggers.
-- **A period stated again starts afresh** (`PeriodCrossing.sinceMillis`): only what the line crosses AFTER the user
-  drew, moved or resized it is taken from it, so a period put over the past stands whole (the requirements' "the user
-  wants to rewrite history").
+Until 2026-12-12 a line at a screen took from a "no screen" period what it crossed of it, kept beside the stored panel
+(`SchedulerState.periodCrossings`, local-only). Nobody writes one now; those an account holds are still read, wherever
+periods are (`SchedulerDomain.afterCrossings` / `statedPanels`), so its past stays as it was drawn. A period stated again
+starts afresh (`PeriodCrossing.sinceMillis`). `PeriodCrossingTest`.
 
 ### Simulations: the scheduler is tested on chaotic accounts, in two tiers
 
@@ -582,20 +520,14 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
 - **A RULE re-plan goes through `ScheduleCoordinator`, never straight to `dispatchProgressivePlan`**
   (`SchedulerEngine.replan`). The rule-change watcher, the task-tree boundary and the §7 switch turning on funnel
   there. Extensions (the horizon rolling, the calendar scrolling) stay local: they are cheap, and with a cycle they are
-  an unroll. **So do the re-plans that are the rules EVALUATED, not changed** (2026-09-27): a `t_p` mode flip (the
-  rules are parameterized by the mode, and the plan for the new one applies from the flip — an election's deadline
-  left the old mode's plan standing for seconds; since 2026-09-28 the flip LAYS that plan rather than re-planning,
-  § *The rules are parameterized by the mode* below) — **and the big scheduler runs again
-  `flipReplanDelayMillis(q)` after the first flip since the last run, through the coordinator** (2026-11-30,
-  `docs/scheduler_score.md` § *After a mode flip*; until then the policy stood until the next rule change). A journey plans nothing at all: it lays the rules held for its
-  mode and unrolls their repetition (`screen-breaks.md`, 2026-09-30). (The idle check at the line re-planned too
-  until 2026-09-29; it now only reports, `screen-breaks.md`.)
+  an unroll. A journey plans nothing at all: it unrolls the
+  repetition of the rules held (`screen-breaks.md`). A change of the devices' mode asks for no run, except where a rule of
+  the USER's reads the mode (`SchedulerEngine`, § *The rules are parameterized by the mode*).
 - **A run the program slept in RESUMES at the landing** (`docs/scheduler/scheduler_requirements.md`: *"The rules
   generator must be able to resume its run after a program sleep"*, 2026-12-06). `reportTimeGap` first holds the run
   in flight (`holdRunThroughSleep`): it gets a new generation, so the step it was in — asked for a line the chip has
   since left — is abandoned by the reducer and writes nothing behind the chip, and it waits at `wakeGate`. At the
-  landing (`resumeAfterSleep`) the line's mode is treated as a live flip (its plan laid from the landing, the flip's
-  delayed re-plan armed, only where the class changes), and the run goes on: it redoes the dropped step from the line
+  landing (`resumeAfterSleep`) the run goes on: it redoes the dropped step from the line
   and steps on at its pace, reach and work budget. Only a landing with no run in flight re-plans from scratch.
   `RunResumesAfterSleepTest`.
 - **"Who is present" is asked when a re-plan is due, and at no other time.** No presence timer, no poll: the probe,
@@ -653,44 +585,12 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   `q = 0`** (2026-11-30, `ScheduleCoordinator.following`: a device's `q` is spent only where the account elects it).
 - **The in-reducer presses stay local** (§7 switch, §13 start, sleep-schedule edit, record removal).
 
-### The rules are parameterized by the mode
+### The rules are parameterized by the mode — the user's own only
 
-→ against § *Progressive Calculation*, 2026-09-28.
-
-- **What is definitive is definitive for EVERY mode, and there are infinitely many paths of modes** (user rule
-  2026-11-18: *"The schedule must take all the infinite branches (e.g.: if mode 1 at [t0, t1] then ... else ...)"*).
-  The modes switch at any instant, so the rules' answer for every path cannot be a list of plans: it is **the searched
-  plan for the path it was made for, and the instant schedule's POLICY for every other** (`InstantSchedule`, the
-  score's own policy rolled by parts, nothing searched) — a function of the line as it was served up to the switch and
-  of the mode at it. The same on every device (no wall time, no search), legal by construction (it obeys the
-  constraints at each instant it decides). A flip used to re-plan from the line, a search whose answer depends on the
-  time it is given; 2026-09-28 → 2026-11-18 the plan for the other mode CLASS was found beside every plan
-  (`otherModePlan`, for a path in ONE class from the line on, ~220 ms per reduction on 12 tasks) and laid at a flip,
-  with a searched re-plan where it was no legal continuation. Both gone. The classes are two, not three — modes 2 and 3
-  place everything identically and differ in the cue alone (`DynamicPeriods.breaksAreNotifiedAt`), so **a 2↔3 flip
-  changes nothing** (`SchedulerDomain.tpModeFlipChangesPlan`; the engine does not even dispatch).
-- **A SWITCH TO MODE 3 CHANGES NOTHING** (user rule 2026-10-08: *"Switching to $now line$ mode 3 doesn't change the
-  input in itself … The previous set of rules output is therefore still applied and the schedule in the future doesn't
-  change"*; `SchedulerDomain.planModeAfter`, `SchedulerEngine.heldPlanMode`, `PlanModeTest`,
-  `AwayVersusLockedCueTest`). The mode a plan is FOR is one of modes 1 and 2; mode 3 keeps whichever was in force. So
-  "I'm away" pressed at a screen lays nothing and re-plans nothing — until then it was a class flip that laid the
-  covered plan and rewrote the future — and the line then crosses the plan as it stands: a panel whose task has no
-  resilience to "no screen" is retracted as the line moves through it, by the readings that already apply the mode
-  where the question is asked (`currentPanel` with the mode for the cue, the display's clip, the bank's refusal),
-  never by a fill. The other class's answer is laid only where the line ARRIVES in mode 1 or 2 under the other's plan
-  (1 → 3 → 1: nothing; 2 → 3 → 1: at the last step; 1 → 3 → 2: at the last step). `planTpModeNow` — the mode every
-  fill is given (`SchedulerReducer.tpMode`) — is therefore never 3, in a journey as live. The break machine is NOT
-  under this: it walks in the line's real mode (`machineMode`). A launch into mode 3 keeps the at-screen plan.
-- **A class flip LAYS the policy** (`SchedulerIntent.SwitchTpMode` → `SchedulerReducer.reduceSwitchTpMode`, History
-  row `ModeSwitch`): `fillSchedule(instant = true)` under the new mode, from the line out to where the plan's own runs
-  reached (`isPlanRun`; never the chain of panels from the line, which the first stretch nobody may run in ends). A
-  wake's journey passes where the plan reached BEFORE the device's sleep was reported (`SwitchTpMode.untilMillis`,
-  `SchedulerEngine.journeyPlanFrontMillis`): the report drops the runs inside the sleep. A flip and a flip back do not
-  return to the schedule published before the first: the path is another one, and so is its answer (`TpModeSwitchTest`).
-- **The mode-1 line branches over the nights ahead are the same policy** (`lineBranchPanels`, `ScheduleFill.Input.instant`):
-  the answer for a line that reaches bedtime still at a screen, held in reserve.
-- **What it costs** (`PerfBenchmarkTest`, 2026-11-19, 12 tasks): a flip over 168 h, ~18 ms to the at-screen class and
-  ~2 ms to the covered one, on the thread the flip is reduced on — and nothing on any other plan reduction.
+No default rule reads a mode (2026-12-12), so locking, unlocking or a break changes no plan. `SchedulerReducer.tpMode` is
+still given to every fill because a rule the USER wrote may read it ("mode rules", `domain/UserRules.kt`): only then does
+a change of the mode change what the scheduler answers, and only then does it ask for a run. Until 2026-12-12 the plan
+had two classes, at a screen and away, with a policy laid at each flip (ADR 0017, ADR 0018).
 
 ### The rules repeat
 
@@ -788,29 +688,19 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   no other task's pre-placed block is entered (`ScoreModel.runLimit`), the rest given by the instant schedule's ruled
   policy up to where the old script holds again, on a model from the fill's start: no past replayed, nothing scored.
   The replay of every task's past and the offsets `InstantSchedule.plan` scores per part were most of its cost (67–400
-  ms on account 3). With quantities, or nothing in force, the instant schedule plans it as before. **The mode-1 branch
-  repairs too** (`lineBranchPanels`' `previousBranch`, 2026-12-11): an instant fill asked to repair (never a follower
-  laying the leader's runs, `SchedulerPeerProtocolTest`) has each carrier span repair the
-  `line/` runs it held there last instead of planning from its past — that replay was 110–130 ms of an edit's 10-s
-  script once the repair of the plan's own runs had made the rest ~1 ms (`SleepWindowNoIdlingTest.
-  a_repairing_fill_keeps_the_branch_it_held_for_the_night`). A warm-up of this code at launch was tried and dropped
+  ms on account 3). With quantities, or nothing in force, the instant schedule plans it as before.. A warm-up of this code at launch was tried and dropped
   (2026-12-11): run beside the walk through the stretch the app was closed, it made the walk 3.5× slower for ~50 ms
   gained; the one kept (`InstantWarmUp`) runs on a made-up account while the account is read from disk, before that
   walk (`display-hot-path.md`). Timed step by step by `:shared:scriptsProbe` through `perf.InstantTrace`.
   `firstSecondsGapFillable` still decides whether the run starts at once on this device, without the debounce.
-  **The check reads the periods as the rules give them at the line in the line's mode** (anomaly 2026-10-07): a
-  period that gives way to a mode-1 line (`retractsAtLine`: it is or carries "no screen" — the schedule's Sleep
-  window) restricts nothing over those ten seconds, exactly as the fill holds a task at such a line. Read as stored
-  the window refused every task, "nothing can be scheduled" was the answer, and a line left bare inside a Sleep
-  window waited for the whole first stage. The engine passes `tpModeNow()`.
-- **A task panel the USER placed is whole on a mode-1 line, and a rule-laid period gives way to it** (anomaly
+- **A task panel the USER placed is whole on the line, and a rule-laid period gives way to it** (anomaly
   2026-10-08; `PlacedTaskAtTheLineTest`). Two halves:
   - **Only a run the rules laid is held at the line.** `TaskPanel.heldAtLine` is a fill's; `reduceUpdateTaskPanel`
     drops it from a panel placed by hand, and `atLine` reads no placed panel by it (one stored before is healed
     there). A run laid at the line inside the Sleep window and dragged by hand kept those stretches — dragged back
     onto the line, it was cut at the line.
   - **The Sleep band (and every rule-laid period carrying "no screen") starts where a placed task panel it refuses
-    ends** (`retractOverAtScreenPast`'s `placedTasks`): the panel is the user's word, the window is a rule's. A task
+    ends** (`giveWayToPlacedTasks`): the panel is the user's word, the window is a rule's. A task
     given a resilience to the kind stands IN the band; a run the rules laid takes nothing from it. **It gives way
     where the panel STANDS, not over its stored span** (`placedTasksOutsideBreaks`): a screen break admits no task
     (the requirements), so a placed panel is retracted under one it has no resilience to — the calendar draws the
@@ -820,16 +710,6 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
     panel whose task refuses it — it starts at the panel's end (`screen-breaks.md` § *A break is not chosen inside a
     block the user placed*); the retraction still holds for a break that is there all the same (one the user conducted or
     moved, one banked before the block was placed).
-- **The record bank reads a rule-laid "no screen" period AS THE LINE LEFT IT** (anomaly 2026-10-08;
-  `SchedulerReducer.atScreenEvidence`, `noScreenRangesFor`, `NoScreenEvidenceTest`). A period a rule laid that is or
-  carries "no screen" — the sleep schedule's window, the hour before bed — gives way to a mode-1 line (§ *A mode-1
-  line retracts*): the fill lays task panels there and the calendar draws the band cut back
-  (`retractOverAtScreenPast`). The bank must read it the same way, off the same evidence — where this device's OS
-  log KNOWS it was unlocked, less the declared-away and the observed "no screen" stretches
-  (`SchedulerEngine.atScreenEvidenceNow`, read up to the line: the device is in the state the last scan ended in).
-  Read whole, the stored window refused every record: on the release account nothing was banked after the hour
-  before bed for four evenings running, and the worked past stood empty behind the line. A period the USER drew
-  does not give way; a scan that failed vouches for nothing (the window then holds whole, the rule before).
 - **THE INPUT CHANGES, THE SCHEDULER RUNS FROM SCRATCH — ONE RULE, ONE LOOP** (requirements § *Rule state input
   evolution*, *New Schedule*: *"Each time the user manually edits the timeline, changes the rule state inputs (with a
   debounce time for some cases) or switch to a new task at $now line$, it triggers a run"*; user, 2026-10-07: a

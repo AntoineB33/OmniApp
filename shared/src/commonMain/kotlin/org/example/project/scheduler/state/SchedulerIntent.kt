@@ -1093,8 +1093,6 @@ sealed interface SchedulerIntent {
      * the reducer's seams as they read when the run took it.
      */
     data class PlanLine(
-        val liveRest: org.example.project.scheduler.domain.SchedulerDomain.LiveRest?,
-        val noScreenEvidence: List<org.example.project.scheduler.model.TaskTimeRange>,
         val frozenBreaks: org.example.project.scheduler.domain.FrozenScreenBreaks?,
         val tpMode: Int,
     )
@@ -1132,22 +1130,6 @@ sealed interface SchedulerIntent {
          * plan held answers other rules (a rule change): nothing of it is definitive for these.
          */
         val keepHead: Boolean = false,
-    ) : SchedulerIntent
-
-    /**
-     * the now-line has just changed mode CLASS (at a screen
-     * vs covered) at [nowMillis]. The rules are parameterized by the mode, and their answer for a path of modes the
-     * plan was not made for is the instant schedule's policy (user rule 2026-11-18): laid from the line out to where the
-     * plan reached, nothing searched — the same on every device, and never a rewrite by a search of a schedule
-     * § *Progressive Calculation* has already made definitive.
-     */
-    data class SwitchTpMode(
-        val nowMillis: Long,
-        /**
-         * How far the policy is laid: null — a live flip — as far as the plan's own runs reach. A wake passes where the
-         * plan reached BEFORE the device's sleep was reported, which drops the runs inside it.
-         */
-        val untilMillis: Long? = null,
     ) : SchedulerIntent
 
     /**
@@ -1219,24 +1201,6 @@ sealed interface SchedulerIntent {
      */
     data class ForceTaskStart(
         val taskId: TaskId,
-    ) : SchedulerIntent
-
-    /**
-     * the line walked `[fromMillis, untilMillis)` in MODE 1.
-     * Whatever of it lies in a period the user stated that is or carries "no screen" is no longer that period's
-     * ([SchedulerState.periodCrossings]). Dispatched by the engine's interpreter at its two armed triggers — the end of
-     * such a period, and the mode edge out of mode 1 — never per tick. The line's own history: local, not undoable,
-     * not a change of the rules.
-     */
-    data class RecordAtScreenCrossing(
-        val fromMillis: Long,
-        val untilMillis: Long,
-        /**
-         * The account's pauses over `[fromMillis, untilMillis)` (`SchedulerEngine.replayPastBreaks`): the crossings
-         * there are derived again from them — the line was at a screen wherever no pause covers it — instead of this
-         * device's own walk (*"one line per account"*).
-         */
-        val accountPauses: List<org.example.project.scheduler.model.TaskTimeRange>? = null,
     ) : SchedulerIntent
 
     /**
@@ -1424,19 +1388,6 @@ sealed interface SchedulerIntent {
         val sleepingUntilMillis: Long?,
         /** The Sleep / Work button, a History Unit. The wake instant lapsing is the app's, and is none. */
         val byUser: Boolean = false,
-    ) : SchedulerIntent
-
-    /**
-     * PRD §12 Device sleep: the device was asleep for `[sleepStartEpochMillis, sleepEndEpochMillis]`
-     * (detected on wake as a tick gap far larger than the cadence), so the user was NOT doing the
-     * scheduled task during it. Cuts the in-progress scheduled period at the sleep start (recording
-     * only the pre-sleep work) and clears the schedule; the following [RefreshSchedule] (at wake time)
-     * re-picks a task starting after the sleep, leaving the sleep window as a hole in the calendar
-     * panel. Not undoable (touches the history-excluded schedule/record only).
-     */
-    data class ReportDeviceSleep(
-        val sleepStartEpochMillis: Long,
-        val sleepEndEpochMillis: Long,
     ) : SchedulerIntent
 
     /**

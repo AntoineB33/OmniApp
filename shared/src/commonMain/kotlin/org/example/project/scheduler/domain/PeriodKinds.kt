@@ -219,9 +219,7 @@ object PeriodKinds {
      * like the two others, listed with them — and, as the requirements say, one that
      * *"allows no task"*: its resilience is `0` for everybody and is not editable ([isResilienceEditable],
      * [resilienceFor]), which is exactly what being an [INACTIVITY] period gave it.
-     * Like [INACTIVITY] it carries "no screen" by NO rule: a period carrying it by rule gives way to a line at a screen
-     * (`SchedulerDomain.retractedAtLineSpans`), and the 20 s break is the one the line ENTERS there. The "no screen" it is
-     * accompanied by is said where it is drawn (the bubble, the layers, the Search listing).
+     * Like [INACTIVITY] it carries "no screen" by NO rule: what it is accompanied by is said where it is drawn (the bubble, the layers, the Search listing).
      */
     const val BREAK_20S: String = "20s screen break"
 

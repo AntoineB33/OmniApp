@@ -113,9 +113,8 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
     noticed.
 - **THE FOUR LAYERS: REAL AND FAKE, PER DEVICE KIND** (2026-09-30). Each device kind has a real layer ("no computer unlocked", read off the OS) and a **fake** one
   ("not on a computer", `PeriodKinds.NOT_ON_A_COMPUTER` / `NOT_ON_A_PHONE`): the device is
-  unlocked and the user said nobody is at it — the "I'm away" button, or a period drawn of the fake kind. **The two
-  never overlap** (`SchedulerDomain.fakeLayerRegions`: the real layer wins), and a lock ends the button
-  (`screen-breaks.md`). The fake layer is its OWN band (`CalendarRecord.layerFake`), in the fake kind's drawing —
+  unlocked and the user said nobody is at it — a period drawn of the fake kind, or a spell declared with the "I'm away" button of a build before 2026-12-12. **The two
+  never overlap** (`SchedulerDomain.fakeLayerRegions`: the real layer wins). The fake layer is its OWN band (`CalendarRecord.layerFake`), in the fake kind's drawing —
   by default the real slope dotted (`PeriodDrawing.DottedRisingObliques` / `DottedFallingObliques`), the look the
   away stretches had before. A peer's fake layer is not drawn: nothing carries a peer's layers (its real one is
   assumed locked whole), and the mode reads the account's away flag.
@@ -138,16 +137,9 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
     where neither A nor B already is. A break (grey, the app's) or a no-screen stretch the layers make never fires
     one. Consequence of the default: every sleep window and wind-down hour hatches both layers. That replaces the
     2026-09-18 rule "a sleep window carries no layer".
-  - **A period a RULE laid states nothing where the line crossed it in MODE 1** (`statedKindRegions`' `atScreenPast`
-    = this device's known-unlocked past minus the away spells; user report 2026-10-01: *"I didn't hit the I'm away
-    button, so the now line must be in mode 1 and the sleep period must retract to the now line"*). An orange period
-    (`PanelOutline.Pattern`) that is or carries "no screen" retracted there (`scheduler.md` § *A mode-1 line
-    retracts*), so no "not on a computer" band is derived from a sleep window behind the line unless the button was
-    on. A period the user DREW (blue) keeps its whole span — the rule just below. **The band is cut by the same
-    function** (`SchedulerDomain.retractOverAtScreenPast`, in `App.kt` over the Sleep bands and the plan's orange
-    periods): the Sleep band and the wind-down hour stop at the line while it is at a screen, and what is left
-    behind it is only what was crossed locked or away. The Sleep toggle's live band is not cut. (2026-09-28 →
-    2026-10-01 the band was drawn whole.)
+  - **A period a rule laid stands whole behind the line, whatever the devices did** (2026-12-12; until then a night was cut
+    where a device was unlocked). It gives way to a task panel the USER placed that refuses it, where that panel stands
+    (`SchedulerDomain.giveWayToPlacedTasks`, the one function for the band and for its layers).
   - **The one exception to "the left of `or`": where the OS KNOWS the left is not there, the right is laid**
     (`closeRegions`' `knownAbsent`; user rule 2026-10-01: *"if 'then' derives somewhere in the past a ('no computer
     unlocked' or 'not on a computer') where there is no 'no computer unlocked', then 'not on a computer' is placed
@@ -177,29 +169,10 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
     `then` as and-joined fields, `thenFormula` the full one); `decode` drops kinds the account does not hold and rules
     whose formulas do not parse; in `schedulingSignature`.
   - **Not built yet**: editing a derived period by hand to make it a stored, blue-outlined one (user rule: "then" is
-    derived *"except when modified by the user"*).- **The "I'm away" stretches are this device's FAKE layer** (`SchedulerEngine.declaredAwaySpans`/`declaredAwaySince` →
-  `SchedulerDomain.declaredAwayRegions`, ADR 0002). The machine stays UNLOCKED while the button is on, so the
-  OS log is silent over exactly the stretch the now-line is in mode 3 for, and the requirement is that such a
-  stretch carries both layers. It rides the **asserted** slot, not the evidence one — the seam filter would
-  drop a declaration shorter than a minute, and a failed lock query must not silence the user's own statement
-  — and it belongs to the layer of **its own kind**: a press on the computer says nothing about the phone
-  (hence `observedNoScreenRegions`' `computerAway`/`phoneAway`). A peer needs no equivalent: its layer is
-  already hatched whole ("a device that cannot be asked was locked"), so an away press with every other device
-  locked comes out as both layers — which is what makes mode 3 and "a no-screen period" the same set.
-- **AN AWAY EPISODE OUTLIVES THE PROCESS; THE BUTTON DOES NOT** (`device_away_span`, schema v13,
-  `DeclaredAwayStore`). The two halves are deliberately opposite. The *flag* is a live declaration and a
-  restart rightly drops it: only a lock→unlock edge clears it, so an app that re-asserted it on an unlocked
-  machine would claim an absence it can never see the end of. The *episodes* are recorded FACTS and a restart
-  must not drop them, because nothing can re-supply one — the machine stays unlocked throughout, which is
-  the whole point of the button. They were memory-only until 2026-09-12, when a redeploy erased a 17-minute
-  declared-away spell from account 3's calendar the instant it restarted the app: the layer above, the hatch
-  built out of it and the §9 record bank all went quiet over a stretch `t_p` had just been in mode 3 for. The
-  server's `away_spans` is not a substitute — it is the ACCOUNT's record, it is best-effort (it had been
-  504-ing all session), and nothing on the display path reads it back. One row per episode keyed by its
-  START, extended in place by the advance tick (`SchedulerEngine.boundOpenSession`; the phone's lease beat on a phone)
-  and never by a timer of its own, so a kill
-  mid-away lands the episode closed at its last beat exactly as a live `device_active_session` row does.
-  LOCAL-ONLY, pruned to the same 24 h window the no-screen evidence answers over.
+    derived *"except when modified by the user"*).
+- **The "I'm away" stretches of an older build are this device's FAKE layer** (`SchedulerEngine.declaredAwaySpans` →
+  `SchedulerDomain.declaredAwayRegions`, `device_away_span`, local-only). The button is gone (2026-12-12, "Ping this
+  time"): nobody writes one now, and those kept are still drawn, on the layer of the device they were declared on.
 - **A HATCH THE LOCK LOG CONTRADICTS IS "NOT ON A COMPUTER" (OR PHONE) — WHOEVER SAID IT**
   (`SchedulerDomain.declaredLayerRegions` -> drawn as the FAKE band, `CalendarRecord.layerFake`). **"Not on a
   computer" IS the dotted oblique lines** (user, 2026-10-01): a stretch the user says nobody was at while the OS
@@ -207,9 +180,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   (`CalendarRecord.layerDeclared` and `periodDrawing(dotted = …)` were deleted that day; dashes come only from
   the dotted drawings themselves). Two things state it where the OS log disagrees, and they are **one rule**, in
   one funnel:
-  - the **"I'm away" button** (*"the oblique lines must be dotted if at least one of the corresponding
-    devices was unlocked but the I'm away button was clicked"*) — the machine stays unlocked while the
-    button is on, which is the whole reason the button exists;
+  - a spell declared with the former **"I'm away" button**;
   - a **period the user DREW** asserting the layer over hours already elapsed (*"when the user adds a no
     screen period on a past time period where some computers were unlocked, the oblique lines for the no
     computer unlocked restrictive period must be dotted there"*) — `assertedLayerRanges`, the same value the
@@ -402,7 +373,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
     there is one mechanism, not two. What a kind carries is every rule its period satisfies ALONE, TRANSITIVE
     (`PeriodKindConfig.kindsOf`; a cycle is harmless). An implication, never a laid panel. Every reader asks
     the config: the scheduler (`SchedulerDomain.companionPeriods`, via `restrictivePeriodsOf` and the fill),
-    the mode-1 retraction, the layers a period hatches (`assertedLayers`), the record bank
+    the layers a period hatches (`assertedLayers`), the record bank
     (`assertedNoScreenRanges`) and the calendar's drawings. **Defaults** (the tail of
     `PeriodKinds.DEFAULT_COMBINATIONS`): `sleep`, `before bed` and the two break kinds carry `no screen`;
     `inactivity` carries **no** `no screen`; `no screen` carries **neither** layer; everything else carries
@@ -1372,9 +1343,9 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   "no screen" every drawn break is accompanied by counts as STATED (`statedKindRegions(breaks = …)`, `App`'s
   `displaySidePanels` while `showScreenBreaks` is on), so the account's "when no screen then …" rule
   (`NO_SCREEN_LAYERS_RULE`) hatches both layers over it — "not on a …" (dotted) where the OS saw that device
-  unlocked, which is a past 20 s break crossed in mode 3. DISPLAY ONLY: the scheduler's periods and
+  unlocked, which is a past 20 s break worked at a screen. DISPLAY ONLY: the scheduler's periods and
   `isUserStated` are unchanged, and a materialized break is still never an input to its own placement. The hatch
-  of a break the line drags is laid at the display's quantized instant.
+  of the break the line is in is laid at the display's quantized instant.
 
 ### What the layers lead to
 
@@ -1406,13 +1377,9 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   off-screen tasks too. What a strip vacates is idle time the calendar already derives a band for, so the
   deletion changed no pixel. `materializePastSleep` is the deliberate counter-case: a sleep session is a fact
   the **user** asserted with the Sleep/Work toggle, not something a scan observed.
-  The other past Sleep is **frozen by the line** (2026-10-05): the
-  part of a scheduled Sleep period the line crossed in mode 2 or 3, covered by "no screen", stays behind it; the part
-  crossed in mode 1, where its "no screen" retracts at the line, does not. `SchedulerEngine.freezeSleepBehindLine`,
-  called by the one interpreter — live, on a wake's fast move, on the catch-up of a stretch the app did not run in —
-  with two armed triggers: the end of the Sleep period, and the mode edge back to 1. The start of the away stretch is
-  in memory; a new process takes it back from the persisted break machine (`BreakMachine.State.stretchStart`), so a
-  process ended at a locked computer loses none of it. Never put back a second writer
+  The other past Sleep is **frozen by the line**: the scheduled Sleep period it crossed, whole.
+  `SchedulerEngine.freezeSleepBehindLine`, called by the one interpreter — live, on a wake's fast move, on the catch-up of
+  a stretch the app did not run in — with one armed trigger, the end of the Sleep period. Never put back a second writer
   beside it (the step it replaced read the active sessions for what "this session" had seen, and a computer shut
   down every night never recorded one night). An account this device never ran has no stretch to walk, so an emptied
   account still assumes no past sleep. `PastSleepAfterShutdownTest`.
@@ -1504,29 +1471,15 @@ User spec 2026-09-26. `scheduler/domain/CalendarLockDomain.kt`; the task cell me
 
 ### What may be banked as a record
 
-→ ADR 0002. **An on-screen task banks NO record over a no-screen period**, and "no-screen period" has two
-sources that are UNIONED, never one or the other:
+→ ADR 0002, ADR 0018. **A task that needs the eyes banks NO record where they rest**: over what the user drew
+(`SchedulerDomain.assertedNoScreenRanges`: a period that is or carries "No screen", companions included, or a
+computer-layer period overlapping a phone-layer one), over a night and its hour, and over every banked break.
 
-1. what the user DREW (`SchedulerDomain.assertedNoScreenRanges`: a period that is or carries "No screen" —
-   companions included — or a computer-layer period overlapping a phone-layer one), and
-2. **what the devices observed** — both layers' OS lock/standby evidence intersected
-   (`SchedulerDomain.observedNoScreenRegions`), injected by the engine through `SchedulerReducer.noScreenEvidence`.
-
-Source 2 exists because source 1 alone is silent on any account where the user never drew a panel — which let
-43 h of "work" bank over a machine the OS reported asleep (account 3, 2026-08-24). Do not narrow the guard back
-to panels.
+**A lock takes nothing out of a record** (2026-12-12: a device locked is only shown, so the line goes on over the plan and
+records it). Until then the devices' observed locks were a second source (`noScreenEvidence`); the user accepted the
+consequence with the new rules. `RecordedWorkTest`.
 
 - **An off-screen task is exempt**: §9 lets it run in a no-screen period, so its record over one is true.
-- **A failed lock query is NOT evidence.** `null` means "assumed locked throughout" — right for the calendar,
-  catastrophic for the bank, where one timeout would suppress every record. The OWN scan must SUCCEED to say
-  anything; a PEER's null keeps its assumed-locked meaning.
-- **The asserted regions are deliberately NOT evidence.** A screen break suspends a chunk rather than cutting
-  it (§15), so folding breaks/sleep windows in would stop recording across every break. **The "I'm away"
-  stretches are the one exception** (`computerAway`/`phoneAway`): a break is not time the user was absent
-  for, a declared absence is — and it is the same statement the scan is trying to make, from the user
-  instead of the OS.
-- **The scan never runs on the engine's dispatcher** (ADR 0009): it is a process launch with a 20 s timeout,
-  and inline it stalls the advance tick and every sweep behind it. 10-minute bucket, bounded 24 h window.
 - `StripNoScreenRecords` applies the same rule retroactively, once at engine start. Idempotent, and unlike the
   tick it **syncs** — `Task.record` is authoritative and the merge UNIONS it, so a local-only deletion would be
   resurrected by a peer.

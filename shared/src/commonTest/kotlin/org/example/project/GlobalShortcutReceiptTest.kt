@@ -51,9 +51,7 @@ class GlobalShortcutReceiptTest {
                 "receipt for ${shortcut.name} does not name its chord: ${entry.message}",
             )
             assertTrue(
-                entry.message.contains(
-                    if (shortcut == GlobalShortcut.ToggleAway) "I'm away" else shortcut.action,
-                ),
+                entry.message.contains(shortcut.action),
                 "receipt for ${shortcut.name} does not say what it does: ${entry.message}",
             )
         }
@@ -103,7 +101,7 @@ class GlobalShortcutReceiptTest {
         val vm = TaskSchedulerViewModel(store = null, saveDispatcher = Dispatchers.Default)
         val engine = engine(vm)
 
-        engine.setUserAway(true)
+        engine.userAction()
         engine.forceTaskSwitch()
         // No look-away break is configured, so this one returns without doing anything at all — precisely the
         // case the receipt exists for, and precisely the case that must stay silent when it is a button press.

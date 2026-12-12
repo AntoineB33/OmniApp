@@ -1898,9 +1898,8 @@ internal const val PAGE_SELECTOR_ROW: String = org.example.project.scheduler.dom
  */
 class MenuControlHost(
     val state: org.example.project.scheduler.state.SchedulerState,
-    /** Whether the user is in "sleeping" mode, and this device declared away. */
+    /** Whether the user is in "sleeping" mode. */
     val sleeping: Boolean,
-    val away: Boolean,
     /** What the Online window's button says after its name ("☁ Synced", "✈ Offline"), or null. */
     val onlineStatus: String?,
     val displayMode: CalendarDisplayMode,
@@ -1909,7 +1908,7 @@ class MenuControlHost(
     val onLookAwayNow: () -> Unit,
     val onSwitchTask: () -> Unit,
     val onToggleSleepWork: () -> Unit,
-    val onToggleAway: () -> Unit,
+    val onPingThisTime: () -> Unit,
     val onOpenOnline: () -> Unit,
     val onSetAutoSchedule: (Boolean) -> Unit,
     val onSetReminders: (Boolean) -> Unit,
@@ -1954,7 +1953,7 @@ class MenuControlHost(
  * that acts. Each branch is the drawing that control has where it lives (the menu's own rows, the calendar's
  * configuration's fields, the Sleep fields, the volume's slider): never a second look for the menu. [title] is the
  * name the user gave the item, or null for the control's own — which some change with what they would do ("Sleep" /
- * "Work", "I'm away" / "I'm back").
+ * "Work").
  */
 @Composable
 internal fun MenuControlItem(control: MenuControl, title: String?, host: MenuControlHost) {
@@ -1996,10 +1995,10 @@ internal fun MenuControlItem(control: MenuControl, title: String?, host: MenuCon
         // Sleep/Work toggle: "Sleep" when working (press it when going away), "Work" when sleeping.
         MenuControl.SleepWork ->
             MenuButton(label = title ?: if (host.sleeping) "Work" else "Sleep", active = host.sleeping, onClick = host.onToggleSleepWork)
-        // PRD §15 "I'm away" toggle: declares this DEVICE idle. Per-device, unlike Sleep/Work.
+        // `docs/scheduler/scheduler_requirements.md`: "ping this time", which only places a "user action" at the current time.
         MenuControl.Away ->
             MenuButton(
-                label = title ?: if (host.away) "I'm back" else "I'm away", active = host.away, onClick = host.onToggleAway,
+                label = title ?: control.title, active = false, onClick = host.onPingThisTime,
                 chord = GlobalShortcutBindings.chordOf(bindings, GlobalShortcut.ToggleAway),
             )
         // PRD §5: status, the device's "work offline" switch and the account, in one window.

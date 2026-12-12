@@ -1268,12 +1268,19 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // re-samples presence the moment it flips, instead of at the next minute beat. No-op on Android (the
         // service wires it directly) and iOS/web (no such signal).
         LaunchedEffect(engine) { installPlatformActivityListener { engine.onPlatformActivityChanged() } }
+        // `docs/scheduler/scheduler_requirements.md`: "user action" is at the chip while the user acts on this device. On
+        // Windows the platform's hooks see every input; elsewhere what reaches the app's own window does (below).
+        val inputActivity = org.example.project.ui.LocalInputActivity.current
+        DisposableEffect(engine, inputActivity) {
+            inputActivity?.onAction = { engine.userAction() }
+            onDispose { inputActivity?.onAction = null }
+        }
         // PRD §7 the task picker: the standing request to have the menu on screen, or null while it is not.
         // A flow rather than plain Compose state because the only thing that ever writes it is the hot-key
         // callback below, which runs on the claim's own dispatch thread and not on the frame loop.
         val taskPickerRequest = remember { MutableStateFlow<TaskPickerRequest?>(null) }
         val taskPicker by taskPickerRequest.collectAsState()
-        // PRD §7/§15: the system-wide chords (Ctrl+Shift+Alt+A "I'm away", Ctrl+Shift+Alt+E "Look away now",
+        // PRD §7/§15: the system-wide chords (Ctrl+Shift+Alt+A "Ping this time", Ctrl+Shift+Alt+E "Look away now",
         // Ctrl+Shift+Alt+Z "Switch task", Ctrl+Shift+Alt+T "Choose the task to do now"), driving exactly the
         // same engine seams the left-menu buttons do.
         // Claimed from the OS rather than handled in Compose because they are pressed precisely when OmniApp
@@ -1312,7 +1319,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 // user just made in a window they are looking at needs no confirming.
                 engine.announceShortcutReceived(shortcut)
                 when (shortcut) {
-                    GlobalShortcut.ToggleAway -> engine.setUserAway(!engine.userAway.value)
+                    GlobalShortcut.ToggleAway -> engine.userAction()
                     GlobalShortcut.LookAwayNow -> engine.restartLookAway()
                     GlobalShortcut.SwitchTask -> engine.forceTaskSwitch()
                     // PRD §7: the picker. The pointer is read HERE, at the press, and not when the menu
@@ -1371,8 +1378,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // derived gaps don't cover yet. Unioned in below so the "Inactivity" band grows live behind an
         // advancing now-line (display-only, non-syncing; see SchedulerDomain.displayInactivityGaps).
         val inactiveSince by engine.inactiveSince.collectAsState()
-        // The mode-1 stretch the line is walking and has not banked: taken live from the user's "no screen" periods.
-        val atScreenSince by engine.atScreenSince.collectAsState()
         // PRD §15: every stored active session (this device's own + the peers' rows pulled by the Sync button) —
         // the full unclipped session history. Used both to segment past task panels by which devices were open
         // (hover bubble + dashed separators) and to re-derive the display Inactivity bands over any focused past
@@ -1384,11 +1389,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 engine.activeSessions.value.filter { it.kind.isNotBlank() }.associate { it.deviceId to it.kind }
             }
         }
-        // PRD §15: whether the user declared they are away from THIS device (left-menu "I'm away" button).
-        val userAway by engine.userAway.collectAsState()
-        // and whether any OTHER device of the account
-        // has it on — the mode is a quantifier over the account, not a property of this install.
-        val accountAway by engine.accountAway.collectAsState()
         // `side-dev/README.md` § *$t_p$ 3 modes*, as the DEVICES report it — the engine's one reading, on the clock
         // ([SchedulerEngine.devicesTpMode]). Never re-derived here at the display's `nowMillis`: that instant is
         // resampled only at the calendar's next boundary, so it can sit inside a pause the clock has already left.
@@ -1398,15 +1398,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // is for the layer over a declared absence — and a stretch where every device of the account is either
         // locked or declared away IS mode 3, which the calendar has to draw as a stretch carrying both layers.
         val declaredAwaySpans by engine.declaredAwaySpans.collectAsState()
-        val declaredAwaySince by engine.declaredAwaySince.collectAsState()
-        // `side-dev/README.md` § *3 Dynamic Restrictive Period*: what the DEVICES observed about whether
-        // anybody was at a screen — the engine's ONE cached reading, the same value the reducer's fills and
-        // the cue sweep are given. It reaches the recurrence bars below as the restrictive periods it is
-        // ([SchedulerDomain.observedNoScreenPeriods]), so a pause that has ENDED still bars the breaks the
-        // README says it does. The display's own wider-window copy further down is for the panel clipping and
-        // the hatching, which are asked over the whole scrolled span; the bars deliberately share the engine's,
-        // or the calendar would draw a break at an instant the app does not announce one at.
-        val observedNoScreenEvidence by engine.noScreenEvidence.collectAsState()
         // the screen breaks the line has banked — the calendar
         // draws the past from them and every placement continues from their front.
         val liveFrozenBreaks by engine.frozenBreaks.collectAsState()
@@ -3762,7 +3753,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             }
         val farDetached = visibleSpanStartMillis >= instantAttachedEnd
         val farLiveKey: List<Any?> =
-            if (farDetached) emptyList() else listOf(definitiveFrontMillis, frozenBreaks, observedNoScreenEvidence, inactiveSince, activeSince)
+            if (farDetached) emptyList() else listOf(definitiveFrontMillis, frozenBreaks, inactiveSince, activeSince)
         // The plans already shown, kept across windows: an instant shows the same whatever window it is seen in
         // (`docs/scheduler/`: the line is one state), and scrolling back plans nothing again.
         val instantCache = remember { org.example.project.scheduler.domain.InstantDisplayCache() }
@@ -3791,12 +3782,10 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         windowStartMillis = visibleSpanStartMillis,
                         windowEndMillis = visibleSpanEndMillis,
                         timeZone = tz,
-                        liveRest = SchedulerDomain.liveRestGap(inactiveSince, activeSince, nowMillis),
-                        noScreenEvidence = observedNoScreenEvidence,
                         tpMode = farMode,
                         frozenBreaks = frozenBreaks,
                         cache = instantCache,
-                        attachedKey = listOf(frozenBreaks, observedNoScreenEvidence, inactiveSince, activeSince, farSignature, farMode, tz),
+                        attachedKey = listOf(frozenBreaks, inactiveSince, activeSince, farSignature, farMode, tz),
                         chunkKey = listOf(farSignature, farMode, tz),
                         previous = drawnRuns[0].map {
                             org.example.project.scheduler.model.RulePlacement(it.taskId!!, it.startEpochMillis, it.endEpochMillis, it.alternativeTaskId, it.alternativeSpans)
@@ -3988,17 +3977,10 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     displayState.panels, visibleSpanStartMillis - 24L * 60 * 60 * 1000, visibleSpanEndMillis, tz,
                 )
             val declaredAwayRegions =
-                SchedulerDomain.declaredAwayRegions(declaredAwaySpans, declaredAwaySince, nowMillis)
-            // `side-dev/README.md` § *$t_p$ 3 modes*: mode 1 while a device of the account is unlocked; otherwise
-            // mode 3 if the user pressed "I'm away" (a break is being TAKEN) and mode 2 if they did not. The SAME
-            // reading the reducer's fills use (`SchedulerReducer.tpMode`, injected by the engine over these same
-            // flows) — the display and the plan must not answer it differently, or the calendar would draw the
-            // three dynamic periods somewhere the schedule did not put them.
-            // (This device's own "I'm away" flag OR the account's: mode 3 is *at least one device away and every other
-            // one locked*, so a peer holding the account away puts this one in mode 3 too, with its own button off.)
+                SchedulerDomain.declaredAwayRegions(declaredAwaySpans, null, nowMillis)
+            // The devices' mode: at a screen while a device of the account is unlocked, away otherwise — the reading the
+            // engine has (`SchedulerEngine.devicesTpMode`), and "on a break" while the line stands in one.
             val baseTpMode = devicesTpMode
-            // …and held in mode 3 inside a 20 s break it entered at a screen, as the break machine the line carries
-            // says, exactly as the engine reads it.
             val tpMode = SchedulerDomain.effectiveTpMode(displayFrozenBreaks, baseTpMode, nowMillis)
             // Every forward DISPLAY projection stops here: the end of the displayed span, floored at the horizon
             // a closed calendar still needs. Never `now + 168h` unconditionally — a grid sitting on today
@@ -4063,7 +4045,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     listOf(
                         nowMillis, breakEnvUntil, tz, baseTpMode,
                         displayState.panels, displayState.periodKindStyles, displayState.sleep,
-                        inactiveSince, activeSince, observedNoScreenEvidence, displayFrozenBreaks, displayDynamicTasks,
+                        inactiveSince, activeSince, displayFrozenBreaks, displayDynamicTasks,
                     ),
                 ) {
                     Perf.measure("display.dynamicBase") {
@@ -4072,8 +4054,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                             nowMillis = nowMillis,
                             untilMillis = breakEnvUntil,
                             timeZone = tz,
-                            liveRest = SchedulerDomain.liveRestGap(inactiveSince, activeSince, nowMillis),
-                            noScreenEvidence = observedNoScreenEvidence,
                             mode = baseTpMode,
                             frozen = displayFrozenBreaks,
                             tasks = displayDynamicTasks,
@@ -4281,57 +4261,24 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         .minOfOrNull { it.startEpochMillis },
                     displayState.tasks.values.flatMap { it.record }.minOfOrNull { it.startEpochMillis },
                 ).minOrNull()
-            // PRD §8/§9: **a stretch carrying BOTH layers is a "no on-screen task" period** (ADR 0002) — so the
-            // intersection of the two layers' evidence is exactly that period, read for the panels rather than for
-            // the hatching ([SchedulerDomain.observedNoScreenRegions], the same function the record bank asks).
-            // It overrides the on-screen task panels it covers, below, which is the half of the rule the app was
-            // missing: §9 already refused to BANK a record over one of these stretches, and the panel that record
-            // would have come from went on being drawn across the hatch anyway.
-            //
-            // A FAILED query is not evidence. `null` means "assumed locked throughout" to the layers, where
-            // hatching a stretch nobody can vouch for is honest — but here it would erase every on-screen panel in
-            // the displayed past on one PowerShell hiccup. So the OWN scan must SUCCEED to say anything, exactly as
-            // `SchedulerEngine.readNoScreenEvidence` requires; a PEER's null keeps its assumed-locked meaning.
-            //
-            // The user's own "I'm away" stretches are the one thing here that is neither: not the OS's answer, and
-            // not a rule's promise either — the user SAID they were not at this screen, which is the very question
-            // the scan asks. So they hold whether or not the scan came back, and they ride the same regions the
-            // layer below hatches (one record, so the hatch and the cut cannot disagree).
+            // This device's own lock history, once it was read. It is SHOWN (the devices' layers) and cuts nothing: no rule
+            // reads it (`default_scheduler_rules.md`).
             val ownScannedLocked = lockedIntervals?.takeIf { lockHistoryScanned }
             val ownIsComputer = ownLayer == SchedulerDomain.ActivityLayer.NoComputerUnlocked
             // Where this device's OS log KNOWS it was unlocked — known only once the history was read; a peer's
-            // layer is never known unlocked. With "I'm away" off that is the past the line crossed in MODE 1, where
-            // a period carrying "no screen" retracted to the line (`scheduler.md` § *A mode-1 line retracts*): the
-            // Sleep band, the wind-down hour and the layers they lay all give it up.
+            // layer is never known unlocked. Display only: the layers of the devices.
             val ownKnownUnlocked =
                 SchedulerDomain.knownUnlockedRegions(ownScannedLocked, displayFloorMillis, nowMillis)
-            val atScreenPast = SchedulerDomain.subtractRegions(ownKnownUnlocked, declaredAwayRegions)
             val placedStanding =
                 SchedulerDomain.placedTasksOutsideBreaks(displayState.panels, displaySidePanels, displayState.tasks)
             // The live band of the Sleep toggle is the user's own word, like a drawn period: it stays whole.
             val retractedSleepPanels =
-                SchedulerDomain.retractOverAtScreenPast(
-                    displaySleepPanels.filterNot { it.id == "sleep-live" }, atScreenPast, displayState.periodKindConfig,
-                    // …and to a task panel the user placed, where it stands: not under a break that refuses it — the
+                SchedulerDomain.giveWayToPlacedTasks(
+                    displaySleepPanels.filterNot { it.id == "sleep-live" }, displayState.periodKindConfig,
+                    // It gives way to a task panel the user placed, where it stands: not under a break that refuses it — the
                     // panel is retracted there, and the band is what shows behind the break.
                     placedTasks = placedStanding, tasks = displayState.tasks,
                 ) + liveSleepBand
-            val observedNoScreenRegions =
-                if (ownScannedLocked == null && declaredAwayRegions.isEmpty()) {
-                    emptyList()
-                } else {
-                    val locked = ownScannedLocked ?: emptyList()
-                    SchedulerDomain.observedNoScreenRegions(
-                        computerLocked = if (ownIsComputer) locked else null,
-                        phoneLocked = if (ownIsComputer) null else locked,
-                        sinceMillis = displayFloorMillis,
-                        untilMillis = nowMillis,
-                        computerAway = if (ownIsComputer) declaredAwayRegions else emptyList(),
-                        phoneAway = if (ownIsComputer) emptyList() else declaredAwayRegions,
-                        config = displayState.periodKindConfig,
-                    )
-                }
-
             // Done periods (PRD §8 task record, green) plus every calendar panel (PRD §8/§9 — auto and
             // user-authored, uniform blocks) drawn the same way; reminders (PRD §14) and screen breaks (PRD §15)
             // span the focused week.
@@ -4345,29 +4292,16 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     // the ~150 a displayed week holds, and each one was clipped, wrapped and handed to the
                     // calendar to cull again. Nothing outside `[displayFloor, the end of the days on screen]`
                     // can be drawn, and scrolling re-derives (the span is one of the memo's own keys).
-                    SchedulerDomain.clipRecordsForObservedNoScreen(
                         task.record.filter {
                             it.endEpochMillis >= displayFloorMillis && it.startEpochMillis <= visibleSpanEndMillis
-                        },
-                        task,
-                        observedNoScreenRegions,
-                    )
+                        }
                         .map { CalendarRecord(title = task.title, range = it, taskId = task.id) }
                 } + mergePanelsForDisplay(
-                    // PRD §8/§9: an on-screen task's panel is CUT where the devices observed nobody at a screen —
-                    // the same "a stretch carrying both layers is a no-screen period" the hatching draws, applied
-                    // to the panels it covers. An off-screen task is left alone (§9 lets it run in one).
-                    SchedulerDomain.retractOverAtScreenPast(
-                        SchedulerDomain.clipPanelsForObservedNoScreen(
-                            // The user's own periods as a mode-1 line leaves them (`afterCrossings`): the one it is
-                            // in reads ]line; its end], one it has left is gone.
+                    SchedulerDomain.giveWayToPlacedTasks(
+                            // The user's own periods less what a line of an older build crossed of them (`afterCrossings`).
                             SchedulerDomain.afterCrossings(
                                 displayWorkPlanPanels, displayState.periodCrossings, displayState.periodKindConfig,
-                                live = atScreenSince?.takeIf { it < nowMillis }?.let { TaskTimeRange(it, nowMillis) },
                             ),
-                            displayState.tasks, observedNoScreenRegions,
-                        ),
-                        atScreenPast,
                         displayState.periodKindConfig,
                         placedTasks = placedStanding, tasks = displayState.tasks,
                     ),
@@ -4471,12 +4405,10 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         // The layers a period lays stop where the period does: less what a mode-1 line crossed of it.
                         SchedulerDomain.afterCrossings(
                             shownPlanPanels, displayState.periodCrossings, periodKindConfig,
-                            live = atScreenSince?.takeIf { it < nowMillis }?.let { TaskTimeRange(it, nowMillis) },
                         ),
                         periodKindConfig,
                         away = mapOf(PeriodKinds.fakeLayerKind(ownLayer) to declaredAwayRegions),
                         knownAbsent = mapOf(PeriodKinds.layerKind(ownLayer) to ownKnownUnlocked),
-                        atScreenPast = atScreenPast,
                         // What the Sleep window gives way to is the placed panels where they STAND — as for its band.
                         placedTasks = placedStanding,
                         // The breaks drawn: each carries a "no screen" period, which lays the layers like a drawn one.
@@ -4531,7 +4463,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         )
                     // PRD §8: the sub-stretches of
                     // this hatch that a device of the layer's kind really was UNLOCKED for, the user having said
-                    // otherwise — the "I'm away" button (mode 3) or a period they drew over hours already
+                    // otherwise — a period they drew over hours already
                     // elapsed. They are drawn DOTTED, so the band is emitted as one record per stretch of each
                     // kind rather than one per merged region. Nothing else about them differs: same title, same
                     // layer, so the hover bubble names the layer once whichever piece the cursor is over (the
@@ -4672,8 +4604,8 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         shownState.periodKindStyles, shownState.timers, shownState.alarms,
                         shownState.chores, shownState.sleep, shownState.sleepingSinceMillis,
                         shownState.showScreenBreaks, shownState.showReminders,
-                        inactivityGaps, activeSince, inactiveSince, activeSessions, userAway, accountAway,
-                        declaredAwaySpans, declaredAwaySince, observedNoScreenEvidence,
+                        inactivityGaps, activeSince, inactiveSince, activeSessions,
+                        declaredAwaySpans,
                         lockedIntervals, lockHistoryScanned,
                         // Without where the line is in it: the engine re-publishes the record every 20 s to move
                         // that alone, and the calendar reads it only to know the record is not two days stale.
@@ -4938,7 +4870,16 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 // User rule 2026-10-15: the window bar's tabs walked from the keyboard as in Chrome, and the moves of
                 // the focus undone and redone, in EVERY window — on the PREVIEW pass, so the stroke is the walk's
                 // before a text field or the tree's own Tab can take it ([TabWalk]).
+                .pointerInput(engine) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            engine.userAction()
+                        }
+                    }
+                }
                 .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown) engine.userAction()
                     val chord = undoRedoIntentFor(event)
                     // User rule 2026-11-11: the walk through every window's positions goes through the pop-ups first —
                     // taken here, before a surface walks the history with it.
@@ -4984,7 +4925,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     org.example.project.ui.MenuControlHost(
                         state = schedulerState,
                         sleeping = schedulerState.isSleeping(nowMillis),
-                        away = userAway,
                         onlineStatus = if (vm.syncState == null) null else syncStatusLabel(syncStateValue, accountValue),
                         displayMode = calendarDisplayMode,
                         onSetVoice = { vm.dispatch(inMenu(SchedulerIntent.SetNotificationVoice(it))) },
@@ -5005,7 +4945,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                 )
                             }
                         },
-                        onToggleAway = { engine.setUserAway(!userAway) },
+                        onPingThisTime = { engine.userAction() },
                         onOpenOnline = { openNewWindow(FloatingWindow.Online) },
                         onSetAutoSchedule = { vm.dispatch(inMenu(SchedulerIntent.SetAutomaticSchedule(it))) },
                         onSetReminders = { vm.dispatch(inMenu(SchedulerIntent.SetShowReminders(it))) },
@@ -7202,9 +7142,7 @@ private fun mergePanelsForDisplay(
             )
         }
     // The sleep windows render as their own labeled band behind the task blocks (drawn first). The caller has already
-    // cut out of them the past the line crossed in mode 1 (`SchedulerDomain.retractOverAtScreenPast`): a line at a
-    // screen retracts the window itself (`docs/invariants/scheduler.md` § *A mode-1 line retracts*), and the plan is
-    // materialized across the retracted span, so the hole is the tasks' to fill.
+    // cut out of them the task blocks the user placed (`SchedulerDomain.giveWayToPlacedTasks`).
     val sleepRecords =
         // Its "No screen" hover line is the sleep kind's companion, named by the calendar over the band's own
         // span (`companionBubbleSections`) — not read off any evidence here.

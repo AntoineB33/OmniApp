@@ -56,8 +56,12 @@ class PeriodCrossingTest {
         SchedulerDomain.statedPanels(state).filter { it.isRestrictivePeriod }.sortedBy { it.startEpochMillis }
             .map { (it.startEpochMillis - t1) / minute to (it.endEpochMillis - t1) / minute }
 
-    private fun crossed(state: SchedulerState, from: Long, until: Long) =
-        r(state, SchedulerIntent.RecordAtScreenCrossing(from, until))
+    /** [state] as a build before 2026-12-12 left it, its line having crossed `[from, until)` at a screen. */
+    private fun crossed(state: SchedulerState, from: Long, until: Long): SchedulerState {
+        val id = state.panels.single().id
+        val known = state.periodCrossings[id] ?: PeriodCrossing()
+        return state.copy(periodCrossings = state.periodCrossings + (id to known.copy(ranges = SchedulerDomain.mergeOccupied(known.ranges + TaskTimeRange(from, until)))))
+    }
 
     @Test
     fun a_period_the_line_is_in_at_a_screen_starts_at_the_line_and_one_it_has_left_is_gone() {
@@ -85,34 +89,6 @@ class PeriodCrossingTest {
         assertEquals(SchedulerStateCodec.syncFingerprint(s), SchedulerStateCodec.syncFingerprint(after), "the line's own history is this device's")
         // …and it is carried across a pull, like the rest of what only this device knows.
         assertEquals(after.periodCrossings, s.withLocalViewStateFrom(after).periodCrossings)
-        // Nothing crossed: the same instance.
-        assertTrue(crossed(s, t1 - 3 * hour, t1 - hour) === s)
-        assertTrue(crossed(after, t1, t2) === after)
-    }
-
-    @Test
-    fun what_gives_way_is_a_period_the_user_stated_that_is_or_carries_no_screen() {
-        // A period that carries "no screen" (`when sleep then no screen`) cannot stand where its "no screen" cannot.
-        assertEquals(listOf(60L to 240L), period(crossed(drawn(PeriodKinds.SLEEP), t1, t1 + hour)))
-        // A kind that says nothing about a screen is where the user put it.
-        val own = at(t1 - 24 * hour) {
-            var s = r(SchedulerState.empty().copy(automaticSchedule = false), SchedulerIntent.AddPeriodKind("deep work"))
-            s = r(s, SchedulerIntent.AddRestrictivePeriod("deep work", t1, t2))
-            s
-        }
-        assertTrue(crossed(own, t1, t2) === own)
-        // A period a rule laid (the sleep schedule's window, fill-laid) is cut where it is drawn, not here; a task
-        // panel is no period at all.
-        val laid = drawn().let {
-            it.copy(
-                panels = it.panels +
-                    TaskPanel("sleep/1", null, "Sleep", t1, t2, sleep = true, auto = true) +
-                    TaskPanel("panel/900", null, "x", t1, t2, pinned = true, auto = false, pins = PanelPins(existence = true)),
-            )
-        }
-        val after = crossed(laid, t1, t2)
-        assertEquals(1, after.periodCrossings.size, "the user's no-screen period alone")
-        assertEquals(2, SchedulerDomain.statedPanels(after).size, "the two others stand as they were")
     }
 
     @Test
@@ -127,8 +103,8 @@ class PeriodCrossingTest {
 
     @Test
     fun a_period_stated_again_keeps_nothing_of_what_was_crossed_before() {
-        // The line crossed half of it at a screen; then the user moves it back over that very stretch — rewriting
-        // history, which the requirements allow: it stands whole, and only what the line crosses from now on is taken.
+        // The line crossed half of it at a screen; then the user moves it back over that very stretch:
+        // it stands whole.
         val half = crossed(drawn(), t1, t1 + 2 * hour)
         assertEquals(listOf(120L to 240L), period(half))
         val id = half.panels.single().id
@@ -136,10 +112,6 @@ class PeriodCrossingTest {
             r(half, SchedulerIntent.UpdateTaskPanel(id, null, half.panels.single().title, t1, t2, PanelPins(existence = true), true))
         }
         assertEquals(listOf(0L to 240L), period(restated))
-        // A stretch walked BEFORE it was stated again is not taken from it, whenever it is banked…
-        assertEquals(listOf(0L to 240L), period(crossed(restated, t1, t1 + 2 * hour)))
-        // …what the line walks after is.
-        assertEquals(listOf(0L to 120L, 180L to 240L), period(crossed(restated, t1, t1 + 3 * hour)))
     }
 
     @Test
@@ -151,15 +123,6 @@ class PeriodCrossingTest {
         assertEquals(listOf(0L to 240L), live(t1 - 2 * hour, t1 - hour), "the line has not reached it")
         assertEquals(listOf(45L to 240L), live(t1 - 2 * hour, t1 + 45 * minute), "]line; t2]")
         assertEquals(emptyList(), live(t1 - 2 * hour, t2), "removed")
-    }
-
-    @Test
-    fun the_trigger_is_the_end_of_the_next_period_that_gives_way() {
-        val s = drawn()
-        assertEquals(t2, SchedulerDomain.nextStatedNoScreenEndAfter(s, t1 - hour))
-        assertEquals(t2, SchedulerDomain.nextStatedNoScreenEndAfter(s, t1 + hour))
-        assertEquals(Long.MAX_VALUE, SchedulerDomain.nextStatedNoScreenEndAfter(s, t2))
-        assertEquals(Long.MAX_VALUE, SchedulerDomain.nextStatedNoScreenEndAfter(SchedulerState.empty(), t1))
     }
 
     @Test
@@ -185,70 +148,5 @@ class PeriodCrossingTest {
         // Healed on the way in: a crossing of a panel the state does not hold is dropped.
         val stray = s.copy(periodCrossings = s.periodCrossings + ("panel/gone" to PeriodCrossing(ranges = listOf(TaskTimeRange(t1, t2)))))
         assertEquals(s.periodCrossings, SchedulerStateCodec.decode(SchedulerStateCodec.encode(stray))!!.periodCrossings)
-    }
-}
-
-/**
- * the line's walk at a screen holds ONE armed trigger and banks
- * the stretch it crossed at exactly two events — that trigger, and the edge out of mode 1.
- */
-class AtScreenWalkTest {
-    private val minute = 60_000L
-    private val hour = 60 * minute
-    private val t0 = 1_800_000_000_000L
-
-    /** A walk over periods ending at [ends], counting how often it asks where the next one ends. */
-    private class Fixture(val ends: List<Long>) {
-        var asked = 0
-        val walk = org.example.project.scheduler.domain.AtScreenWalk { at ->
-            asked++
-            ends.filter { it > at }.minOrNull() ?: Long.MAX_VALUE
-        }
-    }
-
-    @Test
-    fun a_stretch_is_banked_where_a_period_ends_and_where_the_line_leaves_the_screen() {
-        val f = Fixture(ends = listOf(t0 + 3 * hour))
-        assertEquals(null, f.walk.moveTo(t0, atScreen = true), "the first position only says where the walk starts")
-        // Minute after minute at a screen: nothing banked, and the timeline is asked once, when the trigger is armed.
-        for (m in 1..179) assertEquals(null, f.walk.moveTo(t0 + m * minute, atScreen = true))
-        assertEquals(1, f.asked)
-        assertEquals(t0, f.walk.since, "the calendar takes the stretch live meanwhile")
-        // The period's end: the three hours are banked, and the walk goes on from there.
-        assertEquals(TaskTimeRange(t0, t0 + 3 * hour), f.walk.moveTo(t0 + 3 * hour, atScreen = true))
-        assertEquals(t0 + 3 * hour, f.walk.since)
-        // The edge out of mode 1: banked up to the last position at a screen — the step that left it is no part of it.
-        assertEquals(null, f.walk.moveTo(t0 + 4 * hour, atScreen = true))
-        assertEquals(TaskTimeRange(t0 + 3 * hour, t0 + 4 * hour), f.walk.moveTo(t0 + 5 * hour, atScreen = false))
-        assertEquals(null, f.walk.since)
-        // Away: nothing is walked at a screen, nothing banked, nothing asked.
-        val askedAway = f.asked
-        assertEquals(null, f.walk.moveTo(t0 + 6 * hour, atScreen = false))
-        assertEquals(askedAway, f.asked)
-        // Back at a screen: a new stretch starts where the line was.
-        assertEquals(null, f.walk.moveTo(t0 + 7 * hour, atScreen = true))
-        assertEquals(t0 + 6 * hour, f.walk.since)
-    }
-
-    @Test
-    fun the_trigger_is_armed_again_when_the_periods_change_and_never_as_the_line_moves() {
-        var ends = listOf<Long>()
-        var asked = 0
-        val walk = org.example.project.scheduler.domain.AtScreenWalk { at ->
-            asked++
-            ends.filter { it > at }.minOrNull() ?: Long.MAX_VALUE
-        }
-        walk.moveTo(t0, atScreen = true)
-        walk.moveTo(t0 + hour, atScreen = true)
-        assertEquals(1, asked)
-        // The user draws a period ending in an hour: the walk hears of it when the panels change, not before.
-        ends = listOf(t0 + 2 * hour)
-        assertEquals(null, walk.moveTo(t0 + 90 * minute, atScreen = true), "armed for no period: nothing to bank")
-        assertEquals(1, asked)
-        assertEquals(TaskTimeRange(t0, t0 + 2 * hour), walk.moveTo(t0 + 2 * hour, atScreen = true, periodsChanged = true))
-        assertEquals(2, asked)
-        // A line that does not move, or a clock that steps back, banks nothing.
-        assertEquals(null, walk.moveTo(t0 + 2 * hour, atScreen = true))
-        assertEquals(null, walk.moveTo(t0 + hour, atScreen = false))
     }
 }

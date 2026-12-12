@@ -1,0 +1,173 @@
+package org.example.project
+
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.TimeZone
+import org.example.project.scheduler.domain.BankedBreak
+import org.example.project.scheduler.domain.BreakMachine
+import org.example.project.scheduler.domain.DynamicPeriods
+import org.example.project.scheduler.domain.FrozenScreenBreaks
+import org.example.project.scheduler.domain.SchedulerDomain
+import org.example.project.scheduler.engine.SchedulerEngine
+import org.example.project.scheduler.platform.DeviceKind
+import org.example.project.scheduler.model.SleepSchedule
+import org.example.project.scheduler.persistence.FrozenScreenBreakStore
+import org.example.project.scheduler.state.NotificationTitles
+import org.example.project.scheduler.state.SchedulerState
+import org.example.project.scheduler.sync.NextBreakState
+import org.example.project.scheduler.sync.PauseCueGateway
+import org.example.project.scheduler.sync.PresenceState
+import org.example.project.scheduler.ui.TaskSchedulerViewModel
+import org.example.project.time.AppClock
+
+/**
+ * `docs/scheduler/default_scheduler_rules.md`: `"user action" → "exhausting the eyes"` — a break the user acts in is cut
+ * there and starts again right after, through the running engine: what is banked, what is announced, what the server is told.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class UserActionInTheEngineTest {
+    private val SEC = 1_000L
+    private val MIN = 60 * SEC
+    private val T0 = 1_700_000_000_000L
+
+    @AfterTest
+    fun restore() = org.example.project.scheduler.state.SchedulerReducer.let { it.frozenScreenBreaks = { null } }
+
+    private class Gateway : PauseCueGateway {
+        val breakWrites = mutableListOf<NextBreakState>()
+        override val signedIn = true
+        override val deviceId = "d1"
+        override val realtimeUrl = ""
+        override val realtimeApiKey = ""
+        override fun realtimeAuth(): Pair<String, String>? = null
+        override suspend fun refreshRealtimeAuth() = Unit
+        override suspend fun claimLastPhone() = Unit
+        override suspend fun registerPushToken(kind: String, platform: String, token: String) = Unit
+        override suspend fun publishPresence(state: PresenceState): Int? = null
+        override suspend fun publishNextBreak(state: NextBreakState) { breakWrites += state }
+        override suspend fun notifyScreenOff() = Unit
+        override suspend fun publishAccountState(sleeping: Boolean, wakeAtMillis: Long?) = Unit
+    }
+
+    private class Harness(val engine: SchedulerEngine, val vm: TaskSchedulerViewModel, val gateway: Gateway) {
+        fun breaks(label: String, from: Long) = engine.frozenBreaks.value!!.breaks.filter { it.label == label && it.startMillis >= from }.map { it.startMillis - from to it.endMillis - from }
+        fun said(title: String) = vm.state.value.notificationLog.filter { it.title == title }
+    }
+
+    /** An engine started at [T0], the three breaks all ended [agoMillis] before. */
+    private fun TestScope.harness(agoMillis: Long, lastActionBetween: ((Long, Long) -> Long?)? = null): Harness {
+        val scheduler = testScheduler
+        val vm =
+            TaskSchedulerViewModel(
+                initial = SchedulerState.empty().copy(sleep = SleepSchedule(sleepDurationMinutes = 0), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS),
+                store = null, saveDispatcher = Dispatchers.Default,
+            )
+        val gateway = Gateway()
+        val engine =
+            SchedulerEngine(
+                vm = vm,
+                clock = object : AppClock { override fun nowMillis(): Long = T0 + scheduler.currentTime },
+                scope = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job])),
+                deviceKind = DeviceKind.Desktop,
+                tz = TimeZone.UTC,
+                screenActive = { true },
+                speak = {},
+                postNotification = { _, _, _ -> },
+                runReachMillis = 60 * MIN,
+                pauseCue = gateway,
+                lastActionBetween = lastActionBetween,
+                frozenBreakStore = object : FrozenScreenBreakStore {
+                    override fun loadFrozenScreenBreaks(): FrozenScreenBreaks = anchoredRecord(T0 - agoMillis).copy(untilMillis = T0, lineMillis = T0)
+                    override fun saveFrozenScreenBreaks(
+                        added: List<BankedBreak>, untilMillis: Long, lineMillis: Long, pruneBeforeMillis: Long, removed: List<BankedBreak>, machine: BreakMachine.State?,
+                    ) = Unit
+                },
+            )
+        engine.start()
+        runCurrent()
+        return Harness(engine, vm, gateway)
+    }
+
+    private fun TestScope.goTo(atMillis: Long) {
+        testScheduler.advanceTimeBy(atMillis - testScheduler.currentTime)
+        runCurrent()
+    }
+
+    @Test
+    fun an_action_in_a_break_starts_it_again_without_announcing_it_again() = runTest {
+        val h = harness(agoMillis = 58 * MIN)
+        val due = T0 + 2 * MIN
+        goTo(3 * MIN)
+        assertEquals(listOf(0L to 5 * MIN), h.breaks(DynamicPeriods.LABEL_5MIN, due), "the line entered it where it fell")
+        val started = h.said(NotificationTitles.SCREEN_BREAK).size
+        // The user goes on working for two minutes, one action every thirty seconds.
+        for (k in 0 until 5) {
+            goTo(3 * MIN + k * 30 * SEC)
+            h.engine.userAction()
+            runCurrent()
+        }
+        val last = 5 * MIN
+        goTo(last + 4 * MIN)
+        assertEquals(started, h.said(NotificationTitles.SCREEN_BREAK).size, "a break started again is not announced again")
+        goTo(last + 6 * MIN)
+        assertEquals(last + 5 * MIN - 2 * MIN, h.breaks(DynamicPeriods.LABEL_5MIN, due).maxOf { it.second }.let { it - it % SEC }, "five whole minutes from the last action")
+    }
+
+    @Test
+    fun resume_work_is_said_once_the_20s_break_was_really_taken() = runTest {
+        val h = harness(agoMillis = 30 * MIN)
+        goTo(10 * SEC)
+        h.engine.userAction()
+        goTo(25 * SEC)
+        assertEquals(emptyList(), h.said(NotificationTitles.SCREEN_BREAK_OVER), "cut at 10 s, it is not over at 20 s")
+        goTo(35 * SEC)
+        assertEquals(listOf(T0 + 30 * SEC), h.said(NotificationTitles.SCREEN_BREAK_OVER).map { it.timeMillis - it.timeMillis % SEC })
+    }
+
+    @Test
+    fun an_action_outside_every_rest_changes_nothing() = runTest {
+        val h = harness(agoMillis = 10 * MIN)
+        goTo(2 * MIN)
+        val before = h.engine.frozenBreaks.value
+        h.engine.userAction()
+        runCurrent()
+        assertEquals(before, h.engine.frozenBreaks.value)
+    }
+
+    @Test
+    fun working_through_a_break_is_not_a_server_write_per_action() = runTest {
+        val h = harness(agoMillis = 118 * MIN)
+        goTo(3 * MIN)
+        assertTrue(h.breaks(DynamicPeriods.LABEL_15MIN, T0).isNotEmpty(), "the line is in the 15min break: ${h.engine.frozenBreaks.value?.breaks}")
+        val written = h.gateway.breakWrites.size
+        for (k in 0 until 12) {
+            goTo(3 * MIN + k * 30 * SEC)
+            h.engine.userAction()
+            runCurrent()
+        }
+        goTo(10 * MIN)
+        // (one: the 5min break that stood with it is gone at the first action)
+        assertTrue(h.gateway.breakWrites.size <= written + 1, "${h.gateway.breakWrites.drop(written)}")
+    }
+
+    @Test
+    fun a_phone_is_asked_once_whether_it_was_used_before_the_break_counts_as_taken() = runTest {
+        val asked = mutableListOf<Pair<Long, Long>>()
+        val used = T0 + 4 * MIN
+        val h = harness(agoMillis = 58 * MIN) { from, until -> asked += from to until; used.takeIf { it in from until until } }
+        goTo(6 * MIN)
+        val early = asked.size
+        goTo(7 * MIN + 30 * SEC)
+        assertEquals(early + 1, asked.size, "asked when the break was about to end, and once: ${asked.map { it.first - T0 to it.second - T0 }}")
+        assertEquals(used + 5 * MIN - T0, h.breaks(DynamicPeriods.LABEL_5MIN, T0).maxOf { it.second }.let { it - it % SEC }, "it starts again from that use")
+    }
+}

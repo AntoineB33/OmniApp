@@ -227,8 +227,7 @@ class LayerPeriodKindTest {
             placedMillisIn(drawn, solo, NOW + 2 * HOUR, NOW + 6 * HOUR) > 0L,
             "and the rest of the horizon is untouched",
         )
-        // The rules (mode 1): a line reaching it at a screen pushes it forward and is on a task meanwhile.
-        assertTrue(placedMillisIn(both, solo, NOW + HOUR, NOW + 2 * HOUR) > 0L, "the rules name the task the line is on")
+        assertEquals(0L, placedMillisIn(both, solo, NOW + HOUR, NOW + 2 * HOUR), "nor planned there")
     }
 
     @Test

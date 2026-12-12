@@ -18,11 +18,9 @@ import kotlin.test.assertEquals
  * Stage 2 of the generated script (ADR 0018 § *the generated script*): **the app's scripts, executed by the line
  * engine's interpreter ([ScriptShadow]), make the breaks the app's own code makes** on the same path of the devices.
  *
- * The app's answer is the break machine stepped along the path as the engine's runtime steps it ([BreakMachine.advance],
- * [BreakMachine.switchMode], the HOLD policy): the breaks it starts are what the line holds. The scripts run along the
- * same path with the modes the app reveals at the chip ([BreakMachine.effectiveMode]); a rerun a script asks for is
- * answered by the app's generator at that instant ([ScriptOfPlan.build] over the breaks the app plans around from the
- * machine the line is in, [BreakMachine.predictExpected]).
+ * The app's answer is the break machine stepped along the path as the engine's runtime steps it; a rerun a script asks for
+ * is answered by the app's generator at that instant ([ScriptOfPlan.build]). The devices' modes move no break. What a
+ * "user action" does in the script is left to ADR 0018's stage F.
  */
 class ScriptShadowTest {
     private val SEC = 1_000L
@@ -53,7 +51,7 @@ class ScriptShadowTest {
             val next = minOf(nextSwitch, maxOf(nextEvent, t + 1), end)
             s = BreakMachine.advance(s, next, chains, specs, events)
             if (next == nextSwitch) {
-                s = BreakMachine.switchMode(s, switches[i].second, chains, specs, events)
+                s = BreakMachine.switchMode(s, switches[i].second)
                 i++
             }
             t = next
@@ -83,11 +81,10 @@ class ScriptShadowTest {
     private fun generator(app: App, chains: List<DynamicPeriods.Span>, origin: Long) = { at: Long, mode: Int ->
         val machine = app.machineAt(at)
         val horizon = at + 6 * 60 * MIN
-        val breaks = BreakMachine.predictExpected(machine, horizon, chains, specs).map {
-            TaskPanel("side/0/${it.startMillis}", null, it.label, it.coveredFromMillis, it.coveredUntilMillis, screenBreak = true, periodKind = DynamicPeriods.breakKind(it.label))
+        val breaks = BreakMachine.predict(machine, horizon, chains, specs).map {
+            TaskPanel("side/0/${it.startMillis}", null, it.label, it.startMillis, it.endMillis, screenBreak = true, periodKind = DynamicPeriods.breakKind(it.label))
         }
-        val all = breaks + ScriptOfPlan.heldBreaks(machine, chains, specs, at, breaks)
-        ScriptOfPlan.build(SchedulerState.empty(), at, mode, horizon, all, refillDueMillis = at, originMillis = origin)
+        ScriptOfPlan.build(SchedulerState.empty(), at, mode, horizon, breaks, refillDueMillis = at, originMillis = origin)
     }
 
     private fun compare(firstMode: Int, switches: List<Pair<Long, Int>>, end: Long, chains: List<DynamicPeriods.Span> = emptyList(), start: Long = this.start, origin: Long = this.origin): String? {
@@ -109,12 +106,12 @@ class ScriptShadowTest {
     private fun fmt(s: Pair<Long, Long>, start: Long) = "[%.1f, %.1f)min".format((s.first - start) / 60_000.0, (s.second - start) / 60_000.0)
 
     @Test
-    fun a_5min_break_due_at_a_screen_is_held_at_the_line_and_taken_where_the_line_leaves() {
+    fun the_breaks_fall_where_the_rules_place_them_at_a_screen() {
         assertEquals(null, compare(MODE_AT_SCREEN, listOf(start + 90 * MIN to MODE_AWAY), start + 120 * MIN))
     }
 
     @Test
-    fun a_20s_break_due_with_every_device_locked_is_held_and_taken_where_the_lock_ends() {
+    fun a_lock_moves_no_break() {
         assertEquals(null, compare(MODE_AT_SCREEN, listOf(start + 30 * MIN to MODE_AWAY, start + 50 * MIN to MODE_AT_SCREEN), start + 70 * MIN))
     }
 

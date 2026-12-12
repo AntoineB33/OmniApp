@@ -26,7 +26,7 @@ import org.example.project.scheduler.state.SchedulerReducer
  */
 class DefaultQCostTest {
     private val hooks = listOf(
-        SchedulerReducer.tpMode, SchedulerReducer.noScreenEvidence, SchedulerReducer.liveRestGap,
+        SchedulerReducer.tpMode,
         SchedulerReducer.frozenScreenBreaks, SchedulerReducer.planAbandoned, SchedulerReducer.scheduleHorizonEndMillis,
         SchedulerReducer.planSearchSink,
     )
@@ -35,19 +35,15 @@ class DefaultQCostTest {
     @Suppress("UNCHECKED_CAST")
     fun restore() {
         SchedulerReducer.tpMode = hooks[0] as () -> Int
-        SchedulerReducer.noScreenEvidence = hooks[1] as () -> List<org.example.project.scheduler.model.TaskTimeRange>
-        SchedulerReducer.liveRestGap = hooks[2] as () -> SchedulerDomain.LiveRest?
-        SchedulerReducer.frozenScreenBreaks = hooks[3] as () -> org.example.project.scheduler.domain.FrozenScreenBreaks?
-        SchedulerReducer.planAbandoned = hooks[4] as (Long) -> Boolean
-        SchedulerReducer.scheduleHorizonEndMillis = hooks[5] as (Long) -> Long
-        SchedulerReducer.planSearchSink = hooks[6] as (SearchReport, Double?) -> Unit
+        SchedulerReducer.frozenScreenBreaks = hooks[1] as () -> org.example.project.scheduler.domain.FrozenScreenBreaks?
+        SchedulerReducer.planAbandoned = hooks[2] as (Long) -> Boolean
+        SchedulerReducer.scheduleHorizonEndMillis = hooks[3] as (Long) -> Long
+        SchedulerReducer.planSearchSink = hooks[4] as (SearchReport, Double?) -> Unit
     }
 
     @Test
     fun at_the_default_q_a_step_whose_search_finds_nothing_gives_most_of_its_grant_back() {
         SchedulerReducer.tpMode = { DynamicPeriods.MODE_AT_SCREEN }
-        SchedulerReducer.noScreenEvidence = { emptyList() }
-        SchedulerReducer.liveRestGap = { null }
         SchedulerReducer.frozenScreenBreaks = { null }
         SchedulerReducer.planAbandoned = { false }
         // The engine's goal: now + 168 h.

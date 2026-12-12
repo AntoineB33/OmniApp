@@ -1117,9 +1117,6 @@ open class SchedulerSyncEngine(
     override suspend fun publishNextBreak(state: NextBreakState) {
         val current = onlineSession() ?: return
         withAuth(current) {
-            // The rule set first: it is what the mode-3 evaluation reads, and the two dues below are its own
-            // projection. Both are sent under one caller so a retry re-sends the pair together.
-            client.publishBreakRules(session = it, rules = state.rules)
             client.publishNextBreak(
                 session = it,
                 fiveMinDueMs = state.fiveMinDueMillis,
@@ -1133,16 +1130,6 @@ open class SchedulerSyncEngine(
         runCatching { withAuth(current) { client.notifyScreenOff(it, meta().deviceId) } }
             .onSuccess { Diagnostics.log("screen off reported to pause-cue function") }
             .onFailure { Diagnostics.log("screen-off report FAILED: ${it.message}") }
-    }
-
-    // Best-effort like the beat, not like the break write: the flag is re-asserted by the next edge and by
-    // every sync moment, and a lost call costs at most one cue. A signed-out device answers "nobody is away",
-    // which is what a device with no account to ask about should say.
-    override suspend fun syncDeviceAway(away: Boolean?): Boolean {
-        val current = onlineSession() ?: return false
-        return runCatching { withAuth(current) { client.syncDeviceAway(it, meta().deviceId, away) } }
-            .onFailure { Diagnostics.log("away flag sync FAILED: ${it.message}") }
-            .getOrDefault(false)
     }
 
     /** What [syncClaudeLogs] did, for [account]: the ids it pushed, the rows it pulled, the cursor they bring it to. */
@@ -1203,10 +1190,4 @@ open class SchedulerSyncEngine(
             )
     }
 
-    override suspend fun fetchAwaySpans(fromMillis: Long, toMillis: Long): List<TaskTimeRange> {
-        val current = onlineSession() ?: return emptyList()
-        return runCatching { withAuth(current) { client.fetchAwaySpans(it, fromMillis, toMillis) } }
-            .onFailure { Diagnostics.log("mode-3 span fetch FAILED: ${it.message}") }
-            .getOrDefault(emptyList())
-    }
 }

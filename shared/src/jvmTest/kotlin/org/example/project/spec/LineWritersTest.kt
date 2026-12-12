@@ -28,10 +28,6 @@ class LineWritersTest {
             "AdvanceSchedule" to SCRIPT,
             // Another device's generated script, received (R73's syncing; `docs/invariants/scheduler.md` § One device plans).
             "AdoptScheduleRules" to SYNC,
-            // The devices' states at the chip (R121–R124) and the mode switches.
-            "SwitchTpMode" to MODE,
-            "RecordAtScreenCrossing" to MODE,
-            "ReportDeviceSleep" to MODE,
             // The past corrected from what the devices collected (R126: "Info is collected by the app as best as it can").
             "MaterializePastSleep" to SYNC,
             // The user's presses and what the user set.
@@ -62,7 +58,6 @@ class LineWritersTest {
 
     private companion object {
         const val USER = "the user"
-        const val MODE = "the mode rules"
         const val SCRIPT = "the generated script"
         const val SYNC = "the syncing between devices"
         const val NOT_THE_LINE = "not the line"

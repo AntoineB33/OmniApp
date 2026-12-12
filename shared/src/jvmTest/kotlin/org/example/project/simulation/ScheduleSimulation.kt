@@ -265,13 +265,11 @@ internal object ScheduleSimulation {
     fun run(scenario: Scenario): Run {
         val started = System.nanoTime()
         val random = Random(scenario.seed xor 0x5DEECE66DL)
-        // The reducer reads the line's mode, the devices' evidence and the horizon through hooks the engine installs
-        // — process-wide, so a test that ran before may have left its own. A scenario is a line at a screen with no
-        // device evidence and nothing superseding its fills: said here, and whatever was there is put back after.
+        // The reducer reads the line's mode and the horizon through hooks the engine installs
+        // — process-wide, so a test that ran before may have left its own. A scenario is a line at a screen with
+        // nothing superseding its fills: said here, and whatever was there is put back after.
         val hooks = ReducerHooks.take()
         SchedulerReducer.tpMode = { org.example.project.scheduler.domain.DynamicPeriods.MODE_AT_SCREEN }
-        SchedulerReducer.noScreenEvidence = { emptyList() }
-        SchedulerReducer.liveRestGap = { null }
         SchedulerReducer.frozenScreenBreaks = { null }
         SchedulerReducer.planAbandoned = { false }
         CalendarHorizonFixture.show(scenario.horizonMillis)
@@ -331,16 +329,12 @@ internal object ScheduleSimulation {
     /** The reducer's process-wide hooks as they stood, to put back once a scenario has been lived. */
     private class ReducerHooks(
         val tpMode: () -> Int,
-        val noScreenEvidence: () -> List<TaskTimeRange>,
-        val liveRestGap: () -> SchedulerDomain.LiveRest?,
         val frozenScreenBreaks: () -> org.example.project.scheduler.domain.FrozenScreenBreaks?,
         val planAbandoned: (Long) -> Boolean,
         val horizon: (Long) -> Long,
     ) {
         fun restore() {
             SchedulerReducer.tpMode = tpMode
-            SchedulerReducer.noScreenEvidence = noScreenEvidence
-            SchedulerReducer.liveRestGap = liveRestGap
             SchedulerReducer.frozenScreenBreaks = frozenScreenBreaks
             SchedulerReducer.planAbandoned = planAbandoned
             SchedulerReducer.scheduleHorizonEndMillis = horizon
@@ -348,7 +342,7 @@ internal object ScheduleSimulation {
 
         companion object {
             fun take() = ReducerHooks(
-                SchedulerReducer.tpMode, SchedulerReducer.noScreenEvidence, SchedulerReducer.liveRestGap,
+                SchedulerReducer.tpMode, 
                 SchedulerReducer.frozenScreenBreaks, SchedulerReducer.planAbandoned, SchedulerReducer.scheduleHorizonEndMillis,
             )
         }

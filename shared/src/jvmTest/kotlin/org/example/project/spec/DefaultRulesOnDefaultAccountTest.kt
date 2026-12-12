@@ -13,13 +13,13 @@ import org.example.project.scheduler.state.SchedulerState
 /**
  * **Does a fresh account's calendar obey `docs/scheduler/default_scheduler_rules.md`?** — the default rules alone (the
  * three production screen breaks, the default Sleep schedule and its hour before bed), the line drawn ahead of now over
- * three days ([DrawnLine]), judged by [DefaultRulesOracle]. The real-account half is `DefaultRulesOnRealAccountTest`.
+ * three days ([DrawnLine]), judged by [EyesRulesOracle]. The real-account half is `DefaultRulesOnRealAccountTest`.
  */
 class DefaultRulesOnDefaultAccountTest {
     private val day = 86_400_000L
 
     private fun check(nowOffsetMillis: Long, withTask: Boolean = false) {
-        DefaultRulesOracle.zone = java.time.ZoneOffset.UTC
+        DrawnLine.zone = java.time.ZoneOffset.UTC
         val t0 = 1_900_800_000_000L / day * day
         val now = t0 + nowOffsetMillis
         var state = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
@@ -49,9 +49,9 @@ class DefaultRulesOnDefaultAccountTest {
             assertTrue(state.panels.any { it.taskId != null }, "the case needs a plan")
         }
         val line = DrawnLine.of(state, now, now + 3 * day, TimeZone.UTC, first)
-        val violations = DefaultRulesOracle.check(line)
-        println("default account from ${DefaultRulesOracle.clock(now)} UTC, 3 days:\n" + DefaultRulesOracle.report(violations))
-        violations.firstOrNull()?.let { println("  around the first one:\n" + DrawnLine.dump(line, it.atMillis - 90 * 60_000, it.atMillis + 30 * 60_000)) }
+        val violations = line.check()
+        println("default account from ${DrawnLine.clock(now)} UTC, 3 days:\n" + line.report(violations))
+        violations.firstOrNull()?.let { println("  around the first one:\n" + line.dump(it.at - 90 * 60_000, it.at + 30 * 60_000)) }
         assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default_scheduler_rules.md (printed above)")
     }
 
@@ -64,7 +64,7 @@ class DefaultRulesOnDefaultAccountTest {
      * late against now + 20 min).
      */
     private fun checkInside(kind: String, intoMillis: Long) {
-        DefaultRulesOracle.zone = java.time.ZoneOffset.UTC
+        DrawnLine.zone = java.time.ZoneOffset.UTC
         val t0 = 1_900_800_000_000L / day * day
         val state = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
         var t = t0 + 9 * 3_600_000L
@@ -83,9 +83,9 @@ class DefaultRulesOnDefaultAccountTest {
             record = step(t, record)
         }
         val line = DrawnLine.of(state, now, now + 3 * day, TimeZone.UTC, record)
-        val violations = DefaultRulesOracle.check(line)
-        println("default account, the chip ${intoMillis / 1000} s into the $kind break of ${DefaultRulesOracle.clock(first.start)} UTC:\n" + DefaultRulesOracle.report(violations))
-        violations.firstOrNull()?.let { println("  around the first one:\n" + DrawnLine.dump(line, it.atMillis - 90 * 60_000, it.atMillis + 30 * 60_000)) }
+        val violations = line.check()
+        println("default account, the chip ${intoMillis / 1000} s into the $kind break of ${DrawnLine.clock(first.start)} UTC:\n" + line.report(violations))
+        violations.firstOrNull()?.let { println("  around the first one:\n" + line.dump(it.at - 90 * 60_000, it.at + 30 * 60_000)) }
         assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default_scheduler_rules.md (printed above)")
     }
 
@@ -96,7 +96,7 @@ class DefaultRulesOnDefaultAccountTest {
      * breaks due inside it move to where they can be chosen.
      */
     private fun checkWithUserBlock(nowOffsetMillis: Long, blockFrom: Long, blockTo: Long) {
-        DefaultRulesOracle.zone = java.time.ZoneOffset.UTC
+        DrawnLine.zone = java.time.ZoneOffset.UTC
         val t0 = 1_900_800_000_000L / day * day
         val now = t0 + nowOffsetMillis
         var state = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
@@ -118,9 +118,9 @@ class DefaultRulesOnDefaultAccountTest {
             }
         val line = DrawnLine.of(state, now, now + 3 * day, TimeZone.UTC, first)
         assertTrue(line.tasks.any { it.byUser }, "the user's block is drawn")
-        val violations = DefaultRulesOracle.check(line)
-        println("default account from ${DefaultRulesOracle.clock(now)} UTC, the user's block ${DefaultRulesOracle.clock(t0 + blockFrom)}..${DefaultRulesOracle.clock(t0 + blockTo)}:\n" + DefaultRulesOracle.report(violations))
-        println("  drawn:\n" + DrawnLine.dump(line, now, t0 + blockTo + 30 * 60_000))
+        val violations = line.check()
+        println("default account from ${DrawnLine.clock(now)} UTC, the user's block ${DrawnLine.clock(t0 + blockFrom)}..${DrawnLine.clock(t0 + blockTo)}:\n" + line.report(violations))
+        println("  drawn:\n" + line.dump(now, t0 + blockTo + 30 * 60_000))
         assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default_scheduler_rules.md (printed above)")
     }
 
@@ -149,13 +149,13 @@ class DefaultRulesOnDefaultAccountTest {
     }
 
     /**
-     * A block the user placed two hours into the night's sleep (02:07:05–04:07:05, `DefaultRulesFuzzTest` seed 297): the
+     * A block the user placed two hours into the night's sleep (02:07:05–04:07:05): the
      * night gives way and resumes at its end. The 5min break due an hour after the night's first part is moved to the
      * block's end; the 15min break due two hours after it is not placed, the night resuming in its window (`(p, p + 2h]`).
      */
     @Test
     fun a_users_block_inside_the_night_has_the_5min_break_at_its_end() = blockInTheNight(24 * 60 + 2 * 60 + 7, 24 * 60 + 4 * 60 + 7, 5) { line, blockEnd ->
-        assertTrue(line.breaks5.any { it.start == blockEnd }, "no 5min break at the block's end, ${DefaultRulesOracle.clock(blockEnd)}")
+        assertTrue(line.breaks5.any { it.start == blockEnd }, "no 5min break at the block's end, ${DrawnLine.clock(blockEnd)}")
         assertTrue(line.breaks15.none { it.start == blockEnd }, "a 15min break at the block's end, whose window holds the night's resuming")
     }
 
@@ -174,8 +174,8 @@ class DefaultRulesOnDefaultAccountTest {
         }
     }
 
-    private fun blockInTheNight(fromMinute: Int, toMinute: Int, seconds: Int = 0, everyDays: Int = 0, more: (DefaultRulesOracle.Line, Long) -> Unit) {
-        DefaultRulesOracle.zone = java.time.ZoneOffset.UTC
+    private fun blockInTheNight(fromMinute: Int, toMinute: Int, seconds: Int = 0, everyDays: Int = 0, more: (DrawnLine, Long) -> Unit) {
+        DrawnLine.zone = java.time.ZoneOffset.UTC
         val h = 3_600_000L
         val t0 = 1_900_800_000_000L / day * day
         var state = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
@@ -188,14 +188,15 @@ class DefaultRulesOnDefaultAccountTest {
             state = state.copy(panels = state.panels.map { if (it.taskId == work && it.startEpochMillis == blockStart) it.copy(repeat = org.example.project.scheduler.model.PanelRepeat(everyDays)) else it })
         }
         val now = t0 + 9 * h
-        val env = SchedulerDomain.breakEnvironment(state, now, now + 3 * day, TimeZone.UTC)
-        val first = SchedulerDomain.stepScreenBreaks(state.screenBreaks, null, now, env.periods, DynamicPeriods.MODE_AT_SCREEN).record
-        val line = DrawnLine.of(state, now, now + 3 * day, TimeZone.UTC, first)
-        println(DrawnLine.dump(line, blockStart - 4 * h, blockEnd + 2 * h))
-        // (no plan is made here, so the line at a screen names no task: that rule is not what this case is about)
-        val broken = DefaultRulesOracle.check(line).filterNot { it.rule.startsWith("a line at a screen") }
+        // (lived from inside the night before, whose end the breaks count from)
+        val lived = org.example.project.LivedLine(state)
+        for (t in t0 + 4 * h..now step 60_000L) lived.to(t)
+        val line = DrawnLine.of(lived.state, now, now + 3 * day, TimeZone.UTC, lived.record)
+        println(line.dump(blockStart - 4 * h, blockEnd + 2 * h))
+        // (no plan is made here, so nothing is idle to speak of)
+        val broken = line.check().filterNot { it.rule.startsWith("inactivity") }
         assertTrue(broken.isEmpty(), broken.joinToString(", "))
-        assertTrue(line.sleeps.any { it.start == blockEnd }, "the night does not start at the block's end, ${DefaultRulesOracle.clock(blockEnd)}")
+        assertTrue(line.sleeps.any { it.start == blockEnd }, "the night does not start at the block's end, ${DrawnLine.clock(blockEnd)}")
         assertTrue(line.sleeps.none { it.start < blockEnd && it.end > blockStart }, "the night stands over the user's block")
         assertTrue(line.beforeBeds.none { it.start < blockEnd && it.end > blockStart }, "an hour before bed over the user's block")
         assertTrue((line.breaks20 + line.breaks5 + line.breaks15).none { it.start < blockEnd && it.end > blockStart }, "a break inside the user's block")

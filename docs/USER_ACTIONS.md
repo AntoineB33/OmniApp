@@ -16,7 +16,7 @@ Spanish, goes to the gym, and keeps forgetting to water her plants.
 - The **top-left button** is the page selector: *Task Scheduler*, *Claude Code logs*, *Settings*.
 - The **lateral menu** holds, until she changes it: **Search**, **Mute all sound**, **Voice**, **Notifications**,
   **Task trees** (a Search window on the global root, i.e. the task tree), **History units**, **Life context**,
-  **Calendar**, **Look away now**, **Switch task**, **Sleep / Work**, **I'm away**.
+  **Calendar**, **Look away now**, **Switch task**, **Sleep / Work**, **Ping this time**.
 - Along the bottom, the **window bar**: a tab per open window, and **Reset** at its right.
 
 ## 1. Set the app up (once)
@@ -111,7 +111,8 @@ Open **Calendar**. The planner has already filled the week; nothing is pressed.
 | Follow switches | "Task to do now" notification + voice | "Spanish — step: vocabulary 15 min" |
 | Take screen breaks | 20 s look-away every 20 min (assumed done); 5-min and 15-min poses stay owed until she actually leaves every screen | |
 | Look away on demand | **Look away now** / `Ctrl+Shift+Alt+E` | Eyes tired mid-meeting |
-| Leave this device | **I'm away** / `Ctrl+Shift+Alt+A` (unlocking turns it off); locking silences the device | Going to read a paper book next to the laptop |
+| Leave this device | Nothing to press; locking silences the device | Going to read a paper book next to the laptop |
+| Say "I am using my eyes now" where the computer cannot see it | **Ping this time** / `Ctrl+Shift+Alt+A` | Reading on a device the app is not on, during a due break |
 | Silence everything | **Notifications** / `Ctrl+Shift+Alt+N` | Client demo |
 | Go to bed / start the day | **Sleep / Work** (account-wide) | Finishes late: Sleep stops the break-over cue on the phone |
 | Walk away from all screens | Nothing: the phone speaks when the break is over | 15-min pose, coffee in the kitchen |
@@ -155,7 +156,6 @@ Open **Calendar**. The planner has already filled the week; nothing is pressed.
 | Lost the window layout | Window bar **Reset** |
 | Edited on two devices at once | Nothing to do: both edits are merged |
 | Edited under the debug time simulation | Those units are reverted when real time resumes |
-| Pressed I'm away by mistake | Press it again ("I'm back") |
 
 ## 11. When she needs to find something
 

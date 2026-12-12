@@ -169,8 +169,7 @@ class PeriodCompanionsAndDrawingsTest {
         val kept = SchedulerDomain.fillSchedule(s, NOW, TimeZone.UTC, horizonMillis = NOW + 6 * HOUR)
         // The calendar: the commute ahead now reads as no-screen time, with no on-screen task drawn in it…
         assertEquals(0L, placedMillisIn(drawnAt(kept, NOW), solo, NOW + HOUR, NOW + 2 * HOUR))
-        // …while the rules (mode 1) still name the task a line reaching it at a screen is on as it pushes it forward.
-        assertTrue(placedMillisIn(kept, solo, NOW + HOUR, NOW + 2 * HOUR) > 0L, "the rules name the task the line is on")
+        assertEquals(0L, placedMillisIn(kept, solo, NOW + HOUR, NOW + 2 * HOUR), "nor planned there")
         assertEquals(
             listOf(TaskTimeRange(NOW + HOUR, NOW + 2 * HOUR)),
             SchedulerDomain.assertedNoScreenRanges(s.panels, s.periodKindConfig),
@@ -184,19 +183,6 @@ class PeriodCompanionsAndDrawingsTest {
         val s = SchedulerReducer.reduce(s0, SchedulerIntent.SetPeriodDrawing(PeriodKinds.INACTIVITY, PeriodDrawing.Crosses))
         assertEquals(PeriodDrawing.Crosses, s.periodKindConfig.drawing(PeriodKinds.INACTIVITY))
         assertEquals(SchedulerDomain.schedulingSignature(s0), SchedulerDomain.schedulingSignature(s))
-    }
-
-    @Test
-    fun inactivity_given_a_no_screen_companion_retracts_at_a_mode_1_line() {
-        // The default keeps a grey period the user drew in place under the line; the setting is the user's.
-        val periods = listOf(period(PeriodKinds.INACTIVITY, NOW - HOUR, NOW + HOUR))
-        assertTrue(SchedulerDomain.retractedAtLineSpans(periods, NOW, DynamicPeriods.MODE_AT_SCREEN, DEFAULT).isEmpty())
-        val config = styled(PeriodKinds.INACTIVITY to setOf(PeriodKinds.NO_SCREEN))
-        // At the chip only (2026-12-11): a mode rule acts at the chip; the rest of the period stands ahead of the line.
-        assertEquals(
-            listOf(TaskTimeRange(NOW, NOW + 1)),
-            SchedulerDomain.retractedAtLineSpans(periods, NOW, DynamicPeriods.MODE_AT_SCREEN, config),
-        )
     }
 
     // ----- the reducer ---------------------------------------------------------------------------

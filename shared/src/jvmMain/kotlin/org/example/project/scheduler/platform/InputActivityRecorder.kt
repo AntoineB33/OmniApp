@@ -37,6 +37,12 @@ object InputActivityRecorder : InputActivity {
     @Volatile
     private var lastSecond = -1L
 
+    @Volatile
+    override var onAction: (() -> Unit)? = null
+
+    @Volatile
+    private var toldAtMillis = 0L
+
     private val _revision = MutableStateFlow(0L)
     override val revision: StateFlow<Long> = _revision.asStateFlow()
 
@@ -63,9 +69,14 @@ object InputActivityRecorder : InputActivity {
         Runtime.getRuntime().addShutdownHook(Thread({ runCatching { flush() } }, "omniapp-input-activity-flush"))
     }
 
-    /** A hook saw an action. Called on the hook's thread: a clock read, and a queue add once per second. */
+    /** A hook saw an action. Called on the hook's thread: a clock read, the engine told, and a queue add once per second. */
     fun noteInput() {
-        val second = System.currentTimeMillis() / 1000
+        val now = System.currentTimeMillis()
+        if (now - toldAtMillis >= TOLD_EVERY_MILLIS || now < toldAtMillis) {
+            toldAtMillis = now
+            onAction?.invoke()
+        }
+        val second = now / 1000
         if (second == lastSecond) return
         lastSecond = second
         queue.add(second)
@@ -118,4 +129,5 @@ object InputActivityRecorder : InputActivity {
     private const val SUFFIX = ".bin"
     private const val FLUSH_DELAY_SECONDS = 30L
     private const val KEPT_DAYS = 90L
+    private const val TOLD_EVERY_MILLIS = 100L
 }

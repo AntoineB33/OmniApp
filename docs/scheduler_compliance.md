@@ -6,6 +6,11 @@ text, read with the other lines of `docs/scheduler/`, and on a test or a code pa
 from a chat, a reading an agent wrote, another doc of `docs/` — is a condition. (Rewritten 2026-12-10: the previous
 version had turned a chat sentence into a condition on R75/R76 and kept ❌ on rows fixed since.)
 
+**Out of date since 2026-12-12:** the user rewrote the default rules on "exhausting the eyes" and "user action". The rows
+that name a mode, a lock, "no screen", "I'm away", `DefaultRulesOracle` or a test that is gone describe the former rules.
+The ledger is made again once the generated script runs the line (ADR 0018, stages F–H); until then read
+`EyesRulesOracle` for the rules and ADR 0018 for what is left.
+
 **Numbering:** a row is a line number. **R** `scheduler_requirements.md`, **D** `default_scheduler_rules.md`, **C**
 `consequences.md`, **K** `calendar_requirements.md`, as the files stand at `5cd538a9` (2026-12-08). After the user edits
 one of them, check the numbers again (`git diff` of the file).

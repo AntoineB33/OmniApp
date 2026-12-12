@@ -124,27 +124,6 @@ class RestPosePresenceWindowTest {
     }
 
     @Test
-    fun a_pose_due_inside_the_no_screen_period_the_line_is_in_is_due_now() {
-        // `docs/scheduler/scheduler_requirements.md`: a break falling due in a "no screen" period the line is in starts at
-        // max($now line$, t_s) — the line. At a screen that pose is owed at once, and published as due.
-        val dues = SchedulerEngine.restPoseDueMillisByKey(
-            listOf(pose5()),
-            NOW,
-            basePeriods = listOf(
-                RestrictivePeriod(
-                    NOW - HOUR,
-                    NOW + SchedulerDomain.NEXT_BREAK_SEARCH_MILLIS + HOUR,
-                    PeriodKinds.INACTIVITY,
-                    "asleep",
-                ),
-            ),
-            // (the last 5 min break ended before the period: the next, due inside it, is pulled onto the line)
-            frozen = anchoredRecord(NOW - 70 * MIN, listOf(pose5())),
-        )
-        assertEquals(NOW, dues[SchedulerDomain.FIVE_MIN_BREAK_KEY], "pulled onto the line: $dues")
-    }
-
-    @Test
     fun no_rest_pose_configured_publishes_nothing() {
         val lookAway = ScreenBreak(
             "look 20 feet away", intervalMillis = 20 * MIN, durationMillis = 20 * SEC,

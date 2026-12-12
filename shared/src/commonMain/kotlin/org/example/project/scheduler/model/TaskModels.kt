@@ -917,10 +917,9 @@ data class TaskPanel(
      */
     val periodUnpinned: Boolean = false,
     /**
-     * When the user last STATED this period (drew, moved or resized it), on whichever device: what a mode-1 line crossed
+     * When the user last STATED this period (drew, moved or resized it), on whichever device: what a line of an older build crossed
      * of it before then is about a period that was not there ([org.example.project.scheduler.state.PeriodCrossing]).
-     * Synced with the panel, so every device derives the same crossings from the account's pauses
-     * (`SchedulerDomain.atScreenCrossingsOfAccount`). Null where no build said (an older row): unknown, read as −∞.
+     * Synced with the panel. Null where no build said (an older row): unknown, read as −∞.
      */
     val statedAtMillis: Long? = null,
     /**

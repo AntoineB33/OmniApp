@@ -23,7 +23,7 @@ class ConsequenceLeavesWithItsReasonTest {
     private val day = 86_400_000L
     private val h = 3_600_000L
 
-    private fun breaks(line: DefaultRulesOracle.Line) =
+    private fun breaks(line: DrawnLine) =
         (line.breaks20.map { "20s" to it } + line.breaks5.map { "5min" to it } + line.breaks15.map { "15min" to it })
             .sortedBy { it.second.start }.map { (k, s) -> "$k ${s.start}..${s.end}" }
 
@@ -67,8 +67,8 @@ class ConsequenceLeavesWithItsReasonTest {
             base = SchedulerReducer.reduce(base, SchedulerIntent.AddRestrictivePeriod("gym", now + 12 * h, now + 13 * h))
             fun drawn(s: SchedulerState): List<String> {
                 val line = DrawnLine.of(s, now, now + day, TimeZone.UTC)
-                fun spans(k: String, l: List<DefaultRulesOracle.Span>) = l.map { "$k ${(it.start - now) / 1000}..${(it.end - now) / 1000}" }
-                return breaks(line) + spans("no screen", DefaultRulesOracle.merge(line.noScreenPeriods)) + spans("sleep", line.sleeps) + spans("before bed", line.beforeBeds)
+                fun spans(k: String, l: List<EyesRulesOracle.Span>) = l.map { "$k ${(it.start - now) / 1000}..${(it.end - now) / 1000}" }
+                return breaks(line) + spans("no screen", EyesRulesOracle.merge(line.line.resting)) + spans("sleep", line.sleeps) + spans("before bed", line.beforeBeds)
             }
             val before = drawn(base)
             val kinds = listOf(PeriodKinds.NO_SCREEN, "gym", PeriodKinds.BEFORE_BED, PeriodKinds.SLEEP, PeriodKinds.noPeriodKind(PeriodKinds.BREAK_5MIN))

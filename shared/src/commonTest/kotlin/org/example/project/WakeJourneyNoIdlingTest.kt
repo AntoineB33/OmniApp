@@ -21,16 +21,13 @@ import org.example.project.time.AppClock
 
 /**
  * direct consequence: *"If the device bearing the running
- * process is put to sleep, then when the program wakes up, the $now line$ does a fast move forward in mode 2 to the
+ * process is put to sleep, then when the program wakes up, the $now line$ does a fast move forward to the
  * current date. If the current date is beyond the definitive schedule, then it is similar to a case where no CPU were
  * available during this period and the current set of rules output … is used to define the schedule as the $now line$
  * does its fast move, while no better set of rules output was found."*
  *
- * So the journey walks the rules ALREADY HELD for its mode — their answer for a path the plan was not made for, the
- * instant schedule's policy, laid rather than searched ([SchedulerIntent.SwitchTpMode]) — and searches nothing on the
- * way; the landing re-plans.
- * (It used to make a mode-2 plan at the journey's first instant and extend it as it went: computing that the
- * requirements say did not happen.)
+ * So the journey walks the rules ALREADY HELD and searches nothing on the way; the landing re-plans. The devices being
+ * locked changes none of them (`default_scheduler_rules.md`, 2026-12-12).
  */
 class WakeJourneyNoIdlingTest {
     private val MIN = 60_000L
@@ -39,6 +36,7 @@ class WakeJourneyNoIdlingTest {
 
     @AfterTest
     fun resetSeams() {
+        SchedulerReducer.frozenScreenBreaks = { null }
         SchedulerReducer.tpMode = { DynamicPeriods.MODE_AT_SCREEN }
         SchedulerReducer.recordSchedulerRun = {}
         SchedulerReducer.scheduleHorizonEndMillis = { it + 2 * SchedulerDomain.SCHEDULE_GOAL_FLOOR_MILLIS }
@@ -60,7 +58,7 @@ class WakeJourneyNoIdlingTest {
     }
 
     @Test
-    fun a_wake_walks_the_rules_held_for_its_mode_and_searches_nothing() {
+    fun a_wake_walks_the_rules_held_and_searches_nothing() {
         val sleepStart = NOW - 30 * HOUR
         var now = sleepStart
         val vm = TaskSchedulerViewModel(initial = account(), store = null, saveDispatcher = Dispatchers.Default)
@@ -85,6 +83,7 @@ class WakeJourneyNoIdlingTest {
                 },
             )
         SchedulerReducer.tpMode = { engine.tpModeNow() }
+        SchedulerReducer.frozenScreenBreaks = { engine.frozenBreaks.value }
         SchedulerReducer.scheduleHorizonEndMillis = { it + 3 * HOUR }
         // The plan in force before the sleep, made at the screen.
         vm.dispatch(SchedulerIntent.RefreshSchedule(sleepStart))
@@ -99,24 +98,19 @@ class WakeJourneyNoIdlingTest {
             journeyRuns.none { it.kind == SchedulerRunEntry.Kind.Replan },
             "the journey searches nothing: ${journeyRuns.map { it.kind to (it.nowMillis - sleepStart) / MIN }}",
         )
-        assertTrue(journeyRuns.any { it.kind == SchedulerRunEntry.Kind.ModeSwitch }, "it LAYS the rules' answer for mode 2, the instant policy")
 
         val st = vm.state.value
         val walk = st.tasks.values.single { it.title == "Walk" }
         val screen = st.tasks.values.single { it.title == "Screen" }
-        val swept = TaskTimeRange(sleepStart + 5 * MIN, NOW - 2 * HOUR)
-        assertTrue(
-            SchedulerDomain.intersectRegions(screen.record, listOf(swept)).isEmpty(),
-            "no on-screen work may be recorded over a stretch swept in mode 2",
-        )
-        // As far as the held rules reach, the resilient task works the journey.
+        val breaks = engine.frozenBreaks.value!!.breaks.map { TaskTimeRange(it.startMillis, it.endMillis) }
+        assertTrue(breaks.any { it.startEpochMillis > sleepStart + 5 * MIN }, "the line met the breaks on the way: $breaks")
+        val inBreaks = SchedulerDomain.intersectRegions(screen.record, breaks).map { (it.startEpochMillis - sleepStart) / 1000.0 to (it.endEpochMillis - sleepStart) / 1000.0 }
+        assertTrue(inBreaks.isEmpty(), "no task that needs the eyes is recorded in a break: seconds $inBreaks, breaks ${engine.frozenBreaks.value!!.breaks.take(12).map { Triple(it.label, (it.startMillis - sleepStart) / 1000.0, (it.endMillis - sleepStart) / 1000.0) }}")
+        // As far as the held rules reach, the journey is worked by what the plan had there.
         val held = TaskTimeRange(sleepStart + 5 * MIN, sleepStart + 3 * HOUR - 10 * MIN)
-        val worked = SchedulerDomain.intersectRegions(walk.record, listOf(held)).sumOf { it.endEpochMillis - it.startEpochMillis }
-        assertTrue(worked > (held.endEpochMillis - held.startEpochMillis) / 2, "the held rules for mode 2 are walked: ${worked / MIN} min")
-        // …and the landing is back on the live reading: the 20 s break mode 2 held through the journey (every device shut)
-        // is entered where the line lands at a screen, in mode 3 for its twenty seconds, and the line is at the screen
-        // after it.
-        assertEquals(DynamicPeriods.LABEL_20S, engine.frozenBreaks.value?.machine?.active?.label, "the 20 s break")
+        val worked = SchedulerDomain.intersectRegions(walk.record + screen.record, listOf(held)).sumOf { it.endEpochMillis - it.startEpochMillis }
+        assertTrue(worked > (held.endEpochMillis - held.startEpochMillis) / 2, "the held rules are walked: ${worked / MIN} min")
+        // …and the line lands at the screen.
         assertTrue(engine.tpModeNow(NOW + MIN) == DynamicPeriods.MODE_AT_SCREEN, "${engine.frozenBreaks.value?.machine} ${engine.frozenBreaks.value?.breaks?.filter { it.startMillis >= NOW - 31 * HOUR }}")
     }
 }

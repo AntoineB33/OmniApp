@@ -67,25 +67,12 @@ class FrozenScreenBreaksTest {
         return frozen!!
     }
 
-    /** A user who takes each pose where it falls due, and is away at night. */
-    private fun follower(periods: List<RestrictivePeriod>): (Long, FrozenScreenBreaks?) -> Int = { t, frozen ->
-        val machine = frozen?.machine
-        val takingPose =
-            machine?.drag?.let { it.label != DynamicPeriods.LABEL_20S } == true ||
-                machine?.active?.let { it.label != DynamicPeriods.LABEL_20S && t < it.endMillis } == true
-        when {
-            periods.any { it.startMillis <= t && t < it.endMillis } -> DynamicPeriods.MODE_ON_BREAK
-            takingPose -> DynamicPeriods.MODE_ON_BREAK
-            else -> DynamicPeriods.MODE_AT_SCREEN
-        }
-    }
-
     @Test
     fun a_week_view_of_the_past_draws_every_banked_day_and_nothing_moves_them_afterwards() {
         val t0 = 100 * DAY + 9 * HOUR
         val now = t0 + 6 * DAY
         val periods = nights(t0, now)
-        val frozen = bankAlong(t0, now, 5 * MIN, periods, follower(periods))
+        val frozen = bankAlong(t0, now, 5 * MIN, periods, { _, _ -> DynamicPeriods.MODE_AT_SCREEN })
         val past = SchedulerDomain.takenScreenBreakPanels(breaks, t0, now - 1, frozen).map { it.startEpochMillis to it.endEpochMillis }
         for (d in 0 until 6) {
             val dayStart = t0 + d * DAY
@@ -131,26 +118,6 @@ class FrozenScreenBreaksTest {
             "the calendar draws the past from the record",
         )
         assertTrue(SchedulerDomain.takenScreenBreakPanels(breaks, t0, mid - 1, null).isEmpty(), "no record, no invented past")
-    }
-
-    @Test
-    fun a_pose_the_line_is_inside_stays_when_the_line_goes_back_to_the_screen() {
-        // The poses carry no mode condition (default_scheduler_rules.md, 2026-11-29): one the line entered away is on the
-        // line, and a line coming back to a screen is inside it to its end — nothing removes it.
-        val t0 = 100 * DAY + 9 * HOUR
-        var frozen: FrozenScreenBreaks? = anchoredRecord(t0, breaks)
-        var now = t0
-        while (frozen?.machine?.active?.label != DynamicPeriods.LABEL_5MIN) {
-            // Away from a screen (not locked) a few minutes before it falls due. (Locked, a 5min break falling due is
-            // cancelled: "If p − ε is in L", default_scheduler_rules.md.)
-            frozen = step(frozen, now, emptyList(), if (now < t0 + 55 * MIN) DynamicPeriods.MODE_AT_SCREEN else DynamicPeriods.MODE_ON_BREAK)
-            now += MIN
-            check(now < t0 + 6 * HOUR) { "the case needs a pose" }
-        }
-        val inside = frozen.breaks.last { it.label == DynamicPeriods.LABEL_5MIN }
-        val back = step(frozen, now, emptyList(), DynamicPeriods.MODE_AT_SCREEN)
-        assertTrue(inside in back.breaks, "the pose stays banked")
-        assertEquals(DynamicPeriods.LABEL_5MIN, back.machine!!.active?.label, "and the line is still inside it")
     }
 
     @Test

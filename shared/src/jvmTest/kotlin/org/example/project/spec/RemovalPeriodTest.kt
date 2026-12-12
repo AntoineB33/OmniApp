@@ -43,7 +43,7 @@ class RemovalPeriodTest {
     }
 
     private fun account(): SchedulerState {
-        DefaultRulesOracle.zone = java.time.ZoneOffset.UTC
+        DrawnLine.zone = java.time.ZoneOffset.UTC
         val state = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
         return SchedulerReducer.reduce(state, SchedulerIntent.SetCellTitle(state.lists[state.rootListId]!!.cellIds[0], "Work"))
     }
@@ -66,10 +66,10 @@ class RemovalPeriodTest {
         assertTrue(inX.isEmpty(), "B laid again in x: $inX")
         // …and only there: the rest of the day is planned as before.
         val after = state.panels.filter { it.taskId == work && it.startEpochMillis >= x.endEpochMillis && it.startEpochMillis < x.endEpochMillis + 3 * h }
-        assertTrue(after.isNotEmpty(), "nothing planned in the three hours after x: ${state.panels.filter { it.taskId == work }.map { DefaultRulesOracle.clock(it.startEpochMillis) + ".." + DefaultRulesOracle.clock(it.endEpochMillis) + " auto=" + it.auto }}")
+        assertTrue(after.isNotEmpty(), "nothing planned in the three hours after x: ${state.panels.filter { it.taskId == work }.map { DrawnLine.clock(it.startEpochMillis) + ".." + DrawnLine.clock(it.endEpochMillis) + " auto=" + it.auto }}")
         val env = SchedulerDomain.breakEnvironment(state, now, now + 3 * day, TimeZone.UTC)
         val record = SchedulerDomain.stepScreenBreaks(state.screenBreaks, null, now, env.periods, DynamicPeriods.MODE_AT_SCREEN).record
-        val broken = DefaultRulesOracle.check(DrawnLine.of(state, now, now + 3 * day, TimeZone.UTC, record)).filter { it.rule.startsWith("a removed task") }
+        val broken = DrawnLine.of(state, now, now + 3 * day, TimeZone.UTC, record).check().filter { it.rule.startsWith("a removed task") }
         assertTrue(broken.isEmpty(), broken.joinToString(", "))
     }
 
@@ -106,7 +106,7 @@ class RemovalPeriodTest {
         val line = DrawnLine.of(state, now, far, TimeZone.UTC, record)
         // (far stands for +∞: a 20s break may start where the edit ends)
         val twenties = line.breaks20.filter { it.end > now && it.start < far }
-        assertTrue(twenties.isEmpty(), "20s breaks ahead: ${twenties.take(5).map { DefaultRulesOracle.clock(it.start) }}")
+        assertTrue(twenties.isEmpty(), "20s breaks ahead: ${twenties.take(5).map { DrawnLine.clock(it.start) }}")
         // and the other breaks still stand (the edit is no "no screen")
         assertTrue(line.breaks5.any { it.start > now }, "no 5min break left either")
     }
@@ -135,11 +135,11 @@ class RemovalPeriodTest {
         state = planned(state)
         val rest = SchedulerDomain.projectedSleepPeriods(state, now, now + day, TimeZone.UTC)
             .filter { it.kind == PeriodKinds.SLEEP || it.kind == PeriodKinds.BEFORE_BED || it.kind == PeriodKinds.NO_SCREEN }
-        assertTrue(rest.none { it.startMillis < to && from < it.endMillis }, "the night laid in x: ${rest.map { DefaultRulesOracle.clock(it.startMillis) + ".." + DefaultRulesOracle.clock(it.endMillis) + " " + it.kind }}")
+        assertTrue(rest.none { it.startMillis < to && from < it.endMillis }, "the night laid in x: ${rest.map { DrawnLine.clock(it.startMillis) + ".." + DrawnLine.clock(it.endMillis) + " " + it.kind }}")
         assertTrue(rest.any { it.kind == PeriodKinds.SLEEP && it.startMillis == to }, "the night does not resume at x's end")
         val env = SchedulerDomain.breakEnvironment(state, now, now + 3 * day, TimeZone.UTC)
         val record = SchedulerDomain.stepScreenBreaks(state.screenBreaks, null, now, env.periods, DynamicPeriods.MODE_AT_SCREEN).record
-        val broken = DefaultRulesOracle.check(DrawnLine.of(state, now, now + 3 * day, TimeZone.UTC, record))
+        val broken = DrawnLine.of(state, now, now + 3 * day, TimeZone.UTC, record).check()
         assertTrue(broken.isEmpty(), broken.joinToString(", "))
 
         // Removing x takes the removal back (a reading): no "no x" is placed.

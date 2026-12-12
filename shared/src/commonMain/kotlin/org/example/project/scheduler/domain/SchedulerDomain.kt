@@ -1571,9 +1571,8 @@ object SchedulerDomain {
      * has to arrive as an assertion, or the seam filter ([MIN_INACTIVITY_BAND_MILLIS]) would silently drop a
      * declaration shorter than a minute, hatching nothing over a period the mode was 3 for.
      *
-     * Runtime state, like the flag itself ([org.example.project.scheduler.engine.SchedulerEngine.userAway]):
-     * never persisted and never synced, so a restart forgets the episodes and the layer falls back to whatever
-     * the OS history says. A PEER's declaration needs no equivalent — no channel carries a peer's lock history
+     * Written by no build since 2026-12-12 (the button is "Ping this time" now): what an older one kept is still drawn.
+     * A PEER's declaration needs no equivalent — no channel carries a peer's lock history
      * either, so that device's layer is already hatched across the whole window ("a device that cannot be
      * asked was locked").
      */
@@ -2014,13 +2013,6 @@ object SchedulerDomain {
      * is schedulable and its resilience to the restrictive periods there is not 0 — the multiplier the score reads
      * ([taskResilienceIn]), asked at the gap's start and at every period edge inside it. Called once per re-plan, so
      * the scan of the panels is not a per-tick one.
-     *
-     * **The periods are read as the rules give them at the line in [tpMode]** (anomaly 2026-10-07): a period that gives
-     * way to a mode-1 line ([retractsAtLine] — one that is or carries "no screen", the schedule's Sleep window among
-     * them) restricts nothing there, which is the very reason the plan holds a task at a line at a screen through the
-     * night. Read as stored, the window refused every task, the answer was "nothing can be scheduled", and a line left
-     * bare inside a Sleep window (the user dragged its panel away) waited for the whole first stage instead of ten
-     * seconds of rules at once.
      */
     fun firstSecondsGapFillable(
         state: SchedulerState,
@@ -2038,19 +2030,10 @@ object SchedulerDomain {
         val edges = near.filter { it.isRestrictivePeriod }.flatMap { listOf(it.startEpochMillis, it.endEpochMillis) }
 
         val config = state.periodKindConfig
-        // The periods a line at a screen makes give way: they restrict nothing over these ten seconds. A screen break never
-        // does (default_scheduler_rules.md: no mode condition on the breaks — a line at a screen inside one is covered).
-        val retracted =
-            if (tpMode != DynamicPeriods.MODE_AT_SCREEN) emptySet()
-            else near.filter {
-                it.isRestrictivePeriod && !it.screenBreak &&
-                    retractsAtLine(RestrictivePeriod(it.startEpochMillis, it.endEpochMillis, it.restrictiveKind), nowMillis, config)
-            }.mapTo(HashSet()) { it.id }
-
         fun kindsAt(at: Long): Set<String> =
             near.asSequence()
                 .filter { it.startEpochMillis <= at && at < it.endEpochMillis }
-                .filterNot { isDraggedScreenBreak(it) || it.id in retracted }
+                .filterNot { isDraggedScreenBreak(it) }
                 .map { it.restrictiveKind }
                 .filter { it.isNotEmpty() }
                 .toSet()
@@ -2213,58 +2196,6 @@ object SchedulerDomain {
 
     /** The scale of [runWorkBudgetMillis]: three minutes at `q = 0.5`. */
     const val RUN_WORK_SCALE_MILLIS: Long = 3L * 60 * 1000
-
-    /**
-     * `docs/scheduler_score.md` § *After a mode flip*: **how long after a flip of the mode class the big scheduler runs
-     * again** — `5 min · (1−q)/q`, within [[FLIP_REPLAN_MIN_MILLIS], [FLIP_REPLAN_MAX_MILLIS]] (15 min at 0.25, 5 at
-     * 0.5, the floor at 1, the two-hour ceiling at 0). The flip lays the instant schedule's policy at once (the
-     * generated script adapting to a foreseen change); this is the script asking the generator for a searched plan
-     * again — less often the lower `q` is (*"the current generated script will trigger less frequently a new rules
-     * generator run"*), and never never.
-     */
-    fun flipReplanDelayMillis(q: Double): Long {
-        val share = if (q.isNaN()) 0.0 else q.coerceIn(0.0, 1.0)
-        if (share <= 0.0) return FLIP_REPLAN_MAX_MILLIS
-        return (FLIP_REPLAN_SCALE_MILLIS * (1.0 - share) / share).toLong().coerceIn(FLIP_REPLAN_MIN_MILLIS, FLIP_REPLAN_MAX_MILLIS)
-    }
-
-    /**
-     * **When the run a flip at [flipAtMillis] armed starts**: [flipReplanDelayMillis] after the flip, and — so a line
-     * flapping between the mode classes never keeps the big scheduler busy more than `q` of the time — no sooner than the
-     * last run from scratch's own work ([lastRunWorkMillis], ended at [lastRunEndedAtMillis]) times `(1−q)/q` after it
-     * ended. Never later than [FLIP_REPLAN_MAX_MILLIS] after the flip: the script always asks again.
-     *
-     * R94, the probability finder ([ModeProbability]): [usualModeLengthMillis] is how long the mode flipped into usually
-     * lasts, learned from the account's mode transitions. The run waits `(1 − q)` of it after the flip, so with a low `q`
-     * it is spent once the new mode is likely to hold rather than on a mode about to flip back; at `q = 1` it waits nothing.
-     */
-    fun flipReplanDueMillis(
-        flipAtMillis: Long,
-        q: Double,
-        lastRunEndedAtMillis: Long?,
-        lastRunWorkMillis: Long,
-        usualModeLengthMillis: Long? = null,
-    ): Long {
-        val share = if (q.isNaN()) 0.0 else q.coerceIn(0.0, 1.0)
-        val byFlip = flipAtMillis + flipReplanDelayMillis(q)
-        val byFinder =
-            usualModeLengthMillis?.takeIf { it > 0L }
-                ?.let { minOf(flipAtMillis + (it * (1.0 - share)).toLong(), flipAtMillis + FLIP_REPLAN_MAX_MILLIS) }
-                ?: byFlip
-        if (lastRunEndedAtMillis == null || lastRunWorkMillis <= 0L) return maxOf(byFlip, byFinder)
-        val rest = if (share <= 0.0) FLIP_REPLAN_MAX_MILLIS else (lastRunWorkMillis * (1.0 - share) / share).toLong()
-        val byDuty = minOf(lastRunEndedAtMillis + rest, flipAtMillis + FLIP_REPLAN_MAX_MILLIS)
-        return maxOf(byFlip, byDuty, byFinder)
-    }
-
-    /** The scale of [flipReplanDelayMillis]: five minutes at `q = 0.5`. */
-    const val FLIP_REPLAN_SCALE_MILLIS: Long = 5L * 60 * 1000
-
-    /** The shortest wait after a flip before the big scheduler runs again: the rule-change debounce. */
-    const val FLIP_REPLAN_MIN_MILLIS: Long = 1_000L
-
-    /** The longest: two hours, whatever `q` is — a flip never leaves the policy standing for good. */
-    const val FLIP_REPLAN_MAX_MILLIS: Long = 2L * 60 * 60 * 1000
 
     /** How far ahead every run reaches whatever its work budget: a day — the line is never left a plan shorter than that. */
     const val PLAN_REACH_FLOOR_MILLIS: Long = 24L * 60 * 60 * 1000
@@ -2681,7 +2612,7 @@ object SchedulerDomain {
      * `"sleep" → "1h before bed" on [l − 1h, l) where possible`). The night gives way to the block
      * ([placedRefusing], R96: *"edits from the user win over what is on the line"*), so where it resumes is a left
      * edge `l` of "sleep" like its bedtime is. Where the block itself stands the hour cannot be chosen; the readers
-     * cut it there as they cut the night ([projectedSleepPeriods], the calendar's [retractOverAtScreenPast]).
+     * cut it there as they cut the night ([projectedSleepPeriods], the calendar's [giveWayToPlacedTasks]).
      */
     fun beforeBedPanels(state: SchedulerState, fromMillis: Long, toMillis: Long, timeZone: TimeZone): List<TaskPanel> {
         val hours = beforeBedPanels(state.sleep, fromMillis, toMillis, timeZone, movedSleepWindowStarts(state))
@@ -2720,7 +2651,7 @@ object SchedulerDomain {
      * the line"*): the blocks the user placed ([isUserPlaced]) whose task refuses [kind] ([periodRefuses]) — its tree
      * rules say `task >0% → no [kind]`, and the block is the user's edit, the period a rule's. The night and its hour
      * ([projectedSleepPeriods], [beforeBedPanels]) are cut there, as the calendar cuts them
-     * ([retractOverAtScreenPast]).
+     * ([giveWayToPlacedTasks]).
      */
     fun placedRefusing(state: SchedulerState, kind: String, fromMillis: Long, toMillis: Long, timeZone: TimeZone): List<TaskTimeRange> =
         mergeOccupied(
@@ -2770,85 +2701,6 @@ object SchedulerDomain {
     data class PastScreenBreak(val title: String, val key: String, val range: TaskTimeRange)
 
     /**
-     * PRD §15: the LIVE rest evidence — the pause this device is observing right now (or the one it just
-     * finished, until a derive covers it). [gap] starts at the last session finalize (the walk-away
-     * instant) and, while the device stays inactive ([ongoing]), ends at the now-line, so it grows with
-     * `now` exactly like the display Inactivity tail ([displayInactivityGaps] draws the same range). Once
-     * the user is back the end freezes at the reopened session's start ([ongoing] = false) and the gap
-     * holds until a derive retires the tail. [ongoing] says whether the gap is still growing, which is what
-     * [liveRestPeriod] hands the bars: an ongoing pause reaches them as a period running to the now-line, a
-     * held one only as what it actually contained.
-     */
-    data class LiveRest(val gap: TaskTimeRange, val ongoing: Boolean)
-
-    /**
-     * PRD §15: the device's pending local pause as [LiveRest] evidence — see [LiveRest]. Null when the
-     * device has no pending local pause (no walk-away instant, or the range is empty/inverted).
-     */
-    fun liveRestGap(inactiveSinceMillis: Long?, activeSinceMillis: Long?, nowMillis: Long): LiveRest? {
-        val start = inactiveSinceMillis ?: return null
-        val end = activeSinceMillis ?: nowMillis
-        return if (start < end) LiveRest(TaskTimeRange(start, end), ongoing = activeSinceMillis == null) else null
-    }
-
-    /**
-     * `side-dev/README.md`: the live pause as a **restrictive period**, which is the only shape the
-     * recurrence bars know how to read.
-     *
-     * A pause the user is in the middle of is a stretch of the timeline nobody is working in, so it is a
-     * period of [PeriodKinds.INACTIVITY] behind (and up to) the now-line — and the bars then do the rest by
-     * themselves: it is a *rest stretch*, so a pause of five minutes bars the 5-min period for an hour and
-     * one of a quarter of an hour bars the 15-min period for two. That replaces the old placement overlay,
-     * which folded the gap into every break's stored rest anchor and re-derived the grid from there.
-     *
-     * An **ongoing** pause is drawn to the now-line, which is what makes the grid move with the user as they
-     * stay away rather than freezing at the instant they left.
-     */
-    fun liveRestPeriod(liveRest: LiveRest?): RestrictivePeriod? {
-        val gap = liveRest?.gap ?: return null
-        if (gap.endEpochMillis <= gap.startEpochMillis) return null
-        return RestrictivePeriod(
-            startMillis = gap.startEpochMillis,
-            endMillis = gap.endEpochMillis,
-            kind = PeriodKinds.INACTIVITY,
-            label = "Inactivity",
-            // An ONGOING pause is drawn to the now-line and the line is inside it — the user has not come
-            // back yet. So it covers its end, which is what makes `t_p` genuinely covered while the device is
-            // locked, and therefore what makes mode 2's own rule hold wherever the app has live evidence for
-            // it (the fill's away cover then has nothing left to cover). A pause that has ENDED stops at
-            // the instant the user returned, exclusive, like every other period.
-            closedEnd = liveRest.ongoing,
-        )
-    }
-
-    /**
-     * `side-dev/README.md` § *3 Dynamic Restrictive Period*: **what the devices OBSERVED, as restrictive
-     * periods** — the third of the three ways a pause reaches the recurrence bars, and the one that was
-     * missing.
-     *
-     * A rest stretch is read out of the timeline itself (ADR 0003: there is no stored `lastRest` any more),
-     * so a pause has to BE on the timeline for the bars to see it at all. Two routes put it there and both
-     * are narrow: a period the user drew by hand, and the pause **this device is living through right now**
-     * ([liveRestPeriod], off `inactiveSince`/`activeSince`). Neither covers a pause that has simply *ended* —
-     * a derive retires the live tail, and a restart clears it outright — so a quarter of an hour away from
-     * every device left no mark on the placement whatsoever. The bars went on counting from the last
-     * *recorded* break, which is why a 5-minute pose fell due well inside the hour the README bars it in
-     * (observed 2026-08-29: both layers locked 12:15–12:28, a 5-min pose owed at 12:40 instead of 13:28).
-     *
-     * [regions] is [observedNoScreenRegions] — both calendar layers' OS lock/standby evidence intersected —
-     * so the placement, the §9 record bank and the calendar's panel clipping are all answering the same
-     * reading of "nobody was at a screen here" and cannot drift apart.
-     *
-     * The kind is [PeriodKinds.NO_SCREEN] and not [PeriodKinds.INACTIVITY], because that is exactly what the
-     * evidence says: nobody was at a SCREEN. An off-screen task may legitimately have run there (§9 exempts
-     * one from the record ban for that very reason), and the README's clause is *"covered by the period 'no
-     * on-screen task' **without any task**"* — so the stretch is a rest on an account whose tasks are all
-     * on-screen, and correctly is not one where somebody could have been working through it.
-     *
-     * Nothing here is stored, drawn or synced: it is derived evidence handed to a placement, like the live
-     * pause beside it.
-     */
-    /**
      * `side-dev/README.md` § *Restrictive Period* + the period edit window: **the COMPANION periods [periods]
      * carry** — for every period, one period of each kind the account says is *"always present when this period
      * is present"* ([PeriodKindConfig.impliedKinds], transitive), over the same span. By default that is the
@@ -2894,88 +2746,7 @@ object SchedulerDomain {
         }
     }
 
-    /**
-     * **mode 1**: *"$now line$ must not be covered by
-     * the period 'no on-screen task'. This means that if it reaches one of those periods, the passing of the
-     * $now line$ line creates task panels not covered by the period."* — **the spans those periods give up to a
-     * line that stays at a screen**, and the ONE place the clause is read for the fill. Its consequence example:
-     * *"a 'no screen' period that extends to [t1;t2] … become[s] ]$now line$;t2] when $now line$ is in [t1;t2[. When
-     * $now line$ >= t2, then this 'no screen' period is removed."*
-     *
-     * - For a "no screen" period, the span of the one the line is IN runs from the line to its end, not one millisecond: the
-     *   rules it returns are *"task A from 00:40 to $now line$, until 01:25"*, and naming 01:25 means searching past
-     *   the line. Those runs are held AT THE LINE ([TaskPanel.lineBound], read by [atLine]): nothing is laid ahead
-     *   of the line, so the band there reads ]$now line$;t2].
-     * - **A period AHEAD gives up its whole span too.** These are the rules for the line going on at a screen, and
-     *   a line that does reaches it in mode 1 — so what the rules say for that (x, mode 1) has to be the task
-     *   panels its passing creates, found now. Planned around instead, it left the line nobody to run when it got
-     *   there, and the check at the line re-planned, rewriting a schedule § *Progressive Calculation* had made
-     *   definitive. A lock before it lays the rules' answer for the covered path (the instant policy, at the flip);
-     *   the display hides what the line has not reached.
-     * - It is empty in **modes 2 and 3**, whose clause is the opposite one — the line must BE covered — which is
-     *   why the fill covers the continuation with "no screen" in them and why nothing here may fire in them.
-     */
-    fun retractedAtLineSpans(
-        periods: List<RestrictivePeriod>,
-        nowMillis: Long,
-        tpMode: Int,
-        config: PeriodKindConfig,
-    ): List<TaskTimeRange> {
-        if (tpMode != DynamicPeriods.MODE_AT_SCREEN) return emptyList()
-        return mergeOccupied(
-            periods.filter { retractsAtLine(it, nowMillis, config) && it.endMillis > nowMillis }
-                .map {
-                    // A CARRIER the line is in (a night, the hour before bed) gives way at the chip, not over the rest of it:
-                    // *"A 'mode rule' … can add or remove elements only at the position of the chip"*, and the sleep formula
-                    // still requires the rest (user 2026-10-01: *"the sleep period must retract to the now line"*; 2026-11-06:
-                    // eaten by the line *as it moves*). What a line still at a screen is on there is the mode-1 branch's
-                    // ([lineBranchPanels]), as for a night ahead. Until 2026-12-11 the whole rest gave way: the plan worked
-                    // through the night the line was in (21:38 → 06:28 on account 3) while every later night stood.
-                    if (it.kind == PeriodKinds.NO_SCREEN) TaskTimeRange(maxOf(it.startMillis, nowMillis), it.endMillis)
-                    else TaskTimeRange(nowMillis, nowMillis + 1)
-                },
-        )
-    }
-
-    /**
-     * Whether [period] **gives way to a mode-1 line at [nowMillis]** — the one predicate [retractedAtLineSpans] and
-     * [retractAtLine] are both written against, so the span a period contributes and the span it loses can never
-     * be two different sets.
-     *
-     * **Every period that IS or CARRIES a [PeriodKinds.NO_SCREEN] period** ([PeriodKindConfig.isOrImpliesNoScreen])
-     * — the clause names the no-screen period (*"$now line$ must not be covered by the period 'no on-screen
-     * task'"*), and a period whose kind brings one (`when sleep then no screen`) cannot stand at the line without
-     * its no-screen period standing there too (user rule, 2026-10-01). So a user still at a screen when a §17
-     * sleep window was scheduled retracts the WINDOW at the line, not only its companion; the same for `before
-     * bed` and any kind the account's rules make carry `no screen`. A kind that carries none (`inactivity` by
-     * default, an account's own kind) never gives way.
-     *
-     * **A carrier gives way only where the line is IN it, and there only AT the chip** (2026-12-11, [retractedAtLineSpans]:
-     * a mode rule acts at the chip; the rest of the night the line is in stands as a night ahead does, its line
-     * covered by the mode-1 branch). A night still ahead stays an obstacle in the plan (user
-     * rule, 2026-10-01). Retracting it too would plan every future night and wind-down hour as working time — the
-     * morning's plan, the shares and the repeating cycle all built as if nobody slept. What a line that reaches bedtime
-     * still at a screen is on there is found beside the plan, ahead of time — the mode-1 branch ([isLineBranch], user rule
-     * 2026-11-06) — so nothing re-plans when it gets there. The [PeriodKinds.NO_SCREEN]
-     * periods themselves keep giving up their whole span ahead ([retractedAtLineSpans] says why) — a future night's
-     * companion included, which is why [retractAtLine] must ask this with the same [nowMillis], or that companion's
-     * span would carve the night it belongs to.
-     *
-     * Only the single-kind closure counts: a no-screen period a TWO-kind rule brings ([PeriodKindConfig.closeRegions])
-     * is a companion that retracts itself, and which of its two causes should give way is not the clause's to say.
-     *
-     * History: until 2026-09-28 `sleep` retracted whole on PRD §17's *"carved by activity"*; 2026-09-28 to
-     * 2026-10-01 only the companion lifted and the window stayed over the line.
-     */
-    private fun retractsAtLine(period: RestrictivePeriod, nowMillis: Long, config: PeriodKindConfig): Boolean =
-        config.isOrImpliesNoScreen(period.kind) && (period.kind == PeriodKinds.NO_SCREEN || period.startMillis <= nowMillis)
-
-    /**
-     * Whether [panel] is a period the USER stated that **gives way to a mode-1 line**: placed by hand
-     * ([isUserPlaced]) and is or carries "no screen" ([PeriodKindConfig.isOrImpliesNoScreen], the predicate
-     * [retractedAtLineSpans] gives way by). The periods a rule lays (the sleep schedule's) are cut where they are
-     * drawn, off the devices' own evidence ([retractOverAtScreenPast]).
-     */
+    /** Whether [panel] is a period the user placed that an older build's crossings ([PeriodCrossing]) are read for. */
     fun retractsAtScreen(panel: TaskPanel, config: PeriodKindConfig): Boolean =
         panel.isRestrictivePeriod && isUserPlaced(panel) && config.isOrImpliesNoScreen(panel.restrictiveKind)
 
@@ -3025,134 +2796,12 @@ object SchedulerDomain {
     fun statedPanels(state: SchedulerState): List<TaskPanel> =
         afterCrossings(state.panels, state.periodCrossings, state.periodKindConfig)
 
-    /**
-     * `docs/scheduler/scheduler_requirements.md`: *"one line per account"*. **What the line crossed at a screen of each
-     * period that gives way ([retractsAtScreen]), over `[fromMillis, untilMillis)`, derived again from the account's
-     * [pauses]**: the line was at a screen wherever no pause covers it, from when the user last stated the period
-     * ([TaskPanel.statedAtMillis], synced) on — joined to what this device's own line crossed there (a stretch only it
-     * saw at a screen is not in the pauses yet). Every device that holds the same pauses and panels holds at least the
-     * same crossings, and the same once each device's sessions are in the pauses.
-     */
-    fun atScreenCrossingsOfAccount(state: SchedulerState, fromMillis: Long, untilMillis: Long, pauses: List<TaskTimeRange>): SchedulerState {
-        if (untilMillis <= fromMillis) return state
-        val config = state.periodKindConfig
-        val atScreen = subtractRegions(listOf(TaskTimeRange(fromMillis, untilMillis)), mergeOccupied(pauses))
-        var crossings = state.periodCrossings
-        val held = HashSet<String>()
-        for (panel in state.panels) {
-            if (!retractsAtScreen(panel, config)) continue
-            held += panel.id
-            val entry = crossings[panel.id] ?: org.example.project.scheduler.state.PeriodCrossing()
-            val since = maxOf(entry.sinceMillis, panel.statedAtMillis ?: Long.MIN_VALUE)
-            val crossed = intersectRegions(atScreen, listOf(TaskTimeRange(maxOf(since, panel.startEpochMillis), panel.endEpochMillis)))
-            // (joined to what this device's line crossed: a stretch at a screen only it saw is not in the pauses yet)
-            val ranges = mergeOccupied(entry.ranges + crossed)
-            if (ranges != entry.ranges || since != entry.sinceMillis) crossings = crossings + (panel.id to entry.copy(sinceMillis = since, ranges = ranges))
-        }
-        val kept = if (crossings.keys.all { it in held }) crossings else crossings.filterKeys { it in held }
-        return if (kept == state.periodCrossings) state else state.copy(periodCrossings = kept)
-    }
 
 
-    /**
-     * [state] once a mode-1 line has walked `[fromMillis, untilMillis)` ([SchedulerIntent.RecordAtScreenCrossing]):
-     * the part of it inside each period that gives way ([retractsAtScreen]), from the instant the user last stated
-     * that period on, joins what the line crossed of it. The crossings of panels the state no longer holds are
-     * dropped here, so the map is bounded by the periods. The same instance when nothing was crossed.
-     */
-    fun withAtScreenCrossing(state: SchedulerState, fromMillis: Long, untilMillis: Long): SchedulerState {
-        if (untilMillis <= fromMillis) return state
-        val config = state.periodKindConfig
-        var crossings = state.periodCrossings
-        val held = HashSet<String>()
-        for (panel in state.panels) {
-            if (!retractsAtScreen(panel, config)) continue
-            held += panel.id
-            val entry = crossings[panel.id] ?: org.example.project.scheduler.state.PeriodCrossing()
-            val from = maxOf(fromMillis, entry.sinceMillis, panel.statedAtMillis ?: Long.MIN_VALUE, panel.startEpochMillis)
-            val until = minOf(untilMillis, panel.endEpochMillis)
-            if (until <= from) continue
-            val merged = mergeOccupied(entry.ranges + TaskTimeRange(from, until))
-            if (merged != entry.ranges) crossings = crossings + (panel.id to entry.copy(ranges = merged))
-        }
-        val kept = if (crossings.keys.all { it in held }) crossings else crossings.filterKeys { it in held }
-        return if (kept == state.periodCrossings) state else state.copy(periodCrossings = kept)
-    }
 
-    /**
-     * The next instant after [atMillis] a period that gives way to a mode-1 line ends ([retractsAtScreen]) — the
-     * interpreter's armed trigger for banking what the line crossed; `Long.MAX_VALUE` when there is none. Asked when
-     * the trigger is armed (the rules or the panels changed, a trigger fired), never as the line moves.
-     */
-    fun nextStatedNoScreenEndAfter(state: SchedulerState, atMillis: Long): Long =
-        state.panels.filter { it.endEpochMillis > atMillis && retractsAtScreen(it, state.periodKindConfig) }
-            .minOfOrNull { it.endEpochMillis } ?: Long.MAX_VALUE
 
-    /**
-     * [retractedAtLineSpans] applied: the periods that **give their remainder up** ([retractsAtLine], where
-     * the whole rule and its reasons live) with those spans taken out of them — a `sleep` window or a `before bed`
-     * hour the line is in as well as its companion. Every other period is returned untouched.
-     */
-    fun retractAtLine(
-        periods: List<RestrictivePeriod>,
-        retracted: List<TaskTimeRange>,
-        nowMillis: Long,
-        config: PeriodKindConfig,
-        /**
-         * The mode-1 branch's reading ([lineBranchPanels]): a carrier gives up all of [retracted], the span it searches
-         * as a line at a screen inside it. Otherwise a carrier gives way at the chip only ([retractedAtLineSpans]), so a
-         * span its own no-screen companion gives up ahead does not carve it.
-         */
-        carriersGiveUpAll: Boolean = false,
-    ): List<RestrictivePeriod> {
-        if (retracted.isEmpty()) return periods
-        val atChip = listOf(TaskTimeRange(nowMillis, nowMillis + 1)).takeIf { retracted.any { it.startEpochMillis <= nowMillis && nowMillis < it.endEpochMillis } }.orEmpty()
-        return periods.flatMap { period ->
-            if (!retractsAtLine(period, nowMillis, config)) {
-                listOf(period)
-            } else {
-                val cut = if (carriersGiveUpAll || period.kind == PeriodKinds.NO_SCREEN) retracted else atChip
-                subtractRegions(listOf(TaskTimeRange(period.startMillis, period.endMillis)), cut)
-                    .map { period.copy(startMillis = it.startEpochMillis, endMillis = it.endEpochMillis) }
-            }
-        }
-    }
 
-    fun observedNoScreenPeriods(regions: List<TaskTimeRange>): List<RestrictivePeriod> =
-        regions.mapNotNull { region ->
-            if (region.endEpochMillis <= region.startEpochMillis) {
-                null
-            } else {
-                RestrictivePeriod(
-                    startMillis = region.startEpochMillis,
-                    endMillis = region.endEpochMillis,
-                    kind = PeriodKinds.NO_SCREEN,
-                    label = "Inactivity",
-                )
-            }
-        }
 
-    /**
-     * `side-dev/README.md` § *3 Dynamic Restrictive Period*: **the environment the three are placed over**,
-     * assembled once.
-     *
-     * The break machine reads the no-screen stretches of the timeline, so two callers handed two different timelines
-     * get two different placements — and the app would then announce a break at an instant the calendar does not draw
-     * one at. So there is one funnel: the standing periods a
-     * set of panels holds ([restrictivePeriodsOf]), the live pause ([liveRestPeriod]) and what the devices
-     * observed ([observedNoScreenPeriods]). The cue sweep, the pause cue's published due and the calendar's
-     * display all ask through here; [fillSchedule] builds the same three parts out of the panels it is
-     * keeping, plus the §17 sleep windows it is about to place.
-     */
-    fun dynamicPeriodBase(
-        panels: List<TaskPanel>,
-        config: PeriodKindConfig,
-        liveRest: LiveRest? = null,
-        noScreenEvidence: List<TaskTimeRange> = emptyList(),
-    ): List<RestrictivePeriod> =
-        restrictivePeriodsOf(panels, config) +
-            listOfNotNull(liveRestPeriod(liveRest)) +
-            observedNoScreenPeriods(noScreenEvidence)
 
     /**
      * Everything a placement reads, as one value: the periods, the pre-placed blocks, the tasks (who may run where,
@@ -3175,9 +2824,7 @@ object SchedulerDomain {
      *   conducted, the materialized past sleep), the §17 windows and wind-down hours PROJECTED from [nowMillis] to
      *   [untilMillis] ([projectedSleepPeriods]; the fill's own derived `sleep/…` and `before-bed/…` panels are left
      *   out and re-projected, so a caller looking further than the last fill is not handed a timeline that stops at
-     *   its horizon), the live pause ([liveRestPeriod]) and what the devices observed ([observedNoScreenPeriods]).
-     *   An ONGOING pause is left out while the account is in mode 1: some device of the account is unlocked, so the
-     *   line is not covered by "no on-screen task", and this device's own pause is no rest of the account's.
+     *   its horizon).
      * - **blocks**: the pre-placed tasks ([isSchedulerFixed]) — a pre-placed task is a task, so a stretch it fills is
      *   not a rest.
      * - **tasks**: the rule state at the line ([planTasksOf]).
@@ -3187,8 +2834,6 @@ object SchedulerDomain {
         nowMillis: Long,
         untilMillis: Long,
         timeZone: TimeZone,
-        liveRest: LiveRest? = null,
-        noScreenEvidence: List<TaskTimeRange> = emptyList(),
         mode: Int = DynamicPeriods.MODE_AT_SCREEN,
         frozen: FrozenScreenBreaks? = null,
         tasks: List<PlanTask> = planTasksOf(state, nowMillis),
@@ -3198,12 +2843,10 @@ object SchedulerDomain {
             PanelRepeats.expand(statedPanels(state), nowMillis - DYNAMIC_PLACEMENT_LOOKBACK_MILLIS, maxOf(nowMillis, untilMillis), timeZone)
         val standing =
             panels.filterNot { (it.sleep && it.id.startsWith("sleep/")) || it.id.startsWith(BEFORE_BED_PANEL_ID_PREFIX) }
-        val live = liveRest?.takeUnless { it.ongoing && mode == DynamicPeriods.MODE_AT_SCREEN }
         val base =
             restrictivePeriodsOf(standing, state.periodKindConfig) +
-                projectedSleepPeriods(state, nowMillis, maxOf(nowMillis, untilMillis), timeZone) +
-                listOfNotNull(liveRestPeriod(live)) +
-                observedNoScreenPeriods(noScreenEvidence) +
+                // (from where the machine stands: a line that leaps over a night, or over its hour, meets no break in it)
+                projectedSleepPeriods(state, minOf(nowMillis, frozen?.machine?.atMillis ?: nowMillis), maxOf(nowMillis, untilMillis), timeZone) +
                 breakRefusals(panels, state.tasks)
         // The user's rules hold with the default ones (R43): what they place is on the line the machine reads, with the
         // companions its kind carries, as a period drawn there would be.
@@ -3252,12 +2895,7 @@ object SchedulerDomain {
         val standing =
             restrictivePeriodsOf(standingPanels, state.periodKindConfig) +
                 projectedSleepPeriods(state, nowMillis, nowMillis + 1, timeZone)
-        val periods =
-            retractAtLine(standing, retractedAtLineSpans(standing, nowMillis, mode, state.periodKindConfig), nowMillis, state.periodKindConfig) +
-                listOfNotNull(
-                    RestrictivePeriod(nowMillis, nowMillis, PeriodKinds.NO_SCREEN, "no screen", closedEnd = true)
-                        .takeIf { DynamicPeriods.lineIsCoveredAt(mode) },
-                )
+        val periods = standing
         if (env.tasks.isEmpty() || !DynamicPeriods.Base(periods, env.blocks, env.tasks).anybodyAt(nowMillis)) return null
         return listOf("idle", nextAuto)
     }
@@ -3274,8 +2912,8 @@ object SchedulerDomain {
     fun breakRefusals(panels: List<TaskPanel>, tasks: Map<TaskId, Task>): List<RestrictivePeriod> =
         panels.flatMap { p ->
             // `docs/scheduler/calendar_requirements.md`: a period B removed leaves "x -> no B". Where B is a break's own
-            // kind, that break is not chosen in x; where B is "no screen", neither break that implies it (the 5min and
-            // 15min: "5min break → no screen"). The 20s break implies "not on computer" and "not on phone", not "no screen".
+            // kind, that break is not chosen in x; where B is "no screen" (no "exhausting the eyes"), none of the three is, each
+            // being a rest.
             // `calendar_requirements.md`: a period of a break's kind the user placed (added, or a break dragged) is that
             // break on the line — the machine enters it there ([DynamicPeriods.Spec.placed]).
             if (p.isRestrictivePeriod && p.restrictiveKind in PeriodKinds.BREAK_KINDS && !p.screenBreak && p.endEpochMillis > p.startEpochMillis && isUsersEdit(p)) {
@@ -3288,8 +2926,7 @@ object SchedulerDomain {
                 val labels = listOf(DynamicPeriods.LABEL_20S, DynamicPeriods.LABEL_5MIN, DynamicPeriods.LABEL_15MIN)
                 return@flatMap labels
                     .filter { label ->
-                        refused == DynamicPeriods.breakKind(label) ||
-                            (refused == PeriodKinds.NO_SCREEN && label != DynamicPeriods.LABEL_20S)
+                        refused == DynamicPeriods.breakKind(label) || refused == PeriodKinds.NO_SCREEN
                     }
                     .map { RestrictivePeriod(p.startEpochMillis, p.endEpochMillis, PeriodKinds.breakRefusedKind(it), p.title) } +
                     // ("no B" of the break's own kind: a break banked there is no more — [DynamicPeriods.Spec.removed])
@@ -3314,42 +2951,15 @@ object SchedulerDomain {
             .toList()
 
     /**
-     * `side-dev/README.md` § *$t_p$ 3 modes* — **which mode the line is in**, and the one place it is decided.
+     * **The mode the devices put the line in**, and the one place it is decided: at a screen while ANY device of the
+     * account is unlocked, away when every one is locked. "On a break" is the line standing in a screen break at a
+     * screen ([BreakMachine.effectiveMode]).
      *
-     * The rule is the user's, and it is two questions asked in order:
-     *  * **mode 1** while ANY device of the account is unlocked — somebody is at a screen;
-     *  * otherwise **mode 3** if the user has pressed **"I'm away"**, and **mode 2** if they have not.
-     *
-     * The second question is what mode 3 adds, and it is the difference between *no screen is in use* and *a
-     * break is being taken*. It no longer changes where the three dynamic periods GO — the requirements state
-     * modes 2 and 3 in one clause, so both cover the line and neither drags
-     * ([DynamicPeriods.lineIsCoveredAt]). What it decides is whether a break is ANNOUNCED
-     * ([DynamicPeriods.breaksAreNotifiedAt]): a locked machine with no declaration behind it has nobody to
-     * tell, while mode 3 is the account saying a break is being taken and is the mode the server cues the end
-     * of one from.
-     *
-     * It is not the Sleep/Work toggle (which is a statement about the night, not about a screen). The "I'm
-     * away" button reaches BOTH halves: it declares its own device idle, which is how it reaches
-     * [anyDeviceUnlockedAt] like a lock does, and it is [awayDeclared] here — which is why pressing it on the
-     * one device of a single-device account lands in mode 3 rather than mode 2, and why pressing it while a
-     * phone is still unlocked leaves the account in mode 1. An unlock clears it
-     * (`SchedulerEngine.noteScreenSignal`), so the mode comes back on its own.
-     *
-     * **[awayDeclared] is the ACCOUNT's answer, not this device's flag**: *at least one device with the button
-     * on*. That is the spec's own wording, and it is why the flag is published and read back
-     * (`PauseCueGateway.syncDeviceAway`) instead of staying local — a peer that is merely locked has to reach
-     * the same mode as the device the button was pressed on, or the two place the dynamic periods differently.
-     * It arrives with the same reconcile-bounded staleness as that peer's activity does for the other half.
+     * No default rule reads it (`docs/scheduler/default_scheduler_rules.md`): it moves no break and no plan. It is shown,
+     * gates the cues ([DynamicPeriods.breaksAreNotifiedAt]) and is what the user's own mode rules read. It is not the
+     * Sleep/Work toggle, which says something about the night and not about a screen.
      */
-    fun tpMode(anyDeviceUnlocked: Boolean, awayDeclared: Boolean = false, lookAwayHold: Boolean = false): Int =
-        when {
-            // *"When $now line$ enters a '20s screen break'
-            // restrictive period in mode 1, it gets in mode 3, and when it leaves it, it gets in mode 1"* — and it
-            // *"can't go in mode 1 during a '20s screen break'"* ([lookAwayHold]).
-            anyDeviceUnlocked -> if (lookAwayHold) DynamicPeriods.MODE_ON_BREAK else DynamicPeriods.MODE_AT_SCREEN
-            awayDeclared -> DynamicPeriods.MODE_ON_BREAK
-            else -> DynamicPeriods.MODE_AWAY
-        }
+    fun tpMode(anyDeviceUnlocked: Boolean): Int = if (anyDeviceUnlocked) DynamicPeriods.MODE_AT_SCREEN else DynamicPeriods.MODE_AWAY
 
     /**
      * `side-dev/README.md` § *$now line$*: **the coarsest step the line may take without skipping a slot** —
@@ -3475,7 +3085,7 @@ object SchedulerDomain {
      * The peers reach this with reconcile-bounded staleness, and the live tail is a local presumption that a
      * derive later shrinks over any peer activity — the same bound [displayInactivityGaps] documents for the
      * band itself. A host that cannot report a lock at all (a non-Windows JVM, iOS) simply never opens a tail,
-     * so it stays in mode 1 unless the user says otherwise with the "I'm away" button.
+     * so it stays "at a screen".
      */
     fun anyDeviceUnlockedAt(
         inactivityGaps: List<TaskTimeRange>,
@@ -3747,30 +3357,22 @@ object SchedulerDomain {
      * already verified, and [knownAbsent] the kinds the OS log knows are NOT there ([knownUnlockedRegions], under the
      * real layer kind), so an "or" picks its other side there ([PeriodKindConfig.closeRegions]). The one reading
      * [assertedLayerRanges] and [assertedFakeLayerRanges] share.
-     *
-     * [atScreenPast] is the past the line crossed in **mode 1** (a device unlocked, "I'm away" off). A period a RULE
-     * laid ([PanelOutline.Pattern]: a §17 sleep window, a wind-down hour, a repeating period's occurrence) that is or
-     * carries "no screen" retracted to the line there ([retractedAtLineSpans]), so it states nothing over it — else a
-     * sleep window the user worked through laid "not on a computer" behind the line with the button never pressed
-     * (user report, 2026-10-01). A period the user DREW keeps its whole span: drawn over hours already elapsed, it is
-     * their word about that past ([declaredLayerRegions]).
      */
     fun statedKindRegions(
         panels: List<TaskPanel>,
         config: PeriodKindConfig,
         away: Map<String, List<TaskTimeRange>> = emptyMap(),
         knownAbsent: Map<String, List<TaskTimeRange>> = emptyMap(),
-        atScreenPast: List<TaskTimeRange> = emptyList(),
         /**
          * The screen breaks drawn on the calendar (user rule 2026-10-02): each is *"always accompanied by the 'no
          * screen' period"*, and that period counts as STATED — so the account's "when no screen then …" rule lays the
          * layers over it like over a period the user drew, "not on a …" where the OS saw the device unlocked (a
-         * 20 s break crossed in mode 3). Display only: the scheduler never reads a materialized break.
+         * 20 s break worked at a screen). Display only: the scheduler never reads a materialized break.
          */
         breaks: List<TaskTimeRange> = emptyList(),
         /**
          * The task panels the user placed WHERE THEY STAND ([placedTasksOutsideBreaks]) — what a rule-laid period gives
-         * way to ([retractOverAtScreenPast]). Null: the placed panels among [panels], less the [breaks] (every one
+         * way to ([giveWayToPlacedTasks]). Null: the placed panels among [panels], less the [breaks] (every one
          * taken as refusing them). Anomaly 2026-10-08: read over the panels' stored spans, the Sleep window's layers
          * were cut under the break a held panel had been retracted from, while the Sleep band itself still stood there.
          */
@@ -3789,7 +3391,7 @@ object SchedulerDomain {
                 else subtractRegions(listOf(TaskTimeRange(panel.startEpochMillis, panel.endEpochMillis)), mergeOccupied(breaks))
                     .map { panel.copy(startEpochMillis = it.startEpochMillis, endEpochMillis = it.endEpochMillis) }
             }
-        for (panel in retractOverAtScreenPast(panels, atScreenPast, config, placedTasks = standing)) {
+        for (panel in giveWayToPlacedTasks(panels, config, placedTasks = standing)) {
             val kind = panel.restrictiveKind
             if (kind.isEmpty() || panel.endEpochMillis <= panel.startEpochMillis) continue
             val span = TaskTimeRange(panel.startEpochMillis, panel.endEpochMillis)
@@ -3809,17 +3411,10 @@ object SchedulerDomain {
     }
 
     /**
-     * **What the mode-1 retraction left BEHIND the line**: every period a rule laid ([PanelOutline.Pattern]) that is
-     * or carries "no screen" ([PeriodKindConfig.isOrImpliesNoScreen], the predicate [retractedAtLineSpans] gives way
-     * by) with [atScreenPast] — the past the line crossed at a screen — cut out of it, in as many pieces as are left.
-     * Every other panel is returned untouched. The one reading the Sleep band, the wind-down hour and the layers
-     * they lay ([statedKindRegions]) share, so the band and its hatch cannot disagree.
-     */
-    /**
      * **The task panels the user placed, where they actually STAND** — each less the screen breaks that refuse its
      * task ([periodRefuses] of the break's own kind): `docs/scheduler/scheduler_requirements.md` gives a break no task, so a
      * panel put across one is retracted there (the calendar draws the hole, `layoutWithBreakHoles`). What a
-     * rule-laid period gives way to ([retractOverAtScreenPast]) is this, not the panel's stored span — or the Sleep
+     * rule-laid period gives way to ([giveWayToPlacedTasks]) is this, not the panel's stored span — or the Sleep
      * band drew back from a stretch where the panel is not (user, 2026-10-08: *"strangely the sleep block retracts
      * even though it is not replaced by the task panel"*).
      */
@@ -3838,14 +3433,17 @@ object SchedulerDomain {
         }
     }
 
-    fun retractOverAtScreenPast(
+    /**
+     * **The periods a rule laid ([PanelOutline.Pattern]) that are or carry "no screen", less the task panels the user
+     * placed that they refuse** — in as many pieces as are left; every other panel untouched. The one reading the Sleep
+     * band, the hour before it and the layers they lay ([statedKindRegions]) share, so band and hatch cannot disagree.
+     */
+    fun giveWayToPlacedTasks(
         panels: List<TaskPanel>,
-        atScreenPast: List<TaskTimeRange>,
         config: PeriodKindConfig,
         /**
          * Anomaly 2026-10-08 (*"the sleep block right after the $now line$ must retract to the task panel"*): **the
-         * task panels the USER placed** ([isUserPlaced]) — a period a rule laid gives way to one it refuses, as it
-         * does to the past the line crossed at a screen: the panel is the user's word, the window is a rule's. So the
+         * task panels the USER placed** ([isUserPlaced]) — a period a rule laid gives way to one it refuses: the panel is the user's word, the window is a rule's. So the
          * Sleep band starts where a task panel dragged onto the line ends. By default the ones among [panels];
          * a caller that hands in the rule's periods alone names them.
          */
@@ -3854,13 +3452,13 @@ object SchedulerDomain {
         tasks: Map<TaskId, Task> = emptyMap(),
     ): List<TaskPanel> {
         val placed = placedTasks.filter { it.taskId != null && !it.isRestrictivePeriod && isUserPlaced(it) }
-        if (atScreenPast.isEmpty() && placed.isEmpty()) return panels
+        if (placed.isEmpty()) return panels
         return panels.flatMap { panel ->
             if (panelOutline(panel) != PanelOutline.Pattern || !config.isOrImpliesNoScreen(panel.restrictiveKind)) {
                 listOf(panel)
             } else {
                 val given =
-                    atScreenPast + placed.filter { periodRefuses(tasks, it.taskId, panel.restrictiveKind) }
+                    placed.filter { periodRefuses(tasks, it.taskId, panel.restrictiveKind) }
                         .map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
                 if (given.none { it.startEpochMillis < panel.endEpochMillis && panel.startEpochMillis < it.endEpochMillis }) {
                     listOf(panel)
@@ -4120,8 +3718,7 @@ object SchedulerDomain {
     /**
      * **The break machine at the line [nowMillis]**, in [mode] ([BreakMachine]) — the state every question about the
      * three breaks is asked of. Continued from the banked record's machine where it can be
-     * ([FrozenScreenBreaks.continuesAt]); otherwise started rested at the line, its bars raised by what the record
-     * holds and by the stretches of "no screen" behind the line ([BreakMachine.absorbHistory]).
+     * ([FrozenScreenBreaks.continuesAt]); otherwise made of what the record holds behind the line.
      *
      * Pure: a caller that predicts from it moves a copy. The machine the line itself carries is the engine's
      * ([stepScreenBreaks]).
@@ -4134,86 +3731,40 @@ object SchedulerDomain {
         mode: Int,
     ): BreakMachine.State {
         val specs = dynamicPeriodSpecs(screenBreaks, basePeriods)
-        val chains = BreakMachine.chainsOf(basePeriods)
         // The machine the line carries, read at an instant a hair behind it (the engine moved it on a clock read a few
         // milliseconds later than the caller's) is still the line's: predicting from a fresh one there would place every
         // break a few milliseconds off the ones drawn and banked.
-        // A machine an older build wrote (no `dues`) carries the old rules' bars — rested starts, dragged poses: it is not
-        // continued from, the dues are rebuilt from history instead (default_scheduler_rules.md, 2026-11-29).
         val carried =
             frozen?.machine?.takeIf {
-                it.dues != null &&
-                frozen.untilMillis >= nowMillis - FrozenScreenBreaks.STALE_AFTER_MILLIS &&
+                it.lived != null &&
+                    frozen.untilMillis >= nowMillis - FrozenScreenBreaks.STALE_AFTER_MILLIS &&
                     it.atMillis <= nowMillis + CARRIED_MACHINE_LEAD_MILLIS
             }
-        val state =
-            if (carried != null) {
-                BreakMachine.advance(BreakMachine.withSpecs(carried, specs), nowMillis, chains, specs)
-            } else {
-                startedMachine(specs, frozen, nowMillis, basePeriods, chains, mode, runtime = false)
-            }
-        // What is due at the line is met as the LINE meets it (a pose at a screen is held there, [BreakMachine.Event.Owed]),
-        // never as the probable path ahead would take it: a machine rebuilt from history has not been moved yet.
-        return BreakMachine.advance(BreakMachine.switchMode(state, mode, chains, specs), nowMillis, chains, specs)
+        val state = if (carried != null) BreakMachine.withSpecs(carried, specs) else startedMachine(specs, frozen, nowMillis, basePeriods, mode)
+        return BreakMachine.advance(BreakMachine.switchMode(state, mode), nowMillis, BreakMachine.chainsOf(basePeriods), specs)
     }
 
     /** How far ahead of the caller's instant the machine the line carries may be and still be the line's. */
     private const val CARRIED_MACHINE_LEAD_MILLIS: Long = 60_000L
 
     /**
-     * A machine with nothing to continue from. Each break's dues are what the anchors in the past it can see make — the
-     * banked record, the breaks the app conducted, the stretches of "no screen" behind the line
-     * ([BreakMachine.absorbHistory]). A break that past says nothing about has no due: the rules place none from nothing
-     * (`docs/scheduler/default_scheduler_rules.md`; until 2026-11-29 it started rested, one cadence on).
+     * A machine with none to continue from: the breaks the record holds and those the app conducted, and what the line is
+     * inside of them. It stands where the record stops ([FrozenScreenBreaks.continuesAt]: an older build's record holds no
+     * machine), so the caller's move walks the stretch the app did not run in; at the line where there is no such record.
      */
     private fun startedMachine(
         specs: List<DynamicPeriods.Spec>,
         frozen: FrozenScreenBreaks?,
         nowMillis: Long,
         basePeriods: List<RestrictivePeriod>,
-        chains: List<DynamicPeriods.Span>,
         mode: Int,
-        /**
-         * The runtime's step ([stepScreenBreaks], the record's one writer): only there is "no record" the program's
-         * absolute start. A reader with no record ([breakMachineAt] before the first step, a test) seeds nothing.
-         */
-        runtime: Boolean,
-    ): BreakMachine.State {
-        // `default_scheduler_rules.md` *"start: not user edit: 'no computer unlocked', 'no phone unlocked' … on (−∞, +∞)"*:
-        // with no record at all, the line before this first moment is one stretch of "no screen" from −∞, every device
-        // locked — the machine starts there, away, and the step switches it to [mode] at this first moment as at any return
-        // to a screen: the 20s break of i = −∞ due there starts at it, so the stretch runs on through it and ends where
-        // it ends (the `i` of a 5min break an hour on, of a 15min two hours on).
-        val fresh = runtime && frozen == null
-        val blank =
-            if (fresh) {
-                BreakMachine.initial(nowMillis, specs, DynamicPeriods.MODE_AWAY).copy(stretchStart = BreakMachine.START_OF_LINE)
-            } else {
-                BreakMachine.initial(nowMillis, specs, mode)
-            }
-        val history =
-            BreakMachine.absorbHistory(
-                blank,
-                chains,
-                specs,
-                banked = frozen?.breaks.orEmpty(),
-                dynamic = basePeriods.filter { it.dynamic }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) },
-                stretches = chains.filter { it.endMillis <= nowMillis },
-                minusInfinity = runtime,
-            )
-        // The breaks the record says the line is inside are the ones it is in (two labels may overlap).
-        val inside =
-            frozen?.breaks.orEmpty()
-                .filter { b -> b.startMillis <= nowMillis && nowMillis < b.endMillis && specs.any { it.label == b.label } }
-                .sortedWith(compareBy({ it.startMillis }, { it.label }))
-                .map { BreakMachine.Active(it.label, it.startMillis, it.endMillis, listOf(it.label)) }
-        if (inside.isEmpty()) return history
-        return history.copy(
-            active = inside.first(),
-            others = inside.drop(1),
-            stretchStart = history.stretchStart ?: inside.first().startMillis,
+    ): BreakMachine.State =
+        BreakMachine.absorbHistory(
+            BreakMachine.initial(frozen?.takeIf { it.machine?.lived == null && it.breaks.isNotEmpty() && it.continuesAt(nowMillis) }?.untilMillis ?: nowMillis, mode),
+            specs,
+            banked = frozen?.breaks.orEmpty(),
+            dynamic = basePeriods.filter { it.dynamic }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) },
         )
-    }
 
     /**
      * What one move of the line did to the three breaks ([stepScreenBreaks]): the record as it now stands, what was
@@ -4224,22 +3775,12 @@ object SchedulerDomain {
         val events: List<BreakMachine.Event>,
         val added: List<BankedBreak>,
         val removed: List<BankedBreak>,
-        /** The mode the line moved in before the switch; [events] before [switchIndex] happened in it. */
-        val advancedMode: Int = DynamicPeriods.MODE_AT_SCREEN,
-        /** The mode the line switched to at the end of the step; [events] from [switchIndex] on happened in it. */
-        val switchedMode: Int = advancedMode,
-        val switchIndex: Int = events.size,
     )
 
     /**
-     * **the line moves to [nowMillis]** — the
-     * runtime's one step of the break machine, and the one writer of what is banked.
-     *
-     * The machine is advanced in the mode it was in, applying each transition at the instant it was armed for, and the
-     * mode is switched at [nowMillis] (the engine steps at every mode edge, so the switch lands on the edge). Every
-     * break the line enters is banked whole, from its start; the chain rule re-banks the break the line is in as the
-     * longest of its chain; the one removal the requirements allow (a pose a line at a screen is inside) un-banks it.
-     * Nothing behind the line is ever placed or moved otherwise: the record IS the past.
+     * **the line moves to [nowMillis]** — the runtime's one step of the break machine, and the one writer of what is
+     * banked. Every break the line enters is banked whole, from its start; one cut by a "user action" ends there
+     * ([actScreenBreaks]). Nothing behind the line is placed or moved otherwise: the record IS the past.
      */
     fun stepScreenBreaks(
         screenBreaks: List<ScreenBreak>,
@@ -4247,92 +3788,25 @@ object SchedulerDomain {
         nowMillis: Long,
         basePeriods: List<RestrictivePeriod>,
         mode: Int,
-        /** [basePeriods]' no-screen stretches, when the caller holds them compiled ([BreakMachine.chainsOf]). */
+        /** [basePeriods]' stretches without "exhausting the eyes", when the caller holds them compiled ([BreakMachine.chainsOf]). */
         chains: List<DynamicPeriods.Span> = BreakMachine.chainsOf(basePeriods),
-    ): BreakStep {
-        val floor = nowMillis - SCREEN_BREAK_HISTORY_RETENTION_MILLIS
-        val specs = dynamicPeriodSpecs(screenBreaks, basePeriods)
-        if (frozen != null && frozen.untilMillis > nowMillis) {
-            return BreakStep(frozen, emptyList(), emptyList(), emptyList(), mode)
-        }
-        val events = ArrayList<BreakMachine.Event>()
-        val carried = frozen?.machine?.takeIf { frozen.continuesAt(nowMillis) && it.atMillis <= nowMillis }
-        var machine =
-            if (carried != null) {
-                BreakMachine.advance(BreakMachine.withSpecs(carried, specs), nowMillis, chains, specs, events)
-            } else {
-                // (what is due at the line — the 20s break of i = −∞ on a fresh start — starts at this first step)
-                BreakMachine.advance(startedMachine(specs, frozen, nowMillis, basePeriods, chains, mode, runtime = true), nowMillis, chains, specs, events)
-            }
-        // (a fresh start's machine starts away, every device locked: [startedMachine])
-        val advancedMode = carried?.baseMode ?: if (frozen == null) DynamicPeriods.MODE_AWAY else mode
-        val switchIndex = events.size
-        machine = BreakMachine.switchMode(machine, mode, chains, specs, events)
-        return banked(frozen, machine, events, nowMillis, floor).copy(
-            advancedMode = advancedMode,
-            switchedMode = mode,
-            switchIndex = switchIndex,
-        )
+    ): BreakStep = moveScreenBreaks(screenBreaks, frozen, nowMillis, basePeriods, mode) { machine, specs, events ->
+        BreakMachine.advance(machine, nowMillis, chains, specs, events)
     }
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"one line per account"*, *"Delays in syncing between devices can modify
-     * data retroactively"*. **The past from [fromMillis] to [nowMillis] walked again from what every device of the
-     * account shares**, so two devices hold the same breaks behind the line once they hold the same inputs:
-     *  - the mode at each instant is the account's — every device locked inside one of [pauses] (the pauses derived
-     *    from every device's sessions), else at a screen — switched at their edges ([BreakMachine.walk]);
-     *  - the periods are the state's ([basePeriods]: the user's edits, the breaks they placed and removed, the sleep
-     *    schedule, the conducted look-aways), with nothing one device observed alone (its OS lock log, its live rest);
-     *  - the machine at [fromMillis] is rebuilt from the record before it ([startedMachine]).
-     * What was banked from [fromMillis] on is replaced by what this walk banks; the machine it ends with is switched to
-     * [liveMode], the mode the line is in now. Its events are history: none is announced.
+     * **A "user action" at the line** ([BreakMachine.act]): the breaks the line is in end at [atMillis], and the rules
+     * place them again right of it. Where the line is in no rest it changes nothing.
      */
-    fun replayScreenBreaks(
+    fun actScreenBreaks(
         screenBreaks: List<ScreenBreak>,
-        frozen: FrozenScreenBreaks,
-        fromMillis: Long,
-        nowMillis: Long,
+        frozen: FrozenScreenBreaks?,
+        atMillis: Long,
         basePeriods: List<RestrictivePeriod>,
-        pauses: List<TaskTimeRange>,
-        liveMode: Int,
-    ): BreakStep {
-        val specs = dynamicPeriodSpecs(screenBreaks, basePeriods)
-        val floor = nowMillis - SCREEN_BREAK_HISTORY_RETENTION_MILLIS
-        // (a banked break the walk starts inside is walked again whole: the walk starts at its start)
-        var from = maxOf(fromMillis, floor)
-        while (true) {
-            val inside = frozen.breaks.filter { it.startMillis < from && from < it.endMillis }.minOfOrNull { it.startMillis } ?: break
-            from = inside
-        }
-        if (from >= nowMillis || specs.isEmpty()) return BreakStep(frozen, emptyList(), emptyList(), emptyList(), liveMode)
-        val locked = mergeOccupied(pauses.filter { it.endEpochMillis > it.startEpochMillis })
-        fun modeAt(t: Long): Int =
-            if (locked.any { it.startEpochMillis <= t && t < it.endEpochMillis }) DynamicPeriods.MODE_AWAY else DynamicPeriods.MODE_AT_SCREEN
-        val chains = BreakMachine.chainsOf(basePeriods)
-        val kept = frozen.breaks.filter { it.startMillis < from }
-        val before = FrozenScreenBreaks(kept, from, from, null)
-        val start =
-            startedMachine(specs, before, from, basePeriods, chains, modeAt(from), runtime = false).let { m ->
-                // The account's pauses before the walk are history too: the stretches of "no screen" it lived.
-                BreakMachine.absorbHistory(
-                    m, chains, specs, banked = kept,
-                    stretches = BreakMachine.chainsOfSpans(locked.filter { it.endEpochMillis <= from }.map { DynamicPeriods.Span(it.startEpochMillis, it.endEpochMillis) }),
-                    minusInfinity = false,
-                )
-            }
-        val events = ArrayList<BreakMachine.Event>()
-        val edges = locked.flatMap { listOf(it.startEpochMillis, it.endEpochMillis) }.filter { it > from && it <= nowMillis }
-        var machine = BreakMachine.walk(start, nowMillis, chains, specs, ::modeAt, edges, events)
-        machine = BreakMachine.switchMode(machine, liveMode, chains, specs, events)
-        val walked = FrozenScreenBreaks(kept, frozen.untilMillis, frozen.lineMillis, null)
-        val walkedStep = banked(walked, machine, events, nowMillis, floor)
-        // What the line banked from where the walk stops on is the line's: kept as it is.
-        val ahead = frozen.breaks.filter { it.startMillis >= nowMillis }
-        val step = walkedStep.copy(record = walkedStep.record.copy(breaks = (walkedStep.record.breaks.filter { it.startMillis < nowMillis } + ahead).sortedBy { it.startMillis }))
-        // What the store is told: against what it held.
-        val old = frozen.breaks.toSet()
-        val now = step.record.breaks.toSet()
-        return BreakStep(step.record, emptyList(), added = (now - old).toList(), removed = (old - now).toList(), advancedMode = liveMode)
+        mode: Int,
+        chains: List<DynamicPeriods.Span> = BreakMachine.chainsOf(basePeriods),
+    ): BreakStep = moveScreenBreaks(screenBreaks, frozen, atMillis, basePeriods, mode) { machine, specs, events ->
+        BreakMachine.act(machine, atMillis, chains, specs, events)
     }
 
     /**
@@ -4345,78 +3819,88 @@ object SchedulerDomain {
         nowMillis: Long,
         basePeriods: List<RestrictivePeriod>,
         mode: Int,
+    ): BreakStep = moveScreenBreaks(screenBreaks, frozen, nowMillis, basePeriods, mode) { machine, specs, events ->
+        BreakMachine.conduct(BreakMachine.advance(machine, nowMillis, BreakMachine.chainsOf(basePeriods), specs, events), specs, events)
+    }
+
+    private fun moveScreenBreaks(
+        screenBreaks: List<ScreenBreak>,
+        frozen: FrozenScreenBreaks?,
+        nowMillis: Long,
+        basePeriods: List<RestrictivePeriod>,
+        mode: Int,
+        move: (BreakMachine.State, List<DynamicPeriods.Spec>, MutableList<BreakMachine.Event>) -> BreakMachine.State,
     ): BreakStep {
-        val step = stepScreenBreaks(screenBreaks, frozen, nowMillis, basePeriods, mode)
-        val machine = step.record.machine ?: return step
         val specs = dynamicPeriodSpecs(screenBreaks, basePeriods)
-        val events = ArrayList(step.events)
-        val conducted = BreakMachine.conduct(machine, BreakMachine.chainsOf(basePeriods), specs, events)
-        return banked(frozen, conducted, events, nowMillis, nowMillis - SCREEN_BREAK_HISTORY_RETENTION_MILLIS).copy(
-            advancedMode = step.advancedMode,
-            switchedMode = step.switchedMode,
-            switchIndex = step.switchIndex,
-        )
+        if (frozen != null && frozen.untilMillis > nowMillis && (frozen.machine?.atMillis ?: Long.MAX_VALUE) > nowMillis) {
+            return BreakStep(frozen, emptyList(), emptyList(), emptyList())
+        }
+        val carried = frozen?.machine?.takeIf { it.lived != null && frozen.continuesAt(maxOf(nowMillis, frozen.untilMillis)) && it.atMillis <= nowMillis }
+        val start = if (carried != null) BreakMachine.withSpecs(carried, specs) else startedMachine(specs, frozen, nowMillis, basePeriods, mode)
+        val events = ArrayList<BreakMachine.Event>()
+        val machine = BreakMachine.switchMode(move(start, specs, events), mode)
+        return banked(frozen, machine, events, nowMillis, nowMillis - SCREEN_BREAK_HISTORY_RETENTION_MILLIS)
     }
 
     /**
-     * History was rewritten behind the line — a pause observed late ([observed], the stretches of "no screen" the
-     * devices saw) or a break the app conducted ([dynamic]): the machine's bars are raised to cover it
-     * ([BreakMachine.absorbHistory]). § *Rule Structure*: a trigger of its own, never a tick.
+     * `docs/scheduler/scheduler_requirements.md`: *"one line per account"*, *"Delays in syncing between devices can modify
+     * data retroactively"*. **The breaks from [fromMillis] to [nowMillis] placed again from what every device of the
+     * account shares**: the periods of the state ([basePeriods]) and the "user action" points the machine holds. What was
+     * banked from [fromMillis] on is replaced. Its events are history: none is announced.
+     */
+    fun replayScreenBreaks(
+        screenBreaks: List<ScreenBreak>,
+        frozen: FrozenScreenBreaks,
+        fromMillis: Long,
+        nowMillis: Long,
+        basePeriods: List<RestrictivePeriod>,
+        liveMode: Int,
+    ): BreakStep {
+        val specs = dynamicPeriodSpecs(screenBreaks, basePeriods)
+        val floor = nowMillis - SCREEN_BREAK_HISTORY_RETENTION_MILLIS
+        // (a banked break the walk starts inside is walked again whole: the walk starts at its start)
+        var from = maxOf(fromMillis, floor)
+        while (true) {
+            val inside = frozen.breaks.filter { it.startMillis <= from && from < it.endMillis }.minOfOrNull { it.startMillis - 1 } ?: break
+            from = inside
+        }
+        if (from >= nowMillis || specs.isEmpty()) return BreakStep(frozen, emptyList(), emptyList(), emptyList())
+        val chains = BreakMachine.chainsOf(basePeriods)
+        val kept = frozen.breaks.filter { it.startMillis < from }
+        val events = ArrayList<BreakMachine.Event>()
+        val actions = frozen.machine?.actions.orEmpty()
+        var machine =
+            startedMachine(specs, FrozenScreenBreaks(kept, from, from, null), from, basePeriods, liveMode)
+                .copy(actions = actions.filter { it <= from })
+        for (a in actions) if (a in (from + 1)..nowMillis) machine = BreakMachine.act(machine, a, chains, specs, events)
+        machine = BreakMachine.advance(machine, nowMillis, chains, specs, events)
+        val walked = banked(FrozenScreenBreaks(kept, frozen.untilMillis, frozen.lineMillis, null), machine, events, nowMillis, floor).record
+        // What the line banked from where the walk stops on is the line's: kept as it is.
+        val record = walked.copy(breaks = (walked.breaks.filter { it.startMillis < nowMillis } + frozen.breaks.filter { it.startMillis >= nowMillis }).sortedBy { it.startMillis })
+        val old = frozen.breaks.toSet()
+        val now = record.breaks.toSet()
+        return BreakStep(record, emptyList(), added = (now - old).toList(), removed = (old - now).toList())
+    }
+
+    /**
+     * History was rewritten behind the line — a break the app conducted ([dynamic]), one the user removed: the machine
+     * reads it again ([BreakMachine.absorbHistory]). A trigger of its own, never a tick.
      */
     fun absorbScreenBreakHistory(
-        screenBreaks: List<ScreenBreak>,
         frozen: FrozenScreenBreaks?,
-        observed: List<TaskTimeRange>,
-        /** The no-screen periods at the line ([BreakMachine.chainsOf]): what the drag is re-derived under. */
-        chains: List<DynamicPeriods.Span>,
+        specs: List<DynamicPeriods.Spec>,
         dynamic: List<TaskTimeRange> = emptyList(),
-        /** The breaks with where each cannot be chosen ([dynamicPeriodSpecs] over the periods [chains] came from). */
-        specs: List<DynamicPeriods.Spec> = dynamicPeriodSpecs(screenBreaks),
     ): FrozenScreenBreaks? {
-        val record = frozen ?: return null
-        val machine = record.machine ?: return record
+        val machine = frozen?.machine?.takeIf { it.lived != null } ?: return frozen
         val absorbed =
             BreakMachine.absorbHistory(
-                machine,
-                chains,
-                specs,
+                BreakMachine.withSpecs(machine, specs), specs, banked = frozen.breaks,
                 dynamic = dynamic.map { DynamicPeriods.Span(it.startEpochMillis, it.endEpochMillis) },
-                stretches = observed.map { DynamicPeriods.Span(it.startEpochMillis, it.endEpochMillis) },
             )
-        return if (absorbed == machine) record else record.copy(machine = absorbed)
+        return if (absorbed == machine) frozen else frozen.copy(machine = absorbed)
     }
 
-    /**
-     * a new set of rules drops what the old one
-     * deduced but history does not hold — the machine's bars are rebuilt from the banked breaks, the breaks the app
-     * conducted ([dynamic]) and the "no screen" the devices observed ([observed]) ([BreakMachine.rebuildFromHistory]).
-     * The line moves on from there to the clock at the runtime's next step.
-     */
-    fun rebuildScreenBreaksFromHistory(
-        screenBreaks: List<ScreenBreak>,
-        frozen: FrozenScreenBreaks?,
-        observed: List<TaskTimeRange>,
-        /** The no-screen periods at the line ([BreakMachine.chainsOf]): what the drag is re-derived under. */
-        chains: List<DynamicPeriods.Span>,
-        dynamic: List<TaskTimeRange> = emptyList(),
-        /** The breaks with where each cannot be chosen ([dynamicPeriodSpecs] over the periods [chains] came from). */
-        specs: List<DynamicPeriods.Spec> = dynamicPeriodSpecs(screenBreaks),
-    ): FrozenScreenBreaks? {
-        val record = frozen ?: return null
-        val machine = record.machine ?: return record
-        val rebuilt =
-            BreakMachine.rebuildFromHistory(
-                BreakMachine.withSpecs(machine, specs),
-                chains,
-                specs,
-                banked = record.breaks,
-                dynamic = dynamic.map { DynamicPeriods.Span(it.startEpochMillis, it.endEpochMillis) },
-                stretches = observed.map { DynamicPeriods.Span(it.startEpochMillis, it.endEpochMillis) },
-            )
-        return if (rebuilt == machine) record else record.copy(machine = rebuilt)
-    }
-
-    /** The record after the machine moved: [events] banked and un-banked, pruned, the front and the machine at the line. */
+    /** The record after the machine moved: [events] banked, pruned, the front and the machine at the line. */
     private fun banked(
         frozen: FrozenScreenBreaks?,
         machine: BreakMachine.State,
@@ -4441,9 +3925,19 @@ object SchedulerDomain {
         }
         for (e in events) {
             when (e) {
-                is BreakMachine.Event.Started ->
-                    // (one the user placed is their period, drawn and synced as such: nothing to bank)
-                    if (!e.conducted && !e.byUser) bank(BankedBreak(e.label, e.startMillis, e.endMillis))
+                // (one the user placed is their period, drawn and synced as such: nothing to bank)
+                is BreakMachine.Event.Started -> if (!e.conducted && !e.byUser) {
+                    // Placed again right of a user action: the line stayed in the break but for that point, so it is one
+                    // banked break, longer than its kind ([BreakMachine.absorbHistory] reads its last piece).
+                    val cut = if (e.again) breaks.lastOrNull { it.label == e.label && it.endMillis == e.startMillis - 1 } else null
+                    bank(cut?.copy(endMillis = e.endMillis) ?: BankedBreak(e.label, e.startMillis, e.endMillis))
+                }
+                is BreakMachine.Event.Cut -> {
+                    val at = breaks.lastOrNull { it.label == e.label && it.startMillis <= e.startMillis && e.startMillis < it.endMillis }
+                    if (at != null) {
+                        if (e.atMillis > at.startMillis) bank(at.copy(endMillis = e.atMillis)) else unbankAt(at.startMillis, at.label)
+                    }
+                }
                 else -> Unit
             }
         }
@@ -4481,9 +3975,6 @@ object SchedulerDomain {
      */
     const val DRAGGED_BREAK_ID_SUFFIX: String = "/dragged"
 
-    /** A 5min or a 15min break (a pose): what a line at a screen holds at the line ([BreakMachine.Event.Owed]). */
-    fun isPose(panel: TaskPanel): Boolean =
-        panel.screenBreak && (panel.restrictiveKind == PeriodKinds.BREAK_5MIN || panel.restrictiveKind == PeriodKinds.BREAK_15MIN)
 
     /**
      * Whether [panel] is one of the three dynamic periods that the now-line is **dragging**, rather than one
@@ -4518,14 +4009,11 @@ object SchedulerDomain {
         val titleOfLabel = dynamicPeriodTitles(screenBreaks)
         val indexOfTitle = screenBreaks.withIndex().associate { (i, side) -> side.title to i }
         return placed
-            .filter { it.coveredUntilMillis > fromMillis && it.coveredFromMillis <= toMillis }
+            .filter { it.endMillis > fromMillis && it.startMillis <= toMillis }
             .map { p ->
                 val title = titleOfLabel[p.label] ?: p.label
-                // The half-open `(t_p, t_p + d]` of a dragged break, in the app's discrete milliseconds: the instant
-                // `t_p` itself is genuinely left free, which is the whole of mode 1's rule.
                 screenBreakPanel(
-                    indexOfTitle[title] ?: 0, title, p.coveredFromMillis, p.coveredUntilMillis,
-                    dragged = p.openStart,
+                    indexOfTitle[title] ?: 0, title, p.startMillis, p.endMillis,
                     kind = DynamicPeriods.breakKind(p.label),
                 )
             }
@@ -4536,7 +4024,7 @@ object SchedulerDomain {
      * **the three ahead of the line as they are
      * drawn** — the break the line is in, the one it drags (`]now line; now line + d]`, [isDraggedScreenBreak]), and every
      * one the machine places from there for a line that takes each break where it falls and is away in every known
-     * no-screen period ([BreakMachine.predictExpected]). What the calendar draws and what the server is told.
+     * no-screen period ([BreakMachine.predict]). What the calendar draws and what the server is told.
      *
      * [basePeriods] is the environment ([breakEnvironment]); [frozen] the record the line carries; [mode] the mode the
      * devices report.
@@ -4552,22 +4040,14 @@ object SchedulerDomain {
         val specs = dynamicPeriodSpecs(screenBreaks, basePeriods)
         if (specs.isEmpty() || horizonMillis < nowMillis) return emptyList()
         val machine = breakMachineAt(screenBreaks, frozen, nowMillis, basePeriods, mode)
-        val placed = BreakMachine.predictExpected(machine, horizonMillis + 1, BreakMachine.chainsOf(basePeriods), specs)
+        val placed = BreakMachine.predict(machine, horizonMillis + 1, BreakMachine.chainsOf(basePeriods), specs)
         return placedPanels(screenBreaks, placed, nowMillis, horizonMillis)
     }
 
     /**
-     * **The breaks the line will meet on its PROBABLE path** — what a plan is built around: the breaks the calendar draws
-     * ([screenBreakPanels], [BreakMachine.predictExpected]), less a 20s break mode 2 holds at the line (it obstructs
-     * nothing). A line at a screen stays there to the next edge of a known no-screen period and is then expected away in
-     * each (the night, the hour before bed) and at a screen elsewhere; an away line goes on away.
-     *
-     * User rule 2026-12-01 (*"use the scenarios that are probable to happen to stay efficient"*): until then a line at a
-     * screen was held there through every night ahead ([BreakMachine.predict]), so the big scheduler spent its work on a
-     * path the first lock threw away — and, since every pose of it falls in the nights, on splitting each night's
-     * mode-1 branch at every pose. The at-screen answer inside a night is still there: the mode-1 branch
-     * ([lineBranchPanels]), and the machine at the line. Any other path is a flip, where the engine lays the instant
-     * policy (`SchedulerReducer.reduceSwitchTpMode`) and the big scheduler runs again.
+     * **The breaks the line will meet** — what a plan is built around: the breaks the calendar draws ([screenBreakPanels],
+     * [BreakMachine.predict]). A "user action" in one moves it and those after it: the engine asks for a new plan once the
+     * break has ended.
      */
     fun breaksTheLineWillMeet(
         screenBreaks: List<ScreenBreak>,
@@ -4581,8 +4061,7 @@ object SchedulerDomain {
         if (specs.isEmpty() || horizonMillis < nowMillis) return emptyList()
         val machine = breakMachineAt(screenBreaks, frozen, nowMillis, basePeriods, mode)
         val placed =
-            BreakMachine.predictExpected(machine, horizonMillis + 1, BreakMachine.chainsOf(basePeriods), specs)
-                .filterNot { it.openStart }
+            BreakMachine.predict(machine, horizonMillis + 1, BreakMachine.chainsOf(basePeriods), specs)
         return placedPanels(screenBreaks, placed, nowMillis, horizonMillis)
     }
 
@@ -4803,58 +4282,7 @@ object SchedulerDomain {
         }
     }
 
-    /**
-     * PRD §8/§9: the panels with every ON-SCREEN task's work cut out of [noScreenRegions] — the stretches the
-     * devices OBSERVED nobody at a screen for ([observedNoScreenRegions]).
-     *
-     * **A stretch carrying both calendar layers IS a "no on-screen task" period** (ADR 0002 pins that
-     * identity), and a no-screen period overrides the on-screen task panels it covers — the same rule a
-     * hand-drawn "No screen" panel already follows. Only that half of the rule was implemented: §9 refused to
-     * BANK a record over an observed no-screen stretch, but the panel that record would have come from went on
-     * being drawn straight across the hatch. So the calendar showed an on-screen task running on a machine the
-     * OS reported asleep, which is the thing the bank rule exists to deny.
-     *
-     * Who is cut is the resilience and nothing else: a task is on-screen exactly when
-     * [org.example.project.scheduler.model.Task.onScreen] — a `0` against [PeriodKinds.NO_SCREEN]. §9 lets an
-     * off-screen task run in a no-screen period, so its panel is true there and is left alone; so is every
-     * restrictive period (a period is not work) and every panel of no task at all.
-     *
-     * Display-side, like [atLine] and [carveSleepPanels]: the regions are the past
-     * (`[floor, now]`), the fill only ever places ahead of the now-line, and what the devices report is not a
-     * user edit — nothing here belongs in the stored plan. Whatever the cut vacates is then idle time and the
-     * calendar draws it as a derived "Inactivity" band, exactly as any other uncovered past stretch.
-     */
-    fun clipRecordsForObservedNoScreen(
-        records: List<TaskTimeRange>,
-        task: Task?,
-        noScreenRegions: List<TaskTimeRange>,
-    ): List<TaskTimeRange> {
-        if (noScreenRegions.isEmpty()) return records
-        val regions = mergeOccupied(noScreenRegions)
-        if (regions.isEmpty()) return records
-        if (task == null || !task.onScreen) return records
-        return records.flatMap { record ->
-            subtractRegions(listOf(TaskTimeRange(record.startEpochMillis, record.endEpochMillis)), regions)
-        }
-    }
 
-    fun clipPanelsForObservedNoScreen(
-        panels: List<TaskPanel>,
-        tasks: Map<TaskId, Task>,
-        noScreenRegions: List<TaskTimeRange>,
-    ): List<TaskPanel> {
-        if (noScreenRegions.isEmpty()) return panels
-        val regions = mergeOccupied(noScreenRegions)
-        if (regions.isEmpty()) return panels
-        return panels.flatMap { panel ->
-            val task = panel.taskId?.let { tasks[it] }
-            // A panel the user PLACED ([isUserPlaced]) is their own word that the work happened there, which the
-            // OS's evidence does not overrule: it keeps its length and the derived period gives way instead (user
-            // rule 2026-10-02) — the pre-placed block no period may move, as in [atLine].
-            if (task == null || panel.isRestrictivePeriod || !task.onScreen || isUserPlaced(panel)) listOf(panel)
-            else panel.minus(regions)
-        }
-    }
 
     /**
      * This panel with [regions] (merged and sorted) cut out of it. The first surviving piece keeps the panel's
@@ -4943,10 +4371,9 @@ object SchedulerDomain {
      * sorted by their true boundary [CueCrossing.instant]. This is the pure core the engine's one cue sweep drives.
      *
      * **The breaks are the machine's own transitions** ([BreakMachine.Event], `docs/scheduler/scheduler_requirements.md` §
-     * *Rule Structure*): the line entering the 20 s break is its start ([CueKind.LookAwayStart], resumed at its end); a
-     * pose falls due where the line meets it — owed at a line that drags it ([BreakMachine.Event.Owed]), entered at one
-     * that does not ([BreakMachine.Event.Started]), or grown out of the break the line was in by the chain rule
-     * ([BreakMachine.Event.Grew]). Nothing here asks where a break falls: the machine said so as the line moved.
+     * *Rule Structure*): the line entering the 20 s break is its start ([CueKind.LookAwayStart], resumed at its end); a pose
+     * where the line enters it. One an action cut and the rules placed again ([BreakMachine.Event.Started.again]) is not
+     * announced twice. Nothing here asks where a break falls: the machine said so as the line moved.
      *
      * A pose due already in [alreadyNotifiedPoseDues] is omitted, so a sweep that revisits an instant announces once;
      * a look-away carries its resume instant as [CueCrossing.endInstant].
@@ -4989,14 +4416,12 @@ object SchedulerDomain {
                     is BreakMachine.Event.Started ->
                         if (e.label == DynamicPeriods.LABEL_20S) {
                             val title = titleOfLabel[e.label]
-                            if (!e.conducted && title != null) {
+                            if (!e.conducted && !e.again && title != null) {
                                 out += CueCrossing(e.startMillis, CueKind.LookAwayStart, title, e.endMillis)
                             }
-                        } else if (!e.fromDrag) {
+                        } else if (!e.again) {
                             pose(e.label, e.startMillis)
                         }
-                    // A pose held at a line at a screen is announced where it fell due; taken later, it is not again.
-                    is BreakMachine.Event.Owed -> pose(e.label, e.dueMillis)
                     else -> Unit
                 }
             }
@@ -5246,22 +4671,13 @@ object SchedulerDomain {
         val specs = dynamicPeriodSpecs(screenBreaks, basePeriods)
         val titleOfLabel = dynamicPeriodTitles(screenBreaks)
         val machine = breakMachineAt(screenBreaks, frozen, nowMillis, basePeriods, mode)
-        // A pose a line at a screen holds is OWED ([BreakMachine.Event.Owed]): it is the whole of what the rules say until
-        // the line takes it, and where the breaks after it fall depends on when that is. So the published set is that one
-        // window, from its due and one length long — a fixed pair, so the rules do not move with the line at every
-        // sample; the line taking it (a mode edge) publishes again.
-        BreakMachine.dragsOf(machine).filter { it.label != DynamicPeriods.LABEL_20S }.minByOrNull { it.dueMillis }?.let { owed ->
-            val key = titleOfLabel[owed.label]?.let { keyOfTitle[it] } ?: return emptyList()
-            val length = specs.firstOrNull { it.label == owed.label }?.durationMillis ?: return emptyList()
-            return listOf(PoseWindow(key, owed.dueMillis, owed.dueMillis + length))
-        }
         val placed =
-            BreakMachine.predictExpected(machine, nowMillis + NEXT_BREAK_SEARCH_MILLIS, BreakMachine.chainsOf(basePeriods), specs)
+            BreakMachine.predict(machine, nowMillis + NEXT_BREAK_SEARCH_MILLIS, BreakMachine.chainsOf(basePeriods), specs)
         return placed
             .mapNotNull { p ->
                 val key = titleOfLabel[p.label]?.let { keyOfTitle[it] } ?: return@mapNotNull null
-                if (p.coveredUntilMillis <= nowMillis) return@mapNotNull null
-                PoseWindow(key, p.startMillis, p.coveredUntilMillis)
+                if (p.endMillis <= nowMillis) return@mapNotNull null
+                PoseWindow(key, p.startMillis, p.endMillis)
             }
             .sortedBy { it.startMillis }
     }
@@ -5355,45 +4771,8 @@ object SchedulerDomain {
     fun panelAt(panels: List<TaskPanel>, nowMillis: Long): TaskPanel? =
         panels.firstOrNull { it.startEpochMillis <= nowMillis && nowMillis < it.endEpochMillis }
 
-    /**
-     * PRD §11: the panel covering [nowMillis] (pinned or auto) — what to notify as the current task.
-     *
-     * **Asked with the MODE, because that is what the schedule is parameterized by.**
-     * *"Mode 2 & 3: $now line$ must be covered by
-     * the period 'no on-screen task'"* — a constraint on the line at EVERY instant it is in one of those
-     * modes, not only at the instant the last fill happened to run. The fill now covers the whole continuation in an
-     * away mode and a flip re-plans at the flip, but a plan can still be read in the moment between a flip and its
-     * re-plan — and when the cover was zero wide the line walked straight into the on-screen task the plan put after
-     * the first run: the app **announced "Task to do now" in the middle of a declared-away spell** (account 3,
-     * 15:08:40 on 2026-09-12, away since 14:54:15).
-     *
-     * So the mode is applied HERE, where the question is asked, rather than by trying to keep a stored plan
-     * continuously true: in either away mode an ON-SCREEN task is not scheduled at the line, whatever a plan
-     * built under mode 1 says. Who survives is the resilience and nothing else ([Task.onScreen] — a `0`
-     * against [PeriodKinds.NO_SCREEN]), the same predicate [clipPanelsForObservedNoScreen] cuts the display
-     * with and [clipRecordsForObservedNoScreen] refuses to bank a record with. Those two shipped and this one
-     * did not, which is why the calendar drew no task across the stretch, the bank stored none, and the app
-     * still spoke one.
-     *
-     * A period, a screen break, a reminder tag or a panel of no task at all is not work and is returned
-     * unchanged — the mode says nothing about them.
-     */
-    fun currentPanel(
-        state: SchedulerState,
-        nowMillis: Long,
-        tpMode: Int = DynamicPeriods.MODE_AT_SCREEN,
-    ): TaskPanel? = currentPanelOf(panelAt(state.panels, nowMillis), state, tpMode)
-
-    /**
-     * [currentPanel] for the panel the rules already hold at the line — the runtime cursor's
-     * ([RuleProgram.Cursor.panel]), so the mode is applied in one place whoever found the panel.
-     */
-    fun currentPanelOf(panel: TaskPanel?, state: SchedulerState, tpMode: Int): TaskPanel? {
-        if (panel == null) return null
-        if (!DynamicPeriods.lineIsCoveredAt(tpMode)) return panel
-        val task = panel.taskId?.let { state.tasks[it] } ?: return panel
-        return if (task.onScreen) null else panel
-    }
+    /** The panel the line is in, if any. What the devices do changes it in no way (`default_scheduler_rules.md`). */
+    fun currentPanel(state: SchedulerState, nowMillis: Long): TaskPanel? = panelAt(state.panels, nowMillis)
 
     /**
      * PRD §7 **"Switch task"**: the task the now-line is actually **on** — the panel covering [nowMillis]
@@ -5915,9 +5294,7 @@ object SchedulerDomain {
      * menu (orange, [PanelOutline.Pattern]: the §17 sleep windows and wind-down hours, a repeating period's
      * occurrences) — as opposed to one the app placed by itself (the dynamic breaks, grey). These are the periods a
      * combination rule's "then … or …" fires from (`PeriodKindConfig.closeRegions`' `manual`): the user's rule was
-     * *"when the user manually adds the period in the calendar"*, and a sleep window is the user's period too — over
-     * what is left of it: where the line crossed it in mode 1 it retracted, and states nothing
-     * ([statedKindRegions]' `atScreenPast`).
+     * *"when the user manually adds the period in the calendar"*, and a sleep window is the user's period too.
      */
     fun isUserStated(panel: TaskPanel): Boolean =
         when (panelOutline(panel)) {
@@ -6043,15 +5420,6 @@ object SchedulerDomain {
         // Sleep is local wall-clock, so the otherwise tz-pure fill needs a zone to place the nightly
         // sleep windows. Defaults to the system zone for production; tests pass empty/explicit sleep.
         timeZone: TimeZone = TimeZone.currentSystemDefault(),
-        // The device's live ongoing/held pause, if any ([liveRestGap]). Handed to the recurrence bars as the
-        // restrictive period it is ([liveRestPeriod]), so the grid moves with a pause the derives have not
-        // banked yet — and nothing is stored.
-        liveRest: LiveRest? = null,
-        // What the DEVICES observed about whether anybody was at a screen ([observedNoScreenRegions], through
-        // `SchedulerReducer.noScreenEvidence`). Handed to the recurrence bars as the restrictive periods it is
-        // ([observedNoScreenPeriods]), so a pause the app was not watching from the inside — one that ended, one
-        // a derive has retired, anything at all before a restart — still bars the breaks the README says it does.
-        noScreenEvidence: List<TaskTimeRange> = emptyList(),
         // The instant to materialize the plan out to — **the horizon follows what is displayed**, never a
         // fixed 168h. Live callers pass [scheduleHorizonEndMillis] of the displayed span (the reducer, via
         // `SchedulerReducer.scheduleHorizonEndMillis`), so a calendar showing today computes only up to its
@@ -6113,12 +5481,6 @@ object SchedulerDomain {
         // front ([instantDisplayPlan]) starts at [nowMillis] with every lag at its target — no frozen past replayed, no
         // forced switch or start — so what it costs is bounded by the stretch, not by its distance from the line.
         noPast: Boolean = false,
-        // The mode-1 branch over the no-screen carriers ahead ([lineBranchPanels]): the runs held in reserve for a line
-        // that reaches a night still at a screen. Wholly held at the line, so nothing of them is drawn ahead of it
-        // ([atLine]): a DISPLAY fill of a window past the definitive front ([instantDisplayPlan]) has no line in it and
-        // leaves them out — on a real account they were nine tenths of its cost (a search per break-cut piece of every
-        // night, each replaying the whole lookback: 16 s for a week five days out, 2026-11-30).
-        lineBranches: Boolean = true,
     ): List<TaskPanel> {
         var ruleState: List<String> = emptyList()
         fillObserver?.invoke()
@@ -6131,12 +5493,12 @@ object SchedulerDomain {
             read: ((UserRules.Outputs) -> Unit)? = null,
         ): List<TaskPanel> =
             fillScheduleUninstrumented(
-                state, nowMillis, timeZone, liveRest, noScreenEvidence, horizonMillis,
+                state, nowMillis, timeZone, horizonMillis,
                 keepExistingUntilMillis, tpMode, if (rulesSink == null) null else ({ ruleState = it }), cycleSink,
                 adoptedPlacements, adoptedCycle, searchBudget = searchBudget, extraSeeds = extraSeeds,
                 searchSink = searchSink, repeatBeyondMillis = repeatBeyondMillis, frozenBreaks = frozenBreaks,
                 idleSink = idleSink, unrollOnly = unrollOnly, instant = instant,
-                noPast = noPast, lineBranches = lineBranches, userRulesPlanned = planned,
+                noPast = noPast, userRulesPlanned = planned,
                 userRulesHeld = held, userRulesSink = read,
             )
         val panels =
@@ -6231,8 +5593,6 @@ object SchedulerDomain {
         windowStartMillis: Long,
         windowEndMillis: Long,
         timeZone: TimeZone = TimeZone.currentSystemDefault(),
-        liveRest: LiveRest? = null,
-        noScreenEvidence: List<TaskTimeRange> = emptyList(),
         tpMode: Int = DynamicPeriods.MODE_AT_SCREEN,
         frozenBreaks: FrozenScreenBreaks? = null,
         cache: InstantDisplayCache? = null,
@@ -6259,13 +5619,10 @@ object SchedulerDomain {
             val compute = { until: Long ->
                 fillSchedule(
                     state, nowMillis, timeZone = timeZone, horizonMillis = until,
-                    liveRest = liveRest,
-                    noScreenEvidence = noScreenEvidence,
                     keepExistingUntilMillis = frontMillis,
                     tpMode = tpMode,
                     frozenBreaks = frozenBreaks,
                     instant = true,
-                    lineBranches = false,
                     // Repaired — what was drawn there laid again where it may stand, the rest given by the instant
                     // schedule's ruled policy ([InstantSchedule.repair]) — and, with nothing drawn, the ruled policy
                     // alone: no past replayed, nothing scored. The scored plan ([InstantSchedule.plan]) was most of
@@ -6286,7 +5643,6 @@ object SchedulerDomain {
                     tpMode = tpMode,
                     instant = true,
                     noPast = true,
-                    lineBranches = false,
                     adoptedPlacements = previousOver(seam(k) - INSTANT_WARM_UP_MILLIS, seam(k + 1)).orEmpty(),
                 )
             }
@@ -6428,19 +5784,10 @@ object SchedulerDomain {
      * (a seed), the rules a device publishes to its peers, and the plan the line leaves at a mode flip.
      */
     fun isPlanRun(panel: TaskPanel): Boolean =
-        panel.auto && !panel.pinned && !panel.chore && panel.taskId != null && !panel.isRestrictivePeriod && !isLineBranch(panel)
+        panel.auto && !panel.pinned && !panel.chore && panel.taskId != null && !panel.isRestrictivePeriod
 
-    /** Id prefix of a run of the mode-1 branch over a night or wind-down hour ahead ([isLineBranch]). */
+    /** Id prefix of a run an older build held for a line still at a screen in a night: dropped where a state is read. */
     const val LINE_BRANCH_ID_PREFIX: String = "line/"
-
-    /**
-     * User rule 2026-11-06: **a run the rules hold for a line that reaches a no-screen carrier ahead (a night, the hour
-     * before bed) still at a screen** — laid by the mode-1 fill, held at the line over its whole span
-     * ([TaskPanel.heldAtLine]), so nothing of it is drawn before the line gets there. It is the answer for that
-     * (line, mode 1), not the plan the score continues from: never a seed, never published to a peer, never the plan a
-     * flip leaves (each mode-1 fill makes it again, the one laid at a flip included).
-     */
-    fun isLineBranch(panel: TaskPanel): Boolean = panel.id.startsWith(LINE_BRANCH_ID_PREFIX)
 
     /** The plan's own runs ([isPlanRun]) from [nowMillis] on, a run the line is inside starting at the line. */
     fun placementsAhead(panels: List<TaskPanel>, nowMillis: Long): List<org.example.project.scheduler.model.RulePlacement> =
@@ -6455,27 +5802,7 @@ object SchedulerDomain {
             }
             .toList()
 
-    /**
-     * **does a flip from [from] to [to] change the plan?** Only
-     * a change of CLASS does. Modes 2 and 3 place everything identically — they differ in the cue alone
-     * ([DynamicPeriods.breaksAreNotifiedAt]) — so a flip between them has nothing to lay and nothing to re-plan, and a
-     * re-plan there only rewrote a definitive schedule with a search that could land elsewhere.
-     */
-    fun tpModeFlipChangesPlan(from: Int, to: Int): Boolean =
-        DynamicPeriods.lineIsCoveredAt(from) != DynamicPeriods.lineIsCoveredAt(to)
 
-    /**
-     * The user, 2026-10-08: *"Switching to $now line$ mode 3 doesn't change the input in itself … The previous set of
-     * rules output is therefore still applied and the schedule in the future doesn't change."*
-     *
-     * **The mode the PLAN is for, the line having moved into [mode]**, [held] being the one it was for: mode 3 keeps
-     * it — whatever plan is in force goes on, and the line crossing a panel whose task has no resilience to "no
-     * screen" only retracts that panel as it moves (the display clips it, the bank refuses it). Modes 1 and 2 are
-     * their own. So a plan is laid or made for another class only where the line arrives in mode 1 or in mode 2 and
-     * the plan in force is the other's ([tpModeFlipChangesPlan] of the two plan modes): 1 → 3 → 1 changes nothing,
-     * 2 → 3 → 1 lays the at-screen plan at the last step. Never mode 3: no fill is asked for that mode.
-     */
-    fun planModeAfter(held: Int, mode: Int): Int = if (mode == DynamicPeriods.MODE_ON_BREAK) held else mode
 
     /**
      * PRD §6: one line of the **rule state**, spelled for a human — *"the set of tasks and their associated priority percentages, minimum execution time
@@ -6780,9 +6107,9 @@ object SchedulerDomain {
         val horizon = minOf(quantities.maxOf { it.toMillis }, nowMillis + QUANTITY_MOST_HORIZON_MILLIS).coerceAtLeast(nowMillis + 1)
         var out: List<Pair<PlanQuantity, Long>>? = null
         fillScheduleUninstrumented(
-            state, nowMillis, timeZone, liveRest = null, noScreenEvidence = emptyList(), horizonMillis = horizon,
+            state, nowMillis, timeZone, horizonMillis = horizon,
             keepExistingUntilMillis = null, tpMode = DynamicPeriods.MODE_AT_SCREEN, repeatBeyondMillis = horizon,
-            lineBranches = false, quantityMostSink = { out = it },
+            quantityMostSink = { out = it },
         )
         return out ?: quantities.map { it to it.servedMillis + (it.toMillis - maxOf(nowMillis, it.fromMillis)).coerceAtLeast(0L) }
     }
@@ -6794,8 +6121,6 @@ object SchedulerDomain {
         stateIn: SchedulerState,
         nowMillis: Long,
         timeZone: TimeZone,
-        liveRest: LiveRest?,
-        noScreenEvidence: List<TaskTimeRange>,
         horizonMillis: Long,
         keepExistingUntilMillis: Long?,
         tpMode: Int,
@@ -6814,7 +6139,6 @@ object SchedulerDomain {
         frozenBreaks: FrozenScreenBreaks? = null,
         idleSink: ((List<TaskTimeRange>) -> Unit)? = null,
         noPast: Boolean = false,
-        lineBranches: Boolean = true,
         /** The runs the last pass planned, for the user's rules to read ([UserRules]); empty on the first. */
         userRulesPlanned: List<TaskPanel> = emptyList(),
         /**
@@ -6895,10 +6219,8 @@ object SchedulerDomain {
                 // user placed — so the calendar stops drawing it as one ([isUserPlaced]).
                 !panel.chore && panel.taskId != null &&
                     panel.startEpochMillis < nowMillis && panel.endEpochMillis > nowMillis -> {
-                    // The line went through it at a screen: what it walked of a branch run is ordinary served past.
-                    val headId = if (isLineBranch(panel)) "walked-" + panel.id else panel.id
-                    elapsedHeadIds += headId
-                    panel.copy(id = headId, endEpochMillis = nowMillis, auto = true)
+                    elapsedHeadIds += panel.id
+                    panel.copy(id = panel.id, endEpochMillis = nowMillis, auto = true)
                 }
 
                 // A period the user unpinned that the line stands in: its elapsed head is the frozen past.
@@ -6962,9 +6284,8 @@ object SchedulerDomain {
         //
         // They are placed by the recurrence bars ([DynamicPeriods]) over the environment they interrupt, so
         // the environment has to be built first: the standing restrictive periods (the user's own, the §17
-        // sleep windows) reaching back one lookback behind the now-line, the live pause and what the devices
-        // OBSERVED behind the line, and the pre-placed task blocks — a pre-placed task IS a task, so an hour of
-        // it is not a rest and bars nothing. It is [dynamicPeriodBase]'s three parts, built out of the panels
+        // sleep windows) reaching back one lookback behind the now-line, and the pre-placed task blocks — a pre-placed task IS a task, so an hour of
+        // it is not a rest and bars nothing. It is [breakEnvironment]'s, built out of the panels
         // this fill is keeping rather than out of `state.panels`.
         //
         // Bounded by THIS fill's [horizon], not by the fixed 168h default: a fill for a short horizon must
@@ -6974,7 +6295,7 @@ object SchedulerDomain {
         // this plan is built around are the breaks the calendar draws, however far out it looks.
         val breakEnv =
             breakEnvironment(
-                state, nowMillis, searchEnd, timeZone, liveRest, noScreenEvidence, tpMode, frozenBreaks, planTasks,
+                state, nowMillis, searchEnd, timeZone, tpMode, frozenBreaks, planTasks,
             )
         val dynamicBase = breakEnv.periods
         val dynamicBlocks = breakEnv.blocks
@@ -7022,27 +6343,6 @@ object SchedulerDomain {
         // [breaksTheLineWillMeet] over the same span, environment, mode and record: the breaks just drawn less the one the
         // line drags — read off them rather than predicted a second time (R86: the prediction was a quarter of a fill).
         val obstructingSidePanels = envSidePanels.filterNot(::isDraggedScreenBreak)
-        // **modes 2 & 3**: *"$now line$ must be covered by
-        // the period 'no on-screen task'"*, and its own consequence example — *"the gap between the end of the 15min
-        // period and $now line$ is covered by a period 'no on-screen task', filled with tasks that have a non-zero
-        // resilience to the kind 'no on-screen task', or no task if none have such resilience"*.
-        //
-        // The rules this fill returns are the answer for the line going on in the mode it is in NOW; the answer for
-        // any other path of modes is the instant schedule's policy, laid at a flip
-        // ([org.example.project.scheduler.state.SchedulerIntent.SwitchTpMode]). So in an away mode the whole continuation is covered, from the line on: the line is covered at
-        // EVERY instant the mode holds, not only at the one this fill ran at. The cover was the zero-wide `[now, now]`
-        // until 2026-09-27 — it chose the first run and nothing more, so once that run ended the line walked into the
-        // on-screen task the plan had put after it, which the display clips and the bank refuses: an away stretch
-        // left empty where a resilient task could have run, which no score chose.
-        //
-        // It is an **environment period, never a panel**: the calendar draws no synthetic "Away" band (one shipped
-        // and was reverted, 2026-08-31).
-        val awayCover =
-            if (DynamicPeriods.lineIsCoveredAt(tpMode)) {
-                RestrictivePeriod(nowMillis, maxOf(searchEnd, nowMillis), PeriodKinds.NO_SCREEN, "no screen", closedEnd = true)
-            } else {
-                null
-            }
         if (leaves.isEmpty()) {
             return (kept + sidePanels + sleepPanels + beforeBedPanels).filter(::keepsOccurrence).sortedBy { it.startEpochMillis }
         }
@@ -7087,22 +6387,7 @@ object SchedulerDomain {
                     // place ([companionPeriods]).
                     companionPeriods(periodOwnAndRules, state.periodKindConfig)
                 ).filter { it.kind.isNotEmpty() && it.endMillis > it.startMillis }
-        // **mode 1**: the line is at a screen, so a
-        // period saying nobody is does not cover it — it gives up everything from the line to its own end
-        // ([retractedAtLineSpans] / [retractAtLine], where the whole rule and its reasons live). The plan is
-        // searched over the retracted timeline so it can name which task holds and until when; only the
-        // stretch the line has SWEPT is materialized ([retractedSpans] again, at the placements below), which
-        // is what leaves the band ahead of the line exactly as it was.
-        // A screen break is not retracted here: a 20s break covers a line at a screen inside it
-        // ([BreakMachine.effectiveMode]), and a pose ahead is held at the line with a task under it by the mode-1 branch
-        // ([lineBranchPanels]'s `poses`), never laid as a stretch of nobody.
-        val breakSpans = mergeOccupied(obstructingSidePanels.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) })
-        val retractedSpans =
-            subtractRegions(retractedAtLineSpans(standingRestrictions, nowMillis, tpMode, state.periodKindConfig), breakSpans)
-        val restrictions =
-            retractAtLine(standingRestrictions, retractedSpans, nowMillis, state.periodKindConfig) +
-                // The away modes' cover, from the line to the end of what is searched (above).
-                listOfNotNull(awayCover)
+        val restrictions = standingRestrictions
 
         // --- where placement starts. An EXTENSION keeps the head already materialized: it is part of the
         // continuation the rules gave, so it is replayed as served time, never re-planned and never treated as a
@@ -7110,7 +6395,7 @@ object SchedulerDomain {
         val keptHead =
             if (keepExistingUntilMillis == null) emptyList()
             else kept.filter {
-                it.auto && !it.pinned && !it.chore && it.taskId != null && it.id !in elapsedHeadIds && !isLineBranch(it) &&
+                it.auto && !it.pinned && !it.chore && it.taskId != null && it.id !in elapsedHeadIds &&
                     it.endEpochMillis > nowMillis && it.startEpochMillis < keepExistingUntilMillis &&
                     it.startEpochMillis <= horizon && !it.isRestrictivePeriod
             }
@@ -7228,22 +6513,8 @@ object SchedulerDomain {
             while ("auto/$idCounter" in keptIds) idCounter++
             return "auto/${idCounter++}"
         }
-        // The rules DO run across a retracted period ([retractedAtLineSpans]): the fill runs at a rule change and not
-        // on time passing (CLAUDE.md), so between two fills the line must find its task in the rules already
-        // returned — or the calendar would draw the §17 carve's hole as a growing Inactivity band. They are laid
-        // line-bound (just below), never as a panel inside the period that a display cut then hides.
-        // where a "no screen" period gives way to a line still at a screen
-        // ([retractedSpans], the line onward), the rules hold the task AT THE LINE — *"if $now line$ mode = 1, then …
-        // task B at $now line$"*. Those stretches of a run are laid as held at the line ([TaskPanel.heldAtLine]): their
-        // extent is the line's, so nothing is laid inside a period still ahead, and the line reads its task off the
-        // rules when it gets there.
-        val atTheLine = retractedSpans.mapNotNull { span ->
-            TaskTimeRange(maxOf(span.startEpochMillis, nowMillis), span.endEpochMillis)
-                .takeIf { it.endEpochMillis > it.startEpochMillis }
-        }
-        // The same for a break ahead of the line (§ *screen breaks*): at a screen the line drags it and is on a task
-        // meanwhile, so the run the rules name under it — for a task the break refuses — holds at the line too, and no
-        // task is laid under a break. (Where the line carries the break on past this, [atLine] reads it.)
+        // No task is laid under a break that refuses it: such a stretch of a run is marked ([TaskPanel.heldAtLine]) and never
+        // drawn ahead of the line ([atLine]).
         val breaksAhead = sidePanels.filter { it.screenBreak && it.endEpochMillis > nowMillis }
         val underBreaks = HashMap<TaskId, List<TaskTimeRange>>()
         // What the breaks ahead refuse a task is a function of which of their kinds it refuses ([breakRefusedRanges]):
@@ -7251,12 +6522,12 @@ object SchedulerDomain {
         val breakKindsAhead by lazy { breaksAhead.flatMap(::screenBreakPeriods).map { it.kind }.distinct() }
         val underBreaksByRefusal = HashMap<List<Boolean>, List<TaskTimeRange>>()
         fun heldAtTheLine(taskId: TaskId): List<TaskTimeRange> =
-            if (breaksAhead.isEmpty()) atTheLine
+            if (breaksAhead.isEmpty()) emptyList()
             else underBreaks.getOrPut(taskId) {
                 val task = working.tasks[taskId]
                 underBreaksByRefusal.getOrPut(breakKindsAhead.map { task == null || task.resilienceFor(it) <= 0.0 }) {
                     mergeOccupied(
-                        atTheLine + breaksAhead.flatMap { band ->
+                        breaksAhead.flatMap { band ->
                             breakRefusedRanges(band, task).mapNotNull { r ->
                                 TaskTimeRange(maxOf(r.startEpochMillis, nowMillis), r.endEpochMillis)
                                     .takeIf { it.endEpochMillis > it.startEpochMillis }
@@ -7298,209 +6569,12 @@ object SchedulerDomain {
                         heldAtLine = clipSorted(heldAtTheLine(id), a, b.endMillis, sorted = breaksAhead.isNotEmpty()),
                     )
                 }
-        // User rule 2026-11-06 (*"when the now line reaches a Sleep period while in mode 1, it gets eaten by the now line
-        // … the now line must be on a task, which gets printed in the past of the timeline as the now line moves
-        // forward"*): **the mode-1 branch over every no-screen carrier ahead** — a night, the hour before bed, any kind
-        // that carries "no screen". The plan keeps planning around it (the user is expected to go to bed: the shares
-        // and the morning are built that way), but the rules are parameterized by the line AND its mode, so they must
-        // also say which task the line is on if it gets there still at a screen. Found here, now, by the same search
-        // run from the carrier's start with the carrier given up to the line ([retractedAtLineSpans]' rule, as it reads
-        // once the line is in it), the plan before it as its past; laid held at the line ([isLineBranch]) where the
-        // plan left nobody. Without it the line walked into the night at a screen with no run, nothing re-plans on time
-        // passing, and the stretch stood empty behind it as Inactivity (account 3, 2026-11-06, 00:07 → 02:29).
-        val branchPanels =
-            if (tpMode != DynamicPeriods.MODE_AT_SCREEN || !lineBranches) {
-                emptyList()
-            } else {
-                lineBranchPanels(
-                    standingRestrictions = standingRestrictions,
-                    breakSpans = breakSpans,
-                    // (the one the line is in too: a line back at a screen in it holds the rest at the line, 2026-12-05)
-                    poses = obstructingSidePanels.filter { isPose(it) && it.endEpochMillis > nowMillis },
-                    config = state.periodKindConfig,
-                    nowMillis = nowMillis,
-                    fromMillis = startMillis,
-                    horizon = horizon,
-                    taken = generated.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) } +
-                        pinnedBlocks.map { TaskTimeRange(it.startMillis, it.endMillis) } +
-                        kept.filter(::isLineBranch).map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) },
-                    planBefore = history + placements.map { PlanBlock(it.taskId, it.startMillis, it.endMillis) },
-                    scoreFrom = scoreFrom,
-                    ruleStateAt = { at -> timeline?.at(at) ?: planTasks },
-                    timeline = timeline,
-                    pinnedBlocks = pinnedBlocks,
-                    minimumWeight = state.minimumTimeWeight,
-                    // `goals: MinimumTimes ≫ PresenceRatios` and its like: criterion 2's tier.
-                    minimumTierOffset = UserGoals.minimumTierOffset(state),
-                    // User 2026-12-09: the totals of time of the user's rules, kept by the search itself.
-                    quantities = TimeTotals.quantitiesOf(working, nowMillis),
-                    usedIds = keptIds,
-                    titleOf = { id -> working.tasks[id]?.title.orEmpty() },
-                    // R86 (the instantaneous scheduler repairs the script in force): an instant fill asked to repair repairs
-                    // the branch's runs too, as the plan's own — replayed from the past it cost 110–130 ms on account 3,
-                    // most of an edit's instant script (2026-12-11). Not a follower laying the leader's runs: it plans
-                    // them as the leader does.
-                    previousBranch =
-                        if (adoptedPlacements == null || !instant) null
-                        else stateIn.panels.filter { isLineBranch(it) && it.taskId != null && it.endEpochMillis > nowMillis }
-                            .map { org.example.project.scheduler.model.RulePlacement(it.taskId!!, it.startEpochMillis, it.endEpochMillis, it.alternativeTaskId, it.alternativeSpans) },
-                )
-            }
         // PRD §9: two consecutive auto panels of the same task merge into one block. Screen-break and sleep
         // panels are added as-is (they split the run, so adjacent same-task pieces don't touch and stay apart).
         return (
             kept.filterNot { it.id in elapsedHeadIds } + sidePanels + sleepPanels + beforeBedPanels +
-                mergeSameTaskPanels(kept.filter { it.id in elapsedHeadIds } + generated) + branchPanels
+                mergeSameTaskPanels(kept.filter { it.id in elapsedHeadIds } + generated)
             ).filter(::keepsOccurrence).sortedBy { it.startEpochMillis }
-    }
-
-    /**
-     * The mode-1 branch's runs ([isLineBranch]) over every no-screen carrier not over at [nowMillis] (the one the line is
-     * in too, from the line: it stands ahead of the line, 2026-12-11), from
-     * [fromMillis] to [horizon] — see the call in [fillScheduleUninstrumented]. Each carrier span (adjacent carriers
-     * as one: the hour before bed runs into the night) is searched from its start, the carrier given up there as it
-     * is to a mode-1 line inside it and the rest of the timeline as the plan has it, with [planBefore] (the frozen
-     * past and the plan's own runs) as its past. Only the step-bounded passes: it is an answer held in reserve, and
-     * a fill must not cost a search per night. Its runs are laid only where [taken] leaves the span to nobody — a
-     * task resilient to the night keeps its own run — each held at the line over all of it.
-     */
-    private fun lineBranchPanels(
-        standingRestrictions: List<RestrictivePeriod>,
-        /** The screen breaks' spans: nothing of a 20s break is given up ([fillScheduleUninstrumented]). */
-        breakSpans: List<TaskTimeRange>,
-        /**
-         * The poses (5min and 15min breaks) ahead of the line on the plan's path: each is a no-screen carrier like a night —
-         * a line still at a screen when it falls due holds it at the line ([BreakMachine.Event.Owed]) and must be on a task
-         * there (`minimize "inactivity"`), so the branch names it now.
-         */
-        poses: List<TaskPanel> = emptyList(),
-        config: PeriodKindConfig,
-        nowMillis: Long,
-        fromMillis: Long,
-        horizon: Long,
-        taken: List<TaskTimeRange>,
-        planBefore: List<PlanBlock>,
-        scoreFrom: Long,
-        ruleStateAt: (Long) -> List<PlanTask>,
-        timeline: ScheduleFill.RuleStates?,
-        pinnedBlocks: List<PlanBlock>,
-        minimumWeight: Double,
-        quantities: List<PlanQuantity>,
-        minimumTierOffset: Int,
-        usedIds: Set<String>,
-        titleOf: (TaskId) -> String,
-        /**
-         * The branch's runs the line was shown, when the fill repairs the script in force (R86): each carrier span then
-         * repairs those over it ([InstantSchedule.repair]) instead of planning from its past. Null: planned.
-         */
-        previousBranch: List<org.example.project.scheduler.model.RulePlacement>? = null,
-    ): List<TaskPanel> {
-        val poseSpans = mergeOccupied(poses.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) })
-        // What a line at a screen never gives up: the 20s breaks (*"not on computer" … if a 20s break is at the chip*).
-        val lookAwaySpans = subtractRegions(breakSpans, poseSpans)
-        val posePeriods = poses.flatMap(::screenBreakPeriods).toHashSet()
-        val carriers =
-            subtractRegions(
-                mergeOccupied(
-                    standingRestrictions
-                        .filter {
-                            it.kind != PeriodKinds.NO_SCREEN && config.isOrImpliesNoScreen(it.kind) && it.endMillis > nowMillis &&
-                                (it !in posePeriods)
-                        }
-                        .map { TaskTimeRange(it.startMillis, it.endMillis) } + poseSpans,
-                ).mapNotNull { r ->
-                    TaskTimeRange(maxOf(r.startEpochMillis, fromMillis), minOf(r.endEpochMillis, horizon))
-                        .takeIf { it.endEpochMillis > it.startEpochMillis }
-                },
-                lookAwaySpans,
-            )
-        if (carriers.isEmpty()) return emptyList()
-        val takenMerged = mergeOccupied(taken)
-        val out = ArrayList<TaskPanel>()
-        var counter = 0
-        for (span in carriers) {
-            val free = subtractRegions(listOf(span), takenMerged)
-            if (free.isEmpty()) continue
-            val from = span.startEpochMillis
-            // The timeline as a mode-1 line inside this span reads it: the span given up, the "no screen" periods ahead
-            // of it too, every other carrier as it stands.
-            val givenUp = subtractRegions(mergeOccupied(retractedAtLineSpans(standingRestrictions, from, DynamicPeriods.MODE_AT_SCREEN, config) + span), lookAwaySpans)
-            // A pose in the span is held at the line, all of it (a 5min break's closed first minute included).
-            val periods =
-                retractAtLine(
-                    standingRestrictions.filterNot { it in posePeriods && it.startMillis < span.endEpochMillis && it.endMillis > span.startEpochMillis },
-                    givenUp,
-                    span.endEpochMillis - 1,
-                    config,
-                    carriersGiveUpAll = true,
-                )
-            val branchTasks = ruleStateAt(from)
-            // How far back the branch reads its past is the fill's own rule ([ScheduleFill.pastLookbackMillis]) taken
-            // at the branch's start, never the line's `scoreFrom`: read from the line, every night re-replayed the whole
-            // plan before it, so a fill cost O(nights × distance) — a two-year calendar view took 140 s (2026-11-12).
-            val branchFrom =
-                maxOf(
-                    scoreFrom,
-                    from - ScheduleFill.pastLookbackMillis(
-                        tasks = branchTasks,
-                        periods = periods,
-                        nowMillis = from,
-                        windows = SCHEDULE_PAST_LOOKBACK_WINDOWS,
-                        floorMillis = SCHEDULE_PAST_LOOKBACK_FLOOR_MILLIS,
-                        capMillis = SCHEDULE_PAST_LOOKBACK_CAP_MILLIS,
-                    ),
-                )
-            val history =
-                planBefore.mapNotNull { b ->
-                    if (b.endMillis <= branchFrom || b.startMillis >= from) return@mapNotNull null
-                    PlanBlock(b.taskId, b.startMillis, minOf(b.endMillis, from)).takeIf { it.endMillis > it.startMillis }
-                }
-            val branch =
-                ScheduleFill.run(
-                    ScheduleFill.Input(
-                        startMillis = from,
-                        horizonMillis = span.endEpochMillis,
-                        lookbackMillis = from - branchFrom,
-                        ruleState = branchTasks,
-                        periods = periods,
-                        blocks = pinnedBlocks,
-                        history = history,
-                        searchUntilMillis = span.endEpochMillis,
-                        budget = SearchBudget.NONE,
-                        ruleStates = timeline,
-                        minimumWeight = minimumWeight,
-                        quantities = quantities,
-                        minimumTierOffset = minimumTierOffset,
-                        // User rule 2026-11-18: the answer for a path the plan was not made for is the instant
-                        // schedule's policy — the same one a mode flip lays (`SchedulerReducer.reduceSwitchTpMode`).
-                        instant = true,
-                        adopted = previousBranch?.filter { it.endMillis > from && it.startMillis < span.endEpochMillis },
-                    ),
-                )
-            for (p in branch.placements) {
-                for (piece in free) {
-                    val start = maxOf(p.startMillis, piece.startEpochMillis)
-                    val end = minOf(p.endMillis, piece.endEpochMillis)
-                    if (end <= start) continue
-                    var id: String
-                    do { id = LINE_BRANCH_ID_PREFIX + counter++ } while (id in usedIds)
-                    out +=
-                        TaskPanel(
-                            id = id,
-                            taskId = p.taskId,
-                            title = titleOf(p.taskId),
-                            startEpochMillis = start,
-                            endEpochMillis = end,
-                            pinned = false,
-                            auto = true,
-                            alternativeTaskId = p.alternative,
-                            alternativeSpans = p.alternativeSpans,
-                            heldAtLine = listOf(TaskTimeRange(start, end)),
-                        )
-                }
-            }
-        }
-        return out
     }
 
     /**

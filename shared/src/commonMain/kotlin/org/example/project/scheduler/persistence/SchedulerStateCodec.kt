@@ -1315,8 +1315,9 @@ object SchedulerStateCodec {
             nextCellCounter =
                 maxOf(resolvedNextCellCounter, migratedDefaultSubtree.tree.nextCellCounter),
             editSession = editSession?.toSession(),
+            // (a run an older build held for a line still at a screen in a night: no rule reads the devices' mode any more)
             panels =
-                panels.map {
+                panels.filterNot { it.id.startsWith(SchedulerDomain.LINE_BRANCH_ID_PREFIX) }.map {
                     TaskPanel(
                         id = it.id,
                         taskId = it.taskId?.let(::TaskId),

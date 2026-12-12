@@ -259,19 +259,16 @@ class GeneratedScriptsProbe {
             fun dump(name: String, now: Long, header: String, panels: List<org.example.project.scheduler.model.TaskPanel> = vm.state.value.panels, periodsUntil: Long? = null) {
                 val p = panels.filter { SchedulerDomain.isPlanRun(it) && it.endEpochMillis > now }.sortedBy { it.startEpochMillis }
                 File(out, "$name.json").writeText(onWire(p))
-                // The text adds what the line is on wherever a mode-1 line would be held ([SchedulerDomain.isLineBranch]):
-                // part of the script (the rules for every path of modes), not of what is sent. With [periodsUntil], the
+                // With [periodsUntil], the
                 // breaks and periods over [now, periodsUntil] too: why a stretch holds no run.
-                val held = panels.filter { SchedulerDomain.isLineBranch(it) && it.endEpochMillis > now }
                 val periods =
                     if (periodsUntil == null) emptyList()
                     else panels.filter { (it.screenBreak || it.isRestrictivePeriod) && it.endEpochMillis > now && it.startEpochMillis < periodsUntil }
                 File(out, "$name.txt").writeText(
-                    header + "\n" + (p + held + periods).sortedBy { it.startEpochMillis }.joinToString("\n") {
-                        "${t(it.startEpochMillis)} -> ${t(it.endEpochMillis)}  %6.1f min  %s%s".format(
+                    header + "\n" + (p + periods).sortedBy { it.startEpochMillis }.joinToString("\n") {
+                        "${t(it.startEpochMillis)} -> ${t(it.endEpochMillis)}  %6.1f min  %s".format(
                             (it.endEpochMillis - it.startEpochMillis) / 60_000.0,
                             if (it.screenBreak || it.isRestrictivePeriod) "(period) " + it.restrictiveKind.ifEmpty { it.title } else it.title,
-                            if (SchedulerDomain.isLineBranch(it)) "  [held at the line: if a screen is still in use there]" else "",
                         )
                     },
                 )
@@ -348,7 +345,7 @@ class GeneratedScriptsProbe {
                 // The package a reviewer checks the two scripts with, against docs/scheduler/ alone ([VerificationPackage]).
                 runCatching {
                     val finalState = vm.state.value
-                    val reachAt = finalState.panels.filter { SchedulerDomain.isPlanRun(it) || SchedulerDomain.isLineBranch(it) }.maxOfOrNull { it.endEpochMillis } ?: now
+                    val reachAt = finalState.panels.filter { SchedulerDomain.isPlanRun(it) }.maxOfOrNull { it.endEpochMillis } ?: now
                     val chip = if (instantNow > 0L) instantNow else wall0
                     val locked = runCatching { org.example.project.scheduler.platform.deviceLockedIntervals(chip - 48 * 3_600_000L, chip)?.map { it.startMillis to it.endMillis } }.getOrNull()
                     VerificationPackage.write(

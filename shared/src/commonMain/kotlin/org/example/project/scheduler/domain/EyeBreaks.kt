@@ -4,13 +4,13 @@ import org.example.project.scheduler.domain.DynamicPeriods.LABEL_15MIN
 import org.example.project.scheduler.domain.DynamicPeriods.LABEL_20S
 import org.example.project.scheduler.domain.DynamicPeriods.LABEL_5MIN
 import org.example.project.scheduler.domain.DynamicPeriods.Span
+import org.example.project.scheduler.domain.DynamicPeriods.Spec
 
 /**
  * `docs/scheduler/default_scheduler_rules.md` as rewritten on 2026-12-12 — **where the three screen breaks fall ahead of
  * the chip**, read from what is behind it and nothing else: the breaks lived, the points where the user acted and the
- * rests known. There is no mode and no machine to carry: a device locked or unlocked is only shown.
- *
- * It replaces [BreakMachine] (the former rules) when the app is switched over: ADR 0018, stage C. Not called yet.
+ * rests known. There is no mode: a device locked or unlocked is only shown. The one place the rules are applied;
+ * [BreakMachine] moves the line over it.
  *
  * - **Resting** (no "exhausting the eyes") is where a break, "sleep" or "1h before bed" is, less the points of the
  *   user's actions: an action cuts the stretch it is in, and a break cut before its end is not a whole one.
@@ -20,17 +20,14 @@ import org.example.project.scheduler.domain.DynamicPeriods.Span
  *   or through other rules"*). A 15min break that lands on a 5min break's start cancels it, unless it is there through it.
  */
 object EyeBreaks {
-    private const val S20 = 20_000L
     private const val MIN = 60_000L
-    private const val HOUR = 60 * MIN
-    private const val REST = 15 * MIN
     private const val MAX_STEPS = 2_000
 
     data class Break(val label: String, val startMillis: Long, val endMillis: Long)
 
     /** What the breaks ahead are read from. Every list may be in any order. */
     data class Behind(
-        /** The breaks the chip has entered, whole or cut short by an action ([cut]); the one it is in included. */
+        /** The breaks the chip has entered, whole or cut short by an action ([cut]), and those the user placed, ahead too. */
         val breaks: List<Break> = emptyList(),
         /** The "user action" points inside a rest. Elsewhere one changes nothing: "exhausting the eyes" is there. */
         val actions: List<Long> = emptyList(),
@@ -38,9 +35,11 @@ object EyeBreaks {
         val rests: List<Span> = emptyList(),
         /** Where the user's edits refuse a break, by its label. */
         val refused: Map<String, List<Span>> = emptyMap(),
+        /** The three, as the account has them: how long each lasts and how long after its anchor. One left out is off. */
+        val specs: List<Spec> = DEFAULT,
     )
 
-    fun lengthOf(label: String): Long = when (label) { LABEL_20S -> S20; LABEL_5MIN -> 5 * MIN; else -> REST }
+    val DEFAULT: List<Spec> = listOf(Spec(LABEL_20S, 20_000L, 20 * MIN), Spec(LABEL_5MIN, 5 * MIN, 60 * MIN), Spec(LABEL_15MIN, 15 * MIN, 120 * MIN))
 
     /** A "user action" at [atMillis]: the breaks it falls in end there, unfinished. */
     fun cut(breaks: List<Break>, atMillis: Long): List<Break> =
@@ -72,10 +71,17 @@ object EyeBreaks {
         /** The stretch that holds just before [x], and may go on. */
         fun before(x: Long): Span? = list.getOrNull(firstEndingFrom(x))?.takeIf { it.startMillis < x }
 
-        /** The stretches from the last one starting at or before [x], going back. */
-        fun backFrom(x: Long): Sequence<Span> = sequence {
+        /** The last stretch of at least [length] starting at or before [x]. */
+        fun lastUpTo(x: Long, length: Long): Span? {
             var i = firstEndingFrom(x).coerceAtMost(list.size - 1)
-            while (i >= 0) { if (list[i].startMillis <= x) yield(list[i]); i-- }
+            while (i >= 0) { val s = list[i]; if (s.startMillis <= x && s.durationMillis >= length) return s; i-- }
+            return null
+        }
+
+        fun firstAfter(x: Long, length: Long): Span? {
+            var i = firstEndingFrom(x)
+            while (i < list.size) { val s = list[i]; if (s.startMillis > x && s.durationMillis >= length) return s; i++ }
+            return null
         }
     }
 
@@ -96,43 +102,58 @@ object EyeBreaks {
 
     /** The breaks from right of the chip ([nowMillis]) that start before [untilMillis], in order. */
     fun ahead(behind: Behind, nowMillis: Long, untilMillis: Long): List<Break> {
+        val specs = behind.specs.filter { it.durationMillis > 0 && it.cadenceMillis > 0 }
+        if (specs.isEmpty() || untilMillis <= nowMillis) return emptyList()
         // The dues of a 5min break a 15min one took the place of: placed again without them (once each, so it ends).
         val cancelled = HashSet<Long>()
         // (one due past the window rolls back into it, over a rest shorter than 15 minutes)
-        repeat(MAX_STEPS) { walk(behind, nowMillis, untilMillis + REST + MIN, cancelled)?.let { l -> return l.filter { it.startMillis < untilMillis } } }
+        val reach = untilMillis + DynamicPeriods.STRETCH_LONG_MILLIS + MIN
+        repeat(MAX_STEPS) { Walk(behind, specs, nowMillis, reach, cancelled).run()?.let { l -> return l.filter { it.startMillis < untilMillis } } }
         error("the breaks ahead of $nowMillis find no order: 5min dues cancelled $cancelled")
     }
 
     private class Next(val label: String, val due: Long, val at: Long)
 
-    private fun walk(behind: Behind, now: Long, until: Long, cancelled: MutableSet<Long>): List<Break>? {
-        val actions = behind.actions.filter { it <= now }.distinct().sorted()
-        val lived = behind.breaks.filter { it.startMillis <= now }
-        val resting = stretches(behind.rests + lived.map { Span(it.startMillis, it.endMillis) }, actions)
-        fun ofKind(label: String) = stretches(lived.filter { it.label == label }.map { Span(it.startMillis, it.endMillis) }, actions)
-        val twenties = ofKind(LABEL_20S)
-        val fives = ofKind(LABEL_5MIN)
-        val placed = ArrayList<Break>()
-        val dueOf = HashMap<Break, Long>()
+    private class Walk(val behind: Behind, specs: List<Spec>, val now: Long, val until: Long, val cancelled: MutableSet<Long>) {
+        private val spec = specs.associateBy { it.label }
+        private val actions = behind.actions.filter { it <= now }.distinct().sorted()
+        private val known = behind.breaks.map { Span(it.startMillis, it.endMillis) }
+        private val resting = stretches(behind.rests + known, actions)
+        private val placed = ArrayList<Break>()
+        private val dueOf = HashMap<Break, Long>()
 
-        fun chosenFrom(label: String, x: Long): Long {
+        /** 15 minutes — or the 15min break's own length, where the account made it shorter: it is a rest by itself. */
+        private val rest = minOf(DynamicPeriods.STRETCH_LONG_MILLIS, spec[LABEL_15MIN]?.durationMillis ?: Long.MAX_VALUE)
+
+        private fun wholes(label: String): Stretches {
+            val d = spec[label]?.durationMillis ?: return Stretches()
+            val all = stretches(behind.breaks.filter { it.label == label }.map { Span(it.startMillis, it.endMillis) }, actions)
+            all.list.removeAll { it.durationMillis < d }
+            return all
+        }
+
+        private val twenties = wholes(LABEL_20S)
+        private val fives = wholes(LABEL_5MIN)
+
+        private fun chosenFrom(label: String, x: Long): Long {
             val refused = behind.refused[label].orEmpty()
-            val d = lengthOf(label)
+            val d = spec.getValue(label).durationMillis
             var y = maxOf(x, now + 1)
             while (true) y = refused.firstOrNull { it.startMillis < y + d && y < it.endMillis }?.endMillis ?: return y
         }
-        fun lastOf(s: Stretches, atLeast: Long): Span? = s.list.lastOrNull { it.startMillis <= now && it.length() >= atLeast }
+
         // Where the line stands in each rule: the last stretch that anchors it.
-        var last20 = lastOf(twenties, S20)
-        var last5 = lastOf(fives, 5 * MIN)
+        private var last20: Long? = twenties.lastUpTo(now, 0L)?.endMillis
+        private var last5: Long? = null
+
         // (the 15min break placed last: one owed at the chip falls right of it, out of its anchor's window)
-        var last15: Break? = null
+        private var last15: Break? = null
 
-        /** The last 15 minutes of rest that begin at or before [x]. */
-        fun restUpTo(x: Long): Span? = resting.backFrom(x).firstOrNull { it.length() >= REST }
-
-        fun twenty(): Next? {
-            var x = chosenFrom(LABEL_20S, last20?.let { it.endMillis + 20 * MIN } ?: Long.MIN_VALUE)
+        private fun twenty(): Next? {
+            val s = spec[LABEL_20S] ?: return null
+            // (one the user placed ahead, in the window, answers the anchor)
+            while (true) { val p = last20 ?: break; val q = twenties.lastUpTo(p + s.cadenceMillis, 0L)?.endMillis ?: break; if (q <= p) break; last20 = q }
+            var x = chosenFrom(LABEL_20S, last20?.let { it + s.cadenceMillis } ?: Long.MIN_VALUE)
             while (true) {
                 val y = chosenFrom(LABEL_20S, resting.at(x)?.endMillis ?: x)
                 if (y == x) return Next(LABEL_20S, x, x)
@@ -142,21 +163,20 @@ object EyeBreaks {
         }
 
         /** The 5min or the 15min rule: its latest anchor is the one whose window nothing answers. */
-        fun long(label: String): Next? {
-            val gap = if (label == LABEL_5MIN) HOUR else 2 * HOUR
-            fun latest(x: Long): Long? {
-                val rest = restUpTo(x)?.endMillis
-                val five = if (label == LABEL_5MIN) last5?.endMillis else last15?.let { resting.before(it.endMillis)?.endMillis }
-                return if (rest == null) five else if (five == null) rest else maxOf(rest, five)
-            }
-            var p = latest(now) ?: latest(resting.list.firstOrNull { it.startMillis > now && it.length() >= REST }?.startMillis ?: return null) ?: return null
+        private fun long(label: String): Next? {
+            val gap = (spec[label] ?: return null).cadenceMillis
+            fun latest(x: Long): Long? =
+                listOfNotNull(
+                    resting.lastUpTo(x, rest)?.endMillis,
+                    if (label == LABEL_5MIN) fives.lastUpTo(x, 0L)?.endMillis else last15?.let { resting.before(it.endMillis)?.endMillis },
+                    if (label == LABEL_5MIN) last5 else null,
+                ).maxOrNull()
+            var p = latest(now) ?: resting.firstAfter(now, rest)?.endMillis ?: return null
             // (a rest in the window answers the anchor, and is the next one)
             while (true) { val q = latest(maxOf(p + gap, now)) ?: break; if (q <= p) break; p = q }
-            val raw = p + gap
-            if (label == LABEL_5MIN && raw in cancelled) {
+            if (label == LABEL_5MIN && p + gap in cancelled) {
                 // Nothing for this anchor: the next is the first rest after it.
-                val rest = resting.list.firstOrNull { it.startMillis > raw && it.length() >= REST } ?: return null
-                p = rest.endMillis
+                p = resting.firstAfter(p + gap, rest)?.endMillis ?: return null
                 while (true) { val q = latest(p + gap) ?: break; if (q <= p) break; p = q }
                 if (p + gap in cancelled) return null
             }
@@ -165,35 +185,36 @@ object EyeBreaks {
             return Next(label, p + gap, resting.before(t)?.let { chosenFrom(label, it.startMillis) } ?: t)
         }
 
-        while (true) {
-            val next = listOfNotNull(long(LABEL_15MIN), long(LABEL_5MIN), twenty()).minByOrNull { maxOf(it.due, if (it.label == LABEL_20S) it.at else now + 1) } ?: break
-            if (next.at >= until && next.due >= until) break
-            val b = Break(next.label, next.at, next.at + lengthOf(next.label))
-            when (next.label) {
-                LABEL_20S -> last20 = Span(b.startMillis, b.endMillis)
-                LABEL_5MIN -> {
-                    if (placed.any { it.label == LABEL_15MIN && it.startMillis == b.startMillis }) { cancelled += next.due; return null }
-                    last5 = Span(b.startMillis, b.endMillis)
-                }
-                else -> {
-                    last15 = b
-                    val five = placed.lastOrNull { it.label == LABEL_5MIN && it.startMillis == b.startMillis }
-                    if (five != null) {
-                        // There through that very 5min break, or on its own? Read without it.
-                        val without = stretches(behind.rests + (lived + placed).filter { it !== five }.map { Span(it.startMillis, it.endMillis) }, actions)
-                        val t = chosenFrom(LABEL_15MIN, next.due)
-                        val alone = without.before(t)?.let { chosenFrom(LABEL_15MIN, it.startMillis) } ?: t
-                        if (alone == b.startMillis) { cancelled += dueOf.getValue(five); return null }
+        /** Null: a 5min break was cancelled after it was placed — walk again without it. */
+        fun run(): List<Break>? {
+            while (true) {
+                val next = listOfNotNull(long(LABEL_15MIN), long(LABEL_5MIN), twenty()).minByOrNull { maxOf(it.due, if (it.label == LABEL_20S) it.at else now + 1) } ?: break
+                if (next.at >= until && next.due >= until) break
+                val b = Break(next.label, next.at, next.at + spec.getValue(next.label).durationMillis)
+                when (next.label) {
+                    LABEL_20S -> last20 = b.endMillis
+                    LABEL_5MIN -> {
+                        val fifteen = placed.any { it.label == LABEL_15MIN && it.startMillis == b.startMillis }
+                        if (fifteen && cancelled.add(next.due)) return null
+                        last5 = b.endMillis
+                        dueOf[b] = next.due
+                    }
+                    else -> {
+                        last15 = b
+                        val five = placed.lastOrNull { it.label == LABEL_5MIN && it.startMillis == b.startMillis }
+                        if (five != null) {
+                            // There through that very 5min break, or on its own? Read without it.
+                            val without = stretches(behind.rests + known + placed.filter { it !== five }.map { Span(it.startMillis, it.endMillis) }, actions)
+                            val t = chosenFrom(LABEL_15MIN, next.due)
+                            val alone = without.before(t)?.let { chosenFrom(LABEL_15MIN, it.startMillis) } ?: t
+                            if (alone == b.startMillis && cancelled.add(dueOf.getValue(five))) return null
+                        }
                     }
                 }
+                placed += b
+                resting.add(b.startMillis, b.endMillis)
             }
-            check(placed.size < 100 + (until - now) / MIN) { "no progress: ${placed.takeLast(4)}" }
-            placed += b
-            if (b.label == LABEL_5MIN) dueOf[b] = next.due
-            resting.add(b.startMillis, b.endMillis)
+            return placed.sortedWith(compareBy({ it.startMillis }, { it.label }))
         }
-        return placed.filter { it.startMillis < until }.sortedBy { it.startMillis }
     }
-
-    private fun Span.length() = endMillis - startMillis
 }

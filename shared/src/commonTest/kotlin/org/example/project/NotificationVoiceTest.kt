@@ -21,7 +21,7 @@ import org.example.project.time.AppClock
 
 /**
  * PRD §11/§15: **every notification has a voice** — its OWN short sentence (user spec 2026-09-26), not the written
- * text read out: a chord's receipt says what the press does ("I'm away"), a task switch says "Current task: …".
+ * text read out: a chord's receipt says what the press does ("Ping"), a task switch says "Current task: …".
  * The one notification left silent is one whose consequence speaks right after it (`SpokenMessages.SILENT`).
  *
  * A notification is written for a user who is not looking at OmniApp — that is the whole of what it is for —
@@ -103,12 +103,8 @@ class NotificationVoiceTest {
         assertEquals(null, receipt.cue, "no recording says it: this one is synthesized")
         // Written to be READ: the chord and what it does. Spoken: what the press does now, and nothing else.
         val (_, message) = sink.posted.last()
-        assertTrue(message.endsWith("— I'm away"), message)
-        assertEquals("I'm away", receipt.text)
-        engine.setUserAway(true)
-        sink.spoken.clear()
-        engine.announceShortcutReceived(GlobalShortcut.ToggleAway)
-        assertEquals("I'm back", sink.spoken.single().text)
+        assertTrue(message.endsWith("— Ping this time"), message)
+        assertEquals("Ping", receipt.text)
 
         // "Look away now" never speaks a receipt. With a look-away break it posts none either (the break it starts
         // announces itself — GlobalShortcutReceiptTest); with none, its written receipt is the press's only sign.

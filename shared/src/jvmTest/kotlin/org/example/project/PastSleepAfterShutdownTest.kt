@@ -31,9 +31,8 @@ import org.example.project.time.AppClock
  * starts each morning AFTER the night, and past sleep was recorded only for what elapsed "while this session ran" —
  * which, on such a machine, is never a night. (A quota read 64.5 % for it, the nights counted as time at work.)
  *
- * the LINE freezes the Sleep period it crosses away from a screen
- * (mode 2 or 3, covered by "no screen"), and the restart catch-up walks the stretch the app did not run in — in mode 1
- * where the OS says the device was unlocked, in mode 2 elsewhere. So the night is frozen by that walk.
+ * The LINE freezes the Sleep period it crosses, and the restart catch-up walks the stretch the app did not run in: so the
+ * night is frozen by that walk. "sleep" is the schedule's: no lock and no screen in use takes it away.
  */
 class PastSleepAfterShutdownTest {
     private val MIN = 60_000L
@@ -73,21 +72,12 @@ class PastSleepAfterShutdownTest {
     }
 
     /** Starts the app at noon, last run until 02:00, the OS answering [locked]; the past Sleep it then holds. */
-    private fun sleepRecordedAfterRestart(locked: List<DeviceSleepGap>?, awaySince: Long? = null): List<TaskTimeRange> {
+    private fun sleepRecordedAfterRestart(locked: List<DeviceSleepGap>?): List<TaskTimeRange> {
         var s = SchedulerState.empty()
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds[0], "Work"))
         s = s.copy(sleep = SleepSchedule(), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
         val machine =
-            BreakMachine.State(
-                atMillis = CLOSED,
-                baseMode = if (awaySince == null) DynamicPeriods.MODE_AT_SCREEN else DynamicPeriods.MODE_AWAY,
-                stretchStart = awaySince,
-                bars = mapOf(
-                    DynamicPeriods.LABEL_20S to CLOSED + 60 * MIN,
-                    DynamicPeriods.LABEL_5MIN to CLOSED + 10 * MIN,
-                    DynamicPeriods.LABEL_15MIN to CLOSED + 90 * MIN,
-                ),
-            )
+            anchoredMachine(CLOSED, SchedulerDomain.dynamicPeriodSpecs(SchedulerDomain.DEFAULT_SCREEN_BREAKS))
         val scope = CoroutineScope(Dispatchers.Unconfined)
         try {
             val vm = TaskSchedulerViewModel(initial = s, store = null, saveDispatcher = Dispatchers.Default)
@@ -123,33 +113,10 @@ class PastSleepAfterShutdownTest {
     }
 
     @Test
-    fun the_night_a_shut_down_computer_slept_through_is_recorded_as_sleep() {
-        val recorded = sleepRecordedAfterRestart(locked = listOf(DeviceSleepGap(CLOSED, NOON)))
-        assertEquals(listOf(TaskTimeRange(CLOSED, WAKE)), recorded, "from where the app stopped to the scheduled wake")
-    }
-
-    @Test
-    fun a_process_ended_at_a_locked_computer_keeps_the_part_of_the_night_before_it() {
-        // Locked at 22:00, the computer restarted by itself at 02:00: the line was in mode 2 from 22:00 on.
-        val recorded = sleepRecordedAfterRestart(locked = listOf(DeviceSleepGap(CLOSED, NOON)), awaySince = CLOSED - 4 * HOUR)
-        assertEquals(listOf(TaskTimeRange(NOON - 13 * HOUR, WAKE)), recorded, "the whole Sleep period, 23:00 → 07:30")
-    }
-
-    @Test
-    fun a_night_spent_at_an_unlocked_computer_with_the_app_closed_is_no_sleep() {
-        assertEquals(emptyList(), sleepRecordedAfterRestart(locked = emptyList()))
-    }
-
-    @Test
-    fun only_the_locked_part_of_the_night_is_sleep() {
-        val recorded = sleepRecordedAfterRestart(locked = listOf(DeviceSleepGap(CLOSED + HOUR, NOON)))
-        assertEquals(listOf(TaskTimeRange(CLOSED + HOUR, WAKE)), recorded)
-    }
-
-    @Test
-    fun a_lock_history_that_cannot_be_read_is_walked_in_mode_2_and_so_freezes_the_night() {
-        // The whole stretch is walked in mode 2 then (`CatchUpAtUnlockedScreenTest`), and the mode is what decides.
-        assertEquals(listOf(TaskTimeRange(CLOSED, WAKE)), sleepRecordedAfterRestart(locked = null))
+    fun the_scheduled_night_the_app_was_closed_over_is_recorded_as_sleep_whatever_the_locks_say() {
+        for (locked in listOf(listOf(DeviceSleepGap(CLOSED, NOON)), emptyList(), null)) {
+            assertEquals(listOf(TaskTimeRange(WAKE - 8 * HOUR - 30 * MIN, WAKE)), sleepRecordedAfterRestart(locked), "the whole night, the hours before the app was closed with it")
+        }
     }
 
     /** A device asleep with the app in it: the wake's fast move, from 22:00 to noon, [atScreen] walked in mode 1. */
@@ -181,14 +148,8 @@ class PastSleepAfterShutdownTest {
     }
 
     @Test
-    fun the_fast_move_of_a_wake_freezes_the_whole_sleep_period_it_crosses_in_mode_2() {
+    fun the_fast_move_of_a_wake_freezes_the_whole_sleep_period_it_crosses() {
         assertEquals(listOf(TaskTimeRange(NOON - 13 * HOUR, WAKE)), sleepFrozenByWake(emptyList()), "23:00 → 07:30")
     }
 
-    @Test
-    fun the_part_of_a_sleep_period_the_line_crosses_in_mode_1_is_not_frozen() {
-        // At a screen until 01:00: the Sleep period's "no screen" retracted at the line till then.
-        val frozen = sleepFrozenByWake(listOf(TaskTimeRange(NOON - 14 * HOUR, NOON - 11 * HOUR)))
-        assertEquals(listOf(TaskTimeRange(NOON - 11 * HOUR, WAKE)), frozen)
-    }
 }

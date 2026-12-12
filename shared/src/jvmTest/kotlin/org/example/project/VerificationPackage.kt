@@ -164,7 +164,6 @@ object VerificationPackage {
             }
         val marks =
             listOfNotNull(
-                "[held at the line: if a screen is still in use there]".takeIf { _ -> SchedulerDomain.isLineBranch(it) },
                 "[user edit]".takeIf { _ -> SchedulerDomain.isUserPlaced(it) },
             )
         return (listOf(what) + marks).joinToString("  ")
@@ -179,8 +178,7 @@ object VerificationPackage {
         val MIN = 60_000L
         val config = state.periodKindConfig
         val inSpan = panels.filter { it.endEpochMillis > nowMillis && it.startEpochMillis < untilMillis }
-        val held = inSpan.filter { SchedulerDomain.isLineBranch(it) }
-        val placed = inSpan - held.toSet()
+        val placed = inSpan
         val tasks = placed.filter { it.taskId != null && !it.isRestrictivePeriod && !it.screenBreak }
         val breaks = placed.filter { it.screenBreak }
         val periods = placed.filter { it.isRestrictivePeriod && !it.screenBreak }
@@ -250,12 +248,6 @@ object VerificationPackage {
         report(
             "\"sleep\" → \"1h before bed\" on [l − 1h, l) where possible",
             nights.filter { it.startEpochMillis - HOUR >= nowMillis }.filter { n -> beds.none { it.startEpochMillis <= n.startEpochMillis - HOUR + 1000 && it.endEpochMillis >= n.startEpochMillis - 1000 } }.map { "night from ${t(it.startEpochMillis)}" },
-        )
-        report(
-            "the rules for a chip at a screen only where the script expects no screen",
-            held.filter { h -> noScreen.none { (p, _) -> p.startEpochMillis <= h.startEpochMillis && h.endEpochMillis <= p.endEpochMillis } &&
-                !(noScreen.filter { (p, _) -> overlaps(h, p.startEpochMillis, p.endEpochMillis) }.let { cover -> cover.isNotEmpty() && cover.minOf { it.first.startEpochMillis } <= h.startEpochMillis && cover.maxOf { it.first.endEpochMillis } >= h.endEpochMillis }) }
-                .map { "${it.title} ${t(it.startEpochMillis)}–${t(it.endEpochMillis)}" },
         )
         report("inactivity: no stretch the line is expected at a screen with no task", run {
             val busy = (tasks + breaks + sleepLike).sortedBy { it.startEpochMillis }

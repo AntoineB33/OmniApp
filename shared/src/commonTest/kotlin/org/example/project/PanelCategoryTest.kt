@@ -197,8 +197,7 @@ class PanelCategoryTest {
         val (base, category) = account()
         val s = base.copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
         val tz = kotlinx.datetime.TimeZone.UTC
-        val env = SchedulerDomain.breakEnvironment(s, T0, T0 + day(), tz)
-        val frozen = SchedulerDomain.stepScreenBreaks(s.screenBreaks, null, T0, env.periods, org.example.project.scheduler.domain.DynamicPeriods.MODE_AT_SCREEN).record
+        val frozen = anchoredRecord(T0)
         val search = org.example.project.scheduler.domain.SearchDomain
         val five = org.example.project.scheduler.domain.PeriodKinds.BREAK_5MIN
         val added = search.resolve(s, listOf("RestrictivePeriod/$five"))

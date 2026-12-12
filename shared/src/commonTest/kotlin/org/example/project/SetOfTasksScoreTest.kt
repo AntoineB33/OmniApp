@@ -9,7 +9,7 @@ import org.example.project.scheduler.model.TaskId
 
 /**
  * `docs/scheduler_score.md` § *Sets of tasks* (user rule 2026-10-03): while a task runs, each task of its set is served
- * too, at its fraction and only up to its share. The user's own statement of it: **a task whose set holds every
+ * too, at its fraction. The user's own statement of it: **a task whose set holds every
  * schedulable task at 100% is what the best schedule is filled with** — it keeps every task exactly on its share,
  * where any schedule of the tasks themselves leaves them oscillating around it.
  */
@@ -73,7 +73,7 @@ class SetOfTasksScoreTest {
     }
 
     @Test
-    fun a_set_never_over_serves_a_task() {
+    fun a_set_that_keeps_every_task_at_its_share_over_serves_none() {
         // A task already ahead of its share gets nothing from the set: X's credit leaves A's lag where its own
         // forgetting takes it, never above.
         val m = model(credit = 1.0)
@@ -89,7 +89,7 @@ class SetOfTasksScoreTest {
     }
 
     @Test
-    fun where_the_task_itself_is_refused_the_credit_counts_whole() {
+    fun a_credit_counts_whole_where_another_task_pays_for_it() {
         // § *Sets of tasks* (2026-11-29): A is refused for the first two hours, X (serving A at 100 %) may run there. A is
         // wanted there through X (its need), but every minute of X there is A's time, so it counts whole, past A's share
         // too: A's own runs afterwards must shrink by all of it (UserJourneyTest's commute and Exercise).
@@ -108,10 +108,10 @@ class SetOfTasksScoreTest {
         m.serve(c, m.indexOf.getValue(x), 2.0 * HOUR)
         m.settle(c)
         assertTrue(c.lag[m.indexOf.getValue(a)] > 10.0 * MIN, "A's lag after 2 h of X where A is refused: ${c.lag[m.indexOf.getValue(a)] / MIN} min")
-        // Where A may run itself, the credit still never serves it past its share.
+        // Where A may run itself too: B, which X does not serve, pays for the time, so what A got past its share is remembered.
         val d = m.cursor(u = 3.0 * HOUR)
         m.serve(d, m.indexOf.getValue(x), 5.0 * HOUR)
         m.settle(d)
-        assertTrue(d.lag[m.indexOf.getValue(a)] <= 1.0, "the credit over-served A where it may run: ${d.lag[m.indexOf.getValue(a)]}")
+        assertTrue(d.lag[m.indexOf.getValue(a)] > 10.0 * MIN, "the credit past A's share was forgotten: ${d.lag[m.indexOf.getValue(a)]}")
     }
 }

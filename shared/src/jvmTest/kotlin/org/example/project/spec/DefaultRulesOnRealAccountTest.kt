@@ -14,7 +14,7 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 
 /**
  * **Does the calendar on a real account obey `docs/scheduler/default_scheduler_rules.md`?** — the line the app draws
- * ahead of now ([DrawnLine]) on a COPY of a real database, judged by [DefaultRulesOracle].
+ * ahead of now ([DrawnLine]) on a COPY of a real database, judged by [EyesRulesOracle].
  *
  * Opt-in: nothing unless `omniapp.specCheckDir` names the directory holding the copy, which `./gradlew :shared:specCheck`
  * sets after copying the release DB there (`-PspecDb=<path>` for another one, `-PspecHours=` for the window, 48 by
@@ -53,13 +53,13 @@ class DefaultRulesOnRealAccountTest {
         val planEnd = state.panels.filter { it.taskId != null && !it.isRestrictivePeriod && !it.screenBreak }.maxOfOrNull { it.endEpochMillis } ?: now
         println("plan made to ${"%.1f".format((planEnd - now) / 3_600_000.0)} h ahead")
         val line = DrawnLine.of(state, now, until, TimeZone.currentSystemDefault(), frozen)
-        val violations = DefaultRulesOracle.check(line)
+        val violations = line.check()
         println(
             "default rules on ${File(dir, "scheduler-state.db").length() / 1_000_000} MB account, next $hours h " +
                 "(${line.breaks20.size} 20s, ${line.breaks5.size} 5min, ${line.breaks15.size} 15min breaks, ${line.sleeps.size} sleeps, ${line.tasks.size} task runs):\n" +
-                DefaultRulesOracle.report(violations),
+                line.report(violations),
         )
-        violations.firstOrNull()?.let { println("  around the first one:\n" + DrawnLine.dump(line, it.atMillis - 90 * 60_000, it.atMillis + 30 * 60_000)) }
+        violations.firstOrNull()?.let { println("  around the first one:\n" + line.dump(it.at - 90 * 60_000, it.at + 30 * 60_000)) }
         assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default_scheduler_rules.md (printed above)")
     }
 }

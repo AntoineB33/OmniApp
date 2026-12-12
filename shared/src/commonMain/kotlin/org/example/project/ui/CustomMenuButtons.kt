@@ -189,7 +189,8 @@ enum class MenuControl(val title: String) {
     LookAwayNow("Look away now"),
     SwitchTask("Switch task"),
     SleepWork("Sleep / Work"),
-    Away("I'm away"),
+    /** (Stored by its name: "I'm away" until 2026-12-12.) */
+    Away("Ping this time"),
     Online("Online"),
     AutoSchedule("Auto schedule"),
     Reminders("Reminders"),

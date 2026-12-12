@@ -3,7 +3,7 @@ package org.example.project.spec
 /**
  * **An independent reading of `docs/scheduler/default_scheduler_rules.md` as rewritten on 2026-12-12** ("exhausting the
  * eyes", "user action"): a judge of a line, never a scheduler, with no code of the app's scheduler in it. It replaces
- * [DefaultRulesOracle] (the former rules, which the app still runs) when the breaks are switched: ADR 0018, stages A–C.
+ * the judge of the former rules (removed 2026-12-12, when the breaks were switched: ADR 0018, stages A–C).
  *
  * It judges what is ahead of the chip; what is behind only gives the anchors (`consequences.md`: an interval in the past
  * always satisfies the constraints). [Line] must reach back past the last night, or the anchors are missing.

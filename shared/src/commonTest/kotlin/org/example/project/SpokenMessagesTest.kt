@@ -18,25 +18,21 @@ class SpokenMessagesTest {
 
     @Test
     fun a_chord_says_what_the_press_does_now_never_the_chord() {
-        assertEquals("I'm away", SpokenMessages.shortcutReceipt(GlobalShortcut.ToggleAway, awayBefore = false, notificationsOnBefore = true))
-        assertEquals("I'm back", SpokenMessages.shortcutReceipt(GlobalShortcut.ToggleAway, awayBefore = true, notificationsOnBefore = true))
-        assertEquals("Notifications off", SpokenMessages.shortcutReceipt(GlobalShortcut.ToggleNotifications, false, true))
-        assertEquals(SpokenMessages.SILENT, SpokenMessages.shortcutReceipt(GlobalShortcut.LookAwayNow, false, true))
+        assertEquals("Ping", SpokenMessages.shortcutReceipt(GlobalShortcut.ToggleAway, notificationsOnBefore = true))
+        assertEquals("Notifications off", SpokenMessages.shortcutReceipt(GlobalShortcut.ToggleNotifications, true))
+        assertEquals(SpokenMessages.SILENT, SpokenMessages.shortcutReceipt(GlobalShortcut.LookAwayNow, true))
         GlobalShortcut.entries.forEach { shortcut ->
-            val spoken = SpokenMessages.shortcutReceipt(shortcut, awayBefore = false, notificationsOnBefore = true)
+            val spoken = SpokenMessages.shortcutReceipt(shortcut, notificationsOnBefore = true)
             assertTrue("Ctrl" !in spoken && "Shift" !in spoken && "Alt" !in spoken, "$shortcut says its chord: $spoken")
         }
     }
 
     @Test
-    fun the_away_chords_written_receipt_says_which_way_it_went() {
-        // User spec 2026-09-26: the Ctrl+Shift+Alt+A notification writes "I'm away" or "I'm back".
-        assertEquals("I'm away", org.example.project.scheduler.engine.shortcutReceiptAction(GlobalShortcut.ToggleAway, awayBefore = false))
-        assertEquals("I'm back", org.example.project.scheduler.engine.shortcutReceiptAction(GlobalShortcut.ToggleAway, awayBefore = true))
-        assertEquals(
-            GlobalShortcut.SwitchTask.action,
-            org.example.project.scheduler.engine.shortcutReceiptAction(GlobalShortcut.SwitchTask, awayBefore = false),
-        )
+    fun a_chords_written_receipt_names_its_action() {
+        for (shortcut in listOf(GlobalShortcut.ToggleAway, GlobalShortcut.SwitchTask)) {
+            assertEquals(shortcut.action, org.example.project.scheduler.engine.shortcutReceiptAction(shortcut))
+        }
+        assertEquals("Ping this time", GlobalShortcut.ToggleAway.action)
     }
 
     @Test

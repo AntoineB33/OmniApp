@@ -7,7 +7,7 @@ Global rules that always apply: `CLAUDE.md`.
 
 ## System-wide keyboard shortcuts
 
-→ ADR 0011. Five chords — "I'm away" / "I'm back", "Look away now", "Switch task", "Choose the task to do
+→ ADR 0011. Five chords — "Ping this time", "Look away now", "Switch task", "Choose the task to do
 now", "Notifications on / off" — shipping as `Ctrl+Shift+Alt+A` / `+E` / `+Z` / `+T` / `+N` and claimed from
 the OS because each is pressed precisely when OmniApp is **not** the focused window. Never a Compose key
 handler.
@@ -161,7 +161,7 @@ window, `WindowShortcutsTest`, `WindowChordClaimTest`.)
 **Every control that duplicates a keyboard shortcut shows that chord in an info bubble while the pointer rests
 on it** — `ShortcutHint` is the one place a bubble is drawn (it is `InfoHint` with the chord for text; a control
 that explains *what it is* instead, like the default sub-tree's per-row switch, calls `InfoHint` directly and
-gets the same bubble under the same rules), and a control with no chord passes `null` and gets a plain `Box`. Today: the lateral menu's "Look away now" / "Switch task" / "I'm away" / **"Notifications"**
+gets the same bubble under the same rules), and a control with no chord passes `null` and gets a plain `Box`. Today: the lateral menu's "Look away now" / "Switch task" / "Ping this time" / **"Notifications"**
 (the one *switch* that has a chord) and the deep-copy window's "copy".
 
 - **The chord is always a LIVE lookup, never a constant, for the four that can be rebound.** The buttons read

@@ -6167,7 +6167,7 @@ object SearchDomain {
         LookAwayNow("Look away now"),
         SwitchTask("Switch task"),
         SleepWork("Sleep / Work"),
-        Away("I'm away"),
+        Away("Ping this time"),
         Online("Online"),
         AutoSchedule("Auto schedule"),
         Reminders("Reminders"),
@@ -6221,7 +6221,7 @@ object SearchDomain {
             AppSettingEntry.LookAwayNow -> "starts the look-away break now"
             AppSettingEntry.SwitchTask -> "the task the line is on"
             AppSettingEntry.SleepWork -> "sleeping or working"
-            AppSettingEntry.Away -> "this device's I'm away"
+            AppSettingEntry.Away -> "ping this time"
             AppSettingEntry.Online -> "online or working offline, and the account"
             AppSettingEntry.AutoSchedule -> if (state.automaticSchedule) "on" else "off"
             AppSettingEntry.Reminders -> if (state.showReminders) "shown" else "hidden"
@@ -7650,7 +7650,7 @@ object SearchDomain {
         LookAwayNowControl(Kind.AppSetting, "Look away now"),
         SwitchTaskControl(Kind.AppSetting, "Switch task"),
         SleepWorkControl(Kind.AppSetting, "Sleep / Work"),
-        AwayControl(Kind.AppSetting, "I'm away"),
+        AwayControl(Kind.AppSetting, "Ping this time"),
         OnlineControl(Kind.AppSetting, "Online"),
         AutoScheduleControl(Kind.AppSetting, "Auto schedule"),
         RemindersControl(Kind.AppSetting, "Reminders"),
@@ -11302,8 +11302,8 @@ object SearchDomain {
     /**
      * Anomaly 2026-10-11 (*"I still have the Sleep block starting today at 5:15, even though in the calendar it starts
      * at now line"*): **the span the calendar draws a rule-laid [block] over**, out of the [pieces] it draws of that
-     * kind — the schedule gives a night (an hour before bed) its whole span, and the calendar cuts it where a line at
-     * a screen crossed it or the user placed a task (`SchedulerDomain.retractOverAtScreenPast`). From the first piece
+     * kind — the schedule gives a night (an hour before bed) its whole span, and the calendar cuts it where
+     * the user placed a task (`SchedulerDomain.giveWayToPlacedTasks`). From the first piece
      * inside the rule's span to the last; a piece that reaches outside it is another period and is not read. Null for
      * a block a hand placed (its stored span is the drawn one) and where the calendar draws nothing of it — off the
      * days it shows, or wholly given up.

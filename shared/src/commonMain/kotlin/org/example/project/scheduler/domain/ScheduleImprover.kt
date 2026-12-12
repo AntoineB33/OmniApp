@@ -195,7 +195,7 @@ internal class ScheduleImprover(
                 val rate = model.creditRate(s.task, i)
                 if (rate <= 0.0) continue
                 model.advance(c, i, s.from, served = false)
-                model.advance(c, i, s.to, served = false, credit = rate)
+                model.advance(c, i, s.to, served = false, credit = rate, stopsAtShare = model.creditStopsAtShare(s.task))
             }
         }
         model.advance(c, i, untilU, served = false)

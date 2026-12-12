@@ -65,7 +65,7 @@ Global rules that always apply: `CLAUDE.md`.
   display is a **piecewise** function of the now-line: **nothing in the past is a function of the line** (the
   past is frozen — only an event, a "look away now" or a hand edit, changes it), **nothing in the future is
   either until the line crosses a boundary the rules already named**, and **what does follow the line follows
-  it AFFINELY** (a pose the line drags in mode 1 at `(t_p, t_p + d]`, the panel growing behind it, a live
+  it AFFINELY** (the panel growing behind it, a live
   band ending at it). So:
   - **The motion of every edge is READ, never declared** (`withLineMotion`): `App`'s one derivation
     (`deriveCalendarDisplay`) is read at the line and one millisecond later, and an edge that moved by exactly
@@ -232,11 +232,6 @@ Global rules that always apply: `CLAUDE.md`.
   kinds, `ScoreModel`'s multipliers by the windows over a segment, the breaks' refusals by which break kinds a task
   refuses), and the breaks ahead are predicted once (`breaksTheLineWillMeet` read off the drawn breaks): ~60 → ~20 ms
   warm for seven days.
-- **A display fill carries no line branch** (`fillSchedule(lineBranches = false)`, anomaly 2026-11-30). The mode-1
-  branch over the nights ahead is held at the line, so nothing of it is drawn ahead of it, and it was a search per
-  break-cut piece of every night, each replaying the whole lookback: nine tenths of the fill (16 s for a week five
-  days out on account 3), restarted by every step before it landed, so the far week showed its breaks and no task.
-  `InstantDisplayPlanTest`.
 - **Nor does the derivation walk from the line to a far window** (2026-11-30). The nights are laid from the night before
   the displayed span (`displaySleepFromMillis`), and the break environment (`displayBreakEnv`, lazy) is built only for
   the walk from the line, never for a window planned on its own: ten years out they were 3 600 nights and a 55–70 ms

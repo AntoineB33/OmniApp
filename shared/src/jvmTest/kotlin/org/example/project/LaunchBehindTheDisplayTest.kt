@@ -74,15 +74,7 @@ class LaunchBehindTheDisplayTest {
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds[0], "Work"))
         s = s.copy(sleep = SleepSchedule(sleepDurationMinutes = 0), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
         val machine =
-            BreakMachine.State(
-                atMillis = CLOSED,
-                baseMode = DynamicPeriods.MODE_AT_SCREEN,
-                bars = mapOf(
-                    DynamicPeriods.LABEL_20S to CLOSED + 20 * MIN,
-                    DynamicPeriods.LABEL_5MIN to CLOSED + 60 * MIN,
-                    DynamicPeriods.LABEL_15MIN to CLOSED + 120 * MIN,
-                ),
-            )
+            anchoredMachine(CLOSED, SchedulerDomain.dynamicPeriodSpecs(SchedulerDomain.DEFAULT_SCREEN_BREAKS))
         // The OS answers when the test lets it: the walk waits for that answer, so the hold can be looked at.
         val answer = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Unconfined)

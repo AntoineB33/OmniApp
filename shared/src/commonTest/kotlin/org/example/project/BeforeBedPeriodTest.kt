@@ -222,7 +222,7 @@ class BeforeBedPeriodTest {
         val panels = SchedulerDomain.fillSchedule(sleeping(), now, tz)
         val windDowns = panels.filter { it.restrictiveKind == PeriodKinds.BEFORE_BED }
         assertTrue(windDowns.isNotEmpty(), "the fill laid no wind-down period")
-        val autos = panels.filter { it.auto && !SchedulerDomain.isLineBranch(it) } // the plan's own runs: what the rules hold for a line still at a screen there is held at the line (2026-11-06)
+        val autos = panels.filter { it.auto }
         assertTrue(autos.isNotEmpty())
         windDowns.forEach { w ->
             assertEquals(SchedulerDomain.BEFORE_BED_PANEL_TITLE, w.title)
@@ -277,9 +277,7 @@ class BeforeBedPeriodTest {
                 "an on-screen task was drawn in the no-screen period the wind-down hour carries",
             )
         }
-        // The rules (mode 1): a line still at a screen when bedtime comes pushes that period forward and is on a
-        // task meanwhile, so the rules name the task — the task the wind-down hour itself accepts.
-        assertTrue(panels.any { inside(it, windDowns.first()) && it.taskId == solo }, "the rules name the task the line is on")
+        assertTrue(panels.none { inside(it, windDowns.first()) && it.taskId == solo }, "nor planned there")
     }
 
     @Test

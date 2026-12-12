@@ -7,11 +7,31 @@ Newest first within each section.
 
 ---
 
+### The app's breaks follow the rewritten rules; "Ping this time" replaces "I'm away" — 2026-12-12
+
+ADR 0018 stages B, C and E, on the rules the user rewrote the same day. `EyeBreaks` places the three breaks from the breaks
+lived, the user's actions and the rests; `BreakMachine` moves the line over it and carries nothing deduced. An action in a
+break (typed, clicked, the phone used with Android's usage access, or the new "Ping this time" button) cuts it there and
+starts it again. Nothing the devices do moves a break, a period, a plan or a record any more: gone are the held and dragged
+breaks, the retraction of a night at a screen, the runs held for it (`line/` panels, dropped on load), the plan laid at a
+mode change and the run asked after it (`ModeProbability`), the locks read as "no screen" by the record bank, and "I'm away"
+with the server's mode 3 (migration `20261212000000_no_away_mode.sql`; **deploy Supabase and the clients**, either first).
+A removed "no screen" period refuses the 20s break as well. A line that leaps over a night meets no break in it or in its
+hour. What the calendar draws is judged by `EyesRulesOracle` (`DrawnLine`, `specCheck`); `DefaultRulesOracle` is removed, as
+are the tests of the removed behaviour. Found by `BreakMachineFuzzTest` on the way: a break cut just after a long rest
+forgot the seconds by which it had lengthened that rest.
+Accepted by the user: working through a due break, the line reads "break" between two actions.
+Found while re-running the simulations: since nothing re-lays the plan at a lock any more, the big scheduler's own plan is what
+the user lives, and a set of tasks over-served its tasks in it (`UserJourneyTest`: Exercise 1.48× its share). What a run
+gave past a task's share was forgotten by the score; it now counts, unless that run alone keeps every task at its share
+(`docs/scheduler_score.md` § *Sets of tasks*): 1.14×, every task within the simulations' goal. Also: a break record stored
+by an older build is walked over the stretch the app was closed; working through a break is no longer a server write at
+every action (`UserActionInTheEngineTest`).
+
 ### The default rules read "exhausting the eyes" and "user action" — 2026-12-12
 
 The user rewrote the default rules (English draft); `default_scheduler_rules.md`, `scheduler_requirements.md` and
-`consequences.md` follow at the user's request. Documents only: the app still works by the former rules ("no screen",
-locked devices, "I'm away") until the plan of ADR 0018 § *2026-12-12 (later)* is done. `Timed.kt` reads the new startup
+`consequences.md` follow at the user's request. Documents only (the app follows in the entry above). `Timed.kt` reads the new startup
 line (`startLine`: given nights, "where possible"; `FormalRulesTest`). The test that the file reads as the golden's
 document is removed: the golden keeps the former text.
 

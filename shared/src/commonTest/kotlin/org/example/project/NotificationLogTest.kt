@@ -66,7 +66,7 @@ class NotificationLogTest {
     }
 
     /**
-     * User spec 2026-09-26: a notification may SAY something else than it shows ("I'm away" for the chord's
+     * User spec 2026-09-26: a notification may SAY something else than it shows ("Ping" for the chord's
      * receipt), so the entry keeps that sentence — the History window replays what was said, not the text —
      * across a save and a reload; an entry written before the field reads its text out, as it was spoken then.
      */
@@ -83,7 +83,7 @@ class NotificationLogTest {
         )
         engine.announceShortcutReceived(org.example.project.scheduler.platform.GlobalShortcut.ToggleAway)
         val entry = vm.state.value.notificationLog.single()
-        assertEquals("I'm away", entry.spoken)
+        assertEquals("Ping", entry.spoken)
         assertEquals(spoken.single(), entry.utterance, "the replay is what was said")
 
         val reloaded = org.example.project.scheduler.persistence.SchedulerStateCodec.decode(

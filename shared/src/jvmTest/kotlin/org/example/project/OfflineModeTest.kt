@@ -75,7 +75,6 @@ class OfflineModeTest {
         assertTrue(sync.ensureAccount(), "the restored account stays active locally")
         sync.publishPresence(org.example.project.scheduler.sync.PresenceState("desk"))
         sync.publishNextBreak(NextBreakState(null, null))
-        sync.syncDeviceAway(true)
         assertNull(sync.realtimeAuth(), "no Realtime socket is opened")
         assertEquals(false, sync.signedIn)
         assertFailsWith<WorkingOfflineException> { sync.signIn("a@b.c", "pw") }

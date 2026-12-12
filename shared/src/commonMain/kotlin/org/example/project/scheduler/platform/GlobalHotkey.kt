@@ -99,8 +99,8 @@ enum class GlobalShortcut(
     /** What pressing it does, in the words the lateral menu uses. */
     val action: String,
 ) {
-    /** Flips the per-device "I'm away" / "I'm back" flag — the user is leaving (or back at) this machine. */
-    ToggleAway(ShortcutBinding(ShortcutKey.A), "I'm away / I'm back"),
+    /** Places a "user action" at the current time. (Stored by its name: "I'm away / I'm back" until 2026-12-12.) */
+    ToggleAway(ShortcutBinding(ShortcutKey.A), "Ping this time"),
 
     /** Takes the 20-second look-away now, superseding any look-away still sounding or pending. */
     LookAwayNow(ShortcutBinding(ShortcutKey.E), "Look away now"),

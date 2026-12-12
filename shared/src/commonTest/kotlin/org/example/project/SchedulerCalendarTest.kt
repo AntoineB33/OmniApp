@@ -965,53 +965,6 @@ class SchedulerCalendarTest {
         assertTrue(removed.tasks[a]!!.record.isEmpty())
     }
 
-    // ----- §12 device sleep ------------------------------------------------------------------
-
-    @Test
-    fun device_sleep_cuts_the_current_panel_leaving_a_hole_for_the_sleep_period() {
-        val (s0, a, _) = stateWithTwoTasks()
-        val start = 1_000_000_000_000L
-        val sleepStart = start + 15 * MIN
-        val wake = start + 90 * MIN
-        val s = s0.copy(panels = listOf(autoPanel("auto/0", a, start, start + 45 * MIN)))
-
-        val slept = SchedulerReducer.reduce(s, SchedulerIntent.ReportDeviceSleep(sleepStart, wake))
-        assertTrue(slept.panels.isEmpty()) // the in-progress panel was cut & dropped
-        assertTrue(range(start, sleepStart) in slept.tasks[a]!!.record) // only pre-sleep work recorded
-        assertTrue(slept.tasks[a]!!.record.none { it.endEpochMillis > sleepStart && it.startEpochMillis < wake })
-
-        val after = SchedulerReducer.reduce(slept, SchedulerIntent.RefreshSchedule(wake))
-        assertEquals(wake, after.panels.first().startEpochMillis) // fresh panel starts after the sleep
-    }
-
-    @Test
-    fun device_sleep_with_nothing_scheduled_is_a_no_op() {
-        val (s0, _, _) = stateWithTwoTasks()
-        val after = SchedulerReducer.reduce(s0, SchedulerIntent.ReportDeviceSleep(1_000L, 2_000L))
-        assertTrue(after.panels.isEmpty())
-        assertEquals(s0.tasks, after.tasks)
-    }
-
-    @Test
-    fun a_device_sleep_writes_nothing_into_the_screen_break_configuration() {
-        // PRD §15: a device sleep is the user resting — and under `side-dev/README.md` that is ALL it is. The
-        // recurrence bars read the rest stretch straight off the timeline wherever a placement is asked for,
-        // so the reducer has nothing to record. It used to stamp the wake instant as every covered break's
-        // "last rest" and re-derive the grid from there; that anchor is gone (ADR 0003).
-        val (s0, _, _) = stateWithTwoTasks()
-        val sides = listOf(
-            org.example.project.scheduler.model.ScreenBreak("5min", 60 * MIN, 5 * MIN, restBreak = true),
-            org.example.project.scheduler.model.ScreenBreak("15min", 2 * HOUR, 15 * MIN, restBreak = true),
-        )
-        val start = 1_000_000_000_000L
-        val s = s0.copy(screenBreaks = sides)
-
-        val short = SchedulerReducer.reduce(s, SchedulerIntent.ReportDeviceSleep(start, start + 10 * MIN))
-        assertEquals(sides, short.screenBreaks)
-        val long = SchedulerReducer.reduce(s, SchedulerIntent.ReportDeviceSleep(start, start + 20 * MIN))
-        assertEquals(sides, long.screenBreaks)
-    }
-
     @Test
     fun a_dynamic_period_sits_where_the_bars_put_it_and_the_fill_leaves_it_alone() {
         // `side-dev/README.md`: a dynamic period no longer tracks the now-line — it is placed at a fixed

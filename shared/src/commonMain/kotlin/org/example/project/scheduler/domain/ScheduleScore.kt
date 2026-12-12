@@ -172,6 +172,21 @@ class ScoreModel(
         return if (k < 0) 0.0 else creditRates[source][k]
     }
 
+    /**
+     * § *Sets of tasks*: whether running task `x` alone keeps EVERY task at its share — its set holds each one that has a
+     * share, at a rate no lower than it. Such a run takes time from nobody, so its credit stops at each task's share
+     * (the user's rule: *"a task whose set holds every schedulable task at 100%"* is the best schedule). Any other run takes
+     * time from the tasks it does not serve, so what it gives past a share is a surplus like the task's own.
+     */
+    private val servesEverybody: BooleanArray by lazy {
+        BooleanArray(n) { x ->
+            creditTargets[x].isNotEmpty() && (0 until n).all { j -> j == x || !scored[j] || share[j] <= 0.0 || creditRate(x, j) >= share[j] - 1e-12 }
+        }
+    }
+
+    /** Whether a run of [source] serves the tasks of its set only up to their share ([servesEverybody]). */
+    fun creditStopsAtShare(source: Int): Boolean = source >= 0 && servesEverybody[source]
+
     /** Whether any task holds a set: where none does, every task's lag is a function of its own service alone. */
     val hasCredits: Boolean = creditTargets.any { it.isNotEmpty() }
 
@@ -974,11 +989,11 @@ class ScoreModel(
         if (task >= 0) {
             advance(cursor, task, cursor.u, served = false)
             advance(cursor, task, untilU, served = true)
-            // § *Sets of tasks*: the tasks this one fulfils are served too, at their rate and only up to their share.
+            // § *Sets of tasks*: the tasks this one fulfils are served too, at their rate ([creditStopsAtShare]).
             val targets = creditTargets[task]
             for (k in targets.indices) {
                 advance(cursor, targets[k], cursor.u, served = false)
-                advance(cursor, targets[k], untilU, served = false, credit = creditRates[task][k])
+                advance(cursor, targets[k], untilU, served = false, credit = creditRates[task][k], stopsAtShare = creditStopsAtShare(task))
             }
         }
         if (qCount > 0 && task >= 0) countQuantities(cursor, task, untilU)
@@ -1029,9 +1044,9 @@ class ScoreModel(
 
     /**
      * Advance task [i]'s lag from where it stands to [toU], served or not throughout — or, with [credit] given, served
-     * through another task's set of tasks at that rate, only up to its share ([integrateCredit]).
+     * through another task's set of tasks at that rate, with [stopsAtShare] only up to its share ([integrateCredit]).
      */
-    fun advance(cursor: ScoreCursor, i: Int, toU: Double, served: Boolean, credit: Double = NO_CREDIT) {
+    fun advance(cursor: ScoreCursor, i: Int, toU: Double, served: Boolean, credit: Double = NO_CREDIT, stopsAtShare: Boolean = false) {
         // A goal counts the task's own presence only, never what another task's set gives it.
         if (credit == NO_CREDIT && goalTierOf[i] >= 0) advanceGoal(cursor, i, toU, served)
         var u = cursor.lagU[i]
@@ -1046,7 +1061,7 @@ class ScoreModel(
         fun step(f: Double, from: Double, h: Double) = when {
             credit == NO_CREDIT -> integrateOne(cursor, i, x, f, from, h)
             // Where [i] itself is refused, the credit is all it gets there: counted whole, past its share too.
-            p in 0 until pieceCount && pieceMult[p][i] <= 0.0 -> integrateOne(cursor, i, credit, f, from, h)
+            !stopsAtShare || (p in 0 until pieceCount && pieceMult[p][i] <= 0.0) -> integrateOne(cursor, i, credit, f, from, h)
             else -> integrateCredit(cursor, i, credit, f, from, h)
         }
         while (u < toU - EPS && p >= 0 && p < pieceCount) {

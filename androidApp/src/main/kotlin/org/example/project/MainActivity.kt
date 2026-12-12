@@ -71,6 +71,12 @@ class MainActivity : ComponentActivity() {
         SchedulerHolder.ensure(applicationContext).engine.onAppForegrounded()
     }
 
+    /** Every touch or key in the app is a "user action" (`docs/scheduler/scheduler_requirements.md`). */
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        SchedulerHolder.ensure(applicationContext).engine.userAction()
+    }
+
     /**
      * Stages `omniapp_login_user`/`omniapp_login_pass` launch-Intent extras for the shared VM's auto-login.
      * Only the very first signed-in launch needs these — the session is then cached in the on-device DB and
@@ -107,7 +113,8 @@ class MainActivity : ComponentActivity() {
 
     /**
      * R127 (*"Info is collected by the app as best as it can, within the limit of each platform"*), ONE-TIME: the
-     * phone's lock history behind the line is readable only with usage access, a special access the user grants in
+     * phone's lock history behind the line, and whether it was used during a break (`lastUserActionMillis`), are
+     * readable only with usage access, a special access the user grants in
      * Settings (`deviceLockedIntervals`). Opened once (flag in SharedPreferences), skipped by the same debug extra as
      * the keep-alive prompt; a denial leaves the history unread, as before.
      */

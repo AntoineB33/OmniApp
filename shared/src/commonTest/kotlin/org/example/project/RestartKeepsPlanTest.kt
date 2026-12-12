@@ -14,7 +14,11 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.example.project.scheduler.domain.BankedBreak
+import org.example.project.scheduler.domain.BreakMachine
+import org.example.project.scheduler.domain.FrozenScreenBreaks
 import org.example.project.scheduler.domain.SchedulerDomain
+import org.example.project.scheduler.persistence.FrozenScreenBreakStore
 import org.example.project.scheduler.engine.SchedulerEngine
 import org.example.project.scheduler.persistence.SchedulerStateCodec
 import org.example.project.scheduler.platform.DeviceKind
@@ -49,6 +53,17 @@ class RestartKeepsPlanTest {
     // line, not how far.
     private val RUN_REACH_MILLIS = 3 * 60 * 60_000L
 
+    /** What this device's store keeps of where the line stood and of the breaks it met, as the app does. */
+    private var kept: FrozenScreenBreaks? = null
+
+    private val breakStore =
+        object : FrozenScreenBreakStore {
+            override fun loadFrozenScreenBreaks() = kept
+            override fun saveFrozenScreenBreaks(
+                added: List<BankedBreak>, untilMillis: Long, lineMillis: Long, pruneBeforeMillis: Long, removed: List<BankedBreak>, machine: BreakMachine.State?,
+            ) {}
+        }
+
     private class Harness(val engine: SchedulerEngine, val vm: TaskSchedulerViewModel, val scope: CoroutineScope)
 
     private fun TestScope.harness(initial: SchedulerState = SchedulerState.empty()): Harness {
@@ -65,19 +80,23 @@ class RestartKeepsPlanTest {
             deviceKind = DeviceKind.Desktop,
             screenActive = { true },
             runReachMillis = RUN_REACH_MILLIS,
+            frozenBreakStore = breakStore,
         )
         return Harness(engine, vm, scope)
     }
 
     /** What the store keeps of [h]'s state, as the next launch reads it back. */
-    private fun closed(h: Harness): SchedulerState {
+    private fun TestScope.closed(h: Harness): SchedulerState {
         h.scope.cancel()
+        // (the engine writes the line's front on the real clock, which stands still here)
+        val line = T0 + testScheduler.currentTime
+        kept = h.engine.frozenBreaks.value?.let { it.copy(untilMillis = maxOf(it.untilMillis, line), lineMillis = line) }
         return SchedulerStateCodec.decodeSnapshot(SchedulerStateCodec.encodeSnapshot(h.vm.state.value))!!
     }
 
-    /** An account with one schedulable task, so the plan has runs to keep. */
+    /** An account with one schedulable task and no night at [T0], so the plan has runs to keep. */
     private fun withATask(): SchedulerState {
-        val empty = SchedulerState.empty()
+        val empty = SchedulerState.empty().copy(sleep = org.example.project.scheduler.model.SleepSchedule(sleepDurationMinutes = 0))
         return SchedulerReducer.reduce(empty, SchedulerIntent.SetCellTitle(empty.lists[empty.rootListId]!!.cellIds[0], "A"))
     }
 
@@ -93,6 +112,7 @@ class RestartKeepsPlanTest {
         assertEquals(SchedulerDomain.schedulingSignature(planned), basis.signature)
 
         advanceTimeBy(HOUR / 4)
+        val left = first.vm.state.value
         val reloaded = closed(first)
         assertEquals(basis, reloaded.planBasis, "the basis survives the store")
 
@@ -104,7 +124,7 @@ class RestartKeepsPlanTest {
         assertEquals(basis, second.vm.state.value.planBasis, "the kept plan keeps its basis")
         // Still the plan the first launch made: every run it had laid past the line is there, unmoved.
         val line = T0 + testScheduler.currentTime
-        val ahead = planned.panels.filter { it.auto && it.startEpochMillis > line }
+        val ahead = left.panels.filter { it.auto && it.startEpochMillis > line }
         assertTrue(ahead.isNotEmpty(), "the first plan laid runs ahead of the line")
         val kept = second.vm.state.value.panels.map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) }.toSet()
         for (run in ahead) {
@@ -177,24 +197,21 @@ class RestartKeepsPlanTest {
     }
 
     @Test
-    fun a_plan_a_mode_flip_laid_is_re_planned_at_launch() = runTest {
-        // The flip lays the instant schedule's policy and arms a wait for the big scheduler; a restart inside that wait
-        // lost it, and a launch that kept the laid plan left the big scheduler never running again.
+    fun a_plan_that_owes_the_big_scheduler_a_run_is_re_planned_at_launch() = runTest {
+        // A plan laid by the instant schedule's policy (a build before 2026-12-12 stored one at each flip of the mode): a launch
+        // that kept it would leave the big scheduler never running again.
         val first = harness(withATask())
         first.engine.start()
         advanceTimeBy(DEBOUNCE_MILLIS + 1)
         runCurrent()
-        first.vm.dispatch(SchedulerIntent.SwitchTpMode(T0 + testScheduler.currentTime))
-        val laid = assertNotNull(first.vm.state.value.planBasis)
-        assertTrue(laid.bigRunOwed, "a plan laid at a flip still owes the big scheduler a run")
-        val reloaded = closed(first)
+        val reloaded = closed(first).let { it.copy(planBasis = assertNotNull(it.planBasis).copy(bigRunOwed = true)) }
         assertFalse(SchedulerDomain.planHoldsAtLaunch(reloaded, T0 + testScheduler.currentTime))
 
         val second = harness(reloaded)
         second.engine.start()
         advanceTimeBy(DEBOUNCE_MILLIS + 1)
         runCurrent()
-        assertNotNull(second.engine.lastRescheduleMillis, "the launch ran the big scheduler the flip owed")
+        assertNotNull(second.engine.lastRescheduleMillis, "the launch ran the big scheduler the plan owed")
         assertFalse(second.vm.state.value.planBasis!!.bigRunOwed)
         second.scope.cancel()
     }
@@ -205,5 +222,15 @@ class RestartKeepsPlanTest {
         val based = state.copy(planBasis = PlanBasis(signature = 42, madeAtMillis = T0))
         assertEquals(SchedulerStateCodec.syncFingerprint(state), SchedulerStateCodec.syncFingerprint(based))
         assertFalse(SchedulerStateCodec.syncFingerprint(based).statePayload.contains("planBasis"))
+    }
+
+    /** A plan an older build stored with runs held for a line still at a screen in a night (`line/…`): nothing holds one now. */
+    @Test
+    fun the_runs_an_older_build_held_at_the_line_are_dropped_on_load() {
+        val s = withATask()
+        val a = s.tasks.values.single { it.title == "A" }.id
+        fun run(id: String) = org.example.project.scheduler.model.TaskPanel(id = id, taskId = a, title = "A", startEpochMillis = T0, endEpochMillis = T0 + HOUR, auto = true)
+        val stored = SchedulerStateCodec.encodeSnapshot(s.copy(panels = listOf(run("auto/1"), run(SchedulerDomain.LINE_BRANCH_ID_PREFIX + "1"))))
+        assertEquals(listOf("auto/1"), SchedulerStateCodec.decodeSnapshot(stored)!!.panels.map { it.id })
     }
 }

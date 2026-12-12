@@ -19,6 +19,12 @@ interface InputActivity {
 
     /** Moves on whenever a new second is recorded: what a drawing that shows them reads, to draw again. */
     val revision: StateFlow<Long>
+
+    /**
+     * Told, on any thread and at most every tenth of a second, that the user is acting — now, with no more said
+     * (`SchedulerEngine.userAction`). Must return at once: it is called on the path of every input of the session.
+     */
+    var onAction: (() -> Unit)?
 }
 
 /** The platform's recorder, provided by the app's entry point; null where nothing records ([InputActivity]). */

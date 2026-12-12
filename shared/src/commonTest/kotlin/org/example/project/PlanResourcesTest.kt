@@ -128,14 +128,4 @@ class PlanResourcesTest {
         assertTrue(DEFAULT_PLAN_RESOURCES == DevicePlanResources.auto, "a test engine never sets it")
     }
 
-    @Test
-    fun after_a_mode_flip_the_big_scheduler_runs_again_sooner_the_higher_q_is() {
-        val d = SchedulerDomain::flipReplanDelayMillis
-        assertEquals(15 * 60_000L, d(0.25))
-        assertEquals(5 * 60_000L, d(0.5))
-        assertEquals(SchedulerDomain.FLIP_REPLAN_MIN_MILLIS, d(1.0))
-        assertEquals(SchedulerDomain.FLIP_REPLAN_MAX_MILLIS, d(0.0), "q = 0 still runs again")
-        assertEquals(SchedulerDomain.FLIP_REPLAN_MAX_MILLIS, d(Double.NaN))
-        assertTrue(d(0.1) > d(0.25))
-    }
 }

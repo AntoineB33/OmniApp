@@ -1702,19 +1702,17 @@ class SchedulerStoreTest {
                 "the record is kept, and no break of it was put by hand",
             )
 
-            // A break the user dragged is banked as theirs, and a placement ahead of the line rides the machine.
+            // A break the user dragged is banked as theirs, and the machine rides with it.
             val byHand = BankedBreak("15min", 420_000, 1_320_000, byHand = true)
             val specs = org.example.project.scheduler.domain.SchedulerDomain.dynamicPeriodSpecs(
                 org.example.project.scheduler.domain.SchedulerDomain.DEFAULT_SCREEN_BREAKS,
             )
             val machine =
-                anchoredMachine(1_400_000, specs).copy(
-                    placed = listOf(org.example.project.scheduler.domain.BreakMachine.HandPlaced("5min", 2_000_000, 3_000_000)),
-                )
+                anchoredMachine(1_400_000, specs).copy(actions = listOf(1_390_000))
             store.saveFrozenScreenBreaks(listOf(byHand), 1_400_000, 1_400_000, pruneBeforeMillis = 0, machine = machine)
             assertEquals(
                 FrozenScreenBreaks(banked + byHand, 1_400_000, 1_400_000, machine), store.loadFrozenScreenBreaks(),
-                "the hand-placed break and the placement ahead round-trip",
+                "the hand-placed break and the machine round-trip",
             )
             driver.close()
         } finally {

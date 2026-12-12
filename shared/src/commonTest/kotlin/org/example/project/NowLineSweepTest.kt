@@ -23,21 +23,9 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * `side-dev/README.md` § *$now line$* + § *Progressive Calculation*'s direct consequence: **waking from device
- * sleep is a JOURNEY of the now-line, walked in mode 2 — never a landing.**
- *
- * *"If the device bearing the running process is put to sleep, then when the program wakes up, the now line
- * does a fast move forward (in epsilon time) in mode 2 to the current date. If the current date is beyond the
- * definitive schedule, then it is similar to a case where no CPU were available during this period and the
- * current set of rules, parameterized by now line and now line mode, is used to define the schedule as the now
- * line does its fast move, while no better set of rules was found."*
- *
- * Three things had to be true for that and none of them were. The engine **teleported** (`advanceTo(sleepEnd)`
- * in one step, which the line "moves continuously forward in time" forbids); the mode was read at the
- * ARRIVAL, where the machine is unlocked again, so the whole night was answered in mode 1; and mode 2's own
- * rule — *"the now line must be covered by the period 'no on-screen task'"* — reached the timeline only when
- * the ten-minute OS lock scan next landed, so for up to ten minutes after a wake the recurrence bars went on
- * counting from the last recorded break and a break could fall due at once.
+ * **Waking from device sleep is a JOURNEY of the now-line, never a landing** (`docs/scheduler/scheduler_requirements.md`):
+ * the line moves over the stretch step by step, through the plan and the breaks the rules place there — the same it would
+ * have met with the program awake.
  */
 class NowLineSweepTest {
 
@@ -53,7 +41,6 @@ class NowLineSweepTest {
     @AfterTest
     fun resetSeams() {
         SchedulerReducer.tpMode = { DynamicPeriods.MODE_AT_SCREEN }
-        SchedulerReducer.noScreenEvidence = { emptyList() }
     }
 
     // ----- the step ------------------------------------------------------------------------------
@@ -146,104 +133,6 @@ class NowLineSweepTest {
             )
             previous = at
         }
-    }
-
-    @Test
-    fun every_position_of_the_journey_is_asked_in_mode_two() {
-        // *"...does a fast move forward (in epsilon time) in mode 2..."* — the mode of the JOURNEY, not of the
-        // arrival. The machine reports unlocked here (it has just woken), which is exactly the reading that
-        // made this mode 1 before.
-        val h = Harness(now = NOW, initial = oneTask(45))
-
-        val walk = h.walk(NOW - 8 * HOUR, NOW)
-        assertTrue(walk.isNotEmpty())
-        assertTrue(
-            walk.all { it.second == DynamicPeriods.MODE_AWAY },
-            "the journey must be walked in mode 2: ${walk.map { it.second }.distinct()}",
-        )
-
-        // …and the arrival is back on the live reading, or the app would stay away after the user came back — mode 1, or
-        // mode 3 for the 20 s break the journey held while every device was shut, taken at the return.
-        assertTrue(h.engine.tpModeNow(NOW) != DynamicPeriods.MODE_AWAY, "back at a screen")
-    }
-
-    @Test
-    fun a_stretch_the_account_declared_away_for_is_swept_in_mode_three() {
-        // `side-dev/README.md` § *Progressive Calculation*, direct consequence, as amended by mode 3: *"When
-        // the app wakes up, it asks the server for any changes. If there was a period of $now line$ mode 3,
-        // then the fast forward move of the $now line$ ... will get in mode 3 at those periods, instead of
-        // always mode 2."*
-        //
-        // The ask is the caller's (the tick loop is a coroutine; the journey is not), so what is pinned here
-        // is the journey's own half: handed the account's mode-3 stretches, the walk holds mode 3 over exactly
-        // them and mode 2 everywhere else — and no single step straddles an edge, or a placement would be
-        // committed in a mode that did not hold for half of itself.
-        val h = Harness(now = NOW, initial = oneTask(45))
-        val sleepStart = NOW - 8 * HOUR
-        val declared = TaskTimeRange(NOW - 6 * HOUR, NOW - 4 * HOUR)
-
-        val walk = h.walk(sleepStart, NOW, listOf(declared))
-        assertTrue(walk.isNotEmpty())
-        // Each entry is where the line ARRIVED, so the mode that held for the step ending there is the one
-        // asked at its interior — read the position back against the span it landed in or just left.
-        for ((at, mode) in walk) {
-            val inside = at > declared.startEpochMillis && at <= declared.endEpochMillis
-            val expected = if (inside) DynamicPeriods.MODE_ON_BREAK else DynamicPeriods.MODE_AWAY
-            assertEquals(expected, mode, "the line at $at (declared away = $inside)")
-        }
-        // The edges are positions the line really took: a step is cut at each of them.
-        val positions = walk.map { it.first }
-        assertTrue(declared.startEpochMillis in positions, "a step must end at the start of the mode-3 span")
-        assertTrue(declared.endEpochMillis in positions, "…and another at its end")
-
-        // With no spans at all it is the plain mode-2 journey it always was.
-        val plain = Harness(now = NOW, initial = oneTask(45)).walk(sleepStart, NOW)
-        assertTrue(plain.all { it.second == DynamicPeriods.MODE_AWAY })
-    }
-
-    @Test
-    fun the_swept_stretch_is_covered_by_no_on_screen_task_at_once() {
-        // Mode 2's rule is that the line IS covered, so a stretch the line swept in mode 2 is covered — a fact
-        // about the mode, owing nothing to the OS lock scan. This harness has no lock history at all (the JVM
-        // shell's `deviceLockedIntervals` reports nothing), which is precisely the case that used to leave the
-        // bars counting from the last recorded break for ten minutes after every wake.
-        val h = Harness(now = NOW, initial = oneTask(45))
-        assertTrue(h.engine.noScreenEvidence.value.isEmpty(), "nothing observed yet")
-
-        h.engine.reportTimeGap(NOW - 8 * HOUR, NOW)
-
-        val covered = h.engine.noScreenEvidence.value
-        assertEquals(1, covered.size, "the swept stretch must be one covered span: $covered")
-        assertEquals(NOW - 8 * HOUR, covered.single().startEpochMillis)
-        assertEquals(NOW, covered.single().endEpochMillis)
-    }
-
-    @Test
-    fun the_swept_cover_bars_the_breaks_that_follow_it() {
-        // The behavioural payoff, in the requirements' own terms: a stretch covered by "no screen" is a rest, so a night
-        // of it bars the 5 min break for an hour and the 15 min for two hours after the wake. (Not the 20 s break:
-        // since 2026-10-05 only the end of a 20 s break bars the next one.) The swept cover
-        // reaches the machine the line carries as history rewritten behind it ([SchedulerDomain.absorbScreenBreakHistory]).
-        val specs = SchedulerDomain.dynamicPeriodSpecs(breaks)
-        // Before the night the line was at a screen: without the cover the machine has no idea the night happened.
-        val owing =
-            org.example.project.scheduler.domain.BreakMachine.advance(
-                anchoredMachine(NOW - 10 * HOUR - 7 * MIN, specs), NOW, emptyList(), specs,
-            )
-        val blindRecord = org.example.project.scheduler.domain.FrozenScreenBreaks(emptyList(), NOW, NOW, owing)
-        fun place(record: org.example.project.scheduler.domain.FrozenScreenBreaks?): List<TaskPanel> =
-            SchedulerDomain.screenBreakPanels(breaks, NOW, NOW + 3 * HOUR, emptyList(), DynamicPeriods.MODE_AT_SCREEN, record)
-        assertTrue(place(blindRecord).any { it.title != lookAway && it.startEpochMillis < NOW + 60 * MIN }, "the scenario has a pose due within the hour")
-
-        val swept = SchedulerDomain.absorbScreenBreakHistory(breaks, blindRecord, listOf(TaskTimeRange(NOW - 8 * HOUR, NOW)), emptyList())
-        val placed = place(swept)
-        val earliestPose = placed.filter { it.title != lookAway }.minOfOrNull { it.startEpochMillis }
-        assertTrue(
-            earliestPose == null || earliestPose >= NOW + 60 * MIN,
-            "a swept night bars both poses for an hour; got ${earliestPose?.minus(NOW)?.div(MIN)}min",
-        )
-        val pose = placed.filter { it.title == pose15 }.minOfOrNull { it.startEpochMillis }
-        assertTrue(pose == null || pose >= NOW + 2 * HOUR, "a swept night puts the 15 min period two hours on")
     }
 
     @Test

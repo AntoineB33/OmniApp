@@ -80,9 +80,10 @@ class BankedBreaksAndRecordsTest {
         // nothing behind it — a break there would be a break nobody placed, and could lie over work already recorded.
         val banked =
             SchedulerDomain.stepScreenBreaks(SchedulerDomain.DEFAULT_SCREEN_BREAKS, null, NOW, emptyList(), DynamicPeriods.MODE_AT_SCREEN)
-        assertTrue(banked.record.breaks.none { it.startMillis < NOW }, "nothing is banked behind the line: ${banked.record.breaks}")
-        // (the 20s break of i = −∞, default_scheduler_rules.md, starts AT the line)
-        assertEquals(listOf(DynamicPeriods.LABEL_20S to NOW), banked.record.breaks.map { it.label to it.startMillis })
+        assertEquals(emptyList(), banked.record.breaks, "nothing is banked behind the line")
+        // (the 20s break of i = −∞ takes the first position it can right of the line)
+        val next = SchedulerDomain.stepScreenBreaks(SchedulerDomain.DEFAULT_SCREEN_BREAKS, banked.record, NOW + 1, emptyList(), DynamicPeriods.MODE_AT_SCREEN)
+        assertEquals(listOf(DynamicPeriods.LABEL_20S to NOW + 1), next.record.breaks.map { it.label to it.startMillis })
         assertEquals(NOW, banked.record.untilMillis, "the front is the line")
         assertTrue(banked.record.machine != null, "and the machine it carries on from starts there")
     }

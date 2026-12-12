@@ -301,7 +301,7 @@ means.
     switches together, Mute, Voice, Notifications (brought together once in a menu stored before), Task trees, History units
     (every history unit), Life context (user rule 2026-11-20: the md element `MdDomain.LIFE_CONTEXT_ID` alone, made at the
     press that finds it missing — those three given once to a menu stored before, above the calendar's), Calendar, Look
-    away now, Switch task, Sleep / Work, I'm away; Online is the settings page's since 2026-11-04). A list stored before is given those
+    away now, Switch task, Sleep / Work, Ping this time; Online is the settings page's since 2026-11-04). A list stored before is given those
     ON TOP, once (`Stored.seeded`); from then on a removal is final, and an emptied menu stays empty.
   - **Every item has the same right-click menu**: Update (a window's button whose window changed), Rename (a window's
     button or a folder only — user rule 2026-11-04, `CustomMenuButtons.canRename`: a control or an action is named after
@@ -1413,7 +1413,7 @@ It lives in the host because the host already sees the only two events that deci
   Search button's, and the button opens a fresh one. It is never drawn as "open" (no blue) — the window bar
   says what is open. The **task tree and the calendar** exist once (*Not duplicable*). A ☆ button of a
   per-object window brings back the window open on its object, or opens one (`ObjectWindows.open`).
-  Sleep/Work and "I'm away" are modes, not windows, and keep their on state.
+  Sleep/Work is a mode, not a window, and keeps its on state.
 - **Moving to a window takes the focus**, however the move was asked for. `App`'s `focusWindow` goes through
   the same `WindowFrameHost.focus` a press inside the window would, or the menu button raises a window the
   app still believes is un-focused — and the keyboard stays with whatever was focused before it.

@@ -66,26 +66,25 @@ class PlacedTaskAtTheLineTest {
         val config = s0.periodKindConfig
         val night = TaskPanel("sleep/1", null, "Sleep", NOW - 4 * HOUR, NOW + 4 * HOUR, sleep = true)
         val placed = TaskPanel("panel/1", solo, "Solo", NOW - HOUR / 2, NOW + HOUR / 2, pinned = true, pins = PanelPins(existence = true))
-        // The line at a screen up to now: the band is ]now; its end] …
-        val crossed = listOf(TaskTimeRange(NOW - 4 * HOUR, NOW))
-        assertEquals(listOf(NOW to NOW + 4 * HOUR), spans(SchedulerDomain.retractOverAtScreenPast(listOf(night), crossed, config)))
-        // … and with the task panel on the line, it starts where the panel ends.
+        // Nothing placed: the band is whole …
+        assertEquals(listOf(NOW - 4 * HOUR to NOW + 4 * HOUR), spans(SchedulerDomain.giveWayToPlacedTasks(listOf(night), config)))
+        // … and with the task panel in it, it stands on each side of it.
         assertEquals(
-            listOf(NOW + HOUR / 2 to NOW + 4 * HOUR),
-            spans(SchedulerDomain.retractOverAtScreenPast(listOf(night), crossed, config, placedTasks = listOf(placed), tasks = s0.tasks)),
+            listOf(NOW - 4 * HOUR to NOW - HOUR / 2, NOW + HOUR / 2 to NOW + 4 * HOUR),
+            spans(SchedulerDomain.giveWayToPlacedTasks(listOf(night), config, placedTasks = listOf(placed), tasks = s0.tasks)),
         )
         // The panel itself is untouched, whichever list it is read in.
-        val both = SchedulerDomain.retractOverAtScreenPast(listOf(night, placed), crossed, config, tasks = s0.tasks)
+        val both = SchedulerDomain.giveWayToPlacedTasks(listOf(night, placed), config, tasks = s0.tasks)
         assertEquals(listOf(NOW - HOUR / 2 to NOW + HOUR / 2), spans(both.filter { it.taskId == solo }))
-        assertEquals(listOf(NOW + HOUR / 2 to NOW + 4 * HOUR), spans(both.filter { it.sleep }))
+        assertEquals(listOf(NOW - 4 * HOUR to NOW - HOUR / 2, NOW + HOUR / 2 to NOW + 4 * HOUR), spans(both.filter { it.sleep }))
         // A run the RULES laid takes nothing from the band: it is the band that decides where that one may stand.
         val auto = placed.copy(id = "auto/1", auto = true, pinned = false, pins = PanelPins())
-        assertEquals(listOf(NOW to NOW + 4 * HOUR), spans(SchedulerDomain.retractOverAtScreenPast(listOf(night), crossed, config, placedTasks = listOf(auto))))
+        assertEquals(listOf(NOW - 4 * HOUR to NOW + 4 * HOUR), spans(SchedulerDomain.giveWayToPlacedTasks(listOf(night), config, placedTasks = listOf(auto))))
         // A task the user allowed to run through sleep stands IN the band: nothing gives way.
         val allowed = SchedulerReducer.reduce(s0, SchedulerIntent.SetTaskResilience(solo, org.example.project.scheduler.domain.PeriodKinds.SLEEP, 1.0))
         assertEquals(
-            listOf(NOW to NOW + 4 * HOUR),
-            spans(SchedulerDomain.retractOverAtScreenPast(listOf(night), crossed, config, placedTasks = listOf(placed), tasks = allowed.tasks)),
+            listOf(NOW - 4 * HOUR to NOW + 4 * HOUR),
+            spans(SchedulerDomain.giveWayToPlacedTasks(listOf(night), config, placedTasks = listOf(placed), tasks = allowed.tasks)),
         )
     }
 
@@ -100,14 +99,13 @@ class PlacedTaskAtTheLineTest {
         val solo = s0.tasks.values.single { it.title == "Solo" }.id
         val night = TaskPanel("sleep/1", null, "Sleep", NOW - 4 * HOUR, NOW + 4 * HOUR, sleep = true)
         val placed = TaskPanel("panel/1", solo, "Solo", NOW - HOUR / 2, NOW + HOUR / 2, pinned = true, pins = PanelPins(existence = true))
-        // The pose the line carries: ]now; now + 15 min].
+        // The 15min break the line is in.
         val pose = TaskPanel("side/2/x", null, "take a 15min pose", NOW, NOW + HOUR / 4, screenBreak = true)
         val standing = SchedulerDomain.placedTasksOutsideBreaks(listOf(night, placed), listOf(pose), s0.tasks)
         assertEquals(listOf(NOW - HOUR / 2 to NOW, NOW + HOUR / 4 to NOW + HOUR / 2), spans(standing))
-        val crossed = listOf(TaskTimeRange(NOW - 4 * HOUR, NOW))
         assertEquals(
-            listOf(NOW to NOW + HOUR / 4, NOW + HOUR / 2 to NOW + 4 * HOUR),
-            spans(SchedulerDomain.retractOverAtScreenPast(listOf(night), crossed, s0.periodKindConfig, placedTasks = standing, tasks = s0.tasks)),
+            listOf(NOW - 4 * HOUR to NOW - HOUR / 2, NOW to NOW + HOUR / 4, NOW + HOUR / 2 to NOW + 4 * HOUR),
+            spans(SchedulerDomain.giveWayToPlacedTasks(listOf(night), s0.periodKindConfig, placedTasks = standing, tasks = s0.tasks)),
             "behind the break the Sleep band still stands; it gives way only where the panel does",
         )
         // No break: the panel stands whole.
@@ -127,8 +125,7 @@ class PlacedTaskAtTheLineTest {
         val night = TaskPanel("sleep/1", null, "Sleep", NOW - 4 * HOUR, NOW + 4 * HOUR, sleep = true)
         val placed = TaskPanel("panel/1", solo, "Solo", NOW - HOUR / 2, NOW + HOUR / 2, pinned = true, pins = PanelPins(existence = true))
         val pose = TaskTimeRange(NOW, NOW + HOUR / 4)
-        val crossed = listOf(TaskTimeRange(NOW - 4 * HOUR, NOW))
-        val stated = SchedulerDomain.statedKindRegions(listOf(night, placed), s0.periodKindConfig, atScreenPast = crossed, breaks = listOf(pose))
+        val stated = SchedulerDomain.statedKindRegions(listOf(night, placed), s0.periodKindConfig, breaks = listOf(pose))
         fun covers(kind: String, from: Long, to: Long) =
             stated[kind].orEmpty().any { it.startEpochMillis <= from && it.endEpochMillis >= to }
         val sleep = org.example.project.scheduler.domain.PeriodKinds.SLEEP

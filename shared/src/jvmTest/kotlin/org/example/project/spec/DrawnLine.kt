@@ -3,102 +3,124 @@ package org.example.project.spec
 import kotlinx.datetime.TimeZone
 import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.FrozenScreenBreaks
+import org.example.project.scheduler.domain.PanelRepeats
 import org.example.project.scheduler.domain.PeriodKinds
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.state.SchedulerState
-import org.example.project.spec.DefaultRulesOracle.Span
+import org.example.project.spec.EyesRulesOracle.Break
+import org.example.project.spec.EyesRulesOracle.Kind
+import org.example.project.spec.EyesRulesOracle.Span
 
 /**
  * **What the calendar draws ahead of the line**, read through the very calls `App.kt`'s `deriveCalendarDisplay` makes:
- * the environment ([SchedulerDomain.breakEnvironment]), the breaks of the line's walk ([SchedulerDomain.screenBreakPanels],
- * mode at a screen, the banked record), and the plan's task panels. Only the INPUTS are classified here (which period is
- * sleep, which task may be off-screen); every rule is [DefaultRulesOracle]'s.
+ * the environment ([SchedulerDomain.breakEnvironment]), the breaks ([SchedulerDomain.screenBreakPanels], the banked
+ * record), and the plan's task panels; behind it, what the line carries. Only the INPUTS are classified here (which
+ * period is sleep, which task needs the eyes); every rule is [EyesRulesOracle]'s.
  *
- * Not reproduced: past `instantAttachedEnd` the calendar takes its breaks from the far-week fill instead of the walk
- * (App.kt's `displaySidePanels`); the walk is what it draws for any window the line's walk reaches.
+ * A period the user drew that the app reads as "no screen" is where they took "exhausting the eyes" away.
  */
-internal object DrawnLine {
-    fun of(state: SchedulerState, now: Long, until: Long, tz: TimeZone, frozen: FrozenScreenBreaks? = null, past: DefaultRulesOracle.Past? = null): DefaultRulesOracle.Line {
-        val env = SchedulerDomain.breakEnvironment(state, now, until, tz, frozen = frozen)
-        val breaks =
-            SchedulerDomain.screenBreakPanels(state.screenBreaks, now, until, env.periods, DynamicPeriods.MODE_AT_SCREEN, env.frozen)
-                // A break running at the chip is on the line whole (the line runs from −∞, its past included): its end is
-                // the next due's anchor, `end of ("20s break" for ≥ 20s)` (2026-12-06, `specCheck` at 12:00).
-                .filter { it.endEpochMillis > now }
-        fun breaksOf(kind: String) = breaks.filter { it.periodKind == kind }.map { Span(it.startEpochMillis, it.endEpochMillis) }
-        val ahead = env.periods.filter { it.endMillis > now && it.startMillis < until }
-        fun periodsOf(vararg kinds: String) = ahead.filter { it.kind in kinds }.map { Span(it.startMillis, it.endMillis) }
-        // ("no computer unlocked" and "no phone unlocked") is Locked, so "no screen" too: where both kinds are laid.
-        val noComputer = DefaultRulesOracle.merge(periodsOf(PeriodKinds.NO_COMPUTER_UNLOCKED))
-        val noPhone = DefaultRulesOracle.merge(periodsOf(PeriodKinds.NO_PHONE_UNLOCKED))
-        val bothLocked = noComputer.flatMap { a -> noPhone.mapNotNull { b -> Span(maxOf(a.start, b.start), minOf(a.end, b.end)).takeIf { it.end > it.start } } }
-        val planTasks = SchedulerDomain.planTasksOf(state, now).associateBy { it.id }
-        fun may(id: org.example.project.scheduler.model.TaskId, kind: String) =
-            PeriodKinds.resilienceFor(planTasks[id]?.resilience ?: emptyMap(), kind, id) > 0.0
-        // The plan as the calendar draws it (`displayWorkPlanPanels`): a run held at the line is absent until the line
-        // reaches it, and a break cuts what it refuses.
-        // (with every occurrence of a block the user set repeating: the calendar draws them, `PanelRepeats.expand`)
-        val drawn = SchedulerDomain.atLine(org.example.project.scheduler.domain.PanelRepeats.expand(state.panels, now - SchedulerDomain.DYNAMIC_PLACEMENT_LOOKBACK_MILLIS, until, tz), breaks, now, state.screenBreaks, state.tasks)
-        val tasks =
-            drawn.filter { it.taskId != null && !it.chore && !it.isRestrictivePeriod && !it.screenBreak && it.endEpochMillis > now && it.startEpochMillis < until }
-                .map { p ->
-                    // The tree rules of a run's task as `default_scheduler_rules.md` reads them (`task A >0% → no …`): a break
-                    // is refused where the task's resilience to the break's own kind, or to the "no screen" it implies, is 0.
-                    val withoutScreen = may(p.taskId!!, PeriodKinds.NO_SCREEN)
-                    DefaultRulesOracle.TaskRun(
-                        p.title, Span(p.startEpochMillis, p.endEpochMillis),
-                        mayBeWithoutScreen = withoutScreen,
-                        mayBeInSleep = may(p.taskId!!, PeriodKinds.SLEEP),
-                        byUser = SchedulerDomain.isUsersEdit(p),
-                        taskId = p.taskId!!.value,
-                        mayBeBeforeBed = may(p.taskId!!, PeriodKinds.BEFORE_BED),
-                        refuses = listOf(DynamicPeriods.LABEL_20S, DynamicPeriods.LABEL_5MIN, DynamicPeriods.LABEL_15MIN)
-                            .filter { !withoutScreen || !may(p.taskId!!, DynamicPeriods.breakKind(it)) }.toSet(),
-                    )
-                }
-        return DefaultRulesOracle.Line(
-            now = now,
-            until = until,
-            breaks20 = breaksOf(PeriodKinds.BREAK_20S),
-            breaks5 = breaksOf(PeriodKinds.BREAK_5MIN),
-            breaks15 = breaksOf(PeriodKinds.BREAK_15MIN),
-            noScreenPeriods = periodsOf(PeriodKinds.NO_SCREEN) + bothLocked,
-            sleeps = periodsOf(PeriodKinds.SLEEP),
-            beforeBeds = periodsOf(PeriodKinds.BEFORE_BED),
-            tasks = tasks,
-            // What a line at a screen is on: the runs drawn and every stretch a run holds at the line.
-            lineRuns = drawn.filter { it.taskId != null && !it.isRestrictivePeriod && !it.screenBreak }.map { Span(it.startEpochMillis, it.endEpochMillis) } +
-                state.panels.filter { it.taskId != null }.flatMap { it.heldAtLine }.map { Span(it.startEpochMillis, it.endEpochMillis) },
-            anyTask = planTasks.isNotEmpty() && state.automaticSchedule,
-            past = past,
-            removals = ahead.mapNotNull { p -> PeriodKinds.refusedTaskOf(p.kind)?.let { it to Span(p.startMillis, p.endMillis) } },
-            // (a removal of the only task the plan has)
-            nobody = ahead.filter { p -> PeriodKinds.refusedTaskOf(p.kind)?.let { b -> planTasks.keys.all { it.value == b } } == true }
-                .map { Span(it.startMillis, it.endMillis) },
-            // (the user's own removals only: a "no B" the user unpinned is the script's to remove, `calendar_requirements.md`)
-            periodRemovals = state.panels.filter { it.isRestrictivePeriod && SchedulerDomain.isUsersEdit(it) && it.endEpochMillis > now && it.startEpochMillis < until }
-                .mapNotNull { p ->
-                    PeriodKinds.refusedPeriodOf(p.restrictiveKind)?.let { kind ->
-                        // The rules' names for the app's kinds.
-                        val named = when (kind) {
-                            PeriodKinds.BREAK_20S -> "20s break"
-                            PeriodKinds.BREAK_5MIN -> "5min break"
-                            PeriodKinds.BREAK_15MIN -> "15min break"
-                            else -> kind
-                        }
-                        named to Span(p.startEpochMillis, p.endEpochMillis)
-                    }
-                },
-        )
-    }
+internal class DrawnLine private constructor(val line: EyesRulesOracle.Line, val tasks: List<TaskRun>, private val idle: List<Span>) {
+    class TaskRun(val title: String, val span: Span, val taskId: String, val byUser: Boolean)
+
+    fun breaksOf(kind: Kind): List<Span> = line.breaks.filter { it.kind == kind && it.span.end > line.now }.map { it.span }
+    val breaks20 get() = breaksOf(Kind.B20)
+    val breaks5 get() = breaksOf(Kind.B5)
+    val breaks15 get() = breaksOf(Kind.B15)
+    val sleeps get() = line.sleeps
+    val beforeBeds get() = line.beforeBeds
+
+    /** The constraints, and the first goal where it leaves no choice: "inactivity" only where no task may run. */
+    fun check(): List<EyesRulesOracle.Violation> =
+        (EyesRulesOracle.check(line) + idle.map { EyesRulesOracle.Violation("inactivity where a task may run", it.start) }).sortedBy { it.at }
+
+    fun report(violations: List<EyesRulesOracle.Violation>): String =
+        if (violations.isEmpty()) "  every rule kept"
+        else violations.groupBy { it.rule }.entries.joinToString("\n") { (rule, l) -> "  ${l.size} × $rule: ${l.take(4).joinToString { clock(it.at) }}" }
 
     /** One line per element drawn, for reading a violation against what is around it. */
-    fun dump(line: DefaultRulesOracle.Line, from: Long, to: Long): String {
+    fun dump(from: Long, to: Long): String {
         val rows = ArrayList<Pair<Long, String>>()
-        fun add(name: String, l: List<Span>) = l.filter { it.end > from && it.start < to }.forEach { rows += it.start to "${DefaultRulesOracle.clock(it.start)}..${DefaultRulesOracle.clock(it.end)}  $name" }
-        add("20s break", line.breaks20); add("5min break", line.breaks5); add("15min break", line.breaks15)
-        add("no screen period", line.noScreenPeriods); add("sleep", line.sleeps); add("1h before bed", line.beforeBeds)
-        add("task", line.tasks.map { it.span })
+        fun add(name: String, l: List<Span>) = l.filter { it.end > from && it.start < to }.forEach { rows += it.start to "${clock(it.start)}..${clock(it.end)}  $name" }
+        for (kind in Kind.entries) add(kind.label, line.breaks.filter { it.kind == kind }.map { it.span })
+        add("rest", line.resting); add("sleep", line.sleeps); add("1h before bed", line.beforeBeds)
+        add("task", tasks.map { it.span })
         return rows.sortedBy { it.first }.joinToString("\n") { "    " + it.second }
+    }
+
+    companion object {
+        var zone: java.time.ZoneId = java.time.ZoneId.systemDefault()
+        private val format = java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
+        fun clock(millis: Long): String = java.time.Instant.ofEpochMilli(millis).atZone(zone).format(format)
+
+        private val kinds = mapOf(DynamicPeriods.LABEL_20S to Kind.B20, DynamicPeriods.LABEL_5MIN to Kind.B5, DynamicPeriods.LABEL_15MIN to Kind.B15)
+
+        fun of(state: SchedulerState, now: Long, until: Long, tz: TimeZone, frozen: FrozenScreenBreaks? = null): DrawnLine {
+            val env = SchedulerDomain.breakEnvironment(state, now, until, tz, frozen = frozen)
+            val panels = SchedulerDomain.screenBreakPanels(state.screenBreaks, now, until, env.periods, DynamicPeriods.MODE_AT_SCREEN, env.frozen)
+            val ahead = panels.filter { it.endEpochMillis > now }.mapNotNull { p ->
+                kinds.entries.firstOrNull { DynamicPeriods.breakKind(it.key) == p.periodKind }?.let { Break(it.value, Span(p.startEpochMillis, p.endEpochMillis)) }
+            }
+            val machine = frozen?.machine
+            val behind = machine?.lived.orEmpty().map { Break(kinds.getValue(it.label), Span(it.startMillis, it.endMillis)) }
+                .filter { b -> b.span.end <= now || ahead.none { it.kind == b.kind && it.span.start == b.span.start } }
+            fun periodsOf(vararg of: String) = EyesRulesOracle.merge(env.periods.filter { it.kind in of && it.startMillis < until }.map { Span(it.startMillis, it.endMillis) })
+            // The breaks the user placed: theirs, and breaks to the rules.
+            val usersBreaks = kinds.flatMap { (label, kind) ->
+                env.periods.filter { it.kind == DynamicPeriods.breakKind(label) && it.startMillis < until }.map { Break(kind, Span(it.startMillis, it.endMillis)) }
+            }.filter { b -> (ahead + behind).none { it.kind == b.kind && it.span.start == b.span.start } }
+            val planTasks = SchedulerDomain.planTasksOf(state, now).associateBy { it.id }
+            fun may(id: org.example.project.scheduler.model.TaskId, kind: String) = PeriodKinds.resilienceFor(planTasks[id]?.resilience ?: emptyMap(), kind, id) > 0.0
+            // The plan as the calendar draws it (`displayWorkPlanPanels`), every occurrence of a repeating block included.
+            val drawn = SchedulerDomain.atLine(
+                PanelRepeats.expand(state.panels, now - SchedulerDomain.DYNAMIC_PLACEMENT_LOOKBACK_MILLIS, until, tz), panels, now, state.screenBreaks, state.tasks,
+            ).filter { it.taskId != null && !it.chore && !it.isRestrictivePeriod && !it.screenBreak && it.endEpochMillis > now && it.startEpochMillis < until }
+            val refused = ArrayList<Pair<String, Span>>()
+            for (p in drawn.filter(SchedulerDomain::isUsersEdit)) {
+                val id = p.taskId!!
+                val span = Span(p.startEpochMillis, p.endEpochMillis)
+                val eyes = !may(id, PeriodKinds.NO_SCREEN)
+                for ((label, kind) in kinds) if (eyes || !may(id, DynamicPeriods.breakKind(label))) refused += kind.label to span
+                if (eyes || !may(id, PeriodKinds.BEFORE_BED)) refused += "1h before bed" to span
+            }
+            for (p in state.panels.filter { it.isRestrictivePeriod && SchedulerDomain.isUsersEdit(it) }) {
+                val kind = PeriodKinds.refusedPeriodOf(p.restrictiveKind) ?: continue
+                val span = Span(p.startEpochMillis, p.endEpochMillis)
+                val names = when (kind) {
+                    PeriodKinds.BEFORE_BED -> listOf("1h before bed")
+                    // ("no screen" is what the app's rests carry: where the user removed it, none of them is laid)
+                    PeriodKinds.NO_SCREEN -> kinds.values.map { it.label } + "1h before bed"
+                    else -> kinds.entries.filter { DynamicPeriods.breakKind(it.key) == kind }.map { it.value.label }
+                }
+                names.forEach { refused += it to span }
+            }
+            val sleeps = periodsOf(PeriodKinds.SLEEP)
+            val beds = periodsOf(PeriodKinds.BEFORE_BED)
+            val line = EyesRulesOracle.Line(
+                now = now, until = until, breaks = behind + ahead + usersBreaks, sleeps = sleeps, beforeBeds = beds,
+                actions = machine?.actions.orEmpty(),
+                resting = EyesRulesOracle.merge(
+                    env.periods.filter { PeriodKinds.coversNoScreen(it.kind) && it.kind != PeriodKinds.SLEEP && it.kind != PeriodKinds.BEFORE_BED && kinds.keys.none { l -> DynamicPeriods.breakKind(l) == it.kind } }
+                        .map { Span(it.startMillis, it.endMillis) },
+                ),
+                refused = refused,
+                eyeTasks = drawn.filter { !may(it.taskId!!, PeriodKinds.NO_SCREEN) }.map { it.title to Span(it.startEpochMillis, it.endEpochMillis) },
+            )
+            val tasks = drawn.map { TaskRun(it.title, Span(it.startEpochMillis, it.endEpochMillis), it.taskId!!.value, SchedulerDomain.isUsersEdit(it)) }
+            // Where a task may run and none does, as far as the plan reaches.
+            val planEnd = tasks.maxOfOrNull { it.span.end } ?: now
+            val taken = EyesRulesOracle.merge(
+                tasks.map { it.span } + sleeps + beds + line.resting + line.breaks.map { it.span } +
+                    env.periods.filter { p -> planTasks.keys.none { may(it, p.kind) } }.map { Span(it.startMillis, it.endMillis) },
+            )
+            val idle = ArrayList<Span>()
+            var at = now
+            if (planTasks.isNotEmpty() && state.automaticSchedule) {
+                for (s in taken) {
+                    if (s.start > at + EyesRulesOracle.TOLERANCE && at < planEnd) idle += Span(at, minOf(s.start, planEnd))
+                    at = maxOf(at, s.end)
+                }
+            }
+            return DrawnLine(line, tasks, idle)
+        }
     }
 }

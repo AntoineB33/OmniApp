@@ -11,9 +11,8 @@ package org.example.project.scheduler.persistence
  * and the §9 record bank have no other source for it, and a restart that forgot it left the calendar with
  * no record of a stretch the `t_p` mode had been 3 for.
  *
- * LOCAL-ONLY — never synced, never a History Unit. The ACCOUNT's away history is the server's
- * (`device_away` / `away_spans`, read by `SchedulerEngine.awaySpansFor`); this is this DEVICE's own layer,
- * which is per device kind and says nothing about a peer.
+ * LOCAL-ONLY — never synced, never a History Unit. **Written by no build since 2026-12-12**: the button became "Ping this
+ * time", a point and nothing more. What an older build kept is still drawn over the past it says it for.
  */
 data class DeclaredAwaySpanRecord(
     val startMillis: Long,

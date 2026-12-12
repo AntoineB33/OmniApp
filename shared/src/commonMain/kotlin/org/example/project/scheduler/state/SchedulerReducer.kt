@@ -134,58 +134,8 @@ object SchedulerReducer {
     var planAbandoned: (Long) -> Boolean = { false }
 
     /**
-     * The device's live ongoing/held pause ([SchedulerDomain.liveRestGap]), folded into screen-break
-     * placement by every [SchedulerDomain.fillSchedule] call site via
-     * [SchedulerDomain.liveRestPeriod] — so the placed screen-break grid moves with a pause the
-     * derives haven't banked yet instead of letting the now-line cross a stale slot (spurious cue). The
-     * engine injects a live provider over its inactiveSince/activeSince flows; defaults to `{ null }`
-     * (production shells without an engine / tests) = no live period. Nothing is stored: the screen-break
-     * configuration is never written here, and the pause reaches the bars as the period it is.
-     */
-    var liveRestGap: () -> SchedulerDomain.LiveRest? = { null }
-
-    /**
-     * PRD §9/§12: the stretches the DEVICES say nobody was at a screen for — both calendar layers' OS
-     * lock/standby evidence intersected ([SchedulerDomain.observedNoScreenRegions]). An on-screen task banks
-     * NO record inside one: §9's rule is that the app must not assume the work happened.
-     *
-     * Injected rather than read here because `deviceLockedIntervals` is a platform call (a process launch on
-     * Windows) and this reducer is pure; the engine owns the scan and its cadence. Defaults to `{ emptyList() }`
-     * (no engine / tests) — which is exactly the behaviour before this seam existed.
-     *
-     * This is the SECOND source of no-screen ranges, not a replacement: the user's hand-drawn "No screen"
-     * panels are unioned in at each banking site. They were once the ONLY source, and since the sole producer
-     * of such a panel is the §8 contextual-menu action, the rule never fired at all on an account where the
-     * user had never drawn one — the app banked 43 h of "work" straight through a machine the OS reported
-     * asleep (account 3, 2026-08-24). Do not narrow this back to panels.
-     */
-    var noScreenEvidence: () -> List<TaskTimeRange> = { emptyList() }
-
-    /**
-     * Anomaly 2026-10-08 ("why in the calendar there are hours of inactivity before the now line?"): **the past the
-     * line crossed AT A SCREEN** — where this device's OS log knows it was unlocked, less the stretches the user
-     * declared themselves away for. A period a RULE laid that is or carries "no screen" (the sleep schedule's window,
-     * the hour before bed) gave way to the line there (`scheduler.md` § *A mode-1 line retracts*), so it is no
-     * "no screen" stretch for the record bank either ([noScreenRangesFor], through
-     * [SchedulerDomain.retractOverAtScreenPast] — the reading the calendar draws the Sleep band by).
-     *
-     * Without it the bank read the stored window whole: every evening the user worked past bedtime, the plan laid
-     * task panels at the line (the fill knows the window retracts), the calendar drew the Sleep band cut back — and
-     * the bank refused all of that work, so nothing was recorded and the past stood empty behind the line. Injected
-     * for the reason [noScreenEvidence] is; empty (no engine, tests, a scan that failed) is the behaviour before.
-     */
-    var atScreenEvidence: () -> List<TaskTimeRange> = { emptyList() }
-
-    /**
-     * `side-dev/README.md` § *$t_p$ 3 modes*: **which mode the now-line is in** — mode 1 while any device of
-     * the account is unlocked, mode 2 otherwise. Read by every [SchedulerDomain.fillSchedule] call site here,
-     * and by nothing else: it decides where the three dynamic periods sit relative to the line.
-     *
-     * Injected for the same reason [liveRestGap] is — the answer comes from the platform lock signal and the
-     * account's active sessions, which the engine owns and this reducer must stay pure of
-     * ([SchedulerDomain.anyDeviceUnlockedAt] is the whole of the rule). The default is mode 1: a shell with no
-     * device signal at all (tests, a headless host) should assume somebody is at a screen, which is the
-     * behaviour before this seam existed.
+     * **The mode the devices report** ([DynamicPeriods.MODE_AT_SCREEN] …), which the engine owns. No default rule reads it;
+     * the user's own rules may.
      */
     var tpMode: () -> Int = { DynamicPeriods.MODE_AT_SCREEN }
 
@@ -237,9 +187,6 @@ object SchedulerReducer {
     fun releaseEngineSeams(owner: Any? = null) {
         if (owner != null && owner !== engineSeamsOwner) return
         engineSeamsOwner = null
-        noScreenEvidence = { emptyList() }
-        atScreenEvidence = { emptyList() }
-        liveRestGap = { null }
         tpMode = { DynamicPeriods.MODE_AT_SCREEN }
         frozenScreenBreaks = { null }
         scheduleHorizonEndMillis = { it + 2 * SchedulerDomain.SCHEDULE_GOAL_FLOOR_MILLIS }
@@ -778,9 +725,8 @@ object SchedulerReducer {
                 }
             is SchedulerIntent.PublishPlanStep -> reducePublishPlanStep(state, intent)
             is SchedulerIntent.AdoptScheduleRules -> reduceAdoptScheduleRules(state, intent)
-            is SchedulerIntent.SwitchTpMode -> reduceSwitchTpMode(state, intent.nowMillis, intent.untilMillis)
             is SchedulerIntent.AdvanceSchedule ->
-                commitRecordChanges(state, advanceSchedule(state, intent.nowMillis, noScreenEvidence()))
+                commitRecordChanges(state, advanceSchedule(state, intent.nowMillis))
             is SchedulerIntent.ForceTaskSwitch -> reduceForceTaskSwitch(state, intent.nowMillis, intent.rules)
             is SchedulerIntent.ForceTaskStart -> reduceForceTaskStart(state, intent.taskId)
             is SchedulerIntent.SetSoundVolume -> {
@@ -793,9 +739,6 @@ object SchedulerReducer {
                 settingsUnit(state, if (intent.enabled) "Auto schedule on" else "Auto schedule off") {
                     if (it.automaticSchedule == intent.enabled) it else it.copy(automaticSchedule = intent.enabled)
                 }
-            is SchedulerIntent.RecordAtScreenCrossing ->
-                intent.accountPauses?.let { SchedulerDomain.atScreenCrossingsOfAccount(state, intent.fromMillis, intent.untilMillis, it) }
-                    ?: SchedulerDomain.withAtScreenCrossing(state, intent.fromMillis, intent.untilMillis)
             is SchedulerIntent.SetMinimumTimeWeight ->
                 minimumTimeWeightOf(intent.weight).let { weight ->
                     settingsUnit(state, "Minimum time weight", coalesceKey = "setting/minimum-time-weight") {
@@ -884,16 +827,6 @@ object SchedulerReducer {
                     reduceSetSleepMode(it, intent.sleepingUntilMillis)
                 }
             is SchedulerIntent.MaterializePastSleep -> materializePastSleep(state, intent.ranges)
-            is SchedulerIntent.ReportDeviceSleep ->
-                commitRecordChanges(
-                    state,
-                    reduceReportDeviceSleep(
-                        state,
-                        intent.sleepStartEpochMillis,
-                        intent.sleepEndEpochMillis,
-                        noScreenEvidence(),
-                    ),
-                )
             is SchedulerIntent.AddTaskPanel -> reduceAddTaskPanel(state, intent)
             is SchedulerIntent.AddCalendarElements -> reduceAddCalendarElements(state, intent.drafts)
             is SchedulerIntent.AddRestrictivePeriod -> reduceAddRestrictivePeriod(state, intent)
@@ -4040,7 +3973,7 @@ object SchedulerReducer {
         // stop before the advance rather than at the first checkpoint inside the search.
         if (abandoned(generation)) throw PlanAbandoned()
         if (instant) org.example.project.perf.InstantTrace.mark("reduce start")
-        val advanced = if (bank) commitRecordChanges(state, advanceSchedule(state, nowMillis, noScreenEvidence())) else state
+        val advanced = if (bank) commitRecordChanges(state, advanceSchedule(state, nowMillis)) else state
         if (instant) org.example.project.perf.InstantTrace.mark("banked")
         if (!advanced.automaticSchedule) return advanced
         val horizon = cappedHorizon(nowMillis, horizonCapMillis)
@@ -4050,15 +3983,11 @@ object SchedulerReducer {
         var idle: List<TaskTimeRange> = emptyList()
         var search: SearchReport? = null
         var score: Double? = null
-        val liveRest = liveRestGap()
-        val evidence = noScreenEvidence()
         val frozen = frozenScreenBreaks()
         val filled =
             SchedulerDomain.fillSchedule(
                 advanced,
                 nowMillis,
-                liveRest = liveRest,
-                noScreenEvidence = evidence,
                 frozenBreaks = frozen,
                 tpMode = mode,
                 horizonMillis = horizon,
@@ -4077,12 +4006,12 @@ object SchedulerReducer {
                 },
             )
         if (instant) org.example.project.perf.InstantTrace.mark("fill done")
-        val result = withPlan(advanced, filled, cycle, idle, nowMillis, bigRunOwed = kind == SchedulerRunEntry.Kind.ModeSwitch)
+        val result = withPlan(advanced, filled, cycle, idle, nowMillis)
         if (instant) org.example.project.perf.InstantTrace.mark("withPlan done")
         // A run on a HELD input (a negative generation, `SchedulerEngine.planHeld`) is nobody's set of rules yet.
         if (generation >= 0L) {
             recordRun(kind, nowMillis, mode, horizon, result, rules, search, score)
-            publishScript(result, nowMillis, mode, horizon, instant, liveRest, evidence, frozen)
+            publishScript(result, nowMillis, mode, horizon, instant, frozen)
         }
         return result
     }
@@ -4097,8 +4026,6 @@ object SchedulerReducer {
         mode: Int,
         horizonMillis: Long,
         instant: Boolean,
-        liveRest: SchedulerDomain.LiveRest?,
-        evidence: List<TaskTimeRange>,
         frozen: org.example.project.scheduler.domain.FrozenScreenBreaks?,
     ) {
         publishGeneratedScript(
@@ -4106,15 +4033,11 @@ object SchedulerReducer {
                 val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
                 val until = maxOf(
                     horizonMillis,
-                    result.panels.asSequence().filter { SchedulerDomain.isPlanRun(it) || SchedulerDomain.isLineBranch(it) }.maxOfOrNull { it.endEpochMillis } ?: nowMillis,
+                    result.panels.asSequence().filter { SchedulerDomain.isPlanRun(it) }.maxOfOrNull { it.endEpochMillis } ?: nowMillis,
                 )
                 val origin = org.example.project.scheduler.domain.ScriptOfPlan.originOf(nowMillis, tz)
-                val env = SchedulerDomain.breakEnvironment(result, nowMillis, until, tz, liveRest, evidence, mode, frozen)
-                val planned = SchedulerDomain.breaksTheLineWillMeet(result.screenBreaks, nowMillis, until, env.periods, mode, env.frozen)
-                val machine = SchedulerDomain.breakMachineAt(result.screenBreaks, env.frozen, nowMillis, env.periods, mode)
-                val breaks = planned + org.example.project.scheduler.domain.ScriptOfPlan.heldBreaks(
-                    machine, org.example.project.scheduler.domain.BreakMachine.chainsOf(env.periods), SchedulerDomain.dynamicPeriodSpecs(result.screenBreaks, env.periods), nowMillis, planned,
-                )
+                val env = SchedulerDomain.breakEnvironment(result, nowMillis, until, tz, mode, frozen)
+                val breaks = SchedulerDomain.breaksTheLineWillMeet(result.screenBreaks, nowMillis, until, env.periods, mode, env.frozen)
                 org.example.project.scheduler.domain.GeneratedScript.Built(
                     origin,
                     org.example.project.scheduler.domain.ScriptOfPlan.header(result, instant, nowMillis, mode, origin, until, tz),
@@ -4151,7 +4074,7 @@ object SchedulerReducer {
      */
     private fun reduceAdoptScheduleRules(state: SchedulerState, intent: SchedulerIntent.AdoptScheduleRules): SchedulerState {
         val nowMillis = intent.nowMillis
-        val advanced = commitRecordChanges(state, advanceSchedule(state, nowMillis, noScreenEvidence()))
+        val advanced = commitRecordChanges(state, advanceSchedule(state, nowMillis))
         if (!advanced.automaticSchedule) return advanced
         val horizon = maxOf(intent.horizonMillis, nowMillis)
         val mode = tpMode()
@@ -4162,8 +4085,6 @@ object SchedulerReducer {
             SchedulerDomain.fillSchedule(
                 advanced,
                 nowMillis,
-                liveRest = liveRestGap(),
-                noScreenEvidence = noScreenEvidence(),
                 frozenBreaks = frozenScreenBreaks(),
                 tpMode = mode,
                 horizonMillis = horizon,
@@ -4179,7 +4100,7 @@ object SchedulerReducer {
             )
         val result = withPlan(advanced, filled, cycle, idle, nowMillis)
         recordRun(SchedulerRunEntry.Kind.Adopted, nowMillis, mode, horizon, result, rules)
-        publishScript(result, nowMillis, mode, horizon, instant = false, liveRestGap(), noScreenEvidence(), frozenScreenBreaks())
+        publishScript(result, nowMillis, mode, horizon, instant = false, frozenScreenBreaks())
         return result
     }
 
@@ -4209,38 +4130,6 @@ object SchedulerReducer {
         )
     }
 
-    /**
-     * ([SchedulerIntent.SwitchTpMode],
-     * user rule 2026-11-18: *"The schedule must take all the infinite branches (e.g.: if mode 1 at [t0, t1] then ... else
-     * ...)"*): the line has moved into the other mode CLASS, so **the rules' answer for every path of modes the plan was
-     * not made for is laid from the line: the instant schedule's policy** (`InstantSchedule`, the score's own policy
-     * rolled by parts, nothing searched) under the mode the line is now in, out to where the plan already reached.
-     *
-     * A set of rules is *"definitive up to x when every next script of the same run gives the same resulting line for
-     * the chip's positions before x, whatever the modes"*: the modes switch at any instant, so the answer for every one
-     * of those infinitely many paths cannot be a list of plans — it is a POLICY, a function of the line as it was
-     * served up to the switch and of the mode at it. The searched plan answers the path it was made for; the policy
-     * answers every other, the same on every device (no wall time, no search), legal by construction (it obeys the
-     * constraints at each instant it decides). Until 2026-11-18 the plan for the other class was found beside every plan
-     * (`otherModePlan`, for a path in ONE mode class from the line on, at ~twice a plan's cost) and laid here, a search
-     * from the line answering where it was no legal continuation — the time-dependent answer the definitive clause
-     * forbids.
-     */
-    private fun reduceSwitchTpMode(state: SchedulerState, nowMillis: Long, untilMillis: Long? = null): SchedulerState {
-        return reduceRefreshSchedule(
-            state,
-            nowMillis,
-            // As far as the plan's own runs reach (the engine's extension front), never the chain of panels from the
-            // line, which the first stretch nobody may run in ends.
-            horizonCapMillis =
-                maxOf(
-                    untilMillis ?: state.panels.asSequence().filter { SchedulerDomain.isPlanRun(it) }.maxOfOrNull { it.endEpochMillis } ?: nowMillis,
-                    nowMillis + SchedulerDomain.FIRST_DEFINITIVE_MILLIS,
-                ),
-            instant = true,
-            kind = SchedulerRunEntry.Kind.ModeSwitch,
-        )
-    }
 
     /**
      * PRD §6/§9: hand one run of the scheduler to [recordSchedulerRun] — the History window's
@@ -4445,9 +4334,7 @@ object SchedulerReducer {
         line: SchedulerIntent.PlanLine? = null,
     ): SchedulerState {
         if (abandoned(generation)) throw PlanAbandoned()
-        // A run's snapshot reads the line as it was when the run took it, not the seams as they read now.
-        val evidence = line?.noScreenEvidence ?: noScreenEvidence()
-        val advanced = commitRecordChanges(state, advanceSchedule(state, nowMillis, evidence))
+        val advanced = commitRecordChanges(state, advanceSchedule(state, nowMillis))
         if (!advanced.automaticSchedule) return advanced
         val materializedUntil = SchedulerDomain.firstFreeMoment(advanced.panels, nowMillis)
         val horizon = cappedHorizon(nowMillis, horizonCapMillis)
@@ -4461,8 +4348,6 @@ object SchedulerReducer {
             SchedulerDomain.fillSchedule(
                 advanced,
                 nowMillis,
-                liveRest = if (line != null) line.liveRest else liveRestGap(),
-                noScreenEvidence = evidence,
                 frozenBreaks = if (line != null) line.frozenBreaks else frozenScreenBreaks(),
                 tpMode = mode,
                 horizonMillis = horizon,
@@ -4485,7 +4370,7 @@ object SchedulerReducer {
         val result = extended
         if (generation >= 0L) {
             recordRun(SchedulerRunEntry.Kind.Extension, nowMillis, mode, horizon, result, rules, search, score)
-            publishScript(result, nowMillis, mode, horizon, instant = false, if (line != null) line.liveRest else liveRestGap(), evidence, if (line != null) line.frozenBreaks else frozenScreenBreaks())
+            publishScript(result, nowMillis, mode, horizon, instant = false, if (line != null) line.frozenBreaks else frozenScreenBreaks())
         }
         return result
     }
@@ -5854,6 +5739,20 @@ private fun applySetPriorityWeight(
     return state.copy(cells = state.cells + (cellId to cell.copy(priorityWeights = weights)))
 }
 
+/** The look-aways the app conducted and recorded ([TaskPanel.conductedBreak]) — breaks every record banking cuts out. */
+private fun conductedBreaksOf(state: SchedulerState): List<TaskPanel> = state.panels.filter { it.conductedBreak }
+
+/**
+ * PRD §9/§12: every stretch an on-screen task must NOT bank a record over: what the user DREW
+ * ([SchedulerDomain.assertedNoScreenRanges]: a period that is or carries "No screen", or a computer-layer period
+ * overlapping a phone-layer one). A device locked takes nothing out of a record: it is only shown (2026-12-12).
+ */
+private fun noScreenRangesFor(
+    state: SchedulerState,
+): List<TaskTimeRange> {
+    return SchedulerDomain.mergeOccupied(SchedulerDomain.assertedNoScreenRanges(state.panels, state.periodKindConfig))
+}
+
 /**
  * PRD §9 the frequent tick: advance the schedule to [nowMillis] without refilling. Any non-pinned
  * auto panel that has fully elapsed (`end ≤ now`) is recorded as a completed period and dropped; the
@@ -5862,42 +5761,15 @@ private fun applySetPriorityWeight(
  * non-undoable side effect; it returns the same instance when nothing changed. Future panels are left
  * untouched (the §9 refill, [reduceRefreshSchedule], regenerates them).
  */
-/**
- * PRD §9/§12: every stretch an on-screen task must NOT bank a record over — what the user DREW
- * ([SchedulerDomain.assertedNoScreenRanges]: a period that is or carries "No screen", or a computer-layer
- * period overlapping a phone-layer one) UNIONED with what the devices observed ([SchedulerReducer.noScreenEvidence]).
- *
- * Both halves are needed and neither is redundant. The panels are an assertion the user made and hold whatever
- * any history says; the evidence is the OS's own lock/standby record, which is the only half that fires on an
- * account where nobody ever drew a panel — the case that let 43 h of "work" bank straight through a sleeping
- * machine before this union existed.
- */
-/** The look-aways the app conducted and recorded ([TaskPanel.conductedBreak]) — breaks every record banking cuts out. */
-private fun conductedBreaksOf(state: SchedulerState): List<TaskPanel> = state.panels.filter { it.conductedBreak }
-
-private fun noScreenRangesFor(
-    state: SchedulerState,
-    noScreenEvidence: List<TaskTimeRange>,
-): List<TaskTimeRange> {
-    // The periods a rule laid are read as the line left them: given up where it crossed them at a screen
-    // ([SchedulerReducer.atScreenEvidence]). The user's own drawn periods, and the evidence, hold as they are.
-    val panels =
-        SchedulerDomain.retractOverAtScreenPast(state.panels, SchedulerReducer.atScreenEvidence(), state.periodKindConfig)
-    val drawn = SchedulerDomain.assertedNoScreenRanges(panels, state.periodKindConfig)
-    if (drawn.isEmpty() && noScreenEvidence.isEmpty()) return emptyList()
-    return SchedulerDomain.mergeOccupied(drawn + noScreenEvidence)
-}
-
 private fun advanceSchedule(
     state: SchedulerState,
     nowMillis: Long,
-    noScreenEvidence: List<TaskTimeRange>,
 ): SchedulerState {
     var tasks = state.tasks
     // PRD §9/§12: an elapsed span covered by a no-screen period banks NO record for an on-screen task —
     // the app must not assume the on-screen work happened, so the period reads as past inactivity (the
     // no-screen panel stays on the calendar; the task is still owed that work).
-    val noScreenRanges = noScreenRangesFor(state, noScreenEvidence)
+    val noScreenRanges = noScreenRangesFor(state)
     val conducted = conductedBreaksOf(state)
     // PRD §7 "Switch task": the standing refusal is SPENT as soon as some other task's work is actually
     // banked past the instant it was made — that is what "the plan started something else" means, and it is
@@ -6116,37 +5988,6 @@ private fun appendRecordMap(
     if (taskId == null || endMillis <= startMillis) return tasks
     val task = tasks[taskId] ?: return tasks
     return tasks + (taskId to task.copy(record = task.record + TaskTimeRange(startMillis, endMillis)))
-}
-
-/**
- * PRD §12 Device sleep: cut the in-progress auto panel covering [sleepStart] there. The pre-sleep
- * stretch `[panel.start, sleepStart]` was real work → record it; the sleep window itself is left as a
- * hole (no record). All non-pinned auto panels (the cut one plus any tentative future ones) are
- * dropped so the wake-time [reduceRefreshSchedule] starts a fresh schedule after the sleep. Pinned and
- * user-authored panels are untouched.
- *
- * PRD §15: a device sleep is the user taking a pause, and that is all it has to be — the recurrence bars read
- * the rest stretch straight off the timeline, so nothing is recorded into the screen-break configuration.
- */
-private fun reduceReportDeviceSleep(
-    state: SchedulerState,
-    sleepStart: Long,
-    sleepEnd: Long,
-    noScreenEvidence: List<TaskTimeRange>,
-): SchedulerState {
-    val base = state
-    val current =
-        base.panels.firstOrNull {
-            it.auto && !it.pinned &&
-                it.startEpochMillis <= sleepStart && sleepStart < it.endEpochMillis
-        } ?: return base
-    val noScreenRanges = noScreenRangesFor(base, noScreenEvidence)
-    val tasks =
-        appendRecordOutsideNoScreen(
-            base.tasks, noScreenRanges, current.taskId, current.startEpochMillis, sleepStart, conductedBreaksOf(base),
-        )
-    val remaining = base.panels.filter { it.pinned || !it.auto }
-    return base.copy(tasks = tasks, panels = remaining)
 }
 
 private fun applySetTaskMinimumTime(

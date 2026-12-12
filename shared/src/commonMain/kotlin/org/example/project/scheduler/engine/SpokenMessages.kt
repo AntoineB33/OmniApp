@@ -3,23 +3,15 @@ package org.example.project.scheduler.engine
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.platform.GlobalShortcut
 
-/**
- * What a chord's WRITTEN receipt says it did: the shortcut's action, except where the press flips a state and
- * the receipt can say which way — "I'm away" or "I'm back" rather than "I'm away / I'm back". [awayBefore] is the
- * state the press is about to flip (the receipt is raised before the action runs).
- */
-internal fun shortcutReceiptAction(shortcut: GlobalShortcut, awayBefore: Boolean): String =
-    when (shortcut) {
-        GlobalShortcut.ToggleAway -> if (awayBefore) "I'm back" else "I'm away"
-        else -> shortcut.action
-    }
+/** What a chord's WRITTEN receipt says it did: the shortcut's action. */
+internal fun shortcutReceiptAction(shortcut: GlobalShortcut): String = shortcut.action
 
 /**
  * PRD §11/§15: **what a notification SAYS**, where that is not what it shows.
  *
  * A notification is written to be read at leisure — a chord, a task's path, a list of step deadlines — and
  * heard once, in passing, while the user is doing something else. So the spoken half is its own short sentence
- * saying what just happened or what to do ("I'm away", "Current task: Write the report"), never the written text
+ * saying what just happened or what to do ("Ping", "Current task: Write the report"), never the written text
  * read out. Every phrase the engine speaks for a notification is built here, so they are asked of one place and
  * pinned by `SpokenMessagesTest`. [SILENT] is the one answer that says nothing: the notification whose
  * consequence speaks for itself right after it.
@@ -30,12 +22,12 @@ internal object SpokenMessages {
 
     /**
      * The receipt of a system-wide chord, spoken as what the press does NOW — not the chord, which the user has
-     * just struck and does not need read back. [awayBefore] and [notificationsOnBefore] are the states the press
+     * just struck and does not need read back. [notificationsOnBefore] is the state the press
      * is about to flip (the receipt is raised before the action runs).
      */
-    fun shortcutReceipt(shortcut: GlobalShortcut, awayBefore: Boolean, notificationsOnBefore: Boolean): String =
+    fun shortcutReceipt(shortcut: GlobalShortcut, notificationsOnBefore: Boolean): String =
         when (shortcut) {
-            GlobalShortcut.ToggleAway -> if (awayBefore) "I'm back" else "I'm away"
+            GlobalShortcut.ToggleAway -> "Ping"
             // The look-away that follows speaks its own cue at once; a receipt before it would say it twice.
             GlobalShortcut.LookAwayNow -> SILENT
             GlobalShortcut.SwitchTask -> "Switching task"

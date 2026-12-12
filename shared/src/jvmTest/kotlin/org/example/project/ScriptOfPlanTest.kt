@@ -6,8 +6,7 @@ import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.model.TaskPanel
 import org.example.project.scheduler.ruleline.ChipIn
-import org.example.project.scheduler.ruleline.ChipBefore
-import org.example.project.scheduler.ruleline.ChipThrough
+import org.example.project.scheduler.ruleline.ChipOn
 import org.example.project.scheduler.ruleline.EditAction
 import org.example.project.scheduler.ruleline.Edited
 import org.example.project.scheduler.ruleline.RerunAction
@@ -20,9 +19,7 @@ import kotlin.test.assertTrue
 
 /**
  * `docs/scheduler/scheduler_requirements.md`: a rules generator *"produces a generated script"* — the script of a run
- * ([ScriptOfPlan]) is a `ruleline` [Script]: its placements, a run held at the line for a chip still at a screen, the
- * breaks held at the line (user, 2026-12-12: *"the user is still working on the screen when a 5min break is due, so the
- * script makes the 5min break at [now, now+5min]"*) and its reruns; and its text reads back into the same script.
+ * ([ScriptOfPlan]) is a `ruleline` [Script]: its placements and its reruns; and its text reads back into the same script.
  */
 class ScriptOfPlanTest {
     private val origin = 1_765_400_000_000L
@@ -39,7 +36,6 @@ class ScriptOfPlanTest {
             panels = listOf(
                 run("a", now, now + 30 * min),
                 run("b", now + 30 * min, now + 90 * min),
-                TaskPanel(SchedulerDomain.LINE_BRANCH_ID_PREFIX + "a/1", TaskId("a"), "Task a", now + 120 * min, now + 180 * min, auto = true),
             ),
         )
         return ScriptOfPlan.build(
@@ -51,24 +47,16 @@ class ScriptOfPlanTest {
     }
 
     @Test
-    fun a_run_s_script_places_its_runs_and_breaks_holds_the_line_branch_and_the_breaks_and_asks_for_reruns() {
+    fun a_run_s_script_places_its_runs_and_breaks_and_asks_for_reruns() {
         val s = script()
         val events = s.events
         val edits = events.filter { it.trigger is ChipIn && it.actions.single() is EditAction }.map { it.actions.single() as EditAction }
         val takes = edits.first()
         assertTrue(takes.ops.all { it.action == "take" } && takes.ops.map { it.kind }.containsAll(listOf("task:a", "task:b", ScriptOfPlan.BREAK_5MIN)), "it takes back first what an earlier script planned")
         assertEquals(listOf("task:a", "task:b", ScriptOfPlan.BREAK_5MIN), edits.drop(1).map { it.ops.single().kind })
-        val branch = events.single { it.trigger is ChipThrough }
-        assertEquals("1", (branch.trigger as ChipThrough).mode)
-        assertTrue((branch.actions.single() as EditAction).fromChip)
-        val held5 = events.filter { (it.trigger as? ChipBefore)?.kind == ScriptOfPlan.BREAK_5MIN }
-        assertEquals(setOf("1", "3"), held5.map { (it.trigger as ChipBefore).mode }.toSet(), "held at a screen, inside a 20s break too")
-        assertTrue(held5.all { e -> (e.actions.single() as EditAction).let { it.fromChip && it.ops.last().action == "put" } })
-        val held20 = events.single { (it.trigger as? ChipBefore)?.kind == ScriptOfPlan.BREAK_20S }
-        assertEquals("2", (held20.trigger as ChipBefore).mode)
         val reruns = events.filter { e -> e.actions.any { it is RerunAction } }
         assertTrue(reruns.any { it.trigger is Edited })
-        assertTrue(reruns.any { (it.trigger as? ChipIn)?.mode == "2" } && reruns.any { (it.trigger as? ChipIn)?.mode == "3" })
+        assertTrue(reruns.any { (it.trigger as? ChipOn)?.kind == ScriptOfPlan.USER_ACTION }, "the user acted in a break")
     }
 
     @Test

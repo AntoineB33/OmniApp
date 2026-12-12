@@ -2,14 +2,10 @@ package org.example.project.scheduler.domain
 
 /**
  * **the vocabulary of the three screen breaks**:
- * the three roles ([LABEL_20S], [LABEL_5MIN], [LABEL_15MIN]), the requirements' bars and stretch thresholds, the
- * `t_p` modes and the questions each mode answers ([lineIsCoveredAt]; which break is held at the line is [BreakMachine.State.drag]), and the kind each break is.
+ * the three roles ([LABEL_20S], [LABEL_5MIN], [LABEL_15MIN]), the requirements' cadences and rest length, the devices'
+ * modes, and the kind each break is.
  *
- * WHERE the breaks fall is the break machine's alone ([BreakMachine]): a forward state machine driven by the line.
- * The walk that used to live here re-derived the breaks from a day-quantized origin at every reading, and every rule
- * it grew to keep the past still (the drag "put down" at the first stretch the line was not at a screen for, the
- * chain that "outlasted" a break, the origin anchored on the banked front) was a patch for re-deriving the past with
- * the mode of now. The machine never re-derives: it moves forward, and what the line met is banked.
+ * WHERE the breaks fall is [EyeBreaks]'; the line is moved over them by [BreakMachine].
  */
 object DynamicPeriods {
 
@@ -49,78 +45,24 @@ object DynamicPeriods {
     private val DEFAULT_TASK_RESILIENCE: Map<String, Double> = mapOf(PeriodKinds.NO_SCREEN to 0.0)
 
     /**
-     * `t_p` mode 1: *"$t_p$ must not be covered by the period 'no on-screen task'"* — the user is at the
-     * screen, so a POSE the line reaches is pushed ahead of it and never happens until it is taken.
+     * The devices' modes. **No default rule reads one** (`default_scheduler_rules.md`, 2026-12-12): a device locked or
+     * unlocked places, holds and removes no break. They are shown, they decide whether a break is announced
+     * ([breaksAreNotifiedAt]), and the user's own mode rules may read them ([UserRules]).
      *
-     * A pose falling due here is held at the line ([BreakMachine.Event.Owed]) until the line leaves the screen. The 20 s
-     * look-away is not ([BreakMachine.State.drag] holds it only in mode 2): the line enters it and is in [MODE_ON_BREAK]
-     * for its twenty seconds ([BreakMachine.effectiveMode]), and it stays on the timeline behind the line.
+     * Mode 1: a device of the account is unlocked.
      */
     const val MODE_AT_SCREEN: Int = 1
 
-    /**
-     * `t_p` mode 2: *"Mode 2 & 3: $now line$ must be covered by the period 'no on-screen task'"* — no device
-     * of the account is unlocked, and nobody has pressed "I'm away".
-     *
-     * **Its PLACEMENT rule is mode 3's, verbatim.** The requirements state the two together in one clause, so
-     * a dynamic period may cover the line here exactly as it may there ([lineIsCoveredAt]): nothing is
-     * dragged, the line walks through a break and the break is then an ordinary fact of the frozen past. The
-     * gap between the last such period's end and the line is covered by a "no on-screen task" period
-     * ([awayCover]), filled with whatever tasks are resilient to that kind and left empty if none are.
-     *
-     * **What tells it from mode 3 is the CUE, and nothing else** ([breaksAreNotifiedAt]): every screen of the
-     * account is locked and nobody has declared a break, so a screen break that falls due here is placed and
-     * drawn but never announced — there is no one at a screen to announce it to, and no statement that the
-     * break is being taken. Mode 3 is the same silence plus that statement, and it is the one the server
-     * announces the end of a break from (`docs/PAUSE_CUE_DELIVERY.md`).
-     */
+    /** Mode 2: every device of the account is locked. */
     const val MODE_AWAY: Int = 2
 
-    /**
-     * `t_p` mode 3: *"Mode 2 & 3: $now line$ must be covered by the period 'no on-screen task'"*, and that is
-     * the WHOLE of the placement rule — the same one [MODE_AWAY] carries.
-     *
-     * It is mode 2 plus a statement by the user: no computer and no phone is unlocked **and** the "I'm away"
-     * button is on ([SchedulerDomain.tpMode]). The PLACEMENT is the same in both — a pose the line reaches is
-     * not dragged in either, it elapses under the line, becomes an ordinary fact of the frozen past, and
-     * re-anchors the bars off itself like any other rest. What the statement adds is the CUE
-     * ([breaksAreNotifiedAt]): mode 3 is the mode a break is announced in while every screen is locked, and
-     * the mode the server announces the END of a break from (`docs/PAUSE_CUE_DELIVERY.md`) — the app is not
-     * the one watching, its screen is off, so the server moves the line over the rules it was last given and
-     * pushes the phone a cue for the instant the break the line is inside finishes.
-     *
-     * A line at a screen that enters a 20 s look-away is in this mode for its twenty seconds
-     * ([BreakMachine.effectiveMode]) — *"When $now line$ enters a '20s screen break' restrictive period in mode
-     * 1, it gets in mode 3"*.
-     */
+    /** Mode 3: the line is in a screen break while a device is unlocked ([BreakMachine.effectiveMode]). */
     const val MODE_ON_BREAK: Int = 3
 
     /**
-     * **Is the line covered by "no on-screen task" in this mode?** — the ONE predicate the placement reads the
-     * mode through, true of mode 2 and mode 3 alike.
-     *
-     * states them in one clause — *"Mode 2 & 3: $now
-     * line$ must be covered by the period 'no on-screen task'"* — and a dynamic period's kind is
-     * [PeriodKinds.INACTIVITY], which covers "no on-screen task" a fortiori. So being covered and being coverable
-     * BY ONE OF THE THREE are not two questions: there was a second predicate here (`breaksAreTakenAt`, mode 3
-     * only) and it made mode 2 place the three somewhere mode 3 did not, which the requirements no longer say.
-     * The two modes differ over the CUE ([breaksAreNotifiedAt]) and over nothing else.
-     */
-    fun lineIsCoveredAt(mode: Int): Boolean = mode != MODE_AT_SCREEN
-
-    /**
-     * **Is a screen break ANNOUNCED in this mode?** — the whole of what tells mode 2 from mode 3, and the one
-     * place it is decided ([SchedulerDomain.cueCrossings] reads it).
-     *
-     * Mode 2 is every screen of the account locked with nobody having said they are taking a break: a break
-     * that falls due there is still placed, still drawn and still re-anchors the bars, but there is nobody at
-     * a screen to tell and no declaration that the break is being taken, so it is not announced. Mode 1 (the
-     * user is at the screen) and mode 3 (the user said they are away, and the server cues the phone) both
-     * announce.
-     *
-     * It is deliberately NOT a second reading of the lock — `SchedulerEngine.deviceUnlocked()` answers *may
-     * this device say anything*, per cue and per device; this answers *does the ACCOUNT's mode make this break
-     * an announced one*, which is a fact about the schedule and belongs with the placement.
+     * **Is a screen break ANNOUNCED in this mode?** With every device of the account locked there is nobody at a screen to
+     * tell. It is not a second reading of the lock: `SchedulerEngine.deviceUnlocked()` answers whether THIS device may say
+     * anything.
      */
     fun breaksAreNotifiedAt(mode: Int): Boolean = mode != MODE_AWAY
 

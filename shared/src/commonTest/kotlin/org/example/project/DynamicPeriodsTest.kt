@@ -124,16 +124,14 @@ class DynamicPeriodsTest {
     }
 
     @Test
-    fun a_hand_drawn_no_screen_period_ahead_holds_the_20s_break_to_its_end_and_is_an_i_of_both_poses() {
-        // A known no-screen period ahead is expected all-shut: the 20s break due inside it (at 20 min) waits for its end
-        // (*"verifies not ('all computer shut' and 'all phone shut')"*), and its 30 minutes are an i of both poses.
-        val quiet = RestrictivePeriod(NOW + 10 * MIN, NOW + 40 * MIN, PeriodKinds.INACTIVITY, "Inactivity")
-        val panels = place(periods = listOf(quiet))
-        assertEquals(40 * MIN, starts(panels, lookAway).minOrNull(), "the 20 s break comes where the period ends")
-        // That 20 s break is "no screen" too: the rest ends with it.
-        val rested = 40 * MIN + 20 * SEC
-        assertEquals(rested + HOUR, starts(panels, pose5).minOrNull())
-        assertEquals(rested + DynamicPeriods.BAR_15MIN_AFTER_LONG_MILLIS, starts(panels, pose15).minOrNull())
+    fun a_sleep_ahead_holds_no_break_and_the_poses_count_from_its_end() {
+        val nap = RestrictivePeriod(NOW + 10 * MIN, NOW + 40 * MIN, PeriodKinds.SLEEP, "Sleep")
+        val panels = place(periods = listOf(nap))
+        assertTrue(starts(panels, lookAway).none { it in 10 * MIN until 40 * MIN })
+        // (the 20s break owed at its end goes on with the rest)
+        val restEnd = 40 * MIN + 20_000L
+        assertEquals(restEnd + HOUR, starts(panels, pose5).minOrNull())
+        assertEquals(restEnd + DynamicPeriods.BAR_15MIN_AFTER_LONG_MILLIS, starts(panels, pose15).minOrNull())
     }
 
     // ----- one element type at a position -------------------------------------------------------
@@ -163,12 +161,11 @@ class DynamicPeriodsTest {
     // ----- the t_p modes, as the app reads them --------------------------------------------------
 
     @Test
-    fun mode_one_holds_a_pose_at_the_line() {
-        // The mode rules at the chip win: in mode 1 the chip has no "no screen", so a pose due there gives way — held at
-        // the line (`]line; line + d]`), never entered at a screen.
-        val (record, _) = walkLine(NOW, NOW + 70 * MIN)
-        assertTrue(record!!.breaks.none { it.label == DynamicPeriods.LABEL_5MIN && it.startMillis >= NOW }, "${record.breaks}")
-        assertTrue(BreakMachine.dragsOf(record.machine!!).any { it.label == DynamicPeriods.LABEL_5MIN }, "${record.machine}")
+    fun a_pose_is_entered_where_it_falls_whatever_the_mode() {
+        for (mode in listOf(DynamicPeriods.MODE_AT_SCREEN, DynamicPeriods.MODE_AWAY)) {
+            val (record, _) = walkLine(NOW, NOW + 70 * MIN, mode = mode)
+            assertEquals(listOf(NOW + HOUR), record!!.breaks.filter { it.label == DynamicPeriods.LABEL_5MIN && it.startMillis >= NOW }.map { it.startMillis })
+        }
     }
 
     @Test
@@ -251,11 +248,9 @@ class DynamicPeriodsTest {
         val unlocked = SchedulerDomain.anyDeviceUnlockedAt(emptyList(), null, null, NOW)
         assertTrue(unlocked, "no pause anywhere means somebody is at a screen")
         assertEquals(DynamicPeriods.MODE_AT_SCREEN, SchedulerDomain.tpMode(unlocked))
-        assertEquals(DynamicPeriods.MODE_AT_SCREEN, SchedulerDomain.tpMode(unlocked, awayDeclared = true))
         val locked = SchedulerDomain.anyDeviceUnlockedAt(emptyList(), NOW - 10 * MIN, null, NOW)
         assertTrue(!locked, "an ongoing pause covers the line, so no device is unlocked")
         assertEquals(DynamicPeriods.MODE_AWAY, SchedulerDomain.tpMode(locked))
-        assertEquals(DynamicPeriods.MODE_ON_BREAK, SchedulerDomain.tpMode(locked, awayDeclared = true))
         assertTrue(SchedulerDomain.anyDeviceUnlockedAt(emptyList(), NOW - 10 * MIN, NOW - MIN, NOW))
         val banked = listOf(TaskTimeRange(NOW - HOUR, NOW - 30 * MIN))
         assertTrue(SchedulerDomain.anyDeviceUnlockedAt(banked, null, null, NOW))
@@ -274,67 +269,6 @@ class DynamicPeriodsTest {
             SchedulerDomain.effectiveTpMode(record, DynamicPeriods.MODE_AT_SCREEN, NOW + 21 * MIN),
             "and back in mode 1 once it has left it",
         )
-    }
-
-    @Test
-    fun an_ongoing_pause_covers_the_line() {
-        val ongoing =
-            SchedulerDomain.liveRestPeriod(SchedulerDomain.LiveRest(TaskTimeRange(NOW - 10 * MIN, NOW), ongoing = true))
-        assertTrue(ongoing != null && ongoing.covers(NOW), "an ongoing pause covers the now-line")
-        val held =
-            SchedulerDomain.liveRestPeriod(SchedulerDomain.LiveRest(TaskTimeRange(NOW - 10 * MIN, NOW), ongoing = false))
-        assertTrue(held != null && !held.covers(NOW), "one the user has come back from does not")
-    }
-
-    // ----- what the DEVICES observed is a rest stretch too ---------------------------------------
-
-    @Test
-    fun a_pause_the_devices_observed_bars_the_5min_period_for_an_hour() {
-        // The reported anomaly (2026-08-29): both layers said "nobody unlocked" and a 5-minute pose was owed twelve
-        // minutes later. The rules (default_scheduler_rules.md): 15 minutes of continuous "no screen" is an i of the 5min
-        // break, an hour after it — so a 16-minute observed pause, with nothing else in the record, puts it there.
-        val restEnd = NOW - 10 * MIN
-        val observed = SchedulerDomain.observedNoScreenPeriods(listOf(TaskTimeRange(restEnd - 16 * MIN, restEnd)))
-        assertEquals(PeriodKinds.NO_SCREEN, observed.single().kind)
-        assertEquals(restEnd + HOUR - NOW, starts(place(periods = observed, frozen = null), pose5).minOrNull())
-        // A 13-minute one is no i: with nothing else in the record, there is no 5min break.
-        val short = SchedulerDomain.observedNoScreenPeriods(listOf(TaskTimeRange(restEnd - 13 * MIN, restEnd)))
-        assertEquals(null, starts(place(periods = short, frozen = null), pose5).minOrNull())
-    }
-
-    @Test
-    fun the_fill_is_handed_what_the_devices_observed() {
-        var state = SchedulerState.empty()
-        state = SchedulerReducer.reduce(state, SchedulerIntent.SetCellTitle(state.lists[state.rootListId]!!.cellIds[0], "Screen work"))
-        state = state.copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
-        fun poses(evidence: List<TaskTimeRange>) =
-            SchedulerDomain.fillSchedule(state, NOW, horizonMillis = NOW + 6 * HOUR, noScreenEvidence = evidence)
-                .filter { it.title == pose5 }.map { it.startEpochMillis }
-        assertEquals(null, poses(emptyList()).minOrNull(), "nothing to count from: no pose")
-        val restEnd = NOW - 5 * MIN
-        val observed = listOf(TaskTimeRange(restEnd - 16 * MIN, restEnd))
-        assertEquals(restEnd + HOUR, poses(observed).minOrNull(), "the fill counts the 5 min pose from a pause the devices observed")
-    }
-
-    @Test
-    fun the_placement_environment_is_assembled_in_one_place() {
-        val drawn =
-            TaskPanel(
-                id = "p1", taskId = null, title = "Inactivity",
-                startEpochMillis = NOW - 4 * HOUR, endEpochMillis = NOW - 3 * HOUR,
-                inactivity = true, periodKind = PeriodKinds.INACTIVITY,
-            )
-        val base =
-            SchedulerDomain.dynamicPeriodBase(
-                panels = listOf(drawn),
-                config = PeriodKindConfig.DEFAULT,
-                liveRest = SchedulerDomain.LiveRest(TaskTimeRange(NOW - 10 * MIN, NOW), ongoing = true),
-                noScreenEvidence = listOf(TaskTimeRange(NOW - 2 * HOUR, NOW - 90 * MIN)),
-            )
-        assertEquals(3, base.size, "one period per source, and none of the three dropped")
-        assertTrue(base.any { it.startMillis == NOW - 4 * HOUR }, "the panel the user drew")
-        assertTrue(base.any { it.covers(NOW) }, "the live pause, covering the line")
-        assertTrue(base.any { it.startMillis == NOW - 2 * HOUR && it.kind == PeriodKinds.NO_SCREEN }, "what the devices observed")
     }
 
     // ----- a break the app CONDUCTED is a dynamic period, and bars like one -----------------------

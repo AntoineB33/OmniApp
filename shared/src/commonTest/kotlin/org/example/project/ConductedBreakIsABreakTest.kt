@@ -29,7 +29,6 @@ class ConductedBreakIsABreakTest {
     @AfterTest
     fun resetSeams() {
         SchedulerReducer.frozenScreenBreaks = { null }
-        SchedulerReducer.noScreenEvidence = { emptyList() }
     }
 
     private fun withATask(): Pair<SchedulerState, org.example.project.scheduler.model.TaskId> {

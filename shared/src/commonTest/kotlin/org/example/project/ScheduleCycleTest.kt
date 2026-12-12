@@ -112,8 +112,9 @@ class ScheduleCycleTest {
         val horizon = NOW + 6 * DAY - HOUR
         // The same runs in the same order; a lag remembered over hours (2026-11-18) lets the search's reach nudge a few
         // boundaries (7 of 480 runs by up to two minutes, measured), so each is read to within three.
-        val d = autoRuns(direct.panels, horizon)
-        val e = autoRuns(extended.panels, horizon)
+        // (a sliver at a boundary between B and C, equal tasks, is either's)
+        val d = autoRuns(direct.panels, horizon).filter { it.third - it.second >= MIN }
+        val e = autoRuns(extended.panels, horizon).filter { it.third - it.second >= MIN }
         assertEquals(d.map { it.first }, e.map { it.first })
         for ((x, y) in d.zip(e)) {
             assertTrue(kotlin.math.abs(x.second - y.second) <= 3 * 60_000L && kotlin.math.abs(x.third - y.third) <= 3 * 60_000L, "$x vs $y")
@@ -200,7 +201,7 @@ class ScheduleCycleTest {
         val to = NOW + 30 * DAY
         val served = HashMap<TaskId, Long>()
         for (p in far.panels) {
-            if (!p.auto || p.taskId == null || SchedulerDomain.isLineBranch(p)) continue
+            if (!p.auto || p.taskId == null) continue
             val a = maxOf(from, p.startEpochMillis)
             val b = minOf(to, p.endEpochMillis)
             if (b > a) served[p.taskId!!] = (served[p.taskId!!] ?: 0L) + (b - a)
@@ -218,7 +219,7 @@ class ScheduleCycleTest {
                 metBy(s, NOW, far.panels.maxOf { it.endEpochMillis }, timeZone = UTC)
         assertTrue(
             far.panels.none { a ->
-                a.auto && !SchedulerDomain.isLineBranch(a) && a.startEpochMillis > NOW + HOUR &&
+                a.auto && a.startEpochMillis > NOW + HOUR &&
                     periods.any { it.startEpochMillis < a.endEpochMillis && it.endEpochMillis > a.startEpochMillis }
             },
             "the unrolled repetition runs nobody through a break or a night",

@@ -238,9 +238,7 @@ class NoScreenInactivityPanelTest {
         // …and the window before and after it still fills.
         assertTrue(drawn.any { it.startEpochMillis == NOW })
         assertTrue(drawn.any { it.startEpochMillis == NOW + 2 * HOUR })
-        // The rules (mode 1): a line reaching the period at a screen pushes it forward and stays on a task, so the
-        // rules name that task across the period.
-        assertTrue(panels.any { it.taskId == solo && overlapsPeriod(it) }, "the rules name the task the line is on")
+        assertTrue(panels.none { it.taskId == solo && overlapsPeriod(it) }, "nor planned there")
     }
 
     @Test
@@ -651,31 +649,6 @@ class NoScreenInactivityPanelTest {
         )
         val advanced = SchedulerReducer.reduce(s, SchedulerIntent.AdvanceSchedule(NOW))
         assertEquals(1, advanced.panels.count { it.inactivity })
-    }
-
-    @Test
-    fun device_sleep_cut_writes_no_inactivity_panel() {
-        val (s0, solo) = stateWithOneTask()
-        var s = SchedulerReducer.reduce(
-            s0,
-            SchedulerIntent.AddRestrictivePeriod(PeriodKinds.NO_SCREEN, NOW - 2 * HOUR, NOW - HOUR),
-        )
-        s = s.copy(
-            panels = s.panels + TaskPanel(
-                id = "auto/0",
-                taskId = solo,
-                title = "Solo",
-                startEpochMillis = NOW - 3 * HOUR,
-                endEpochMillis = NOW + HOUR,
-                auto = true,
-            ),
-        )
-        val slept = SchedulerReducer.reduce(s, SchedulerIntent.ReportDeviceSleep(NOW, NOW + HOUR))
-        // Same rule as the advance tick: the device going to sleep is evidence, never a period.
-        assertTrue(
-            slept.panels.none { it.inactivity },
-            "a device sleep must not materialize a grey panel: ${slept.panels.filter { it.inactivity }}",
-        )
     }
 
     @Test

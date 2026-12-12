@@ -26,8 +26,7 @@ import org.example.project.scheduler.state.SchedulerState
  *  3. **rules between tasks**: "Podcast run" is a set of tasks (`docs/scheduler_score.md` Â§ *Sets of tasks*) â€” doing
  *     it is Exercise at 100 % while it is Spanish at 20 %.
  *
- * The simulated user FOLLOWS the app: at a screen while the plan says so, away (mode 3, with the no-screen evidence a
- * locked device gives) for each pose the calendar draws, asleep every night. What is asserted is read off the RECORDS
+ * The simulated user FOLLOWS the app: at a screen while the plan says so, away for each pose the calendar draws, asleep every night. What is asserted is read off the RECORDS
  * the walk banked, never off the scheduler's own score ([ScheduleSimulation]'s rule).
  */
 class UserJourneyTest {
@@ -46,8 +45,6 @@ class UserJourneyTest {
     @AfterTest
     fun restoreSeams() {
         SchedulerReducer.tpMode = { DynamicPeriods.MODE_AT_SCREEN }
-        SchedulerReducer.noScreenEvidence = { emptyList() }
-        SchedulerReducer.liveRestGap = { null }
         SchedulerReducer.frozenScreenBreaks = { null }
         SchedulerReducer.planAbandoned = { false }
         CalendarHorizonFixture.close()
@@ -109,8 +106,6 @@ class UserJourneyTest {
             away += TaskTimeRange(start, start + NIGHT_HOURS * HOUR)
         }
         SchedulerReducer.tpMode = { DynamicPeriods.MODE_AT_SCREEN }
-        SchedulerReducer.noScreenEvidence = { away.filter { it.startEpochMillis < now }.toList() }
-        SchedulerReducer.liveRestGap = { null }
         SchedulerReducer.planAbandoned = { false }
         CalendarHorizonFixture.show(DAY)
         var s = account.state
@@ -137,7 +132,6 @@ class UserJourneyTest {
             mode = to
             SchedulerReducer.tpMode = { to }
             stepBreaks()
-            s = r(s, SchedulerIntent.SwitchTpMode(now))
         }
         while (now < end) {
             val night = away.firstOrNull { it.endEpochMillis > now && it.endEpochMillis - it.startEpochMillis >= HOUR }

@@ -66,22 +66,18 @@ class PlanMismatchAtLineTest {
 
     @Test
     fun a_task_inside_a_break_the_line_is_in_is_a_mismatch() {
-        // A look-away that ended twenty minutes ago bars the next one until exactly now: the line is in it, and the
-        // plan still has the on-screen task there.
-        val lookAway = SchedulerDomain.DEFAULT_SCREEN_BREAKS.first { !it.restBreak }
-        val conducted =
-            SchedulerReducer.reduce(
-                SchedulerState.empty(),
-                SchedulerIntent.RecordConductedBreak(lookAway.title, NOW - 20 * MIN - lookAway.durationMillis, NOW - 20 * MIN),
-            ).panels
-        val s = account(conducted + auto("auto/0", NOW - 10 * MIN, NOW + 30 * MIN))
-        assertEquals("task inside a break", mismatch(s)?.first())
+        // The line entered the 20s break five seconds ago, and the plan still has the on-screen task there.
+        val s = account(listOf(auto("auto/0", NOW - 10 * MIN, NOW + 30 * MIN)))
+        val lived = LivedLine(s)
+        for (t in listOf(NOW - 5_001L, NOW)) lived.to(t)
+        val env = SchedulerDomain.breakEnvironment(s, NOW, NOW + 1, tz, frozen = lived.record)
+        assertEquals("task inside a break", SchedulerDomain.planMismatchAtLine(s, NOW, DynamicPeriods.MODE_AT_SCREEN, env, tz)?.first())
     }
 
     @Test
     fun a_stretch_nobody_may_run_in_is_not_idle() {
-        // Mode 2 covers the line with "no on-screen task", and the only task is on screen: the README's "no task".
-        val s = account(listOf(rest(NOW - 5 * MIN), auto("auto/0", NOW - 10 * MIN, NOW), auto("auto/1", NOW + 5 * MIN, NOW + 40 * MIN)))
-        assertNull(mismatch(s, DynamicPeriods.MODE_AWAY))
+        // A rest the user drew is over the line, and the only task is on screen: nobody may run.
+        val s = account(listOf(rest(NOW + 5 * MIN), auto("auto/0", NOW - 10 * MIN, NOW), auto("auto/1", NOW + 5 * MIN, NOW + 40 * MIN)))
+        assertNull(mismatch(s))
     }
 }

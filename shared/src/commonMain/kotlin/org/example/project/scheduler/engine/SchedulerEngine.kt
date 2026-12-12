@@ -86,7 +86,6 @@ import kotlinx.coroutines.flow.stateIn
 import org.example.project.scheduler.platform.speak as platformSpeak
 import org.example.project.scheduler.platform.stopSpeaking
 import org.example.project.scheduler.sync.DeviceHeartbeatPublisher
-import org.example.project.scheduler.sync.BreakWindow
 import org.example.project.scheduler.sync.NextBreakState
 import org.example.project.scheduler.sync.PauseCueGateway
 import org.example.project.scheduler.sync.PresenceState
@@ -325,7 +324,7 @@ private const val SCHEDULE_ADVANCE_STEP_MILLIS: Long = 1_000
 private const val MAX_SWEEP_STEPS: Int = 2_000
 
 // How long the restart catch-up waits for the OS lock history of the stretch the app did not run in before walking it
-// all in mode 2 ([SchedulerEngine.catchUpAfterNotRunning]). Nothing banks meanwhile; the window is already drawn.
+// as if every device was locked ([SchedulerEngine.catchUpAfterNotRunning]). Nothing banks meanwhile; the window is already drawn.
 private const val CATCH_UP_LOCK_QUERY_MILLIS: Long = 8_000
 
 // How far ahead of the line a journey's plan is made at a time ([SchedulerEngine.planJourney]).
@@ -347,24 +346,14 @@ private const val PENDING_CUE_REACH_MILLIS: Long = 10L * 60L * 1000L
 // How far ahead the next scheduled sleep window's end is looked for, to arm the freezing of a Sleep period.
 private const val PAST_SLEEP_CHECK_REACH_MILLIS: Long = 2L * 24L * 60L * 60L * 1000L
 
-/**
- * PRD §9/§12: how often the engine re-reads the OS lock/standby history that feeds
- * [SchedulerReducer.noScreenEvidence]. Reading it costs a process launch (a PowerShell query on Windows), so it
- * is emphatically NOT on the advance cadence — 10 min, the same bucket the calendar's own layer scan uses.
- */
+/** How far back the stretches declared with the old "I'm away" button are read ([loadPersistedAwaySpans]). */
+private const val DECLARED_AWAY_LOOKBACK_MILLIS: Long = 24L * 60 * 60 * 1000
 
-/**
- * PRD §9/§12: how far back the engine asks about. The evidence only has to cover the span still waiting to be
- * banked — the panels that elapsed since the last tick — so a day of slack is generous even across a long
- * suspend, and it keeps the query bounded (ADR 0009: never O(total history)). The RETROACTIVE strip at startup
- * asks over the display window instead, once.
- */
-private const val NO_SCREEN_EVIDENCE_LOOKBACK_MILLIS: Long = 24L * 60 * 60 * 1000
+/** At most one step of the line for the user's actions in this long ([SchedulerEngine.userAction]): a key held is not one each. */
+private const val USER_ACTION_STEP_MILLIS: Long = 2_000L
 
-// `side-dev/README.md` § *Progressive Calculation*: how long a wake may wait on the server for the account's
-// mode-3 stretches before walking the line anyway. The line's own motion is not the network's to hold up, so
-// this is short and its failure mode is the previous behaviour exactly: the whole journey in mode 2.
-private const val AWAY_SPAN_FETCH_TIMEOUT_MILLIS: Long = 3_000L
+/** Two instants this close are one for what the server is told of the breaks ([SchedulerEngine.updatePresence]). */
+private const val SAME_INSTANT_MILLIS: Long = 1_000L
 
 // PRD §18 Alarms: how late (in REAL time, measured by [BoundarySweep] like every other boundary) a crossed
 // alarm instant may be and still ring on a device that has no OS alarm clock (see [launchAlarmSweep]). That
@@ -562,11 +551,12 @@ class SchedulerEngine(
     // PRD §15 device-sleep gaps: LOCAL-ONLY watermark of how far the OS sleep/wake log has been scanned, so the
     // launch backfill resumes instead of re-reading the full 3-day horizon each launch; null re-scans it fully.
     private val sleepScanCheckpoint: SleepScanCheckpointStore? = null,
-    // PRD §8/§15: LOCAL-ONLY store for this device's "I'm away" episodes ([_declaredAwaySpans]). The button
-    // is the one no-screen fact the OS can never re-supply — the machine stays UNLOCKED while it is on — so
-    // without a row a restart erases the stretch from the layer, the hatch and the §9 record bank alike.
-    // Null keeps the old in-memory-only behaviour (a store without the capability, e.g. web).
+    // PRD §8/§15: LOCAL-ONLY store for the "I'm away" spells an older build recorded ([declaredAwaySpans]), read and never written. Null: none.
     private val declaredAwayStore: DeclaredAwayStore? = null,
+    // `docs/scheduler/scheduler_requirements.md`: the last "user action" on this device in `(from, until)` that no event told
+    // the engine of ([userAction]) — the phone's other apps, which only its usage history knows. Asked once, when a break is
+    // about to count as taken ([actionToApply]), never polled. Null where every action is told (Windows).
+    private val lastActionBetween: ((Long, Long) -> Long?)? = null,
     // LOCAL-ONLY store for the screen breaks the line has banked
     // ([_frozenBreaks]). Null keeps the record in memory only (a store without the capability, e.g. web).
     private val frozenBreakStore: org.example.project.scheduler.persistence.FrozenScreenBreakStore? = null,
@@ -621,114 +611,24 @@ class SchedulerEngine(
     /** The account-wide pauses as time ranges; the UI collects these for the calendar's "Inactivity" bands. */
     val inactivityGaps: StateFlow<List<TaskTimeRange>> = _inactivityGaps.asStateFlow()
 
-    // PRD §15/§17: the start of this device's currently-OPEN active session (null while inactive). The UI pairs
-    // it with the advancing now-line to carve the "Sleep" band right up to the present as the user keeps working
-    // through a scheduled sleep window — a continuous, LOCAL-ONLY, non-syncing retraction. It only reveals a
-    // structural change (a session opened/finalized), never a per-tick edge, so it never triggers a push; peers
-    // learn of the same activity later, when an unrelated sync moment carries this device's active-session rows.
+    // PRD §15/§17: the start of this device's currently-OPEN active session (null while inactive). It is one half of
+    // "is a device unlocked now" ([devicesTpMode]). It only reveals a structural change (a session opened/finalized),
+    // never a per-tick edge, so it never triggers a push.
     private val _activeSince = MutableStateFlow<Long?>(null)
 
-    /** Start of this device's open active session (null while inactive); the UI carves the "Sleep" band to now. */
+    /** Start of this device's open active session (null while inactive). */
     val activeSince: StateFlow<Long?> = _activeSince.asStateFlow()
 
     // PRD §15: the end of this device's LAST FINALIZED session — the locally-observed start of a pause the
     // derived gaps ([_inactivityGaps]) may not cover yet, because a derive only runs at the sync moments.
     // The UI pairs it with the now-line (or, once the user is back, the reopened session's start) to render
-    // the "Inactivity" band growing live behind an advancing now-line — the mirror of [activeSince]'s live
-    // sleep retraction: display-only, non-syncing, moved only by a structural session event (a finalize),
+    // the "Inactivity" band growing live behind an advancing now-line: display-only, non-syncing, moved only by a structural session event (a finalize),
     // never per tick. Deliberately NOT cleared when a session reopens (the band would flicker out until the
     // next derive re-covers the pause); instead the first derive that completes with a session open again
     // retires it (see [refreshDerivedPausesNow]) — so a stale local presumption can never outlive the
     // server's account-wide answer, which may legitimately exclude the window (a peer was active).
-    // PRD §9/§12: the stretches the DEVICES observed nobody at a screen for — both calendar layers' OS
-    // lock/standby evidence intersected. Feeds SchedulerReducer.noScreenEvidence, so §9's "assume nothing
-    // happened" rule stops banking an on-screen task's record over a machine the OS says was asleep. Cached
-    // here because the read is a process launch; refreshed by [launchNoScreenEvidenceScan] on a coarse bucket.
-    // Derived, device-level and local: never persisted, never synced, never part of any fingerprint.
-    private val _noScreenEvidence = MutableStateFlow<List<TaskTimeRange>>(emptyList())
-
-    // The two halves [_noScreenEvidence] is the union of, kept apart because they are refreshed by different
-    // events: what the last OS scan READ ([launchNoScreenEvidenceScan], a process launch on a coarse bucket)
-    // and what the now-line SWEPT in mode 2 ([sweepNowLineTo], an edge — a wake from device sleep). Only the
-    // union is ever published, by [publishNoScreenEvidence]; nothing else writes the flow.
-    private var scannedNoScreen: List<TaskTimeRange> = emptyList()
-
-    /**
-     * This device's own lock history as the last scan that SUCCEEDED read it ([readNoScreenEvidence]): the window
-     * asked and the locked spans in it. Null until one succeeds, and after one that fails — a history nobody could
-     * read vouches for nothing ([atScreenEvidenceNow]).
-     */
-    private var ownLockScan: Triple<Long, Long, List<TaskTimeRange>>? = null
-
-    /**
-     * [SchedulerReducer.atScreenEvidence]: where the line is KNOWN to have been at a screen — this device unlocked by
-     * its own OS log, less what the user declared away and what was observed or swept as "no screen". Read up to the
-     * line itself: a scan runs at every screen edge, so from the last one to now the device is in the state that
-     * scan ended in — an absence still open at its end is open still.
-     */
-    private fun atScreenEvidenceNow(): List<TaskTimeRange> {
-        val (since, until, locked) = ownLockScan ?: return emptyList()
-        val now = clock.nowMillis()
-        if (now <= since) return emptyList()
-        val open = locked.map { if (it.endEpochMillis >= until) TaskTimeRange(it.startEpochMillis, maxOf(now, it.endEpochMillis)) else it }
-        val unlocked = SchedulerDomain.knownUnlockedRegions(open, since, now)
-        val away = SchedulerDomain.declaredAwayRegions(_declaredAwaySpans.value, _declaredAwaySince.value, now)
-        return SchedulerDomain.subtractRegions(unlocked, SchedulerDomain.mergeOccupied(away + _noScreenEvidence.value))
-    }
-    private var sweptNoScreen: List<TaskTimeRange> = emptyList()
-
-    // `side-dev/README.md` § *$now line$ 3 modes*: the mode the JOURNEY is being walked in, held for as long as
-    // the walk lasts and null at every other instant. A wake from device sleep is swept in mode 2 — the README
-    // says so in as many words — except over the stretches the account was in MODE 3 for, which
-    // [sweepNowLineTo] switches this to as it passes them ([awaySpansFor]). Both are statements about where
-    // the line IS, not about where it has arrived, so every position the walk commits has to be asked in the
-    // one that held there. Read by [tpModeNow], which is the one reading of the mode the fills and the display
-    // share; never persisted, never synced.
-    private var sweepMode: Int? = null
-
-    // `side-dev/README.md` § *$now line$ 3 modes*: the stretches THIS device was in mode 3 for — the user had
-    // pressed "I'm away" and no device of the account was unlocked. Appended to by [noteTpMode] at every mode
-    // edge, pruned to the same window the no-screen evidence answers over, and read by [awaySpansFor] so a
-    // journey the line has to walk (a debug time leap, a wake) is walked in mode 3 where the account really was
-    // in it. It is this device's own record; the account's is the server's ([publishAway]), which the
-    // same reader unions in — a device that was ASLEEP for a mode-3 episode has no record of it at all, and
-    // that episode is exactly the one a wake has to sweep.
-    private var mode3Spans: List<TaskTimeRange> = emptyList()
-
-    // The instant this device entered mode 3, or null while it is not in it — the open half of [mode3Spans].
-    private var mode3Since: Long? = null
-
-    // **is any device of the ACCOUNT away?** — the
-    // second half of the mode-3 condition, and the half no device can answer from its own flag.
-    //
-    // The rule is *at least one device with "I'm away" ON and every OTHER device locked*, so the quantifier is
-    // over the account, not over this install. Each device publishes its own flag and reads this back
-    // ([PauseCueGateway.syncDeviceAway]) on every away edge and every sync moment; it reaches a peer with the
-    // same reconcile-bounded staleness as that peer's activity already does, which is the bound
-    // [SchedulerDomain.anyDeviceUnlockedAt] documents for the other half. It is a fact about the DEVICES, so
-    // like the mode itself it is never persisted and never synced in the snapshot.
-    private val _accountAway = MutableStateFlow(false)
-
-    /**
-     * **is any device of the account away?** — the
-     * half of the mode-3 condition no device can answer from its own flag, exposed so the DISPLAY reads the
-     * mode off the same two facts the plan does ([liveTpMode]'s `_userAway.value || _accountAway.value`). A
-     * display reading only this device's button would draw the three dynamic periods in mode 2 while the fill
-     * placed them in mode 3, which is the one thing the single reading exists to prevent.
-     */
-    val accountAway: StateFlow<Boolean> = _accountAway.asStateFlow()
-
-    /**
-     * The stretches the devices observed nobody at a screen for — the ONE reading of it in the app.
-     *
-     * `side-dev/README.md` § *3 Dynamic Restrictive Period*: the recurrence bars read their rest stretches out
-     * of the timeline, so this evidence is part of the timeline they are asked about
-     * ([SchedulerDomain.observedNoScreenPeriods]). It reaches the fill through
-     * [SchedulerReducer.noScreenEvidence], the cue sweep and the published due through the call sites below,
-     * and the calendar through this flow — one cached answer, so none of them can place a break on a different
-     * timeline from the others.
-     */
-    val noScreenEvidence: StateFlow<List<TaskTimeRange>> = _noScreenEvidence.asStateFlow()
+    // A journey is being walked ([sweepNowLineTo] over a stretch the program slept or did not run in).
+    private var walking = false
 
     private val _inactiveSince = MutableStateFlow<Long?>(null)
 
@@ -761,44 +661,14 @@ class SchedulerEngine(
     // (see the sync-moment collector in [start]). Starts false so a startup auto-login counts as the edge.
     private var lastKnownSignedIn = false
 
-    // PRD §15: the user manually declared they are AWAY from this device via the left-menu "I'm away" button.
-    // While set, the device reads screen-inactive to the PRESENCE reading ([effectiveScreenActive]) regardless
-    // of the platform sensor, so its active session is finalized and its `t_a` presence tick stopped +
-    // reported as a screen-off — telling the server this device is no longer being worked on. It says nothing
-    // about the app's OUTPUT: the notifications and voice cues keep firing, because the screen is still
-    // unlocked and the user can still act on them ([deviceUnlocked] is what gates those, and it does not read
-    // this flag). Purely local runtime state: never persisted, never synced, so a restart returns the device
-    // to active. Toggled by [setUserAway], cleared by an unlock ([noteScreenSignal]); the menu reads it via
-    // [userAway].
-    private val _userAway = MutableStateFlow(false)
+    // PRD §8: the stretches this device was declared away for with the "I'm away" button, until it was replaced by
+    // "ping this time" (2026-12-12). Read from the store for the calendar's layer over that past; none is added.
+    val declaredAwaySpans: StateFlow<List<TaskTimeRange>> = MutableStateFlow(loadPersistedAwaySpans()).asStateFlow()
 
-    /** PRD §15: whether the user declared they are away from this device (drives the left-menu button label). */
-    val userAway: StateFlow<Boolean> = _userAway.asStateFlow()
-
-    // PRD §8: the CLOSED stretches this device was
-    // declared away for, and the start of the open one ([_declaredAwaySince], null while the button is off).
-    // Together they are the layer's reading of the button ([SchedulerDomain.declaredAwayRegions]): "I'm away"
-    // says this device's screen is not in use, which no OS lock log will ever show, and a stretch where it is
-    // true of every device of the account is exactly what mode 3 is — so it has to hatch, or the calendar
-    // contradicts the mode it is drawing. Appended to at the two edges the flag has ([noteAwayEdge]) and
-    // pruned to the window the no-screen evidence answers over.
-    //
-    // PERSISTED, unlike the flag itself ([declaredAwayStore], schema v13). The flag is a live declaration
-    // and a restart rightly forgets it; the EPISODES are recorded facts and a restart must NOT, because no
-    // OS log can ever re-supply them - the machine stays unlocked throughout, which is the whole point of
-    // the button. Forgetting them erased a 17-minute declared-away stretch from the calendar the instant a
-    // redeploy restarted the app (account 3, 2026-09-12): the layer, the hatch built out of it and the §9
-    // record bank all went quiet over a stretch the `t_p` mode had just been 3 for. The server's
-    // `away_spans` is no substitute - it is the ACCOUNT's record, it is best-effort (it had been 504-ing
-    // all session), and nothing on the display path reads it back.
-    private val _declaredAwaySpans = MutableStateFlow(loadPersistedAwaySpans())
-    private val _declaredAwaySince = MutableStateFlow<Long?>(null)
-
-    /** The closed "I'm away" stretches of this device — the calendar unions the open one in with the now-line. */
-    val declaredAwaySpans: StateFlow<List<TaskTimeRange>> = _declaredAwaySpans.asStateFlow()
-
-    /** The start of the open "I'm away" stretch, or null while the button is off. */
-    val declaredAwaySince: StateFlow<Long?> = _declaredAwaySince.asStateFlow()
+    /**
+     * The last "user action" not applied yet ([userAction]), or `Long.MIN_VALUE`.
+     */
+    private val pendingAction = MutableStateFlow(Long.MIN_VALUE)
 
     // + § *Rule Structure*: the three screen breaks the line has
     // BANKED, the front they are the whole answer up to, and the break machine the line carries forward
@@ -832,17 +702,17 @@ class SchedulerEngine(
         val styles: Any?,
         val combinations: Any?,
         val screenBreaks: List<org.example.project.scheduler.model.ScreenBreak>,
-        val evidence: List<TaskTimeRange>,
         val periods: List<org.example.project.scheduler.domain.RestrictivePeriod>,
         val chains: List<DynamicPeriods.Span>,
         val specs: List<DynamicPeriods.Spec>,
         val validUntilMillis: Long,
     ) {
-        fun holdsFor(state: SchedulerState, evidence: List<TaskTimeRange>, nowMillis: Long): Boolean =
+        fun holdsFor(state: SchedulerState, nowMillis: Long): Boolean =
             panels === state.panels && tasks === state.tasks && sleep === state.sleep && styles === state.periodKindStyles &&
-                combinations === state.periodCombinations && screenBreaks === state.screenBreaks && this.evidence === evidence && nowMillis < validUntilMillis
+                combinations === state.periodCombinations && screenBreaks === state.screenBreaks  && nowMillis < validUntilMillis
     }
 
+    @Volatile
     private var breakInputs: BreakInputs? = null
 
     // The break machine's next armed trigger ([org.example.project.scheduler.domain.BreakMachine.nextEventMillis]):
@@ -856,12 +726,12 @@ class SchedulerEngine(
      */
     private val breakMachineRearmed = MutableStateFlow(0L)
 
-    // The machine's transitions the cue sweep has not announced yet, each with the mode the line was in — the
-    // requirements' mode 2 announces no break ([DynamicPeriods.breaksAreNotifiedAt]).
+    // The machine's transitions the cue sweep has not announced yet, each with the mode the line was in: a
+    // break crossed with every device locked is not announced ([DynamicPeriods.breaksAreNotifiedAt]).
     private val pendingBreakCues = ArrayList<Pair<org.example.project.scheduler.domain.BreakMachine.Event, Int>>()
 
-    // The RAW platform lock signal ([screenActive], unmasked by the away flag or the debug leap) as of the last
-    // sample — the only thing the away flag's automatic clearing is read from (see [noteScreenSignal]). A
+    // The RAW platform lock signal ([screenActive], unmasked by the debug leap) as of the last
+    // sample ([noteScreenSignal]). A
     // MutableStateFlow rather than a plain field because the two samplers sit on different threads: the
     // active-session beat is on the engine scope, while [onPlatformActivityChanged] is called straight from the
     // OS notification thread (the Win32 session listener, Android's broadcast receiver). Null until the first
@@ -870,12 +740,10 @@ class SchedulerEngine(
 
     /**
      * **the instants at which what the OS recorded about this
-     * device's screen can have changed** — a lock or an unlock the platform announced, a wake from device sleep, an
-     * "I'm away" press. A counter, so that each one is an event a reader can wait on.
+     * device's screen can have changed** — a lock or an unlock the platform announced, a wake from device sleep. A
+     * counter, so that each one is an event a reader can wait on.
      *
-     * It is what the two readers of the OS lock history are armed by — the no-screen evidence
-     * ([launchNoScreenEvidenceScan]) and the calendar's layers (`App.kt`) — in place of the ten-minute timer each
-     * of them ran: the history only grows at these instants, and the read costs a process launch.
+     * It is what the reader of the OS lock history is armed by — the calendar's layers (`App.kt`) — in place of a timer: the history only grows at these instants, and the read costs a process launch.
      */
     private val _screenEdges = MutableStateFlow(0L)
     val screenEdges: StateFlow<Long> = _screenEdges.asStateFlow()
@@ -945,7 +813,7 @@ class SchedulerEngine(
     @Volatile
     private var lastRunReachMillis: Long? = null
 
-    /** What the last run from scratch that ENDED here cost in wall time, and when it ended ([armFlipReplan]'s duty bound). */
+    /** What the last run from scratch that ENDED here cost in wall time, and when it ended (read by `GeneratedScriptsProbe`). */
     @Volatile
     private var lastRunWorkMillis: Long = 0L
 
@@ -969,15 +837,12 @@ class SchedulerEngine(
     // PRD §11/§15 notification de-dupe (see the long-form rationale in git history of App.kt).
     private var lastNotifiedTaskId: TaskId? = null
 
-    // The task whose announcement the away modes last swallowed, for the DIAGNOSTICS line alone. It cannot
-    // be [lastNotifiedTaskId]: marking the cue delivered is exactly what must not happen here, for the same
-    // reason a locked device does not mark it either - the task the user comes back to has to be announced
-    // when they do, not lost to a level that moved on while nobody could read it.
-    private var lastAwaySuppressedTaskId: TaskId? = null
-
     // PRD §15 (20s look-away) / wind-down bookkeeping; survives a collectLatest restart like the old remember.
     private var announcedStarts = setOf<Long>()
     private var pendingEnds = setOf<Long>()
+
+    // The look-away announced was cut by an action and has not started again yet: its "resume" is still to come.
+    private var resumeOwed = false
     private var announcedWindDowns = setOf<Long>()
     // User rule 2026-10-15: the periods' notices already said, by [RuleProgram.PeriodNotice.id], to the instant due.
     private var announcedNotices = mapOf<String, Long>()
@@ -1012,11 +877,6 @@ class SchedulerEngine(
         if (started) return
         started = true
         Diagnostics.log("engine started (device=$activeSessionDeviceId)")
-        // `side-dev/README.md`: the recurrence bars read the rest stretches out of the TIMELINE, so this
-        // device's live ongoing pause reaches every placement as the period it is
-        // ([SchedulerDomain.liveRestPeriod] off [SchedulerReducer.liveRestGap]) rather than as an overlay on
-        // a stored anchor. There is no stored anchor: nothing seeds, serves or advances a `lastRest` any
-        // more (ADR 0003).
         // The seams below are process-wide: they leave with this engine ([SchedulerReducer.releaseEngineSeams]), or a
         // reducer run after it would read a dead engine's mode, pause and horizon.
         SchedulerReducer.claimEngineSeams(this)
@@ -1032,17 +892,8 @@ class SchedulerEngine(
                 SchedulerReducer.releaseEngineSeams(this@SchedulerEngine)
             }
         }
-        // PRD §9/§12: what the DEVICES observed about whether anyone was at a screen, feeding §9's "assume
-        // nothing happened" rule. Cached, because reading it is a process launch; refreshed at every screen edge
-        // by [launchNoScreenEvidenceScan] below and read here synchronously by every banking reducer path.
-        SchedulerReducer.noScreenEvidence = { _noScreenEvidence.value }
-        SchedulerReducer.atScreenEvidence = { atScreenEvidenceNow() }
-        SchedulerReducer.liveRestGap = {
-            SchedulerDomain.liveRestGap(_inactiveSince.value, _activeSince.value, clock.nowMillis())
-        }
-        // `side-dev/README.md` § *$t_p$ 3 modes*: mode 1 while a device of the account is unlocked, mode 2
-        // otherwise. Read at fill time from the same account-wide pause the calendar draws ([tpModeNow]).
-        SchedulerReducer.tpMode = { planTpModeNow() }
+        // The devices' mode, for the user's own mode rules. Read at fill time from the same account-wide pause the calendar draws ([tpModeNow]).
+        SchedulerReducer.tpMode = { tpModeNow() }
         // every fill continues from the banked screen breaks.
         SchedulerReducer.frozenScreenBreaks = { _frozenBreaks.value }
         // PRD §9 / every refill materializes the
@@ -1152,7 +1003,6 @@ class SchedulerEngine(
 
     /** Everything [start] launches once the line has caught up with the clock. */
     private fun startRunning() {
-        launchNoScreenEvidenceScan()
         launchAdvanceTick()
         launchRuleChangeReschedule()
         launchHorizonReschedule()
@@ -1160,6 +1010,7 @@ class SchedulerEngine(
         launchPendingRescheduleOnSwitch()
         startCoordinator()
         launchTpModeReschedule()
+        launchUserActions()
         // PRD §15 / CLAUDE.md "each fires exactly once, in order": ONE now-line sweep drives the
         // task-switch, look-away, rest-pose and wind-down cues, ordered by their true boundary instants —
         // so a single leap that crosses several boundaries fires them chronologically (the
@@ -1188,7 +1039,6 @@ class SchedulerEngine(
                     // …and re-read whether any device of the account is away. A sync moment is the one
                     // event-driven instant at which a PEER's state can have changed here, which is exactly the
                     // staleness bound the other half of the mode already carries.
-                    publishAway(null)
                     // PRD §15: the presence tick must start as soon as the app is LOGGED IN, not at the next
                     // 30-s activity beat. A reconcile is what carries a sign-in, so sample the beat here on the
                     // signed-out→signed-in edge; [updatePresence] then starts the `t_a` loop (and publishes the
@@ -1618,103 +1468,44 @@ class SchedulerEngine(
         // then read it out of the timeline as the rest stretch it is. The tick has nothing to serve.
     }
 
-    // ---- § *frozen past*: the Sleep period the line crossed away from a screen ------------------------------------
+    // ---- § *frozen past*: the Sleep period the line crossed ---------------------------------------------------------
     //
-    // `docs/scheduler/scheduler_requirements.md`: the "sleep" period is placed at the same times every day and is always
-    // accompanied by "no screen"; the schedule behind the line never changes. So a Sleep period the line crosses in
-    // mode 2 or 3 — covered by "no screen" — stays behind it as the period it was, and the part crossed in mode 1,
-    // where its "no screen" retracts at the line, does not. The LINE decides, in the mode it is walked in: live, on a
-    // wake's fast move, on the catch-up of a stretch the app did not run in. (Until 2026-10-05 a separate step wrote
-    // it from the active sessions, for what "this session" had seen — and a computer shut down every night, whose
-    // session starts after the night, never recorded one.)
+    // `default_scheduler_rules.md`: `kept: "sleep"`; the line behind the chip never changes. So a Sleep period the line
+    // crosses stays behind it as the period it was, whatever the devices did meanwhile: a "user action" in it is a point
+    // ([userAction]), not the end of the night.
 
-    // Where the line was at the last move, and the start of the stretch it has walked away from a screen since the
-    // last freeze (null: at a screen).
+    // Where the line was at the last freeze, and the armed trigger: the end of the Sleep period it is in or will next reach.
     private var sleepWalkAtMillis: Long? = null
-    private var awayFromMillis: Long? = null
-
-    // § *Rule Structure*: the armed trigger — the end of the Sleep period the away stretch is in or will next reach.
-    // A mode edge back to 1 is the other one.
     private var sleepFreezeAtMillis = Long.MAX_VALUE
 
-    /** A journey starts at [fromMillis]: the stretch it walks is measured from there, not from its first step. */
+    /** A journey starts at [fromMillis]: what it walks is measured from there, not from its first step. */
     private fun sleepWalkStartsAt(fromMillis: Long) {
         val at = sleepWalkAtMillis
-        if (at == null) resumeAwayStretch(fromMillis)
-        if (at == null || at > fromMillis) sleepWalkAtMillis = fromMillis
+        if (at == null || at > fromMillis) {
+            sleepWalkAtMillis = fromMillis
+            sleepFreezeAtMillis = nextSleepEndAfter(fromMillis)
+        }
     }
 
     /**
-     * The first move of this process, from [lineMillis]: a line that was already away from a screen when the last
-     * process ended (a computer locked, then shut down or restarted) goes on with THAT stretch — the break machine the
-     * line carries is persisted with where it began ([BreakMachine.State.stretchStart]). Without it the part of a
-     * Sleep period crossed before the process ended was never frozen.
-     */
-    private fun resumeAwayStretch(lineMillis: Long) {
-        val machine = _frozenBreaks.value?.machine ?: return
-        val since = machine.stretchStart ?: return
-        if (machine.baseMode == DynamicPeriods.MODE_AT_SCREEN || since >= lineMillis) return
-        awayFromMillis = since
-        sleepFreezeAtMillis = nextSleepEndAfter(since)
-    }
-
-    /**
-     * The line moved to [now] in [mode] ([interpretTo]). Before the armed trigger, in an unchanged mode class, this is
-     * two comparisons. At the end of a Sleep period, or where the line comes back to a screen, the part of the
-     * scheduled Sleep the away stretch covered is frozen ([SchedulerIntent.MaterializePastSleep], which drops what is
+     * The line moved to [now] ([interpretTo]). Before the armed trigger this is one comparison; at the end of a Sleep
+     * period the schedule's window behind the line is frozen ([SchedulerIntent.MaterializePastSleep], which drops what is
      * already recorded and sub-minute slivers).
      */
-    private fun freezeSleepBehindLine(now: Long, mode: Int) {
-        val prev = sleepWalkAtMillis
-        if (prev == null) resumeAwayStretch(now)
-        sleepWalkAtMillis = now
-        if (prev == null || now <= prev) return
-        val away = mode != DynamicPeriods.MODE_AT_SCREEN
-        var from = awayFromMillis
-        if (away && from == null) {
-            from = prev
-            awayFromMillis = prev
-            sleepFreezeAtMillis = nextSleepEndAfter(prev)
-        }
-        if (from == null || (away && now < sleepFreezeAtMillis)) return
-        // The stretch just walked at a screen is no part of it.
-        val until = if (away) now else prev
+    private fun freezeSleepBehindLine(now: Long) {
+        val from = sleepWalkAtMillis ?: return sleepWalkStartsAt(now)
+        if (now < sleepFreezeAtMillis) return
         val sleep = vm.state.value.sleep
-        if (sleep != null && until > from) {
+        if (sleep != null && now > from) {
+            // (from the window's own start: a line that set out inside the night has the whole of it behind)
             val crossed =
-                SchedulerDomain.intersectRegions(
-                    SchedulerDomain.sleepRegions(sleep, from, until, tz), listOf(TaskTimeRange(from, until)),
-                )
+                SchedulerDomain.sleepRegions(sleep, from, now, tz).mapNotNull {
+                    TaskTimeRange(it.startEpochMillis, minOf(it.endEpochMillis, now)).takeIf { r -> r.endEpochMillis > r.startEpochMillis && r.endEpochMillis > from }
+                }
             if (crossed.isNotEmpty()) vm.dispatchNow(SchedulerIntent.MaterializePastSleep(crossed))
         }
-        awayFromMillis = if (away) until else null
-        sleepFreezeAtMillis = if (away) nextSleepEndAfter(until) else Long.MAX_VALUE
-    }
-
-    // a mode-1 line is never in "no screen", so what it walks
-    // of a period the user stated that is or carries one is taken from that period ([AtScreenWalk], which holds the
-    // one armed trigger). The panels the trigger was armed for, so it is armed again only when they change.
-    private val atScreenWalk =
-        org.example.project.scheduler.domain.AtScreenWalk { at -> SchedulerDomain.nextStatedNoScreenEndAfter(vm.state.value, at) }
-    private var crossingArmedFor: List<org.example.project.scheduler.model.TaskPanel>? = null
-    private val _atScreenSince = MutableStateFlow<Long?>(null)
-
-    /** [org.example.project.scheduler.domain.AtScreenWalk.since], for the calendar: the stretch it takes LIVE. */
-    val atScreenSince: StateFlow<Long?> = _atScreenSince.asStateFlow()
-
-    /**
-     * The line moved to [now] in [mode] ([interpretTo]): before the walk's armed trigger this is a few comparisons;
-     * at it, and at the edge out of mode 1, the stretch walked at a screen is banked
-     * ([SchedulerIntent.RecordAtScreenCrossing]).
-     */
-    private fun bankAtScreenCrossing(now: Long, mode: Int) {
-        val panels = vm.state.value.panels
-        val changed = panels !== crossingArmedFor
-        crossingArmedFor = panels
-        atScreenWalk.moveTo(now, mode == DynamicPeriods.MODE_AT_SCREEN, changed)?.let {
-            vm.dispatchNow(SchedulerIntent.RecordAtScreenCrossing(it.startEpochMillis, it.endEpochMillis))
-        }
-        _atScreenSince.value = atScreenWalk.since
+        sleepWalkAtMillis = now
+        sleepFreezeAtMillis = nextSleepEndAfter(now)
     }
 
     private fun nextSleepEndAfter(atMillis: Long): Long {
@@ -1741,55 +1532,35 @@ class SchedulerEngine(
     }
 
     /**
-     * PRD §15: the left-menu "I'm away" button. Declares this device idle (`true`) or back in use (`false`),
-     * overriding the platform screen sensor. Flipping it advances the active session immediately — finalizing the
-     * open session on `true` (locally, like a real walk-away) so its heartbeat is closed, and reopening one on
-     * `false` so the heartbeat resumes — rather than waiting for the next beat. A
-     * same-value call is a no-op. This device's own Inactivity band then derives the resulting pause on the next
-     * refresh, exactly like an observed walk-away.
-     *
-     * **It declares an empty SCREEN, not a silent app.** The one thing it says is "count this device as
-     * locked when asking whether anybody is at a screen" — the no-screen periods the calendar draws, the
-     * evidence the §9 record bank reads, the `t_p` mode, the account-wide idleness the pause cue is judged
-     * on. It deliberately does NOT silence this device: the notifications and the voice cues go on firing,
-     * because the machine is still unlocked and the user is still able to see and act on them. That is the
-     * case the button exists for — a user who has to leave the screen unlocked for a program to keep running,
-     * and who still wants the "task to do now" notification when the plan moves on. A real LOCK is the
-     * opposite: it silences this device outright ([deviceUnlocked]), and the break-over message then comes
-     * from the server's push instead ([onPauseCueFire], `docs/PAUSE_CUE_DELIVERY.md`).
+     * `docs/scheduler/scheduler_requirements.md`: *"'user action' is at the now line chip if and only if the user is doing
+     * an action on a device logged in this account, or uses the 'ping this time' button"*. **The user acted, now** — told
+     * by the platform's own input events (never polled) and by the button. Any thread, at any rate: where the line is in
+     * no rest it changes nothing and costs a look at the break machine; in one, the last action is kept and applied at the
+     * line's next step ([advanceBreaks]), at most once every [USER_ACTION_STEP_MILLIS]. Only the time is kept.
      */
-    fun setUserAway(away: Boolean) {
-        if (_userAway.value == away) return
-        _userAway.value = away
-        noteAwayEdge(away)
-        scope.launch {
-            advanceActiveSession(clock.nowMillis(), effectiveScreenActive(), suspended = false)
-            publishAway(away)
-        }
+    fun userAction(atMillis: Long = clock.nowMillis()) {
+        if (!inRest(atMillis)) return
+        pendingAction.value = atMillis
     }
 
-    /**
-     * **publish this device's away flag and adopt the
-     * ACCOUNT's answer** ([_accountAway]).
-     *
-     * Mode 3 is *at least one device away and every other one locked*, so the flag has to leave this device:
-     * a peer that is merely locked must reach the same mode as the one the button was pressed on, or the two
-     * place the dynamic periods differently. [away] `null` reads without writing, which is what a sync moment
-     * does. Best-effort — an unreachable server leaves this device answering the mode from its own flag alone,
-     * exactly as it did before this existed.
-     */
-    private suspend fun publishAway(away: Boolean?) {
-        val gateway = pauseCue ?: return
-        val any = runCatching { gateway.syncDeviceAway(away) }.getOrNull() ?: return
-        if (_accountAway.value != any) {
-            _accountAway.value = any
-            Diagnostics.log("account-wide \"I'm away\" is now $any")
+    private fun inRest(at: Long): Boolean {
+        val machine = _frozenBreaks.value?.machine
+        if (machine != null && org.example.project.scheduler.domain.BreakMachine.activesOf(machine).any { it.startMillis <= at && at < it.endMillis }) return true
+        return breakInputs?.chains?.any { it.startMillis <= at && at < it.endMillis } == true
+    }
+
+    /** The pending action is applied by a step of the cue sweep, woken here: at once for the first, then paced. */
+    private fun launchUserActions() = scope.launch {
+        pendingAction.collect {
+            if (it == Long.MIN_VALUE) return@collect
+            breakMachineRearmed.update { n -> n + 1 }
+            tickDelay(USER_ACTION_STEP_MILLIS)
         }
     }
 
     /**
      * PRD §11: the left-menu **Notifications** switch and the `Ctrl+Shift+Alt+N` chord — the same lever from
-     * two places, exactly as "I'm away" is.
+     * two places.
      *
      * Switching off does both halves of "cancel every notification": [notifyUser] stops handing anything to
      * the OS, and [clearNotifications] withdraws what it has already shown (Android's shade / iOS's
@@ -1822,56 +1593,27 @@ class SchedulerEngine(
     }
 
     /**
-     * PRD §15: sample the RAW platform lock signal and clear "I'm away" **while locked, and at an unlock**.
-     *
-     * - **A lock ends it.** "I'm away" is this device's
-     *   *"not on a computer"* (or phone) period, which *"can't be with 'no computer unlocked'"* — so the fake
-     *   period ends where the real one starts, and a line with every device really locked is in mode 2, not 3.
-     * - **An unlock ends it** too (a safety net now: the lock before it already did). Unlocking this device is the
-     *   user coming back to it — the one unambiguous "I'm back" the app can read without being told. An unlock with
-     *   no lock before it is not a return (nothing said the user left).
-     *
-     * **This needs no polling.** The edge IS the platform's own event — Windows `WM_WTSSESSION_CHANGE`
-     * (`WTS_SESSION_LOCK`/`_UNLOCK`), Android's `ACTION_SCREEN_OFF`/`ACTION_USER_PRESENT` — which already
-     * reaches the engine through [onPlatformActivityChanged], the same poke that re-samples presence at a
-     * lock/unlock. The active-session beat calls this too, but only as a re-read of a signal it is sampling
-     * anyway (`ARCHITECTURE.md` §8): it is a safety net for a missed notification, not the mechanism. A host
-     * with no such signal (a non-Windows JVM, a failed native install, iOS) never flips it and the flag simply
-     * stays as the user set it — which is the same degradation `isScreenActive` already has there.
-     *
-     * The read-modify-write is atomic on both flows because the OS notification thread and the beat can call
-     * this concurrently; the clear is idempotent, so the worst a race can do is answer one edge twice.
+     * PRD §15: sample the RAW platform lock signal. An edge (a lock, an unlock) is the platform's own event, reaching the
+     * engine through [onPlatformActivityChanged]: the OS lock history has a new entry to be read.
      */
     private fun noteScreenSignal() {
         val signal = screenActive()
         val previous = lastScreenSignal.getAndUpdate { signal }
-        // A real edge (not the first reading): the OS lock history has a new entry to be read.
-        if (previous != null && previous != signal) noteScreenEdge()
-        // A lock is a LEVEL (the fake period cannot stand beside the real one at all); an unlock is an EDGE.
-        val clears = !signal || previous == false
-        if (clears && _userAway.compareAndSet(expect = true, update = false)) {
-            noteAwayEdge(false)
-            Diagnostics.log("\"I'm away\" cleared: this device was ${if (signal) "unlocked" else "locked"}")
-            // The flag is the account's business, not this device's ([publishAway]): a peer still holding the
-            // account in mode 3 has to learn this device came back.
-            scope.launch { publishAway(false) }
+        if (previous != null && previous != signal) {
+            noteScreenEdge()
+            // Unlocking is an action of the user's that the input hooks do not see (it happens on the lock's own screen).
+            if (signal) userAction()
         }
     }
 
     // PRD §15: "is anybody WORKING AT this device" — the presence reading. The real platform sensor,
-    // overridden to inactive while the debug leap forces it ([setDebugForcedInactive]) or the user declared
-    // they are away ([setUserAway]). It answers the active session, the `t_a` presence heartbeat, the
-    // no-screen evidence the calendar's layers and the §9 record bank read, and through them the `t_p` mode.
-    private fun effectiveScreenActive(): Boolean = !debugForcedInactive && !_userAway.value && screenActive()
+    // overridden to inactive while the debug leap forces it ([setDebugForcedInactive]). It answers the active session, the
+    // `t_a` presence heartbeat and the devices' mode.
+    private fun effectiveScreenActive(): Boolean = !debugForcedInactive && screenActive()
 
-    // PRD §15: "may this device SAY anything" — the output reading, and the one thing "I'm away" deliberately
-    // does NOT mask. A LOCKED device says nothing: its user cannot see a notification or be spoken to, which
+    // PRD §15: "may this device SAY anything" — the output reading. A LOCKED device says nothing: its user cannot see a notification or be spoken to, which
     // is why the break-over cue for a locked device is the server's push and not the app's own sweep
-    // (`docs/PAUSE_CUE_DELIVERY.md`). "I'm away" says something else entirely — *nobody is at this screen*,
-    // which is a statement about the no-screen periods and about nothing else. The user who presses it is
-    // routinely still at the machine with it unlocked (a program is running, they are reading off a second
-    // screen), so silencing the app there would take away the very notifications — "task to do now" above all
-    // — that they pressed it while still able to act on. The debug leap DOES mask, because it simulates a
+    // (`docs/PAUSE_CUE_DELIVERY.md`). The debug leap masks it, because it simulates a
     // machine that went to sleep, which is a lock.
     private fun deviceUnlocked(): Boolean = !debugForcedInactive && screenActive()
 
@@ -1984,27 +1726,16 @@ class SchedulerEngine(
      * PRD §12: a gap in time `[sleepStart, sleepEnd]` — the process was suspended (real device sleep) or a
      * debug leap jumped the clock over it.
      *
-     * [awaySpans] are the stretches of it the ACCOUNT was in mode 3 for, which the caller asks the server for
-     * before waking the line ([awaySpansFor]) — `side-dev/README.md` § *Progressive Calculation*: *"When the
-     * app wakes up, it asks the server for any changes. If there was a period of $now line$ mode 3, then the
-     * fast forward move ... will get in mode 3 at those periods, instead of always mode 2."* The ask is the
-     * caller's and not this function's on purpose: it is the one part of a wake that can go to the network,
-     * and the tick loop it is made from is already a coroutine, so the journey itself stays the single
-     * synchronous walk it has always been. Empty ⇒ the whole journey is mode 2, exactly as before.
+     * The line walks it over the plan in force, the breaks and the nights as the rules place them: a program asleep changes
+     * none (*"The set of rules must not depend on the device"* being awake). Nobody acted on this device meanwhile.
      */
     fun reportTimeGap(
         sleepStart: Long,
         sleepEnd: Long,
-        awaySpans: List<TaskTimeRange> = emptyList(),
         atScreenSpans: List<TaskTimeRange> = emptyList(),
     ) {
         // [atScreenSpans]: the stretches of a journey the device is KNOWN to have been unlocked for — only an app that
-        // was not running has any ([catchUpAfterNotRunning]); a process suspended with its device has none. They are
-        // walked in mode 1 and are no "no screen", and a journey that starts in one did not start with a device going
-        // to sleep.
-        val coveredSpans =
-            if (atScreenSpans.isEmpty()) listOf(TaskTimeRange(sleepStart, sleepEnd))
-            else SchedulerDomain.subtractRegions(listOf(TaskTimeRange(sleepStart, sleepEnd)), atScreenSpans)
+        // was not running has any ([catchUpAfterNotRunning]); a process suspended with its device has none.
         // A device unlocked is a device active, the app running or not: the account's pauses ([refreshDerivedPausesNow]),
         // which every device walks its past from, learn it as a session of this device's.
         if (atScreenSpans.isNotEmpty()) {
@@ -2019,46 +1750,22 @@ class SchedulerEngine(
         }
         // The run in flight, if any, waits for the landing, and the step it was in is dropped (R81, [holdRunThroughSleep]).
         holdRunThroughSleep()
-        // How far the rules reached before the sleep is reported: the report drops the plan's runs inside it, and a flip
-        // of the journey lays the rules' answer for its path out to here ([layHeldModePlan]).
-        journeyPlanFrontMillis =
-            vm.state.value.panels.asSequence().filter { SchedulerDomain.isPlanRun(it) }.maxOfOrNull { it.endEpochMillis }
-        if (atScreenSpans.none { it.startEpochMillis <= sleepStart && sleepStart < it.endEpochMillis }) {
-            vm.dispatchNow(SchedulerIntent.ReportDeviceSleep(sleepStart, sleepEnd))
-        }
-        // `side-dev/README.md` § *Progressive Calculation*, direct consequence: *"If the device bearing the
-        // running process is put to sleep, then when the program wakes up, the now line does a fast move
-        // forward (in epsilon time) in mode 2 to the current date."*
-        //
-        // Mode 2 is *"the now line must be covered by the period 'no on-screen task'"*, and the line was in it
-        // at every instant of the journey — so the whole swept stretch is covered by one, which is noted BEFORE
-        // the walk so the walk itself sees it. That is not evidence about a device and does not wait on any: it
-        // is what the mode MEANS, which is why the bars stop counting from the last recorded break the moment
-        // the app wakes instead of ten minutes later when the OS lock scan lands (the drift the funnel exists
-        // to remove).
-        coveredSpans.forEach { noteSweptNoScreen(it.startEpochMillis, it.endEpochMillis) }
         // scripts/collect-diagnostics.bat: a wake is the event that explains most post-wake anomalies (a break
         // owed at the line, a hole in the records), and nothing logged it at all before. Once per wake.
         Diagnostics.log(
             "device sleep ${(sleepEnd - sleepStart) / 60_000}min " +
                 "(${Diagnostics.formatInstant(sleepStart)} → ${Diagnostics.formatInstant(sleepEnd)}): " +
-                "now-line swept in mode 2, the stretch covered as no on-screen task" +
-                (if (awaySpans.isEmpty()) "" else " (${awaySpans.size} stretch(es) of it in mode 3: a declared break)") +
-                (if (atScreenSpans.isEmpty()) "" else " (${atScreenSpans.size} stretch(es) of it in mode 1: the device unlocked)"),
+                "now-line walked over it",
         )
         try {
-            sweepNowLineTo(sleepStart, sleepEnd, DynamicPeriods.MODE_AWAY, awaySpans, atScreenSpans)
+            sweepNowLineTo(sleepStart, sleepEnd, journey = true)
         } finally {
-            journeyPlanFrontMillis = null
             // (a walk that never landed lets a held run go on all the same)
             sleptRun = null
             wakeGate?.complete(Unit)
             wakeGate = null
         }
     }
-
-    /** Where the plan reached when the journey in flight began ([reportTimeGap]); null outside one. */
-    private var journeyPlanFrontMillis: Long? = null
 
     /**
      * `side-dev/README.md` § *$now line$*: **move the line to [toMillis], CONTINUOUSLY** — the one way it ever
@@ -2070,106 +1777,45 @@ class SchedulerEngine(
      * freezing what it passes as it passes it. An ordinary tick is far inside the first step and costs exactly
      * one commit, so this is the same single dispatch it always was where no ground is being covered.
      *
-     * [mode] is the mode to hold for the journey ([sweepMode]) — mode 2 for a wake from device sleep — or
-     * `null` to read the live one at each position, which is what a debug time leap wants (the devices' state
-     * is real there; only the clock moved). [awaySpans] carves mode 3 out of it: the stretches the account
-     * really was on a declared break for ([awaySpansFor]), which the README's own wording asks for — the fast
-     * move is in mode 2 *except* where the app can be told otherwise. A step never straddles one of their
-     * edges, or a placement would be committed in the wrong mode for half of itself.
-     *
-     * The journey does **not** plan, and that is the requirements' own answer for it: *"If the current date is
-     * beyond the definitive schedule, then it is similar to a case where no CPU were available during this
-     * period and the current set of rules output, parameterized by now line and now line mode, is used to define
-     * the schedule as the now line does its fast move, while no better set of rules output was found."* So the line
-     * walks the rules it already holds: for a journey in the other mode class, their answer for that path (the instant
-     * schedule's policy, laid, never searched — [SchedulerIntent.SwitchTpMode]); past the front, the repeating part of the rules
-     * unrolled ([SchedulerIntent.ExtendSchedule.unrollOnly]) — and where no rule reaches, nothing is placed. Each step
-     * is an ordinary advance of the interpreter; the re-plan that follows belongs to the landing, through
-     * [requestReschedule] like every other one.
+     * A [journey] (a stretch the program slept or did not run in) does **not** plan: the line walks the rules it already
+     * holds, and past the front their repeating part unrolled ([SchedulerIntent.ExtendSchedule.unrollOnly]). The re-plan
+     * that follows belongs to the landing, through [requestReschedule] like every other one.
      */
-    private fun sweepNowLineTo(
-        fromMillis: Long,
-        toMillis: Long,
-        mode: Int? = null,
-        awaySpans: List<TaskTimeRange> = emptyList(),
-        atScreenSpans: List<TaskTimeRange> = emptyList(),
-    ) {
+    private fun sweepNowLineTo(fromMillis: Long, toMillis: Long, journey: Boolean = false) {
         if (toMillis <= fromMillis) return
-        // The mode HERE, not the mode the journey set out in: a stretch the account spent on a declared break is mode 3
-        // (the poses in it were taken rather than dragged), one the device is known to have been unlocked for is mode 1.
-        fun modeAt(cursor: Long, held: Int): Int =
-            when {
-                awaySpans.any { it.startEpochMillis <= cursor && cursor < it.endEpochMillis } -> DynamicPeriods.MODE_ON_BREAK
-                atScreenSpans.any { it.startEpochMillis <= cursor && cursor < it.endEpochMillis } -> DynamicPeriods.MODE_AT_SCREEN
-                else -> held
-            }
-        val previous = sweepMode
+        val previous = walking
         var steps = 0
         var widened = false
-        // How far the rules the journey walks reach. A journey in a fixed mode (a wake) walks the rules for THAT mode:
-        // the plan held for its class is laid at its first instant — the rules are parameterized by the mode — and past
-        // the front the rules' repetition is unrolled. Nothing is searched: *"similar to a case where no CPU were
-        // available"*.
+        // How far the rules the journey walks reach.
         var plannedUntil = Long.MAX_VALUE
         try {
             var cursor = fromMillis
             sleepWalkStartsAt(fromMillis)
-            if (mode != null) {
-                val planMode = planTpModeNow(cursor)
-                sweepMode = modeAt(cursor, mode)
-                // A stretch of the journey in mode 3 goes on under the plan in force ([SchedulerDomain.planModeAfter]).
-                val target = SchedulerDomain.planModeAfter(planMode, sweepMode ?: mode)
-                layHeldModePlan(cursor, planMode, target)
-                heldPlanMode = target
+            if (journey) {
+                walking = true
                 plannedUntil = unrollJourney(cursor, toMillis)
             }
             while (cursor < toMillis) {
-                val stepMode = mode?.let { modeAt(cursor, it) }
-                // Crossing into the other mode class is a mode flip: the rules held for the new class are laid there.
-                val was = sweepMode
-                sweepMode = stepMode
-                // The break machine walks a stretch in the mode it holds and takes a new one where it is told to, at
-                // the line: so it is told HERE, where the stretch starts — not by the step that ends it, which had it
-                // walk every stretch of a journey in the mode of the one before (a locked stretch then an unlocked one,
-                // walked the other way round; the first stride of every wake, at a screen).
-                if (stepMode != null && _frozenBreaks.value?.machine?.let { it.baseMode != stepMode && it.atMillis <= cursor } == true) {
-                    advanceBreaks(cursor, stepMode)
-                }
-                if (was != null && stepMode != null) {
-                    val target = SchedulerDomain.planModeAfter(heldPlanMode, stepMode)
-                    if (SchedulerDomain.tpModeFlipChangesPlan(heldPlanMode, target)) {
-                        layHeldModePlan(cursor, heldPlanMode, target)
-                        plannedUntil = unrollJourney(cursor, toMillis)
-                    }
-                    heldPlanMode = target
-                }
                 // The rules at the line, so a journey crossing a task-tree keyframe steps by the minimum in
                 // force there rather than the one it set out with (ADR 0008).
                 val step = SchedulerDomain.sweepStepMillis(vm.state.value, cursor) ?: (toMillis - cursor)
                 val budget = (MAX_SWEEP_STEPS - steps).coerceAtLeast(1)
                 val even = (toMillis - cursor + budget - 1) / budget
                 if (even > step) widened = true
-                // A step never crosses a mode edge: the next one starts there instead, so every position is
-                // committed in the mode that actually held at it.
-                val edge =
-                    (awaySpans + atScreenSpans).asSequence()
-                        .flatMap { sequenceOf(it.startEpochMillis, it.endEpochMillis) }
-                        .filter { it > cursor }
-                        .minOrNull() ?: toMillis
-                if (mode != null && cursor >= plannedUntil) plannedUntil = unrollJourney(cursor, toMillis)
+                if (journey && cursor >= plannedUntil) plannedUntil = unrollJourney(cursor, toMillis)
                 // A step never passes the plan's front either: the line walks over the plan, and the plan can only be
                 // extended from where the line is.
-                val next = minOf(toMillis, edge, cursor + maxOf(step, even, 1L), plannedUntil)
+                val next = minOf(toMillis, cursor + maxOf(step, even, 1L), plannedUntil)
                 cursor = next
                 advanceTo(cursor)
                 steps++
             }
         } finally {
-            sweepMode = previous
+            walking = previous
         }
         // The landing: the line is back in the live mode, whose plan applies from the arrival on. A run the program slept
         // in resumes there; otherwise the landing re-plans.
-        if (mode != null && !resumeAfterSleep(toMillis)) {
+        if (journey && !resumeAfterSleep(toMillis)) {
             // Off the main thread ([catchUpBehindTheDisplay]): the run is asked once the walk is back on the engine's scope.
             if (catchingUpOffThread) landingOwed = true else requestReschedule(local = true)
         }
@@ -2179,16 +1825,6 @@ class SchedulerEngine(
                     "(stride widened past the minimum execution time to stay inside $MAX_SWEEP_STEPS)",
             )
         }
-    }
-
-    /**
-     * The journey's rules for its own mode class: when the plan in force was made for the other class, the rules' answer
-     * for this path — the instant schedule's policy from the line ([SchedulerIntent.SwitchTpMode]) — is LAID, never
-     * searched for.
-     */
-    private fun layHeldModePlan(lineMillis: Long, planMode: Int, journeyMode: Int) {
-        if (!SchedulerDomain.tpModeFlipChangesPlan(planMode, journeyMode)) return
-        vm.dispatchNow(SchedulerIntent.SwitchTpMode(lineMillis, journeyPlanFrontMillis?.takeIf { it > lineMillis }))
     }
 
     /**
@@ -2207,40 +1843,7 @@ class SchedulerEngine(
         return minOf(cap, SchedulerReducer.scheduleHorizonEndMillis(lineMillis)).coerceAtLeast(lineMillis + 1)
     }
 
-    /**
-     * `side-dev/README.md` § *$now line$ 3 modes*, **mode 2's own rule made a fact about the timeline**: the
-     * line was covered by "no on-screen task" at every instant of `[fromMillis, toMillis]`, so that stretch is
-     * covered by one.
-     *
-     * It joins the OS scan's answer in [_noScreenEvidence] — the funnel every placement already reads
-     * ([SchedulerDomain.observedNoScreenPeriods]) — rather than becoming a panel: it is derived, local and
-     * recomputed, exactly like the scan beside it, and CLAUDE.md's rule is that a period is never
-     * manufactured from an observation. Pruned to the same [NO_SCREEN_EVIDENCE_LOOKBACK_MILLIS] window the
-     * scan answers over, so the list cannot grow without bound across a long-running session.
-     */
-    private fun noteSweptNoScreen(fromMillis: Long, toMillis: Long) {
-        if (toMillis <= fromMillis) return
-        sweptNoScreen = sweptNoScreen + TaskTimeRange(fromMillis, toMillis)
-        publishNoScreenEvidence()
-    }
 
-    /** The union of the two halves, pruned to the window the scan answers over — the only writer of the flow. */
-    private fun publishNoScreenEvidence() {
-        val floor = clock.nowMillis() - NO_SCREEN_EVIDENCE_LOOKBACK_MILLIS
-        sweptNoScreen = sweptNoScreen.filter { it.endEpochMillis > floor }
-        val merged =
-            SchedulerDomain.mergeOccupied(
-                scannedNoScreen + sweptNoScreen.map { TaskTimeRange(maxOf(it.startEpochMillis, floor), it.endEpochMillis) },
-            )
-        if (merged != _noScreenEvidence.value) {
-            _noScreenEvidence.value = merged
-            // § *Rule Structure*: a pause learned of behind the line rewrites history — a trigger of its own. The machine
-            // raises its bars where it stands; it is not moved (a journey is about to walk the line from there). The
-            // inputs are built again over the new evidence, and the history absorbed under their restrictive periods.
-            val now = clock.nowMillis()
-            breakInputsAt(now, machineMode(now))
-        }
-    }
 
     // PRD §9: the advance tick + PRD §12 device-sleep detection (real-time gap → inject a hole).
     //
@@ -2259,15 +1862,12 @@ class SchedulerEngine(
             val realNow = SystemAppClock.nowMillis()
             val now = clock.nowMillis()
             if (realNow - lastRealTick > DEVICE_SLEEP_THRESHOLD_MILLIS) {
-                // The line is SWEPT from the coarse tick boundary to the wake, in mode 2 ([reportTimeGap]);
+                // The line is SWEPT from the coarse tick boundary to the wake, every device locked ([reportTimeGap]);
                 // separately, the OS sleep/wake log is queried off-thread for the EXACT pause interval(s) to
                 // record and sync (PRD §15) — so a ping that was due mid-pause but never sent (the machine was
                 // down) becomes an exact gap other devices can pull. The journey's own cover is the tick
                 // boundaries, which strictly CONTAIN the suspension, so it can only over-claim the ~30 s before
-                // the machine went down — the same span `ReportDeviceSleep` already treats as the hole.
-                // The ask before the journey: the account may have spent part of the gap on a DECLARED break
-                // (mode 3), and the app's own screen was off for it, so the server is the only witness. Time-
-                // bounded and best-effort inside [awaySpansFor] — a wake never waits on the network.
+                // the machine went down — the same span the OS log is asked about.
                 // The session the device slept through ends where it was last bounded (before the sleep) and a
                 // new one opens at the wake — what the beat's own real-time gap test used to do (the phone's
                 // lease loop still does it for itself).
@@ -2277,7 +1877,7 @@ class SchedulerEngine(
                 }
                 // …and what the OS recorded over the sleep is there to be read now.
                 noteScreenEdge()
-                reportTimeGap(lastClockTick, now, awaySpansFor(lastClockTick, now))
+                reportTimeGap(lastClockTick, now)
                 recordExactSleepGaps(lastClockTick, now)
                 lastScheduleAdvance = now
             } else {
@@ -2316,7 +1916,7 @@ class SchedulerEngine(
     // **ONLY THE PHONE STILL BEATS** (2026-10-02). Everywhere
     // else the loop is gone, because every one of its jobs has an event or a carrier of its own:
     //  • opening and finalizing a session — the platform's lock/unlock notification ([onPlatformActivityChanged]),
-    //    the "I'm away" press, the debug flip, the sign-in edge, and the one sample below for the launch itself;
+    //    the debug flip, the sign-in edge, and the one sample below for the launch itself;
     //  • a session the device SLEPT through — the advance tick's own wake detection;
     //  • the stored end of the open session, which bounds what an unclean stop loses and is what a sync pushes
     //    to the peers — written by the advance tick it already shares a cadence with ([boundOpenSession]),
@@ -2334,15 +1934,9 @@ class SchedulerEngine(
             tickDelay(if (timeAccelerated()) ACTIVE_SESSION_BEAT_MILLIS_SIM else phoneSessionLeaseMillis())
             val realNow = SystemAppClock.nowMillis()
             val suspended = realNow - lastRealBeat > DEVICE_SLEEP_THRESHOLD_MILLIS
-            // Re-read the raw lock signal first: an unlock clears "I'm away" (see [noteScreenSignal]), and the
-            // sample below must already be answering the flag that unlock left behind.
+            // Re-read the raw lock signal first: an unlock is an action of the user ([noteScreenSignal]).
             noteScreenSignal()
             advanceActiveSession(clock.nowMillis(), effectiveScreenActive(), suspended)
-            // PRD §8/§15: extend the OPEN "I'm away" episode to this beat, on the beat that is already
-            // running rather than a timer of its own - so an unclean shutdown mid-away is bounded by the
-            // last beat exactly as a live active session is, instead of losing the whole stretch. Costs one
-            // row write per beat while the button is on and nothing at all the rest of the time.
-            _declaredAwaySince.value?.let { persistAwaySpan(it, clock.nowMillis()) }
             lastRealBeat = realNow
             // Beat faster while accelerated (re-checked each pass — the speed changes at runtime) so the session
             // timeline tracks the racing `now` finely; keys off the clock's actual speed so the phone beats fast
@@ -2357,7 +1951,7 @@ class SchedulerEngine(
      * end follows the line**, so an unclean stop loses at most one tick of it and a sync pushes a current row.
      *
      * It also re-reads the two signals the session is opened and closed by. They reach the engine as events
-     * ([onPlatformActivityChanged], [setUserAway]); this is the safety net for a notification the platform
+     * ([onPlatformActivityChanged]); this is the safety net for a notification the platform
      * dropped, and costs two reads. Only a DISAGREEMENT goes through [advanceActiveSession] — the ordinary case
      * writes one row and publishes nothing, where the beat re-published the whole row list every thirty seconds
      * and recomputed the break dues with it.
@@ -2383,8 +1977,6 @@ class SchedulerEngine(
             // Straight to the store: the row list in memory is re-published at an open, a finalize and a derive.
             activeSessionStore?.saveActiveSessions(listOf(updated))
         }
-        // PRD §8/§15: the OPEN "I'm away" episode is bounded the same way, for the same reason.
-        _declaredAwaySince.value?.let { persistAwaySpan(it, now) }
     }
 
     // The instant a session claims activity up to when extended at `now`: the phone claims a one-minute
@@ -2449,6 +2041,8 @@ class SchedulerEngine(
     //
     // The breaks are published ONLY while active, and deliberately never cleared: the last pair published while
     // active is exactly the state the user walked away in, which is what the server's overdue gate is judged on.
+    private var sentNextBreak: NextBreakState? = null
+
     private fun updatePresence() {
         val gateway = pauseCue ?: return
         val presence = realtimePresence ?: return
@@ -2464,12 +2058,6 @@ class SchedulerEngine(
         // are handed — never the stored `state.panels`, whose forward projection is a frozen snapshot (the
         // short fast-break now-line break vanished from it the moment its window elapsed and was replaced by a
         // far-future sleep-anchored occurrence, so the cue aimed hours out; see RestPosePresenceWindowTest).
-        //
-        // **ONE query, two readings.** the scheduler
-        // returns a SET OF RULES, and both things the server is told are that set — the windows themselves,
-        // which the mode-3 evaluation compares the line against, and the two dues, which are the first of each
-        // kind and which the walk-away gate asks about the past with. Deriving them separately is how the two
-        // would start naming different breaks.
         val now = clock.nowMillis()
         val st = vm.state.value
         val env = breakEnvNow(st, now)
@@ -2480,25 +2068,26 @@ class SchedulerEngine(
             mode = machineMode(now),
             frozen = env.frozen,
         )
-        // On the REAL wall clock, like every other instant the server is given: a device on an accelerated
-        // debug clock must not report sim-ahead windows against server-stamped `now()`.
-        val rules = windows.map { BreakWindow(it.key, realInstantFor(it.startMillis), realInstantFor(it.endMillis)) }
-        fun dueOf(key: String): Long? =
-            windows.asSequence()
-                .filter { it.key == key && it.startMillis >= now }
-                .minOfOrNull { it.startMillis }
-                ?.let { publishableDueMillis(it, now) }
-                // The line is INSIDE one right now, or OWES one (a pose it drags, published from its due): it fell due
-                // at or before this instant, which the server's `due <= beat_at` gate reads off the constant.
-                ?: windows.firstOrNull { it.key == key && it.startMillis <= now }
-                    ?.let { ALREADY_DUE_MILLIS }
-        presence.setNextBreak(
+        // (a break the user has just cut starts again 1 ms after the line: it is the one the line is in)
+        val atLine = now + SAME_INSTANT_MILLIS
+        fun dueOf(key: String): Long? {
+            val own = windows.filter { it.key == key }
+            // The line is in one: it fell due, which the server's `due <= beat_at` gate reads off the constant.
+            if (own.any { it.startMillis <= atLine }) return ALREADY_DUE_MILLIS
+            return own.minOfOrNull { it.startMillis }?.let { publishableDueMillis(it, now) }
+        }
+        // Inside a long break every "user action" starts it again, and the other one's due counts from its end: it would move
+        // at each, a write each time. What was sent is kept until the line is out, as long as it is still ahead.
+        val inBreak = windows.any { it.startMillis <= atLine }
+        fun settled(due: Long?, sent: Long?): Long? =
+            if (inBreak && due != null && due != ALREADY_DUE_MILLIS && sent != null && sent > now) sent else due
+        val next =
             NextBreakState(
-                fiveMinDueMillis = dueOf(SchedulerDomain.FIVE_MIN_BREAK_KEY),
-                fifteenMinDueMillis = dueOf(SchedulerDomain.FIFTEEN_MIN_BREAK_KEY),
-                rules = rules,
-            ),
-        )
+                fiveMinDueMillis = settled(dueOf(SchedulerDomain.FIVE_MIN_BREAK_KEY), sentNextBreak?.fiveMinDueMillis),
+                fifteenMinDueMillis = settled(dueOf(SchedulerDomain.FIFTEEN_MIN_BREAK_KEY), sentNextBreak?.fifteenMinDueMillis),
+            )
+        sentNextBreak = next
+        presence.setNextBreak(next)
     }
 
     /**
@@ -2610,24 +2199,15 @@ class SchedulerEngine(
         val step =
             withContext(Dispatchers.Default) {
                 val env = SchedulerDomain.breakEnvironment(state, fromMillis, now, tz, mode = mode, frozen = record, tasks = emptyList())
-                SchedulerDomain.replayScreenBreaks(state.screenBreaks, record, fromMillis, now, env.periods, pauses, mode)
+                SchedulerDomain.replayScreenBreaks(state.screenBreaks, record, fromMillis, now, env.periods, mode)
             }
-        // The Sleep behind the line, from what every device shares too: the schedule's windows the account was away in.
-        state.sleep?.let { sleep ->
-            val slept = SchedulerDomain.intersectRegions(SchedulerDomain.sleepRegions(sleep, fromMillis, now, tz), SchedulerDomain.mergeOccupied(pauses))
-            // (added to what this device froze, never in place of it: a lock only this device saw — the session it left
-            // open as the process ended — is not in the account's pauses yet)
-            vm.dispatchNow(SchedulerIntent.MaterializePastSleep(slept))
-        }
-        // …and what the line crossed at a screen of the periods that give way there.
-        vm.dispatchNow(SchedulerIntent.RecordAtScreenCrossing(fromMillis, now, accountPauses = pauses))
+        // The Sleep behind the line, from what every device shares too: the schedule's windows.
+        state.sleep?.let { sleep -> vm.dispatchNow(SchedulerIntent.MaterializePastSleep(SchedulerDomain.sleepRegions(sleep, fromMillis, now, tz))) }
         // The line moved the record meanwhile: the next derive walks it again.
         // The same breaks behind the line: the past agrees, and the machine the line carries stays as it is.
         if (step.added.isEmpty() && step.removed.isEmpty()) return
         if (_frozenBreaks.value !== record) return
         _frozenBreaks.value = step.record
-        // The stretches this line deduced from then on were its own reading of the mode: the account's replaces them.
-        lineStretches = lineStretches.filter { it.endEpochMillis <= fromMillis }
         nextBreakTriggerMillis = Long.MIN_VALUE
         breakMachineRearmed.update { it + 1 }
         if (step.added.isNotEmpty() || step.removed.isNotEmpty()) {
@@ -2872,10 +2452,7 @@ class SchedulerEngine(
     }
 
     /**
-     * **The landing of a wake, with a run in flight: it resumes** (R81) instead of a run from scratch. The line lands
-     * in the mode it is in: where that is the other class of the plan the journey walked, the rules' answer for it is
-     * laid from the landing and the big scheduler is asked again later — what a flip does while the program runs
-     * ([switchTpModePlan]). Then the run goes on from where it reached, at the pace the interruption leaves (*"If the
+     * **The landing of a wake, with a run in flight: it resumes** (R81) instead of a run from scratch. The run goes on from where it reached, at the pace the interruption leaves (*"If the
      * program gets interrupted, this pace can be adjusted"*). False when no run slept: the landing re-plans.
      */
     private fun resumeAfterSleep(landingMillis: Long): Boolean {
@@ -2885,12 +2462,6 @@ class SchedulerEngine(
         wakeGate = null
         try {
             if (run == null || storedRun !== run || progressivePlan?.isActive != true || !vm.state.value.automaticSchedule) return false
-            val live = planTpModeNow(landingMillis)
-            if (SchedulerDomain.tpModeFlipChangesPlan(heldPlanMode, live)) {
-                layHeldModePlan(landingMillis, heldPlanMode, live)
-                armFlipReplan(live)
-            }
-            heldPlanMode = live
             lastRescheduleMillis = landingMillis
             Diagnostics.log("the run in flight when the program slept resumes at the landing")
             return true
@@ -3017,8 +2588,6 @@ class SchedulerEngine(
         // A newer request supersedes the one in flight: the stages it has not reached are cancelled, and the
         // fill it is INSIDE stops at its next checkpoint instead of running to the end for nobody.
         abandonRunningPlan()
-        // A run from scratch answers a flip's pending wait too ([armFlipReplan]).
-        if (replan) flipReplan?.cancel()?.also { flipReplan = null }
         val generation = planGeneration
         runLead = lead
         val run = StoredPlan(generation)
@@ -3112,8 +2681,6 @@ class SchedulerEngine(
             snapshot = vm.state.value
             snapshotLine =
                 SchedulerIntent.PlanLine(
-                    liveRest = SchedulerReducer.liveRestGap(),
-                    noScreenEvidence = SchedulerReducer.noScreenEvidence(),
                     frozenBreaks = SchedulerReducer.frozenScreenBreaks(),
                     tpMode = SchedulerReducer.tpMode(),
                 )
@@ -3475,88 +3042,20 @@ class SchedulerEngine(
                 org.example.project.perf.InstantTrace.mark(org.example.project.perf.InstantTrace.TEN_SECONDS_PUBLISHED)
             }
         }
-        // A set of rules the scheduler FOUND (a mode flip lays one already held, which is not a run of it).
-        if (intent !is SchedulerIntent.SwitchTpMode && rebuild()) rebuildBreaksFromHistory()
+        // A set of rules the scheduler found.
+        if (rebuild()) rearmBreaks()
     }
 
-    /**
-     * The stretches of "no screen" the line itself was covered for and has ended, in this process — the modes it was
-     * in, which history holds beside what the devices observed ([rebuildBreaksFromHistory]). A device's lock the OS
-     * log does not show (a peer, a scan that failed) is still a stretch the line lived through. In memory only: a
-     * restart reads the observed history, not a mode a previous process deduced. Pruned to the evidence window.
-     */
-    private var lineStretches: List<TaskTimeRange> = emptyList()
-
-    private fun noteLineStretch(
-        before: org.example.project.scheduler.domain.BreakMachine.State?,
-        after: org.example.project.scheduler.domain.BreakMachine.State?,
-        now: Long,
-    ) {
-        val start = after?.lastStretchStart ?: return
-        val end = after.lastStretchEnd ?: return
-        if (before?.lastStretchStart == start && before.lastStretchEnd == end) return
-        val floor = now - NO_SCREEN_EVIDENCE_LOOKBACK_MILLIS
-        lineStretches = lineStretches.filter { it.endEpochMillis > floor } + TaskTimeRange(start, end)
-    }
-
-    /**
-     * once a re-run of the scheduler has found its
-     * set of rules, *"it removes everything deduced from the previous set of rules but not saved in history"* and the
-     * line moves fast from where the run took its screenshot to the clock. The plan was found from the line the run
-     * started at and published by compare-and-set; what the line carries of the three breaks is rebuilt here from
-     * history — the banked and conducted breaks, the "no screen" observed and the stretches the line lived through
-     * ([lineStretches]) — ([SchedulerDomain.rebuildScreenBreaksFromHistory]) and moved on to the clock at the next step, which the
-     * rebuild arms at once. On the engine's own thread, the machine's one writer.
-     */
-    private fun rebuildBreaksFromHistory() {
-        // The restrictive periods the rules are re-applied under: the drag is re-derived over them.
-        val now = clock.nowMillis()
-        // The line is brought to the clock under the bars it was armed with FIRST (2026-10-03). The machine does not
-        // move while nothing is armed, so it may stand well behind the line; a bar the rebuild drops into the past
-        // would then be entered where it stood — a break started in the past, its cue swallowed as stale — instead
-        // of here, where the new set of rules made it due.
+    /** The panels changed: the breaks are read again over them at once, by the cue sweep, which announces what it enters. */
+    private fun rearmBreaks() {
         nextBreakTriggerMillis = Long.MIN_VALUE
-        advanceBreaks(now, machineMode(now))
-        val inputs = breakInputsAt(now, machineMode(now))
-        val chains = inputs.chains
-        val record = _frozenBreaks.value ?: return
-        val before = record.machine ?: return
-        val state = vm.state.value
-        val dynamic = state.panels.filter { it.conductedBreak }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
-        val rebuilt =
-            SchedulerDomain.rebuildScreenBreaksFromHistory(
-                state.screenBreaks, record, _noScreenEvidence.value + lineStretches, chains, dynamic, inputs.specs,
-            )
-                ?: return
-        if (rebuilt === record) return
-        _frozenBreaks.value = rebuilt
-        nextBreakTriggerMillis = Long.MIN_VALUE
-        // …and the step it arms is taken NOW, by the cue sweep, which announces what it enters. Clearing the trigger
-        // woke nothing: a look-away the rebuild made due waited for whatever woke the engine next — a panel edge 20 s
-        // on, on account 3 (2026-10-03), the plan's gap for it already on the calendar.
         breakMachineRearmed.update { it + 1 }
-        val after = rebuilt.machine
-        if (after?.bars != before.bars) {
-            // scripts/collect-diagnostics.bat: a bar history does not vouch for is the anomaly this exists to heal.
-            Diagnostics.log(
-                "screen breaks re-read from history (a new set of rules): " +
-                    before.bars.keys.joinToString { label ->
-                        "$label ${Diagnostics.formatInstant(before.bars.getValue(label))}" +
-                            (after?.bars?.get(label)?.takeIf { it != before.bars[label] }?.let { " → ${Diagnostics.formatInstant(it)}" } ?: "")
-                    },
-            )
-        }
     }
 
     /**
-     * `side-dev/README.md` § *3 Dynamic Restrictive Period*: **the environment the three are placed over, as
-     * this engine sees it right now** — the same three parts the reducer's fills are given
-     * ([SchedulerDomain.dynamicPeriodBase]), so the instant the app ANNOUNCES a break at and the instant the
-     * fill places one at are answers to one question.
-     *
-     * Asked without the live pause and the observed evidence — which is what these call sites did until
-     * 2026-08-29 — the bars walk a timeline in which the user has been at the screen without interruption
-     * since the placement origin, and a pose falls due inside the hour a real pause bars it in.
+     * **The environment the three breaks are placed over, as this engine sees it right now**
+     * ([SchedulerDomain.breakEnvironment], what the fills are given too): the instant a break is announced at and the
+     * instant the fill places it at are answers to one question.
      */
     private fun breakEnvNow(
         state: SchedulerState,
@@ -3569,8 +3068,6 @@ class SchedulerEngine(
             nowMillis = nowMillis,
             untilMillis = untilMillis,
             timeZone = tz,
-            liveRest = SchedulerDomain.liveRestGap(_inactiveSince.value, _activeSince.value, nowMillis),
-            noScreenEvidence = _noScreenEvidence.value,
             mode = mode,
             frozen = _frozenBreaks.value,
         )
@@ -3596,8 +3093,7 @@ class SchedulerEngine(
     private fun guardPlanAtLine(now: Long) {
         if (progressivePlan?.isActive == true) return
         val state = vm.state.value
-        // The plan is made for the plan class's mode ([planTpModeNow]), so it is checked in that one.
-        val mode = planTpModeNow(now)
+        val mode = machineMode(now)
         val mismatch =
             SchedulerDomain.planMismatchAtLine(state, now, mode, breakEnvNow(state, now, now + 1, mode), tz) ?: run {
                 lastPlanMismatch = null
@@ -3624,8 +3120,7 @@ class SchedulerEngine(
         val state = vm.state.value
         val mode = machineMode(now)
         val breakEvents = advanceBreaks(now, mode)
-        freezeSleepBehindLine(now, mode)
-        bankAtScreenCrossing(now, mode)
+        freezeSleepBehindLine(now)
         val cursor = ruleCursorFor(state, now)
         val crossed = cursor.moveTo(now)
         if (crossed.windDowns.isNotEmpty() || crossed.reminders.isNotEmpty() || crossed.notices.isNotEmpty()) {
@@ -3658,7 +3153,7 @@ class SchedulerEngine(
         // told to it now. Cleared AFTER the publish, which reads the same inputs and may mark it again. Never inside a
         // JOURNEY (a wake, the catch-up of a stretch the app did not run in): the machine steps at every stride of
         // one, and the server is owed where the line LANDS, once, not a publish per stride.
-        if (presenceDirty && sweepMode == null) {
+        if (presenceDirty && !walking) {
             updatePresence()
             presenceDirty = false
         }
@@ -3697,27 +3192,25 @@ class SchedulerEngine(
         return fresh
     }
 
-    /** The mode the break machine is moved in: the journey's, else the devices' (never the look-away hold, its own). */
-    private fun machineMode(nowMillis: Long): Int = sweepMode ?: baseTpMode(nowMillis)
+    /** The mode the devices report: what is announced reads it ([DynamicPeriods.breaksAreNotifiedAt]), no rule does. */
+    private fun machineMode(nowMillis: Long): Int = baseTpMode(nowMillis)
 
     /**
      * The break machine's compiled inputs at [now] ([BreakInputs]): the ones held while what they were built from is
-     * unchanged, else built again — and a pause the devices observed that the machine had not seen yet raises its bars
-     * (a history rewrite, [SchedulerDomain.absorbScreenBreakHistory]).
+     * unchanged, else built again, and the machine told of what was removed behind it.
      */
     private fun breakInputsAt(now: Long, mode: Int): BreakInputs {
         val state = vm.state.value
-        val evidence = _noScreenEvidence.value
         val held = breakInputs
-        if (held != null && held.holdsFor(state, evidence, now)) return held
+        if (held != null && held.holdsFor(state, now)) return held
         val env =
             SchedulerDomain.breakEnvironment(
                 state, now, now + BREAK_INPUTS_REACH_MILLIS, tz,
-                noScreenEvidence = evidence, mode = mode, frozen = _frozenBreaks.value, tasks = emptyList(),
+                mode = mode, frozen = _frozenBreaks.value, tasks = emptyList(),
             )
         val inputs =
             BreakInputs(
-                state.panels, state.tasks, state.sleep, state.periodKindStyles, state.periodCombinations, state.screenBreaks, evidence,
+                state.panels, state.tasks, state.sleep, state.periodKindStyles, state.periodCombinations, state.screenBreaks,
                 env.periods,
                 org.example.project.scheduler.domain.BreakMachine.chainsOf(env.periods),
                 SchedulerDomain.dynamicPeriodSpecs(state.screenBreaks, env.periods),
@@ -3730,29 +3223,19 @@ class SchedulerEngine(
         // blocks, as marker periods, [SchedulerDomain.breakRefusals]), and the scheduler runs from scratch at every change of its input
         // which must not be a request per run
         // (`docs/invariants/server-quota.md`).
-        if (held == null || held.periods != inputs.periods || held.specs != inputs.specs || held.evidence !== evidence) {
+        if (held == null || held.periods != inputs.periods || held.specs != inputs.specs ) {
             presenceDirty = true
         }
         nextBreakTriggerMillis = Long.MIN_VALUE
-        if (held == null || held.evidence !== evidence) absorbBreakHistory(inputs.chains, inputs.specs)
+        if (held == null || held.specs != inputs.specs) absorbBreakHistory(inputs.specs)
         return inputs
     }
 
-    /**
-     * A history rewrite ([SchedulerDomain.absorbScreenBreakHistory]): the stretches of "no screen" the devices observed
-     * behind the machine the line carries raise its bars, where it stands, and its next trigger is armed again.
-     */
-    private fun absorbBreakHistory(chains: List<DynamicPeriods.Span>, specs: List<DynamicPeriods.Spec>) {
+    /** The machine the line carries reads again what is behind it ([SchedulerDomain.absorbScreenBreakHistory]). */
+    private fun absorbBreakHistory(specs: List<DynamicPeriods.Spec>) {
         val record = _frozenBreaks.value ?: return
-        val at = record.machine?.atMillis ?: return
-        val absorbed =
-            SchedulerDomain.absorbScreenBreakHistory(
-                vm.state.value.screenBreaks, record, _noScreenEvidence.value.filter { it.endEpochMillis <= at }, chains, specs = specs,
-            )
-        if (absorbed != record) {
-            _frozenBreaks.value = absorbed
-            nextBreakTriggerMillis = Long.MIN_VALUE
-        }
+        val absorbed = SchedulerDomain.absorbScreenBreakHistory(record, specs)
+        if (absorbed != null && absorbed != record) _frozenBreaks.value = absorbed
     }
 
     /**
@@ -3764,20 +3247,43 @@ class SchedulerEngine(
      */
     private fun advanceBreaks(now: Long, mode: Int): List<org.example.project.scheduler.domain.BreakMachine.Event> {
         val inputs = breakInputsAt(now, mode)
+        val acted = applyPendingAction(now, mode, inputs)
         val record = _frozenBreaks.value
         val machine = record?.machine
-        if (machine != null && machine.baseMode == mode && record.continuesAt(now) && now < nextBreakTriggerMillis) {
+        if (acted.isEmpty() && machine != null && machine.baseMode == mode && record.continuesAt(now) && now < nextBreakTriggerMillis) {
             // Nothing armed before the line: only where the line is is written, on the persistence cadence.
             persistFront(record, now)
             return emptyList()
         }
         val step = SchedulerDomain.stepScreenBreaks(vm.state.value.screenBreaks, record, now, inputs.periods, mode, inputs.chains)
-        commitBreakStep(record, step, now)
+        commitBreakStep(record, step, now, mode)
         nextBreakTriggerMillis =
             step.record.machine?.let {
                 org.example.project.scheduler.domain.BreakMachine.nextEventMillis(it, inputs.chains, inputs.specs)
             } ?: Long.MAX_VALUE
+        return acted + step.events
+    }
+
+    /** The last "user action" ([userAction]), applied where it happened ([SchedulerDomain.actScreenBreaks]). */
+    private fun applyPendingAction(now: Long, mode: Int, inputs: BreakInputs): List<org.example.project.scheduler.domain.BreakMachine.Event> {
+        val record = _frozenBreaks.value
+        val at = actionToApply(record?.machine, now)
+        if (at == Long.MIN_VALUE) return emptyList()
+        val step =
+            SchedulerDomain.actScreenBreaks(
+                vm.state.value.screenBreaks, record, minOf(maxOf(at, record?.machine?.atMillis ?: at), now), inputs.periods, mode, inputs.chains,
+            )
+        commitBreakStep(record, step, now, mode)
+        nextBreakTriggerMillis = Long.MIN_VALUE
         return step.events
+    }
+
+    private fun actionToApply(machine: org.example.project.scheduler.domain.BreakMachine.State?, now: Long): Long {
+        val told = pendingAction.getAndUpdate { Long.MIN_VALUE }
+        val ask = lastActionBetween ?: return told
+        val ending = machine?.let { org.example.project.scheduler.domain.BreakMachine.activesOf(it) }.orEmpty().filter { !it.byUser && !it.conducted && it.endMillis <= now }
+        if (ending.isEmpty() || walking) return told
+        return maxOf(told, runCatching { ask(ending.minOf { it.startMillis }, minOf(now, ending.maxOf { it.endMillis })) }.getOrNull() ?: told)
     }
 
     /**
@@ -3790,7 +3296,7 @@ class SchedulerEngine(
         val inputs = breakInputsAt(now, mode)
         val record = _frozenBreaks.value
         val step = SchedulerDomain.conductScreenBreak(vm.state.value.screenBreaks, record, now, inputs.periods, mode)
-        commitBreakStep(record, step, now)
+        commitBreakStep(record, step, now, mode)
         nextBreakTriggerMillis =
             step.record.machine?.let {
                 org.example.project.scheduler.domain.BreakMachine.nextEventMillis(it, inputs.chains, inputs.specs)
@@ -3802,28 +3308,24 @@ class SchedulerEngine(
         previous: org.example.project.scheduler.domain.FrozenScreenBreaks?,
         step: SchedulerDomain.BreakStep,
         now: Long,
+        mode: Int,
     ) {
-        presenceDirty = true
+        // A break an action cut and the rules placed again is still the break due at its first start, all the server asks
+        // (`overdue_break_at_last_beat`): nothing to publish, or each key pressed through a due break would be a request.
+        if (step.events.isEmpty() || step.events.any { it !is org.example.project.scheduler.domain.BreakMachine.Event.Cut && !(it is org.example.project.scheduler.domain.BreakMachine.Event.Started && it.again) }) presenceDirty = true
         if (step.events.isNotEmpty()) {
             val floor = now - PENDING_CUE_REACH_MILLIS
             pendingBreakCues.removeAll { it.first.atMillis < floor }
-            step.events.forEachIndexed { i, e ->
-                val mode = if (i < step.switchIndex) step.advancedMode else step.switchedMode
+            step.events.forEach { e ->
                 pendingBreakCues += e to mode
                 // scripts/collect-diagnostics.bat: every transition of the break machine, once — where a break was
                 // entered, grown, ended, removed or owed, and in which mode — so a cue can be traced to its cause.
                 Diagnostics.log("screen break: ${breakEventLabel(e)} (mode $mode)")
             }
         }
-        noteLineStretch(previous?.machine, step.record.machine, now)
+        replanAfterCutBreak(step.events)
         if (step.record == previous) return
         _frozenBreaks.value = step.record
-        if (step.removed.isNotEmpty()) {
-            Diagnostics.log(
-                "screen-break history: removed ${step.removed.joinToString { "${it.label} @${Diagnostics.formatInstant(it.startMillis)}" }} " +
-                    "(the line is in mode 1 inside it)",
-            )
-        }
         val pruneBefore = now - SchedulerDomain.SCREEN_BREAK_HISTORY_RETENTION_MILLIS
         // A banked or removed break, or a new machine state, is written at once: a restart continues from it.
         if (step.added.isEmpty() && step.removed.isEmpty() && step.record.machine == previous?.machine) {
@@ -3838,14 +3340,27 @@ class SchedulerEngine(
         }.onFailure { Diagnostics.log("screen-break history: could not persist (${it.message})") }
     }
 
+    // The breaks an action cut that have not ended since ([replanAfterCutBreak]).
+    private val cutBreaks = HashSet<String>()
+
+    /**
+     * The user's actions moved a break, and every one after it: once it has ended the plan laid around where they were is
+     * read again. One run a break however many actions cut it, and from what the user did, not from time passing.
+     */
+    private fun replanAfterCutBreak(events: List<org.example.project.scheduler.domain.BreakMachine.Event>) {
+        for (e in events) {
+            if (e is org.example.project.scheduler.domain.BreakMachine.Event.Cut) cutBreaks += e.label
+            else if (e is org.example.project.scheduler.domain.BreakMachine.Event.Ended && cutBreaks.remove(e.label) && !walking) requestReschedule()
+        }
+    }
+
     private fun breakEventLabel(e: org.example.project.scheduler.domain.BreakMachine.Event): String =
         when (e) {
             is org.example.project.scheduler.domain.BreakMachine.Event.Started ->
                 "${e.label} entered ${Diagnostics.formatInstant(e.startMillis)}–${Diagnostics.formatInstant(e.endMillis)}" +
                     if (e.conducted) " (conducted)" else ""
             is org.example.project.scheduler.domain.BreakMachine.Event.Ended -> "${e.label} ended ${Diagnostics.formatInstant(e.endMillis)}"
-            is org.example.project.scheduler.domain.BreakMachine.Event.Owed ->
-                "${e.label} due ${Diagnostics.formatInstant(e.dueMillis)}, held at the line (a device in use)"
+            is org.example.project.scheduler.domain.BreakMachine.Event.Cut -> "${e.label} cut by a user action ${Diagnostics.formatInstant(e.atMillis)}"
         }
 
     /**
@@ -3898,15 +3413,11 @@ class SchedulerEngine(
     /**
      * Walk the line over `[lastLine, now]`, the stretch the app did not run in, **in the mode the devices were in**.
      *
-     * The app not running is not the device asleep: closed while the computer stayed unlocked, the user was at a
-     * screen the whole time, and requirements § *$now line$ 3 modes* make that mode 1 — no "no screen" period, so
-     * no rest either. Walking it in mode 2 (as a wake from device sleep is) counted the whole stretch as "no screen",
-     * which barred the 5-min break for the hour after every restart (account 3, 2026-09-30: closed 15:52–16:29 at an
-     * unlocked computer, next 5-min break 17:29:49 instead of dragged by the line). So the OS is asked what it
-     * recorded for this device over the stretch ([lockedIntervalsQuery], the same history the no-screen evidence
-     * reads): the unlocked parts are walked in mode 1, the rest in mode 2, and mode 3 where this device recorded an
-     * "I'm away" (the server is not asked, since nothing may be banked while it answers). A log that cannot be read
-     * in [CATCH_UP_LOCK_QUERY_MILLIS] says nothing, and the whole stretch is walked in mode 2 as before.
+     * The app not running is not the device asleep. The breaks fall where they fall in either, but a user's own mode rule
+     * reads the mode, so the OS is asked what it recorded for this device over the stretch ([lockedIntervalsQuery]): the
+     * unlocked parts are walked "at a screen", the rest "away". A log that cannot be read in
+     * [CATCH_UP_LOCK_QUERY_MILLIS] says nothing, and the whole stretch is walked "away". Nothing may be banked while it
+     * answers.
      */
     private suspend fun catchUpAfterNotRunning(lastLine: Long, now: Long) {
         val query = scope.async(Dispatchers.Default) { runCatching { lockedIntervalsQuery(lastLine, now) }.getOrNull() }
@@ -3921,31 +3432,20 @@ class SchedulerEngine(
             "the app was not running for ${(now - lastLine) / 60_000}min (${Diagnostics.formatInstant(lastLine)}): " +
                 "walking the line there" +
                 when {
-                    locked == null -> " (lock history unavailable: all of it in mode 2)"
-                    atScreen.isEmpty() -> " (the device was locked or asleep throughout: mode 2)"
-                    else -> ", in mode 1 where the device was unlocked: ${Diagnostics.formatRanges(atScreen)}"
+                    locked == null -> " (lock history unavailable: all of it as locked)"
+                    atScreen.isEmpty() -> " (the device was locked or asleep throughout)"
+                    else -> ", unlocked over: ${Diagnostics.formatRanges(atScreen)}"
                 },
         )
-        val away = _declaredAwaySpans.value.filter { it.endEpochMillis > lastLine && it.startEpochMillis < now }
-        reportTimeGap(lastLine, now, away, atScreen)
+        reportTimeGap(lastLine, now, atScreen)
     }
 
     /**
-     * `side-dev/README.md` § *$t_p$ 3 modes*: **the mode the now-line is in, right now** — the one reading,
+     * **The mode the now-line is in, right now** — the one reading,
      * shared by the reducer's fills ([SchedulerReducer.tpMode]) and by the display (`App.kt` asks
-     * [SchedulerDomain.anyDeviceUnlockedAt] over the same flows, with the same "I'm away" flag).
+     * [SchedulerDomain.anyDeviceUnlockedAt] over the same flows).
      */
-    fun tpModeNow(nowMillis: Long = clock.nowMillis()): Int =
-        // A JOURNEY is walked in the mode the journey is in, not in the mode the arrival is in ([sweepMode]).
-        // Without this the wake from a device sleep would sweep the whole night in mode 1 — the machine is
-        // unlocked again by the time anything asks — which is the one mode the README says it is not.
-        sweepMode ?: liveTpMode(nowMillis)
-
-    /** The mode with no journey in progress: the devices' report, held in mode 3 inside a look-away it entered. */
-    private fun liveTpMode(nowMillis: Long = clock.nowMillis()): Int =
-        // The devices' mode ([baseTpMode]: this device's own away flag OR the account's — the `or` is not redundancy,
-        // the button must take effect at the press even offline), held in mode 3 inside a 20 s break it entered.
-        SchedulerDomain.effectiveTpMode(_frozenBreaks.value, baseTpMode(nowMillis), nowMillis)
+    fun tpModeNow(nowMillis: Long = clock.nowMillis()): Int = baseTpMode(nowMillis)
 
     /**
      * The mode as the DEVICES report it: no journey, no look-away hold.
@@ -3958,14 +3458,13 @@ class SchedulerEngine(
         val gaps = _inactivityGaps.value
         val inactive = _inactiveSince.value
         val active = _activeSince.value
-        val away = _userAway.value || _accountAway.value
         val held = baseModeCache
-        if (held != null && held.gaps === gaps && held.inactive == inactive && held.active == active && held.away == away &&
+        if (held != null && held.gaps === gaps && held.inactive == inactive && held.active == active &&
             nowMillis > held.stableAfterMillis
         ) {
             return held.mode
         }
-        val mode = SchedulerDomain.tpMode(SchedulerDomain.anyDeviceUnlockedAt(gaps, inactive, active, nowMillis), awayDeclared = away)
+        val mode = SchedulerDomain.tpMode(SchedulerDomain.anyDeviceUnlockedAt(gaps, inactive, active, nowMillis))
         // The answer can only change where the line crosses an edge the inputs hold: a pause's end (a derived one ends
         // where it was derived), the start of the open one, the instant activity resumed.
         val lastEdge =
@@ -3974,23 +3473,22 @@ class SchedulerEngine(
                 inactive ?: Long.MIN_VALUE,
                 active ?: Long.MIN_VALUE,
             )
-        baseModeCache = BaseModeCache(gaps, inactive, active, away, mode, lastEdge.takeIf { it >= nowMillis } ?: Long.MIN_VALUE)
+        baseModeCache = BaseModeCache(gaps, inactive, active, mode, lastEdge.takeIf { it >= nowMillis } ?: Long.MIN_VALUE)
         return mode
     }
 
     /**
      * **The mode the devices report, as it is now** — re-read on the clock at every change of what it is read from
-     * (a derive, a session opened or finalized, the "I'm away" buttons). The one reading the plan's flips
+     * (a derive, a session opened or finalized). The one reading the user's mode rules
      * ([launchTpModeReschedule]) and the calendar share: the calendar used to re-derive it at its own display instant,
      * which is resampled only at the calendar's next boundary — minutes behind the clock — so a derive whose last pause
      * ended at a session opened just after launch read as "every device locked" (mode 2) until the display caught up,
      * and the calendar drew no screen break at all (anomaly 2026-11-30).
      */
     val devicesTpMode: Flow<Int> by lazy {
-        combine(_inactivityGaps, _inactiveSince, _activeSince, _userAway, _accountAway) { gaps, inactive, active, away, accountAway ->
+        combine(_inactivityGaps, _inactiveSince, _activeSince) { gaps, inactive, active ->
             SchedulerDomain.tpMode(
                 SchedulerDomain.anyDeviceUnlockedAt(gaps, inactive, active, clock.nowMillis()),
-                awayDeclared = away || accountAway,
             )
         }.distinctUntilChanged()
     }
@@ -3999,14 +3497,12 @@ class SchedulerEngine(
     fun devicesTpModeNow(): Int =
         SchedulerDomain.tpMode(
             SchedulerDomain.anyDeviceUnlockedAt(_inactivityGaps.value, _inactiveSince.value, _activeSince.value, clock.nowMillis()),
-            awayDeclared = _userAway.value || _accountAway.value,
         )
 
     private class BaseModeCache(
         val gaps: List<TaskTimeRange>,
         val inactive: Long?,
         val active: Long?,
-        val away: Boolean,
         val mode: Int,
         /** The answer holds for every line past this instant (the start of an open pause not yet reached). */
         val stableAfterMillis: Long,
@@ -4015,173 +3511,19 @@ class SchedulerEngine(
     private var baseModeCache: BaseModeCache? = null
 
     /**
-     * The mode the PLAN is made for: [tpModeNow] without the look-away hold. The at-screen rules already hold the
-     * whole of *"enters the look-away in mode 1, is in mode 3 for its twenty seconds, then back in mode 1"* — the
-     * look-away is one of their breaks, crossed by the line — so the hold is not a flip to the other mode class, and
-     * laying the away class's plan for twenty seconds every twenty minutes would be the rules answering a question
-     * they already answered.
-     */
-    fun planTpModeNow(nowMillis: Long = clock.nowMillis()): Int =
-        // …and without mode 3 at all (user rule 2026-10-08, [SchedulerDomain.planModeAfter]): a line in mode 3 goes on
-        // under the plan in force, so the plan's mode is the last of modes 1 and 2 the line was in.
-        SchedulerDomain.planModeAfter(heldPlanMode, sweepMode ?: baseTpMode(nowMillis))
-
-    // The mode the plan in force is for — modes 1 and 2 only ([SchedulerDomain.planModeAfter]): written where the line
-    // changes mode (the live flow below, each step of a journey), never read off the clock. At a screen until the
-    // first mode is known, which is what a launch into mode 3 keeps.
-    private var heldPlanMode: Int = DynamicPeriods.MODE_AT_SCREEN
-    private var planModeKnown = false
-    private var planFlipPending = false
-
-    /**
-     * A **mode flip re-plans**, because the mode is part of the environment the three dynamic periods are
-     * placed against — where they sit relative to the line is a function of it.
-     *
-     * This is not "time passing re-plans" (CLAUDE.md's rule): the flip is an EDGE the platform announces — a
-     * lock, an unlock, the "I'm away" button — reaching this engine through the same session advance that
-     * moves [_inactiveSince] / [_activeSince]. Nothing polls, and a mode that does not change costs nothing.
-     * It goes through [requestReschedule] like every other re-plan rather than dispatching its own
-     * `RefreshSchedule`, so the staleness bound is re-armed with it. It cannot live in
-     * [SchedulerDomain.schedulingSignature] instead: the mode is not in `SchedulerState` — it is a fact about
-     * the devices, not about the account's data — which is also why it is not synced.
+     * A device locked or unlocked changes no default rule (`default_scheduler_rules.md` reads none). The user's own rules
+     * may read the mode (a "mode rule"): only then is the flip a change of what the scheduler answers.
      */
     private fun launchTpModeReschedule() = scope.launch {
-        devicesTpMode
-            .distinctUntilChanged()
-            // The first emission is the mode the app started in, which the start-up fill already used — but it
-            // still has to be RECORDED, or an app that starts up already in mode 3 opens no span for it.
-            .onEach {
-                // The plan's own mode, and whether this change is a flip of its class: mode 3 is neither.
-                val after = SchedulerDomain.planModeAfter(heldPlanMode, it)
-                planFlipPending = planModeKnown && SchedulerDomain.tpModeFlipChangesPlan(heldPlanMode, after)
-                heldPlanMode = after
-                planModeKnown = true
-                noteTpMode(it)
-                // a mode switch is a trigger of its own — the break
-                // machine switches at the edge, not at the next tick.
-                advanceBreaks(clock.nowMillis(), sweepMode ?: it)
-            }
-            .runningFold(null as Pair<Int?, Int>?) { last, mode -> last?.second to mode }
-            .filterNotNull()
-            .drop(1)
-            .collect { (from, mode) ->
-                Diagnostics.log("t_p mode is now $mode (${tpModeReason(mode)})")
-                // Only an arrival in mode 1 or 2 under the other's plan changes it: a switch to mode 3 changes nothing
-                // (user rule 2026-10-08), and so does coming back from it into the mode the plan is for.
-                if (from == null || !planFlipPending) return@collect
-                switchTpModePlan(mode)
-            }
-    }
-
-    /**
-     * the rules are parameterized by the mode, so the plan for
-     * the class the line is in NOW applies from the flip — at once, on this device. It is not a rule change: no
-     * election (whose deadline would leave the old mode's plan standing for seconds), no debounce.
-     *
-     * The rules' answer for a path of modes the plan was not made for is the instant schedule's policy from the line
-     * (user rule 2026-11-18, [SchedulerIntent.SwitchTpMode]): the flip LAYS it — re-planning here rewrote a schedule
-     * already published as definitive with a search whose answer depends on the time it is given.
-     */
-    private fun switchTpModePlan(mode: Int) {
-        val now = clock.nowMillis()
-        if (!vm.state.value.automaticSchedule) {
-            requestReschedule(now, local = true)
-            return
-        }
-        lastRescheduleMillis = now
-        scope.launch { runPlan(SchedulerIntent.SwitchTpMode(now)) }
-        armFlipReplan(mode)
-    }
-
-    /** The wait after a flip before the big scheduler runs again ([armFlipReplan]); null when none is armed. */
-    private var flipReplan: Job? = null
-
-    /**
-     * `docs/scheduler_score.md` § *After a mode flip*: the policy a flip laid is the instant scheduler's answer, so the
-     * generated script asks the big scheduler for a searched plan again after [SchedulerDomain.flipReplanDelayMillis]
-     * — a re-plan through the coordinator, so only the device the account elects spends its `q` on it. The FIRST flip
-     * since the last run arms the wait and later flips do not push it back: a line flapping between the classes still
-     * gets its run. Any re-plan from scratch that starts meanwhile answers it ([dispatchProgressivePlan] disarms it).
-     */
-    private fun armFlipReplan(mode: Int) {
-        if (flipReplan?.isActive == true) return
-        val now = clock.nowMillis()
-        // R94: how long the mode flipped into usually lasts, from the account's own transitions ([ModeProbability]).
-        val usual = org.example.project.scheduler.domain.ModeProbability.usualLengthMillis(_noScreenEvidence.value, now, mode)
-        val due = SchedulerDomain.flipReplanDueMillis(now, vm.state.value.planQ(), lastRunEndedAtMillis, lastRunWorkMillis, usual)
-        flipReplan = scope.launch {
-            while (clock.nowMillis() < due) sleepUntil(due)
-            flipReplan = null
-            Diagnostics.log("big scheduler runs again after a mode flip")
-            requestReschedule()
-        }
-    }
-
-    private fun tpModeReason(mode: Int): String =
-        when (mode) {
-            DynamicPeriods.MODE_AT_SCREEN -> "a device is unlocked"
-            DynamicPeriods.MODE_ON_BREAK -> "no device unlocked and away declared: a break is being taken"
-            else -> "no device unlocked"
-        }
-
-    /**
-     * **this device's own record of when it was in
-     * mode 3** ([mode3Spans]), so a journey it has to walk later knows which of its stretches were.
-     *
-     * It records only; nothing is published from here. The account's mode-3 history is the SERVER's, opened and
-     * closed by the away flag and the presence beats it is derived from ([publishAway]) rather than by any
-     * device's opinion of the mode — which is what keeps two devices from writing two different episodes for
-     * one away spell.
-     */
-    private fun noteTpMode(mode: Int) {
-        val now = clock.nowMillis()
-        val wasInMode3 = mode3Since
-        if (mode == DynamicPeriods.MODE_ON_BREAK) {
-            if (wasInMode3 == null) mode3Since = now
-        } else if (wasInMode3 != null) {
-            mode3Since = null
-            if (now > wasInMode3) mode3Spans = pruneAwaySpans(mode3Spans + TaskTimeRange(wasInMode3, now))
-        }
-    }
-
-    /**
-     * PRD §8: **keep this device's record of when its
-     * "I'm away" button was on** ([_declaredAwaySpans]), so the calendar layer can hatch it.
-     *
-     * The same shape as [noteTpMode] beside it and deliberately NOT the same fact: that one records the
-     * ACCOUNT's mode, this one this DEVICE's button. A layer is per device kind — an away press on the
-     * computer says nothing about the phone — and the button is what the OS cannot see, so this is the only
-     * source there is for it. The two edges are the only writers of [_userAway] ([setUserAway] and the unlock
-     * that clears it), and both call this.
-     */
-    private fun noteAwayEdge(away: Boolean) {
-        // The declaration is part of the no-screen evidence, so the evidence is read again.
-        noteScreenEdge()
-        val now = clock.nowMillis()
-        val since = _declaredAwaySince.value
-        if (away) {
-            if (since == null) {
-                _declaredAwaySince.value = now
-                // Open the row at the press, so the episode is on disk before any beat has run.
-                persistAwaySpan(now, now)
-            }
-        } else if (since != null) {
-            _declaredAwaySince.value = null
-            if (now > since) {
-                _declaredAwaySpans.value = pruneAwaySpans(_declaredAwaySpans.value + TaskTimeRange(since, now))
-                // Close the SAME row (it is keyed by its start) at the real end, then age out what has left
-                // the window - the one place this table is pruned, because it is the one place it grows.
-                persistAwaySpan(since, now)
-                runCatching {
-                    declaredAwayStore?.pruneDeclaredAwaySpans(now - NO_SCREEN_EVIDENCE_LOOKBACK_MILLIS)
-                }
-            }
+        devicesTpMode.distinctUntilChanged().drop(1).collect { mode ->
+            Diagnostics.log("the devices' mode is now $mode (${DynamicPeriods.modeLabel(mode)})")
+            if (vm.state.value.userRules.isNotBlank()) requestReschedule()
         }
     }
 
     /**
      * PRD §8/§15: this device's "I'm away" episodes as the store has them - the seed for
-     * [_declaredAwaySpans] at construction, which is what makes a declaration survive a restart.
+     * [declaredAwaySpans] at construction, which is what makes a declaration survive a restart.
      *
      * A row the store still holds OPEN (the app was killed while the button was on) comes back as a CLOSED
      * span ending at its last beat, exactly like a live `device_active_session` row: the stretch the user
@@ -4191,169 +3533,14 @@ class SchedulerEngine(
      * end of (only a lock->unlock edge clears the flag, and a machine left unlocked never produces one).
      */
     private fun loadPersistedAwaySpans(): List<TaskTimeRange> {
-        val floor = clock.nowMillis() - NO_SCREEN_EVIDENCE_LOOKBACK_MILLIS
+        val floor = clock.nowMillis() - DECLARED_AWAY_LOOKBACK_MILLIS
         val stored = runCatching { declaredAwayStore?.loadDeclaredAwaySpans() }.getOrNull() ?: return emptyList()
         return stored
             .filter { it.endMillis > it.startMillis && it.endMillis > floor }
             .map { TaskTimeRange(it.startMillis, it.endMillis) }
     }
 
-    /**
-     * Write one episode through, keyed by its START - so opening it, every extension of it and its close
-     * are all the same row. Best-effort: a store without the capability, or a failing one, simply leaves
-     * this device where it was before the table existed.
-     */
-    private fun persistAwaySpan(startMillis: Long, endMillis: Long) {
-        val store = declaredAwayStore ?: return
-        runCatching {
-            store.saveDeclaredAwaySpan(DeclaredAwaySpanRecord(startMillis, maxOf(startMillis, endMillis)))
-        }
-    }
 
-    /** The same window the no-screen evidence answers over, so neither record grows without bound. */
-    private fun pruneAwaySpans(spans: List<TaskTimeRange>): List<TaskTimeRange> {
-        val floor = clock.nowMillis() - NO_SCREEN_EVIDENCE_LOOKBACK_MILLIS
-        return spans.filter { it.endEpochMillis > floor }
-    }
-
-    /**
-     * `side-dev/README.md` § *Progressive Calculation*, direct consequence: **which stretches of a journey are
-     * walked in mode 3 rather than mode 2.**
-     *
-     * *"When the app wakes up, it asks the server for any changes. If there was a period of $now line$ mode 3,
-     * then the fast forward move of the $now line$ ... will get in mode 3 at those periods, instead of always
-     * mode 2."* So the answer is the union of two records and neither alone will do: this device's own
-     * ([mode3Spans]) covers a journey the clock made while the app was running (a debug time leap), and the
-     * SERVER's covers the one case a local record cannot — the app was asleep or dead for the whole episode,
-     * which is precisely the journey a wake has to walk.
-     *
-     * Best-effort and time-bounded: a wake must not wait on the network to move its own line, so a server that
-     * is slow, unreachable or signed out simply leaves the journey in mode 2, exactly as it was before.
-     */
-    private suspend fun awaySpansFor(fromMillis: Long, toMillis: Long): List<TaskTimeRange> {
-        val open = mode3Since?.let { listOf(TaskTimeRange(it, maxOf(it, toMillis))) } ?: emptyList()
-        val local = mode3Spans + open
-        val remote =
-            pauseCue?.let { gateway ->
-                withTimeoutOrNull(AWAY_SPAN_FETCH_TIMEOUT_MILLIS) {
-                    runCatching { gateway.fetchAwaySpans(fromMillis, toMillis) }
-                        .onFailure { Diagnostics.log("mode-3 spans NOT fetched: ${it.message}") }
-                        .getOrNull()
-                }
-            } ?: emptyList()
-        val clipped =
-            (local + remote)
-                .map { TaskTimeRange(maxOf(it.startEpochMillis, fromMillis), minOf(it.endEpochMillis, toMillis)) }
-                .filter { it.endEpochMillis > it.startEpochMillis }
-        if (clipped.isEmpty()) return emptyList()
-        val merged = mutableListOf<TaskTimeRange>()
-        for (span in clipped.sortedBy { it.startEpochMillis }) {
-            val last = merged.lastOrNull()
-            if (last != null && span.startEpochMillis <= last.endEpochMillis) {
-                merged[merged.lastIndex] =
-                    TaskTimeRange(last.startEpochMillis, maxOf(last.endEpochMillis, span.endEpochMillis))
-            } else {
-                merged += span
-            }
-        }
-        return merged
-    }
-
-    /**
-     * PRD §9/§12: read the stretches the devices say nobody was at a screen for over `[since, until]`.
-     *
-     * Only THIS device can be asked — there is no channel carrying a peer's lock history — so the other kind
-     * passes `null`, which [SchedulerDomain.observedNoScreenRegions] reads as assumed-LOCKED throughout, the
-     * same default the calendar layers use. On a phone-less account that makes the intersection exactly this
-     * computer's own locked spans.
-     *
-     * The user's own **"I'm away"** stretches ([SchedulerDomain.declaredAwayRegions]) join this device's
-     * history: the machine stays unlocked while the button is on, so the OS log will never show what the user
-     * has already said. It is the same answer read from the two ends, and `App.kt` hands the identical
-     * regions to the layers — one record, so the hatch and the bank cannot disagree about it.
-     */
-    private suspend fun readNoScreenEvidence(since: Long, until: Long): List<TaskTimeRange> {
-        val own = SchedulerDomain.layerForDeviceKind(currentDeviceKind())
-        val away =
-            SchedulerDomain.declaredAwayRegions(
-                _declaredAwaySpans.value, _declaredAwaySince.value, clock.nowMillis(),
-            )
-        // A query that FAILED is not evidence. `null` means "assumed locked throughout" to
-        // [SchedulerDomain.observedNoScreenRegions] — the right default for the CALENDAR, where hatching a
-        // stretch nobody can vouch for is honest — but the exact opposite of what the record bank needs: one
-        // PowerShell hiccup or a 20 s timeout would blanket the whole window as no-screen, suppress every
-        // record and grey out the day. So the OWN scan must SUCCEED to say anything at all; when it does not,
-        // the engine reports no evidence and banking behaves exactly as it did before this channel existed.
-        //
-        // The PEER's null keeps its assumed-locked meaning: that is the spec (a device nobody can ask was not
-        // in use), and it is what makes a phone-less account turn on the computer's own history. The asymmetry
-        // is deliberate — silence about a device we CANNOT reach is a rule, silence from the one we CAN reach
-        // is a failure.
-        //
-        // ADR 0009 / ADR 0002: the read spawns a PowerShell process and waits up to 20 s for it, so it must
-        // never run on the caller's dispatcher — blocking the engine scope stalls the advance tick and every
-        // cue/boundary sweep behind it. `App.kt` hands its own layer scan off the same way.
-        val locked =
-            withContext(Dispatchers.Default) {
-                runCatching { lockedIntervalsQuery(since, until) }
-                    .getOrNull()
-                    ?.map { TaskTimeRange(it.startMillis, it.endMillis) }
-            }
-        // A failed scan still says nothing (`emptyList()` on the own side ⇒ an empty intersection), but it no
-        // longer silences the DECLARATION beside it: the button is the user's own statement, not a query that
-        // may time out, so it holds whether or not the log could be read.
-        ownLockScan = locked?.let { Triple(since, until, it) }
-        if (locked == null && away.isEmpty()) return emptyList()
-        val ownLocked = locked ?: emptyList()
-        val isComputer = own == SchedulerDomain.ActivityLayer.NoComputerUnlocked
-        return SchedulerDomain.observedNoScreenRegions(
-            computerLocked = if (isComputer) ownLocked else null,
-            phoneLocked = if (isComputer) null else ownLocked,
-            sinceMillis = since,
-            untilMillis = until,
-            computerAway = if (isComputer) away else emptyList(),
-            phoneAway = if (isComputer) emptyList() else away,
-            config = vm.state.value.periodKindConfig,
-        )
-    }
-
-    /**
-     * PRD §9/§12: keep [_noScreenEvidence] fresh — the OS lock/standby history of every device kind that can be
-     * asked, intersected into the stretches nobody was at a screen for.
-     *
-     * Only THIS device can be asked (there is no channel carrying a peer's lock history), so the other kind
-     * passes `null`, which [SchedulerDomain.observedNoScreenRegions] reads as assumed-LOCKED throughout — the
-     * same default the calendar layers use. On a phone-less account that makes the intersection exactly this
-     * computer's own locked spans, which is the case that surfaced the bug.
-     *
-     * ADR 0009: the read costs a process launch, so it runs off the tick entirely, over a bounded
-     * [NO_SCREEN_EVIDENCE_LOOKBACK_MILLIS] window, on the engine's own scope — **and only when there can be
-     * something new to read** ([screenEdges]: the launch, a lock, an unlock, a wake, an "I'm away" press). It
-     * ran every ten minutes until 2026-10-02, which between two such edges re-read a history that had not
-     * changed. Edges that arrive during a read are answered by one more read after it (a [StateFlow] conflates). A scan that fails leaves the previous answer standing rather than reverting to
-     * "nothing observed", so a transient query failure cannot silently re-enable banking over a sleeping
-     * machine.
-     */
-    private fun launchNoScreenEvidenceScan() = scope.launch {
-        _screenEdges.collect {
-            val now = clock.nowMillis()
-            val since = now - NO_SCREEN_EVIDENCE_LOOKBACK_MILLIS
-            val observed = readNoScreenEvidence(since, now)
-            if (observed != scannedNoScreen) {
-                scannedNoScreen = observed
-                // Published as the union with what the line SWEPT in mode 2 — a scan that cannot see a
-                // stretch (an unsupported host, a query that came back empty) must not un-say the mode.
-                publishNoScreenEvidence()
-                // scripts/collect-diagnostics.bat: this is what the record bank actually applied, so an
-                // anomaly in a banked past panel is an anomaly in THIS answer. Logged only on change.
-                Diagnostics.log(
-                    "no-screen evidence: ${observed.size} span(s), " +
-                        "${observed.sumOf { it.endEpochMillis - it.startEpochMillis } / 60_000}min " +
-                        "over the last ${NO_SCREEN_EVIDENCE_LOOKBACK_MILLIS / 3_600_000}h",
-                )
-            }
-        }
-    }
 
     // PRD §9 calculation event #1 (the line moving on / the calendar showing further): extend the plan as
     // `now` reaches [SchedulerDomain.horizonRefillDueMillis] — the instant the materialized schedule falls more than
@@ -4514,6 +3701,16 @@ class SchedulerEngine(
                     val cursor = ruleCursorFor(st, simNow)
                     val breakCues = pendingBreakCues.toList()
                     pendingBreakCues.clear()
+                    // A look-away an action cut ends later: its "resume" moves with it, and it is not announced again.
+                    for ((e, _) in breakCues) {
+                        if (e is org.example.project.scheduler.domain.BreakMachine.Event.Cut && e.label == DynamicPeriods.LABEL_20S) {
+                            val told = pendingEnds.filterTo(HashSet()) { it > e.atMillis }
+                            if (told.isNotEmpty()) { pendingEnds = pendingEnds - told; resumeOwed = true }
+                        } else if (e is org.example.project.scheduler.domain.BreakMachine.Event.Started && e.again && e.label == DynamicPeriods.LABEL_20S && resumeOwed) {
+                            pendingEnds = pendingEnds + e.endMillis
+                            resumeOwed = false
+                        }
+                    }
                     val windDowns = pendingWindDowns.toList()
                     pendingWindDowns.clear()
                     val reminderTags = pendingReminders.toList()
@@ -4556,22 +3753,7 @@ class SchedulerEngine(
 
                     // Task-switch (PRD §11/§13) — level: the task the now-line currently sits in, announced
                     // once when it changes ([lastNotifiedTaskId]); ordered by that panel's start.
-                    // Asked WITH the mode: in either away mode the line must be covered by "no on-screen
-                    // task", so an on-screen task is not scheduled at it and there is nothing to announce
-                    // ([SchedulerDomain.currentPanel]). Without this the app spoke "Task to do now" in the
-                    // middle of a declared-away spell, off a plan built for a `t_p` the line had left.
-                    val plannedPanel = cursor.panel
-                    val currentPanel = SchedulerDomain.currentPanelOf(plannedPanel, st, mode)
-                    // Logged on the EDGE only - the instant an announcement would otherwise have been made -
-                    // because this loop runs every tick and the mode holds for as long as the user is away.
-                    val plannedTaskId = plannedPanel?.taskId
-                    if (currentPanel == null && plannedTaskId != null && plannedTaskId != lastAwaySuppressedTaskId) {
-                        lastAwaySuppressedTaskId = plannedTaskId
-                        Diagnostics.log(
-                            "task switch notification suppressed: t_p mode $mode - the line must be covered " +
-                                "by \"no on-screen task\" (sim now=${Diagnostics.formatInstant(simNow)})",
-                        )
-                    }
+                    val currentPanel = cursor.panel
                     val currentTaskId = currentPanel?.taskId
                     if (currentTaskId != null && currentTaskId != lastNotifiedTaskId) {
                         val message = SchedulerDomain.taskSwitchNotificationMessage(
@@ -4584,12 +3766,9 @@ class SchedulerEngine(
                                 // A LOCKED device says nothing (PRD §15): nobody can read it. It is
                                 // deliberately not de-duped here — [lastNotifiedTaskId] is left untouched, so
                                 // the task the user comes back to is announced the moment they unlock,
-                                // instead of being lost to a level that had already moved on. "I'm away" is
-                                // NOT this: it leaves the screen unlocked and this cue is the main thing it
-                                // must not take away ([deviceUnlocked]).
+                                // instead of being lost to a level that had already moved on.
                                 if (deviceUnlocked()) {
                                     lastNotifiedTaskId = currentTaskId
-                                    lastAwaySuppressedTaskId = null
                                     notifyUser(
                                         org.example.project.scheduler.state.NotificationTitles.TASK_TO_DO_NOW,
                                         message,
@@ -4630,9 +3809,7 @@ class SchedulerEngine(
                                 // Decide the start's fate now (reads are synchronous and stable across this
                                 // sweep): a crossing older than the real-age budget was slept through, and a
                                 // LOCKED device says nothing at all — its user cannot hear it and is already
-                                // away from the screen the break is about. The gate is [deviceUnlocked], not
-                                // the presence reading: "I'm away" leaves the screen unlocked, and a user who
-                                // declared it is still there to be told to look away.
+                                // away from the screen the break is about.
                                 val lateness = cueSweep.realLatenessMillis(start)
                                 val stale = lateness > LOOK_AWAY_START_FRESH_MILLIS
                                 val unlocked = deviceUnlocked()
@@ -4810,7 +3987,6 @@ class SchedulerEngine(
                                     announcedWindDowns = announcedWindDowns + wd
                                     // Crossed once, so it is marked either way — a locked device says
                                     // nothing (PRD §15) and "stop work" an hour late is not worth saying.
-                                    // "I'm away" is not a lock: it still hears this.
                                     if (cueSweep.realLatenessMillis(wd) <= LOOK_AWAY_START_FRESH_MILLIS &&
                                         deviceUnlocked()
                                     ) {
@@ -4957,8 +4133,8 @@ class SchedulerEngine(
      * application swallowing the press underneath our hook, Windows dropping a hook that overran
      * `LowLevelHooksTimeout`, a claim that came back `Unavailable`. "Nothing happened" would otherwise be
      * indistinguishable from "the app received it and decided there was nothing to do":
-     * [restartLookAway] returns silently when no look-away break exists, [setUserAway] is a no-op on a
-     * same-value call, and [forceTaskSwitch]'s own announcement only comes if the re-plan actually starts a
+     * [restartLookAway] returns silently when no look-away break exists, a ping outside a break
+     * changes nothing, and [forceTaskSwitch]'s own announcement only comes if the re-plan actually starts a
      * different task.
      *
      * So it is deliberately a receipt for the PRESS and not for the effect: it is posted whatever the
@@ -4983,11 +4159,11 @@ class SchedulerEngine(
         // have would be worse than none — it is the one line they check when a press seems to go nowhere.
         val chord = GlobalShortcutBindings.chordOf(vm.state.value.shortcutBindings, shortcut)
         // Written: the chord and what it does, so two presses in a row can be told apart. Spoken: only what the
-        // press does now ("I'm away"), never the chord the user has just struck.
+        // press does now ("Ping"), never the chord the user has just struck.
         notifyUser(
             SHORTCUT_RECEIVED_TITLE,
-            "$chord — ${shortcutReceiptAction(shortcut, _userAway.value)}",
-            spoken = SpokenMessages.shortcutReceipt(shortcut, _userAway.value, vm.state.value.notificationsEnabled),
+            "$chord — ${shortcutReceiptAction(shortcut)}",
+            spoken = SpokenMessages.shortcutReceipt(shortcut, vm.state.value.notificationsEnabled),
         )
     }
 
@@ -5079,8 +4255,6 @@ class SchedulerEngine(
      * waiting for the next minute beat. Same-value samples are no-ops, so spurious calls are harmless.
      */
     fun onPlatformActivityChanged() {
-        // Synchronously, before the sample below is scheduled: an unlock is also the user's "I'm back"
-        // ([noteScreenSignal]), and the session/heartbeat this poke advances must reflect the cleared flag.
         noteScreenSignal()
         scope.launch { advanceActiveSession(clock.nowMillis(), effectiveScreenActive(), suspended = false) }
     }

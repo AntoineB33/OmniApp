@@ -115,7 +115,8 @@ class RunReachTest {
         advanceTimeBy(5_000L)
         runCurrent()
         val now = t0 + scheduler.currentTime
-        val ahead = SchedulerDomain.planRunsAhead(vm.state.value.panels, now)
+        // (counted where the run counted: the plan's first ten seconds have passed since)
+        val ahead = SchedulerDomain.planRunsAhead(vm.state.value.panels, t0)
         assertTrue(ahead >= 6, "the run went on until the budget: $ahead runs ahead, stages ${stages.map { (it - now) / 60_000 }} min")
         val front = vm.state.value.panels.filter { SchedulerDomain.isPlanRun(it) }.maxOf { it.endEpochMillis }
         assertTrue(front - now < 2 * 24 * 3_600_000L, "and stopped there, not at the ceiling: ${(front - now) / 3_600_000} h ahead")

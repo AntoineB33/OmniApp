@@ -196,11 +196,15 @@ A task $X$ may hold a **set of tasks** $\{(j, p_j)\}$ (`Task.fulfilment`, user r
 while it is on the calendar, each at a percentage $p_j \in (0, 1]$. "Watch videos explaining chemistry in Spanish"
 fulfils "watch videos explaining chemistry" at 80% and "listen to Spanish" at 80%.
 
-* **A run of $X$ serves each $j$ of its set as if $j$ were on a period it has resilience $p_j$ with**: while
-  $L_j < 0$, $j$ is served at rate $p_j$; on reaching $L_j = 0$ it is held there (served at $f_j$) when
-  $p_j \ge f_j$, and keeps being served at $p_j$ otherwise; above $0$ it is served nothing. **A credit only ever
-  fills a deficit — it never serves $j$ past its share**, so it never costs $j$ anything. The lag ODE of
-  § *Criterion 1* is integrated piecewise over those three regimes in closed form (`ScoreModel.integrateCredit`).
+* **A run of $X$ serves each $j$ of its set at rate $p_j$**, counted as $j$'s own time is: past its share too, where the
+  surplus makes $j$'s runs afterwards shrink *(2026-12-12)*.
+* **Unless $X$ alone keeps every task at its share** (its set holds each task that has one, at $p_j \ge \pi_j$:
+  `ScoreModel.creditStopsAtShare`). Such a run takes time from nobody, so its credit only fills a deficit: while $L_j < 0$,
+  $j$ is served at rate $p_j$; on reaching $L_j = 0$ it is held there (served at $f_j$) when $p_j \ge f_j$, and keeps being
+  served at $p_j$ otherwise; above $0$ it is served nothing. The lag ODE of § *Criterion 1* is integrated piecewise over
+  those three regimes in closed form (`ScoreModel.integrateCredit`). Until 2026-12-12 every credit stopped at the share:
+  what a run gave past it was forgotten, so the task asked for it again (`UserJourneyTest`: Exercise at 1.48× its share,
+  1.14× since).
 * **$X$'s own lag.** $X$ is scored like any task when it has a priority of its own. A task with no priority and a
   set (the usual pathless one, made from the Search window) is **unscored**: its runs are worth exactly what they
   serve through its set.
@@ -215,8 +219,7 @@ fulfils "watch videos explaining chemistry" at 80% and "listen to Spanish" at 80
   whatever its lag, past its share too, so the time it got there is remembered and $j$'s own runs afterwards shrink
   by all of it. Held at its share, a run of $X$ through a commute that refuses $j$ gave $j$ $p_j$ an hour while the
   score saw only the local share $q_j$ read off $\nu_j$ of it ($0.83$ of an hour for Exercise in `UserJourneyTest`), and the rest was
-  lost: Exercise 1.22× → 1.19× its share. Where $j$ may run itself, the credit still only fills a deficit
-  (`ScoreModel.advance`).
+  lost: Exercise 1.22× → 1.19× its share (`ScoreModel.advance`).
 * **Transitive.** A set holding a task that holds a set serves that one's set too, at the product of the
   percentages; where two paths reach the same task, the larger product counts, and a cycle is cut
   (`SchedulerDomain.fulfilmentCredits`).
@@ -432,25 +435,10 @@ calendar's configuration section, and an emptied field gives it back to the devi
   extension runs at `q = 0` — no search, and only as far as its last run reached, else a day — until the elected
   device's own extension arrives and supersedes it.
 
-## After a mode flip *(2026-11-30)*
+## After a change of the devices' mode
 
-The generated script exists so the schedule adapts at once to a foreseen change (staying at the screen a little longer,
-leaving for a while): a flip of the mode class LAYS the instant schedule's policy from the line, out to where the plan
-reached (`SchedulerIntent.SwitchTpMode`). That is the instant scheduler's answer, not the big one's. Until 2026-11-30
-nothing ran the big scheduler again until the next rule change, so after the first lock of the day the whole stored
-plan was the policy, every day.
-
-Now the flip also arms a wait (`SchedulerEngine.armFlipReplan`), after which the big scheduler runs again from the line
-through the coordinator: $5\,	ext{min} \cdot (1-q)/q$ (`flipReplanDelayMillis`), between 1 s and 2 h — 15 min at
-0.25, 5 at 0.5, 1 s at 1, 2 h at 0 (*"the current generated script will trigger less frequently a new rules generator
-run"* at a lower `q`, and never never). The FIRST flip since the last run arms it and later flips do not push it back,
-so a line flapping between the classes still gets its run; any re-plan from scratch meanwhile answers it. The wait is
-in memory, so the plan the flip laid says it is owed a run (`PlanBasis.bigRunOwed`, persisted, local-only): a launch
-never keeps such a plan (`planHoldsAtLaunch`) and runs the big scheduler at once — until 2026-11-30 an app closed during
-the wait kept the policy until the next rule change (`RestartKeepsPlanTest`). And so a line flapping between the classes
-cannot keep the big scheduler busy more than `q` of the time, the run starts no sooner than the last run from scratch's
-own wall-time work times $(1-q)/q$ after it ended, never later than 2 h after the flip (`flipReplanDueMillis`).
-`FlipReplanTest`.
+Nothing: no default rule reads it since 2026-12-12 (`docs/invariants/scheduler.md` § *The rules are parameterized by the
+mode — the user's own only*). Until then a flip laid the instant scheduler's answer and armed a later big run.
 
 ## The rules repeat
 

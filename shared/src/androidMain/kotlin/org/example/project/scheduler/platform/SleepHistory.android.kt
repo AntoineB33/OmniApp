@@ -51,3 +51,29 @@ fun hasUsageAccess(context: android.content.Context): Boolean {
     val mode = ops.checkOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName)
     return mode == android.app.AppOpsManager.MODE_ALLOWED
 }
+
+/**
+ * The last "user action" on this phone in `(fromMillis, untilMillis)`: the phone's own history of an app opened or
+ * interacted with and of the keyguard put away. Read once, when a break is about to count as taken
+ * (`SchedulerEngine.lastActionBetween`). Null without usage access, or when there was none.
+ */
+fun lastUserActionMillis(fromMillis: Long, untilMillis: Long): Long? {
+    val context = AndroidUnlockTracker.appContext ?: return null
+    if (untilMillis <= fromMillis || !hasUsageAccess(context)) return null
+    val usm = context.getSystemService(android.content.Context.USAGE_STATS_SERVICE) as? android.app.usage.UsageStatsManager ?: return null
+    val read = runCatching { usm.queryEvents(fromMillis, untilMillis) }.getOrNull() ?: return null
+    var last: Long? = null
+    val e = android.app.usage.UsageEvents.Event()
+    while (read.hasNextEvent()) {
+        read.getNextEvent(e)
+        when (e.eventType) {
+            // (USER_INTERACTION and KEYGUARD_HIDDEN are kept from API 28 on; below, no event carries their number)
+            android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED,
+            android.app.usage.UsageEvents.Event.USER_INTERACTION,
+            android.app.usage.UsageEvents.Event.SHORTCUT_INVOCATION,
+            android.app.usage.UsageEvents.Event.KEYGUARD_HIDDEN,
+            -> if (e.timeStamp in (fromMillis + 1) until untilMillis) last = maxOf(last ?: 0L, e.timeStamp)
+        }
+    }
+    return last
+}

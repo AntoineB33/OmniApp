@@ -468,7 +468,7 @@ class TaskSchedulerViewModel(
      * CLAUDE.md reconstructibility rule: the schedule-advance intents only re-derive state that another device
      * recomputes by advancing its own now-line over the synced task tree — the auto/side/sleep panels AND the
      * completed-work **records** [org.example.project.scheduler.state.SchedulerReducer] banks as auto panels
-     * elapse (`AdvanceSchedule`/`RefreshSchedule`) or as a device sleep cuts them (`ReportDeviceSleep`). None of
+     * elapse (`AdvanceSchedule`/`RefreshSchedule`). None of
      * that is a user-authored change another device can't deduce, so it must NEVER trigger a server push on its
      * own — an always-running device would otherwise `scheduler_snapshot`-write all day just from time passing.
      * (Any such record still rides along with the next authoritative push; the snapshot is whole-document.)
@@ -498,11 +498,8 @@ class TaskSchedulerViewModel(
             is SchedulerIntent.PublishPlanStep,
             // Another device's answer to the same rules — derived panels, exactly like a local re-plan.
             is SchedulerIntent.AdoptScheduleRules,
-            // The rules already found for the other mode class, laid at a flip — derived panels, like a re-plan.
-            is SchedulerIntent.SwitchTpMode,
             // Another device's History Units, taken in: they arrived from the server, and never go back to it as an edit.
             is SchedulerIntent.MergePeerHistory,
-            is SchedulerIntent.ReportDeviceSleep,
             // Derived time-driven materialization — see the KDoc above: its `allocatePanelId()` counter bump
             // would otherwise phantom-push identical content and clobber peers' edits via whole-doc LWW.
             is SchedulerIntent.MaterializePastSleep,

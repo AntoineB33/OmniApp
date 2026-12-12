@@ -51,9 +51,7 @@ class CueSweepOrderingTest {
         val transitions =
             events(sides, 4 * HOUR).mapNotNull {
                 when (it) {
-                    is BreakMachine.Event.Started -> it.startMillis.takeUnless { _ -> it.fromDrag }
-                    // A pose falling due at a line at a screen is held there, and announced where it fell due.
-                    is BreakMachine.Event.Owed -> it.dueMillis
+                    is BreakMachine.Event.Started -> it.startMillis
                     else -> null
                 }
             }
@@ -84,6 +82,20 @@ class CueSweepOrderingTest {
         val index = out.indexOfFirst { it.kind == SchedulerDomain.CueKind.WindDown }
         assertTrue(index > 0, "the wind-down is not first")
         assertTrue(out[index - 1].instant <= wd && out[index + 1].instant >= wd, "and sits by its instant")
+    }
+
+    /** A break an action cut starts again after it: it was said already. */
+    @Test
+    fun a_break_cut_by_an_action_is_announced_once() {
+        val sides = listOf(lookAway, pose5)
+        val specs = SchedulerDomain.dynamicPeriodSpecs(sides)
+        val out = ArrayList<BreakMachine.Event>()
+        var s = BreakMachine.advance(anchoredMachine(0L, specs), HOUR + MIN, emptyList(), specs, out)
+        s = BreakMachine.act(s, HOUR + 2 * MIN, emptyList(), specs, out)
+        BreakMachine.advance(s, HOUR + 10 * MIN, emptyList(), specs, out)
+        assertEquals(2, out.count { it is BreakMachine.Event.Started && it.label == DynamicPeriods.LABEL_5MIN })
+        val cues = SchedulerDomain.cueCrossings(sides, out, DynamicPeriods.MODE_AT_SCREEN, emptyList(), true, emptyMap(), 0L, HOUR + 10 * MIN)
+        assertEquals(listOf(HOUR), cues.filter { it.kind == SchedulerDomain.CueKind.RestPoseDue }.map { it.instant })
     }
 
     @Test

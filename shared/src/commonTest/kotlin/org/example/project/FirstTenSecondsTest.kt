@@ -54,22 +54,15 @@ class FirstTenSecondsTest {
     private fun inactivity(from: Long, to: Long) =
         TaskPanel(id = "period/$from", taskId = null, title = "Inactivity", startEpochMillis = from, endEpochMillis = to, periodKind = PeriodKinds.INACTIVITY)
 
-    /**
-     * Anomaly 2026-10-07: at the screen at night, the line holds a task through the schedule's Sleep window (the window
-     * gives way to a mode-1 line). The user dragged that panel into the past: the line went on bare, and a new panel
-     * came only with the first stage — the check read the window as stored, where it refuses every task.
-     */
+    /** A night refuses every task that needs the eyes, at a screen or not: the bare line in it has nothing to lay. */
     @Test
-    fun a_line_left_bare_inside_a_sleep_window_is_a_fillable_gap_at_a_screen_and_not_away_from_it() {
+    fun a_line_bare_inside_a_sleep_window_is_no_gap_a_task_can_fill() {
         val s0 = withTask()
         val night = TaskPanel(id = "sleep/1", taskId = null, title = "Sleep", startEpochMillis = T0 - 3_600_000, endEpochMillis = T0 + 6 * 3_600_000, sleep = true)
-        val s = s0.copy(panels = listOf(night))
         val atScreen = org.example.project.scheduler.domain.DynamicPeriods.MODE_AT_SCREEN
-        val away = org.example.project.scheduler.domain.DynamicPeriods.MODE_ON_BREAK
-        assertTrue(SchedulerDomain.firstSecondsGapFillable(s, T0, atScreen), "the window gives way to a line at a screen")
-        assertFalse(SchedulerDomain.firstSecondsGapFillable(s, T0, away), "away from the screen the window stands")
-        // A period that does not give way still refuses: nothing to lay, at a screen or not.
-        assertFalse(SchedulerDomain.firstSecondsGapFillable(s0.copy(panels = listOf(inactivity(T0 - 60_000, T0 + 60_000))), T0, atScreen))
+        for (mode in listOf(atScreen, org.example.project.scheduler.domain.DynamicPeriods.MODE_ON_BREAK)) {
+            assertFalse(SchedulerDomain.firstSecondsGapFillable(s0.copy(panels = listOf(night)), T0, mode), "mode $mode")
+        }
         // And the window ahead of a line that has not reached it yet stands too.
         val later = night.copy(startEpochMillis = T0 + 5_000)
         assertTrue(SchedulerDomain.firstSecondsGapFillable(s0.copy(panels = listOf(later)), T0, atScreen), "the five seconds before it are free")
@@ -174,65 +167,6 @@ class FirstTenSecondsTest {
     }
 
     /**
-     * Anomaly 2026-10-07, end to end: at a screen inside the night's periods the line holds a task; the user drags that
-     * panel into the past; ten seconds of rules must come at once, and the line must have a panel again.
-     */
-    @Test
-    fun the_panel_on_a_line_at_a_screen_at_night_dragged_away_is_replaced_within_the_ten_seconds() = runTest {
-        val scheduler = testScheduler
-        val vm = TaskSchedulerViewModel(store = null, saveDispatcher = Dispatchers.Default)
-        val engine =
-            SchedulerEngine(
-                vm = vm,
-                // No day offset: T0 is at night, inside the periods the sleep schedule lays.
-                clock = object : AppClock {
-                    override fun nowMillis(): Long = T0 + scheduler.currentTime
-                },
-                scope = backgroundScope,
-                tz = TimeZone.UTC,
-                deviceKind = DeviceKind.Desktop,
-                screenActive = { true },
-                runReachMillis = RUN_REACH_MILLIS,
-            )
-        val stages = mutableListOf<Long>()
-        engine.stageSink = { stages += it }
-        engine.start()
-        val root = vm.state.value.rootListId
-        vm.dispatch(SchedulerIntent.SetCellTitle(vm.state.value.lists[root]!!.cellIds.last(), "Task A"))
-        advanceTimeBy(16 * 60_000L)
-        runCurrent()
-        val at = T0 + 16 * 60_000L
-        assertTrue(
-            SchedulerDomain.restrictiveKindsAt(vm.state.value, at).isNotEmpty(),
-            "the line is inside a period of the night: ${vm.state.value.panels.filter { it.isRestrictivePeriod }.map { it.id }}",
-        )
-        val onLine = vm.state.value.panels.first { it.auto && it.taskId != null && it.startEpochMillis <= at && at < it.endEpochMillis }
-        stages.clear()
-        // Dragged into the past — a change of the pre-placed tasks, which are part of the input: the line is bare
-        // until the scheduler has run.
-        vm.dispatch(
-            SchedulerIntent.UpdateTaskPanel(
-                onLine.id, onLine.taskId, onLine.title, at - 3 * 3_600_000L, at - 2 * 3_600_000L,
-                org.example.project.scheduler.model.PanelPins(existence = true),
-            ),
-        )
-        assertTrue(vm.state.value.panels.none { it.auto && it.taskId != null && it.startEpochMillis <= at && at < it.endEpochMillis })
-
-        // The run starts at the change: the ten seconds first ("almost instantly"), definitive…
-        runCurrent()
-        assertEquals(at + TEN_S, stages.firstOrNull(), "the first set of rules is the ten seconds: ${stages.map { it - at }}")
-        val laid = vm.state.value.panels.filter { it.auto && it.taskId != null && it.startEpochMillis <= at && at < it.endEpochMillis }
-        assertEquals(1, laid.size, "the line has a task panel again")
-        // …"then, 10 seconds later, at least the 10 next minutes of the scheduler are definitive as well."
-        advanceTimeBy(TEN_S)
-        runCurrent()
-        assertTrue(stages.last() >= at + TEN_S + 10 * 60_000L, "ten seconds on, ten more minutes are definitive: ${stages.map { it - at }}")
-        val head = vm.state.value.panels.filter { it.auto && it.taskId != null && it.startEpochMillis < at + TEN_S }
-        assertEquals(at, head.minOf { it.startEpochMillis }, "and the ten seconds were not rewritten")
-        assertEquals(laid.single().taskId, head.minBy { it.startEpochMillis }.taskId)
-    }
-
-    /**
      * *New Schedule*: *"Each time the user manually
      * edits the timeline … it triggers a run"* — and a block HELD on the calendar edits it. The user's example is its consequence, not a rule of its own: *"the scheduler engine doesn't do anything
      * because restarted repeatedly while I move the mouse and doesn't have time to do anything. When I don't move the
@@ -247,7 +181,7 @@ class FirstTenSecondsTest {
             SchedulerEngine(
                 vm = vm,
                 clock = object : AppClock {
-                    override fun nowMillis(): Long = T0 + scheduler.currentTime
+                    override fun nowMillis(): Long = T0 + DAY_OFFSET + scheduler.currentTime
                 },
                 scope = backgroundScope,
                 tz = TimeZone.UTC,
@@ -262,7 +196,7 @@ class FirstTenSecondsTest {
         vm.dispatch(SchedulerIntent.SetCellTitle(vm.state.value.lists[root]!!.cellIds.last(), "Task A"))
         advanceTimeBy(16 * 60_000L)
         runCurrent()
-        val at = T0 + 16 * 60_000L
+        val at = T0 + DAY_OFFSET + 16 * 60_000L
         val stored = vm.state.value
         val onLine = stored.panels.first { it.auto && it.taskId != null && it.startEpochMillis <= at && at < it.endEpochMillis }
         // What releasing the block in the past would leave, as the calendar makes it: the release's own move, on a copy.

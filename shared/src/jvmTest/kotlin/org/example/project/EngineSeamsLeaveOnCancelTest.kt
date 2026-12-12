@@ -54,7 +54,6 @@ class EngineSeamsLeaveOnCancelTest {
         val defaultBreaks = SchedulerReducer.frozenScreenBreaks
         engine.start()
         val installedBreaks = SchedulerReducer.frozenScreenBreaks
-        val installedEvidence = SchedulerReducer.noScreenEvidence
         assertNotSame(defaultBreaks, installedBreaks, "sanity: start installs the engine's seams")
 
         // A child of the engine's scope that does not stop when asked — what a fill on the plan dispatcher is, between
@@ -75,7 +74,6 @@ class EngineSeamsLeaveOnCancelTest {
 
         assertTrue(job.isCancelled && !job.isCompleted, "sanity: the scope is cancelled but a child still holds it")
         assertNotSame(installedBreaks, SchedulerReducer.frozenScreenBreaks, "the dead engine's banked breaks outlived its cancel")
-        assertNotSame(installedEvidence, SchedulerReducer.noScreenEvidence, "the dead engine's no-screen evidence outlived its cancel")
         assertSame(null, SchedulerReducer.frozenScreenBreaks(), "a reducer with no engine reads no banked break")
     }
 }
