@@ -1787,6 +1787,11 @@ suggestions before it was ever entered.
     answering a `RowProblem` (the warning, why, what happens meanwhile) and nothing else — `selectorProblem`,
     `contextPairsOutcome`, `FormulaCoherence.rowProblem` — carried by the row (`ActionListRow`, `SubRowSpec`, `MenuAction`,
     `SearchOptions`, `BRow`: `problem`) and drawn by `ui/RowProblems.kt` alone. Never a red text of its own beside a control.
+    **A red row carries the buttons that solve it** (user 2026-12-16, *"The red row can also get buttons to solve the issue"*;
+    `RowProblem.fixes`, `RowFix`): the check names what is wrong (`RowProblem.keys`: the elements of another kind), and
+    the place holding the row's elements gives the fix (`withFix`), drawn after the warning by `ProblemText` and pressed
+    as a control, never as the row: a selector's **"Take them out"** (the elements of another kind), pairs' **"Back to the
+    account's values"**. A goal's incoherence has none yet: what solves it is an edit of a formula the app cannot guess.
     What is wrong with a text being typed stays under its field.
     **A row with several B shows them in pop-ups, never as children** (*"the countdown row of a timer which can have a
     resume and a reset button"*; `RunButtonB`, `BPopup`, `LocalRunButtonB` wrapping the timer's and chrono's run

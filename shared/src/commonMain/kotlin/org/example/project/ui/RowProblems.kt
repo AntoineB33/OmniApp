@@ -1,13 +1,19 @@
 package org.example.project.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.example.project.scheduler.domain.RowProblem
 
@@ -22,15 +28,18 @@ import org.example.project.scheduler.domain.RowProblem
 internal fun Modifier.redRow(problem: RowProblem?): Modifier =
     if (problem == null) this else background(MaterialTheme.colorScheme.errorContainer)
 
-/** What is wrong, on the red row. */
+/** What is wrong, on the red row, then a button per fix (user 2026-12-16: *"The red row can also get buttons to solve the issue"*). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ProblemText(problem: RowProblem, modifier: Modifier = Modifier) {
-    Text(
-        text = problem.warning,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onErrorContainer,
-        modifier = modifier,
-    )
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = problem.warning,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+        )
+        for (fix in problem.fixes) Box(Modifier.semantics { contentDescription = "fix: " + fix.label }) { FrameButton(fix.label, onClick = fix.apply) }
+    }
 }
 
 /** A red row that is its problem alone. */

@@ -5445,6 +5445,8 @@ internal fun ItemResultRow(
     // Where the row and its control are laid out: a press on the control is the control's ([pickOnRelease]'s skip).
     val rowCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val trailingCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    // User 2026-12-16: a red row's fix buttons are pressed as a control is, never as the row.
+    val problemCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val workplaceRuns = LocalWorkplaceRuns.current
     // The gestures are keyed by the row and started once: they call the handlers of the LATEST composition.
     val currentOnSelect by rememberUpdatedState(onSelect)
@@ -5472,8 +5474,11 @@ internal fun ItemResultRow(
                 else Modifier.onPlaced { rowCoords[0] = it }.pickOnRelease(item.id, onPrimaryRelease, onSecondaryRelease) { at ->
                     val row = rowCoords[0]
                     val control = trailingCoords[0]
-                    row != null && control != null && control.isAttached && row.isAttached &&
-                        row.localBoundingBoxOf(control).contains(at)
+                    val fixes = problemCoords[0]?.takeIf { problem?.fixes?.isNotEmpty() == true }
+                    row != null && row.isAttached && (
+                        (control != null && control.isAttached && row.localBoundingBoxOf(control).contains(at)) ||
+                            (fixes != null && fixes.isAttached && row.localBoundingBoxOf(fixes).contains(at))
+                        )
                 },
             )
             .resultRowGestures(
@@ -5555,7 +5560,7 @@ internal fun ItemResultRow(
                         )
                     }
                 }
-                if (problem != null) ProblemText(problem, Modifier.weight(1f, fill = false))
+                if (problem != null) ProblemText(problem, Modifier.weight(1f, fill = false).onPlaced { problemCoords[0] = it })
                 if (trailing != null) {
                     // User 2026-12-10 (*"the hidden start button was squished … Even though there are lots of space at the right"*):
                     // weighted 1 beside a name weighted 1, a field took half the row whatever the name left — a run's line
@@ -5602,7 +5607,7 @@ internal fun ItemResultRow(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                 }
-                if (problem != null) ProblemText(problem, Modifier.weight(1f, fill = false))
+                if (problem != null) ProblemText(problem, Modifier.weight(1f, fill = false).onPlaced { problemCoords[0] = it })
                 if (trailing != null) {
                     // User 2026-12-10 (*"the hidden start button was squished … Even though there are lots of space at the right"*):
                     // weighted 1 beside a name weighted 1, a field took half the row whatever the name left — a run's line

@@ -7,6 +7,13 @@ Newest first within each section.
 
 ---
 
+### A red row carries the buttons that solve it — 2026-12-16
+
+User: *"The red row can also get buttons to solve the issue."* `RowProblem.fixes` (`RowFix`), drawn after the warning
+(`ProblemText`) and pressed as a control, never as the row (`ItemResultRow`'s skip): a selector of another kind's
+elements gets **"Take them out"** (the action row's, a run's Reset, a field's steps), element-value pairs that make no
+sense **"Back to the account's values"**. Guard: `ElementSelectorSceneTest`. Client rebuild only.
+
 ### Every input offers its value's or its action's row; a countdown's fields are values; groups by shared value — 2026-12-16
 
 User: *"Build items 1–3"* (of the answer to the 2026-12-16 questions).

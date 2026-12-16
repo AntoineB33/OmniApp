@@ -6981,6 +6981,7 @@ object SearchDomain {
             warning,
             why = "\"$label\" acts on ${kind.plural} alone, and $names ${if (wrong.size == 1) "is not one" else "are not"}",
             meanwhile = "While this row is red, the action does nothing: take them out of its elements (its \"$SELECTOR_ROW_TITLE\" row).",
+            keys = wrong.map(::keyOf),
         )
     }
 

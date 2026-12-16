@@ -158,6 +158,13 @@ class ElementSelectorSceneTest {
             assertTrue(kotlin.math.abs(warning - node(SearchDomain.ON_OTHERS_HIDE_LABEL).boundsInWindow.center.y) < 20f, "said on B's row: ${texts()}")
             click("+1 min")
             assertEquals(1, written.size, "nothing done while red")
+            // User 2026-12-16 (*"The red row can also get buttons to solve the issue"*): its button takes Garden out, and the
+            // step acts again.
+            click(org.example.project.scheduler.domain.RowProblem.TAKE_THEM_OUT)
+            assertTrue("not a timer: Garden" !in texts(), "no longer red: ${texts()}")
+            assertTrue(SearchDomain.SELECTOR_ROW_TITLE in texts(), "B stays shown: ${texts()}")
+            click("+1 min")
+            assertEquals(2, written.size, "the step acts on the timer left: $written")
         }
     }
 

@@ -536,7 +536,9 @@ private fun AddedActionList(
         if (!row.open || row.id !in shownSelectors) continue
         val keys = selections[row.id] ?: row.group.members.map(SearchDomain::keyOf)
         val chosen = SearchDomain.resolve(state, keys, { emptyMap() })
+        val rowIdHere = row.id
         val problem = SearchDomain.selectorProblem(action, chosen)
+            ?.let { p -> p.withFix(RowProblem.TAKE_THEM_OUT) { selections = selections + (rowIdHere to keys.filter { it !in p.keys }) } }
         if (problem != null) {
             red(row.id, problem)
             blocked += row.id
@@ -993,6 +995,8 @@ internal class ContextPairs(
     val setPairs: (List<SearchDomain.ContextPair>) -> Unit,
     /** What its pairs ask of the account ([SearchDomain.contextPairsOutcome]). */
     val outcome: SearchDomain.PairsOutcome,
+    /** The pairs the account holds: what its red row's fix sets them back to. */
+    val derived: List<SearchDomain.ContextPair> = emptyList(),
 ) {
     val others: List<String> get() = listedOthers.orEmpty()
 
@@ -1003,6 +1007,8 @@ internal class ContextPairs(
      * element in no pair or in two, a state that cannot be given — or null.
      */
     fun problem(): RowProblem? = (outcome as? SearchDomain.PairsOutcome.Problem)?.problem
+        // User 2026-12-16: its button sets the pairs back to what the account holds, which always makes sense.
+        ?.withFix(RowProblem.BACK_TO_ACCOUNT) { setPairs(derived) }
 
     /** The pair's contexts, as rows: never the "no state" pair's (it has no state to edit; its title says how many). */
     fun valuesOf(pair: SearchDomain.ContextPair): List<SearchDomain.Result> =
@@ -1081,7 +1087,7 @@ internal fun rememberContextPairs(
         pairs = next
         val writes = (outcomeOf(next) as? SearchDomain.PairsOutcome.Writes)?.writes.orEmpty()
         if (writes.isNotEmpty()) latestWrite(writes)
-    }, outcome = outcome)
+    }, outcome = outcome, derived = derived)
 }
 
 /**
@@ -4444,6 +4450,7 @@ private fun RunButtonB(
             var keys by remember { mutableStateOf(ownKeys) }
             val chosen = remember(keys, state) { SearchDomain.resolve(state, keys, { emptyMap() }) }
             val problem = SearchDomain.selectorProblem(kind, RESET_LABEL, chosen)
+                ?.let { p -> p.withFix(RowProblem.TAKE_THEM_OUT) { keys = keys.filter { it !in p.keys } } }
             listOf(
                 BRow("elements", SearchDomain.SELECTOR_ROW_TITLE, trailing = {
                     ElementSelectorField(state, kind, keys, { keys = it }, row.id + "/reset/" + ownKeys.joinToString(","), Modifier.width(B_FIELD_WIDTH))

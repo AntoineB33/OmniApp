@@ -106,6 +106,7 @@ internal fun NudgeMenu(
     val problem = if (others != null && shown) {
         val chosen = remember(keys, others.state) { org.example.project.scheduler.domain.SearchDomain.resolve(others.state, keys, { emptyMap() }) }
         org.example.project.scheduler.domain.SearchDomain.selectorProblem(others.kind, others.label, chosen)
+            ?.let { p -> p.withFix(org.example.project.scheduler.domain.RowProblem.TAKE_THEM_OUT) { keys = keys.filter { it !in p.keys } } }
     } else null
     Box(
         Modifier.pointerInput(enabled) {
