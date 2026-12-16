@@ -190,6 +190,34 @@ class ElementSelectorSceneTest {
         }
     }
 
+    /**
+     * User 2026-12-16 (*"filter for only intervals of elements, set the display mode to 'check box' mode, and W will show … a
+     * check box on the left"*; *"only those that are not included in others, which result in a finite list"*): each row a
+     * check box, checked while it is an added element; pressed, it is added.
+     */
+    @Test
+    fun check_box_mode_draws_a_box_per_interval_and_checking_adds_it() {
+        val hour = 3_600_000L
+        val read = TaskId("read")
+        val state = SchedulerState.empty().let { s ->
+            s.copy(
+                tasks = s.tasks + (read to Task(read, "Read")),
+                panels = listOf(
+                    org.example.project.scheduler.model.TaskPanel("p1", read, "Read", 10 * hour, 11 * hour),
+                    org.example.project.scheduler.model.TaskPanel("p2", read, "Read", 13 * hour, 14 * hour),
+                ),
+            )
+        }
+        val config = SearchDomain.Config(kinds = setOf(Kind.Interval), checkBoxes = true, filters = SearchDomain.Filters(notIncludedInOthers = true))
+        inScene(1600, 1600, searchWindow(state, config, {}) { _, _ -> }) {
+            fun boxes() = nodes().filter { it.config.getOrNull(SemanticsProperties.ToggleableState) != null }
+            assertEquals(2, boxes().size, "one box per stretch: ${texts()}")
+            assertTrue(boxes().all { it.config.getOrNull(SemanticsProperties.ToggleableState) == androidx.compose.ui.state.ToggleableState.Off })
+            press(boxes().first().boundsInWindow.center)
+            assertEquals(1, boxes().count { it.config.getOrNull(SemanticsProperties.ToggleableState) == androidx.compose.ui.state.ToggleableState.On }, "checked: added")
+        }
+    }
+
     @Test
     fun b_of_an_action_row_shows_its_elements_row_under_it() {
         val state = SchedulerState.empty().copy(timers = listOf(TimerEntry(id = "t", label = "tea")))

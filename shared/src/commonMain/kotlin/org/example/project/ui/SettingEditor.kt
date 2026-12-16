@@ -223,6 +223,8 @@ private fun SettingControl(
         // User rule 2026-11-12: a button on every element of the list to drop it.
         SearchDomain.Setting.BarInEditMode ->
             CompactSwitch(checked = config.barInEditMode, onCheckedChange = { onChange(config.copy(barInEditMode = it)) })
+        SearchDomain.Setting.CheckBoxes ->
+            CompactSwitch(checked = config.checkBoxes, onCheckedChange = { onChange(config.copy(checkBoxes = it)) })
         SearchDomain.Setting.DropButtons ->
             CompactSwitch(checked = config.dropButtons, onCheckedChange = { onChange(config.copy(dropButtons = it)) })
         // User 2026-12-05: a click adds the row, a second takes it out ([SearchDomain.Config.clickAdds]).
@@ -318,6 +320,8 @@ private fun SettingControl(
         // User 2026-12-09: only the tasks the field that opened the window can take.
         SearchDomain.Setting.Pickable ->
             CompactSwitch(checked = f.pickable == true, onCheckedChange = { filters(f.copy(pickable = it)) })
+        SearchDomain.Setting.NotIncludedInOthers ->
+            CompactSwitch(checked = f.notIncludedInOthers, onCheckedChange = { filters(f.copy(notIncludedInOthers = it)) })
         // Set by "Blocks on the calendar": said here, with its way off (every block of the calendar).
         SearchDomain.Setting.BlockElements ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

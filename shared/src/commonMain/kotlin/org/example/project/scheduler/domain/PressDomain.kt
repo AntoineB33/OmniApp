@@ -110,6 +110,7 @@ object PressDomain {
         Kind.Quota, Kind.HistoryUnit, Kind.AppSetting -> "opens the Search window holding it alone"
         Kind.WorkplaceSetup -> "applies it"
         Kind.CalendarBlock -> "opens what is on the calendar at its start"
+        Kind.Interval, Kind.IntervalBound -> "opens what is on the calendar at its start"
         Kind.TaskRelation -> "opens Task relations"
         Kind.Shortcut -> "opens Keyboard shortcuts"
         Kind.Window -> "opens the window, or brings it back"

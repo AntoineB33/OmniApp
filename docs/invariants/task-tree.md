@@ -1124,6 +1124,25 @@ suggestions before it was ever entered.
     `titleSuggestions`, a reminder with the reminder editors', every other type with the Search window's own rows.
   - The external keys (`search/`, `window/`, `menu`) are `ExternalKeys`', which `App` records with — never a second
     spelling.
+- **An interval of an element and a bound of an interval are kinds too, and their list has no end** (user 2026-12-16,
+  *"in the timeline, there are intervals of elements, so there are infinite sub intervals of those elements … in W, there
+  is an infinite amount of intervals of element rows, and bounds of intervals of element rows"*; `Kind.Interval`,
+  `Kind.IntervalBound`, `ElementIntervals`). An element's **stretches** are its panels as the calendar states them
+  (`statedPanels`: a task's runs, a period's) merged where they overlap or touch, per element; every sub-interval of a
+  stretch is an interval too. `ElementIntervals.endless` lists the stretches, then depth by depth the sub-intervals whose
+  ends cut a stretch in 2^depth parts and no shallower depth listed (down to a second); the bounds are the stretches' ends,
+  then each depth's new cuts. A list asks `ElementIntervals.PAGE` rows and as many more each time its end comes in view
+  (`SearchWindow`'s `endlessCount`, the integers' near-end); **the endless kinds are listed after every other row**
+  (`ENDLESS_KINDS`, `isEndless`), or nothing would come after them — a sorting orders the part listed. The default W
+  checks every type, so it ends with them. **"Not included in others"** (`Filters.notIncludedInOthers`, a filter of the
+  intervals) keeps the stretches and their ends alone: a finite list. A row's id is the element's key and its ends
+  (`Read@start-end`), the same row in every window; opening it opens the calendar at its start. Computed, never stored,
+  memoized on the panels' identity.
+- **"Check boxes"** (user 2026-12-16, *"set the display mode to 'check box' mode, and W will show … a check box on the
+  left"*; `Config.checkBoxes`, `Setting.CheckBoxes`, a display setting): each row of the results has a check box at its
+  left, **checked while the row is one of the window's added elements**; pressing it adds the row or takes it out
+  (`ItemResultRow`'s `onCheckBox`) — the elements the window's actions act on. A drop-down's options keep their own boxes.
+
 - **A window is a kind too** (`Kind.Window`), and the one kind whose rows are not the account's: `App` hands
   them in (`SearchDomain.WindowEntry`, built by `searchWindowEntries` off `WindowFrameHost.registrations` — the
   same list the window bar draws — plus **every window the device ever had**: each lateral-menu window and copy by

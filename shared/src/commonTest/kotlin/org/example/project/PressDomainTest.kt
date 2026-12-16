@@ -79,7 +79,17 @@ class PressDomainTest {
             )
             val row: SearchDomain.Result =
                 if (kind == Kind.Task) SearchDomain.TaskResult(TaskId("t"), "t", emptyList(), false)
-                else SearchDomain.ItemResult(kind, if (kind == Kind.Creation) Kind.Alarm.name else "x", "x", "")
+                else SearchDomain.ItemResult(
+                    kind,
+                    when (kind) {
+                        Kind.Creation -> Kind.Alarm.name
+                        // An interval and a bound are named by their element and instants.
+                        Kind.Interval -> "Task/t@0-60000"
+                        Kind.IntervalBound -> "Task/t@0"
+                        else -> "x"
+                    },
+                    "x", "",
+                )
             val withTask = if (kind == Kind.Task) state.copy(tasks = mapOf(TaskId("t") to org.example.project.scheduler.model.Task(TaskId("t"), "t"))) else state
             openers.open(withTask, row)
             assertEquals(PressDomain.opening(kind) != null, called, "$kind: said ${PressDomain.opening(kind)}")

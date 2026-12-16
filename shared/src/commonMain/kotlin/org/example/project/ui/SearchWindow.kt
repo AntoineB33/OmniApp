@@ -459,6 +459,11 @@ data class SearchRowOpeners(
             SearchDomain.Kind.WorkplaceSetup -> onApplyWorkplaceSetup(item.id)
             SearchDomain.Kind.CalendarBlock ->
                 SearchDomain.calendarBlockOf(state, item.id)?.let { onOpenCalendarAt(it.startMillis) }
+            // User 2026-12-16: an interval, a bound, opens the calendar where it starts.
+            SearchDomain.Kind.Interval ->
+                org.example.project.scheduler.domain.ElementIntervals.intervalOf(state, item.id)?.let { onOpenCalendarAt(it.startMillis) }
+            SearchDomain.Kind.IntervalBound ->
+                org.example.project.scheduler.domain.ElementIntervals.boundOf(state, item.id)?.let { onOpenCalendarAt(it.atMillis) }
             SearchDomain.Kind.TaskRelation -> onOpenTaskRelations()
             SearchDomain.Kind.Shortcut -> onOpenShortcuts()
             SearchDomain.Kind.Window -> onOpenWindow(item.id)
@@ -804,6 +809,8 @@ fun SearchWindow(
         remember(searchesTasks && addedList == null, state.cells, state.lists, state.tasks) {
             if (searchesTasks && addedList == null) SearchDomain.allPathsInAnyTree(state) else emptyMap()
         }
+    // User 2026-12-16: how many rows of a kind with no end ([SearchDomain.ENDLESS_KINDS]) are listed; more as its end comes in view.
+    var endlessCount by remember { mutableStateOf(org.example.project.scheduler.domain.ElementIntervals.PAGE) }
     val listed: List<SearchDomain.Result> =
         if (treeList != null) {
             // The tree draws what it finds itself ([SearchTreeList]): no row of a list to select.
@@ -869,6 +876,7 @@ fun SearchWindow(
             // "In the left-side menu of" ([SearchDomain.Filters.menuOf]): the menu's items as its bar finds them.
             menuList?.rows,
             config.pinned,
+            endlessCount,
         ) {
             val own = addedList?.rows ?: addedRows
             val resolveKeys = { keys: List<String> -> SearchDomain.resolve(state, keys, { allPaths }, windows, schedulerRuns, claudeLogs) }
@@ -908,6 +916,7 @@ fun SearchWindow(
                     // finds them (a folder by its items too), in its order.
                     // "Can be picked here" ([SearchDomain.Filters.pickable]): what the field that opened it can take.
                     pickableTasks = picker?.eligible,
+                    endlessCount = endlessCount,
                     menuItemsOf = { menu, _ ->
                         menuList?.rows?.takeIf { menu == SearchDomain.MENU_OF_THIS_PAGE }
                             ?.map { SearchDomain.ItemResult(SearchDomain.Kind.MenuItem, it.key, it.title, "") }
@@ -1057,6 +1066,14 @@ fun SearchWindow(
             withFrameNanos { }
             listState.scrollToItem(at)
         }
+    }
+    // User 2026-12-16: a list of a kind with no end (intervals of elements, their bounds) asks more the same way.
+    val endlessList = options == null && SearchDomain.isEndless(kinds, filters)
+    LaunchedEffect(listState, endlessList) {
+        if (!endlessList) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { listState.layoutInfo.let { info -> (info.visibleItemsInfo.lastOrNull()?.index ?: -1) >= info.totalItemsCount - 3 } }
+            .distinctUntilChanged()
+            .collect { near -> if (near) endlessCount += org.example.project.scheduler.domain.ElementIntervals.PAGE }
     }
     // A drop-down's list with no end ([SearchOptions.onNearEnd]): more is asked as its last rows come in view.
     val latestOnNearEnd by rememberUpdatedState(options?.onNearEnd)
@@ -1381,6 +1398,14 @@ fun SearchWindow(
             if (addedList == null && actionRows == null && menuList == null) config.added.toHashSet() else emptySet()
         }
     childSelection.onAdd = { keys, replacing -> addKeys(keys, replacing) }
+    // User 2026-12-16 ([SearchDomain.Config.checkBoxes]): the key a row's check box adds; null where it has none (no such mode, a
+    // command row, the added elements list itself).
+    fun checkBoxKey(result: SearchDomain.Result): String? =
+        if (!config.checkBoxes || addedList != null || actionRows != null || result.kind == SearchDomain.Kind.Creation) null else elementKeyOf(resultKey(result))
+    fun toggleAdded(key: String) {
+        val current = latestConfig
+        if (key in current.added) onConfigChange(current.copy(added = current.added - key)) else addKeys(listOf(key))
+    }
     // User rule 2026-11-25: where this window's sections leave their background options ([SectionBackground]) — a section
     // has none of its own, and leaves its in its window's.
     val enclosingSectionBackground = LocalSectionBackground.current
@@ -2441,7 +2466,10 @@ fun SearchWindow(
                                             else if (addedList != null || SearchRowOpeners.doubleClickOpens(result.kind)) openers.open(state, result)
                                             else addKeys(listOf(resultKey(result)))
                                         },
-                                        checkBox = option?.checked?.takeIf { !selectAll && result.id != SearchDomain.CREATE_OPTION }?.let { result.id in it },
+                                        checkBox = option?.checked?.takeIf { !selectAll && result.id != SearchDomain.CREATE_OPTION }?.let { result.id in it }
+                                            // User 2026-12-16: "Check boxes" — checked while the row is an added element; pressed, added or taken out.
+                                            ?: checkBoxKey(result)?.let { it in config.added },
+                                        onCheckBox = if (option != null) null else checkBoxKey(result)?.let { key -> { toggleAdded(key) } },
                                         // User rule 2026-11-21: a row that shows a window when hovered says so by its arrow,
                                         // before its name: at the row's far end it stood past the menu's edge, out of view.
                                         trailing = option?.trailing?.takeIf { !selectAll }?.invoke(result.id),
@@ -5388,6 +5416,8 @@ internal fun ItemResultRow(
     timerRun: (@Composable () -> Unit)? = null,
     /** A drop-down's option with a check box: whether it is ticked ([SearchOptions.checked]); null: no box. */
     checkBox: Boolean? = null,
+    /** User 2026-12-16 ([SearchDomain.Config.checkBoxes]): what pressing [checkBox] does; null: the row's press decides. */
+    onCheckBox: (() -> Unit)? = null,
     /** Drawn before the name: a drop-down's own mark of an option (a period drawing's swatch). */
     leading: (@Composable () -> Unit)? = null,
     /** False for a drop-down's option: its right-click is its own ([SearchOptions.onSolo]), no menu. */
@@ -5516,7 +5546,7 @@ internal fun ItemResultRow(
                 kindPart()
                 arrowPart()
             }
-            if (checkBox != null) Checkbox(checked = checkBox, onCheckedChange = null)
+            if (checkBox != null) Checkbox(checked = checkBox, onCheckedChange = onCheckBox?.let { toggle -> { _: Boolean -> toggle() } })
             leading?.invoke()
             if (layout != null) {
                 val key = SearchDomain.keyOf(item)

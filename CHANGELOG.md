@@ -7,6 +7,21 @@ Newest first within each section.
 
 ---
 
+### Intervals of elements, their bounds, "Not included in others" and "Check boxes" — 2026-12-16
+
+User: *"in W, there is an infinite amount of intervals of element rows, and bounds of intervals of element rows"*; *"filter
+for only intervals of elements, set the display mode to 'check box' mode … only those that are not included in others, which
+result in a finite list"*.
+
+- Two kinds, `Interval` and `IntervalBound` (`ElementIntervals`): each element's stretches on the timeline, then every
+  sub-interval of them, depth by depth, with no end; their bounds the same. A list grows by `ElementIntervals.PAGE` rows as
+  its end comes in view, the endless kinds after every other row. The default W checks every type, so it ends with them.
+- The interval filter **"Not included in others"** (`Filters.notIncludedInOthers`): the stretches alone, a finite list.
+- The display setting **"Check boxes"** (`Config.checkBoxes`): a box per row, checked while the row is an added element.
+
+Guards: `ElementIntervalsTest`, `ElementSelectorSceneTest`. Stored configuration: two new fields with defaults (an older
+one reads as off). Client rebuild only.
+
 ### A red row carries the buttons that solve it — 2026-12-16
 
 User: *"The red row can also get buttons to solve the issue."* `RowProblem.fixes` (`RowFix`), drawn after the warning

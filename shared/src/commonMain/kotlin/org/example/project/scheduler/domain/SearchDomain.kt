@@ -244,6 +244,16 @@ object SearchDomain {
         Type("type"),
 
         /**
+         * User 2026-12-16 (*"in the timeline, there are intervals of elements, so there are infinite sub intervals of those
+         * elements"*): **an interval an element holds on the timeline** ([ElementIntervals]) — its stretches, and every
+         * sub-interval of them: a list of them has no end, but where "Not included in others" keeps the stretches alone.
+         */
+        Interval("interval of an element", "intervals of elements"),
+
+        /** User 2026-12-16: **an instant an interval of an element starts or ends at** ([ElementIntervals.endlessBounds]). */
+        IntervalBound("bound of an interval", "bounds of intervals"),
+
+        /**
          * One CREATION row per kind of element the user can make ([CREATABLE]): opening it makes a new one, as that
          * kind's own "+ New …" does, and opens its window (user spec 2026-09-26). History units and task relations
          * are not made by the user, so they have none. A new keyboard shortcut is a chord for a window (user rule
@@ -1504,6 +1514,12 @@ object SearchDomain {
          */
         val barInEditMode: Boolean = true,
         /**
+         * User 2026-12-16 (*"set the display mode to 'check box' mode, and W will show … a check box on the left"*), a search
+         * configuration ([Setting.CheckBoxes]): **each row drawn with a check box at its left, checked while the row is one of
+         * the window's added elements** — checking adds it, unchecking takes it out: the elements the actions then act on.
+         */
+        val checkBoxes: Boolean = false,
+        /**
          * User rule 2026-11-12, a search configuration ([Setting.GroupByAddedElements]): **the actions grouped by the
          * added elements they act on**, from the largest set of them to the smallest — each group a row whose children
          * are its actions ([actionGroups]). Off: one flat list of action rows, each naming the elements it acts on.
@@ -1764,6 +1780,7 @@ object SearchDomain {
                     menuOf = filters.menuOf ?: "",
                     optionsOf = filters.optionsOf ?: "",
                     pickable = filters.pickable,
+                    notIncludedInOthers = filters.notIncludedInOthers,
                     pinned = pinned,
                     filtersFrom = filtersFrom.entries.sortedBy { it.key.ordinal }.associate { it.key.name to it.value },
                     addedInWindows = filters.addedInWindows.takeIf { it.isNotEmpty() }?.let { t -> AddedWindowTrait.entries.filter { it in t }.map { it.name } },
@@ -1816,6 +1833,7 @@ object SearchDomain {
                     pinnedActionRow = pinnedActionRow,
                     pinOpenedRows = pinOpenedRows.sorted(),
                     barInEditMode = barInEditMode,
+                    checkBoxes = checkBoxes,
                     pinWhen = pinWhen.map { StoredPinWhen(it.action.name, it.kind.name, it.count) },
                     actionsGrouped = actionsGrouped,
                     actionsExpanded = actionsExpanded,
@@ -1934,6 +1952,7 @@ object SearchDomain {
                         optionsOf = stored.optionsOf?.takeIf { it.isNotEmpty() }
                             ?: OPTIONS_OF_CALLER.takeIf { stored.optionsOf == null && stored.kinds.toSet() in LEGACY_ENTRY_KINDS },
                         pickable = stored.pickable,
+                        notIncludedInOthers = stored.notIncludedInOthers,
                         addedInWindows = stored.addedInWindows.orEmpty().mapNotNullTo(LinkedHashSet()) { name -> AddedWindowTrait.entries.firstOrNull { it.name == name } },
                         categoryHasRules = enumNamed(stored.categoryHasRules, Tri.Any),
                         periodOrigin = enumNamed(stored.periodOrigin, PeriodOrigin.Any),
@@ -2025,6 +2044,7 @@ object SearchDomain {
                     // New 2026-12-09: absent from an older build's = the default (an md element alone pins its text); a
                     // rule naming an action or a type this build does not know is dropped.
                     barInEditMode = stored.barInEditMode,
+                    checkBoxes = stored.checkBoxes,
                     pinWhen = stored.pinWhen?.mapNotNull { rule ->
                         val action = AddedAction.entries.firstOrNull { it.name == rule.action } ?: return@mapNotNull null
                         val kind = Kind.entries.firstOrNull { it.name == rule.kind } ?: return@mapNotNull null
@@ -2478,6 +2498,11 @@ object SearchDomain {
          */
         val pickable: Boolean? = null,
         /**
+         * User 2026-12-16 (*"filter for only those that are not included in others, which result in a finite list"*): **only the
+         * intervals of an element included in no other of the same element** — its stretches — and their bounds ([ElementIntervals]).
+         */
+        val notIncludedInOthers: Boolean = false,
+        /**
          * User rule 2026-11-02: the elements always in the list, by key: **this overrides every other way of narrowing it**,
          * the filters, [excludedElements], the checked kinds and the search text ([results]).
          */
@@ -2653,6 +2678,7 @@ object SearchDomain {
                 Setting.MenuOf -> menuOf
                 Setting.OptionsOf -> optionsOf
                 Setting.Pickable -> pickable
+                Setting.NotIncludedInOthers -> notIncludedInOthers
                 Setting.CategoryHasRules -> categoryHasRules
                 Setting.PeriodOriginSetting -> periodOrigin
                 Setting.PeriodDrawingSetting -> periodDrawing
@@ -2722,6 +2748,7 @@ object SearchDomain {
                 Setting.MenuOf -> menuOf != null
                 Setting.OptionsOf -> optionsOf != null
                 Setting.Pickable -> pickable == true
+                Setting.NotIncludedInOthers -> notIncludedInOthers
                 Setting.CategoryHasRules -> categoryHasRules != Tri.Any
                 Setting.PeriodOriginSetting -> periodOrigin != PeriodOrigin.Any
                 Setting.PeriodDrawingSetting -> periodDrawing != null
@@ -2807,6 +2834,7 @@ object SearchDomain {
                 Setting.MenuOf -> copy(menuOf = null)
                 Setting.OptionsOf -> copy(optionsOf = null)
                 Setting.Pickable -> copy(pickable = false)
+                Setting.NotIncludedInOthers -> copy(notIncludedInOthers = false)
                 Setting.CategoryHasRules -> copy(categoryHasRules = d.categoryHasRules)
                 Setting.PeriodOriginSetting -> copy(periodOrigin = d.periodOrigin)
                 Setting.PeriodDrawingSetting -> copy(periodDrawing = null)
@@ -3300,6 +3328,10 @@ object SearchDomain {
         OptionsOf(null, "Entries of its field"),
         /** User 2026-12-09: only the tasks the field that opened the window can take ([Filters.pickable]). */
         Pickable(null, "Can be picked here"),
+        /** User 2026-12-16: only the intervals of an element included in no other ([Filters.notIncludedInOthers]). */
+        NotIncludedInOthers(Kind.Interval, "Not included in others"),
+        /** User 2026-12-16: a check box at the left of each row, checked while the row is an added element ([Config.checkBoxes]). */
+        CheckBoxes(null, "Check boxes"),
         /**
          * User 2026-12-09 (docs/general.md: *"a search bar row at the top"*): **the rows pinned at the top of the list**, the
          * search bar's row first where it is one ([Config.pinned]). The filters start after them unless their row says
@@ -3485,7 +3517,7 @@ object SearchDomain {
                 setting == Setting.ButtonFollowsExpansion || setting == Setting.RowLayout || setting == Setting.Separators || setting == Setting.Entries ||
                 setting == Setting.RightClickChecksAlone || setting == Setting.Size || setting == Setting.AddedListMode || setting == Setting.ClickAdds ||
                 setting == Setting.RowText || setting == Setting.PinnedRows || setting == Setting.PinWhen ||
-                setting == Setting.BarInEditMode -> SettingRole.Display
+                setting == Setting.BarInEditMode || setting == Setting.CheckBoxes -> SettingRole.Display
             setting == Setting.ResetSearch -> null
             else -> SettingRole.Filter
         }
@@ -3536,6 +3568,7 @@ object SearchDomain {
             Setting.PinnedRows -> config.pinned
             Setting.PinWhen -> config.pinWhen
             Setting.BarInEditMode -> config.barInEditMode
+            Setting.CheckBoxes -> config.checkBoxes
             else ->
                 if (setting.sorts && setting.section != null) config.sorts.filter { it.kind == setting.section }
                 else config.filters.valueOf(setting)
@@ -3585,6 +3618,7 @@ object SearchDomain {
             Setting.PinnedRows.takeIf { config.pinned.isNotEmpty() },
             Setting.PinWhen.takeIf { config.pinWhen.isNotEmpty() },
             Setting.BarInEditMode.takeIf { config.barInEditMode },
+            Setting.CheckBoxes.takeIf { config.checkBoxes },
         )
 
     /**
@@ -3767,6 +3801,8 @@ object SearchDomain {
             Kind.Category -> "categories"
             Kind.RestrictivePeriod -> "periods"
             Kind.CalendarBlock -> "blocks"
+            Kind.Interval -> "intervals"
+            Kind.IntervalBound -> "bounds"
             Kind.HistoryUnit -> "history"
             Kind.Shortcut -> "shortcuts"
             Kind.WorkplaceSetup -> "setups"
@@ -3958,7 +3994,7 @@ object SearchDomain {
                 "display", "Display", "How the window and its rows are drawn, and what pressing them does.",
                 // Walked 2026-11-29 (*"customize the display of every row"*): what a row shows is display first, not "Tasks".
                 Setting.Size, Setting.RowLayout, Setting.RowText, Setting.PinnedRows, Setting.ExpandResults, Setting.ShowExpandedChildren, Setting.NavigationTree,
-                Setting.GroupByAddedElements, Setting.PinWhen, Setting.BarInEditMode, Setting.Separators,
+                Setting.GroupByAddedElements, Setting.PinWhen, Setting.BarInEditMode, Setting.CheckBoxes, Setting.Separators,
                 node(
                     "display/interaction", "Interaction & menus", "What a press, a right-click or a drag does on a row, and what a menu lists.",
                     Setting.ClickAdds, Setting.AddedListMode, Setting.MenuCustomizing, Setting.DropButtons, Setting.RightClickChecksAlone, Setting.ButtonFollowsExpansion, Setting.Entries, Setting.CompletionList,
@@ -3982,6 +4018,7 @@ object SearchDomain {
                 "calendar", "Calendar", "What is on the calendar, its blocks, its periods and the tasks it places.",
                 Setting.CalendarAt, Setting.CalendarAdd, Setting.DatedOnDays,
                 type(Kind.CalendarBlock, "Calendar blocks", Setting.BlockSort, Setting.BlockElements),
+                type(Kind.Interval, "Intervals of elements", Setting.NotIncludedInOthers),
                 type(Kind.Calendar, "Calendars", Setting.CalendarSort),
                 type(
                     Kind.RestrictivePeriod, "Restrictive periods",
@@ -4257,6 +4294,8 @@ object SearchDomain {
             Setting.SearchInFacts, Setting.ChildSearchInFacts -> "Facts"
             Setting.SearchInChildren -> "Search the children"
             Setting.ChildDistance -> "Parent distance"
+            // The tree's narrow column: with its switch, the whole name took two lines.
+            Setting.NotIncludedInOthers -> "Not in others"
             else -> setting.label
         }
 
@@ -4377,6 +4416,10 @@ object SearchDomain {
                     "By default, one md element alone pins its \"Text\"."
             Setting.BarInEditMode ->
                 "When the window appears, the caret is in its search bar: type at once. Off, click the bar to type in it."
+            Setting.CheckBoxes ->
+                "A check box at the left of each row, checked while the row is one of the window's added elements: check it to add the row, uncheck it to take it out."
+            Setting.NotIncludedInOthers ->
+                "Only the intervals of an element that no other interval of the same element includes — where it stands on the timeline, each stretch once — and their bounds. Off, every sub-interval too: a list with no end."
             Setting.HasCategory -> "Yes: only the elements carrying a category, of any type. No: only those with none."
             Setting.AddedListMode ->
                 "The rows are a window's added elements: a row's menu removes it from the window's list, keeps it alone or shows its actions alone, where another list's adds it."
@@ -4623,6 +4666,8 @@ object SearchDomain {
         val optionsOf: String? = null,
         /** New 2026-12-09: absent = its caller's ([Filters.pickable]). */
         val pickable: Boolean? = null,
+        /** New 2026-12-16: absent = every interval ([Filters.notIncludedInOthers]). */
+        val notIncludedInOthers: Boolean = false,
         /** New 2026-12-09: absent = the search bar's row alone ([Config.pinned]). */
         val pinned: List<String>? = null,
         /** New 2026-12-09: by setting name, the row a filter starts at ([Config.filtersFrom]); absent = after the pinned rows. */
@@ -4724,6 +4769,8 @@ object SearchDomain {
         val pinWhen: List<StoredPinWhen>? = null,
         /** New 2026-12-12: absent = in edit mode ([Config.barInEditMode]). */
         val barInEditMode: Boolean = true,
+        /** New 2026-12-16: absent = no check box ([Config.checkBoxes]). */
+        val checkBoxes: Boolean = false,
         /** New 2026-11-12: absent = the actions grouped, closed, the bar sorting ([Config.actionsGrouped]…). */
         val actionsGrouped: Boolean = true,
         val actionsExpanded: Boolean = false,
@@ -5245,12 +5292,36 @@ object SearchDomain {
         timeZone: TimeZone = TimeZone.currentSystemDefault(),
         withRoot: Boolean = false,
         windowTypesOnly: Boolean = false,
+        /** User 2026-12-16: how many rows of a kind with no end ([ENDLESS_KINDS]) are listed — a list grows it as it is scrolled. */
+        endlessCount: Int = ElementIntervals.PAGE,
     ): List<Result> =
         when {
             kind == Kind.Task -> taskResults(state, query, allPaths(), withRoot = withRoot)
+            kind == Kind.Interval -> ElementIntervals.endless(state, endlessCount, filters.notIncludedInOthers).map { intervalResult(it, timeZone) }
+                .filter { query.isBlank() || matchRank(it.name, query) != null }
+            kind == Kind.IntervalBound -> ElementIntervals.endlessBounds(state, endlessCount, filters.notIncludedInOthers).map { boundResult(it, timeZone) }
+                .filter { query.isBlank() || matchRank(it.name, query) != null }
             kind in CLAUDE_KINDS -> claudeResults(kind, query, claudeLogs, filters, timeZone)
             else -> itemResults(state, kind, query, windows = windows, windowTypesOnly = windowTypesOnly, schedulerRuns = schedulerRuns, claudeLogs = claudeLogs)
         }
+
+    /**
+     * User 2026-12-16: **the kinds whose list has no end** ([ElementIntervals]): listed after every other row (a sort orders
+     * the part listed), as many as the list asks ([kindRows]' endlessCount) — unless "Not included in others" keeps the
+     * stretches alone, a finite list.
+     */
+    val ENDLESS_KINDS: Set<Kind> = setOf(Kind.Interval, Kind.IntervalBound)
+
+    /** Whether a list of [kinds] under [filters] has no end: more rows come as its end comes in view. */
+    fun isEndless(kinds: Set<Kind>, filters: Filters): Boolean = !filters.notIncludedInOthers && kinds.any { it in ENDLESS_KINDS }
+
+    /** An interval's row: its element's name, its two ends. */
+    fun intervalResult(interval: ElementIntervals.Interval, timeZone: TimeZone): ItemResult =
+        ItemResult(Kind.Interval, interval.id, interval.ownerName, dateTime(interval.startMillis, timeZone) + " → " + dateTime(interval.endMillis, timeZone))
+
+    /** A bound's row: its element's name, its instant. */
+    fun boundResult(bound: ElementIntervals.Bound, timeZone: TimeZone): ItemResult =
+        ItemResult(Kind.IntervalBound, bound.id, bound.ownerName, dateTime(bound.atMillis, timeZone))
 
     /**
      * Every task of the account the search can name: the live tree's tasks (a tombstone and a detached
@@ -5358,6 +5429,8 @@ object SearchDomain {
             when (kind) {
                 // A task is a row of its own ([taskResults]); so is a log entry, searched in its whole text ([claudeResults]).
                 Kind.Task, Kind.ClaudePrompt, Kind.ClaudeAnswer, Kind.ClaudeReasoning -> emptyList()
+                // Listed by [kindRows], as many as the list asks: no end.
+                Kind.Interval, Kind.IntervalBound -> emptyList()
                 Kind.Category -> state.categories.map { category ->
                     val carriers = state.tasks.values.count { category.id in it.categoryIds }
                     val rules = category.rules.size
@@ -5662,6 +5735,8 @@ object SearchDomain {
         optionsOf: (String) -> List<Result>? = { null },
         /** User 2026-12-09: the tasks the field that opened the window can take, what "Can be picked here" keeps ([Filters.pickable]). */
         pickableTasks: Set<TaskId>? = null,
+        /** User 2026-12-16: how many rows of each kind with no end are listed ([ENDLESS_KINDS]): the list grows it as it is scrolled. */
+        endlessCount: Int = ElementIntervals.PAGE,
     ): List<Result> {
         val calendar = if (filters.readsCalendar) CalendarBoxes(state, timeZone) else null
         // Several bars, or a regular expression: every row of the kinds is read, and the bars decide ([barsMatch]). One
@@ -5699,6 +5774,7 @@ object SearchDomain {
                         // below keeps it only where it is one.
                         withRoot = withRoot || Kind.Task in filters.noParentOfKinds || filters.parentsOf.isNotEmpty(),
                         windowTypesOnly = filters.windowDuplicates == WindowDuplicates.Hidden,
+                        endlessCount = endlessCount,
                     )
                 }
                 // A given list holds what it was given: no row offering to make an element.
@@ -5859,6 +5935,8 @@ object SearchDomain {
                 }
                 // Stable: ties keep the kind order and each kind's own order.
                 .sortedBy { matchRank(it.name, query) ?: Int.MAX_VALUE }
+                // User 2026-12-16: a kind with no end is listed after every other row, or nothing would come after it.
+                .let { rows -> if (!isEndless(kinds, filters)) rows else rows.partition { it.kind !in ENDLESS_KINDS }.let { (rest, endless) -> rest + endless } }
         if (sorts == DEFAULT_SORTS) return base
         // User rule 2026-11-16, "tree order": the place of each row in the tree it comes from.
         val treeOrder = (given ?: configurationRows?.rows)?.withIndex()?.associate { (i, row) -> keyOf(row) to i }.orEmpty()
@@ -6067,7 +6145,7 @@ object SearchDomain {
                         ))
             }
             is ItemResult -> when (result.kind) {
-                Kind.Task, Kind.WorkplaceSetup, Kind.Md, Kind.PresenceEvolution, Kind.MinimumEvolution, Kind.SearchConfiguration, Kind.Context, Kind.Option, Kind.MenuItem, Kind.Integer, Kind.Action, Kind.Type -> true
+                Kind.Task, Kind.WorkplaceSetup, Kind.Md, Kind.PresenceEvolution, Kind.MinimumEvolution, Kind.SearchConfiguration, Kind.Context, Kind.Option, Kind.MenuItem, Kind.Integer, Kind.Action, Kind.Type, Kind.Interval, Kind.IntervalBound -> true
                 Kind.Category ->
                     tri(filters.categoryHasRules, state.categoryById(CategoryId(result.id))?.rules?.isNotEmpty() == true)
                 Kind.RestrictivePeriod -> when (filters.periodOrigin) {
@@ -6670,6 +6748,8 @@ object SearchDomain {
             Setting.PinnedRows -> listOf("search bar", "pinned", "top")
             Setting.PinWhen -> listOf("pin", "pinned", "condition", "action row")
             Setting.BarInEditMode -> listOf("focus", "caret", "type", "open")
+            Setting.CheckBoxes -> listOf("check box", "check boxes", "tick", "mode")
+            Setting.NotIncludedInOthers -> listOf("maximal", "stretch", "included", "sub-interval")
             Setting.ResetSearch -> listOf("Reset")
             // A type's own methods (not the relevance and name every list has), so "sort by date" finds its sorts alone.
             else -> if (setting.sorts && setting.section != null) SortKey.entries.filter { it.kind == setting.section }.map { it.label } else emptyList()
