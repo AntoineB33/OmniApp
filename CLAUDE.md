@@ -1,3 +1,12 @@
+docs\general.md, docs\scheduler\ and the first paragraph of CLAUDE.md is written by me. The rest is written by AI agents, so be careful not to blindly trust them.
+What is written by me:
+- don't change anything there unless specifically told.
+- They must be guaranteed to be fully satisfied, or as much as possible for subjective rules.
+
+
+
+
+  
 Kotlin Multiplatform (KMP) project targeting Windows Desktop first.
 
 This file holds only what can bite anywhere. Per-subsystem invariants are in `docs/invariants/` (indexed below), the
