@@ -27,7 +27,7 @@ A button/input field/right-click can summon a window. When a caller opens a pop-
 - as far away as possible from the bottom right,
 - where the pop-up window has to reduce its size as little as possible.
 
-In the case of the caller being a mathematical point (right-click), then the rule to not make the pop-up window overlap with the row of the caller is ignored. It is also ignored if the there is really not enough space outside the caller's row.
+In the case of the caller being a mathematical point (right-click), then the rule to not make the pop-up window overlap with the row of the caller is ignored. It is also ignored if there is really not enough space outside the caller's row.
 
 The invoking button or field is the pop-up's caller, not the list containing that control; the pop-up remains attached to its caller.
 When a caller supplies its text as the pop-up's search query, the search bar remains editable and edits to it update that text.
