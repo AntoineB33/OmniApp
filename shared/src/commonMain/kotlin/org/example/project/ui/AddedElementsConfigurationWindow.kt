@@ -397,13 +397,13 @@ internal fun AddedActionsSection(
  */
 @Composable
 private fun AddedActionList(
-    state: SchedulerState,
+    accountState: SchedulerState,
     sections: List<Pair<SearchDomain.Kind?, List<SearchDomain.AddedAction>>>,
-    added: List<SearchDomain.Result>,
+    listedAdded: List<SearchDomain.Result>,
     config: SearchDomain.Config,
     onConfigChange: (SearchDomain.Config) -> Unit,
     handlers: AddedActionHandlers,
-    onIntent: (SchedulerIntent) -> Unit,
+    accountIntent: (SchedulerIntent) -> Unit,
     nowMillis: () -> Long,
     onOpenEach: (List<SearchDomain.Result>) -> Unit,
     onClear: (List<SearchDomain.Result>) -> Unit,
@@ -418,6 +418,16 @@ private fun AddedActionList(
     /** Told how many actions the list holds (user rule 2026-11-26: the section's title says it). */
     onListed: ((Int) -> Unit)? = null,
 ) {
+    // User 2026-12-16 (*"even the default value has a default value and so on…"*): a "New …" row of a level past the first
+    // is shown and edited as level 1's, through the same actions — the account read with that level in level 1's fields,
+    // and what they write turned into that level's ([org.example.project.scheduler.domain.DefaultLevels]). One funnel.
+    val levels = remember(listedAdded) { org.example.project.scheduler.domain.DefaultLevels.levelsOf(listedAdded) }
+    val state = if (levels.isEmpty()) accountState else remember(accountState, levels) { org.example.project.scheduler.domain.DefaultLevels.stateAt(accountState, levels) }
+    val added = if (levels.isEmpty()) listedAdded else remember(listedAdded) { org.example.project.scheduler.domain.DefaultLevels.asLevelOne(listedAdded) }
+    val latestAccount by rememberUpdatedState(accountState)
+    val onIntent: (SchedulerIntent) -> Unit =
+        if (levels.isEmpty()) accountIntent
+        else remember(levels, accountIntent) { { i: SchedulerIntent -> accountIntent(org.example.project.scheduler.domain.DefaultLevels.atLevel(latestAccount, levels, i)) } }
     // User rule 2026-10-10: the groups from the widest reach to the narrowest — every element, each kind holding
     // several, then each element's own ([SearchDomain.actionGroups]). A group's actions act on ITS elements.
     // User rule 2026-11-12: the bar sorts and hides nothing ([SearchDomain.Config.actionSearchSortsOnly]), else filters.
@@ -471,6 +481,8 @@ private fun AddedActionList(
     val ownHostRef = arrayOfNulls<ActionSectionHost>(1)
     // The right-click rows of an action row, by its id: read by its controls as they draw, set once the rows are known (below).
     val othersRef = arrayOfNulls<(String) -> List<MenuAction>>(1)
+    // The default value's rows of an action row (below), first among its right-click rows.
+    val defaultRowsRef = arrayOfNulls<(SearchDomain.ActionListRow) -> List<MenuAction>>(1)
     // One action over some of its elements, as the section shows it — and what a row under an action draws ([SubRowSpec]).
     val editor: @Composable (SearchDomain.ActionListRow, List<SearchDomain.Result>, String) -> Unit = { row, members, rowId ->
         val action = row.action
@@ -754,7 +766,8 @@ private fun AddedActionList(
     // menu, its controls' row's, and every input among its controls with a menu of its own ([LocalOthersRows]).
     othersRef[0] = { actionRowId ->
         val actionRow = baseRows.firstOrNull { it.id == actionRowId }
-        when {
+        val defaults = actionRow?.let { defaultRowsRef[0]?.invoke(it) }.orEmpty()
+        defaults + when {
             actionRow == null -> emptyList()
             actionRowId in valueRows -> {
                 val shown = actionRowId in shownValues && actionRow.open
@@ -772,6 +785,37 @@ private fun AddedActionList(
                 })
             }
             else -> emptyList()
+        }
+    }
+    // User 2026-12-16 (*"For every action in the app, there is an option to apply it to other elements, but it must also have
+    // an option to set the default value. This means that even the default value has a default value and so on…"*): a value
+    // held by a default configuration has, in its right-click, its default — opened in a window of its own, the "New …" row
+    // of the next level ([org.example.project.scheduler.domain.DefaultLevels]) — this value made it, and back to it.
+    defaultRowsRef[0] = { actionRow ->
+        val action = actionRow.action
+        val members = actingMembers[actionRow.id] ?: actionRow.group.members
+        val kind = action?.let { org.example.project.scheduler.domain.DefaultLevels.defaultKindOf(it, members) }
+        if (action == null || kind == null) emptyList() else {
+            val level = org.example.project.scheduler.domain.DefaultLevels.levelOfMembers(kind, members, levels)
+            listOfNotNull(
+                MenuAction(DEFAULT_VALUE_LABEL, id = DEFAULT_VALUE_LABEL, onClick = {
+                    handlers.onOpenSearch(
+                        SearchDomain.Config(
+                            kinds = setOf(SearchDomain.Kind.Creation),
+                            added = listOf(org.example.project.scheduler.domain.DefaultLevels.nextLevelKey(kind, level)),
+                            actionQuery = action.label,
+                        ),
+                    )
+                }),
+                members.singleOrNull()?.let { member ->
+                    MenuAction(MAKE_DEFAULT_LABEL, id = MAKE_DEFAULT_LABEL, onClick = {
+                        org.example.project.scheduler.domain.DefaultLevels.makeDefaultValue(latestAccount, kind, action, level, member, nowMillis()).forEach(accountIntent)
+                    })
+                },
+                MenuAction(BACK_TO_DEFAULT_LABEL, id = BACK_TO_DEFAULT_LABEL, onClick = {
+                    org.example.project.scheduler.domain.DefaultLevels.backToDefaultValue(latestAccount, kind, action, level, members, nowMillis()).forEach(accountIntent)
+                }),
+            )
         }
     }
     // The row menu's "collapse sub-trees": every open row under one closed at once — the configuration's in one change.
@@ -1333,6 +1377,13 @@ internal fun PairBinButton(onPress: () -> Unit) {
 /** The "every value" button's words, shown and hidden ([everyValueRow]). */
 internal const val EVERY_VALUE_LABEL: String = "every element's value"
 internal const val EVERY_VALUE_HIDE_LABEL: String = "hide every element's value"
+
+/** User 2026-12-16: a value's default, opened in a window of its own, the "New …" row of the next level. */
+internal const val DEFAULT_VALUE_LABEL: String = "its default value"
+/** User 2026-12-16: the value made its default's. */
+internal const val MAKE_DEFAULT_LABEL: String = "make it its default value"
+/** User 2026-12-16: the value given its default's. */
+internal const val BACK_TO_DEFAULT_LABEL: String = "back to its default value"
 
 /** The "context" row of a group of contexts: a click on its link opens a Search window of them, added. */
 @Composable

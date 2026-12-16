@@ -35,6 +35,9 @@ import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 import org.example.project.ui.AddedActionHandlers
+import org.example.project.ui.BACK_TO_DEFAULT_LABEL
+import org.example.project.ui.DEFAULT_VALUE_LABEL
+import org.example.project.ui.MAKE_DEFAULT_LABEL
 import org.example.project.ui.AlarmWindow
 import org.example.project.ui.AlarmWindowSubject
 import org.example.project.ui.ArrowSearches
@@ -168,7 +171,7 @@ class ElementSelectorSceneTest {
         }
     }
 
-    private fun searchWindow(state: SchedulerState, initial: SearchDomain.Config, onIntent: (SchedulerIntent) -> Unit, timerRunPart: @Composable (Set<AlarmWindowSubject>, RunPart) -> Unit): @Composable () -> Unit = {
+    private fun searchWindow(state: SchedulerState, initial: SearchDomain.Config, onIntent: (SchedulerIntent) -> Unit, onOpenSearch: (SearchDomain.Config) -> Unit = {}, timerRunPart: @Composable (Set<AlarmWindowSubject>, RunPart) -> Unit): @Composable () -> Unit = {
         var config by remember { mutableStateOf(initial) }
         val inside = remember { ArrowSearches(read = { config.inside }, write = { _, next -> config = config.copy(inside = next) }) }
         var splits by remember { mutableStateOf(SearchSplits(left = 0.3f, topRight = 0.8f)) }
@@ -181,6 +184,7 @@ class ElementSelectorSceneTest {
                     onStartNow = {}, onEdit = {}, onGoToTaskTree = {}, onDeepCopyCell = {}, onOpenResilienceSearch = {},
                     onOpenKindSearch = {}, timerRun = { _, _ -> }, timerRunPart = timerRunPart, reminderEditor = {}, onCreate = {},
                     onDuplicate = { _, _ -> emptyList() }, onPlaceOnCalendar = {},
+                    onOpenSearch = onOpenSearch,
                 ),
                 onIntent = onIntent, onDismiss = {},
                 config = config, onConfigChange = { config = it },
@@ -248,6 +252,32 @@ class ElementSelectorSceneTest {
             press(node("Delete").boundsInWindow.center, secondary = true)
             click(SearchDomain.ON_OTHERS_HIDE_LABEL)
             assertTrue(SearchDomain.SELECTOR_ROW_TITLE !in texts(), "hidden again: ${texts()}")
+        }
+    }
+
+    /**
+     * User 2026-12-16 (*"every action … must also have an option to set the default value. This means that even the default
+     * value has a default value and so on…"*): a value's right-click has its default — opened in a window of its own —,
+     * this value made it, and back to it.
+     */
+    @Test
+    fun a_value_s_right_click_sets_and_opens_its_default() {
+        val state = SchedulerState.empty().copy(timers = listOf(TimerEntry(id = "t", label = "tea", durationSeconds = 180)))
+        val base = SearchDomain.Config(kinds = setOf(Kind.Timer), added = listOf("Timer/t"), actionsExpanded = true)
+        val added = SearchDomain.resolve(state, listOf("Timer/t"), { emptyMap() })
+        val sections = SearchDomain.actionsFor(SearchDomain.addedActions(base.actionQuery, Kind.entries.toSet(), SearchDomain.actionKindsOf(added)), added)
+        val config = withActionRowOpen(base, sections, added, SearchDomain.AddedAction.TimerDuration)
+        val intents = ArrayList<SchedulerIntent>()
+        var opened: SearchDomain.Config? = null
+        inScene(1600, 1600, searchWindow(state, config, { intents += it }, { opened = it }) { _, _ -> }) {
+            press(node("Duration").boundsInWindow.center, secondary = true)
+            assertTrue(listOf(DEFAULT_VALUE_LABEL, MAKE_DEFAULT_LABEL, BACK_TO_DEFAULT_LABEL).all { it in texts() }, "its right-click: ${texts()}")
+            click(MAKE_DEFAULT_LABEL)
+            assertEquals(180, intents.filterIsInstance<SchedulerIntent.SetNewTimerDefaults>().single().defaults.durationSeconds)
+            press(Offset(100f, 1500f))
+            press(node("Duration").boundsInWindow.center, secondary = true)
+            click(DEFAULT_VALUE_LABEL)
+            assertEquals(listOf("Creation/Timer"), opened?.added, "the default of an element is level 1, the \"New timer\" row")
         }
     }
 

@@ -809,6 +809,13 @@ object SchedulerReducer {
             is SchedulerIntent.WalkSearchText -> walkSearchText(state, intent.key, intent.back, intent.shown)
             is SchedulerIntent.InDefaultSubtree -> reduceInDefaultSubtree(state, intent.inner)
             is SchedulerIntent.InSearchSubtree -> reduceInSearchSubtree(state, intent.inner, intent.listId, intent.readOnly, intent.window)
+            is SchedulerIntent.SetDefaultLevel ->
+                if (intent.level < 2) state
+                else org.example.project.scheduler.domain.DefaultLevels.withLevel(state.defaultLevels, intent.kind, intent.level, intent.row).let { rows ->
+                    settingsUnit(state, "Default of a default", coalesceKey = "setting/default-level/" + intent.kind + "/" + intent.level) {
+                        if (rows == it.defaultLevels) it else it.copy(defaultLevels = rows)
+                    }
+                }
             is SchedulerIntent.SetAssociated -> org.example.project.scheduler.domain.Associations.withAssociated(state, intent.element, intent.keys)
             is SchedulerIntent.SetDisplayModes -> {
                 val next = org.example.project.scheduler.domain.ElementDisplayModes.withMode(state.displayModes, intent.elements, intent.mode)

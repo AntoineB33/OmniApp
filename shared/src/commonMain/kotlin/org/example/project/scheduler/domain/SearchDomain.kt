@@ -7432,6 +7432,13 @@ object SearchDomain {
                 }
                 continue
             }
+            // User 2026-12-16: a default configuration past the first is its own "New …" row ([DefaultLevels]).
+            if (kind == Kind.Creation) {
+                keys.filter { it.startsWith(Kind.Creation.name + "/") && '@' in it }.forEach { key ->
+                    val id = key.substringAfter('/')
+                    DefaultLevels.levelOf(id)?.let { (k, level) -> found.getOrPut(key) { ItemResult(Kind.Creation, id, DefaultLevels.creationName(k, level), "") } }
+                }
+            }
             // Anomaly 2026-11-15 (*"the added elements list is empty"*: the global root, added from a "list of parents"
             // that lists it, was dropped here): a key is named by the very rows a search lists ([kindRows]), with
             // everything any list can show — the global root, and a window as one window or one window TYPE, whichever
@@ -7992,10 +7999,15 @@ object SearchDomain {
     private fun ownActionState(state: SchedulerState, action: AddedAction, row: Result): Any? {
         val id = (row as? ItemResult)?.id
         val task = (row as? TaskResult)?.let { state.tasks[it.taskId] }
-        fun alarm() = state.alarms.firstOrNull { it.id == id }
-        fun timer() = state.timers.firstOrNull { it.id == id }
-        fun quota() = state.quotas.firstOrNull { it.id == id }
-        fun chore() = state.chores.firstOrNull { it.id.ifEmpty { it.title } == id }
+        // User 2026-12-16: a "New …" row holds its default configuration's values ([defaultOf]).
+        val made = defaultOf(state, row)
+        fun alarm() = made as? org.example.project.scheduler.model.AlarmEntry ?: state.alarms.firstOrNull { it.id == id }
+        fun timer() = made as? org.example.project.scheduler.model.TimerEntry ?: state.timers.firstOrNull { it.id == id }
+        fun quota() = made as? org.example.project.scheduler.model.QuotaEntry ?: state.quotas.firstOrNull { it.id == id }
+        fun chore() = made as? org.example.project.scheduler.model.ChoreEntry ?: state.chores.firstOrNull { it.id.ifEmpty { it.title } == id }
+        // A "New alarm" / "New reminder" row's time is when a new one is set ([NewElementTimes]), not a time of day.
+        if (made != null && action == AddedAction.AlarmTime) return state.newAlarmTimes
+        if (made != null && action == AddedAction.ReminderTime) return state.newReminderTimes
         fun category() = id?.let { state.categoryById(CategoryId(it)) }
         return when (action) {
             AddedAction.ElementAssociations -> Associations.of(state, keyOf(row))
@@ -8051,8 +8063,9 @@ object SearchDomain {
             AddedAction.PeriodNotices -> id?.takeIf { row.kind == Kind.RestrictivePeriod }?.let { state.periodKindConfig.notices(it) }
             AddedAction.PeriodTellsTimeline -> id?.takeIf { row.kind == Kind.RestrictivePeriod }?.let { state.periodKindConfig.tellsTimeline(it) }
             AddedAction.WorkplaceTitle -> state.workplaceSetups.firstOrNull { it.id == id }?.title
-            AddedAction.WorkplaceOsChoice -> state.workplaceSetups.firstOrNull { it.id == id }?.os
-            AddedAction.WorkplaceWindows -> state.workplaceSetups.firstOrNull { it.id == id }?.windows
+            AddedAction.WorkplaceOsChoice -> (made as? WorkplaceSetup ?: state.workplaceSetups.firstOrNull { it.id == id })?.os
+            AddedAction.WorkplaceWindows -> (made as? WorkplaceSetup ?: state.workplaceSetups.firstOrNull { it.id == id })?.windows
+            AddedAction.TaskNewCategories -> (made as? NewTaskDefaults)?.categoryIds
             AddedAction.MdAssociated -> state.mdElements.firstOrNull { it.id == id && row.kind == Kind.Md }?.of?.toSet()
             // User 2026-12-10 (*"The start button is a two state button, so the possible values should be only two"*; *"the
             // three states variable is computed from two variables (the start and reset button)"*): the value is the start
@@ -8243,17 +8256,39 @@ object SearchDomain {
      * ([ownActionState]), through the commands the action's own editor writes with ([addedIntents]). Null where no state
      * can be given: one that SHOWS the element (each its own), or one not written field by field here.
      */
+    /**
+     * User 2026-12-16: **the default configuration a "New …" row of level 1 holds** — the element a new one is made from —
+     * so its values are read and given as an element's; null for any other row.
+     */
+    private fun defaultOf(state: SchedulerState, row: Result): Any? {
+        if (row.kind != Kind.Creation || row !is ItemResult) return null
+        return when (row.id) {
+            Kind.Alarm.name -> state.newAlarmDefaults
+            Kind.Timer.name -> state.newTimerDefaults
+            Kind.Quota.name -> state.newQuotaDefaults
+            Kind.Reminder.name -> state.newReminderDefaults
+            Kind.WorkplaceSetup.name -> state.newWorkplaceDefaults
+            Kind.Task.name -> state.newTaskDefaults
+            else -> null
+        }
+    }
+
     fun actionStateWrites(state: SchedulerState, action: AddedAction, from: Result, to: List<Result>): List<StateWrite>? {
         if (to.isEmpty()) return emptyList()
         val id = (from as? ItemResult)?.id
         val task = (from as? TaskResult)?.let { state.tasks[it.taskId] }
-        val alarm = state.alarms.firstOrNull { it.id == id }
-        val timer = state.timers.firstOrNull { it.id == id }
-        val quota = state.quotas.firstOrNull { it.id == id }
-        val chore = state.chores.firstOrNull { it.id.ifEmpty { it.title } == id }
+        val made = defaultOf(state, from)
+        val alarm = made as? org.example.project.scheduler.model.AlarmEntry ?: state.alarms.firstOrNull { it.id == id }
+        val timer = made as? org.example.project.scheduler.model.TimerEntry ?: state.timers.firstOrNull { it.id == id }
+        val quota = made as? org.example.project.scheduler.model.QuotaEntry ?: state.quotas.firstOrNull { it.id == id }
+        val chore = made as? org.example.project.scheduler.model.ChoreEntry ?: state.chores.firstOrNull { it.id.ifEmpty { it.title } == id }
         val category = id?.let { state.categoryById(CategoryId(it)) }
         fun one(command: AddedCommand) = listOf(StateWrite(to, command))
-        fun ids() = to.mapNotNull { (it as? ItemResult)?.id }
+        // A "New …" row is its default configuration, named so by the commands that edit one ([DEFAULT_CONFIGURATION_ID]).
+        fun ids() = to.mapNotNull { t -> (t as? ItemResult)?.let { if (t.kind == Kind.Creation) DEFAULT_CONFIGURATION_ID else it.id } }
+        val workplace = made as? WorkplaceSetup ?: state.workplaceSetups.firstOrNull { it.id == id }
+        // A "New workplace setup" target is its default configuration ([workplaceEdits]).
+        fun workplaceIds() = to.mapNotNullTo(HashSet()) { t -> (t as? ItemResult)?.id?.let { if (t.kind == Kind.Creation) DEFAULT_CONFIGURATION_ID else it } }
         fun titles(kind: Kind, title: String?) = title?.let { t -> one(AddedCommand.Titles(kind, ids().associateWith { t })) }
         fun alarms(change: (org.example.project.scheduler.model.AlarmEntry) -> org.example.project.scheduler.model.AlarmEntry) =
             one(AddedCommand.AlarmsEdit(change = change))
@@ -8263,7 +8298,19 @@ object SearchDomain {
             one(AddedCommand.RemindersEdit(change))
         fun quotas(change: (org.example.project.scheduler.model.QuotaEntry) -> org.example.project.scheduler.model.QuotaEntry): List<StateWrite> {
             val targets = ids().toSet()
-            return one(AddedCommand.Raw(SchedulerIntent.SetQuotas(state.quotas.map { q -> if (q.id in targets) change(q) else q })))
+            return one(AddedCommand.Raw(SchedulerIntent.SetQuotas(state.quotas.map { q -> if (q.id in targets) change(q) else q }))) +
+                // A "New quota" row among them: its default configuration given the value too.
+                to.filter { it.kind == Kind.Creation && (it as? ItemResult)?.id == Kind.Quota.name }.map {
+                    StateWrite(listOf(it), AddedCommand.OnState { s -> listOf(SchedulerIntent.SetNewQuotaDefaults(NewElementDefaults.quotaDefaults(change(s.newQuotaDefaults)))) })
+                }
+        }
+        // When a new alarm / reminder is set, given to another level of the default; an element has no such rule.
+        if (made != null && (action == AddedAction.AlarmTime || action == AddedAction.ReminderTime)) {
+            val alarm = action == AddedAction.AlarmTime
+            val times = if (alarm) state.newAlarmTimes else state.newReminderTimes
+            return to.filter { it.kind == Kind.Creation }.map {
+                StateWrite(listOf(it), AddedCommand.OnState { listOf(if (alarm) SchedulerIntent.SetNewAlarmTimes(times) else SchedulerIntent.SetNewReminderTimes(times)) })
+            }
         }
         return when (action) {
             // Every element holds the same: nothing to give.
@@ -8361,11 +8408,12 @@ object SearchDomain {
                 ids().map { StateWrite(to, AddedCommand.Raw(SchedulerIntent.SetPeriodTellsTimeline(it, tells))) }
             }
             AddedAction.WorkplaceTitle -> titles(Kind.WorkplaceSetup, state.workplaceSetups.firstOrNull { it.id == id }?.title)
-            AddedAction.WorkplaceOsChoice -> state.workplaceSetups.firstOrNull { it.id == id }?.let { s ->
-                workplaceEdits(state, ids().toSet()) { it.copy(os = s.os) }.map { StateWrite(to, AddedCommand.Raw(it)) }
-            }
-            AddedAction.WorkplaceWindows -> state.workplaceSetups.firstOrNull { it.id == id }?.let { s ->
-                workplaceEdits(state, ids().toSet()) { it.copy(windows = s.windows) }.map { StateWrite(to, AddedCommand.Raw(it)) }
+            // Computed on the state written ([AddedCommand.OnState]): a "New workplace setup" target keeps its other fields.
+            AddedAction.WorkplaceOsChoice -> workplace?.let { s -> one(AddedCommand.OnState { st -> workplaceEdits(st, workplaceIds()) { it.copy(os = s.os) } }) }
+            AddedAction.WorkplaceWindows -> workplace?.let { s -> one(AddedCommand.OnState { st -> workplaceEdits(st, workplaceIds()) { it.copy(windows = s.windows) } }) }
+            // User 2026-12-16: a new task's categories, given from one level of its default configuration to another.
+            AddedAction.TaskNewCategories -> (made as? NewTaskDefaults)?.categoryIds?.let { ids ->
+                one(AddedCommand.OnState { st -> listOf(SchedulerIntent.SetNewTaskDefaults(st.newTaskDefaults.copy(categoryIds = ids))) })
             }
             AddedAction.MdAssociated -> state.mdElements.firstOrNull { it.id == id && from.kind == Kind.Md }?.let { md ->
                 val targets = ids().toSet()
@@ -8583,7 +8631,7 @@ object SearchDomain {
      */
     fun actionKindOf(result: Result): Kind =
         if (result.kind == Kind.Creation && result is ItemResult) {
-            ROW_ACTION_KINDS.firstOrNull { it.name == result.id } ?: result.kind
+            ROW_ACTION_KINDS.firstOrNull { it.name == result.id.substringBefore('@') } ?: result.kind
         } else {
             result.kind
         }
@@ -8600,7 +8648,7 @@ object SearchDomain {
 
     /** Whether the "New [kind]" creation row is among [added] — its default configuration is then being edited. */
     fun defaultConfigurationAdded(added: List<Result>, kind: Kind): Boolean =
-        added.any { it.kind == Kind.Creation && it is ItemResult && it.id == kind.name }
+        added.any { it.kind == Kind.Creation && it is ItemResult && it.id.substringBefore('@') == kind.name }
 
     /**
      * The actions of an added CREATION row: the ones that edit the kind's default configuration — the settings a new
@@ -10584,6 +10632,11 @@ object SearchDomain {
 
     /** One action on the added elements, with its value: what [addedIntents] turns into the app's own intents. */
     sealed interface AddedCommand {
+        /**
+         * User 2026-12-16: intents read off the state they are applied to — a value given to another level of a default
+         * configuration ([DefaultLevels]) keeps that level's other fields, never the source level's.
+         */
+        class OnState(val intents: (SchedulerState) -> List<SchedulerIntent>) : AddedCommand
         /** [carried] given or taken off every added task — and, with [underToo], every task under each of them. */
         data class Category(val categoryId: CategoryId, val carried: Boolean, val underToo: Boolean = false) : AddedCommand
 
@@ -12206,6 +12259,7 @@ object SearchDomain {
                     else -> emptyList()
                 }
             }
+            is AddedCommand.OnState -> command.intents(state)
             is AddedCommand.TimersEdit -> {
                 val ids = idsOf(Kind.Timer)
                 val next = state.timers.map { if (it.id in ids) command.change(it) else it }
@@ -12349,11 +12403,11 @@ object SearchDomain {
                 if (taskIds.isEmpty()) emptyList() else listOf(SchedulerIntent.SetTasksMinimumTime(taskIds, command.minutes))
             is AddedCommand.AlarmsOn -> {
                 val ids = idsOf(Kind.Alarm)
-                if (state.alarms.none { it.id in ids && it.enabled != command.on }) {
-                    emptyList()
-                } else {
-                    listOf(SchedulerIntent.SetAlarms(state.alarms.map { if (it.id in ids) it.copy(enabled = command.on) else it }))
-                }
+                // User 2026-12-16: the default configuration's too, where the "New alarm" row is added ([addedAlarmsOrDefault]).
+                val default = state.newAlarmDefaults.takeIf { defaultConfigurationAdded(added, Kind.Alarm) && it.enabled != command.on }
+                listOfNotNull(default?.let { SchedulerIntent.SetNewAlarmDefaults(it.copy(enabled = command.on)) }) +
+                    if (state.alarms.none { it.id in ids && it.enabled != command.on }) emptyList()
+                    else listOf(SchedulerIntent.SetAlarms(state.alarms.map { if (it.id in ids) it.copy(enabled = command.on) else it }))
             }
             is AddedCommand.TimersRun -> {
                 val ids = idsOf(Kind.Timer)

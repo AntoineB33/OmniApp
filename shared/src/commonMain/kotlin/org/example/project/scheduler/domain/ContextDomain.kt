@@ -73,6 +73,8 @@ object ContextDomain {
         "start this task now", "add", "add and remove the others", "remove", "remove the others", "remove from", "show only its actions", "pin",
         // User 2026-12-16: what a value or an action offers for other elements, rows of the menu (no point on the row).
         "every element's value", "on other elements",
+        // User 2026-12-16: a value's default, this value made it, and back to it ([DefaultLevels]).
+        "its default value", "make it its default value", "back to its default value",
         "check only this", "open in Task relations", "open in Keyboard shortcuts", "show window", "create", "apply",
         "rename (enter)", "add a sub-task", "remove from this list (del)", "edit task", "copy id (ctrl c)", "copy path", "deep copy", "collapse",
     )
@@ -224,8 +226,8 @@ object ContextDomain {
             "priority column menu" to listOf("relative priority", "priority weights"),
             "priority weight column menu" to listOf("Add column to the right", "Reset to default", "Delete column"),
             "RelativePriorityWindow" to listOf("relative to"),
-            "NudgeMenu" to listOf("every element's value", "on other elements", "time steps"),
-            TEXT_FIELD_MENU to listOf("every element's value", "on other elements", "Cut", "Copy", "Paste", "Select All"),
+            "NudgeMenu" to listOf("its default value", "make it its default value", "back to its default value", "every element's value", "on other elements", "time steps"),
+            TEXT_FIELD_MENU to listOf("its default value", "make it its default value", "back to its default value", "every element's value", "on other elements", "Cut", "Copy", "Paste", "Select All"),
             "md edit menu" to listOf("Link an existing note", "Create a child note"),
             "TreeRowMenu" to listOf("add"),
         )

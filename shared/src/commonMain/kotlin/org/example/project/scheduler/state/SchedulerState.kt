@@ -1034,6 +1034,11 @@ data class SchedulerState(
      */
     val associations: List<org.example.project.scheduler.domain.ElementAssociation> = emptyList(),
     /**
+     * User 2026-12-16: **the default configurations past the first** — level n ≥ 2 of a kind's, what level n − 1 goes back
+     * to; a level with no row follows its default ([org.example.project.scheduler.domain.DefaultLevels]). Synced one row each.
+     */
+    val defaultLevels: List<org.example.project.scheduler.domain.DefaultLevel> = emptyList(),
+    /**
      * User rule 2026-10-03: the account's **quotas** ([org.example.project.scheduler.model.QuotaEntry]). Authoritative,
      * persisted and synced like [chronos]; a quota's progression is derived and never stored.
      */

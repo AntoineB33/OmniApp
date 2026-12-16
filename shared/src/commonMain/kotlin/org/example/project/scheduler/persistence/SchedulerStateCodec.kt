@@ -632,6 +632,12 @@ object SchedulerStateCodec {
             deviceWindows = deviceWindows.map { it.toPersisted() },
             displayModes = displayModes.map { PersistedDisplayMode(it.element, it.mode.name) },
             associations = associations.map { PersistedAssociation(it.a, it.b) },
+            defaultLevels = defaultLevels.map { d ->
+                PersistedDefaultLevel(
+                    d.level, d.kind, d.alarm?.toPersisted(), d.alarmTimes?.toPersisted(), d.timer?.toPersisted(), d.reminder?.toPersisted(),
+                    d.reminderTimes?.toPersisted(), d.quota?.toPersisted(), d.workplace?.toPersisted(), d.task?.toPersisted(),
+                )
+            },
             // Quotas (2026-10-03): the list whole; a quota's progression is derived and never written.
             quotas = quotas.map { it.toPersisted() },
             // PRD §5: the relative-priority window's pinned cells, sorted so the encoded payload (and the
@@ -1390,6 +1396,22 @@ object SchedulerStateCodec {
             deviceWindows = deviceWindows
                 .filter { it.id.substringBefore('/', "").isNotEmpty() && it.id.substringAfter('/', "").isNotEmpty() }
                 .distinctBy { it.id }.map { it.toDeviceWindow() },
+            // New 2026-12-16: a payload written before has none; each level healed to settings only, as level 1 is.
+            defaultLevels = org.example.project.scheduler.domain.DefaultLevels.healed(
+                defaultLevels.map { p ->
+                    org.example.project.scheduler.domain.DefaultLevel(
+                        p.level, p.kind,
+                        alarm = p.alarm?.toAlarmEntry()?.let(NewElementDefaults::alarmDefaults),
+                        alarmTimes = p.alarmTimes?.toNewElementTimes(),
+                        timer = p.timer?.toTimerEntry()?.let(NewElementDefaults::timerDefaults),
+                        reminder = p.reminder?.toChoreEntry()?.let(NewElementDefaults::reminderDefaults),
+                        reminderTimes = p.reminderTimes?.toNewElementTimes(),
+                        quota = p.quota?.toQuotaEntry()?.let(NewElementDefaults::quotaDefaults),
+                        workplace = p.workplace?.toWorkplaceSetup()?.let(NewElementDefaults::workplaceDefaults),
+                        task = p.task?.toNewTaskDefaults(),
+                    )
+                },
+            ),
             // New 2026-12-16: a payload written before has none; a pair with itself or twice is healed away.
             associations = org.example.project.scheduler.domain.Associations.healed(
                 associations.map { org.example.project.scheduler.domain.ElementAssociation(it.a, it.b) },
@@ -1939,6 +1961,8 @@ private data class PersistedState(
     val displayModes: List<PersistedDisplayMode> = emptyList(),
     /** New 2026-12-16: absent from every older payload, which has none. */
     val associations: List<PersistedAssociation> = emptyList(),
+    /** New 2026-12-16: absent from every older payload, which has none. */
+    val defaultLevels: List<PersistedDefaultLevel> = emptyList(),
     // User rule 2026-10-03: a missing quota list decodes to empty (payloads written before quotas existed).
     val quotas: List<PersistedQuota> = emptyList(),
     // PRD §5: the relative-priority window's pinned cells; a missing list decodes to no pins (payloads
@@ -2517,6 +2541,21 @@ private data class PersistedCategoryTime(val id: String = "", val atMillis: Long
 /** User 2026-12-16: two elements associated ([org.example.project.scheduler.domain.ElementAssociation]). */
 @Serializable
 private data class PersistedAssociation(val a: String = "", val b: String = "")
+
+/** User 2026-12-16: a default configuration past the first ([org.example.project.scheduler.domain.DefaultLevel]). */
+@Serializable
+private data class PersistedDefaultLevel(
+    val level: Int = 0,
+    val kind: String = "",
+    val alarm: PersistedAlarm? = null,
+    val alarmTimes: PersistedNewElementTimes? = null,
+    val timer: PersistedTimer? = null,
+    val reminder: PersistedChoreEntry? = null,
+    val reminderTimes: PersistedNewElementTimes? = null,
+    val quota: PersistedQuota? = null,
+    val workplace: PersistedWorkplaceSetup? = null,
+    val task: PersistedNewTaskDefaults? = null,
+)
 
 /** User 2026-12-16: how one element's row is drawn ([org.example.project.scheduler.domain.ElementDisplayMode]). */
 @Serializable

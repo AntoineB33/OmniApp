@@ -958,6 +958,9 @@ sealed interface SchedulerIntent {
     /** User 2026-12-16: [element] associated with exactly [keys] ([org.example.project.scheduler.domain.Associations.withAssociated]). */
     data class SetAssociated(val element: String, val keys: List<String>) : SchedulerIntent
 
+    /** User 2026-12-16: level [level] (≥ 2) of [kind]'s default configuration set to [row], or following its default where null. */
+    data class SetDefaultLevel(val kind: String, val level: Int, val row: org.example.project.scheduler.domain.DefaultLevel?) : SchedulerIntent
+
     data class SetChronos(
         val entries: List<org.example.project.scheduler.model.ChronoEntry>,
         val editKey: String? = null,

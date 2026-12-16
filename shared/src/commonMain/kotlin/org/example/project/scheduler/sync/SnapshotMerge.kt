@@ -188,6 +188,7 @@ object SnapshotMerge {
                 displayModes = mergeKeyedList(base.displayModes, local.displayModes, remote.displayModes, { it.element }, { k -> n("displayModes")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 // Row by row: each pair, added or taken out on either side.
                 associations = mergeKeyedList(base.associations, local.associations, remote.associations, { it.id }, { k -> n("associations")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
+                defaultLevels = mergeKeyedList(base.defaultLevels, local.defaultLevels, remote.defaultLevels, { it.id }, { k -> n("defaultLevels")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 chronos = chronos.map(org.example.project.scheduler.domain.ChronoDomain::healed),
                 quotas = quotas.map(org.example.project.scheduler.domain.QuotaDomain::healed),
                 automaticSchedule = pick(base.automaticSchedule, local.automaticSchedule, remote.automaticSchedule, f("automaticSchedule")),

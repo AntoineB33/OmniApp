@@ -1147,6 +1147,18 @@ suggestions before it was ever entered.
   mode" in the actions of any element — a plain row or a check box — one of `ANY_ELEMENT_VALUE_ACTIONS`, so its right-click
   has "every element's value" and its pairs give it to other elements. An element in "check box" has its box in every list
   (`checkBoxKey`), the window's "Check boxes" off; that setting draws every row of its window with one.
+- **Every value of a default configuration has its default, and so on** (user 2026-12-16, *"For every action in the app,
+  there is an option to apply it to other elements, but it must also have an option to set the default value. This means
+  that even the default value has a default value and so on…"*; `DefaultLevels`, synced `defaultLevels`): the rule a task's
+  naming system had (`NewTaskDefaults.naming`) for every kind with a default configuration. Level 0 an element, level 1 the
+  "New …" row (the `new…Defaults` fields), level n ≥ 2 the "New …" row `Kind@n`; a level with no row follows the next,
+  the app's at the end. **A level is shown and written through level 1's actions** (`AddedActionList` reads the account
+  with that level in level 1's fields, `DefaultLevels.atLevel` turns the writes into its row): no action has a copy. A
+  value's right-click (`DefaultLevels.defaultKindOf`) has "its default value" (a window of the next level's "New …" row,
+  filtered to that action), "make it its default value" and "back to its default value", moved by the same reading and
+  giving as "every element's value"; a write to another level is computed on that level (`AddedCommand.OnState`), so
+  nothing else of the source level goes with it. A "New …" row's values are read as its default configuration's
+  (`SearchDomain.defaultOf`); an alarm's or reminder's time there is when a new one is set (`NewElementTimes`).
 - **Any element can be associated with any other** (user 2026-12-16, *"in the actions of a timer, the user can associate
   categories, tasks, windows, a category with another category"*; `AddedAction.ElementAssociations` "Associated with",
   `Associations`): no parent and no child, both ways, never with itself. **One funnel, `Associations.of` / `withAssociated`**:
