@@ -334,6 +334,39 @@ private val VIEW_ROWS: Set<String> =
         org.example.project.ui.WindowIds.PLACEMENT_ID,
     )
 
+/**
+ * User rule 2026-12-16 (`persistence.md` § *State*): **what this device publishes of its windows** to the account — one
+ * [org.example.project.scheduler.domain.DeviceWindow] per OPEN window (a closed one is no window on screen: its row is
+ * taken out, so the rows are bounded by what is open) and per view row ([VIEW_ROWS]: the names, colours and sections of
+ * windows, the global windows, the lateral menu, the app's own window…), plus the device's own row (its kind). Of the
+ * `AppView` row, the stacking order is left out: it changes at every click from one window to another, and a row
+ * rewritten that often would cost the account's egress what nobody acts on (`server-quota.md`). Null: this device does
+ * not sync (no tag).
+ */
+internal fun publishedDeviceWindows(placements: Map<String, WindowPlacement>, atMillis: Long): List<org.example.project.scheduler.domain.DeviceWindow>? {
+    val tag = SchedulerState.deviceIdTag().ifEmpty { return null }
+    val rows = ArrayList<org.example.project.scheduler.domain.DeviceWindow>()
+    rows += org.example.project.scheduler.domain.DeviceWindow(
+        org.example.project.scheduler.domain.DeviceWindows.idOf(tag, org.example.project.scheduler.domain.DeviceWindows.DEVICE_ROW),
+        visible = true, config = currentDeviceKind().name, atMillis = atMillis,
+    )
+    for ((id, p) in placements) {
+        if (!p.visible && id !in VIEW_ROWS) continue
+        val config =
+            if (id == org.example.project.ui.AppViewState.PLACEMENT_ID) {
+                org.example.project.ui.AppViewState.decode(p.config).copy(windowOrder = emptyList()).encode()
+            } else {
+                p.config
+            }
+        rows += org.example.project.scheduler.domain.DeviceWindow(
+            org.example.project.scheduler.domain.DeviceWindows.idOf(tag, id),
+            // A view row is no window on screen, whatever its flag says: only a window's row reads as open.
+            p.x, p.y, p.width, p.height, p.visible && id !in VIEW_ROWS, p.fillWidth, p.fillHeight, p.minimized, config, atMillis,
+        )
+    }
+    return rows
+}
+
 private const val MENU_KEY: String = org.example.project.scheduler.state.ExternalKeys.MENU
 private const val SEARCH_KEY: String = org.example.project.scheduler.state.ExternalKeys.SEARCH
 private const val SEARCH_TEXT_KEY: String = ExternalKeys.SEARCH_TEXT
@@ -627,7 +660,8 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // the rule set each one read. RAM-only (see [TaskSchedulerViewModel.schedulerRuns]).
         val schedulerRuns by vm.schedulerRuns.collectAsState()
 
-        // Floating-window geometry/visibility, persisted LOCALLY ONLY (never synced, never a History Unit).
+        // Floating-window geometry/visibility, persisted on the device (never a History Unit of the state); published to the
+        // account as this device's windows (`publishDeviceWindows`, user rule 2026-12-16), shown there, never applied.
         // Absent on stores without the capability (e.g. web's localStorage) — placement then stays in-memory.
         // Loaded once; the open flags below seed their initial visibility from it, offsets persist on drag-end.
         val placementStore = remember(store) { store as? WindowPlacementStore }
@@ -729,12 +763,20 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // User rule 2026-11-27 (*"The caller is not the same if it is in a window that got closed"*): what a Search window
         // closing forgets of the pop-ups that were open inside it — set below, once the windows' configurations are known.
         val searchWindowClosed = remember { arrayOf<(String) -> Unit>({}) }
+        // User rule 2026-12-16: this device's windows are the account's to see — every placement row mirrored into the
+        // synced state ([org.example.project.scheduler.domain.DeviceWindow]), published at the one write below, so the
+        // push it asks for is the usual edit push (debounced; a drag writes at its end only).
+        fun publishDeviceWindows() {
+            val rows = publishedDeviceWindows(placements, SystemAppClock.nowMillis())
+            if (rows != null) vm.dispatch(SchedulerIntent.PublishDeviceWindows(rows, whole = true))
+        }
         fun updatePlacementById(id: String, change: (WindowPlacement) -> WindowPlacement) {
             val previous = placements[id] ?: WindowPlacement(x = 0f, y = 0f, visible = false)
             val next = change(previous)
             if (next == previous && id in placements) return
             placements[id] = next
             placementStore?.savePlacement(id, next)
+            publishDeviceWindows()
             val closing = previous.visible && !next.visible && id !in VIEW_ROWS
             // …and with them, ONE History Unit (anomaly 2026-11-04): the close, and the closes it takes with it.
             if (closing) viewHistory.beginGroup("Close window")
@@ -764,6 +806,18 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             if (previous.visible && !next.visible && globalWindows.remove(id)) {
                 updatePlacementById(CustomMenuButtons.GLOBAL_WINDOWS_PLACEMENT_ID) {
                     it.copy(config = CustomMenuButtons.encodeGlobalWindows(globalWindows.toList()))
+                }
+            }
+        }
+        // …and again whenever the state's rows are new ones (the start-up's load, a pull, another account's partition):
+        // a pull never takes this device's rows from the server, but a state loaded or switched to may lack them.
+        // Read on a change of the list alone, never on a tick.
+        LaunchedEffect(vm) {
+            var last: List<org.example.project.scheduler.domain.DeviceWindow>? = null
+            vm.state.collect { s ->
+                if (s.deviceWindows !== last) {
+                    publishDeviceWindows()
+                    last = vm.state.value.deviceWindows
                 }
             }
         }
@@ -3546,6 +3600,8 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // to the front, into the focus — if it is. Never closed by this, unlike its lateral-menu button: the row
         // is asked for from the Search window, which is the front one.
         fun showWindow(frameId: String) {
+            // User rule 2026-12-16: another device's window is shown in the list, never opened on this screen.
+            if (frameId.startsWith(SearchDomain.WindowEntry.DEVICE_PREFIX)) return
             // A one-per-type row: a window of that type brought back when one is open, else the type opened when it
             // can be without an object (a lateral-menu window, a default configuration's window).
             if (frameId.startsWith(SearchDomain.WindowEntry.TYPE_PREFIX)) {

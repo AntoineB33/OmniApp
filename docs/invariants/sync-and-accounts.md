@@ -22,7 +22,9 @@ Global rules that always apply: `CLAUDE.md`.
 - The revision baseline / `dirty` / logout baseline are per account too. `saveSyncMeta` refuses to write
   bookkeeping when the save changes the active account.
 - Device-level facts (device id, sleep-scan checkpoint, window placement, recorded active sessions) are
-  **not** account-scoped.
+  **not** account-scoped. The window placement is also published to the active account as this device's rows
+  (`deviceWindows`, `persistence.md` § *State*, user rule 2026-12-16): the account sees each device's windows; an
+  account switched away from keeps them as last published.
 - The force-logout check **fails open**, so an unapplied migration never wedges syncing.
 - **The desktop driver opens ONE CONNECTION PER THREAD, so the pragmas are load-bearing.** A file-backed
   `JdbcSqliteDriver` uses SQLDelight's `ThreadedConnectionManager` (only an in-memory URL gets a single
@@ -89,7 +91,12 @@ rewritten on every edit is what filled the database.
   pushes its own units changed since its last push (a commit, or an undo/redo flipping `undone`), marks the redo
   branch a new edit discarded `dropped` (and empties its delta), and pulls the other devices' units by revision.
   The server keeps the newest 1000 per category (a trigger), like each device. A unit that is the device's view alone
-  is never pushed (`Delta.synced`: a Search bar's keystroke, user rule 2026-11-20).
+  is never pushed (`Delta.synced`: a Search bar's keystroke, user rule 2026-11-20) — the bar's TEXT still reaches the
+  account, in its window's row (`deviceWindows`, user rule 2026-12-16), at the usual edit push.
+- **Each device's windows are rows only that device writes** (`deviceWindows`, id `<device tag>/<frame id>`): the merge
+  never meets two edits of one, and a pull brings only the other devices' (a device never pulls its own writes).
+  Published at the write every placement goes through, so a drag pushes once, at its end, and with the edit push
+  (debounced), never on a timer.
 
 ### The Claude Code logs ride their own call
 

@@ -1348,6 +1348,12 @@ object SearchDomain {
      */
     enum class WindowDuplicates(val label: String) { Shown("shown"), Hidden("hidden") }
 
+    /** User rule 2026-12-16: whose windows a [Kind.Window] list shows ([Filters.windowDevice]). */
+    enum class WindowDevice(val label: String) {
+        ThisDevice("this device"),
+        OtherDevices("other devices"),
+    }
+
     /**
      * Where a window stands, as its row says it: on screen, reduced to the window bar along the bottom of the
      * app (minimized, `popups.md`), or not open at all. This order is the sort key's.
@@ -1398,6 +1404,12 @@ object SearchDomain {
         companion object {
             /** A one-per-type row's id: what opening it asks `App` for. */
             const val TYPE_PREFIX: String = "type:"
+
+            /**
+             * User rule 2026-12-16: a window another device of the account has open, from its published row
+             * ([org.example.project.scheduler.domain.DeviceWindow]): `device:<device tag>/<frame id>`. Shown, never opened here.
+             */
+            const val DEVICE_PREFIX: String = "device:"
         }
     }
 
@@ -1815,6 +1827,7 @@ object SearchDomain {
                     relationSection = filters.relationSection?.name,
                     shortcutRebound = filters.shortcutRebound.name,
                     windowStatus = filters.windowStatus?.name,
+                    windowDevice = filters.windowDevice?.name,
                     windowDuplicates = filters.windowDuplicates.name,
                     windowListedKinds = Kind.entries.filter { it in filters.windowListedKinds }.map { it.name },
                     historyMadeInWindow = filters.historyMadeInWindow,
@@ -1990,6 +2003,7 @@ object SearchDomain {
                             TaskRelationsDomain.Section.entries.firstOrNull { it.name == stored.relationSection },
                         shortcutRebound = enumNamed(stored.shortcutRebound, Tri.Any),
                         windowStatus = WindowStatus.entries.firstOrNull { it.name == stored.windowStatus },
+                        windowDevice = WindowDevice.entries.firstOrNull { it.name == stored.windowDevice },
                         windowDuplicates = enumNamed(stored.windowDuplicates, WindowDuplicates.Shown),
                         windowListedKinds = kindsNamed(stored.windowListedKinds),
                         historyMadeInWindow = stored.historyMadeInWindow?.takeIf { it.isNotBlank() },
@@ -2369,6 +2383,8 @@ object SearchDomain {
         val shortcutRebound: Tri = Tri.Any,
         /** Null = any: open, minimized or not open. */
         val windowStatus: WindowStatus? = null,
+        /** User rule 2026-12-16: null = any device's windows, this one's or the account's other devices' ([WindowEntry.device]). */
+        val windowDevice: WindowDevice? = null,
         /** Hidden = one row per window TYPE ([WindowEntry.type]). */
         val windowDuplicates: WindowDuplicates = WindowDuplicates.Shown,
         /**
@@ -2705,6 +2721,7 @@ object SearchDomain {
                 Setting.RelationSectionSetting -> relationSection
                 Setting.ShortcutReboundSetting -> shortcutRebound
                 Setting.WindowStatusSetting -> windowStatus
+                Setting.WindowDeviceSetting -> windowDevice
                 Setting.WindowDuplicatesSetting -> windowDuplicates
                 Setting.WindowListedKindsSetting -> windowListedKinds
                 Setting.HistoryMadeInWindowSetting -> historyMadeInWindow
@@ -2775,6 +2792,7 @@ object SearchDomain {
                 Setting.RelationSectionSetting -> relationSection != null
                 Setting.ShortcutReboundSetting -> shortcutRebound != Tri.Any
                 Setting.WindowStatusSetting -> windowStatus != null
+                Setting.WindowDeviceSetting -> windowDevice != null
                 Setting.WindowDuplicatesSetting -> windowDuplicates != WindowDuplicates.Shown
                 Setting.WindowListedKindsSetting -> windowListedKinds.isNotEmpty()
                 Setting.HistoryMadeInWindowSetting -> historyMadeInWindow != null
@@ -2861,6 +2879,7 @@ object SearchDomain {
                 Setting.RelationSectionSetting -> copy(relationSection = null)
                 Setting.ShortcutReboundSetting -> copy(shortcutRebound = d.shortcutRebound)
                 Setting.WindowStatusSetting -> copy(windowStatus = null)
+                Setting.WindowDeviceSetting -> copy(windowDevice = null)
                 Setting.WindowDuplicatesSetting -> copy(windowDuplicates = d.windowDuplicates)
                 Setting.WindowListedKindsSetting -> copy(windowListedKinds = emptySet())
                 Setting.HistoryMadeInWindowSetting -> copy(historyMadeInWindow = null)
@@ -3470,6 +3489,8 @@ object SearchDomain {
         RelationSectionSetting(Kind.TaskRelation, "Section"),
         ShortcutReboundSetting(Kind.Shortcut, "Rebound"),
         WindowStatusSetting(Kind.Window, "State"),
+        /** User rule 2026-12-16: the windows of this device or of the account's other devices ([Filters.windowDevice]). */
+        WindowDeviceSetting(Kind.Window, "Device"),
         WindowDuplicatesSetting(Kind.Window, "Duplicates"),
         /** User rule 2026-11-22: the types a window's search configuration lists ([Filters.windowListedKinds]). */
         WindowListedKindsSetting(Kind.Window, "Lists types"),
@@ -4046,7 +4067,7 @@ object SearchDomain {
                 // "What was done to a window" here too: a user after the windows' history looks under Windows as well.
                 type(
                     Kind.Window, "Windows",
-                    Setting.WindowSort, Setting.WindowStatusSetting, Setting.WindowDuplicatesSetting, Setting.WindowListedKindsSetting,
+                    Setting.WindowSort, Setting.WindowStatusSetting, Setting.WindowDeviceSetting, Setting.WindowDuplicatesSetting, Setting.WindowListedKindsSetting,
                     Setting.HistoryWindowChangeSetting,
                 ),
                 type(Kind.Shortcut, "Keyboard shortcuts", Setting.ShortcutSort, Setting.ShortcutReboundSetting),
@@ -4503,6 +4524,7 @@ object SearchDomain {
             Setting.RelationSectionSetting -> "Only the task relations of one section of the task relations list."
             Setting.ShortcutReboundSetting -> "Yes: only the keyboard shortcuts bound to another chord than the one they come with. No: the others."
             Setting.WindowStatusSetting -> "Only the windows that are open, minimized to the window bar, or not open."
+            Setting.WindowDeviceSetting -> "Only the windows of this device, or only those the account's other devices have open."
             Setting.WindowDuplicatesSetting -> "Hidden: one row per type of window rather than one per window."
             Setting.WindowListedKindsSetting -> "Only the windows whose search configuration lists one of the types checked."
             Setting.HistoryMadeInWindowSetting ->
@@ -4725,6 +4747,8 @@ object SearchDomain {
         val shortcutRebound: String? = null,
         /** New 2026-09-26: absent from what an older build stored, which reads as any. */
         val windowStatus: String? = null,
+        /** New 2026-12-16: absent from what an older build stored, which reads as any device. */
+        val windowDevice: String? = null,
         /** New 2026-09-26: absent = shown. */
         val windowDuplicates: String? = null,
         /** New 2026-11-22: absent from an older build's = any type. */
@@ -5550,7 +5574,7 @@ object SearchDomain {
                         } else {
                             real.filterNot { it.placeholder }.map { window ->
                                 ItemResult(kind, window.id, window.title, window.status.label + (window.configuration?.let { " · $it" } ?: ""))
-                            }
+                            } + peerWindowRows(state)
                         }
                     }
                 Kind.Creation -> CREATABLE.map { made ->
@@ -6230,6 +6254,8 @@ object SearchDomain {
                 }
                 Kind.Window ->
                     (filters.windowStatus == null || windowStatusOf(result) == filters.windowStatus) &&
+                        (filters.windowDevice == null ||
+                            (filters.windowDevice == WindowDevice.OtherDevices) == result.id.startsWith(WindowEntry.DEVICE_PREFIX)) &&
                         (!filters.isOn(Setting.WindowListedKindsSetting) ||
                             windowsById[result.id]?.listedKinds.orEmpty().any { it in filters.windowListedKinds })
                 // [Filters.blocksOf] is asked of the whole list at once ([results]).
@@ -6405,6 +6431,45 @@ object SearchDomain {
                 }
             ItemResult(Kind.Window, WindowEntry.TYPE_PREFIX + type, ofType.first().typeTitle, status.label)
         }
+
+    /**
+     * User rule 2026-12-16: **the windows the account's other devices have open**, as each published them
+     * ([org.example.project.scheduler.domain.DeviceWindow]) — one row each, after this device's own: its frame id as its
+     * name, where it stands, the device, its place and size, and a Search window's configuration in one line. Shown, never
+     * applied here ([WindowEntry.DEVICE_PREFIX]).
+     */
+    internal fun peerWindowRows(state: SchedulerState): List<ItemResult> {
+        val me = SchedulerState.deviceIdTag()
+        val peers = org.example.project.scheduler.domain.DeviceWindows.peersOf(state.deviceWindows, me)
+        if (peers.isEmpty()) return emptyList()
+        return peers.flatMap { (device, rows) ->
+            val label = org.example.project.scheduler.domain.DeviceWindows.deviceLabel(rows, device)
+            rows.filter { it.visible && it.window != org.example.project.scheduler.domain.DeviceWindows.DEVICE_ROW }
+                .sortedBy { windowIdOrder(it.window) }
+                .map { row -> ItemResult(Kind.Window, WindowEntry.DEVICE_PREFIX + row.id, peerWindowTitle(row.window), peerWindowDetail(row, label)) }
+        }
+    }
+
+    /** A frame id as a row's name: `Search#2` is "Search (2)". */
+    private fun peerWindowTitle(frameId: String): String {
+        val number = frameId.substringAfter('#', "")
+        return if (number.isEmpty()) frameId else frameId.substringBefore('#') + " (" + number + ")"
+    }
+
+    private fun peerWindowDetail(row: org.example.project.scheduler.domain.DeviceWindow, device: String): String =
+        buildList {
+            add(if (row.minimized) WindowStatus.Minimized.label else WindowStatus.Open.label)
+            add("on $device")
+            val filled = listOfNotNull("full width".takeIf { row.fillWidth }, "full height".takeIf { row.fillHeight })
+            add(
+                "at " + row.x.toInt() + ", " + row.y.toInt() +
+                    (if (row.width > 0f && row.height > 0f) ", " + row.width.toInt() + "×" + row.height.toInt() else "") +
+                    (if (filled.isEmpty()) "" else " (" + filled.joinToString(", ") + ")"),
+            )
+            row.config?.takeIf { row.window.substringBefore('#') == "Search" }
+                ?.let { text -> runCatching { Config.decode(text) }.getOrNull() }
+                ?.let { add(windowConfigurationSummary(it)) }
+        }.joinToString(" · ")
 
     private fun creationDetail(kind: Kind): String =
         when (kind) {

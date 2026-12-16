@@ -182,6 +182,8 @@ object SnapshotMerge {
                 categoryTimes = mergeKeyedList(base.categoryTimes, local.categoryTimes, remote.categoryTimes, { it.id }, { k -> n("categoryTimes")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 // Row by row: each element's press, each device's.
                 pressBindings = mergeKeyedList(base.pressBindings, local.pressBindings, remote.pressBindings, { it.id }, { k -> n("pressBindings")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
+                // Row by row: each device writes its own windows alone, so two sides never edit one row.
+                deviceWindows = mergeKeyedList(base.deviceWindows, local.deviceWindows, remote.deviceWindows, { it.id }, { k -> n("deviceWindows")(k.toString()) }) { b, l, r, lw -> pick(b, l, r, lw) },
                 chronos = chronos.map(org.example.project.scheduler.domain.ChronoDomain::healed),
                 quotas = quotas.map(org.example.project.scheduler.domain.QuotaDomain::healed),
                 automaticSchedule = pick(base.automaticSchedule, local.automaticSchedule, remote.automaticSchedule, f("automaticSchedule")),

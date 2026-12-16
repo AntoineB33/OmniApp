@@ -1015,6 +1015,14 @@ data class SchedulerState(
     /** User rule 2026-11-29: what a press on an element's row does, as the user set it ([org.example.project.scheduler.domain.PressBinding]); synced like [elementLinks]. */
     val pressBindings: List<org.example.project.scheduler.domain.PressBinding> = emptyList(),
     /**
+     * User rule 2026-12-16: **every device's windows**, as each device published them ([org.example.project.scheduler.domain.DeviceWindow]):
+     * which are open, where, how large, reduced or filled, their configurations, and the device's other view rows. Synced
+     * one row each; each device writes its own rows alone ([org.example.project.scheduler.domain.DeviceWindows.publish]),
+     * so the three-way merge never meets two edits of one row, and `App` publishes again whenever a load, a pull or
+     * another account's partition gives it a list that is not what it last published.
+     */
+    val deviceWindows: List<org.example.project.scheduler.domain.DeviceWindow> = emptyList(),
+    /**
      * User rule 2026-10-03: the account's **quotas** ([org.example.project.scheduler.model.QuotaEntry]). Authoritative,
      * persisted and synced like [chronos]; a quota's progression is derived and never stored.
      */

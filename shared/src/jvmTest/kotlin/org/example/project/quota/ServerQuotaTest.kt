@@ -66,6 +66,10 @@ class ServerQuotaTest {
         scenario.pass(60_000L)
         phone.readLogs(null)
         scenario.pass(60_000L)
+        // User rule 2026-12-16: each app starts and publishes its windows (`WindowsUser`), before the hour measured.
+        val desktopWindows = WindowsUser(desktop) { t0 + testScheduler.currentTime }.also { it.launch() }
+        val phoneWindows = WindowsUser(phone) { t0 + testScheduler.currentTime }.also { it.launch() }
+        scenario.pass(60_000L)
 
         val before = Meters.of(server)
         val egressBefore = HashMap(server.egressByCall)
@@ -82,6 +86,8 @@ class ServerQuotaTest {
             phone.active = minute in 15..30
             if (desktop.active) desktopUser.actOneMinute(now)
             if (phone.active && minute % 3 == 0) phoneUser.actOneMinute(now)
+            if (desktop.active) desktopWindows.actOneMinute()
+            if (phone.active) phoneWindows.actOneMinute()
             // User rule 2026-11-01: sent as it is written. Measured 2026-11-01 on the user's desktop, 340 active hours of
             // logs, 5 476 entries, 3.25 MB: 10 KB an active hour, as on 2026-10-19, and a 5 s window making 16 requests an
             // hour on average, 12 (median), 43 (p95), 93 at the busiest hour ever; a window with nothing new makes none.

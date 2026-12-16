@@ -266,3 +266,83 @@ class HeavyUser(private val device: QuotaScenario.Device, private val editsPerMi
     @Suppress("unused")
     private fun taskOf(cell: CellId): TaskId? = device.state.cells[cell]?.taskId
 }
+
+/**
+ * User rule 2026-12-16: **what the heavy user does with the windows of [device]**, now that each device's windows are rows
+ * of the account (`SchedulerState.deviceWindows`, published by `App` at every placement write). [launch] is the app
+ * starting: the device row, four open windows and the view rows (the lateral menu's items, the windows' names and
+ * colours), each sized as the release account's are (a menu of a dozen buttons ~1.5 KB, a Search configuration a few
+ * hundred bytes). [actOneMinute] is the heavy hour, above anything the release account's own window history shows: a
+ * window moved or resized every 10 minutes, a Search bar typed into (twelve characters, one publish a keystroke, as
+ * `App` writes the configuration at each) every 30, a per-object window opened and later closed every hour. A switch
+ * between windows publishes nothing: the stacking order is not published (`publishedDeviceWindows`).
+ */
+class WindowsUser(private val device: QuotaScenario.Device, private val nowMillis: () -> Long) {
+    private var minute = 0
+    private val open = LinkedHashMap<String, org.example.project.scheduler.domain.DeviceWindow>()
+
+    private fun <T> asDevice(block: () -> T): T {
+        val previous = SchedulerReducer.deviceId
+        SchedulerReducer.deviceId = { device.id }
+        try {
+            return block()
+        } finally {
+            SchedulerReducer.deviceId = previous
+        }
+    }
+
+    private val tag: String = asDevice { SchedulerState.deviceIdTag() }
+
+    private fun row(window: String, x: Float = 0f, visible: Boolean = true, config: String? = null) =
+        org.example.project.scheduler.domain.DeviceWindow(
+            org.example.project.scheduler.domain.DeviceWindows.idOf(tag, window), x = x, y = 80f, width = 640f, height = 480f,
+            visible = visible, config = config, atMillis = nowMillis(),
+        )
+
+    private fun search(query: String) =
+        org.example.project.scheduler.domain.SearchDomain.Config(
+            query = query,
+            kinds = setOf(org.example.project.scheduler.domain.SearchDomain.Kind.Task, org.example.project.scheduler.domain.SearchDomain.Kind.Window),
+            added = listOf("Task/task/user/12.k3x9", "Task/task/user/40.k3x9", "Window/Calendar"),
+        ).encode()
+
+    private fun publish() {
+        val rows = open.values.toList()
+        asDevice { device.dispatch(SchedulerIntent.PublishDeviceWindows(rows, whole = true)) }
+    }
+
+    fun launch() {
+        open[org.example.project.scheduler.domain.DeviceWindows.DEVICE_ROW] = row(org.example.project.scheduler.domain.DeviceWindows.DEVICE_ROW, config = "Desktop")
+        open["Search"] = row("Search", 10f, config = search(""))
+        open["Search#2"] = row("Search#2", 300f, config = search("tea"))
+        open["Calendar"] = row("Calendar", 600f)
+        open["History"] = row("History", 900f)
+        open["LateralMenu"] = row("LateralMenu", visible = false, config = "{\"buttons\":[" + (1..12).joinToString(",") { "{\"id\":\"b$it\",\"window\":\"Search#$it\",\"title\":\"Button number $it\",\"layout\":{\"x\":${it * 10},\"y\":0,\"w\":640,\"h\":480}}" } + "]}")
+        open["TabTitles"] = row("TabTitles", visible = false, config = "{\"Search#2\":\"Teas to buy\",\"Search\":\"Everything\"}")
+        open["WindowColors"] = row("WindowColors", visible = false, config = "{\"Search#2\":\"#FF8800\"}")
+        publish()
+    }
+
+    fun actOneMinute() {
+        if (minute % 10 == 0) {
+            open["Search#2"] = open.getValue("Search#2").let { it.copy(x = it.x + 37f, width = it.width + 5f, atMillis = nowMillis()) }
+            publish()
+        }
+        if (minute % 30 == 15) {
+            val query = "green teas $minute".take(12)
+            for (i in 1..query.length) {
+                open["Search"] = open.getValue("Search").copy(config = search(query.take(i)), atMillis = nowMillis())
+                publish()
+            }
+        }
+        if (minute % 60 == 20) {
+            open["TaskEdit#${minute + 3}"] = row("TaskEdit#${minute + 3}", 400f, config = "{\"kind\":\"TaskEdit\",\"id\":\"task/user/12.k3x9\"}")
+            publish()
+        }
+        if (minute % 60 == 50) {
+            open.keys.filter { it.startsWith("TaskEdit#") }.forEach { open.remove(it) }
+            publish()
+        }
+        minute++
+    }
+}

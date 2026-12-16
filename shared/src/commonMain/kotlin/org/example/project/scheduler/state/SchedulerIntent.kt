@@ -945,6 +945,13 @@ sealed interface SchedulerIntent {
     /** User rule 2026-11-29: what the presses on the elements' rows do as they now stand, one History Unit ([org.example.project.scheduler.domain.PressBinding]). */
     data class SetPressBindings(val entries: List<org.example.project.scheduler.domain.PressBinding>) : SchedulerIntent
 
+    /**
+     * User rule 2026-12-16: this device's windows as they now stand ([org.example.project.scheduler.domain.DeviceWindows.publish]),
+     * mirrored from its `window_placement` rows by `App` at the one write every placement goes through. [whole]: [rows] are
+     * all of this device's, so a row of it they do not name is taken out. No History Unit (the layout's is `App`'s own).
+     */
+    data class PublishDeviceWindows(val rows: List<org.example.project.scheduler.domain.DeviceWindow>, val whole: Boolean = false) : SchedulerIntent
+
     data class SetChronos(
         val entries: List<org.example.project.scheduler.model.ChronoEntry>,
         val editKey: String? = null,

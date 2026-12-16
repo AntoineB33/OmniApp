@@ -8,8 +8,9 @@ import org.example.project.scheduler.state.HistoryWindow
 
 /**
  * User rule 2026-10-31: **what the app as a whole was showing when it closed** — the feature page, whether the lateral
- * menu was slid away, and which window stood over which. Local-only view state, never synced and never a History Unit,
- * on a placement row of its own ([PLACEMENT_ID]; no window has that frame id).
+ * menu was slid away, and which window stood over which. Never a History Unit, on a placement row of its own
+ * ([PLACEMENT_ID]; no window has that frame id); published to the account without [windowOrder] (user rule 2026-12-16,
+ * `publishedDeviceWindows`): the stacking order changes at every click and stays on the device.
  */
 @Serializable
 data class AppViewState(

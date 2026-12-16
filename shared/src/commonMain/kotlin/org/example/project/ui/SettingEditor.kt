@@ -574,6 +574,8 @@ private fun SettingControl(
             )
         SearchDomain.Setting.WindowStatusSetting ->
             EnumPicker(setting.name, SearchDomain.WindowStatus.entries, f.windowStatus, { it.label }) { filters(f.copy(windowStatus = it)) }
+        SearchDomain.Setting.WindowDeviceSetting ->
+            EnumPicker(setting.name, SearchDomain.WindowDevice.entries, f.windowDevice, { it.label }) { filters(f.copy(windowDevice = it)) }
         // User rule 2026-10-30: the whole list's Sort by has the configuration's default sorting a click away —
         // grey where the configuration has none (`SearchDomain.defaultSortsOf`).
         SearchDomain.Setting.SortResults ->

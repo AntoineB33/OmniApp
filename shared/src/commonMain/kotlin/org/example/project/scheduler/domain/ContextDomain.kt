@@ -145,7 +145,7 @@ object ContextDomain {
         SearchDomain.Setting.HistoryCategorySetting, SearchDomain.Setting.HistoryWindowSetting,
         SearchDomain.Setting.HistoryChangedKindsSetting, SearchDomain.Setting.NotificationSourceSetting,
         SearchDomain.Setting.RelationSectionSetting, SearchDomain.Setting.WindowListedKindsSetting,
-        SearchDomain.Setting.WindowStatusSetting, SearchDomain.Setting.RowsListed, SearchDomain.Setting.ArrowCategory,
+        SearchDomain.Setting.WindowStatusSetting, SearchDomain.Setting.WindowDeviceSetting, SearchDomain.Setting.RowsListed, SearchDomain.Setting.ArrowCategory,
         SearchDomain.Setting.ChildrenOf, SearchDomain.Setting.HistoryWindowChangeSetting,
     )
 

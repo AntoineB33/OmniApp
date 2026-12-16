@@ -7,6 +7,33 @@ Newest first within each section.
 
 ---
 
+### Each device's windows sync to the account — 2026-12-16
+
+User: *"As much information as possible is synced between devices. The user must be able to do anything, so they can see
+which window is currently open in this account, its position etc..."*
+
+- New authoritative collection `SchedulerState.deviceWindows` (`DeviceWindow`, `DeviceWindows`): one synced row per open
+  window of each device and per view row (`<device tag>/<frame id>`) — position, size, filled axes, reduced state, the
+  window's own configuration (a Search window's query, types, filters, added elements…), the names, colours and sections
+  given to windows, the global windows, the lateral menus' items, the pop-ups left open, the page shown, and a row naming
+  the device's kind. A closed window's row goes. Each device writes its own rows alone.
+- `App` publishes them at the one write every placement goes through (`publishedDeviceWindows` →
+  `SchedulerIntent.PublishDeviceWindows`), so they ride the usual edit push: a drag pushes once, at its end; a publish
+  that changes nothing changes nothing. No History Unit. The stacking order is not published (it changes at every click).
+- Another device SHOWS them, never applies them: its Search window's window rows list the other devices' open windows
+  (`SearchDomain.peerWindowRows`: "open · on desktop k3x9 · at 120, 40, 600×400 · Task, Window · "tea""), and the
+  windows' new **Device** filter (this device / other devices). Such a row opens nothing.
+- What stays on the device, and why, is in `persistence.md` § *State* (selection and focus: per click; the line's past;
+  the server choice, work offline and keys; the display switches and `q` of `SchedulerState`: a follow-up).
+
+Guards: `DeviceWindowsSyncTest` (an older payload has none; rows round-trip and heal; a publish touches its device's rows
+alone; two devices over `FakeSupabase` see each other's windows open and closed), `ServerQuotaTest` (its heavy user now
+moves a window every 10 minutes, types a Search bar every 30, opens and closes a window every hour: egress 464.9 → 476.2 MB of 512 a month, Realtime 189 900 → 192 600 of
+200 000 messages, the database unchanged at 45.0 of 50 MB a year).
+Stored state: a new list with a default (an older payload reads none); no SQLite or Supabase migration — a new top-level
+collection splits into entity rows by the existing rule. Every device of an account needs this build (an older one
+reads the rows as absent and would delete them). Client rebuild only.
+
 ### Intervals of elements, their bounds, "Not included in others" and "Check boxes" — 2026-12-16
 
 User: *"in W, there is an infinite amount of intervals of element rows, and bounds of intervals of element rows"*; *"filter
