@@ -7,6 +7,23 @@ Newest first within each section.
 
 ---
 
+### No point button: "every element's value" and "on other elements" are right-click rows — 2026-12-16
+
+User: *"Replace the point buttons by a right-click option (a row in the right-click menu)."* The points of 2026-12-12
+(`RowPoint`, `EveryValueButton`, `OnOthersButton`, `BPopupButton`) are gone:
+
+- An action row whose value is read off each element has "every element's value" in its right-click menu, and so does
+  the row holding its controls; an action row that does something has "on other elements" (`everyValueRow`,
+  `onOthersRow`; the row menus' "Entries, in order" name both). A timer's Elapsed and Ends rows the same
+  (`SubRowSpec.menu`).
+- A run's Start/Resume/Pause and Reset buttons: their right-click menu has their B, which opens the pop-up the point
+  opened (`BPopup`, `RightClickRows`, `RunButtonWithB`; `LocalRunButtonB` now wraps the button).
+- A field's menu of steps (a countdown's minutes, an alarm's time): one "on other elements" row before the steps, not
+  one per step; shown, every step acts on its "elements" row. An element of another kind turns that row red, once, and
+  greys the steps.
+
+Guards: `ElementSelectorSceneTest`, `ActionContextsTest`. View only: no stored shape changed. Client rebuild only.
+
 ### Every pop-up resized by its edges — 2026-12-16
 
 - `docs/general.md`: *"Every window is resizable and movable"*, a pop-up being a window. A far edge resizes it where it

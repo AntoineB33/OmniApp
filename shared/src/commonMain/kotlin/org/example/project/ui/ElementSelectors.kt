@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
@@ -20,10 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.example.project.scheduler.domain.SearchDomain
@@ -38,8 +33,8 @@ import org.example.project.scheduler.state.SchedulerState
  * (put in the added elements list section of the pop-up window that opens when clicking on the element selector). If instead
  * it opens a pop-up window, the value changer row appears also in the pop-up window."*
  *
- * The pieces every B is drawn with: the selector field ([ElementSelectorField]), B's own button ([OnOthersButton]), the
- * pop-up of a row with several Bs ([BPopupButton]), and what a menu entry's B needs ([NudgeOthers], [LocalSelectorContext]).
+ * The pieces every B is drawn with: the selector field ([ElementSelectorField]), B's own right-click row ([onOthersRow], [RightClickRows]), the
+ * pop-up of a row with several Bs ([BPopup]), and what a menu entry's B needs ([NudgeOthers], [LocalSelectorContext]).
  */
 
 /**
@@ -84,50 +79,37 @@ internal fun selectorSaid(chosen: List<SearchDomain.Result>): String =
         else -> chosen.groupingBy { it.kind }.eachCount().entries.joinToString(", ") { (k, n) -> "$n " + if (n == 1) k.label else k.plural }
     }
 
-/** **B of an action row that does something** ([SearchDomain.hasElementSelector]): shows or hides its selector. */
-@Composable
-internal fun OnOthersButton(shown: Boolean, onPress: () -> Unit) {
-    val label = if (shown) SearchDomain.ON_OTHERS_HIDE_LABEL else SearchDomain.ON_OTHERS_LABEL
-    RowPoint(
-        label, "$label — choose them in the \"${SearchDomain.SELECTOR_ROW_TITLE}\" row, the row's own first.", shown,
-        Modifier.clickable(onClick = onPress),
-    )
-}
-
 /**
- * User 2026-12-12 (*"“every element’s value” or “on other elements” should be little clickable points"*): **what opens the
- * values or the elements of a row is a point**, full while they are hidden, a ring while they are shown ([shown]) — never its
- * words on the row: they are its info bubble ([hint]) and its name for a screen reader ([label]).
+ * User 2026-12-16 (*"Replace the point buttons by a right-click option (a row in the right-click menu)"*): **what a control
+ * offers for other elements is a row of its right-click menu**, never a point beside it. A right-click on [content] (taken
+ * before the control's own answer, [secondaryPressFirst]) opens the menu [name] of [rows].
  */
 @Composable
-internal fun RowPoint(label: String, hint: String, shown: Boolean, press: Modifier) {
-    val color = MaterialTheme.colorScheme.primary
-    InfoHint(text = hint) {
-        Box(
-            press.size(ROW_POINT_PRESS).semantics { contentDescription = label }.drawBehind {
-                val radius = ROW_POINT_RADIUS.toPx()
-                if (shown) drawCircle(color, radius, style = Stroke(1.5.dp.toPx())) else drawCircle(color, radius)
-            },
-        )
+internal fun RightClickRows(name: String, rows: List<MenuAction>, content: @Composable () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box(Modifier.secondaryPressFirst(Unit) { open = true }) {
+        content()
+        ActionMenu(name, open = open, onDismiss = { open = false }, actions = rows)
     }
 }
 
-/** The room a [RowPoint] is pressed in, and the point itself. */
-private val ROW_POINT_PRESS: Dp = 20.dp
-private val ROW_POINT_RADIUS: Dp = 3.5.dp
+/** The right-click row showing or hiding a row's "elements" selector ([SearchDomain.hasElementSelector]): B's words. */
+internal fun onOthersRow(shown: Boolean, keepsOpen: Boolean = false, problem: org.example.project.scheduler.domain.RowProblem? = null, onPress: () -> Unit): MenuAction =
+    MenuAction(if (shown) SearchDomain.ON_OTHERS_HIDE_LABEL else SearchDomain.ON_OTHERS_LABEL, keepsOpen = keepsOpen, problem = problem, id = SearchDomain.ON_OTHERS_LABEL, onClick = onPress)
 
-/** A row of a B's pop-up ([BPopupButton]): its [label], what it holds at its end ([trailing]), what is wrong with it ([problem]: red). */
+/** A row of a B's pop-up ([BPopup]): its [label], what it holds at its end ([trailing]), what is wrong with it ([problem]: red). */
 internal class BRow(val id: String, val label: String, val problem: org.example.project.scheduler.domain.RowProblem? = null, val trailing: (@Composable () -> Unit)? = null)
 
 /**
- * User 2026-12-10: **B of a control on a row holding several** — its rows in a pop-up window, a Search window of them
- * ([OptionSearchMenu]) hanging from the button. [rows] are composed while it is open alone.
+ * User 2026-12-10: **B of a control on a row holding several**: its rows in a pop-up window, a Search window of them
+ * ([OptionSearchMenu]) hanging from the control. User 2026-12-16: B is the row [label] of the [control]'s right-click menu
+ * ([RightClickRows]), no point beside it; that row opens the pop-up. [rows] are composed while it is open alone.
  */
 @Composable
-internal fun BPopupButton(label: String, name: String, width: Dp = B_POPUP_WIDTH, rows: @Composable () -> List<BRow>) {
+internal fun BPopup(label: String, name: String, width: Dp = B_POPUP_WIDTH, rows: @Composable () -> List<BRow>, control: @Composable () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        RowPoint(label, name, open, Modifier.menuToggleClickable(open) { open = it })
+        RightClickRows(name, listOf(MenuAction(label, id = label) { open = true }), control)
         if (open) {
             val list = rows()
             OptionSearchMenu(
@@ -165,10 +147,18 @@ internal val MENU_FIELD_WIDTH: Dp = 170.dp
 enum class RunButton { Start, Reset }
 
 /**
- * User 2026-12-10 (*"the countdown row of a timer which can have a resume and a reset button"*): **what draws B after each
- * button of a run** — the run's editor reads it beside its start and its reset; null (the Alarms window): none.
+ * User 2026-12-10 (*"the countdown row of a timer which can have a resume and a reset button"*): **what gives each button of
+ * a run its B**: the run's editor draws its start and its reset through it ([RunButtonWithB]), which puts B in the button's
+ * right-click menu (user 2026-12-16); null (the Alarms window): the button alone.
  */
-internal val LocalRunButtonB = androidx.compose.runtime.compositionLocalOf<(@Composable (RunButton) -> Unit)?> { null }
+internal val LocalRunButtonB = androidx.compose.runtime.compositionLocalOf<(@Composable (RunButton, @Composable () -> Unit) -> Unit)?> { null }
+
+/** The run's [button] [which], with its B where the run's editor stands in an actions section ([LocalRunButtonB]). */
+@Composable
+internal fun RunButtonWithB(which: RunButton, button: @Composable () -> Unit) {
+    val b = LocalRunButtonB.current
+    if (b == null) button() else b(which, button)
+}
 
 /** What a B in a menu acts with ([NudgeOthers]): the account, where intents go, the clock — given by the actions section. */
 internal class SelectorContext(val state: SchedulerState, val onIntent: (SchedulerIntent) -> Unit, val nowMillis: () -> Long)

@@ -92,10 +92,10 @@ internal fun NudgeMenu(
     field: @Composable () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    // The step whose B is shown, and the elements its selector holds — the field's own first.
-    var shownFor by remember { mutableStateOf<Long?>(null) }
+    // Whether B is shown, and the elements its selector holds — the field's own first.
+    var shown by remember { mutableStateOf(false) }
     var keys by remember(others?.ownKeys) { mutableStateOf(others?.ownKeys.orEmpty()) }
-    val problem = if (others != null && shownFor != null) {
+    val problem = if (others != null && shown) {
         val chosen = remember(keys, others.state) { org.example.project.scheduler.domain.SearchDomain.resolve(others.state, keys, { emptyMap() }) }
         org.example.project.scheduler.domain.SearchDomain.selectorProblem(others.kind, others.label, chosen)
     } else null
@@ -118,29 +118,28 @@ internal fun NudgeMenu(
         ActionMenu("NudgeMenu",
             open = open,
             onDismiss = { open = false },
-            actions = stepsMillis.flatMap { delta ->
-                val shown = others != null && shownFor == delta
-                // Its B shown: the step acts on every element of its selector (user 2026-12-10), nothing while it is red.
-                val step = MenuAction(
-                    nudgeLabel(delta),
-                    enabled = !(shown && problem != null),
-                    problem = problem.takeIf { shown },
+            // User 2026-12-16 (*"Replace the point buttons by a right-click option (a row in the right-click menu)"*): B is
+            // the menu's "on other elements" row, before the steps; clicked, the "elements" row under it, and every step then
+            // acts on every element of that selector (user 2026-12-10). What is wrong with the selector turns B's row red, the
+            // steps' parent, once; the steps then do nothing (greyed), as every red row ([RowProblem]).
+            actions = (if (others == null) emptyList() else listOfNotNull(
+                onOthersRow(shown, keepsOpen = true, problem = problem) { shown = !shown },
+                if (!shown) null else MenuAction(
+                    org.example.project.scheduler.domain.SearchDomain.SELECTOR_ROW_TITLE,
                     keepsOpen = true,
                     id = "time steps",
-                    trailing = others?.let { { OnOthersButton(shown) { shownFor = if (shown) null else delta } } },
-                ) { if (shown && others != null) others.apply(keys, delta) else onNudge(delta) }
-                if (!shown || others == null) listOf(step)
-                else listOf(
-                    step,
-                    MenuAction(
-                        org.example.project.scheduler.domain.SearchDomain.SELECTOR_ROW_TITLE,
-                        keepsOpen = true,
-                        id = "time steps",
-                        trailing = {
-                            ElementSelectorField(others.state, others.kind, keys, { keys = it }, "nudge:" + others.label + ":" + delta, Modifier.width(MENU_FIELD_WIDTH))
-                        },
-                    ) {},
-                )
+                    trailing = {
+                        ElementSelectorField(others.state, others.kind, keys, { keys = it }, "nudge:" + others.label, Modifier.width(MENU_FIELD_WIDTH))
+                    },
+                ) {},
+            )) + stepsMillis.map { delta ->
+                val onOthers = others != null && shown
+                MenuAction(
+                    nudgeLabel(delta),
+                    enabled = !(onOthers && problem != null),
+                    keepsOpen = true,
+                    id = "time steps",
+                ) { if (onOthers && others != null) others.apply(keys, delta) else onNudge(delta) }
             },
         )
     }

@@ -44,7 +44,7 @@ import org.example.project.ui.LocalArrowRoot
 import org.example.project.ui.LocalArrowSearches
 import org.example.project.ui.LocalEmbeddedSearch
 import org.example.project.ui.LocalFieldSearchPopupHost
-import org.example.project.ui.LocalRunButtonB
+import org.example.project.ui.RunButtonWithB
 import org.example.project.ui.LocalSelectorContext
 import org.example.project.ui.RunButton
 import org.example.project.ui.RunPart
@@ -129,12 +129,12 @@ class ElementSelectorSceneTest {
             val minutes = nodes().first { it.config.getOrNull(SemanticsProperties.EditableText)?.text == "10" }
             press(minutes.boundsInWindow.center, secondary = true)
             val menu = texts()
-            assertTrue("+1 min" in menu && SearchDomain.ON_OTHERS_LABEL in menu, "each step carries B: $menu")
+            // User 2026-12-16: B is one row of the menu, "on other elements", not a point on each step.
+            assertTrue("+1 min" in menu && menu.count { it == SearchDomain.ON_OTHERS_LABEL } == 1, "the steps and B's one row: $menu")
             assertTrue(SearchDomain.SELECTOR_ROW_TITLE !in menu, "no selector before B: $menu")
-            // B of "+1 min": the selector row under it, holding the field's own timer.
-            val steps = nodes().filter { n -> SearchDomain.ON_OTHERS_LABEL in named(n) }
-            val plusOne = node("+1 min").boundsInWindow.center.y
-            press(steps.minBy { kotlin.math.abs(it.boundsInWindow.center.y - plusOne) }.boundsInWindow.center)
+            assertTrue(node(SearchDomain.ON_OTHERS_LABEL).config.getOrNull(SemanticsProperties.Text) != null, "a row of words, not a point")
+            // B: the selector row under it, holding the field's own timer.
+            click(SearchDomain.ON_OTHERS_LABEL)
             val opened = texts()
             assertTrue(SearchDomain.SELECTOR_ROW_TITLE in opened && "tea" in opened, "the elements row, its timer first: $opened")
             assertTrue(node(SearchDomain.SELECTOR_ROW_TITLE).boundsInWindow.width > 0f, "its title keeps its room beside the field")
@@ -147,12 +147,14 @@ class ElementSelectorSceneTest {
             val popup = popups.requests.single().embedded.config
             assertEquals(setOf(Kind.Timer), popup.kinds)
             assertEquals(listOf("Timer/t"), popup.added)
-            // User 2026-12-12: an element of another kind chosen there, the step's own row is red, and does nothing.
+            // User 2026-12-12: an element of another kind chosen there, the steps do nothing.
             val change = popups.requests.single().embedded.onConfigChange
             onEdt { change(popup.copy(added = listOf("Timer/t", "Task/a"))) }
             frames()
+            // User 2026-12-16: B is one row for every step, their parent; it is red, said once on it, and every step does nothing.
+            assertEquals(1, texts().count { it == "not a timer: Garden" }, "said once: ${texts()}")
             val warning = node("not a timer: Garden").boundsInWindow.center.y
-            assertTrue(kotlin.math.abs(warning - node("+1 min").boundsInWindow.center.y) < 20f, "said on the step's row: ${texts()}")
+            assertTrue(kotlin.math.abs(warning - node(SearchDomain.ON_OTHERS_HIDE_LABEL).boundsInWindow.center.y) < 20f, "said on B's row: ${texts()}")
             click("+1 min")
             assertEquals(1, written.size, "nothing done while red")
         }
@@ -183,18 +185,31 @@ class ElementSelectorSceneTest {
     @Test
     fun b_of_an_action_row_shows_its_elements_row_under_it() {
         val state = SchedulerState.empty().copy(timers = listOf(TimerEntry(id = "t", label = "tea")))
-        val config = SearchDomain.Config(kinds = setOf(Kind.Timer), added = listOf("Timer/t"), actionsExpanded = true)
+        val base = SearchDomain.Config(kinds = setOf(Kind.Timer), added = listOf("Timer/t"), actionsExpanded = true)
+        val added = SearchDomain.resolve(state, listOf("Timer/t"), { emptyMap() })
+        val sections = SearchDomain.actionsFor(SearchDomain.addedActions(base.actionQuery, Kind.entries.toSet(), SearchDomain.actionKindsOf(added)), added)
+        val config = withActionRowOpen(base, sections, added, SearchDomain.AddedAction.TimerDelete)
         inScene(1600, 1600, searchWindow(state, config, {}) { _, _ -> }) {
-            assertTrue(SearchDomain.ON_OTHERS_LABEL in texts(), "an action row that does something carries B: ${texts()}")
-            // User 2026-12-12: *"should be little clickable points"* — a point, its words never written on the row.
-            val point = node(SearchDomain.ON_OTHERS_LABEL)
-            assertTrue(point.config.getOrNull(SemanticsProperties.Text) == null, "a point, not a text")
-            assertTrue(point.boundsInWindow.width <= 20f && point.boundsInWindow.height <= 20f, "little: ${point.boundsInWindow}")
+            // A value's row ("Title") has "every element's value" in its right-click menu, an action's row "on other elements".
+            press(node("Title").boundsInWindow.center, secondary = true)
+            assertTrue("every element's value" in texts() && SearchDomain.ON_OTHERS_LABEL !in texts(), "a value's row: ${texts()}")
+            press(Offset(100f, 1500f)) // a press outside the menu: it leaves
+            assertTrue("every element's value" !in texts(), "the menu left: ${texts()}")
+            // User 2026-12-16 (*"Replace the point buttons by a right-click option (a row in the right-click menu)"*): nothing
+            // is drawn on the row; its right-click menu has B, "on other elements".
+            assertTrue(SearchDomain.ON_OTHERS_LABEL !in texts(), "no point on the row: ${texts()}")
+            val delete = node("Delete").boundsInWindow.center
+            press(delete, secondary = true)
             click(SearchDomain.ON_OTHERS_LABEL)
             val shown = texts()
-            assertTrue(SearchDomain.SELECTOR_ROW_TITLE in shown && SearchDomain.ON_OTHERS_HIDE_LABEL in shown, "its elements row: $shown")
+            assertTrue(SearchDomain.SELECTOR_ROW_TITLE in shown, "its elements row: $shown")
+            assertTrue(SearchDomain.ON_OTHERS_LABEL !in shown, "the menu left: $shown")
             assertTrue("tea" in shown, "the row's own element first: $shown")
             assertTrue(node(SearchDomain.SELECTOR_ROW_TITLE).boundsInWindow.width > 0f, "its title keeps its room beside the field")
+            // Found 2026-12-16, already so with "pin this row": in this scene the first right-click after a row menu's entry was
+            // clicked opens nothing. A press outside first, until that is understood.
+            press(Offset(100f, 1500f))
+            press(node("Delete").boundsInWindow.center, secondary = true)
             click(SearchDomain.ON_OTHERS_HIDE_LABEL)
             assertTrue(SearchDomain.SELECTOR_ROW_TITLE !in texts(), "hidden again: ${texts()}")
         }
@@ -238,15 +253,17 @@ class ElementSelectorSceneTest {
         inScene(1600, 1600, searchWindow(state, config, { written += it }) { _, part ->
             Row {
                 Text("part " + part.name)
-                LocalRunButtonB.current?.invoke(RunButton.Start)
-                LocalRunButtonB.current?.invoke(RunButton.Reset)
+                RunButtonWithB(RunButton.Start) { Text("start button") }
+                RunButtonWithB(RunButton.Reset) { Text("reset button") }
             }
         }) {
-            // The reset button's B: its elements row and the Reset row acting on them.
+            // User 2026-12-16: the reset button's B is the row of its right-click menu; clicked, its elements row and the
+            // Reset row acting on them.
             val countdown = node("part Countdown").boundsInWindow.center.y
-            val resetB = nodes().filter { n -> SearchDomain.ON_OTHERS_LABEL in named(n) }
-                .minBy { kotlin.math.abs(it.boundsInWindow.center.y - countdown) }
-            press(resetB.boundsInWindow.center)
+            assertTrue(SearchDomain.ON_OTHERS_LABEL !in texts(), "no point beside the buttons: ${texts()}")
+            val reset = nodes().filter { n -> "reset button" in named(n) }.minBy { kotlin.math.abs(it.boundsInWindow.center.y - countdown) }
+            press(reset.boundsInWindow.center, secondary = true)
+            click(SearchDomain.ON_OTHERS_LABEL)
             val popup = texts()
             assertTrue(SearchDomain.SELECTOR_ROW_TITLE in popup && popup.count { it == "Reset" } >= 2, "the elements row and the Reset row: $popup")
             assertTrue(node(SearchDomain.SELECTOR_ROW_TITLE).boundsInWindow.width > 0f, "its title keeps its room beside the field")
@@ -257,15 +274,15 @@ class ElementSelectorSceneTest {
         inScene(1600, 1600, searchWindow(state, config, { written += it }) { _, part ->
             Row {
                 Text("part " + part.name)
-                LocalRunButtonB.current?.invoke(RunButton.Start)
-                LocalRunButtonB.current?.invoke(RunButton.Reset)
+                RunButtonWithB(RunButton.Start) { Text("start button") }
+                RunButtonWithB(RunButton.Reset) { Text("reset button") }
             }
         }) {
-            // The start button's B: the pairs of its two values, tea stopped, eggs running.
+            // The start button's B, the row of its right-click menu: the pairs of its two values, tea stopped, eggs running.
             val countdown = node("part Countdown").boundsInWindow.center.y
-            val startB = nodes().filter { n -> "every element's value" in named(n) }
-                .minBy { kotlin.math.abs(it.boundsInWindow.center.y - countdown) }
-            press(startB.boundsInWindow.center)
+            val start = nodes().filter { n -> "start button" in named(n) }.minBy { kotlin.math.abs(it.boundsInWindow.center.y - countdown) }
+            press(start.boundsInWindow.center, secondary = true)
+            click("every element's value")
             val popup = texts()
             assertTrue("tea" in popup && "eggs" in popup && "a new pair" in popup, "its pairs and the +: $popup")
             assertTrue(SearchDomain.RUN_RUNNING in popup && SearchDomain.RUN_STOPPED in popup, "two values: $popup")

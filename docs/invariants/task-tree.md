@@ -1721,9 +1721,9 @@ suggestions before it was ever entered.
     in the action rows associated to E. A value selector row allows this, but if the user wants to apply this value to
     other elements at once, a button would show all pairs (element selector - value selector) of the app, starting with
     the pair involving E"*, and *"'Contexts and states' is just an example where the element selector selects contexts
-    and the value selector selects states"*). **Every action row whose value is read off each element carries the "every
-    element's value" button** (`SearchDomain.hasValuePairs`: `ownActionState` reads it — never a per-action opt-in, so an
-    action given its line there gets the button): pressed, the row opens and lists under its controls the action's pairs —
+    and the value selector selects states"*). **Every action row whose value is read off each element has an "every
+    element's value" row in its right-click menu** (user 2026-12-16: *"Replace the point buttons by a right-click option (a row in the right-click menu)"*; `everyValueRow`, the action's row's and its controls' row's menu; `SearchDomain.hasValuePairs`: `ownActionState` reads it — never a per-action opt-in, so an
+    action given its line there gets the row): clicked, the row opens and lists under its controls the action's pairs —
     exactly "Contexts and states"' (`rememberContextPairs`, `contextPairSpecs`, `contextPairsOutcome`: the same pairs, the
     same B, the same writes at once, the same red warning, the + and the bins) — **the pair holding
     the row's own elements first** (`actionContextPairs`' `first`), then the others by size. Pressed again
@@ -1769,14 +1769,16 @@ suggestions before it was ever entered.
   - **B: an action for several elements at once** (user rule 2026-12-10, *"If the user wants to do an action for several
     elements at once, but it is not a value, a button B will show a single element selector as a child of the action
     row"*; *"I mean every action rows that do actions"*). **A value's B is its pairs** (above). **An action row that does
-    something carries B** (`SearchDomain.SELECTOR_ACTIONS`, `hasElementSelector`: a command, a form adding a rule over its
-    elements, a change of their parents or categories, a duplicate, a delete — never "New", never a value): pressed, an
+    something has B, the "on other elements" row of its right-click menu** (user 2026-12-16, *"Replace the point buttons by
+    a right-click option"*: no B is ever a point or a button drawn on a row; `onOthersRow`, `RightClickRows`;
+    `SearchDomain.SELECTOR_ACTIONS`, `hasElementSelector`: a command, a form adding a rule over its
+    elements, a change of their parents or categories, a duplicate, a delete — never "New", never a value): clicked, an
     **"elements" row** is listed under it (`ElementSelectorField`, the pair's "context" field: pop-up window B, the chosen
     elements in its added elements list; **its type filter is the action's kind, its creation row first** (user 2026-12-12:
     *"only show timer elements and a timer creation element"*; `elementSelectorConfig`), every kind where the action is
     about any element: a filter of its ▾, so another kind is chosen only once the user widens it), the row's own elements first, and **the row's own control then acts on every
     element of it** (*"the value changer applies to all the rows selected"*). **One of another kind turns the row red,
-    said why in its bubble, and the row does nothing** (`SearchDomain.selectorProblem`), a menu's step and a run's "Reset" row
+    said why in its bubble, and the row does nothing** (`SearchDomain.selectorProblem`), a menu's B row and a run's "Reset" row
     the same. **Every red row is one mechanism** (user 2026-12-12: *"the same code used everywhere, simply the logic of
     finding out if there is an error and the associated error message is specific to the context"*): a context gives a check
     answering a `RowProblem` (the warning, why, what happens meanwhile) and nothing else — `selectorProblem`,
@@ -1784,13 +1786,13 @@ suggestions before it was ever entered.
     `SearchOptions`, `BRow`: `problem`) and drawn by `ui/RowProblems.kt` alone. Never a red text of its own beside a control.
     What is wrong with a text being typed stays under its field.
     **A row with several B shows them in pop-ups, never as children** (*"the countdown row of a timer which can have a
-    resume and a reset button"*; `RunButtonB`, `BPopupButton`, `LocalRunButtonB` read by the timer's and chrono's run
-    editors): the start button's B, its pairs — two values, running or stopped (`SearchDomain.runValueIntents`) — and the
+    resume and a reset button"*; `RunButtonB`, `BPopup`, `LocalRunButtonB` wrapping the timer's and chrono's run
+    buttons, `RunButtonWithB`): each button's right-click menu has its B as a row, which opens the pop-up. The start button's B, its pairs — two values, running or stopped (`SearchDomain.runValueIntents`) — and the
     reset button's B, its "elements" row and **the "Reset" row acting on them** (*"the value changer row appears also in
     the pop-up window"*; `runResetIntents`). *"The three states variable is computed from two variables (the start and
-    reset button)"*: idle, paused, running are no value of their own. **A menu's step carries B too** (*"the user
-    right-clicks on the minute field of the countdown, finds the row to add 1 minute, clicks on B on this row, which
-    displays an element selector row below"*; `NudgeMenu`'s `others`, `NudgeOthers`): its "elements" row under it, the
+    reset button)"*: idle, paused, running are no value of their own. **A field's menu of steps has B too**, one "on other
+    elements" row before its steps (2026-12-10 it was a B on each step; user 2026-12-16 made B a menu row; `NudgeMenu`'s
+    `others`, `NudgeOthers`): clicked, its "elements" row under it, every
     step then given to each element of it — a timer's countdown and elapsed fields, an alarm's time — where the field
     stands in an actions section (`LocalSelectorContext`); a form's field kept by its window until it saves, or one for
     the account, has none. No B on what a B shows (a pair's rows, the "elements" row). A selector's field is given a width

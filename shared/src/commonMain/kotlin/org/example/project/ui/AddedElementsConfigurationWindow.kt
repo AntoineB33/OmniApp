@@ -439,6 +439,8 @@ private fun AddedActionList(
     val subLeadings = HashMap<String, @Composable () -> Unit>()
     // User 2026-12-09: what a row draws at its end — a pair's bin, the + of a row listing pairs.
     val subTrailings = HashMap<String, @Composable () -> Unit>()
+    // User 2026-12-16: what a row under an action adds to its right-click menu ([SubRowSpec.menu]).
+    val subMenus = HashMap<String, List<MenuAction>>()
     val addPair = HashMap<String, () -> Unit>()
     val subSpecs = HashMap<String, List<SubRowSpec>>()
     // User 2026-12-12: what is wrong with each row, whatever found it - the row is then red ([RowProblem], the one shape).
@@ -466,9 +468,9 @@ private fun AddedActionList(
             // whose windows open with no added element of this one's ([LocalFieldCaller]).
             // User 2026-12-10: a chrono's run holds a start and a reset button, each with its B in a pop-up ([RunButtonB]).
             val host = ownHostRef[0]
-            val runB: (@Composable (RunButton) -> Unit)? =
-                if (action == SearchDomain.AddedAction.ChronoRun && host != null && row.sub == null) { b ->
-                    RunButtonB(b, host, row, action, SearchDomain.Kind.Chrono, members.map(SearchDomain::keyOf), onIntent, nowMillis)
+            val runB: (@Composable (RunButton, @Composable () -> Unit) -> Unit)? =
+                if (action == SearchDomain.AddedAction.ChronoRun && host != null && row.sub == null) { b, button ->
+                    RunButtonB(b, host, row, action, SearchDomain.Kind.Chrono, members.map(SearchDomain::keyOf), onIntent, nowMillis, button)
                 } else LocalRunButtonB.current
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalFieldCaller provides SearchDomain.fieldCallerOf(members.map(SearchDomain::keyOf)),
@@ -592,18 +594,17 @@ private fun AddedActionList(
                                     content = {
                                         if (part != RunPart.Countdown) handlers.timerRunPart(subject, part)
                                         else androidx.compose.runtime.CompositionLocalProvider(
-                                            LocalRunButtonB provides { b ->
-                                                RunButtonB(b, ownHost, row, SearchDomain.AddedAction.TimerRun, SearchDomain.Kind.Timer, listOf(tKey), onIntent, nowMillis)
+                                            LocalRunButtonB provides { b, button ->
+                                                RunButtonB(b, ownHost, row, SearchDomain.AddedAction.TimerRun, SearchDomain.Kind.Timer, listOf(tKey), onIntent, nowMillis, button)
                                             },
                                         ) { handlers.timerRunPart(subject, part) }
                                     },
                                     children = model?.let(::contextPairSpecs).orEmpty(),
-                                    trailing = if (value == null) null else { {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            if (add != null) NewPairButton(add)
-                                            EveryValueButton(shown) { shownValues = if (shown) shownValues - shownKey else shownValues + shownKey }
-                                        }
-                                    } },
+                                    trailing = add?.let { { NewPairButton(it) } },
+                                    // User 2026-12-16: "every element's value" is a row of the row's right-click menu.
+                                    menu = if (value == null) emptyList() else listOf(
+                                        everyValueRow(shown) { shownValues = if (shown) shownValues - shownKey else shownValues + shownKey },
+                                    ),
                                     problem = model?.problem(),
                                     inlineWithRows = true,
                                 )
@@ -672,7 +673,7 @@ private fun AddedActionList(
                 // User 2026-12-10: a row whose B is shown acts on its selector's elements; red, on none.
                 if (row.id in blocked) NoteText("Nothing is done while this row is red.")
                 else editor(row, actingMembers[row.id] ?: row.group.members, row.id)
-            })) + subSpecs[row.id]?.let { subRowsOf(row, it, closedParts, subContents, subLeadings, subTrailings) }.orEmpty() }
+            })) + subSpecs[row.id]?.let { subRowsOf(row, it, closedParts, subContents, subLeadings, subTrailings, subMenus) }.orEmpty() }
     }
     val rows = source.rows
     // Anomaly 2026-11-27 (*"right-clicking … 'Contexts and states' doesn't show available deep copy"*): a row with rows under
@@ -814,33 +815,40 @@ private fun AddedActionList(
                 // Anomaly 2026-11-26: its head, shown, drags a copy — the window it is the actions section of.
                 copyOf = { latestConfig },
                 onClose = close,
-                menuOf = { row -> rowMenus[row.id].orEmpty() },
+                // User 2026-12-16 (*"Replace the point buttons by a right-click option (a row in the right-click menu)"*): the
+                // "every value" button of an action row whose value is read off each element (user rule 2026-12-09) and B of an
+                // action row that does something (user 2026-12-10) are rows of its right-click menu — the action's row's and
+                // that of the row holding its controls ([bodyRowOf]), whose input components they are about.
+                menuOf = { row ->
+                    val actionRowId = if (row.sub?.body == true) row.id.removeSuffix("/body") else row.id
+                    val actionRow = baseRows.firstOrNull { it.id == actionRowId }
+                    val others = when {
+                        actionRow == null -> emptyList()
+                        actionRowId in valueRows -> {
+                            val shown = actionRowId in shownValues && actionRow.open
+                            listOf(everyValueRow(shown) {
+                                shownValues = if (shown) shownValues - actionRowId else shownValues + actionRowId
+                                // A closed row opens with them: they are listed under its controls.
+                                if (!shown && !actionRow.open) toggle(actionRowId)
+                            })
+                        }
+                        actionRowId in selectorRows -> {
+                            val shown = actionRowId in shownSelectors && actionRow.open
+                            listOf(onOthersRow(shown) {
+                                shownSelectors = if (shown) shownSelectors - actionRowId else shownSelectors + actionRowId
+                                if (!shown && !actionRow.open) toggle(actionRowId)
+                            })
+                        }
+                        else -> emptyList()
+                    }
+                    others + rowMenus[row.id].orEmpty() + subMenus[row.id].orEmpty()
+                },
                 leadingOf = { row -> if (row.sub != null) subLeadings[row.id] else null },
-                // User rule 2026-12-09: the "every value" button of an action row whose value is read off each element.
                 // User 2026-12-09: a row under an action draws its own (a pair's bin); a row listing pairs, their +.
                 trailingOf = { row ->
                     val add = addPair[row.id]
                     when {
                         row.sub != null -> subTrailings[row.id]
-                        row.id in valueRows -> { {
-                            val shown = row.id in shownValues && row.open
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (shown && add != null) NewPairButton(add)
-                                EveryValueButton(shown) {
-                                    shownValues = if (shown) shownValues - row.id else shownValues + row.id
-                                    // A closed row opens with them: they are listed under its controls.
-                                    if (!shown && !row.open) toggle(row.id)
-                                }
-                            }
-                        } }
-                        // User 2026-12-10: B of an action row that does something, showing its "elements" row.
-                        row.id in selectorRows -> { {
-                            val shown = row.id in shownSelectors && row.open
-                            OnOthersButton(shown) {
-                                shownSelectors = if (shown) shownSelectors - row.id else shownSelectors + row.id
-                                if (!shown && !row.open) toggle(row.id)
-                            }
-                        } }
                         add != null -> { { NewPairButton(add) } }
                         else -> null
                     }
@@ -1052,6 +1060,8 @@ internal class SubRowSpec(
     val problem: RowProblem? = null,
     /** User 2026-12-10: its controls stay on the row itself while rows are listed under it (a run's row and its pairs). */
     val inlineWithRows: Boolean = false,
+    /** User 2026-12-16: rows of its right-click menu, after the menu every row has ("every element's value"). */
+    val menu: List<MenuAction> = emptyList(),
 ) {
     /** User 2026-11-26: its controls on the row itself, after its title ([SearchDomain.SubRow.inline]) — none under it. */
     val inline: Boolean get() = content != null && (children.isEmpty() || inlineWithRows) && !under
@@ -1098,6 +1108,7 @@ internal fun subRowsOf(
     contents: MutableMap<String, @Composable () -> Unit>,
     leadings: MutableMap<String, @Composable () -> Unit> = HashMap(),
     trailings: MutableMap<String, @Composable () -> Unit> = HashMap(),
+    menus: MutableMap<String, List<MenuAction>> = HashMap(),
 ): List<SearchDomain.ActionListRow> {
     val out = ArrayList<SearchDomain.ActionListRow>()
     fun walk(prefix: String, list: List<SubRowSpec>, depth: Int) {
@@ -1112,6 +1123,7 @@ internal fun subRowsOf(
             )
             spec.leading?.let { leadings[id] = it }
             spec.trailing?.let { trailings[id] = it }
+            if (spec.menu.isNotEmpty()) menus[id] = spec.menu
             val content = spec.content
             if (content != null && spec.inline) contents[id] = content
             if (open) {
@@ -1219,15 +1231,12 @@ private fun headed(item: String, count: Int, specs: List<SubRowSpec>, addPair: (
     if (count > 1) listOf(SubRowSpec(item, item, children = specs, trailing = addPair?.let { { NewPairButton(it) } })) else specs
 
 /**
- * User rule 2026-12-09: **the "every value" button** of an action row ([SearchDomain.hasValuePairs]) — lists under the row
- * every element of its kind gathered by the value it holds, as "Contexts and states" does, the row's own pair first; pressed
- * again, hides them.
+ * User rule 2026-12-09: **"every element's value"** of an action row ([SearchDomain.hasValuePairs]) lists under the row
+ * every element of its kind gathered by the value it holds, as "Contexts and states" does, the row's own pair first; clicked
+ * again, hides them. User 2026-12-16: a row of the row's right-click menu, no longer a point on it.
  */
-@Composable
-internal fun EveryValueButton(shown: Boolean, onPress: () -> Unit) {
-    val label = if (shown) EVERY_VALUE_HIDE_LABEL else EVERY_VALUE_LABEL
-    RowPoint(label, label, shown, Modifier.clickable(onClick = onPress))
-}
+internal fun everyValueRow(shown: Boolean, onPress: () -> Unit): MenuAction =
+    MenuAction(if (shown) EVERY_VALUE_HIDE_LABEL else EVERY_VALUE_LABEL, id = EVERY_VALUE_LABEL, onClick = onPress)
 
 /** User 2026-12-09 (*"There should be a bin button for every pair, and a + button to add a new pair"*): the + of a row listing pairs. */
 @Composable
@@ -1254,7 +1263,7 @@ internal fun PairBinButton(onPress: () -> Unit) {
     }
 }
 
-/** The "every value" button's words, shown and hidden ([EveryValueButton]). */
+/** The "every value" button's words, shown and hidden ([everyValueRow]). */
 internal const val EVERY_VALUE_LABEL: String = "every element's value"
 internal const val EVERY_VALUE_HIDE_LABEL: String = "hide every element's value"
 
@@ -4343,10 +4352,11 @@ private fun RunButtonB(
     ownKeys: List<String>,
     onIntent: (SchedulerIntent) -> Unit,
     nowMillis: () -> Long,
+    control: @Composable () -> Unit,
 ) {
     val state = host.state
     when (button) {
-        RunButton.Start -> BPopupButton(EVERY_VALUE_LABEL, "Run: every element's value") {
+        RunButton.Start -> BPopup(EVERY_VALUE_LABEL, "Run: every element's value", control = control, rows = {
             val model = rememberContextPairs(host, row.copy(action = value), value, first = ownKeys.toSet()) { writes ->
                 writes.forEach { w -> SearchDomain.addedIntents(state, w.to, w.command, nowMillis()).forEach(onIntent) }
             }
@@ -4365,8 +4375,8 @@ private fun RunButtonB(
             }
             val warning = model.problem()?.let { BRow("warning", "its pairs", problem = it) }
             listOfNotNull(warning) + pairs + BRow("new", "a new pair", trailing = { NewPairButton { model.setPairs(SearchDomain.withNewPair(model.pairs)) } })
-        }
-        RunButton.Reset -> BPopupButton(SearchDomain.ON_OTHERS_LABEL, "Reset: on other elements") {
+        })
+        RunButton.Reset -> BPopup(SearchDomain.ON_OTHERS_LABEL, "Reset: on other elements", control = control, rows = {
             var keys by remember { mutableStateOf(ownKeys) }
             val chosen = remember(keys, state) { SearchDomain.resolve(state, keys, { emptyMap() }) }
             val problem = SearchDomain.selectorProblem(kind, RESET_LABEL, chosen)
@@ -4378,7 +4388,7 @@ private fun RunButtonB(
                     FrameButton(RESET_LABEL, enabled = problem == null) { SearchDomain.runResetIntents(state, keys).forEach(onIntent) }
                 }),
             )
-        }
+        })
     }
 }
 

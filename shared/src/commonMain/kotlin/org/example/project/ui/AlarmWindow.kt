@@ -1025,29 +1025,31 @@ private fun TimerRowEditor(
                 )
             }
             }
-            if (running) {
-                TimerActionChip(text = "Pause", onClick = onPause, width = TIMER_RUN_BUTTON_WIDTH)
-                LocalRunButtonB.current?.invoke(RunButton.Start)
-            } else {
-                // Resuming and starting are the same button: one continues from what a pause banked, the
-                // other from the full duration, and TimerDomain.started is what tells them apart. A countdown
-                // edited before the start banks exactly that way, so it reads Resume from then on — the row
-                // is no longer at its duration, and saying Start would be saying the duration is what runs.
-                TimerActionChip(
-                    text = if (paused) "Resume" else "Start",
-                    enabled = paused || parseDurationSeconds(row.durationText) != null,
-                    onClick = onStart,
-                    width = TIMER_RUN_BUTTON_WIDTH,
-                )
-                LocalRunButtonB.current?.invoke(RunButton.Start)
+            // User 2026-12-16: each button's B is a row of its right-click menu ([RunButtonWithB]).
+            RunButtonWithB(RunButton.Start) {
+                if (running) {
+                    TimerActionChip(text = "Pause", onClick = onPause, width = TIMER_RUN_BUTTON_WIDTH)
+                } else {
+                    // Resuming and starting are the same button: one continues from what a pause banked, the
+                    // other from the full duration, and TimerDomain.started is what tells them apart. A countdown
+                    // edited before the start banks exactly that way, so it reads Resume from then on — the row
+                    // is no longer at its duration, and saying Start would be saying the duration is what runs.
+                    TimerActionChip(
+                        text = if (paused) "Resume" else "Start",
+                        enabled = paused || parseDurationSeconds(row.durationText) != null,
+                        onClick = onStart,
+                        width = TIMER_RUN_BUTTON_WIDTH,
+                    )
+                }
             }
-            TimerActionChip(
-                text = "Reset",
-                enabled = running || paused,
-                onClick = onReset,
-                width = TIMER_RESET_BUTTON_WIDTH,
-            )
-            LocalRunButtonB.current?.invoke(RunButton.Reset)
+            RunButtonWithB(RunButton.Reset) {
+                TimerActionChip(
+                    text = "Reset",
+                    enabled = running || paused,
+                    onClick = onReset,
+                    width = TIMER_RESET_BUTTON_WIDTH,
+                )
+            }
         }
         // PRD §18: the seconds, moved WITHOUT stopping the countdown. Typing into the seconds field cannot do
         // that — the digit is itself reading down, so a typed value only sticks if the row stops — which is
@@ -1177,16 +1179,12 @@ private fun ChronoRowEditor(
             modifier = Modifier.width(96.dp),
         )
         Spacer(Modifier.width(8.dp))
-        if (running) {
-            TimerActionChip(text = "Pause", onClick = onPause)
-            LocalRunButtonB.current?.invoke(RunButton.Start)
-        } else {
-            TimerActionChip(text = if (paused) "Resume" else "Start", enabled = entry != null, onClick = onStart)
-            LocalRunButtonB.current?.invoke(RunButton.Start)
+        RunButtonWithB(RunButton.Start) {
+            if (running) TimerActionChip(text = "Pause", onClick = onPause)
+            else TimerActionChip(text = if (paused) "Resume" else "Start", enabled = entry != null, onClick = onStart)
         }
         Spacer(Modifier.width(6.dp))
-        TimerActionChip(text = "Reset", enabled = running || paused, onClick = onReset)
-        LocalRunButtonB.current?.invoke(RunButton.Reset)
+        RunButtonWithB(RunButton.Reset) { TimerActionChip(text = "Reset", enabled = running || paused, onClick = onReset) }
     }
     if (runOnly) {
         // User 2026-12-10: its buttons and their B wrap to the next line where the room ends, never squeezed inside a word

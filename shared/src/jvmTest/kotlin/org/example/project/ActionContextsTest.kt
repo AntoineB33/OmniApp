@@ -193,12 +193,12 @@ class ActionContextsTest {
             drawnTexts(
                 config, height = 1600, shown = withTimer,
                 timerRun = { _, _ -> androidx.compose.material3.Text("the whole run") },
-                // The run's own editor draws B after its start and its reset (user 2026-12-10); this stand-in does the same.
+                // The run's own editor draws its start and its reset through B (user 2026-12-10); this stand-in does the same.
                 timerRunPart = { _, part ->
                     androidx.compose.foundation.layout.Row {
                         androidx.compose.material3.Text("part " + part.name)
-                        org.example.project.ui.LocalRunButtonB.current?.invoke(org.example.project.ui.RunButton.Start)
-                        org.example.project.ui.LocalRunButtonB.current?.invoke(org.example.project.ui.RunButton.Reset)
+                        org.example.project.ui.RunButtonWithB(org.example.project.ui.RunButton.Start) { androidx.compose.material3.Text("start") }
+                        org.example.project.ui.RunButtonWithB(org.example.project.ui.RunButton.Reset) { androidx.compose.material3.Text("reset") }
                     }
                 },
             )
@@ -210,13 +210,10 @@ class ActionContextsTest {
         // User 2026-12-10: *"you added the three rows after the 3 line tall row instead of replacing it"*.
         assertEquals(before.count { it == "the whole run" }, texts.count { it == "the whole run" }, "the three rows replace the run's three lines: $texts")
         for (part in listOf("Countdown", "Elapsed", "Ends")) assertEquals(1, texts.count { it == "part $part" }, "$part drawn on its row: $texts")
-        // User 2026-12-10: *"I don't see the button to show all the pairs at the right end of each of the three rows"*; then
-        // *"If a row has several B buttons, for example the countdown row … the rows … in a pop-up window"*: Elapsed and Ends
-        // carry it at their end, the countdown after its start button, and its reset button a B of its own.
-        val button = "every element's value"
-        assertEquals(before.count { it == button } + 3, texts.count { it == button }, "one value B on each of the three rows: $texts")
-        assertEquals(before.count { it == "on other elements" } + 1, texts.count { it == "on other elements" }, "the reset button's B: $texts")
-        assertTrue(texts.indexOf("part Countdown") < texts.indexOf(button), "the countdown's B after its line: $texts")
+        // User 2026-12-16 (*"Replace the point buttons by a right-click option (a row in the right-click menu)"*): no B is
+        // drawn on a row any more — each is a row of a right-click menu (ElementSelectorSceneTest presses them).
+        for (b in listOf("every element's value", "on other elements")) assertEquals(0, texts.count { it == b }, "no point \"$b\": $texts")
+        assertEquals(texts.count { it.startsWith("part ") }, texts.count { it == "start" }, "each part draws its start button, B or not: $texts")
     }
 
     /**
