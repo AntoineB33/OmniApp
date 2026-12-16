@@ -45,6 +45,7 @@ class DropDownRightClickTest {
         val probe = Probe()
         val scene =
             ImageComposeScene(width = 500, height = 700, density = Density(1f)) {
+    InARow {
                 MaterialTheme {
                     Column(Modifier.fillMaxSize()) {
                         CheckBoxDropDown("a_right_click_on_an_option_picks_it_alone_and_opens_no_menu_under_the_list",
@@ -60,6 +61,7 @@ class DropDownRightClickTest {
                         Box(Modifier.fillMaxSize().then(contextMenuModifier(enabled = true) { probe.rowMenus++ }))
                     }
                 }
+    }
             }
         try {
             var time = 0L

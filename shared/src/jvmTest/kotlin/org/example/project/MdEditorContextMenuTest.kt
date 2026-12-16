@@ -43,7 +43,7 @@ class MdEditorContextMenuTest {
                 )
             }
         }
-        val scene = onEdt { ImageComposeScene(800, 600, density = Density(1f), content = content) }
+        val scene = onEdt { ImageComposeScene(800, 600, density = Density(1f)) { InARow(content) } }
         try {
             var time = 0L
             fun frames() = repeat(6) { onEdt { time += 16L; scene.render(time * 1_000_000L) } }
@@ -119,7 +119,7 @@ class MdEditorContextMenuTest {
                 )
             }
         }
-        val scene = onEdt { ImageComposeScene(800, 600, density = Density(1f), content = content) }
+        val scene = onEdt { ImageComposeScene(800, 600, density = Density(1f)) { InARow(content) } }
         try {
             var time = 0L
             fun frames() = repeat(6) { onEdt { time += 16L; scene.render(time * 1_000_000L) } }
@@ -167,7 +167,7 @@ class MdEditorContextMenuTest {
                 )
             }
         }
-        val scene = onEdt { ImageComposeScene(800, 600, density = Density(1f), content = content) }
+        val scene = onEdt { ImageComposeScene(800, 600, density = Density(1f)) { InARow(content) } }
         try {
             var time = 0L
             fun frames() = repeat(6) { onEdt { time += 16L; scene.render(time * 1_000_000L) } }

@@ -63,11 +63,13 @@ class PopupRapidClickTest {
         val menus = TransientMenuHost()
         val scene = onEdt {
             ImageComposeScene(900, 900, density = Density(1f)) {
+    InARow {
                 MaterialTheme {
                     CompositionLocalProvider(LocalTransientMenuHost provides menus) {
                         Box(Modifier.fillMaxSize().transientMenuDismissRoot(menus)) { content() }
                     }
                 }
+    }
             }
         }
         private var time = 0L

@@ -13,6 +13,9 @@ import org.example.project.ui.keptInPlace
 import org.example.project.ui.menuFit
 import org.example.project.ui.MenuFit
 import org.example.project.ui.popupFit
+import org.example.project.ui.pointFit
+import org.example.project.ui.POPUP_MIN_WIDTH
+import org.example.project.ui.POPUP_MIN_HEIGHT
 import org.example.project.ui.LeveledRow
 import org.example.project.ui.callerRowOf
 import org.example.project.ui.menuSpot
@@ -374,10 +377,45 @@ class MenuPlacementTest {
         assertEquals(MenuFit(IntOffset(400, 240), pop), inTall, "its bottom on the row's top, not the field's")
         // Outside a list: at the button's left, reaching up — the spot furthest from the bottom right.
         assertEquals(MenuFit(IntOffset(300, 270), pop), popupFit(IntRect(500, 400, 520, 420), pop, app))
-        // Its size comes last: every side touches the button and hides nothing, so the one furthest from the bottom right
-        // wins, however much smaller the pop-up is there.
+        // Its size comes last, among the sides it can still be used on: at the button's left it would be 100 px wide (under
+        // POPUP_MIN_WIDTH), so above it, the spot furthest from the bottom right of those left.
         val big = popupFit(IntRect(100, 300, 200, 330), IntSize(900, 700), app)
-        assertEquals(MenuFit(IntOffset(0, 0), IntSize(100, 700)), big)
+        assertEquals(MenuFit(IntOffset(0, 0), IntSize(900, 300)), big)
+        // Really not enough space outside the row (a row as tall as the app, a list as wide): over the row, against the caller.
+        val whole = IntRect(0, 0, 1000, 800)
+        val cramped = popupFit(IntRect(400, 380, 500, 410), pop, app, whole, listOf(LeveledRow(whole, 0)))
+        assertEquals(MenuFit(IntOffset(500, 260), pop), cramped, "at the field's right: as near, hiding as much of the row, on the right")
+    }
+
+    /**
+     * User rule 2026-12-16 (`docs/general.md` § *caller*): *"In the case of the caller being a mathematical point
+     * (right-click), then the rule to not make the pop-up window overlap with the row of the caller is ignored."*
+     */
+    @Test
+    fun a_right_clicks_menu_stands_on_its_point_by_the_order_of_general_md() {
+        val app = IntRect(0, 0, 1000, 800)
+        val list = IntRect(200, 100, 900, 700)
+        val pop = IntSize(200, 150)
+        // Every spot touches the point and hides as much of its level: the one on the right, then up.
+        assertEquals(MenuFit(IntOffset(500, 250), pop), pointFit(IntOffset(500, 400), pop, app, list, rowsOf(list)), "hiding as much: on the right")
+        // The rows above deeper than the one clicked: above hides only a strip of its own row (down hides it and the rows
+        // of its level below); hiding some, on the right.
+        assertEquals(MenuFit(IntOffset(500, 265), pop), pointFit(IntOffset(500, 415), pop, app, list, rowsOf(list) { if (it < 390) 1 else 0 }), "up, on the right")
+        // Outside a list, near the bottom right corner: up and left of it.
+        assertEquals(MenuFit(IntOffset(790, 640), pop), pointFit(IntOffset(990, 790), pop, app))
+        // Too big for a corner at its size: shrunk up and left of the point, which is further from the bottom right than its
+        // own size slid along the room — general.md puts the size last.
+        assertEquals(MenuFit(IntOffset(0, 0), IntSize(500, 400)), pointFit(IntOffset(500, 400), IntSize(900, 700), app))
+        val random = kotlin.random.Random(1217)
+        repeat(3000) {
+            val point = IntOffset(random.nextInt(0, 1001), random.nextInt(0, 801))
+            val size = IntSize(random.nextInt(20, 1100), random.nextInt(20, 900))
+            val fit = pointFit(point, size, app, list, rowsOf(list) { random.nextInt(0, 3) })
+            val r = IntRect(fit.at.x, fit.at.y, fit.at.x + fit.size.width, fit.at.y + fit.size.height)
+            assertTrue(point.x in r.left..r.right && point.y in r.top..r.bottom, "on its point: $point $size -> $fit")
+            assertTrue(r.left >= 0 && r.top >= 0 && r.right <= 1000 && r.bottom <= 800, "in the app: $fit")
+            assertTrue(fit.size.width <= size.width && fit.size.height <= size.height, "never larger: $fit")
+        }
     }
 
     /** User rule 2026-12-16: wherever its caller stands, a caller's pop-up touches the caller's row and is never over it. */
@@ -405,8 +443,16 @@ class MenuPlacementTest {
             val room = maxOf(row.left - app.left, app.right - row.right) > 0 || maxOf(row.top - app.top, app.bottom - row.bottom) > 0
             if (!room) return@repeat
             val shown = IntRect(fit.at.x, fit.at.y, fit.at.x + fit.size.width, fit.at.y + fit.size.height)
-            assertTrue(stuckTo(shown, row), "stuck to its row: anchor=$anchor list=$list size=$size -> $fit")
-            assertFalse(shown.overlaps(row), "not over its row: anchor=$anchor list=$list size=$size -> $fit")
+            // Over its row only where no side of the row leaves it a usable size ("really not enough space").
+            fun usable(w: Int, h: Int) = w >= minOf(size.width, POPUP_MIN_WIDTH) && h >= minOf(size.height, POPUP_MIN_HEIGHT)
+            val outside = usable(row.left - app.left, minOf(size.height, app.height)) || usable(app.right - row.right, minOf(size.height, app.height)) ||
+                usable(minOf(size.width, app.width), row.top - app.top) || usable(minOf(size.width, app.width), app.bottom - row.bottom)
+            if (outside) {
+                assertTrue(stuckTo(shown, row), "stuck to its row: anchor=$anchor list=$list size=$size -> $fit")
+                assertFalse(shown.overlaps(row), "not over its row: anchor=$anchor list=$list size=$size -> $fit")
+            } else {
+                assertTrue(stuckTo(shown, anchor) || shown.overlaps(anchor) && (anchor.width == 0 || anchor.height == 0), "against its caller: anchor=$anchor size=$size -> $fit")
+            }
             assertFalse(shown.overlaps(anchor), "not over its caller: $fit")
             assertTrue(shown.left >= app.left && shown.top >= app.top && shown.right <= app.right && shown.bottom <= app.bottom, "in the app: $fit")
             assertTrue(fit.size.width <= size.width && fit.size.height <= size.height, "never larger than it wants: $fit")

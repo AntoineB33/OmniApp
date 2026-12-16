@@ -73,7 +73,7 @@ class RowPointsAndBarInEditModeTest {
     }
 
     private fun inScene(content: @Composable () -> Unit, test: Scene.() -> Unit) {
-        val scene = onEdt { ImageComposeScene(1600, 1200, density = Density(1f)) { MaterialTheme { content() } } }
+        val scene = onEdt { ImageComposeScene(1600, 1200, density = Density(1f)) { MaterialTheme { InARow { content() } } } }
         try {
             Scene(scene).apply { frames() }.test()
         } finally {

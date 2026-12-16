@@ -62,7 +62,7 @@ class DayFieldMenuTest {
         val today = kotlinx.datetime.LocalDate(2026, 12, 10)
         val scene = onEdt {
             androidx.compose.ui.ImageComposeScene(700, 700, density = androidx.compose.ui.unit.Density(1f)) {
-                androidx.compose.material3.MaterialTheme { org.example.project.ui.DayField(today, "day", today, enabled = true) {} }
+                androidx.compose.material3.MaterialTheme { InARow { org.example.project.ui.DayField(today, "day", today, enabled = true) {} } }
             }
         }
         try {

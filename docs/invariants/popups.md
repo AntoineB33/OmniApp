@@ -509,8 +509,9 @@ means.
     - **The row of the caller** is a row as its list shows it: every row of a Search window's result list (an item row
       at its depth, a task row at 0) and of a configurations tree column says where it is and at what level
       (`Modifier.callerRow`, into the list's `CallerRows`, given with `LocalCallerList` as `LocalCallerRows`); the
-      caller's row is the smallest holding the caller's middle, at the list's width. A ▾ is in the row of its parent layout
-      (the bar, the row). Where no row is known: the caller's height across the list; outside a list, the caller itself.
+      caller's row is the smallest holding the caller's middle, at the list's width. A Search window's list is its bar and
+      its results (`CallerList`, `ProvideCallerList`): its search bar is its first row (`callerRow(0)`), the blank row ending
+      a children list a row of their level. Where no row is known: the caller's height across the list; outside a list, the caller itself.
     - The pop-up stands against one of the row's four sides, touching it, never over it, as large as the room on that
       side lets it be (smaller only where the room makes it). Of every such spot: **nearest the caller** (the gap between
       the two rectangles); then **hiding the least of the other rows of the caller's level** (the same depth in the same
@@ -522,6 +523,16 @@ means.
       440 px tall 34 px below it (`ParentsActionTest`).
     - A field's drop-down keeps the list it stands in (`FieldDropdownMenuContext`): the field is still its caller, the
       list only says which row is the field's.
+    - **Really not enough space outside the row** (user rule 2026-12-16): no side of the row leaves the pop-up a usable
+      size (`POPUP_MIN_WIDTH` x `POPUP_MIN_HEIGHT`, or its own where smaller) — it may overlap the row: against the caller
+      itself, by the same order, its own row counted among those it hides.
+    - **A right-click's menu** (user rule 2026-12-16: *"In the case of the caller being a mathematical point (right-click),
+      then the rule to not make the pop-up window overlap with the row of the caller is ignored"*; `pointFit`): EVERY
+      right-click's menu opens at the pointer (`openedOnRight` reads it), a corner or an edge on the point, by the same
+      order — the rows of the point's level hidden counting its own row. `menuFit`'s sides no longer place one.
+    - **A caller stands in a row** (`LocalInCallerRow`, `CallerMustBeInARow`): a field's window, a menu (not a
+      right-click's), a hover pop-up or a ▾'s tree opened where no row encloses the caller is told to `UiContract`, and
+      every scene test fails on it. A test drawing a field alone puts it in a row (`InARow`).
     - Placed once as it opens; `keepsSpot`, `reStuck` and "then never moves" below hold it against the caller's row.
   - **In the Search window a ROW's right-click menu opens AT THE POINTER** (user rule 2026-10-13: *"for the
     elements in the result list of the Search window, the menu still appears at the left of the element instead of

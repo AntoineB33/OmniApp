@@ -7,6 +7,15 @@ Newest first within each section.
 
 ---
 
+### A right-click's menu at its point; a caller always in a row — 2026-12-16
+
+- `docs/general.md` § *caller* (its point and no-room clauses): every right-click's menu opens at the pointer, placed by
+  `pointFit` (the same order as a caller's pop-up, its own row counted among the rows hidden); a caller's pop-up with
+  no usable room on any side of the row stands against the caller, over the row (`popupFit`).
+- A Search window's search bar is the first row of its list (`CallerList`), the blank row ending a children list a row of
+  their level; the ▾'s "parent layout as its row" is gone.
+- A pop-up opened from a caller in no row is told to `UiContract` (`CallerMustBeInARow`): scene tests fail on it.
+
 ### A caller's pop-up: on its row, by the order of general.md — 2026-12-16
 
 User (`docs/general.md` § *caller*, rewritten twice the same day): *"the pop-up window must be sticking to the row of the

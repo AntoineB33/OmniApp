@@ -1739,6 +1739,7 @@ fun SearchWindow(
           actionsCollapsed = next.actionsHidden
           addedCollapsed = next.addedHidden
       }
+      val searchList = rememberCallerList()
       Row(Modifier.fillMaxSize().onSizeChanged { rowWidthPx = it.width.toFloat() }) {
         if (!searchShown) {
             // Taken off: nothing of it, not even its arrow.
@@ -1755,12 +1756,14 @@ fun SearchWindow(
                     if (!rightShown) Modifier.fillMaxWidth()
                     else Modifier.sectionShare(horizontal = true, reserved = SECTION_SEPARATOR_THICKNESS) { leftShare },
                 )
+                // docs/general.md § caller: the window's list of rows — its bar and its results ([CallerList]).
+                .callerList(searchList)
                 .fillMaxHeight()
                 // A section squeezed to an edge shows nothing: cut, never spilled over its neighbour.
                 .clipToBounds()
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+        ) { ProvideCallerList(searchList) {
             if (picker == null && !embedded) Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionArrow(collapsed = false, onToggle = { searchCollapsed = true })
                 // One line, never wrapped: a section narrowed to an edge cuts its title, it does not squeeze it.
@@ -1792,10 +1795,12 @@ fun SearchWindow(
             // `SearchBarCross`): no second bar here, so the completion list comes first, under the cell's switch.
             if (picker == null && !barOutside && barShown)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                // docs/general.md: the search bar is an input field in a row — the first of its window's list.
+                modifier = Modifier.fillMaxWidth().callerRow(0),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalInCallerRow provides true) {
                 // User rule 2026-11-19: in a window that appears, the ▾ stands on its side furthest from its caller.
                 val barArrow: @Composable () -> Unit = {
                 // User rule 2026-11-04: the header is the bar alone, and at its right the arrow that opens the tree of
@@ -1858,6 +1863,7 @@ fun SearchWindow(
                 }
                 }
                 if (LocalPopupFarSide.current != FarSide.Left) barArrow()
+    }
             }
             val completionOptions =
                 remember(config.completion, query, state.titleToTaskIds) { SearchDomain.completionOptions(state, config.completion, query) }
@@ -1872,8 +1878,7 @@ fun SearchWindow(
             val resultListBounds = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
             // The task rows' one sideways scroll ("Row layout", user rule 2026-11-22), its bar drawn under the list.
             val sharedRowScroll = rememberScrollState()
-            val callerRows = remember { CallerRows() }
-            androidx.compose.runtime.CompositionLocalProvider(LocalCallerList provides { resultListBounds[0] }, LocalCallerRows provides callerRows) {
+            run {
             Box(
                 Modifier.fillMaxWidth().weight(1f)
                     .then(if (menuList != null) Modifier else Modifier.keepsWidthAbove(COMPACT_SECTION_MIN_WIDTH, listCut))
@@ -2228,6 +2233,7 @@ fun SearchWindow(
                     ) {
                         picker?.leading?.let { lead -> item(key = "picker/leading") { lead() } }
                         itemsIndexed(results, key = { _, r -> resultKey(r) }) { index, result ->
+    androidx.compose.runtime.CompositionLocalProvider(LocalInCallerRow provides true) {
                             val rowKey = resultKey(result)
                             // "Arrange by dragging": the row's press is the list's — selecting, dragging, never acting.
                             val arranged =
@@ -2275,7 +2281,7 @@ fun SearchWindow(
                                             else Modifier.modifiedPressSelects(rowKey) { ctrl, shift -> clickRow(index, ctrl, shift, keepIfSelected = false) },
                                         ),
                                 ) { menuList.row(given.key, arranging) }
-                                return@itemsIndexed
+                                return@CompositionLocalProvider
                             }
                             // User rule 2026-11-12: a row of the actions section — a result row like any other, its arrow
                             // opening it, an open action's controls under it.
@@ -2366,7 +2372,7 @@ fun SearchWindow(
                                         )
                                     }
                                 }
-                                return@itemsIndexed
+                                return@CompositionLocalProvider
                             }
                             // User rule 2026-11-25: a separator row is a line, nothing to select or act on.
                             if (result is SearchDomain.ItemResult && options != null && result.id in options.separators) {
@@ -2482,6 +2488,7 @@ fun SearchWindow(
                             }
                             }
                             }
+    }
                         }
                     }
                     // Drawn after the list so they cover the rows scrolled under them; opaque, one row tall each, the
@@ -2602,7 +2609,7 @@ fun SearchWindow(
                 }
             }
             }
-        }
+        } }
 
         if (searchShown && rightShown) SectionSeparator(vertical = true, onDrag = dragLeftShare, onDragEnd = tellSplits)
 
@@ -3380,6 +3387,7 @@ internal fun OptionSearchMenu(
     val menuKey = androidx.compose.runtime.key(closings) { transientMenuDismissal(shown, close) }
     val enclosingMenus = LocalEnclosingMenus.current
     // Drop-down lists belong to their button or field, not the result list containing it.
+    CallerMustBeInARow(shown && !rightClick, "a menu")
     FieldDropdownMenuContext(rightClick = rightClick) {
     // It is a Search window: its menu window shows it bare, and it wears a window's surface ([LocalPopupChrome]).
     androidx.compose.runtime.CompositionLocalProvider(LocalBareMenu provides true) {
@@ -4719,6 +4727,7 @@ private fun SearchTaskRow(
     /** User rule 2026-11-25: its task is in the window's added elements — this row is outlined, not its sub-tree. */
     outlined: Boolean = false,
 ) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalInCallerRow provides true) {
     val taskId = result.taskId
     val live = state.tasks[taskId]
     // Where the row's figures and gestures reach the tree: its first cell, when the live tree has one. Walked
@@ -4899,6 +4908,7 @@ private fun SearchTaskRow(
                 enter = subtreeEnter,
             )
         }
+    }
     }
 }
 
@@ -5411,6 +5421,7 @@ internal fun ItemResultRow(
      */
     under: (@Composable () -> Unit)? = null,
 ) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalInCallerRow provides true) {
     var menuOpen by remember { mutableStateOf(false) }
     // Where the row and its control are laid out: a press on the control is the control's ([pickOnRelease]'s skip).
     val rowCoords = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
@@ -5612,6 +5623,7 @@ internal fun ItemResultRow(
         )
     }
     }
+    }
 }
 
 /** What a row says beside an element's name, with the categories it carries. */
@@ -5730,12 +5742,14 @@ private fun ElementChildren(
     val blankKey = blankChildRowKey(surface, parent)
     // A type node's rows are said by their type, never linked under it: no blank field to link one (user rule 2026-12-01).
     if (parent !in typeRows) run {
+    androidx.compose.runtime.CompositionLocalProvider(LocalInCallerRow provides true) {
         var menuOpen by remember(blankKey) { mutableStateOf(false) }
         val isMain = blankKey == selection.main
         HoverPopupRow(popup = { ChildSearchPopup(parent) }, ask = selection.popupAsks[blankKey] ?: 0, opensOnHover = false) {
         Box(Modifier.outsidePressPart(selection.editor)) {
             Box(
-                modifier = indent.then(
+                // docs/general.md § caller: a row of its parent's children, at their level.
+                modifier = indent.callerRow(depth).then(
                     resultRowModifier(
                         selected = blankKey in selection.selected && isMain,
                         inSelection = blankKey in selection.selected && !isMain,
@@ -5765,6 +5779,7 @@ private fun ElementChildren(
             )
         }
         }
+    }
     }
 }
 

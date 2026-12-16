@@ -38,6 +38,7 @@ class CheckBoxDropDownRenderTest {
     private fun render(probe: Probe, more: Boolean) {
         val scene =
             ImageComposeScene(width = 500, height = 700, density = Density(1f)) {
+    InARow {
                 MaterialTheme {
                     CheckBoxDropDown("render",
                         options = probe.options,
@@ -56,6 +57,7 @@ class CheckBoxDropDownRenderTest {
                             }),
                     )
                 }
+    }
             }
         try {
             // Frames enough for the list to open (one frame after it is laid out) and settle.
@@ -90,6 +92,7 @@ class CheckBoxDropDownRenderTest {
         var callerList: (() -> Rect?)? = null
         var sides: List<MenuSide>? = null
         val scene = ImageComposeScene(width = 300, height = 200, density = Density(1f)) {
+    InARow {
             CompositionLocalProvider(
                 LocalCallerList provides { Rect(10f, 10f, 290f, 190f) },
                 LocalMenuSides provides MenuSide.SUBMENU,
@@ -103,6 +106,7 @@ class CheckBoxDropDownRenderTest {
                     }
                 }
             }
+    }
         }
         try {
             repeat(3) { scene.render() }
@@ -120,6 +124,7 @@ class CheckBoxDropDownRenderTest {
         var callerList: (() -> Rect?)? = null
         var sides: List<MenuSide>? = null
         val scene = ImageComposeScene(width = 300, height = 200, density = Density(1f)) {
+    InARow {
             val bounds = { Rect(10f, 10f, 290f, 190f) }
             CompositionLocalProvider(
                 LocalCallerList provides bounds,
@@ -134,6 +139,7 @@ class CheckBoxDropDownRenderTest {
                     }
                 }
             }
+    }
         }
         try {
             repeat(3) { scene.render() }

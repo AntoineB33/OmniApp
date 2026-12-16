@@ -48,6 +48,7 @@ class RightClickChecksAloneTest {
         var checked by mutableStateOf(setOf(0, 2, 3))
         var deployed by mutableStateOf(false)
         val scene = ImageComposeScene(width = 500, height = 700, density = Density(1f)) {
+    InARow {
             MaterialTheme {
                 CompositionLocalProvider(LocalContextDefaults provides defaults) {
                     Column(Modifier.fillMaxSize()) {
@@ -58,6 +59,7 @@ class RightClickChecksAloneTest {
                     }
                 }
             }
+    }
         }
         try {
             var time = 0L

@@ -538,6 +538,7 @@ internal fun PopupSearchField(
         )
         }
     }
+    CallerMustBeInARow(open && search != null && host != null, "a field's window")
     if (!open || search == null || host == null) return
     val callerList = LocalCallerList.current
     val request =
@@ -649,6 +650,7 @@ private fun FieldSearchPopup(
                 // It IS the Search window: it wears a window's surface itself ([LocalPopupChrome], [WindowSurface]).
                 androidx.compose.runtime.CompositionLocalProvider(
                     LocalSearchPopupWindow provides head,
+                    LocalInCallerRow provides false,
                     LocalEnclosingEdits provides regions,
                     LocalPopupChrome provides PopupChrome(),
                 ) {

@@ -137,6 +137,7 @@ internal fun HoverPopupRow(
     }
     // User rule 2026-11-27: a row opening on hover does so from its arrow alone, and hangs the pop-up from it.
     val caller = remember(branch, around) { HoverPopupCaller(branch, around) }
+    CallerMustBeInARow(open, "a hover pop-up")
     val shown: @Composable (fromArrow: Boolean) -> Unit = { fromArrow ->
         if (open) {
             androidx.compose.runtime.CompositionLocalProvider(

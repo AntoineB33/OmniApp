@@ -246,12 +246,8 @@ internal fun ConfigurationTreeArrow(
             if (at != null) detach.detach(owner, at, how, name)
         }
     }
-    // docs/general.md § caller: the row the ▾ stands in (its parent layout: the bar, the row) — what its tree sticks to.
-    val arrowRow = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
-    val arrowRows = remember { CallerRows() }
-    Box(Modifier.onGloballyPositioned { c ->
-        c.parentLayoutCoordinates?.boundsInWindow()?.let { arrowRow[0] = it; arrowRows.put(arrowRows, it, 0) }
-    }) {
+    CallerMustBeInARow(open, "the ▾'s tree")
+    Box {
         Text(
             "▾",
             style = MaterialTheme.typography.titleMedium,
@@ -283,9 +279,6 @@ internal fun ConfigurationTreeArrow(
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         )
         androidx.compose.runtime.CompositionLocalProvider(
-            // docs/general.md § caller (2026-12-16): stuck to the row the ▾ stands in, never over it ([popupFit]).
-            LocalCallerList provides { arrowRow[0] },
-            LocalCallerRows provides arrowRows,
             // User rule 2026-11-19: a ▾ at the right of a window that appears opens its tree further right, away from the caller.
             LocalMenuSides provides if (LocalPopupFarSide.current == FarSide.Right) arrowTreeSides(FarSide.Right) else LocalMenuSides.current,
             LocalMenuHover provides hover,
