@@ -22,7 +22,7 @@ Whether expanded result rows show their task sub-trees or linked element childre
 # caller
 A button or input field can summon a window. When a caller opens a pop-up window, the pop-up window must be sticking to the row of the caller without overlapping it, but, in this order of priority:
 - as close as possible to the caller,
-- hiding as little as possible the other rows at the same level as the caller's row in the same rows list,
+- hiding as little as possible the other rows at the same level as the caller's row in the same rows list, and if it hides them, it must hide as much as possible on the right,
 - as far away as possible from the bottom right,
 - where the pop-up window has to reduce its size as little as possible.
 
