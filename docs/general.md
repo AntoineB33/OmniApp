@@ -20,7 +20,12 @@ Example of a search configuration: every element that have an ordered list of ro
 Whether expanded result rows show their task sub-trees or linked element children is itself a setting in that window's search configuration, shared by every caller and sections (contexts of window apparition).
 
 # caller
-A button or input field can summon a window. When a caller opens a pop-up window, the pop-up window must be sticking to the row of the caller, but as close as possible to the caller, as far away as possible from the bottom right, where the pop-up window has to reduce its size as little as possible.
+A button or input field can summon a window. When a caller opens a pop-up window, the pop-up window must be sticking to the row of the caller without overlapping it, but, in this order of priority:
+- as close as possible to the caller,
+- hiding as little as possible the other rows at the same level as the caller's row in the same rows list,
+- as far away as possible from the bottom right,
+- where the pop-up window has to reduce its size as little as possible.
+
 The invoking button or field is the pop-up's caller, not the list containing that control; the pop-up remains attached to its caller.
 When a caller supplies its text as the pop-up's search query, the search bar remains editable and edits to it update that text.
 There is a button called the search configuration button. It is a button that opens the search configuration window associated to the window of its row.
