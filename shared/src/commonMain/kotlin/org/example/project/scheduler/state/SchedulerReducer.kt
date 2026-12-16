@@ -809,6 +809,11 @@ object SchedulerReducer {
             is SchedulerIntent.WalkSearchText -> walkSearchText(state, intent.key, intent.back, intent.shown)
             is SchedulerIntent.InDefaultSubtree -> reduceInDefaultSubtree(state, intent.inner)
             is SchedulerIntent.InSearchSubtree -> reduceInSearchSubtree(state, intent.inner, intent.listId, intent.readOnly, intent.window)
+            is SchedulerIntent.SetAssociated -> org.example.project.scheduler.domain.Associations.withAssociated(state, intent.element, intent.keys)
+            is SchedulerIntent.SetDisplayModes -> {
+                val next = org.example.project.scheduler.domain.ElementDisplayModes.withMode(state.displayModes, intent.elements, intent.mode)
+                if (next == state.displayModes) state else state.copy(displayModes = next)
+            }
             is SchedulerIntent.PublishDeviceWindows -> {
                 val next = org.example.project.scheduler.domain.DeviceWindows.publish(
                     state.deviceWindows, SchedulerState.deviceIdTag(), intent.rows, intent.whole,

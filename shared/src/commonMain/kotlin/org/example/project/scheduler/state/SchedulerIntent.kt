@@ -952,6 +952,12 @@ sealed interface SchedulerIntent {
      */
     data class PublishDeviceWindows(val rows: List<org.example.project.scheduler.domain.DeviceWindow>, val whole: Boolean = false) : SchedulerIntent
 
+    /** User 2026-12-16: [elements] (keys) drawn in [mode] in every list ([org.example.project.scheduler.domain.ElementDisplayModes]). */
+    data class SetDisplayModes(val elements: List<String>, val mode: org.example.project.scheduler.domain.DisplayMode) : SchedulerIntent
+
+    /** User 2026-12-16: [element] associated with exactly [keys] ([org.example.project.scheduler.domain.Associations.withAssociated]). */
+    data class SetAssociated(val element: String, val keys: List<String>) : SchedulerIntent
+
     data class SetChronos(
         val entries: List<org.example.project.scheduler.model.ChronoEntry>,
         val editKey: String? = null,

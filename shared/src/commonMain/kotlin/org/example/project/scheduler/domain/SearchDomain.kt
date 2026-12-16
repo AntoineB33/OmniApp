@@ -7474,6 +7474,16 @@ object SearchDomain {
          */
         ElementMd(null, "Notes (md elements)"),
         /**
+         * User 2026-12-16 (*"Every element defines display modes in the action section, like a 'check box' mode"*): **how the
+         * element's row is drawn in every list** ([ElementDisplayModes]): a plain row, or a check box at its left.
+         */
+        ElementDisplayMode(null, "Display mode"),
+        /**
+         * User 2026-12-16 (*"The user can associate any element with any other element"*): **the elements this one is associated
+         * with**, of any type, both ways ([Associations]) — md elements included, which "Notes" edits too.
+         */
+        ElementAssociations(null, "Associated with"),
+        /**
          * User rule 2026-11-26 (*"each element has in the action section the behavior of when [it] is clicked, when it is
          * double-clicked etc…"*): **what each press does on a row of the added elements' kinds, in each context**
          * ([PressDomain.groups]) — each group a context row (opening a window of those contexts, added) and its presses.
@@ -7988,6 +7998,8 @@ object SearchDomain {
         fun chore() = state.chores.firstOrNull { it.id.ifEmpty { it.title } == id }
         fun category() = id?.let { state.categoryById(CategoryId(it)) }
         return when (action) {
+            AddedAction.ElementAssociations -> Associations.of(state, keyOf(row))
+            AddedAction.ElementDisplayMode -> ElementDisplayModes.modeOf(state, keyOf(row))
             // A command with nothing to read: the same for every element it is offered for.
             AddedAction.TaskEdit, AddedAction.TaskGoToTree, AddedAction.TaskGoToCalendar, AddedAction.PeriodTaskSearch,
             AddedAction.WorkplaceApply, AddedAction.MdAskClaude -> Unit
@@ -8108,7 +8120,7 @@ object SearchDomain {
      * notes. Their pairs gather every element of the account ([CONTEXT_KINDS]), never a kind's, and have no "no state" pair:
      * every element holds one.
      */
-    val ANY_ELEMENT_VALUE_ACTIONS: Set<AddedAction> by lazy { setOf(AddedAction.ElementParents, AddedAction.ElementMd) }
+    val ANY_ELEMENT_VALUE_ACTIONS: Set<AddedAction> by lazy { setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations) }
 
     /**
      * User rule 2026-11-27 (*"I want the app to easily get the user any info they want"*, the example *"for any row, the user
@@ -8130,6 +8142,8 @@ object SearchDomain {
             else resolve(state, keys.toList(), { emptyMap() }).joinToString(", ") { it.name.ifBlank { keyOf(it) } }
         return when (action) {
             AddedAction.ElementParents -> names(ElementTree.parentsOf(state, keyOf(row)))
+            AddedAction.ElementDisplayMode -> ElementDisplayModes.modeOf(state, keyOf(row)).label
+            AddedAction.ElementAssociations -> names(Associations.of(state, keyOf(row)))
             AddedAction.ElementMd -> MdDomain.associatedWith(state, keyOf(row)).takeIf { it.isNotEmpty() }
                 ?.joinToString(", ") { md -> md.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: md.id }
             AddedAction.AlarmTitle, AddedAction.TimerTitle, AddedAction.ChronoTitle, AddedAction.QuotaTitle,
@@ -8415,6 +8429,14 @@ object SearchDomain {
                     }?.let { StateWrite(to, AddedCommand.Raw(it)) }
                 }
             }
+            // What it is associated with, given to each target (none with itself).
+            AddedAction.ElementAssociations -> {
+                val with = Associations.of(state, keyOf(from))
+                to.map { t -> StateWrite(listOf(t), AddedCommand.Raw(SchedulerIntent.SetAssociated(keyOf(t), (with - keyOf(t)).toList()))) }
+            }
+            // Its display mode, given to each target.
+            AddedAction.ElementDisplayMode ->
+                one(AddedCommand.Raw(SchedulerIntent.SetDisplayModes(to.map(::keyOf), ElementDisplayModes.modeOf(state, keyOf(from)))))
             // Its notes: each target is associated with the notes [from] is, and with no other.
             AddedAction.ElementMd -> {
                 val notes = MdDomain.associatedWith(state, keyOf(from)).mapTo(HashSet()) { it.id }
@@ -8676,7 +8698,7 @@ object SearchDomain {
 
     /** The added elements' parents and categories: nothing a list without an element offers ([actionsFor]). */
     val ELEMENT_CATEGORY_ACTIONS: Set<AddedAction> = setOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory)
-    val ELEMENT_ACTIONS: Set<AddedAction> = ELEMENT_CATEGORY_ACTIONS + setOf(AddedAction.ElementParents, AddedAction.ElementMd)
+    val ELEMENT_ACTIONS: Set<AddedAction> = ELEMENT_CATEGORY_ACTIONS + setOf(AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations)
 
     /**
      * User rule 2026-11-12: **the Search window "Add a parent" opens**, *"with the search configuration of only tasks"*: the
@@ -9398,7 +9420,7 @@ object SearchDomain {
             ),
             ActionCategory(
                 "filed", "Categories, parents & notes",
-                listOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory, AddedAction.ElementParents, AddedAction.ElementMd),
+                listOf(AddedAction.ElementAddCategory, AddedAction.ElementRemoveCategory, AddedAction.ElementParents, AddedAction.ElementMd, AddedAction.ElementDisplayMode, AddedAction.ElementAssociations),
             ),
         )
     }
@@ -9807,6 +9829,8 @@ object SearchDomain {
             AddedAction.TaskResilience -> "period apply"
             AddedAction.TaskScheduleUnit -> "apply"
             AddedAction.ElementMd -> "md markdown text notes note add associate dissociate"
+            AddedAction.ElementDisplayMode -> "display mode check box checkbox tick row drawn"
+            AddedAction.ElementAssociations -> "associated with associate dissociate link linked related relation"
             AddedAction.MdText -> "md markdown text notes edit"
             AddedAction.MdAssociated -> "associated with elements dissociate"
             AddedAction.MdAskClaude -> "claude code ask questions ai graph links children folder files terminal open obsidian"

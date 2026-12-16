@@ -630,6 +630,8 @@ object SchedulerStateCodec {
             categoryTimes = categoryTimes.map { PersistedCategoryTime(it.id, it.atMillis) },
             pressBindings = pressBindings.map { it.toPersisted() },
             deviceWindows = deviceWindows.map { it.toPersisted() },
+            displayModes = displayModes.map { PersistedDisplayMode(it.element, it.mode.name) },
+            associations = associations.map { PersistedAssociation(it.a, it.b) },
             // Quotas (2026-10-03): the list whole; a quota's progression is derived and never written.
             quotas = quotas.map { it.toPersisted() },
             // PRD §5: the relative-priority window's pinned cells, sorted so the encoded payload (and the
@@ -1388,6 +1390,17 @@ object SchedulerStateCodec {
             deviceWindows = deviceWindows
                 .filter { it.id.substringBefore('/', "").isNotEmpty() && it.id.substringAfter('/', "").isNotEmpty() }
                 .distinctBy { it.id }.map { it.toDeviceWindow() },
+            // New 2026-12-16: a payload written before has none; a pair with itself or twice is healed away.
+            associations = org.example.project.scheduler.domain.Associations.healed(
+                associations.map { org.example.project.scheduler.domain.ElementAssociation(it.a, it.b) },
+            ),
+            // New 2026-12-16: a payload written before has none; a mode this build does not know reads as a plain row.
+            displayModes = org.example.project.scheduler.domain.ElementDisplayModes.healed(
+                displayModes.mapNotNull { p ->
+                    org.example.project.scheduler.domain.DisplayMode.entries.firstOrNull { it.name == p.mode }
+                        ?.let { org.example.project.scheduler.domain.ElementDisplayMode(p.element, it) }
+                },
+            ),
             // PRD §18 Chronos: a payload written before chronos existed decodes to an empty list; every row healed.
             chronos = ChronoDomain.assignChronoIds(chronos.map { it.toChronoEntry() }).map(ChronoDomain::healed),
             // Quotas: a payload written before quotas existed decodes to an empty list; every row healed.
@@ -1922,6 +1935,10 @@ private data class PersistedState(
     val pressBindings: List<PersistedPressBinding> = emptyList(),
     /** New 2026-12-16: absent from every older payload, which has none. */
     val deviceWindows: List<PersistedDeviceWindow> = emptyList(),
+    /** New 2026-12-16: absent from every older payload, which has none. */
+    val displayModes: List<PersistedDisplayMode> = emptyList(),
+    /** New 2026-12-16: absent from every older payload, which has none. */
+    val associations: List<PersistedAssociation> = emptyList(),
     // User rule 2026-10-03: a missing quota list decodes to empty (payloads written before quotas existed).
     val quotas: List<PersistedQuota> = emptyList(),
     // PRD §5: the relative-priority window's pinned cells; a missing list decodes to no pins (payloads
@@ -2496,6 +2513,14 @@ private fun PersistedQuota.toQuotaEntry(): QuotaEntry =
 /** User rule 2026-11-02: one link between two elements. */
 @Serializable
 private data class PersistedCategoryTime(val id: String = "", val atMillis: Long = 0L)
+
+/** User 2026-12-16: two elements associated ([org.example.project.scheduler.domain.ElementAssociation]). */
+@Serializable
+private data class PersistedAssociation(val a: String = "", val b: String = "")
+
+/** User 2026-12-16: how one element's row is drawn ([org.example.project.scheduler.domain.ElementDisplayMode]). */
+@Serializable
+private data class PersistedDisplayMode(val element: String = "", val mode: String = "")
 
 /** User rule 2026-12-16: one window of one device ([org.example.project.scheduler.domain.DeviceWindow]); its defaults are left out of the row. */
 @Serializable

@@ -1772,6 +1772,8 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.ElementParents -> ElementParentsEditor(state, added, config, onConfigChange, run, rowId)
         // User rule 2026-11-19: the md elements associated with the added elements, and the md element's own actions.
         SearchDomain.AddedAction.ElementMd -> MdElementsEditor(state, added, run)
+        SearchDomain.AddedAction.ElementDisplayMode -> DisplayModeChips(state, added, run)
+        SearchDomain.AddedAction.ElementAssociations -> AssociationsField(state, added, run, rowId)
         SearchDomain.AddedAction.MdText -> MdTextEditor(state, added, run)
         SearchDomain.AddedAction.MdAssociated -> MdAssociatedEditor(state, added, run)
         SearchDomain.AddedAction.MdAskClaude -> MdAskClaudeButton(state, added)

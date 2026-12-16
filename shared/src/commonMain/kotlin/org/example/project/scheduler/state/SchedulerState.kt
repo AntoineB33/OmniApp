@@ -1023,6 +1023,17 @@ data class SchedulerState(
      */
     val deviceWindows: List<org.example.project.scheduler.domain.DeviceWindow> = emptyList(),
     /**
+     * User 2026-12-16: **how each element's row is drawn**, where the user set it ([org.example.project.scheduler.domain.ElementDisplayModes]):
+     * one row per element not drawn as a plain row. Synced like [pressBindings].
+     */
+    val displayModes: List<org.example.project.scheduler.domain.ElementDisplayMode> = emptyList(),
+    /**
+     * User 2026-12-16: **the elements associated with each other**, both ways, where neither is an md element (an md element
+     * keeps its own, [org.example.project.scheduler.domain.MdElement.of]); read and written through
+     * [org.example.project.scheduler.domain.Associations] alone. Synced one row each.
+     */
+    val associations: List<org.example.project.scheduler.domain.ElementAssociation> = emptyList(),
+    /**
      * User rule 2026-10-03: the account's **quotas** ([org.example.project.scheduler.model.QuotaEntry]). Authoritative,
      * persisted and synced like [chronos]; a quota's progression is derived and never stored.
      */

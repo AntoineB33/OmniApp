@@ -509,3 +509,45 @@ private fun AnnotatedString.Builder.appendMapped(value: String, offsets: List<In
     append(value)
     sourceOffsets.addAll(offsets)
 }
+
+/**
+ * User 2026-12-16 (*"Every element defines display modes in the action section, like a 'check box' mode"*): the "Display mode"
+ * action's control — one button per mode, the one every added element holds marked; pressed, it is theirs.
+ */
+@androidx.compose.runtime.Composable
+internal fun DisplayModeChips(
+    state: SchedulerState,
+    added: List<SearchDomain.Result>,
+    run: (SearchDomain.AddedCommand) -> Unit,
+) {
+    val keys = added.map(SearchDomain::keyOf)
+    val held = keys.map { org.example.project.scheduler.domain.ElementDisplayModes.modeOf(state, it) }.distinct().singleOrNull()
+    androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+        for (mode in org.example.project.scheduler.domain.DisplayMode.entries) {
+            FrameButton(if (mode == held) "✓ " + mode.label else mode.label, enabled = keys.isNotEmpty()) {
+                run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetDisplayModes(keys, mode)))
+            }
+        }
+    }
+}
+
+/**
+ * User 2026-12-16 (*"The user can associate any element with any other element"*): the "Associated with" action's control —
+ * the elements selector (any type), holding what every added element is associated with where they all share it; what is
+ * chosen there becomes theirs ([org.example.project.scheduler.domain.Associations]).
+ */
+@androidx.compose.runtime.Composable
+internal fun AssociationsField(
+    state: SchedulerState,
+    added: List<SearchDomain.Result>,
+    run: (SearchDomain.AddedCommand) -> Unit,
+    rowId: String,
+) {
+    val keys = added.map(SearchDomain::keyOf)
+    val shared = keys.map { org.example.project.scheduler.domain.Associations.of(state, it) }.distinct().singleOrNull()
+    ElementSelectorField(state, null, shared?.toList().orEmpty(), { chosen ->
+        for (key in keys) {
+            run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetAssociated(key, chosen - key)))
+        }
+    }, "$rowId/associated")
+}

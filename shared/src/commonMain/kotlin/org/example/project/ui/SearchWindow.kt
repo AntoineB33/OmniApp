@@ -1400,8 +1400,14 @@ fun SearchWindow(
     childSelection.onAdd = { keys, replacing -> addKeys(keys, replacing) }
     // User 2026-12-16 ([SearchDomain.Config.checkBoxes]): the key a row's check box adds; null where it has none (no such mode, a
     // command row, the added elements list itself).
-    fun checkBoxKey(result: SearchDomain.Result): String? =
-        if (!config.checkBoxes || addedList != null || actionRows != null || result.kind == SearchDomain.Kind.Creation) null else elementKeyOf(resultKey(result))
+    // An element whose own display mode is "check box" ([org.example.project.scheduler.domain.ElementDisplayModes]) has its box in
+    // every list, the window's "Check boxes" off.
+    fun checkBoxKey(result: SearchDomain.Result): String? {
+        if (addedList != null || actionRows != null || result.kind == SearchDomain.Kind.Creation) return null
+        val key = elementKeyOf(resultKey(result))
+        val own = org.example.project.scheduler.domain.ElementDisplayModes.modeOf(state, key) == org.example.project.scheduler.domain.DisplayMode.CheckBox
+        return key.takeIf { config.checkBoxes || own }
+    }
     fun toggleAdded(key: String) {
         val current = latestConfig
         if (key in current.added) onConfigChange(current.copy(added = current.added - key)) else addKeys(listOf(key))

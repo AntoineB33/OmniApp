@@ -1142,6 +1142,17 @@ suggestions before it was ever entered.
   left"*; `Config.checkBoxes`, `Setting.CheckBoxes`, a display setting): each row of the results has a check box at its
   left, **checked while the row is one of the window's added elements**; pressing it adds the row or takes it out
   (`ItemResultRow`'s `onCheckBox`) — the elements the window's actions act on. A drop-down's options keep their own boxes.
+- **Each element has its own display mode** (user 2026-12-16, *"Every element defines display modes in the action section,
+  like a 'check box' mode"*; `AddedAction.ElementDisplayMode`, `ElementDisplayModes`, synced `displayModes`): "Display
+  mode" in the actions of any element — a plain row or a check box — one of `ANY_ELEMENT_VALUE_ACTIONS`, so its right-click
+  has "every element's value" and its pairs give it to other elements. An element in "check box" has its box in every list
+  (`checkBoxKey`), the window's "Check boxes" off; that setting draws every row of its window with one.
+- **Any element can be associated with any other** (user 2026-12-16, *"in the actions of a timer, the user can associate
+  categories, tasks, windows, a category with another category"*; `AddedAction.ElementAssociations` "Associated with",
+  `Associations`): no parent and no child, both ways, never with itself. **One funnel, `Associations.of` / `withAssociated`**:
+  a pair with an md element is stored in that md element's `of` (what "Notes" and the md element's own "Associated with"
+  read), every other pair is a synced `associations` row. Its control is the elements selector, any type; a value of any
+  element (`ANY_ELEMENT_VALUE_ACTIONS`), given to other elements by its pairs.
 
 - **A window is a kind too** (`Kind.Window`), and the one kind whose rows are not the account's: `App` hands
   them in (`SearchDomain.WindowEntry`, built by `searchWindowEntries` off `WindowFrameHost.registrations` — the
