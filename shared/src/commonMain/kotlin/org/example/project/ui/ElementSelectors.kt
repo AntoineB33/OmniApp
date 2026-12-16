@@ -93,6 +93,17 @@ internal fun RightClickRows(name: String, rows: List<MenuAction>, content: @Comp
     }
 }
 
+/**
+ * User 2026-12-16 (*"Every input component allowing the user to directly change the value of a variable … has a right-click
+ * option to allow the user to change it for other elements"*; the same of one triggering an action): **the right-click rows
+ * of every input component standing here**, by the value it changes (an [SearchDomain.AddedAction] — a countdown's minutes —
+ * or null: the action whose controls it is among). Given by the actions section around a row's controls: "every element's
+ * value" for a value, "on other elements" for an action ([everyValueRow], [onOthersRow]); read by every input with a menu of
+ * its own — the steps' ([NudgeMenu]), a text field's (`OwnWindowContextMenuRepresentation`) — the row's own menu holding
+ * them for the rest. Empty outside an actions section.
+ */
+internal val LocalOthersRows = androidx.compose.runtime.compositionLocalOf<(SearchDomain.AddedAction?) -> List<MenuAction>> { { emptyList() } }
+
 /** The right-click row showing or hiding a row's "elements" selector ([SearchDomain.hasElementSelector]): B's words. */
 internal fun onOthersRow(shown: Boolean, keepsOpen: Boolean = false, problem: org.example.project.scheduler.domain.RowProblem? = null, onPress: () -> Unit): MenuAction =
     MenuAction(if (shown) SearchDomain.ON_OTHERS_HIDE_LABEL else SearchDomain.ON_OTHERS_LABEL, keepsOpen = keepsOpen, problem = problem, id = SearchDomain.ON_OTHERS_LABEL, onClick = onPress)

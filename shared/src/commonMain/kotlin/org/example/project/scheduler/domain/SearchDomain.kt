@@ -6909,8 +6909,57 @@ object SearchDomain {
         )
     }
 
-    /** **Whether the row of [action] carries B, the element selector** ([SELECTOR_ACTIONS]); a value's B is its pairs. */
-    fun hasElementSelector(action: AddedAction): Boolean = action in SELECTOR_ACTIONS
+    /**
+     * **Whether the row of [action] carries B, the element selector**: an action of [SELECTOR_ACTIONS], and — user 2026-12-16
+     * (*"Every input component allowing the user to trigger an action (button etc…) has a right-click option to allow the
+     * user to trigger this event to other elements"*) — every action that is no value ([isValueAction]: its pairs are its B)
+     * and not named in [NO_SELECTOR_ACTIONS] with why. B is the "on other elements" row of its right-click menu.
+     */
+    fun hasElementSelector(action: AddedAction): Boolean =
+        action in SELECTOR_ACTIONS ||
+            (action !in NO_SELECTOR_ACTIONS && action !in PART_ACTIONS && action !in RETIRED_ACTIONS && !isValueAction(action))
+
+    /** Whether [action] holds a value read off each element ([ownActionState]), its pairs given by "every element's value". */
+    fun isValueAction(action: AddedAction): Boolean =
+        action in ANY_ELEMENT_VALUE_ACTIONS || (action.section != null && !isSetAction(action) && action !in NO_VALUE_ACTIONS)
+
+    /**
+     * User 2026-12-16: **the actions that are no value and whose row has no "on other elements"**, each with why — every
+     * other one has it ([hasElementSelector]; `ElementSelectorTest` fails on an action in neither).
+     */
+    val NO_SELECTOR_ACTIONS: Map<AddedAction, String> by lazy {
+        val out = LinkedHashMap<AddedAction, String>()
+        for (a in AddedAction.entries) {
+            out[a] = when {
+                a.label == "New" -> "it makes an element, it acts on none"
+                a.section == Kind.AppSetting || a.section == Kind.Calendar -> "one for the account: there is no other element to act on"
+                a in CLAUDE_ENTRY_ACTIONS || a.section == Kind.HistoryUnit || a.section == Kind.Notification -> "it reads what was recorded and does nothing"
+                a.name.startsWith("DeepCopy") -> "a setting of the one deep copy being made"
+                a.name.startsWith("Block") || a == AddedAction.CalendarBlocks -> "its elements are the blocks checked in \"Blocks on the calendar\""
+                else -> continue
+            }
+        }
+        fun why(text: String, vararg actions: AddedAction) = actions.forEach { out[it] = text }
+        why(
+            "one for the account: there is no other element to act on",
+            AddedAction.TaskNewName, AddedAction.TaskNewCategories, AddedAction.PeriodSleepSchedule, AddedAction.PeriodCombinations,
+            AddedAction.PeriodReset,
+        )
+        why(
+            "what it edits is the element's own place in the tree, drawn per element",
+            AddedAction.TaskChildren, AddedAction.TaskPriorityWeights, AddedAction.TaskRelativePriority, AddedAction.TaskPaths,
+            AddedAction.TaskCellCategories,
+        )
+        why("it reads a progress and does nothing", AddedAction.QuotaProgress, AddedAction.QuotaLookTimes)
+        why("one per element by rule: two shortcuts cannot share a chord", AddedAction.ShortcutChord)
+        why("its rows' buttons act on the window's own list", AddedAction.OpenEach)
+        why(
+            "a list of its own, each row about its own element",
+            AddedAction.ElementPresses, AddedAction.CreationSearchAll, AddedAction.ConfigurationStates, AddedAction.ConfigurationContextStates,
+            AddedAction.OptionPresences, AddedAction.ActionContexts, AddedAction.CategoryContextSettings, AddedAction.ContextSettings,
+        )
+        out
+    }
 
     /**
      * User 2026-12-10 (*"when the user selects impossible elements, the action parent gets red with messages"*): **what is
@@ -7600,6 +7649,15 @@ object SearchDomain {
         TimerEnds(Kind.Timer, "Ends"),
         /** User 2026-12-10: **how long a timer has run** — a row of "Run" too ([PART_ACTIONS]), given by moving its countdown. */
         TimerElapsed(Kind.Timer, "Elapsed"),
+        /**
+         * User 2026-12-16 (*"right-clicking the minute field of the countdown row in the actions of a timer shows a row that
+         * when clicked shows element-value pairs"*): **each field of a timer's countdown is a value** — its hours, its
+         * minutes, its seconds, as the field shows them ([TimerDomain.countdownOf]); a row of "Run" ([PART_ACTIONS]), never
+         * listed on its own. A running countdown's change as it runs, so its pairs, and the groups sharing one, change too.
+         */
+        TimerCountdownHours(Kind.Timer, "Countdown hours"),
+        TimerCountdownMinutes(Kind.Timer, "Countdown minutes"),
+        TimerCountdownSeconds(Kind.Timer, "Countdown seconds"),
         ChronoRun(Kind.Chrono, "Run"),
         // The period edit window's sections (removed 2026-10-01), over every added period.
         /**
@@ -7845,6 +7903,8 @@ object SearchDomain {
             // When it ends (it would end, not running), to the second: two timers ending together share it.
             AddedAction.TimerEnds -> timer()?.let { TimerDomain.endMomentMillis(it, org.example.project.time.SystemAppClock.nowMillis()) / 1000L }
             AddedAction.TimerElapsed -> timer()?.let { TimerDomain.elapsedMillis(it, org.example.project.time.SystemAppClock.nowMillis()) / 1000L }
+            AddedAction.TimerCountdownHours, AddedAction.TimerCountdownMinutes, AddedAction.TimerCountdownSeconds ->
+                timer()?.let { countdownComponent(it, countdownFieldOf(action)!!, org.example.project.time.SystemAppClock.nowMillis()) }
             AddedAction.ChronoRun -> state.chronos.firstOrNull { it.id == id }?.let { runValue(it.running) }
             else -> null
         }
@@ -7855,6 +7915,29 @@ object SearchDomain {
      * 2026-12-10). Idle and paused are both stopped: telling them apart is the reset button's, an action.
      */
     private fun runValue(running: Boolean): String = if (running) RUN_RUNNING else RUN_STOPPED
+
+    /** The countdown field an action is the value of ([AddedAction.TimerCountdownMinutes]…); null: none. */
+    fun countdownFieldOf(action: AddedAction): TimerDomain.TimerField? =
+        when (action) {
+            AddedAction.TimerCountdownHours -> TimerDomain.TimerField.HOURS
+            AddedAction.TimerCountdownMinutes -> TimerDomain.TimerField.MINUTES
+            AddedAction.TimerCountdownSeconds -> TimerDomain.TimerField.SECONDS
+            else -> null
+        }
+
+    /** The value a countdown [field] is ([countdownFieldOf]'s inverse). */
+    fun countdownActionOf(field: TimerDomain.TimerField): AddedAction =
+        when (field) {
+            TimerDomain.TimerField.HOURS -> AddedAction.TimerCountdownHours
+            TimerDomain.TimerField.MINUTES -> AddedAction.TimerCountdownMinutes
+            TimerDomain.TimerField.SECONDS -> AddedAction.TimerCountdownSeconds
+        }
+
+    /** What [timer]'s countdown [field] shows at [nowMillis], signed below zero (`−0:05:10`'s minutes are −5). */
+    fun countdownComponent(timer: org.example.project.scheduler.model.TimerEntry, field: TimerDomain.TimerField, nowMillis: Long): Int {
+        val shown = TimerDomain.countdownOf(timer.remainingAtMillis(nowMillis))
+        return if (shown.negative) -shown.component(field) else shown.component(field)
+    }
 
     /** The two values of a run ([runValue]). */
     const val RUN_RUNNING: String = "running"
@@ -7930,6 +8013,15 @@ object SearchDomain {
                 (if (t.endsAtMillis != null) "running" else if (t.remainingMillis != null) "paused" else "idle") + ", " + durationText(left) + " left"
             }
             AddedAction.TimerElapsed -> state.timers.firstOrNull { it.id == id }?.let { t -> durationText(TimerDomain.elapsedMillis(t, nowMillis)) + " elapsed" }
+            AddedAction.TimerCountdownHours, AddedAction.TimerCountdownMinutes, AddedAction.TimerCountdownSeconds ->
+                state.timers.firstOrNull { it.id == id }?.let { t ->
+                    val field = countdownFieldOf(action)!!
+                    countdownComponent(t, field, nowMillis).toString() + when (field) {
+                        TimerDomain.TimerField.HOURS -> " h"
+                        TimerDomain.TimerField.MINUTES -> " min"
+                        TimerDomain.TimerField.SECONDS -> " s"
+                    }
+                }
             AddedAction.TimerEnds -> state.timers.firstOrNull { it.id == id }?.let { t ->
                 (if (t.endsAtMillis != null) "ends " else "would end ") + factTime(TimerDomain.endMomentMillis(t, nowMillis), TimeZone.currentSystemDefault())
             }
@@ -8131,6 +8223,19 @@ object SearchDomain {
                     if (delta == 0L) null else StateWrite(to, AddedCommand.Raw(SchedulerIntent.NudgeTimerRemaining(target.id, delta, now)))
                 }
             }
+            // User 2026-12-16: a countdown field's value, given as the field itself writes it (typed into each one's field).
+            AddedAction.TimerCountdownHours, AddedAction.TimerCountdownMinutes, AddedAction.TimerCountdownSeconds -> timer?.let { t ->
+                val now = org.example.project.time.SystemAppClock.nowMillis()
+                val field = countdownFieldOf(action)!!
+                val value = countdownComponent(t, field, now)
+                state.timers.filter { it.id in ids().toSet() }.mapNotNull { target ->
+                    // A field types a magnitude on the side of zero its countdown stands: a value on the other side is not one it
+                    // can be given that way — said red.
+                    if (value != 0 && (value < 0) != TimerDomain.countdownOf(target.remainingAtMillis(now)).negative) return null
+                    if (countdownComponent(target, field, now) == value) null
+                    else StateWrite(to, AddedCommand.Raw(SchedulerIntent.SetTimerCountdownField(target.id, field, kotlin.math.abs(value), now, null)))
+                }
+            }
             // When it ends: each moved to end then, in the state it is in (the "Ends" fields' own nudge).
             AddedAction.TimerEnds -> timer?.let { t ->
                 val now = org.example.project.time.SystemAppClock.nowMillis()
@@ -8252,6 +8357,8 @@ object SearchDomain {
                     when (action) {
                             AddedAction.ChronoRun -> "a chrono is paused once it has counted time: an idle one can be started, then paused"
                             AddedAction.TimerElapsed -> "a timer that does not go below zero cannot have run longer than its run"
+                            AddedAction.TimerCountdownHours, AddedAction.TimerCountdownMinutes, AddedAction.TimerCountdownSeconds ->
+                                "a countdown field is typed on the side of zero the countdown stands: one below zero cannot be given to one above it, nor the other way round"
                             AddedAction.TimerEnds -> "a timer that does not go below zero cannot end before now"
                             else -> "this value cannot be given to them"
                         },
@@ -8495,6 +8602,12 @@ object SearchDomain {
          * ([DEEP_COPY_GROUP]) — known by this tag and its members.
          */
         val tag: String? = null,
+        /**
+         * User 2026-12-16 (*"If timer A and B suddenly share the same minute count but not timer C, and there was no group
+         * involving only timer A and B, then this group is created"*): what the elements of a group made because they share
+         * values hold ([valueGroups]) — each value's name and what it is; empty for every other group.
+         */
+        val shares: List<String> = emptyList(),
     ) {
         /**
          * What the group is known by across edits of the list — what its expansion arrow is remembered under
@@ -8518,6 +8631,7 @@ object SearchDomain {
                 return when {
                     heading != null -> heading
                     element || contents -> listOfNotNull(label, members.singleOrNull()?.name?.takeIf { it.isNotBlank() }).joinToString(": ")
+                    shares.isNotEmpty() -> (label ?: "Every element") + ": " + members.joinToString(", ") { it.name } + "  ·  the same " + shares.joinToString(", ")
                     else -> (label ?: "Every element") + "  ·  " + members.size
                 }
             }
@@ -8531,7 +8645,8 @@ object SearchDomain {
      */
     val PER_ELEMENT_ACTIONS: Set<AddedAction> =
         setOf(
-            AddedAction.QuotaProgress, AddedAction.QuotaLookTimes, AddedAction.QuotaLoops, AddedAction.TimerRun,
+            // User 2026-12-16: not a timer's run — a group of several has ONE countdown over them ([TimerCountdownMinutes]).
+            AddedAction.QuotaProgress, AddedAction.QuotaLookTimes, AddedAction.QuotaLoops,
             AddedAction.ChronoRun, AddedAction.HistoryRules, AddedAction.HistoryInformation, AddedAction.TaskPaths, AddedAction.TaskChildren,
             AddedAction.TaskCellCategories, AddedAction.TaskFulfilment, AddedAction.TaskFulfilledBy,
             AddedAction.TaskStartNow, AddedAction.TaskEdit, AddedAction.TaskGoToTree, AddedAction.TaskGoToCalendar,
@@ -9568,6 +9683,7 @@ object SearchDomain {
             AddedAction.TimerRun -> "start pause reset all elapsed ends day"
             AddedAction.TimerEnds -> "ends end would time day"
             AddedAction.TimerElapsed -> "elapsed run time"
+            AddedAction.TimerCountdownHours, AddedAction.TimerCountdownMinutes, AddedAction.TimerCountdownSeconds -> "countdown left run time"
             AddedAction.ChronoRun -> "start resume pause reset all compact expand"
             AddedAction.TimerLowestCountdown -> "timers select all start pause reset all elapsed ends day run"
             AddedAction.ChronoHighestCount -> "chronos select all start pause reset all run compact expand"
@@ -9689,12 +9805,14 @@ object SearchDomain {
             layout: Config,
             sections: List<Pair<Kind?, List<AddedAction>>>? = null,
             claudeLogs: ClaudeLogCatalog = ClaudeLogCatalog.EMPTY,
+            /** User 2026-12-16: the account the groups of elements sharing a value are read in ([valueGroups]); null: none. */
+            values: SchedulerState? = null,
         ) : this(
             added,
             layout,
             lazy {
                 val offered = sections ?: actionsFor(addedActions(layout.actionQuery, Kind.entries.toSet(), actionKindsOf(added)), added)
-                val groups = shownActionGroups(offered, added, layout, claudeLogs)
+                val groups = shownActionGroups(offered, added, layout, claudeLogs, values)
                 groups to actionListRows(groups, layout)
             },
             { it },
@@ -9843,8 +9961,10 @@ object SearchDomain {
         added: List<Result>,
         search: String,
         claudeLogs: ClaudeLogCatalog = ClaudeLogCatalog.EMPTY,
+        /** User 2026-12-16: the account the groups of shared values are read in ([valueGroups]); null: none. */
+        values: SchedulerState? = null,
     ): List<ActionGroup> {
-        val groups = actionGroups(sections, added)
+        val groups = actionGroups(sections, added, values)
         if (search.isBlank()) return groups
         fun sorted(group: ActionGroup): ActionGroup =
             group.copy(actions = sortedByActionSearch(group.actions, search), inner = group.inner.map(::sorted))
@@ -9869,9 +9989,10 @@ object SearchDomain {
         added: List<Result>,
         config: Config,
         claudeLogs: ClaudeLogCatalog = ClaudeLogCatalog.EMPTY,
+        values: SchedulerState? = null,
     ): List<ActionGroup> {
         val search = config.actionSearch
-        val groups = actionGroups(sections, added, search, claudeLogs)
+        val groups = actionGroups(sections, added, search, claudeLogs, values)
         if (config.actionSearchSortsOnly || search.isBlank()) return groups
         fun filtered(group: ActionGroup): ActionGroup? {
             if (group.contents || actionSearchRank(group.title, search) != null) return group
@@ -9910,10 +10031,69 @@ object SearchDomain {
         }
     }
 
-    fun actionGroups(sections: List<Pair<Kind?, List<AddedAction>>>, added: List<Result>): List<ActionGroup> =
-        groupedActions(sections, added).map(::withDeepCopyGroup)
+    fun actionGroups(
+        sections: List<Pair<Kind?, List<AddedAction>>>,
+        added: List<Result>,
+        /** User 2026-12-16: the account the values are read in, for the groups of shared values ([valueGroups]); null: none. */
+        values: SchedulerState? = null,
+    ): List<ActionGroup> =
+        groupedActions(sections, added, values).map(::withDeepCopyGroup)
 
-    private fun groupedActions(sections: List<Pair<Kind?, List<AddedAction>>>, added: List<Result>): List<ActionGroup> {
+    /**
+     * User 2026-12-16 (*"in the group that involves the three timers, if one of the timers has a different minute count, the
+     * minute field is empty there. If timer A and B suddenly share the same minute count but not timer C, and there was no
+     * group involving only timer A and B, then this group is created"*): **a group of the elements of a kind that share a
+     * value** the others of the kind do not — for every value of the kind ([isValueAction], a timer's countdown fields
+     * included), its elements gathered by the value they hold in [state]; each set of two or more, fewer than the kind's
+     * added elements and no group yet ([taken]), is a group, its actions those of a group of the kind ([about]), saying what
+     * they share ([ActionGroup.shares]). A value read to the second as time passes ([NO_VALUE_GROUP_ACTIONS]) makes none.
+     */
+    private fun valueGroups(
+        reached: List<Pair<Kind?, List<AddedAction>>>,
+        membersOf: (Kind?) -> List<Result>,
+        taken: MutableSet<Set<String>>,
+        state: SchedulerState,
+        about: (List<AddedAction>) -> List<AddedAction>,
+    ): List<ActionGroup> {
+        val made = LinkedHashMap<Set<String>, Pair<List<Result>, MutableList<String>>>()
+        for ((kind, actions) in reached) {
+            if (kind == null) continue
+            val members = membersOf(kind)
+            if (members.size < 3) continue
+            val kindValues = (actions + PART_ACTIONS.filter { it.section == kind })
+                .filter { isValueAction(it) && it !in PER_ELEMENT_ACTIONS && it !in NO_VALUE_GROUP_ACTIONS }.distinct()
+            for (action in kindValues) {
+                val byValue = members.groupBy { ownActionState(state, action, it) }
+                for ((value, block) in byValue) {
+                    if (value == null || value == Unit || block.size < 2 || block.size >= members.size) continue
+                    val keys = block.mapTo(LinkedHashSet(), ::keyOf)
+                    if (keys in taken && keys !in made) continue
+                    val said = action.label.replaceFirstChar { it.lowercase() } + " (" + (actionValueText(state, action, block.first()) ?: value.toString()) + ")"
+                    made.getOrPut(keys) { block to mutableListOf() }.second += said
+                }
+            }
+            taken += made.keys
+        }
+        return made.values.mapNotNull { (block, shares) ->
+            val kind = actionKindOf(block.first())
+            val actions = reached.firstOrNull { it.first == kind }?.second ?: return@mapNotNull null
+            ActionGroup(kind, block, about(actions).distinct(), tag = "value", shares = shares)
+        }
+    }
+
+    /**
+     * User 2026-12-16: **the values that make no group of the elements sharing them** ([valueGroups]), each with why: read to
+     * the second while time passes, a running countdown meets another's value for one second a minute — a group would show
+     * for that second alone.
+     */
+    val NO_VALUE_GROUP_ACTIONS: Set<AddedAction> by lazy {
+        setOf(AddedAction.TimerCountdownSeconds, AddedAction.TimerElapsed, AddedAction.TimerEnds)
+    }
+
+    /** User 2026-12-16: the value [action] holds for [row] in [state], as the groups of shared values read it ([valueGroups]). */
+    fun groupValue(state: SchedulerState, action: AddedAction, row: Result): Any? = ownActionState(state, action, row)
+
+    private fun groupedActions(sections: List<Pair<Kind?, List<AddedAction>>>, added: List<Result>, values: SchedulerState?): List<ActionGroup> {
         if (added.isEmpty()) return sections.map { (kind, actions) -> ActionGroup(kind, emptyList(), actions) }
         fun membersOf(kind: Kind?) = added.filter { kind == null || actionKindOf(it) == kind || it.kind == kind }
         // A creation row acted on as its kind ("New quota") has that kind's default configuration, nothing else of it.
@@ -9964,6 +10144,9 @@ object SearchDomain {
                 val about = first + set(actions) + bulk(actions)
                 if (about.isNotEmpty()) out += ActionGroup(kind, members, about, inner = defaults(kind, actions))
             }
+            if (values != null) out += valueGroups(reached, ::membersOf, out.mapTo(HashSet()) { g -> g.members.mapTo(HashSet(), ::keyOf) }, values) { actions ->
+                first + set(actions) + bulk(actions)
+            }
             for (element in added) {
                 val mine = reached.filter { element in membersOf(it.first) }
                 val actions =
@@ -9988,7 +10171,10 @@ object SearchDomain {
      * User 2026-12-09: **the actions that are a row of another one** — "Ends", a row of a timer's "Run" ([RunPart]): never
      * listed on their own, read and given by that row's pairs.
      */
-    val PART_ACTIONS: Set<AddedAction> = setOf(AddedAction.TimerEnds, AddedAction.TimerElapsed)
+    val PART_ACTIONS: Set<AddedAction> = setOf(
+        AddedAction.TimerEnds, AddedAction.TimerElapsed,
+        AddedAction.TimerCountdownHours, AddedAction.TimerCountdownMinutes, AddedAction.TimerCountdownSeconds,
+    )
 
     val RETIRED_ACTIONS: Set<AddedAction> =
         setOf(

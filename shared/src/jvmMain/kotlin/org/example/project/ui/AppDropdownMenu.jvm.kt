@@ -976,6 +976,7 @@ object OwnWindowContextMenuRepresentation : androidx.compose.foundation.ContextM
     ) {
         val open = state.status is androidx.compose.foundation.ContextMenuState.Status.Open
         val close = { state.status = androidx.compose.foundation.ContextMenuState.Status.Closed }
+        val rowsHere = LocalOthersRows.current(null)
         // Anomaly 2026-12-10 (*"the right-click menu in the field of the elapsed row of a timer doesn't seem to be a normal
         // window"*): it was a bare list of items. User rule 2026-11-12: every menu is a Search window of its entries
         // ([ActionMenu]) — this one too, at the pointer, closed once its entry has acted on the field.
@@ -983,7 +984,9 @@ object OwnWindowContextMenuRepresentation : androidx.compose.foundation.ContextM
             org.example.project.scheduler.domain.ContextDomain.TEXT_FIELD_MENU,
             open = open,
             onDismiss = close,
-            actions = if (!open) emptyList() else items().map { item -> MenuAction(item.label) { item.onClick(); close() } },
+            // User 2026-12-16: the rows of the value or the action the field stands in first ([LocalOthersRows]).
+            actions = if (!open) emptyList() else rowsHere.map { row -> MenuAction(row.label, id = row.id) { row.onClick(); close() } } +
+                items().map { item -> MenuAction(item.label) { item.onClick(); close() } },
             atPointer = true,
         )
     }

@@ -423,7 +423,23 @@ private fun AddedActionList(
     // User rule 2026-11-12: the bar sorts and hides nothing ([SearchDomain.Config.actionSearchSortsOnly]), else filters.
     // User 2026-12-05: made once, where "Actions of the elements added in window" reads them ([SearchDomain.ActionsSource]):
     // the section's Search window lists them through its own search, never as rows handed to it.
-    val base = SearchDomain.ActionsSource(added, config, sections, handlers.claudeLogs())
+    // User 2026-12-16 (*"If timer A and B suddenly share the same minute count but not timer C … this group is created"*):
+    // the groups of elements sharing a value read in [state] ([SearchDomain.ActionsSource]'s `values`). A running
+    // countdown's minutes change as time passes: while one of the added timers runs, the groups are read again each
+    // second (display-only, as the timer window's countdown; nothing written, nothing asked).
+    val running = state.timers.any { t -> t.running && added.any { (it as? SearchDomain.ItemResult)?.id == t.id && it.kind == SearchDomain.Kind.Timer } }
+    var second by remember { mutableStateOf(0L) }
+    LaunchedEffect(running) {
+        while (running) {
+            val now = nowMillis()
+            kotlinx.coroutines.delay(1_000L - (now % 1_000L + 1_000L) % 1_000L + 20L)
+            second = nowMillis() / 1_000L
+        }
+    }
+    @Suppress("UNUSED_EXPRESSION") second // read here: a new second recomposes the list, its groups read again
+    val base = run {
+        SearchDomain.ActionsSource(added, config, sections, handlers.claudeLogs(), values = state)
+    }
     val groups = base.groups
     val listed = SearchDomain.listedGroupIds(groups)
     val baseRows = base.baseRows
@@ -453,6 +469,8 @@ private fun AddedActionList(
     }
     // This section as its own rows' pairs see it ([ownHost], made from [editor] below): read by the editor as it draws.
     val ownHostRef = arrayOfNulls<ActionSectionHost>(1)
+    // The right-click rows of an action row, by its id: read by its controls as they draw, set once the rows are known (below).
+    val othersRef = arrayOfNulls<(String) -> List<MenuAction>>(1)
     // One action over some of its elements, as the section shows it — and what a row under an action draws ([SubRowSpec]).
     val editor: @Composable (SearchDomain.ActionListRow, List<SearchDomain.Result>, String) -> Unit = { row, members, rowId ->
         val action = row.action
@@ -475,6 +493,8 @@ private fun AddedActionList(
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalFieldCaller provides SearchDomain.fieldCallerOf(members.map(SearchDomain::keyOf)),
                 LocalRunButtonB provides runB,
+                // User 2026-12-16: every input among the row's own controls offers the row's right-click rows.
+                LocalOthersRows provides { value -> if (rowId == row.id && (value == null || value == action)) othersRef[0]?.invoke(row.id).orEmpty() else emptyList() },
             ) {
                 AddedActionEditor(
                     state, action, members, config, onConfigChange, handlers, run, nowMillis,
@@ -571,40 +591,71 @@ private fun AddedActionList(
                 // countdown and buttons, Elapsed, when it ends — each with the button (user 2026-12-10: Elapsed too — given by moving the countdown).
                 SearchDomain.AddedAction.TimerRun -> {
                     val timers = members.filter { it.kind == SearchDomain.Kind.Timer }
+                    val writes = { pairs: List<SearchDomain.StateWrite> ->
+                        pairs.forEach { w -> SearchDomain.addedIntents(state, w.to, w.command, nowMillis()).forEach(onIntent) }
+                    }
+                    // User 2026-12-16 (*"right-clicking the minute field of the countdown row … shows a row that when clicked shows
+                    // element-value pairs"*): a countdown row whose fields are each a value ([SearchDomain.countdownActionOf]) —
+                    // a field's right-click has its "every element's value" ([LocalOthersRows]); clicked, the pairs of that
+                    // field's value are listed under the row, those of [firstKeys] first; one field's at a time.
+                    @Composable
+                    fun countdownRow(rowKey: String, title: String, shownKey: String, firstKeys: List<String>, draw: @Composable () -> Unit): SubRowSpec {
+                        val field = org.example.project.scheduler.domain.TimerDomain.TimerField.entries.firstOrNull { "$shownKey|${it.name}" in shownValues }
+                        val value = field?.let(SearchDomain::countdownActionOf)
+                        val model = if (value != null) {
+                            androidx.compose.runtime.key(value) { rememberContextPairs(ownHost, row.copy(action = value), value, first = firstKeys.toSet(), write = writes) }
+                        } else null
+                        val rowsOf = { action: SearchDomain.AddedAction? ->
+                            SearchDomain.countdownFieldOf(action ?: SearchDomain.AddedAction.TimerRun)?.let { f ->
+                                val k = "$shownKey|${f.name}"
+                                val shown = k in shownValues
+                                listOf(everyValueRow(shown) {
+                                    shownValues = if (shown) shownValues - k else shownValues.filterNotTo(HashSet()) { it.startsWith("$shownKey|") } + k
+                                })
+                            }.orEmpty()
+                        }
+                        return SubRowSpec(
+                            rowKey, title,
+                            // User 2026-12-10 (*"If a row has several B buttons, for example the countdown row of a timer which
+                            // can have a resume and a reset button, the rows don't appear as children of the row, but in a
+                            // pop-up window"*): its start's and its reset's B are their right-click rows ([RunButtonB]).
+                            content = {
+                                androidx.compose.runtime.CompositionLocalProvider(
+                                    LocalRunButtonB provides { b, button ->
+                                        RunButtonB(b, ownHost, row, SearchDomain.AddedAction.TimerRun, SearchDomain.Kind.Timer, firstKeys, onIntent, nowMillis, button)
+                                    },
+                                    LocalOthersRows provides rowsOf,
+                                ) { draw() }
+                            },
+                            children = model?.let(::contextPairSpecs).orEmpty(),
+                            trailing = model?.let { m -> { NewPairButton { m.setPairs(SearchDomain.withNewPair(m.pairs)) } } },
+                            problem = model?.problem(),
+                            inlineWithRows = true,
+                        )
+                    }
                     val perTimer = timers.flatMap { timer ->
                         val tKey = SearchDomain.keyOf(timer)
                         val subject = setOf(AlarmWindowSubject((timer as SearchDomain.ItemResult).id, AlarmWindowSubject.Kind.Timer))
                         androidx.compose.runtime.key(tKey) {
                             // One row of the run; [value]: the action its pairs read and give.
                             @Composable
-                            fun part(part: RunPart, value: SearchDomain.AddedAction?): SubRowSpec = androidx.compose.runtime.key(part) {
+                            fun part(part: RunPart, value: SearchDomain.AddedAction): SubRowSpec = androidx.compose.runtime.key(part) {
                                 val shownKey = row.id + "|" + tKey + "|" + part.name
                                 val shown = shownKey in shownValues
-                                val model = if (value != null && shown) {
-                                    rememberContextPairs(ownHost, row.copy(action = value), value, first = setOf(tKey)) { writes ->
-                                        writes.forEach { w -> SearchDomain.addedIntents(state, w.to, w.command, nowMillis()).forEach(onIntent) }
-                                    }
-                                } else null
+                                val model = if (shown) rememberContextPairs(ownHost, row.copy(action = value), value, first = setOf(tKey), write = writes) else null
                                 val add = model?.let { m -> { m.setPairs(SearchDomain.withNewPair(m.pairs)) } }
                                 SubRowSpec(
                                     part.name.lowercase(), part.label,
-                                    // User 2026-12-10 (*"If a row has several B buttons, for example the countdown row of a
-                                    // timer which can have a resume and a reset button, the rows don't appear as children of
-                                    // the row, but in a pop-up window"*): the countdown's B are after its start and its reset.
+                                    // Its own field's right-click: this row's value, not the run's ([LocalOthersRows]).
                                     content = {
-                                        if (part != RunPart.Countdown) handlers.timerRunPart(subject, part)
-                                        else androidx.compose.runtime.CompositionLocalProvider(
-                                            LocalRunButtonB provides { b, button ->
-                                                RunButtonB(b, ownHost, row, SearchDomain.AddedAction.TimerRun, SearchDomain.Kind.Timer, listOf(tKey), onIntent, nowMillis, button)
-                                            },
-                                        ) { handlers.timerRunPart(subject, part) }
+                                        androidx.compose.runtime.CompositionLocalProvider(LocalOthersRows provides { listOf(everyValueRow(shown) { shownValues = if (shown) shownValues - shownKey else shownValues + shownKey }) }) {
+                                            handlers.timerRunPart(subject, part)
+                                        }
                                     },
                                     children = model?.let(::contextPairSpecs).orEmpty(),
                                     trailing = add?.let { { NewPairButton(it) } },
                                     // User 2026-12-16: "every element's value" is a row of the row's right-click menu.
-                                    menu = if (value == null) emptyList() else listOf(
-                                        everyValueRow(shown) { shownValues = if (shown) shownValues - shownKey else shownValues + shownKey },
-                                    ),
+                                    menu = listOf(everyValueRow(shown) { shownValues = if (shown) shownValues - shownKey else shownValues + shownKey }),
                                     problem = model?.problem(),
                                     inlineWithRows = true,
                                 )
@@ -612,27 +663,31 @@ private fun AddedActionList(
                             headed(
                                 timer.name, timers.size,
                                 listOf(
-                                    // Its value is its start button's, its B a pop-up beside it ([RunButtonB]), not the row's end.
-                                    part(RunPart.Countdown, null),
+                                    countdownRow("countdown", RunPart.Countdown.label, row.id + "|" + tKey + "|" + RunPart.Countdown.name, listOf(tKey)) {
+                                        handlers.timerRunPart(subject, RunPart.Countdown)
+                                    },
                                     part(RunPart.Elapsed, SearchDomain.AddedAction.TimerElapsed),
                                     part(RunPart.Ends, SearchDomain.AddedAction.TimerEnds),
                                 ),
                             )
                         }
                     }
-                    // Several: the buttons acting on every one of them, a row of their own.
-                    val all = if (timers.size < 2) emptyList() else listOf(
-                        SubRowSpec("all", "Every timer", content = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                SearchDomain.RunStep.entries.forEach { step ->
-                                    FrameButton(step.label + " all") {
-                                        SearchDomain.addedIntents(state, timers, SearchDomain.AddedCommand.TimersRun(step), nowMillis()).forEach(onIntent)
-                                    }
-                                }
-                            }
-                        }),
-                    )
-                    perTimer + all
+                    // User 2026-12-16 (*"in the group that involves the three timers, if one of the timers has a different minute
+                    // count, the minute field is empty there"*): several, ONE countdown over them all first ([GroupCountdown]) —
+                    // each field their shared value or empty, acting on them all, its start/pause and reset too.
+                    val all = if (timers.size < 2) emptyList() else {
+                        val entries = timers.mapNotNull { t -> state.timers.firstOrNull { it.id == (t as SearchDomain.ItemResult).id } }
+                        listOf(
+                            countdownRow("all", "Every timer", row.id + "|all", timers.map(SearchDomain::keyOf)) {
+                                GroupCountdown(
+                                    entries, nowMillis,
+                                    write = onIntent,
+                                    run = { command -> SearchDomain.addedIntents(state, timers, command, nowMillis()).forEach(onIntent) },
+                                )
+                            },
+                        )
+                    }
+                    all + perTimer
                 }
                 // User 2026-12-12: "Open or remove from the list" lists a row per command, each its button on it.
                 SearchDomain.AddedAction.OpenEach -> listOf(
@@ -690,6 +745,32 @@ private fun AddedActionList(
     val toggle = { id: String ->
         if (latestRowsById[id]?.sub != null) closedParts = if (id in closedParts) closedParts - id else closedParts + id
         else onConfigChange(SearchDomain.withActionGroupToggled(latestConfig, id, listed))
+    }
+    // User 2026-12-16 (*"Every input component allowing the user to directly change the value of a variable … has a right-click
+    // option"*, and the same of one triggering an action): the right-click rows of the action row [actionRowId] — "every
+    // element's value" of a value, "on other elements" of an action ([everyValueRow], [onOthersRow]). One answer: the row's
+    // menu, its controls' row's, and every input among its controls with a menu of its own ([LocalOthersRows]).
+    othersRef[0] = { actionRowId ->
+        val actionRow = baseRows.firstOrNull { it.id == actionRowId }
+        when {
+            actionRow == null -> emptyList()
+            actionRowId in valueRows -> {
+                val shown = actionRowId in shownValues && actionRow.open
+                listOf(everyValueRow(shown) {
+                    shownValues = if (shown) shownValues - actionRowId else shownValues + actionRowId
+                    // A closed row opens with them: they are listed under its controls.
+                    if (!shown && !actionRow.open) toggle(actionRowId)
+                })
+            }
+            actionRowId in selectorRows -> {
+                val shown = actionRowId in shownSelectors && actionRow.open
+                listOf(onOthersRow(shown) {
+                    shownSelectors = if (shown) shownSelectors - actionRowId else shownSelectors + actionRowId
+                    if (!shown && !actionRow.open) toggle(actionRowId)
+                })
+            }
+            else -> emptyList()
+        }
     }
     // The row menu's "collapse sub-trees": every open row under one closed at once — the configuration's in one change.
     val close = { ids: List<String> ->
@@ -821,27 +902,7 @@ private fun AddedActionList(
                 // that of the row holding its controls ([bodyRowOf]), whose input components they are about.
                 menuOf = { row ->
                     val actionRowId = if (row.sub?.body == true) row.id.removeSuffix("/body") else row.id
-                    val actionRow = baseRows.firstOrNull { it.id == actionRowId }
-                    val others = when {
-                        actionRow == null -> emptyList()
-                        actionRowId in valueRows -> {
-                            val shown = actionRowId in shownValues && actionRow.open
-                            listOf(everyValueRow(shown) {
-                                shownValues = if (shown) shownValues - actionRowId else shownValues + actionRowId
-                                // A closed row opens with them: they are listed under its controls.
-                                if (!shown && !actionRow.open) toggle(actionRowId)
-                            })
-                        }
-                        actionRowId in selectorRows -> {
-                            val shown = actionRowId in shownSelectors && actionRow.open
-                            listOf(onOthersRow(shown) {
-                                shownSelectors = if (shown) shownSelectors - actionRowId else shownSelectors + actionRowId
-                                if (!shown && !actionRow.open) toggle(actionRowId)
-                            })
-                        }
-                        else -> emptyList()
-                    }
-                    others + rowMenus[row.id].orEmpty() + subMenus[row.id].orEmpty()
+                    othersRef[0]!!(actionRowId) + rowMenus[row.id].orEmpty() + subMenus[row.id].orEmpty()
                 },
                 leadingOf = { row -> if (row.sub != null) subLeadings[row.id] else null },
                 // User 2026-12-09: a row under an action draws its own (a pair's bin); a row listing pairs, their +.
@@ -2127,6 +2188,9 @@ private fun AddedActionBlocks(
         // User 2026-12-09: "Ends", a row of "Run" ([SearchDomain.PART_ACTIONS]) — its pairs' "states" row.
         SearchDomain.AddedAction.TimerEnds -> TimerPartRows(SearchDomain.addedTimers(state, added), handlers, RunPart.Ends)
         SearchDomain.AddedAction.TimerElapsed -> TimerPartRows(SearchDomain.addedTimers(state, added), handlers, RunPart.Elapsed)
+        // User 2026-12-16: a countdown field's value over a pair's timers: their countdown, each field shared or empty.
+        SearchDomain.AddedAction.TimerCountdownHours, SearchDomain.AddedAction.TimerCountdownMinutes, SearchDomain.AddedAction.TimerCountdownSeconds ->
+            GroupCountdown(SearchDomain.addedTimers(state, added), nowMillis, write = { run(SearchDomain.AddedCommand.Raw(it)) }, run = run, buttons = false)
         // User rule 2026-10-14 (anomaly: the chrono had only three buttons where the timer has its countdown): a chrono's
         // run IS its count — the Alarms window's row, its count and its buttons, each added chrono's own.
         SearchDomain.AddedAction.ChronoRun ->

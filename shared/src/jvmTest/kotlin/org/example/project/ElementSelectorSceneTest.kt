@@ -45,6 +45,7 @@ import org.example.project.ui.LocalArrowSearches
 import org.example.project.ui.LocalEmbeddedSearch
 import org.example.project.ui.LocalFieldSearchPopupHost
 import org.example.project.ui.RunButtonWithB
+import org.example.project.ui.NudgeMenu
 import org.example.project.ui.LocalSelectorContext
 import org.example.project.ui.RunButton
 import org.example.project.ui.RunPart
@@ -237,6 +238,40 @@ class ElementSelectorSceneTest {
         assertEquals(1, red.count { "add up to 140" in it }, "said on the row, once: $red")
         val fine = shown(SchedulerReducer.reduce(s, SchedulerIntent.SetPresenceEvolutions(goals.map { it.copy(formula = "0.5") })))
         assertTrue(fine.none { "add up to" in it }, "coherent, no red: $fine")
+    }
+
+    /**
+     * User 2026-12-16 (*"right-clicking the minute field of the countdown row of a timer row in the action section of W shows a
+     * row that when clicked shows element-value pairs"*): the field's own right-click has "every element's value"; clicked,
+     * the pairs of the countdown's minutes are listed under the row, the timer's own first.
+     */
+    @Test
+    fun the_minute_field_s_right_click_lists_the_minute_pairs() {
+        val state = SchedulerState.empty().copy(
+            timers = listOf(TimerEntry(id = "t", label = "tea", remainingMillis = 60_000L), TimerEntry(id = "u", label = "eggs", remainingMillis = 4 * 60_000L)),
+        )
+        val base = SearchDomain.Config(kinds = setOf(Kind.Timer), added = listOf("Timer/t"), actionsExpanded = true)
+        val added = SearchDomain.resolve(state, listOf("Timer/t"), { emptyMap() })
+        val sections = SearchDomain.actionsFor(SearchDomain.addedActions(base.actionQuery, Kind.entries.toSet(), SearchDomain.actionKindsOf(added)), added)
+        val run = SearchDomain.actionListRows(SearchDomain.shownActionGroups(sections, added, base, org.example.project.claudelogs.ClaudeLogCatalog.EMPTY), base, expandAll = true)
+            .first { it.action == SearchDomain.AddedAction.TimerRun }
+        val written = mutableListOf<SchedulerIntent>()
+        inScene(1600, 1600, searchWindow(state, base.copy(toggledActionRows = setOf(run.id)), { written += it }) { _, part ->
+            if (part == RunPart.Countdown) {
+                NudgeMenu(true, listOf(60_000L), {}, value = SearchDomain.countdownActionOf(org.example.project.scheduler.domain.TimerDomain.TimerField.MINUTES)) {
+                    Text("minutes field")
+                }
+            } else Text("part " + part.name)
+        }) {
+            assertTrue("1 min" !in texts(), "no pairs yet: ${texts()}")
+            press(node("minutes field").boundsInWindow.center, secondary = true)
+            val menu = texts()
+            assertEquals(1, menu.count { it == "every element's value" }, "the field's value row, once: $menu")
+            click("every element's value")
+            val shown = texts()
+            assertTrue("tea" in shown && "eggs" in shown && "1 min" in shown && "4 min" in shown, "the minute pairs: $shown")
+            assertEquals(emptyList(), written.filter { it !is SchedulerIntent.SelectInWindow }, "showing them writes nothing")
+        }
     }
 
     @Test

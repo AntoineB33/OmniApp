@@ -1772,7 +1772,10 @@ suggestions before it was ever entered.
     something has B, the "on other elements" row of its right-click menu** (user 2026-12-16, *"Replace the point buttons by
     a right-click option"*: no B is ever a point or a button drawn on a row; `onOthersRow`, `RightClickRows`;
     `SearchDomain.SELECTOR_ACTIONS`, `hasElementSelector`: a command, a form adding a rule over its
-    elements, a change of their parents or categories, a duplicate, a delete — never "New", never a value): clicked, an
+    elements, a change of their parents or categories, a duplicate, a delete — and, user 2026-12-16 (*"Every input component
+    allowing the user to trigger an action … has a right-click option"*), every action that is no value
+    (`isValueAction`) unless `NO_SELECTOR_ACTIONS` names it with why ("New", one for the account, read-only…;
+    `ValueGroupsTest` fails on an action in neither)): clicked, an
     **"elements" row** is listed under it (`ElementSelectorField`, the pair's "context" field: pop-up window B, the chosen
     elements in its added elements list; **its type filter is the action's kind, its creation row first** (user 2026-12-12:
     *"only show timer elements and a timer creation element"*; `elementSelectorConfig`), every kind where the action is
@@ -1967,6 +1970,23 @@ suggestions before it was ever entered.
     the kind's creation row, which is what they read the default through) — unless that creation row is added, which
     then has its own group. A field stands once per group it is in; typing sessions are named after the elements
     they write, so two fields typed one after the other are two History Units.
+  - **Every input among an action row's controls offers the row's right-click rows** (user 2026-12-16, *"Every input
+    component allowing the user to directly change the value of a variable … has a right-click option"*): the actions
+    section gives them around the controls (`LocalOthersRows`), read by every input with a menu of its own — a field's
+    steps (`NudgeMenu`), a text field's menu (`OwnWindowContextMenuRepresentation`). **A timer's countdown fields are
+    three values** (`TimerCountdownHours/Minutes/Seconds`, `countdownActionOf`, parts of its run): each field's
+    right-click has its "every element's value", and clicked, the pairs of that field are listed under the countdown row,
+    one field's at a time; a countdown typed below zero cannot be given to one above it (red, said why).
+  - **Several timers have ONE countdown** (user 2026-12-16, *"in the group that involves the three timers, if one of the
+    timers has a different minute count, the minute field is empty there"*; `GroupCountdown`): their run is no longer
+    per element; first under "Run", each field their shared value or empty, typed or stepped on them all, its start/pause
+    and reset on them all.
+  - **Elements sharing a value make a group** (*"If timer A and B suddenly share the same minute count but not timer C,
+    and there was no group involving only timer A and B, then this group is created"*; `SearchDomain.valueGroups`,
+    `ActionGroup.shares`): of a kind with three or more added elements, each set of two or more sharing a value the
+    rest do not, unless that set is a group already, its title saying what they share. Read in the account the section
+    shows (`ActionsSource`'s `values`), again each second while one of the added timers runs (display-only); a value
+    read to the second (`NO_VALUE_GROUP_ACTIONS`) makes none.
 - **A group's title field** (user rule 2026-10-02; it was "the groups are listed by REACH, and a group has ONE title field"). A group is
   the set of added elements its actions apply to ("Every element", then one per kind); the top right section and the
   window of them all list them by how many that is, the most first (`SearchDomain.sortedByReach`, stable — ties keep

@@ -7,6 +7,22 @@ Newest first within each section.
 
 ---
 
+### Every input offers its value's or its action's row; a countdown's fields are values; groups by shared value — 2026-12-16
+
+User: *"Build items 1–3"* (of the answer to the 2026-12-16 questions).
+
+- Every input among an action row's controls offers that row's "every element's value" or "on other elements" in its
+  own right-click menu: a field's steps (`NudgeMenu`), a text field's menu (`LocalOthersRows`). A timer's countdown
+  hours, minutes and seconds are values (`TimerCountdownHours/Minutes/Seconds`, parts of its run): the minute field's
+  right-click lists the minute pairs under the countdown row.
+- Every action that is no value has "on other elements" unless `NO_SELECTOR_ACTIONS` names it with why ("Lowest
+  countdown" and "Highest count" gained it).
+- Several timers have one countdown (`GroupCountdown`, `TimerRun` no longer per element): each field their shared value
+  or empty. Of a kind with three or more added elements, those sharing a value the rest do not are a group of their own
+  (`valueGroups`, `ActionGroup.shares`), read again each second while an added timer runs (display-only).
+
+Guards: `ValueGroupsTest`, `ElementSelectorSceneTest`. No stored shape changed. Client rebuild only.
+
 ### No point button: "every element's value" and "on other elements" are right-click rows — 2026-12-16
 
 User: *"Replace the point buttons by a right-click option (a row in the right-click menu)."* The points of 2026-12-12

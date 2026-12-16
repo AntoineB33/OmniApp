@@ -224,8 +224,8 @@ object ContextDomain {
             "priority column menu" to listOf("relative priority", "priority weights"),
             "priority weight column menu" to listOf("Add column to the right", "Reset to default", "Delete column"),
             "RelativePriorityWindow" to listOf("relative to"),
-            "NudgeMenu" to listOf("on other elements", "time steps"),
-            TEXT_FIELD_MENU to listOf("Cut", "Copy", "Paste", "Select All"),
+            "NudgeMenu" to listOf("every element's value", "on other elements", "time steps"),
+            TEXT_FIELD_MENU to listOf("every element's value", "on other elements", "Cut", "Copy", "Paste", "Select All"),
             "md edit menu" to listOf("Link an existing note", "Create a child note"),
             "TreeRowMenu" to listOf("add"),
         )

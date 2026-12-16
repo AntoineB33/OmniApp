@@ -1348,7 +1348,11 @@ private fun CountdownField(
     // Anomaly 2026-12-10 (*"the right-click menu in a field of the countdown of a timer is empty"*): its own copy of the
     // time menu gave entries its context did not name ("Entries, in order": "time steps"), and the menu listed none. It is
     // THE time menu ([NudgeMenu]), in this field's own unit: one funnel, one context.
-    NudgeMenu(enabled = editable, stepsMillis = NUDGE_STEPS.map { it * field.unitMillis }, onNudge = onNudge, others = others) {
+    // User 2026-12-16: its value is this field's ([SearchDomain.countdownActionOf]): its "every element's value" row.
+    NudgeMenu(
+        enabled = editable, stepsMillis = NUDGE_STEPS.map { it * field.unitMillis }, onNudge = onNudge, others = others,
+        value = org.example.project.scheduler.domain.SearchDomain.countdownActionOf(field),
+    ) {
         BasicTextField(
             value = shownText.ifBlank { padded(0) },
             onValueChange = { text ->
@@ -1395,7 +1399,7 @@ private fun CountdownField(
 }
 
 /** A countdown field's right-click menu, top to bottom — in that field's own unit. */
-private val NUDGE_STEPS: List<Long> = listOf(10L, 5L, 1L, -1L, -5L, -10L)
+internal val NUDGE_STEPS: List<Long> = listOf(10L, 5L, 1L, -1L, -5L, -10L)
 
 /** A small outlined text button for a timer's start/pause/reset, in the window's own flat idiom. */
 @Composable

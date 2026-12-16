@@ -45,7 +45,7 @@ internal fun TimeNudgeMenu(
     /** User 2026-12-10: each step's B ([NudgeMenu]); null: none. */
     others: NudgeOthers? = null,
     field: @Composable () -> Unit,
-) = NudgeMenu(enabled, TIME_NUDGE_MINUTES.map { it * 60_000L }, { delta -> onNudge((delta / 60_000L).toInt()) }, others, field)
+) = NudgeMenu(enabled, TIME_NUDGE_MINUTES.map { it * 60_000L }, { delta -> onNudge((delta / 60_000L).toInt()) }, others, field = field)
 
 /**
  * What the right-click menu of a field that holds a LENGTH to the second ("Add to the calendar"'s end, user rule
@@ -89,9 +89,17 @@ internal fun NudgeMenu(
      * a step can be given to; null: none (a form's field, kept by its window until it saves, or one for the account).
      */
     others: NudgeOthers? = null,
+    /**
+     * User 2026-12-16: the value the field changes ([LocalOthersRows]: its "every element's value" row, before the steps);
+     * null: the value or the action of the row it stands in.
+     */
+    value: org.example.project.scheduler.domain.SearchDomain.AddedAction? = null,
     field: @Composable () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
+    // The rows the value or the action it stands in offers (user 2026-12-16); its own steps' B, where it has one, in place of
+    // the action's "on other elements": one such row in a menu.
+    val rowsHere = LocalOthersRows.current(value).filter { others == null || it.id != org.example.project.scheduler.domain.SearchDomain.ON_OTHERS_LABEL }
     // Whether B is shown, and the elements its selector holds — the field's own first.
     var shown by remember { mutableStateOf(false) }
     var keys by remember(others?.ownKeys) { mutableStateOf(others?.ownKeys.orEmpty()) }
@@ -122,7 +130,7 @@ internal fun NudgeMenu(
             // the menu's "on other elements" row, before the steps; clicked, the "elements" row under it, and every step then
             // acts on every element of that selector (user 2026-12-10). What is wrong with the selector turns B's row red, the
             // steps' parent, once; the steps then do nothing (greyed), as every red row ([RowProblem]).
-            actions = (if (others == null) emptyList() else listOfNotNull(
+            actions = rowsHere + (if (others == null) emptyList() else listOfNotNull(
                 onOthersRow(shown, keepsOpen = true, problem = problem) { shown = !shown },
                 if (!shown) null else MenuAction(
                     org.example.project.scheduler.domain.SearchDomain.SELECTOR_ROW_TITLE,
