@@ -7,6 +7,15 @@ Newest first within each section.
 
 ---
 
+### A window's header holds no ▾; every window's header can be hidden — 2026-12-16
+
+- User 2026-12-16 (`docs/general.md`: the header is not a row; the search configuration button opens the configuration of
+  the window of its row): the ▾ the object windows (priority weights, relative priority, task edit, category edit, deep
+  copy) and the "priority weights of" pop-up drew in their header is gone (`LocalWindowConfigurationControl` removed);
+  each keeps one search configuration window, its search bar's. `NoConfigurationArrowInHeaderTest`.
+- *"Every window has a header top, shown or hidden"*: a framed window's ([AppWindowFrame]) rows are the window, so their
+  background menu's "Hide the header" hides the frame's (`LocalFrameHeadRemoved`); before, it did nothing there.
+
 ### A right-click's menu at its point; a caller always in a row — 2026-12-16
 
 - `docs/general.md` § *caller* (its point and no-room clauses): every right-click's menu opens at the pointer, placed by

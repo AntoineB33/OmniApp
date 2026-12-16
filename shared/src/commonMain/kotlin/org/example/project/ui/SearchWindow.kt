@@ -585,6 +585,8 @@ fun SearchWindow(
      * no focus on appearing. Which parts it shows is [splits]' word, as for any Search window.
      */
     embedded: Boolean = false,
+    /** The rows of a framed window ([AppWindowFrame]): its header is the frame's, shown or hidden by "Header" ([LocalFrameHeadRemoved]). */
+    headDrawnByFrame: Boolean = false,
     /**
      * User 2026-12-12: an [embedded] one that a caller made appear (a drop-down, a right-click menu, a ▾), not a section of
      * a window: its bar opens in edit mode too, while its configuration says so ([SearchDomain.Config.barInEditMode]).
@@ -2983,7 +2985,7 @@ fun SearchWindow(
     } else if (frame == null) {
         Column(modifier.then(placed)) {
             // User rule 2026-11-11: shown by its background menu, the head of a Search window drawn in no frame.
-            if (!headerRemoved) SearchPopupHead(SearchDomain.windowTitle(config), onClose = picker?.onCancel ?: onDismiss, window = popupWindow)
+            if (!headerRemoved && !headDrawnByFrame) SearchPopupHead(SearchDomain.windowTitle(config), onClose = picker?.onCancel ?: onDismiss, window = popupWindow)
             // The Search windows inside it (its sections, a field's) are not this pop-up.
             androidx.compose.runtime.CompositionLocalProvider(LocalSearchPopupWindow provides null) { windowContent() }
         }
@@ -3476,11 +3478,18 @@ internal fun OptionSearchList(
         // caller is the same — this drop-down of the window it opens over, kept by its id ([rememberKeptParts]); that window
         // closed, they are forgotten with it (`App`'s close of a window, a field's window opened again).
         // Not where it was scrolled: a menu opens on its first entries, whatever it lists this time.
-        var splits by rememberKeptParts(listId, EMBEDDED_SEARCH_SPLITS) { it.copy(scrolls = emptyList()) }
+        // docs/general.md (*"Every window has a header top, shown or hidden"*): the rows of a framed window ([AppWindowFrame])
+        // are that window: its "Header" shows or hides the frame's header, shown at first. A drop-down has none.
+        val frameHead = LocalFrameHeadRemoved.current
+        var splits by rememberKeptParts(listId, if (frameHead != null) EMBEDDED_SEARCH_SPLITS.copy(headerRemoved = false) else EMBEDDED_SEARCH_SPLITS) { it.copy(scrolls = emptyList()) }
+        val headRemoved = splits.headerRemoved
+        if (frameHead != null) androidx.compose.runtime.SideEffect { frameHead.value = headRemoved }
         // No account is searched: the options are the rows.
         val nothing = remember { SchedulerState.empty() }
         RegisterEmbeddedSearch(listId, name, config, open = true, saved = false, set = setConfig, parts = splits)
-        SearchWindow(
+        // Its rows hold no frame of theirs: a list in a row is no window's rows ([LocalFrameHeadRemoved]).
+        androidx.compose.runtime.CompositionLocalProvider(LocalFrameHeadRemoved provides null) { SearchWindow(
+            headDrawnByFrame = frameHead != null,
             state = nothing,
             openers = OPTION_OPENERS,
             onStartTaskNow = {},
@@ -3500,7 +3509,7 @@ internal fun OptionSearchList(
             onDrop = options.onDrop?.let { drop -> { row -> (row as? SearchDomain.ItemResult)?.id?.let(drop) } },
             canDrop = { row -> (row as? SearchDomain.ItemResult)?.id?.let { it != SearchDomain.SELECT_ALL_OPTION && options.canDrop(it) } == true },
             modifier = modifier,
-        )
+        ) }
         }
 }
 
@@ -3759,29 +3768,9 @@ internal fun rememberTemplateWeightsPopups(
             draw = { cellId ->
                 val listId = latest.cells[cellId]?.parentListId
                 if (listId != null) {
-                    val taskId = latest.cells[cellId]?.taskId
-                    val opened =
-                        remember(cellId, taskId) {
-                            taskId?.let { SearchDomain.elementSearchConfig(SearchDomain.Kind.Task, it.value) }
-                                ?: SearchDomain.Config()
-                        }
                     val id = embeddedSearchId("priority weights of:" + cellId.value)
-                    val config = rememberInsideConfig(id, opened)
-                    CompositionLocalProvider(
-                        LocalArrowOwner provides id,
-                        LocalWindowConfigurationControl provides {
-                            ConfigurationTreeArrow(
-                                state = latest,
-                                config = config.value,
-                                openedConfig = opened,
-                                onConfigChange = { config.value = it },
-                                nowMillis = latestNowMillis,
-                                windows = latestWindows(),
-                                claudeLogs = latestClaudeLogs(),
-                                onPickOnCalendar = latestPickOnCalendar({ config.value }, { config.value = it }),
-                            )
-                        },
-                    ) {
+                    // User 2026-12-16: its one configuration is its search bar's, no second ▾ (docs/general.md).
+                    CompositionLocalProvider(LocalArrowOwner provides id) {
                         org.example.project.scheduler.ui.PriorityWeightWindow(
                             state = latest,
                             listId = listId,

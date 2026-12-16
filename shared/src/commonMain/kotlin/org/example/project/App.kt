@@ -3401,18 +3401,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 org.example.project.ui.LocalArrowSearches provides arrowSearches,
                 org.example.project.ui.LocalArrowOwner provides id,
                 org.example.project.ui.LocalArrowRoot provides id,
-                org.example.project.ui.LocalWindowConfigurationControl provides {
-                    org.example.project.ui.ConfigurationTreeArrow(
-                        state = state,
-                        config = config,
-                        openedConfig = opened,
-                        onConfigChange = { setSearchConfig(id, it) },
-                        nowMillis = clock::nowMillis,
-                        windows = searchWindowEntries(),
-                        claudeLogs = claudeLogs,
-                        onPickOnCalendar = onPickOnCalendar,
-                    )
-                },
                 content = content,
             )
         }

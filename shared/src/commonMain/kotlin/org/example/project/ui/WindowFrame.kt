@@ -1490,9 +1490,6 @@ interface WindowChromeMemory {
 
 val LocalWindowChromeMemory = staticCompositionLocalOf<WindowChromeMemory?> { null }
 
-/** A window's own search-configuration button, supplied by its owner. */
-val LocalWindowConfigurationControl = staticCompositionLocalOf<(@Composable () -> Unit)?> { null }
-
 /**
  * Where something drawn over every window stands, in ROOT coordinates — the lateral menu's collapse toggle. A
  * window head that runs under it moves its title out from under it ([WindowHead]), live, as the window is moved
@@ -1558,13 +1555,23 @@ fun AppWindowFrame(
     colorKind: String? = null,
     contentModifier: Modifier = Modifier,
     rows: List<WindowRow>,
-) = AppWindowFrameContent(
-    title = title, state = state, onClose = onClose, sizeContext = sizeContext, modifier = modifier, onRaise = onRaise,
-    onGeometryChange = onGeometryChange, claimsKeyboard = claimsKeyboard, keyboardFocus = keyboardFocus, canMinimize = canMinimize,
-    headTrailing = headTrailing, headMenu = headMenu, colorKind = colorKind,
 ) {
-    WindowRows(sizeContext, rows, onClose, Modifier.weight(1f).fillMaxWidth().then(contentModifier))
+    // docs/general.md: *"Every window has a header top, shown or hidden"* — hidden by its rows' Search window's own
+    // background menu ("Header"), which is this window's: the frame draws the header that Search window takes off.
+    val headRemoved = androidx.compose.runtime.remember(state.id) { androidx.compose.runtime.mutableStateOf(false) }
+    AppWindowFrameContent(
+        title = title, state = state, onClose = onClose, sizeContext = sizeContext, modifier = modifier, onRaise = onRaise,
+        onGeometryChange = onGeometryChange, claimsKeyboard = claimsKeyboard, keyboardFocus = keyboardFocus, canMinimize = canMinimize,
+        headTrailing = headTrailing, headMenu = headMenu, colorKind = colorKind, showHead = !headRemoved.value,
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalFrameHeadRemoved provides headRemoved) {
+            WindowRows(sizeContext, rows, onClose, Modifier.weight(1f).fillMaxWidth().then(contentModifier))
+        }
+    }
 }
+
+/** The header of the [AppWindowFrame] a Search window draws the rows of — taken off by that Search window's "Header". */
+internal val LocalFrameHeadRemoved = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.MutableState<Boolean>?> { null }
 
 /**
  * The frame around free [content]: **a Search window's own frame alone** ([SearchWindow], whose content is its sections of
@@ -1611,7 +1618,6 @@ internal fun AppWindowFrameContent(
 ) {
     val host = LocalWindowFrameHost.current
     val density = LocalDensity.current
-    val windowConfigurationControl = LocalWindowConfigurationControl.current
     // A copy closes, moves and raises ITSELF — the caller's wiring is the original's ([WindowInstance.copy]).
     val instance = LocalWindowInstance.current
     val copy = instance?.copy
@@ -1775,10 +1781,7 @@ internal fun AppWindowFrameContent(
                     windowId = state.id,
                     canMinimize = canMinimize,
                     onHeadHeight = { headHeight[0] = it },
-                    headTrailing = {
-                        windowConfigurationControl?.invoke()
-                        headTrailing()
-                    },
+                    headTrailing = headTrailing,
                 )
             } },
         ) {
