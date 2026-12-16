@@ -246,7 +246,12 @@ internal fun ConfigurationTreeArrow(
             if (at != null) detach.detach(owner, at, how, name)
         }
     }
-    Box {
+    // docs/general.md § caller: the row the ▾ stands in (its parent layout: the bar, the row) — what its tree sticks to.
+    val arrowRow = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
+    val arrowRows = remember { CallerRows() }
+    Box(Modifier.onGloballyPositioned { c ->
+        c.parentLayoutCoordinates?.boundsInWindow()?.let { arrowRow[0] = it; arrowRows.put(arrowRows, it, 0) }
+    }) {
         Text(
             "▾",
             style = MaterialTheme.typography.titleMedium,
@@ -278,10 +283,9 @@ internal fun ConfigurationTreeArrow(
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         )
         androidx.compose.runtime.CompositionLocalProvider(
-            // User rule 2026-11-16 (*"Yes, next to the ▾"*): the tree hangs next to its arrow, even over the list the arrow
-            // stands in — opened by a hover, it must be reachable by the pointer crossing straight onto it. Placed off
-            // the list ([LocalCallerList]) it stood across the whole list from the arrow, and closed before it was reached.
-            LocalCallerList provides null,
+            // docs/general.md § caller (2026-12-16): stuck to the row the ▾ stands in, never over it ([popupFit]).
+            LocalCallerList provides { arrowRow[0] },
+            LocalCallerRows provides arrowRows,
             // User rule 2026-11-19: a ▾ at the right of a window that appears opens its tree further right, away from the caller.
             LocalMenuSides provides if (LocalPopupFarSide.current == FarSide.Right) arrowTreeSides(FarSide.Right) else LocalMenuSides.current,
             LocalMenuHover provides hover,
@@ -573,6 +577,9 @@ private fun TreeColumn(
     val kindShown = nodes.any { it is SearchDomain.ConfigurationOther }
     val kindWidth = rememberKindSectionWidth(remember(nodes) { nodes.map(SearchDomain::configurationRowOf) })
     val rows = LocalTreeRowsOf.current
+    val columnRows = remember { CallerRows() }
+    // docs/general.md § caller: its rows say where they are and at what level, for the pop-ups their callers open.
+    androidx.compose.runtime.CompositionLocalProvider(LocalCallerRows provides columnRows) {
     Column(
         Modifier
             .reportsHover(LocalMenuHover.current)
@@ -661,7 +668,9 @@ private fun TreeColumn(
                         if (revealing) {
                             androidx.compose.runtime.CompositionLocalProvider(
                                 LocalMenuSides provides MenuSide.SUBMENU,
-                                LocalCallerList provides if (onArrow) null else { { columnBounds[0] } },
+                                // docs/general.md § caller (2026-12-16): its arrow too sticks it to the row, never over it.
+                                LocalCallerList provides { columnBounds[0] },
+                                LocalCallerRows provides columnRows,
                                 LocalMenuHover provides branch,
                                 LocalPopupOpener provides rowOpener,
                                 // The arrow in this pop-up's bar opens a tree standing at this category.
@@ -769,6 +778,7 @@ private fun TreeColumn(
             }
         }
         }
+    }
     }
 }
 

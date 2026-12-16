@@ -79,17 +79,21 @@ internal fun cellEditPopupBounds(anchor: Rect, popup: IntSize, room: IntSize): a
 }
 
 /**
- * User rule 2026-11-16: **where a field's window stands** ([FieldSearchPopup]) — *"When a row makes a window appear, it
- * must never hide the list of rows the caller is in. The positions below and above are only possible when it doesn't
- * hide."* The pop-ups' one placing ([menuFit], [MenuSide.POPUP]) off the [list] the field is a row of, inside the app's
- * content area ([room]), stuck to the field: made smaller where it holds whole nowhere.
+ * **Where a field's window stands** ([FieldSearchPopup]): the pop-ups' one placing ([popupFit], user rule 2026-12-16),
+ * stuck to the row of the field as the [list] it is a row of shows it, inside the app's content area ([room]).
  */
-internal fun fieldPopupBounds(anchor: Rect, list: Rect?, popup: IntSize, room: IntSize): androidx.compose.ui.unit.IntRect {
+internal fun fieldPopupBounds(
+    anchor: Rect,
+    list: Rect?,
+    popup: IntSize,
+    room: IntSize,
+    rows: List<LeveledRow> = emptyList(),
+): androidx.compose.ui.unit.IntRect {
     fun Rect.int() = androidx.compose.ui.unit.IntRect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
     val area = androidx.compose.ui.unit.IntRect(0, 0, room.width, room.height)
     // User rule 2026-11-27 (*"Make sure the window appears only stuck to the caller"*): the pop-ups' one placing and sizing,
-    // [menuFit] — the spot pushed back into the room afterwards used to leave the field.
-    val fit = menuFit(anchor.int(), popup, area, MenuSide.POPUP, list?.int())
+    // [popupFit] since 2026-12-16 — the spot pushed back into the room afterwards used to leave the field.
+    val fit = popupFit(anchor.int(), popup, area, list?.int(), rows)
     return androidx.compose.ui.unit.IntRect(fit.at.x, fit.at.y, fit.at.x + fit.size.width, fit.at.y + fit.size.height)
 }
 
@@ -339,6 +343,8 @@ internal class FieldSearchPopupRequest(
     val enclosing: List<OutsidePressEditor> = emptyList(),
     /** The list of rows the field is in ([LocalCallerList]), which its window must not hide (user rule 2026-11-16). */
     val list: () -> Rect? = { null },
+    /** The rows of [list], each with its level ([LocalCallerRows]): which is the field's row, which are of its level. */
+    val rows: CallerRows? = null,
 )
 
 /**
@@ -547,6 +553,7 @@ internal fun PopupSearchField(
             locals = locals,
             enclosing = LocalEnclosingEdits.current,
             list = callerList ?: { null },
+            rows = LocalCallerRows.current,
         )
     val owner = remember { Any() }
     SideEffect { host.publish(owner, request) }
@@ -656,6 +663,7 @@ private fun FieldSearchPopup(
             fieldPopupBounds(
                 it.translate(-origin), request.list()?.translate(-origin), IntSize(width, height),
                 IntSize(constraints.maxWidth, constraints.maxHeight),
+                request.rows?.shown { r -> r.translate(-origin).let { androidx.compose.ui.unit.IntRect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) } }.orEmpty(),
             )
         }
         val placeable = measurables.single().measure(Constraints.fixed(bounds?.width ?: width, bounds?.height ?: height))

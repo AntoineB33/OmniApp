@@ -497,6 +497,32 @@ means.
     `menuSpot`'s fallback, pushed back onto the screen off its caller; a right-click's menu was placed by `menuSpot` alone,
     and a field's window was pushed into the room after placing. A right-click's menu keeps its own size wherever a side
     of its caller holds it.
+  - **A CALLER's pop-up: stuck to the caller's row, by the order of `docs/general.md` § *caller*** (user rule 2026-12-16:
+    *"the pop-up window must be sticking to the row of the caller without overlapping it, but, in this order of priority:
+    as close as possible to the caller, hiding as little as possible the other rows at the same level as the caller's row
+    in the same rows list, and if it hides them, it must hide as much as possible on the right, as far away as possible
+    from the bottom right, where the pop-up window has to reduce its size as little as possible."*; `popupFit`,
+    `callerRowOf`, `CallerRows`, `menuPlacement`'s `fromCaller`, `fieldPopupBounds`, `MenuPlacementTest`). **This
+    supersedes, for every pop-up a field, a button or an arrow opens, the three bullets above** (hide the fewest rows,
+    shrink rather than hide, the sides' order) and the ▾'s and a hover arrow's "against the arrow, even over the list":
+    those now describe a right-click's menu alone (`menuFit`).
+    - **The row of the caller** is a row as its list shows it: every row of a Search window's result list (an item row
+      at its depth, a task row at 0) and of a configurations tree column says where it is and at what level
+      (`Modifier.callerRow`, into the list's `CallerRows`, given with `LocalCallerList` as `LocalCallerRows`); the
+      caller's row is the smallest holding the caller's middle, at the list's width. A ▾ is in the row of its parent layout
+      (the bar, the row). Where no row is known: the caller's height across the list; outside a list, the caller itself.
+    - The pop-up stands against one of the row's four sides, touching it, never over it, as large as the room on that
+      side lets it be (smaller only where the room makes it). Of every such spot: **nearest the caller** (the gap between
+      the two rectangles); then **hiding the least of the other rows of the caller's level** (the same depth in the same
+      list; the whole list where its rows are not known) — and over them, **slid as far right** as it stays across the
+      caller; then **its bottom-right corner furthest from the room's**; then **made the least smaller**. Ties: left,
+      above, right, below.
+    - So a field in the middle of a wide row has its window just above or below it, not off the list's edge, even made
+      smaller: the "list of parents" field near the top of a 900 px scene opens a window 211 px tall above it rather than
+      440 px tall 34 px below it (`ParentsActionTest`).
+    - A field's drop-down keeps the list it stands in (`FieldDropdownMenuContext`): the field is still its caller, the
+      list only says which row is the field's.
+    - Placed once as it opens; `keepsSpot`, `reStuck` and "then never moves" below hold it against the caller's row.
   - **In the Search window a ROW's right-click menu opens AT THE POINTER** (user rule 2026-10-13: *"for the
     elements in the result list of the Search window, the menu still appears at the left of the element instead of
     the mouse position"*; `AppDropdownMenu`'s `atPointer`, `LocalRowMenusAtPointer`, provided by `SearchWindow`).

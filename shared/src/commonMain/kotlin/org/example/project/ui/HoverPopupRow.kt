@@ -25,8 +25,8 @@ internal fun WithHoverPopup(popup: (@Composable () -> Unit)?, keptId: String? = 
  * over. The caller is the arrow, so be careful that the opened window always appears sticking to the caller."* — **what a
  * row hands its [HoverPopupArrow]**: the arrow, not the row, is what a hover opens the pop-up from ([onHover]), what the
  * pop-up's hover branch counts as its caller ([branch]), and what the pop-up hangs from: [popup] is composed inside the
- * arrow, so the desktop's menu takes the arrow as its anchor, and with no list of the caller's ([LocalCallerList] null,
- * as the ▾'s tree) it is placed against the arrow itself ([menuFit]: always stuck to it).
+ * arrow, so the desktop's menu takes the arrow as its anchor. Since 2026-12-16 (docs/general.md, caller) it keeps the
+ * list and rows the arrow stands in ([LocalCallerRows]), and is placed against the arrow's ROW, never over it ([popupFit]).
  */
 internal class HoverPopupCaller(
     val branch: MenuHoverTracker,
@@ -109,6 +109,7 @@ internal fun HoverPopupRow(
 ) {
     // The list of rows the row is in (the menu's result list gives it), which a pop-up hung from the row must not hide.
     val callerList = LocalCallerList.current
+    val callerRows = LocalCallerRows.current
     var open by remember { mutableStateOf(false) }
     val around = LocalMenuHover.current
     val branch = rememberMenuHoverTracker(parent = around) { open = false }
@@ -140,8 +141,10 @@ internal fun HoverPopupRow(
         if (open) {
             androidx.compose.runtime.CompositionLocalProvider(
                 LocalMenuSides provides MenuSide.SUBMENU,
-                // The arrow is the caller: the pop-up stands against IT, even over the list (as the ▾'s tree).
-                LocalCallerList provides if (fromArrow) null else callerList,
+                // The arrow is the caller; docs/general.md § caller (2026-12-16): the pop-up sticks to the arrow's ROW, never
+                // over it ([popupFit]) — the list and its rows say which row that is.
+                LocalCallerList provides callerList,
+                LocalCallerRows provides callerRows,
                 LocalMenuHover provides branch,
                 LocalPopupOpener provides opener,
                 LocalArrowOwner provides (keptId ?: LocalArrowOwner.current),

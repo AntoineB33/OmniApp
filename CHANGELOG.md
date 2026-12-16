@@ -7,6 +7,27 @@ Newest first within each section.
 
 ---
 
+### A caller's pop-up: on its row, by the order of general.md — 2026-12-16
+
+User (`docs/general.md` § *caller*, rewritten twice the same day): *"the pop-up window must be sticking to the row of the
+caller without overlapping it, but, in this order of priority: as close as possible to the caller, hiding as little as
+possible the other rows at the same level as the caller's row in the same rows list, and if it hides them, it must hide as
+much as possible on the right, as far away as possible from the bottom right, where the pop-up window has to reduce its
+size as little as possible."* Every pop-up a field, a button or an arrow opens (not a right-click's menu) is placed by
+`popupFit`, against one of the four sides of its caller's row, by that order.
+
+- The rows of a Search window's result list and of a configurations tree column now say where they are and at what level
+  (`Modifier.callerRow` into `CallerRows`, `LocalCallerRows`): the caller's row is the real row, the rows it must hide
+  the least are those of its level. A ▾ sticks to the row it stands in; a hover arrow's pop-up and a field's drop-down
+  keep the list they stand in, to know their row.
+- A field in the middle of a wide row has its window above or below it, no longer off the list's edge, and made smaller
+  rather than stand further: "list of parents" near the top opens 211 px tall above its field.
+- Taken back: 2026-11-21's "even if it means reducing the size" and the sides' order for these pop-ups, and the ▾'s and the
+  hover arrow's "against the arrow, even over the list". Right-click menus keep `menuFit`.
+
+Guards: `MenuPlacementTest.a_callers_pop_up_*`; `ParentsActionTest`, `CheckBoxDropDownRenderTest` follow the new places.
+Client rebuild only.
+
 ### Every red row is one mechanism — 2026-12-12
 
 User: *"Is the red warning mechanism … the same code used everywhere, simply the logic of finding out if there is an error

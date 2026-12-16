@@ -1872,7 +1872,8 @@ fun SearchWindow(
             val resultListBounds = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
             // The task rows' one sideways scroll ("Row layout", user rule 2026-11-22), its bar drawn under the list.
             val sharedRowScroll = rememberScrollState()
-            androidx.compose.runtime.CompositionLocalProvider(LocalCallerList provides { resultListBounds[0] }) {
+            val callerRows = remember { CallerRows() }
+            androidx.compose.runtime.CompositionLocalProvider(LocalCallerList provides { resultListBounds[0] }, LocalCallerRows provides callerRows) {
             Box(
                 Modifier.fillMaxWidth().weight(1f)
                     .then(if (menuList != null) Modifier else Modifier.keepsWidthAbove(COMPACT_SECTION_MIN_WIDTH, listCut))
@@ -4386,8 +4387,8 @@ internal fun FieldDropdownMenuContext(rightClick: Boolean = false, content: @Com
         return
     }
     androidx.compose.runtime.CompositionLocalProvider(
-        // A field drop-down is anchored to its field, not the result list containing it.
-        LocalCallerList provides null,
+        // A field drop-down is anchored to its field, its caller; the list it stands in only says which row is the field's
+        // (docs/general.md § caller, [popupFit]), so it is kept.
         LocalMenuSides provides MenuSide.POPUP,
         content = content,
     )
@@ -4762,7 +4763,7 @@ private fun SearchTaskRow(
         }
 
     Column(Modifier.fillMaxWidth()) {
-        Box(if (layout != null) Modifier.fillMaxWidth().horizontalScroll(layout.scroll) else Modifier) {
+        Box((if (layout != null) Modifier.fillMaxWidth().horizontalScroll(layout.scroll) else Modifier).callerRow(0)) {
         // The cell IS the row: it takes the list's row height itself (no slot around it, whose bare band
         // above and below showed as a white gap between two task rows). Its minimum time and categories are only as
         // wide as what they show ([LocalTightRowColumns]): the path has what they leave. The sub-tree under it is
@@ -5431,7 +5432,7 @@ internal fun ItemResultRow(
         // the indent stands outside the row's background and selection outline, as a task cell's does.
         // Anomaly 2026-11-19: the guide-lines of the levels it hangs from, as a tree cell has ([nestingGuideLines]).
         modifier = Modifier.nestingGuideLines(depth, NESTING_STEP, itemArrowCenter(item.kind, kindWidth))
-            .padding(start = NESTING_STEP * depth).listPart(ListPart.Row).then(resultRowModifier(selected, inSelection))
+            .padding(start = NESTING_STEP * depth).listPart(ListPart.Row).callerRow(depth).then(resultRowModifier(selected, inSelection))
             .then(if (outlined) Modifier.addedOutline() else Modifier)
             .redRow(problem)
             // A red row that can do nothing is red, not greyed: what it says is to be read.

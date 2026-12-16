@@ -3,6 +3,9 @@ package org.example.project.ui
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.composed
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 
 /**
  * **Where a menu of [size] opens beside what it is about, [anchor]** (a field, a row, or the point of a right-click),
@@ -137,6 +140,161 @@ internal fun menuFit(
         ?.let { return it }
     shrunk(overRows = true, IntSize(1, 1)).maxByOrNull { it.area() }?.let { return it }
     return MenuFit(spot, size)
+}
+
+/** A row of a caller's list as it is shown ([CallerRows]): its bounds and its level (0 at the top, 1 under an open row…). */
+internal data class LeveledRow(val rect: IntRect, val depth: Int)
+
+/**
+ * `docs/general.md` § *caller*: **the row of the caller** — of the [rows] its [list] shows, the smallest holding the
+ * caller's middle, at the list's width (a row is laid wider than the list that shows it, [shownRow]) and never shorter
+ * than the caller; the caller's own height across the list where no row is known; the caller itself outside a list.
+ */
+internal fun callerRowOf(anchor: IntRect, list: IntRect?, rows: List<LeveledRow> = emptyList()): IntRect {
+    if (list == null) return anchor
+    val own = ownRowOf(anchor, rows) ?: return shownRow(anchor, list)
+    return IntRect(list.left, minOf(own.rect.top, anchor.top), list.right, maxOf(own.rect.bottom, anchor.bottom))
+}
+
+private fun ownRowOf(anchor: IntRect, rows: List<LeveledRow>): LeveledRow? {
+    val cx = (anchor.left + anchor.right) / 2
+    val cy = (anchor.top + anchor.bottom) / 2
+    return rows
+        .filter { cx >= it.rect.left && cx <= it.rect.right && cy >= it.rect.top && cy <= it.rect.bottom }
+        .minByOrNull { it.rect.width.toLong() * it.rect.height }
+}
+
+/**
+ * User rule 2026-12-16 (`docs/general.md` § *caller*): *"When a caller opens a pop-up window, the pop-up window must be
+ * sticking to the row of the caller without overlapping it, but, in this order of priority: as close as possible to the
+ * caller, hiding as little as possible the other rows at the same level as the caller's row in the same rows list, and if
+ * it hides them, it must hide as much as possible on the right, as far away as possible from the bottom right, where the
+ * pop-up window has to reduce its size as little as possible."* **Where a pop-up a caller (a field, a button, an arrow)
+ * opens stands, and at what size** — not a right-click's menu, which keeps [menuFit].
+ *
+ * The row of the caller is [callerRowOf]. The pop-up stands against one of the row's four sides, touching it and never
+ * over it, as large as the room on that side lets it be (never larger than [size]: it is made smaller only where the room
+ * makes it). Along a side it covers the caller where it can. Of every such spot, in this order:
+ *  1. the nearest the caller (the gap between the two rectangles);
+ *  2. the one hiding the least of the other rows of the caller's level ([rows] of the same depth; the whole [list] where
+ *     its rows are not known) — and of a spot over them, the one sliding furthest right;
+ *  3. the one whose bottom-right corner is furthest from the room's bottom-right corner (up, then left);
+ *  4. the one it is made the least smaller on.
+ * Only a row with no room on any side (it fills the app) leaves the pop-up at [menuFit]'s answer.
+ */
+internal fun popupFit(
+    anchor: IntRect,
+    size: IntSize,
+    area: IntRect,
+    list: IntRect? = null,
+    rows: List<LeveledRow> = emptyList(),
+): MenuFit {
+    val row = callerRowOf(anchor, list, rows)
+    // The other rows of the caller's level, as the list shows them; the whole list where its rows are not known.
+    val own = if (list == null) null else ownRowOf(anchor, rows)
+    val others: List<IntRect> =
+        when {
+            list == null -> emptyList()
+            own == null -> listOf(list)
+            else -> rows.filter { it !== own && it.depth == own.depth }.mapNotNull { r ->
+                val top = maxOf(r.rect.top, list.top)
+                val bottom = minOf(r.rect.bottom, list.bottom)
+                val left = maxOf(r.rect.left, list.left)
+                val right = minOf(r.rect.right, list.right)
+                if (bottom > top && right > left) IntRect(left, top, right, bottom) else null
+            }
+        }
+    fun hiddenOf(r: IntRect): Long = others.sumOf { o ->
+        val w = minOf(r.right, o.right) - maxOf(r.left, o.left)
+        val h = minOf(r.bottom, o.bottom) - maxOf(r.top, o.top)
+        if (w <= 0 || h <= 0) 0L else w.toLong() * h
+    }
+    // Along an axis: the starts of a span of [length] that touches the row [rs, re), stays in the room [lo, hi), and covers
+    // the caller [cs, ce) where it can (else lies inside it) — the least and the greatest. Null where it cannot both touch
+    // the row and stay in the room.
+    fun along(length: Int, cs: Int, ce: Int, rs: Int, re: Int, lo: Int, hi: Int): IntRange? {
+        val roomLo = maxOf(lo, rs - length + 1)
+        val roomHi = minOf(hi - length, re - 1)
+        if (roomLo > roomHi) return null
+        val acrossLo = minOf(ce - length, cs)
+        val acrossHi = maxOf(ce - length, cs)
+        return when {
+            acrossHi < roomLo -> roomLo..roomLo
+            acrossLo > roomHi -> roomHi..roomHi
+            else -> maxOf(acrossLo, roomLo)..minOf(acrossHi, roomHi)
+        }
+    }
+    fun gap(a: Int, b: Int, c: Int, d: Int): Long = maxOf(0, maxOf(a, c) - minOf(b, d)).toLong()
+    data class Candidate(val fit: MenuFit, val near: Long, val hidden: Long, val rightward: Int, val farFromCorner: Long, val lost: Long)
+    val wanted = size.width.toLong() * size.height
+    val candidates = listOf(MenuSide.Left, MenuSide.Above, MenuSide.Right, MenuSide.Below).flatMap { side ->
+        val horizontal = side == MenuSide.Left || side == MenuSide.Right
+        val w = minOf(size.width, when (side) {
+            MenuSide.Left -> row.left - area.left
+            MenuSide.Right -> area.right - row.right
+            else -> area.width
+        })
+        val h = minOf(size.height, when (side) {
+            MenuSide.Above -> row.top - area.top
+            MenuSide.Below -> area.bottom - row.bottom
+            else -> area.height
+        })
+        if (w <= 0 || h <= 0) return@flatMap emptyList()
+        val spots: List<IntOffset> = if (horizontal) {
+            val ys = along(h, anchor.top, anchor.bottom, row.top, row.bottom, area.top, area.bottom) ?: return@flatMap emptyList()
+            val x = if (side == MenuSide.Left) row.left - w else row.right
+            // Up first (away from the bottom right); off the list's side it hides none of its rows.
+            listOf(IntOffset(x, ys.first))
+        } else {
+            val xs = along(w, anchor.left, anchor.right, row.left, row.right, area.left, area.right) ?: return@flatMap emptyList()
+            val y = if (side == MenuSide.Above) row.top - h else row.bottom
+            // The rows it hides change with its slide only at its two ends (each row's overlap is concave in it).
+            listOf(IntOffset(xs.first, y), IntOffset(xs.last, y)).distinct()
+        }
+        spots.map { at ->
+            val r = IntRect(at.x, at.y, at.x + w, at.y + h)
+            val dx = gap(r.left, r.right, anchor.left, anchor.right)
+            val dy = gap(r.top, r.bottom, anchor.top, anchor.bottom)
+            val cx = (area.right - r.right).toLong()
+            val cy = (area.bottom - r.bottom).toLong()
+            val hidden = hiddenOf(r)
+            // Hiding rows, it hides them on the right: the spot slid right first. Hiding none, nothing pulls it right.
+            Candidate(MenuFit(at, IntSize(w, h)), dx * dx + dy * dy, hidden, if (hidden > 0) -at.x else 0, cx * cx + cy * cy, wanted - w.toLong() * h)
+        }
+    }
+    // minWith keeps the first of equals: Left, Above, Right, Below — the top and the left first.
+    return candidates
+        .minWithOrNull(
+            compareBy<Candidate> { it.near }.thenBy { it.hidden }.thenBy { it.rightward }
+                .thenByDescending { it.farFromCorner }.thenBy { it.lost },
+        )
+        ?.fit
+        ?: menuFit(anchor, size, area, MenuSide.POPUP, list)
+}
+
+/**
+ * `docs/general.md` § *caller*: **the rows a list shows**, each with its level, written by the rows as they are laid out
+ * ([callerRow]) and read by a pop-up its caller opens ([popupFit]) — in the window's pixels, as [LocalCallerList]. Only
+ * the rows laid out are in it (a lazy list's visible ones): what a pop-up can hide.
+ */
+class CallerRows {
+    private val rows = LinkedHashMap<Any, Pair<androidx.compose.ui.geometry.Rect, Int>>()
+    internal fun put(key: Any, bounds: androidx.compose.ui.geometry.Rect, depth: Int) { rows[key] = bounds to depth }
+    internal fun remove(key: Any) { rows.remove(key) }
+    /** The rows shown, each turned by [toInt] into the pixels its reader places in. */
+    internal fun shown(toInt: (androidx.compose.ui.geometry.Rect) -> IntRect): List<LeveledRow> =
+        rows.values.filter { it.first.width > 0f && it.first.height > 0f }.map { (r, d) -> LeveledRow(toInt(r), d) }
+}
+
+/** The rows of the list a caller stands in ([CallerRows]), given with [LocalCallerList]; null outside one. */
+val LocalCallerRows = androidx.compose.runtime.compositionLocalOf<CallerRows?> { null }
+
+/** A row of a list ([CallerRows]) at level [depth]: where it is shown, for the pop-ups its callers open. */
+internal fun androidx.compose.ui.Modifier.callerRow(depth: Int): androidx.compose.ui.Modifier = composed {
+    val registry = LocalCallerRows.current ?: return@composed androidx.compose.ui.Modifier
+    val key = androidx.compose.runtime.remember { Any() }
+    androidx.compose.runtime.DisposableEffect(registry, key) { onDispose { registry.remove(key) } }
+    androidx.compose.ui.Modifier.onGloballyPositioned { registry.put(key, it.boundsInWindow(), depth) }
 }
 
 /**

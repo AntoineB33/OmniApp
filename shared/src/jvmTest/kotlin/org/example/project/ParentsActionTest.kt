@@ -169,9 +169,20 @@ class ParentsActionTest {
             }
             frames(6)
         }
-        // The background menu stays open after a toggle: a click on the list's own field closes it, the list staying.
+        // The background menu stays open after a toggle: a click on the list's own field closes it, the list staying. On the
+        // field's bare right part: its window now stands above the field (docs/general.md § caller), and a right-click menu
+        // opened in it hangs down over the field's label.
         fun closeMenu() {
-            click(find("list of parents", first = true))
+            val label = nodes().first { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "list of parents" } == true }.boundsInWindow
+            click(Offset(label.left + 450f, label.center.y))
+        }
+        // The list's bare background under its one row, inside its window wherever docs/general.md § caller put it (above
+        // its field and made smaller where that is nearest): the largest thing that came on screen as the list opened.
+        var listOpenedOver: Set<Int> = emptySet()
+        fun underTheRow(): Offset {
+            val row = nodes().last { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "New task 2" } == true }.boundsInWindow
+            val window = nodes().filter { it.id !in listOpenedOver }.map { it.boundsInWindow }.maxBy { it.width * it.height }
+            return Offset(row.center.x, minOf(row.center.y + 120f, window.bottom - 12f))
         }
         fun escape() {
             onEdt {
@@ -198,6 +209,7 @@ class ParentsActionTest {
             val parent = SearchDomain.taskKey(live.tasks.values.first { it.title == "New task 2" }.id)
             assertTrue(parent in org.example.project.scheduler.domain.ElementTree.parentsOf(live, childKey), "the parent was added")
             val before = texts().count { it == "New task 2" }
+            listOpenedOver = nodes().mapTo(HashSet()) { it.id }
             click(find("list of parents"))
             frames(6)
             assertTrue(popups.request != null, "the list's window is open")
@@ -210,7 +222,7 @@ class ParentsActionTest {
                 closeMenu() // every menu stays open after its entry: closed by a click outside it
                 assertTrue(popups.request != null, "the list's window is still open: ${texts()}")
                 // Under its one row: the list's background.
-                rightClick(find("New task 2") + Offset(0f, 120f))
+                rightClick(underTheRow())
                 assertTrue(texts().any { it == "Show the added elements" }, "the background menu: ${texts()}")
                 click(find("Show the added elements"))
                 frames(6)
@@ -225,11 +237,12 @@ class ParentsActionTest {
                     // same group (the same elements) calls it, so what was added is still there.
                     escape()
                     assertTrue(popups.request == null, "closed: ${texts()}")
+                    listOpenedOver = nodes().mapTo(HashSet()) { it.id }
                     click(find("list of parents"))
                     frames(6)
                     // The main window's own list ("Clock") is the one "Added elements  ·  1" left on screen.
                     assertEquals(1, texts().count { it == "Added elements  ·  1" }, "its added elements are not shown by default: ${texts()}")
-                    rightClick(find("New task 2") + Offset(0f, 120f))
+                    rightClick(underTheRow())
                     click(find("Show the added elements"))
                     closeMenu()
                     frames(6)
@@ -240,7 +253,7 @@ class ParentsActionTest {
             if (header) {
                 // User rule 2026-11-15: *"I select 'show the header', but the header is not the usual header"* — the
                 // window's buttons; its maximize makes it a Search window of the app, maximized, and it closes.
-                rightClick(find("New task 2") + Offset(0f, 120f))
+                rightClick(underTheRow())
                 click(find("Show the header"))
                 closeMenu()
                 frames(6)
@@ -258,7 +271,7 @@ class ParentsActionTest {
                 rightClick(find("New task 2"))
                 click(find("add"))
                 closeMenu() // every menu stays open after its entry: closed by a click outside it
-                rightClick(find("New task 2") + Offset(0f, 120f))
+                rightClick(underTheRow())
                 // User rule 2026-11-15: its field is its bar — the background menu does not offer to hide it.
                 assertTrue(texts().none { it == "Hide the search bar" }, "no hiding the field: ${texts()}")
                 click(find("Show the actions"))
@@ -282,8 +295,12 @@ class ParentsActionTest {
                 // One point of the list, the rows scrolling under it.
                 val over = find("Open or remove from the list")
                 fun scrollTo(text: String, before: Int) {
-                    repeat(60) {
-                        if (texts().count { it == text } > before) return@repeat
+                    repeat(120) {
+                        // Listed AND in view: the window above its field (docs/general.md § caller) is short, a row of it may be
+                        // composed out of sight or cut by its edge.
+                        val shown = nodes().lastOrNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true }
+                            ?.boundsInWindow?.let { it.height >= 16f } == true
+                        if (texts().count { it == text } > before && shown) return@repeat
                         onEdt {
                             time += 100L
                             scene.sendPointerEvent(PointerEventType.Move, over, timeMillis = time)
@@ -302,14 +319,9 @@ class ParentsActionTest {
                 // Its field is a row under it (user 2026-12-13), below the short pop-up's edge until scrolled to.
                 scrollTo("list of parents", 1)
                 assertTrue(texts().count { it == "list of parents" } >= 2, "the nested field shows: ${texts()}")
-                // Brought fully into the short pop-up's view: a press must land on it, not past the pop-up's edge.
-                repeat(4) {
-                    onEdt {
-                        time += 100L
-                        scene.sendPointerEvent(PointerEventType.Scroll, over, scrollDelta = Offset(0f, 1f), timeMillis = time)
-                    }
-                    frames(3)
-                }
+                // Brought fully into the short pop-up's view: a press must land on it, not past the pop-up's edge. The main window
+                // has one of each field: the nested one is the second, the last.
+                scrollTo(nestedField, 1)
                 val fieldAt = nodes().last { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == nestedField } == true }.boundsInWindow
                 val before = nodes().mapTo(HashSet()) { it.id }
                 click(fieldAt.center)

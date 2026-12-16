@@ -11,6 +11,10 @@ import org.example.project.ui.MenuSide
 import org.example.project.ui.keepsSpot
 import org.example.project.ui.keptInPlace
 import org.example.project.ui.menuFit
+import org.example.project.ui.MenuFit
+import org.example.project.ui.popupFit
+import org.example.project.ui.LeveledRow
+import org.example.project.ui.callerRowOf
 import org.example.project.ui.menuSpot
 import org.example.project.ui.stuckTo
 import org.example.project.ui.reStuck
@@ -328,5 +332,84 @@ class MenuPlacementTest {
         assertEquals(IntSize(250, 400), keptInPlace(at, IntSize(250, 400), screen), "it fits: its own size, where it is")
         assertEquals(IntSize(600, 700), keptInPlace(at, IntSize(900, 900), screen), "too big: cut by the app's right and bottom, never moved")
         assertEquals(IntSize(1, 1), keptInPlace(IntOffset(1000, 800), IntSize(50, 50), screen), "never below a pixel")
+    }
+
+
+    /** Rows of 30 px filling [list] from its top, the depth of each given by [depthAt] (its top). */
+    private fun rowsOf(list: IntRect, depthAt: (Int) -> Int = { 0 }): List<LeveledRow> =
+        (list.top until list.bottom step 30).map { top -> LeveledRow(IntRect(list.left, top, list.right, minOf(top + 30, list.bottom)), depthAt(top)) }
+
+    /**
+     * User rule 2026-12-16 (`docs/general.md` § *caller*): *"the pop-up window must be sticking to the row of the caller
+     * without overlapping it, but, in this order of priority: as close as possible to the caller, hiding as little as
+     * possible the other rows at the same level as the caller's row in the same rows list, and if it hides them, it must
+     * hide as much as possible on the right, as far away as possible from the bottom right, where the pop-up window has to
+     * reduce its size as little as possible."*
+     */
+    @Test
+    fun a_callers_pop_up_sticks_to_its_row_by_the_order_of_general_md() {
+        val app = IntRect(0, 0, 1000, 800)
+        val list = IntRect(200, 100, 900, 700)
+        val pop = IntSize(200, 150)
+        val field = IntRect(500, 400, 600, 430)
+        // Nearest the caller: above or below the field (no gap), not off the list's edge (300 px away). Both hide as much of
+        // the rows; over them, slid right as far as it stays across the field; then the one further from the bottom right.
+        assertEquals(MenuFit(IntOffset(500, 250), pop), popupFit(field, pop, app, list, rowsOf(list)), "above, on the right")
+        // The rows above are of a deeper level, those below of the field's: above, it hides none of its level.
+        assertEquals(
+            MenuFit(IntOffset(400, 250), pop), popupFit(field, pop, app, list, rowsOf(list) { if (it < 400) 1 else 0 }),
+            "above, hiding none of its level: nothing pulls it right, reaching left",
+        )
+        // The rows above are of the field's level, those below deeper: below, it hides none of its level.
+        assertEquals(
+            MenuFit(IntOffset(400, 430), pop), popupFit(field, pop, app, list, rowsOf(list) { if (it <= 400) 0 else 1 }),
+            "below: no row of its level hidden",
+        )
+        // A field at the list's left edge: at the row's left is as near, and hides no row.
+        assertEquals(MenuFit(IntOffset(0, 280), pop), popupFit(IntRect(200, 400, 300, 430), pop, app, list, rowsOf(list)), "at the row's left")
+        // The row of the caller is the row, not the field: a field shorter than its row has the pop-up off the row's edges.
+        val tallList = IntRect(200, 100, 900, 700)
+        val tallRows = listOf(LeveledRow(IntRect(200, 390, 900, 440), 0))
+        val inTall = popupFit(field, pop, app, tallList, tallRows)
+        assertEquals(MenuFit(IntOffset(400, 240), pop), inTall, "its bottom on the row's top, not the field's")
+        // Outside a list: at the button's left, reaching up — the spot furthest from the bottom right.
+        assertEquals(MenuFit(IntOffset(300, 270), pop), popupFit(IntRect(500, 400, 520, 420), pop, app))
+        // Its size comes last: every side touches the button and hides nothing, so the one furthest from the bottom right
+        // wins, however much smaller the pop-up is there.
+        val big = popupFit(IntRect(100, 300, 200, 330), IntSize(900, 700), app)
+        assertEquals(MenuFit(IntOffset(0, 0), IntSize(100, 700)), big)
+    }
+
+    /** User rule 2026-12-16: wherever its caller stands, a caller's pop-up touches the caller's row and is never over it. */
+    @Test
+    fun a_callers_pop_up_is_always_stuck_to_its_row() {
+        val random = kotlin.random.Random(1216)
+        val app = IntRect(0, 0, 1000, 800)
+        repeat(4000) { i ->
+            val list = if (i % 2 == 0) null else {
+                val l = random.nextInt(0, 700); val t = random.nextInt(0, 500)
+                IntRect(l, t, random.nextInt(l + 50, 1001), random.nextInt(t + 60, 801))
+            }
+            val rows = if (list != null && i % 4 == 1) rowsOf(list) { random.nextInt(0, 3) } else emptyList()
+            val anchor = if (list != null) {
+                val top = random.nextInt(list.top, list.bottom - 20)
+                val left = random.nextInt(list.left, list.right - 10)
+                IntRect(left, top, random.nextInt(left + 1, list.right + 1), top + 20)
+            } else {
+                val l = random.nextInt(0, 990); val t = random.nextInt(0, 790)
+                IntRect(l, t, minOf(1000, l + random.nextInt(1, 600)), minOf(800, t + random.nextInt(1, 60)))
+            }
+            val size = IntSize(random.nextInt(20, 1100), random.nextInt(20, 900))
+            val fit = popupFit(anchor, size, app, list, rows)
+            val row = callerRowOf(anchor, list, rows)
+            val room = maxOf(row.left - app.left, app.right - row.right) > 0 || maxOf(row.top - app.top, app.bottom - row.bottom) > 0
+            if (!room) return@repeat
+            val shown = IntRect(fit.at.x, fit.at.y, fit.at.x + fit.size.width, fit.at.y + fit.size.height)
+            assertTrue(stuckTo(shown, row), "stuck to its row: anchor=$anchor list=$list size=$size -> $fit")
+            assertFalse(shown.overlaps(row), "not over its row: anchor=$anchor list=$list size=$size -> $fit")
+            assertFalse(shown.overlaps(anchor), "not over its caller: $fit")
+            assertTrue(shown.left >= app.left && shown.top >= app.top && shown.right <= app.right && shown.bottom <= app.bottom, "in the app: $fit")
+            assertTrue(fit.size.width <= size.width && fit.size.height <= size.height, "never larger than it wants: $fit")
+        }
     }
 }

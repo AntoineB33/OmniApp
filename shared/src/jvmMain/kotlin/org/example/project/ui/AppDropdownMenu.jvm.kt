@@ -172,6 +172,8 @@ private fun HangingMenu(
     val sides = LocalMenuSides.current
     // User rule 2026-11-16: the list of rows the menu's caller is in, which a pop-up opened from a row must not hide.
     val callerList = rememberUpdatedState(LocalCallerList.current)
+    // docs/general.md § caller: the rows of that list, each with its level ([CallerRows]).
+    val callerRows = rememberUpdatedState(LocalCallerRows.current)
     // The control that opens it, whose click a press on it is (anomaly 2026-11-20, [PopupOpener]).
     val opener = rememberUpdatedState(LocalPopupOpener.current)
     // User rule 2026-11-15: *"Right-click must open the right-click menu even if a right-click menu was already open."*
@@ -203,7 +205,7 @@ private fun HangingMenu(
         }
     }
     val session = remember(owner, generation) {
-        MenuSession(owner, focusable, site, dismiss, shownModifier, shownContent, locals, sides, openedOnRight, callerList, opener).also { current[0] = it }
+        MenuSession(owner, focusable, site, dismiss, shownModifier, shownContent, locals, sides, openedOnRight, callerList, opener, callerRows).also { current[0] = it }
     }
     DisposableEffect(session) { onDispose { session.close() } }
     // The pointer is read ONCE, as the menu opens — where the right-click was. Read at every layout of the anchor (a
@@ -258,6 +260,8 @@ private class MenuSession(
     private val callerList: State<(() -> Rect?)?>? = null,
     /** What opens it ([LocalPopupOpener]): a press on it is its click's to answer, never a loss of the keyboard's. */
     private val opener: State<PopupOpener?>? = null,
+    /** The rows of [callerList] ([LocalCallerRows]), in [owner]'s pixels. */
+    private val callerRows: State<CallerRows?>? = null,
 ) {
     /**
      * Anomaly 2026-11-20 (*"when I rapidly click on a down arrow, it appears and disappears in a blink"*): **every way this
@@ -283,6 +287,7 @@ private class MenuSession(
      */
     private val avoidsList: Boolean = !openedOnRight
     private fun listNow(): Rect? = if (avoidsList) callerList?.value?.invoke() else null
+    private fun rowsNow(): CallerRows? = if (avoidsList) callerRows?.value else null
 
     /**
      * User rule 2026-11-15: a pop-up opened from a field or a button tries the right, the left, below, above
@@ -632,6 +637,7 @@ private class MenuSession(
                 LocalMenuSides provides MenuSide.DEFAULT,
                 // Its rows are in no list of the caller's: a list inside it says so itself.
                 LocalCallerList provides null,
+                LocalCallerRows provides null,
                 LocalPopupWindowControl provides control,
                 LocalPopupFarSide provides farSide.value,
                 // A menu opened inside it is not opened by what opened it.
@@ -711,13 +717,13 @@ private class MenuSession(
         if (heldByHand && window.isShowing) return
         val placed = menuPlacement(
             owner, anchor ?: Rect.Zero, offsetPx, size ?: Dimension(0, 0), sides, keeping, listNow(), settling = settling,
-            shown = shrunkTo,
+            shown = shrunkTo, fromCaller = avoidsList, rows = rowsNow(),
         )
         applyPlacement(window, placed)
     }
 
     private fun location(): Placed =
-        menuPlacement(owner, anchor ?: Rect.Zero, offsetPx, size ?: Dimension(0, 0), sides, list = listNow())
+        menuPlacement(owner, anchor ?: Rect.Zero, offsetPx, size ?: Dimension(0, 0), sides, list = listNow(), fromCaller = avoidsList, rows = rowsNow())
 
     /** The window at [placed]: its place, and its size — the content's, or less where [menuFit] shrank it ([cap]). */
     private fun applyPlacement(window: ComposeDialog, placed: Placed) {
@@ -1017,6 +1023,10 @@ private fun menuPlacement(
     settling: Boolean = false,
     /** The size it is shown at now where it is shrunk ([menuFit]); null: [size]. */
     shown: Dimension? = null,
+    /** Opened by a caller (a field, a button, an arrow), not a right-click: placed by [popupFit] (user rule 2026-12-16). */
+    fromCaller: Boolean = false,
+    /** The rows of [list] ([CallerRows]), in [owner]'s pixels. */
+    rows: CallerRows? = null,
 ): Placed {
     val on = rectOnScreen(owner, anchor, offsetPx)
     val listOn = list?.let { rectOnScreen(owner, it, Offset.Zero) }
@@ -1025,15 +1035,24 @@ private fun menuPlacement(
         ?: return Placed(keeping ?: Point(on.left, on.bottom), shown ?: size)
     // Kept, it keeps the size it is shown at: a shrunk pop-up grows back when it is placed afresh (the app resized or moved).
     val now = shown?.let { Dimension(minOf(it.width, size.width), minOf(it.height, size.height)) } ?: size
-    if (keeping != null && !settling && keepsSpot(IntOffset(keeping.x, keeping.y), IntSize(now.width, now.height), on, area, listOn, stuck)) {
+    // docs/general.md § caller: a caller's pop-up is kept and put back against the caller's ROW ([callerRowOf]).
+    val rowsOn = if (fromCaller) rows?.shown { rectOnScreen(owner, it, Offset.Zero) }.orEmpty() else emptyList()
+    val held = if (fromCaller) callerRowOf(on, listOn, rowsOn) else on
+    if (keeping != null && !settling && keepsSpot(IntOffset(keeping.x, keeping.y), IntSize(now.width, now.height), held, area, listOn, stuck)) {
         return Placed(keeping, now)
     }
     // A pop-up come off its caller by a change of size: back against it by the edge the pointer crossed (anomaly 2026-11-19).
     if (keeping != null && stuck && shown == null) {
-        reStuck(IntOffset(keeping.x, keeping.y), IntSize(size.width, size.height), on, area, listOn)?.let { return Placed(Point(it.x, it.y), size) }
+        reStuck(IntOffset(keeping.x, keeping.y), IntSize(size.width, size.height), held, area, listOn)?.let { return Placed(Point(it.x, it.y), size) }
     }
     // User rule 2026-11-21: a pop-up stuck to its caller, shrunk rather than hiding its rows ([menuFit]); since 2026-11-27 a
     // right-click's menu too — at its size wherever a side of its caller holds it, shrunk rather than leave it elsewhere.
+    // User rule 2026-12-16: a caller's pop-up sticks to its caller's row, nearest the caller, hiding the fewest rows of its
+    // level ([popupFit]); the sides a call site names are a right-click's menu's alone now.
+    if (stuck && fromCaller) {
+        val fit = popupFit(on, IntSize(size.width, size.height), area, listOn, rowsOn)
+        return Placed(Point(fit.at.x, fit.at.y), Dimension(fit.size.width, fit.size.height))
+    }
     if (stuck) {
         val fit = menuFit(on, IntSize(size.width, size.height), area, sides, listOn)
         return Placed(Point(fit.at.x, fit.at.y), Dimension(fit.size.width, fit.size.height))
