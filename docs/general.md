@@ -1,9 +1,10 @@
 # UI components
-The UI of the app is composed of rows (also called elements), search windows that display those rows, and a system tray.
+The UI of the app is composed of rows (also called elements) and search windows that display those rows.
 
 # types of windows
 A search window can be called a pop-up, if it isn't associated to a tab in the system tray of the app.
-The left-side menu is a search window, with some particularities (margins for the rows, a button to hide or show it etc...).
+The left-side menu is a search window, with some particularities (margins for the rows, a button at its top right to hide or show it etc...).
+The system tray in the app is actually a row in a window.
 
 # window attributes
 Every search window is associated to two other search windows embedded on its right side, making it three sections: the search result section (the rows of the window), the action section, and the added elements list section.
