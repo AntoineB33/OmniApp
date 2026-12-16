@@ -629,7 +629,56 @@ private fun FieldSearchPopup(
                 asked.onClose()
                 if (at != null) detacher.detachSearch(asked.embedded.config, at, how, name, null)
             },
+            // docs/general.md (*"Every window is resizable"*): its edge on its caller dragged — its window, resized by it.
+            resizeDetach = { _ ->
+                latestCloseAbove()
+                shownAt?.let { at -> detacher.detachSearch(latestRequest.embedded.config, at, DetachedAs.Moved, null, null) }?.let { made ->
+                    drag = made
+                    DetachedDrag(
+                        moveBy = made.moveBy,
+                        done = {
+                            made.done()
+                            drag = null
+                            latestRequest.onClose()
+                        },
+                        resizeBy = made.resizeBy,
+                    )
+                }
+            },
         )
+    }
+    // docs/general.md (*"Every window is resizable"*): where the user's hand left it by a far edge, in the layer's pixels;
+    // null: placed by its caller ([fieldPopupBounds]). The last place it was given, and its caller's row there.
+    var handBounds by remember { mutableStateOf<androidx.compose.ui.unit.IntRect?>(null) }
+    val lastBounds = remember { arrayOfNulls<androidx.compose.ui.unit.IntRect>(2) }
+    val resizer = remember {
+        object : PopupResizer {
+            override fun stuckEdges(): Set<PopupEdge> {
+                val shown = lastBounds[0] ?: return emptySet()
+                val row = lastBounds[1] ?: return emptySet()
+                fun near(a: Int, b: Int) = kotlin.math.abs(a - b) <= 1
+                val acrossX = shown.left <= row.right && row.left <= shown.right
+                val acrossY = shown.top <= row.bottom && row.top <= shown.bottom
+                return buildSet {
+                    if (acrossX && near(shown.bottom, row.top)) add(PopupEdge.Bottom)
+                    if (acrossX && near(shown.top, row.bottom)) add(PopupEdge.Top)
+                    if (acrossY && near(shown.right, row.left)) add(PopupEdge.Right)
+                    if (acrossY && near(shown.left, row.right)) add(PopupEdge.Left)
+                }
+            }
+
+            override fun resizeBy(edge: PopupEdge, delta: Offset) {
+                val b = handBounds ?: lastBounds[0] ?: return
+                val dx = delta.x.toInt()
+                val dy = delta.y.toInt()
+                handBounds = when (edge) {
+                    PopupEdge.Left -> b.copy(left = minOf(b.left + dx, b.right - 120))
+                    PopupEdge.Top -> b.copy(top = minOf(b.top + dy, b.bottom - 80))
+                    PopupEdge.Right -> b.copy(right = maxOf(b.right + dx, b.left + 120))
+                    PopupEdge.Bottom -> b.copy(bottom = maxOf(b.bottom + dy, b.top + 80))
+                }
+            }
+        }
     }
     Layout(
         content = {
@@ -653,6 +702,7 @@ private fun FieldSearchPopup(
                     LocalInCallerRow provides false,
                     LocalEnclosingEdits provides regions,
                     LocalPopupChrome provides PopupChrome(),
+                    LocalPopupResizer provides resizer,
                 ) {
                     request.search(request.embedded, Modifier.fillMaxSize())
                 }
@@ -661,13 +711,15 @@ private fun FieldSearchPopup(
         modifier = modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() },
     ) { measurables, constraints ->
         val (width, height) = fittedPx(fieldSize, constraints.maxWidth, constraints.maxHeight)
-        val bounds = request.anchor()?.let {
-            fieldPopupBounds(
-                it.translate(-origin), request.list()?.translate(-origin), IntSize(width, height),
-                IntSize(constraints.maxWidth, constraints.maxHeight),
-                request.rows?.shown { r -> r.translate(-origin).let { androidx.compose.ui.unit.IntRect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()) } }.orEmpty(),
-            )
+        fun Rect.int() = androidx.compose.ui.unit.IntRect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
+        val rowsHere = request.rows?.shown { r -> r.translate(-origin).int() }.orEmpty()
+        val bounds = handBounds ?: request.anchor()?.let {
+            val anchorHere = it.translate(-origin)
+            val listHere = request.list()?.translate(-origin)
+            lastBounds[1] = callerRowOf(anchorHere.int(), listHere?.int(), rowsHere)
+            fieldPopupBounds(anchorHere, listHere, IntSize(width, height), IntSize(constraints.maxWidth, constraints.maxHeight), rowsHere)
         }
+        lastBounds[0] = bounds
         val placeable = measurables.single().measure(Constraints.fixed(bounds?.width ?: width, bounds?.height ?: height))
         layout(constraints.maxWidth, constraints.maxHeight) {
             if (bounds != null) placeable.place(bounds.topLeft)

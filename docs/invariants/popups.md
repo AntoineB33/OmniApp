@@ -747,6 +747,14 @@ means.
     `RightPresses.count`): the same row's again, another row sharing the one menu, a row of the pop-up it hangs from — a
     new session, at the new pointer. It stood where the first right-click had put it. A right-click inside the menu or a
     menu opened from it is the menu's own.
+  - **Every pop-up is resized by its edges** (`docs/general.md`: *"Every window is resizable and movable"*, a pop-up being a
+    window; `PopupResizeEdges`, `PopupResizer`, `PopupWindowHead.resizeDetach`, `PopupResizeEdgesTest`): a far edge
+    resizes it where it stands, a pop-up still (the desktop's menu window: `MenuSession.resizer`, laid out at the size the
+    hand gave, never re-placed after; a field's pop-up: `FieldSearchPopup`'s `handBounds`). Its edge on its caller
+    (`stuckEdges`: on its caller's row, or a right-click's point) makes it its window at once, as its head's drag does
+    (user rule 2026-11-15), the rest of that drag resizing that window (`DetachedDrag.resizeBy`), the pop-up gone as it
+    ends. Moving it is its head's (shown by its background menu), which makes it a window the same way: an ordinary window,
+    a tab in the window bar, its rows still the caller's (`detachGiven`).
   - **A ▾ pop-up dragged by its head becomes its Search window's configurations window** (user rule 2026-11-15: *"I
     click on show the header for a pop-up window, but it doesn't show the usual header with the buttons to save,
     duplicate, resize… When the user does this, they can drag it somewhere. When a pop-up window gets the position of

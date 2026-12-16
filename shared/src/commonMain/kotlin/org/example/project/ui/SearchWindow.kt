@@ -2948,20 +2948,42 @@ fun SearchWindow(
                     if (!copies) latestClose()
                     if (at != null) becomes(at, how, name)
                 },
+                // As its head's drag: its window at once, the pop-up unseen until the drag ends, then gone.
+                resizeDetach = if (copies) null else { _ ->
+                    shownAt()?.let { becomes(it, DetachedAs.Moved, null) }?.let { made ->
+                        detachDrag = made
+                        popupControl?.startDrag()
+                        DetachedDrag(
+                            moveBy = made.moveBy,
+                            done = {
+                                made.done()
+                                detachDrag = null
+                                latestClose()
+                            },
+                            resizeBy = made.resizeBy,
+                        )
+                    }
+                },
             )
         }
     val popupWindow = givenPopupWindow ?: ownPopupHead
+    // docs/general.md (*"Every window is resizable"*): a pop-up's edges, where what hosts it can resize it.
+    val popupResizer = LocalPopupResizer.current
+    val resizeEdges: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? =
+        if (frame != null || popupResizer == null || isSearchSection(actionRows, addedList)) null
+        else { { PopupResizeEdges(popupResizer, popupControl?.let { c -> { c.pointerMoved() } }) { edge -> popupWindow?.resizeDetach?.invoke(edge) } } }
     // Where it stands, for the window it becomes; hidden while its head's drag carries that window.
     val placed = Modifier
         .onGloballyPositioned { shownBounds[0] = it.boundsInWindow() }
         .then(if (detachDrag != null && popupControl == null && !copies) Modifier.alpha(0f) else Modifier)
     if (frame == null && popupChrome != null) {
         // A pop-up: the window's surface, its head at the top edge (anomaly 2026-11-15, 5). What is inside is not it.
-        androidx.compose.runtime.CompositionLocalProvider(LocalSearchPopupWindow provides null, LocalPopupChrome provides null) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalSearchPopupWindow provides null, LocalPopupChrome provides null, LocalPopupResizer provides null) {
             WindowSurface(
                 modifier = modifier.then(placed),
                 head = if (headerRemoved) null else { { SearchPopupHead(SearchDomain.windowTitle(config), onClose = picker?.onCancel ?: onDismiss, window = popupWindow) } },
             ) {
+              androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
                 Column(
                     Modifier.fillMaxSize()
                         // Anomaly 2026-11-26: the click that opened it is not one of its own ([deafToTheOpeningClick]).
@@ -2980,6 +3002,8 @@ fun SearchWindow(
                     popupChrome.top?.invoke()
                     windowContent()
                 }
+                resizeEdges?.invoke(this)
+              }
             }
         }
     } else if (frame == null) {
@@ -4013,6 +4037,12 @@ class PopupWindowHead(
     val onDragEnd: () -> Unit,
     /** A head button: made the window, then as asked; named as its head's "Rename" said, if it did. */
     val detach: (DetachedAs, String?) -> Unit,
+    /**
+     * `docs/general.md` (*"Every window is resizable"*): its edge stuck to its caller dragged ([PopupResizeEdges]) — it is
+     * its window at once, the rest of that drag resizing it ([DetachedDrag.resizeBy]), the pop-up gone as the drag ends.
+     * Null: it cannot become one.
+     */
+    val resizeDetach: ((PopupEdge) -> DetachedDrag?)? = null,
 )
 
 /**

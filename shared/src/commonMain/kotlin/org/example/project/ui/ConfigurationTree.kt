@@ -239,12 +239,31 @@ internal fun ConfigurationTreeArrow(
                 dragging[0] = null
                 closeSelf()
             },
-        ) { how, name ->
-            // Where it stands, read before it closes; then the pop-up gone, the window in its place.
-            val at = bounds()
-            closeSelf()
-            if (at != null) detach.detach(owner, at, how, name)
-        }
+            detach = { how, name ->
+                // Where it stands, read before it closes; then the pop-up gone, the window in its place.
+                val at = bounds()
+                closeSelf()
+                if (at != null) detach.detach(owner, at, how, name)
+            },
+            // docs/general.md (*"Every window is resizable"*): its edge on the ▾ dragged — its window, resized by that drag.
+            resizeDetach = { _ ->
+                val at = bounds()
+                onDragStart()
+                at?.let { detach.detach(owner, it, DetachedAs.Moved, null) }?.let { made ->
+                    dragging[0] = made
+                    control.startDrag()
+                    DetachedDrag(
+                        moveBy = made.moveBy,
+                        done = {
+                            made.done()
+                            dragging[0] = null
+                            closeSelf()
+                        },
+                        resizeBy = made.resizeBy,
+                    )
+                }
+            },
+        )
     }
     CallerMustBeInARow(open, "the ▾'s tree")
     Box {

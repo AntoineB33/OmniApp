@@ -2755,12 +2755,34 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             if (how == org.example.project.ui.DetachedAs.Duplicated) duplicateWindow(kind, id)
             // The rest of the drag carries the window ([org.example.project.ui.DetachedDrag]).
             var topLeft = bounds.topLeft
+            var shown = size
             return org.example.project.ui.DetachedDrag(
                 moveBy = { delta ->
                     topLeft += delta
-                    windowFrames.placeAt(id, topLeft, size, commit = false)
+                    windowFrames.placeAt(id, topLeft, shown, commit = false)
                 },
-                done = { if (dragged) windowFrames.placeAt(id, topLeft, size, commit = true) },
+                done = { if (dragged) windowFrames.placeAt(id, topLeft, shown, commit = true) },
+                // docs/general.md (*"Every window is resizable"*): the pop-up's edge stuck to its caller dragged — the window
+                // it became, resized by that edge, the opposite one staying.
+                resizeBy = { edge, d ->
+                    val minW = org.example.project.ui.MIN_WINDOW_WIDTH_PX
+                    val minH = org.example.project.ui.MIN_WINDOW_HEIGHT_PX
+                    when (edge) {
+                        org.example.project.ui.PopupEdge.Left -> {
+                            val w = (shown.width - d.x).coerceAtLeast(minW)
+                            topLeft = Offset(topLeft.x + shown.width - w, topLeft.y)
+                            shown = Size(w, shown.height)
+                        }
+                        org.example.project.ui.PopupEdge.Top -> {
+                            val h = (shown.height - d.y).coerceAtLeast(minH)
+                            topLeft = Offset(topLeft.x, topLeft.y + shown.height - h)
+                            shown = Size(shown.width, h)
+                        }
+                        org.example.project.ui.PopupEdge.Right -> shown = Size((shown.width + d.x).coerceAtLeast(minW), shown.height)
+                        org.example.project.ui.PopupEdge.Bottom -> shown = Size(shown.width, (shown.height + d.y).coerceAtLeast(minH))
+                    }
+                    windowFrames.placeAt(id, topLeft, shown, commit = false)
+                },
             )
         }
         val detachPopup = rememberUpdatedState { searchId: String, bounds: Rect, how: org.example.project.ui.DetachedAs, name: String? ->

@@ -418,6 +418,55 @@ private class MenuSession(
 
     /** [shrunkTo] in the window's pixels, read by its content as it lays out ([MenuSurface]): it is laid out within it. */
     private val cap = androidx.compose.runtime.mutableStateOf<IntSize?>(null)
+
+    /** `docs/general.md`: *"Every window is resizable"* — the size the user gave it by an edge, in pixels; null: its content's. */
+    private val handSize = androidx.compose.runtime.mutableStateOf<IntSize?>(null)
+
+    /** Its far edges dragged ([PopupResizeEdges]): resized where it stands, the opposite edge staying, never re-placed. */
+    val resizer = object : PopupResizer {
+        override fun stuckEdges(): Set<PopupEdge> {
+            val window = dialog?.takeIf { it.isShowing } ?: return emptySet()
+            val shown = IntRect(window.x, window.y, window.x + window.width, window.y + window.height)
+            val on = rectOnScreen(owner, anchor ?: Rect.Zero, offsetPx)
+            val listOn = listNow()?.let { rectOnScreen(owner, it, Offset.Zero) }
+            val rowsOn = rowsNow()?.shown { rectOnScreen(owner, it, Offset.Zero) }.orEmpty()
+            val row = if (avoidsList) callerRowOf(on, listOn, rowsOn) else on
+            fun near(a: Int, b: Int) = kotlin.math.abs(a - b) <= 1
+            val acrossX = shown.left <= row.right && row.left <= shown.right
+            val acrossY = shown.top <= row.bottom && row.top <= shown.bottom
+            return buildSet {
+                if (acrossX && near(shown.bottom, row.top)) add(PopupEdge.Bottom)
+                if (acrossX && near(shown.top, row.bottom)) add(PopupEdge.Top)
+                if (acrossY && near(shown.right, row.left)) add(PopupEdge.Right)
+                if (acrossY && near(shown.left, row.right)) add(PopupEdge.Left)
+            }
+        }
+
+        override fun resizeBy(edge: PopupEdge, delta: Offset) {
+            val window = dialog ?: return
+            val scale = window.graphicsConfiguration?.defaultTransform?.scaleX ?: 1.0
+            val dx = (delta.x / scale).toInt()
+            val dy = (delta.y / scale).toInt()
+            val minW = 120
+            val minH = 80
+            var x = window.x
+            var y = window.y
+            var w = window.width
+            var h = window.height
+            when (edge) {
+                PopupEdge.Left -> { val nw = (w - dx).coerceAtLeast(minW); x += w - nw; w = nw }
+                PopupEdge.Top -> { val nh = (h - dy).coerceAtLeast(minH); y += h - nh; h = nh }
+                PopupEdge.Right -> w = (w + dx).coerceAtLeast(minW)
+                PopupEdge.Bottom -> h = (h + dy).coerceAtLeast(minH)
+            }
+            resizedByHand = true
+            window.setBounds(x, y, w, h)
+            handSize.value = IntSize((w * scale).toInt(), (h * scale).toInt())
+        }
+    }
+
+    /** Resized by the user ([resizer]): it stays where and as large as the hand left it. */
+    private var resizedByHand = false
     private var closed = false
 
     /**
@@ -641,11 +690,12 @@ private class MenuSession(
                 LocalCallerRows provides null,
                 LocalInCallerRow provides false,
                 LocalPopupWindowControl provides control,
+                LocalPopupResizer provides resizer,
                 LocalPopupFarSide provides farSide.value,
                 // A menu opened inside it is not opened by what opened it.
                 LocalPopupOpener provides null,
             ) {
-                MenuSurface(owner, modifier.value, content.value, cap, ::fit)
+                MenuSurface(owner, modifier.value, content.value, cap, ::fit, handSize)
             }
         }
         // `popups.md`: a menu leaves on the first press outside it. A press in the app is the root observer's to see;
@@ -688,6 +738,8 @@ private class MenuSession(
             )
             MenuWindows.lastSize[site] = fitted
             size = fitted
+            // Resized by the user: as the hand left it, whatever its content wants ([resizer]).
+            if (resizedByHand) return@invokeLater
             // Shown already: it stays where it is if it can ([keepsSpot]) — a menu never moves under the eye. Not while it
             // settles: a pop-up fitted to its content in its first moments (the ▾ tree) is placed for the size it ends
             // at, never left where its first size put it (anomaly 2026-11-15: *"appear too far to the top"*).
@@ -716,7 +768,7 @@ private class MenuSession(
         val window = dialog ?: return
         if (size == null) return
         // Dragged by its head: where the hand left it ([control]).
-        if (heldByHand && window.isShowing) return
+        if ((heldByHand || resizedByHand) && window.isShowing) return
         val placed = menuPlacement(
             owner, anchor ?: Rect.Zero, offsetPx, size ?: Dimension(0, 0), sides, keeping, listNow(), settling = settling,
             shown = shrunkTo, fromCaller = avoidsList, atPoint = !avoidsList, rows = rowsNow(),
@@ -791,11 +843,15 @@ private fun MenuSurface(
     /** The size it is shown at where it was shrunk ([menuFit]), in pixels: it is laid out within it, never cut. */
     cap: State<IntSize?>,
     onWanted: (IntSize) -> Unit,
+    /** The size the user gave it by its edges ([PopupResizer]), in pixels: laid out at exactly that. */
+    handSize: State<IntSize?>,
 ) {
     val within = Modifier.layout { measurable, constraints ->
         val c = cap.value
+        val hand = handSize.value
         val placeable = measurable.measure(
-            if (c == null) constraints
+            if (hand != null) androidx.compose.ui.unit.Constraints.fixed(hand.width, hand.height)
+            else if (c == null) constraints
             else constraints.copy(
                 minWidth = minOf(constraints.minWidth, c.width), maxWidth = minOf(constraints.maxWidth, c.width),
                 minHeight = minOf(constraints.minHeight, c.height), maxHeight = minOf(constraints.maxHeight, c.height),
