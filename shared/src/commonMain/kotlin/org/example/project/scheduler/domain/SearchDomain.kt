@@ -9437,7 +9437,7 @@ object SearchDomain {
     val TASK_ACTION_CATEGORIES: List<ActionCategory> = listOf(
         ActionCategory(
             "task-goto", "Open & go to",
-            listOf(AddedAction.TaskGoToTree, AddedAction.TaskGoToCalendar, AddedAction.TaskEdit),
+            listOf(AddedAction.TaskGoToTree, AddedAction.TaskGoToCalendar, AddedAction.TaskEdit, AddedAction.ElementDisplayMode),
         ),
         ActionCategory(
             "task-calendar", "Calendar",
@@ -9458,7 +9458,7 @@ object SearchDomain {
         ActionCategory(
             "task-tree", "Sub-tasks & place in the tree",
             listOf(
-                AddedAction.TaskChildren, AddedAction.TaskPaths, AddedAction.ElementParents, AddedAction.TaskAddUnder,
+                AddedAction.TaskChildren, AddedAction.TaskPaths, AddedAction.ElementParents, AddedAction.ElementAssociations, AddedAction.TaskAddUnder,
                 AddedAction.TaskTreeName, AddedAction.TaskCollapseSubtrees, AddedAction.TaskAddDefaultSubtree,
                 AddedAction.TaskDefaultSubtree,
             ),
