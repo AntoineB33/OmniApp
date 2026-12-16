@@ -252,7 +252,14 @@ object ElementTree {
      * [canLink] refuses is left out, so one refused child does not stop the others.
      */
     fun parentIntents(state: SchedulerState, children: List<String>, parent: String, on: Boolean): List<SchedulerIntent> {
-        val kept = children.filter { child -> kindOf(child)?.let(::isElement) == true && (!on || canLink(state, parent, child)) }
+        val kept = children.filter { child ->
+            if (ElementDefaults.isCreationKey(child)) {
+                // User 2026-12-16: a "New …" row holds the parents a new element is given ([ElementDefaults]), as links.
+                ElementDefaults.levelOfKey(child) != null && (!on || kindOf(parent)?.let(::isElement) == true)
+            } else {
+                kindOf(child)?.let(::isElement) == true && (!on || canLink(state, parent, child))
+            }
+        }
         val parentKind = kindOf(parent)
         val tasks = kept.mapNotNull(::taskIdOf)
         val out = ArrayList<SchedulerIntent>()

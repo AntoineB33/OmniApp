@@ -1159,6 +1159,16 @@ suggestions before it was ever entered.
   giving as "every element's value"; a write to another level is computed on that level (`AddedCommand.OnState`), so
   nothing else of the source level goes with it. A "New …" row's values are read as its default configuration's
   (`SearchDomain.defaultOf`); an alarm's or reminder's time there is when a new one is set (`NewElementTimes`).
+- **The values every element has have defaults too** (user 2026-12-16, *"By default, a task element is associated with an
+  md file"*; `ElementDefaults`): display mode, "Associated with", parents and notes on every "New …" row and its levels,
+  stored by the row's key (`Creation/Kind[@n]`) in the stores an element's are in — no second store. A level with none
+  follows the next, the app's at the end; `heldValues` marks one held empty. An element's **display mode and notes
+  follow** its kind's default until it has its own: a task's notes are an md file of its own, empty by the app's default,
+  **made the first time it is written** (never an md row per task in advance, `server-quota.md`), its ✕ leaving it none.
+  **"Associated with" and parents are relations, given** to an element when it is made (`ElementDefaults.settleNew`, after
+  every reduction, free while no "New …" row holds one; parents through `ElementTree.parentIntents`, a task's being its
+  places and categories). A level row keeps its own id in the actions window: typed defaults read the shifted fields,
+  these four its key.
 - **Any element can be associated with any other** (user 2026-12-16, *"in the actions of a timer, the user can associate
   categories, tasks, windows, a category with another category"*; `AddedAction.ElementAssociations` "Associated with",
   `Associations`): no parent and no child, both ways, never with itself. **One funnel, `Associations.of` / `withAssociated`**:

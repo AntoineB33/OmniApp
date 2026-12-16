@@ -632,6 +632,7 @@ object SchedulerStateCodec {
             deviceWindows = deviceWindows.map { it.toPersisted() },
             displayModes = displayModes.map { PersistedDisplayMode(it.element, it.mode.name) },
             associations = associations.map { PersistedAssociation(it.a, it.b) },
+            heldValues = heldValues.sorted(),
             defaultLevels = defaultLevels.map { d ->
                 PersistedDefaultLevel(
                     d.level, d.kind, d.alarm?.toPersisted(), d.alarmTimes?.toPersisted(), d.timer?.toPersisted(), d.reminder?.toPersisted(),
@@ -1396,6 +1397,8 @@ object SchedulerStateCodec {
             deviceWindows = deviceWindows
                 .filter { it.id.substringBefore('/', "").isNotEmpty() && it.id.substringAfter('/', "").isNotEmpty() }
                 .distinctBy { it.id }.map { it.toDeviceWindow() },
+            // New 2026-12-16: a payload written before has none.
+            heldValues = org.example.project.scheduler.domain.ElementDefaults.healedHeld(heldValues),
             // New 2026-12-16: a payload written before has none; each level healed to settings only, as level 1 is.
             defaultLevels = org.example.project.scheduler.domain.DefaultLevels.healed(
                 defaultLevels.map { p ->
@@ -1963,6 +1966,8 @@ private data class PersistedState(
     val associations: List<PersistedAssociation> = emptyList(),
     /** New 2026-12-16: absent from every older payload, which has none. */
     val defaultLevels: List<PersistedDefaultLevel> = emptyList(),
+    /** New 2026-12-16: absent from every older payload, which has none. */
+    val heldValues: List<String> = emptyList(),
     // User rule 2026-10-03: a missing quota list decodes to empty (payloads written before quotas existed).
     val quotas: List<PersistedQuota> = emptyList(),
     // PRD §5: the relative-priority window's pinned cells; a missing list decodes to no pins (payloads

@@ -8010,7 +8010,8 @@ object SearchDomain {
         if (made != null && action == AddedAction.ReminderTime) return state.newReminderTimes
         fun category() = id?.let { state.categoryById(CategoryId(it)) }
         return when (action) {
-            AddedAction.ElementAssociations -> Associations.of(state, keyOf(row))
+            // A "New …" row's, as it follows its default ([ElementDefaults]).
+            AddedAction.ElementAssociations -> keyOf(row).let { k -> if (ElementDefaults.isCreationKey(k)) ElementDefaults.associationsOf(state, k) else Associations.of(state, k) }
             AddedAction.ElementDisplayMode -> ElementDisplayModes.modeOf(state, keyOf(row))
             // A command with nothing to read: the same for every element it is offered for.
             AddedAction.TaskEdit, AddedAction.TaskGoToTree, AddedAction.TaskGoToCalendar, AddedAction.PeriodTaskSearch,
@@ -8156,7 +8157,7 @@ object SearchDomain {
         return when (action) {
             AddedAction.ElementParents -> names(ElementTree.parentsOf(state, keyOf(row)))
             AddedAction.ElementDisplayMode -> ElementDisplayModes.modeOf(state, keyOf(row)).label
-            AddedAction.ElementAssociations -> names(Associations.of(state, keyOf(row)))
+            AddedAction.ElementAssociations -> names(keyOf(row).let { k -> if (ElementDefaults.isCreationKey(k)) ElementDefaults.associationsOf(state, k) else Associations.of(state, k) })
             AddedAction.ElementMd -> MdDomain.associatedWith(state, keyOf(row)).takeIf { it.isNotEmpty() }
                 ?.joinToString(", ") { md -> md.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: md.id }
             AddedAction.AlarmTitle, AddedAction.TimerTitle, AddedAction.ChronoTitle, AddedAction.QuotaTitle,
@@ -8262,7 +8263,7 @@ object SearchDomain {
      */
     private fun defaultOf(state: SchedulerState, row: Result): Any? {
         if (row.kind != Kind.Creation || row !is ItemResult) return null
-        return when (row.id) {
+        return when (row.id.substringBefore('@')) {
             Kind.Alarm.name -> state.newAlarmDefaults
             Kind.Timer.name -> state.newTimerDefaults
             Kind.Quota.name -> state.newQuotaDefaults
@@ -8300,7 +8301,7 @@ object SearchDomain {
             val targets = ids().toSet()
             return one(AddedCommand.Raw(SchedulerIntent.SetQuotas(state.quotas.map { q -> if (q.id in targets) change(q) else q }))) +
                 // A "New quota" row among them: its default configuration given the value too.
-                to.filter { it.kind == Kind.Creation && (it as? ItemResult)?.id == Kind.Quota.name }.map {
+                to.filter { it.kind == Kind.Creation && (it as? ItemResult)?.id?.substringBefore('@') == Kind.Quota.name }.map {
                     StateWrite(listOf(it), AddedCommand.OnState { s -> listOf(SchedulerIntent.SetNewQuotaDefaults(NewElementDefaults.quotaDefaults(change(s.newQuotaDefaults)))) })
                 }
         }
@@ -8708,13 +8709,15 @@ object SearchDomain {
                 // A creation row is no element, and tasks alone have their own category actions.
                 // ...nor is a row of the actions section, added to that section's own list (user rule 2026-11-13).
                 val elements = added.any { ElementTree.isElement(it.kind) && it.kind != Kind.Action }
+                // User 2026-12-16: a "New …" row has the values every element has, its defaults ([ElementDefaults]).
+                val newRows = added.any { it.kind == Kind.Creation && ElementDefaults.levelOfKey(keyOf(it)) != null }
                 val onlyTasks = added.all { it.kind == Kind.Task }
                 // Deep copy: of elements that have a sub-tree to copy; what only a task carries, where a task is added.
                 val copied = added.any { deepCopyable(it.kind) }
                 val anyTask = added.any { it.kind == Kind.Task }
                 actions.filter {
                     (onCalendar || it !in CALENDAR_ACTIONS) && !(onlyTimers && (it == AddedAction.CalendarBlocks || it in BLOCK_EDIT_ACTIONS)) &&
-                        (elements || it !in ELEMENT_ACTIONS) && !(onlyTasks && it in ELEMENT_CATEGORY_ACTIONS) &&
+                        (elements || it !in ELEMENT_ACTIONS || (it in ElementDefaults.ACTIONS && newRows)) && !(onlyTasks && it in ELEMENT_CATEGORY_ACTIONS) &&
                         (copied || it !in DEEP_COPY_ACTIONS) && (anyTask || it !in DEEP_COPY_TASK_ACTIONS)
                 }.takeIf { it.isNotEmpty() }?.let { kind to it }
             } else if (added.any { it.kind == kind } || !defaultConfigurationAdded(added, kind)) {
@@ -12428,7 +12431,7 @@ object SearchDomain {
                 if (ids.isEmpty()) emptyList() else listOf(SchedulerIntent.SetTasksScheduleUnit(ids, command.entries))
             }
             is AddedCommand.MdAdd -> {
-                val keys = added.filter { ElementTree.isElement(it.kind) }.map(::keyOf)
+                val keys = added.filter { ElementTree.isElement(it.kind) || ElementDefaults.levelOfKey(keyOf(it)) != null }.map(::keyOf)
                 if (keys.isEmpty()) emptyList()
                 else listOf(SchedulerIntent.SetMdElements(MdDomain.added(state.mdElements, MdDomain.mintId(state.mdElements.map { it.id }), keys, command.text)))
             }

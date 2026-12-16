@@ -28,12 +28,13 @@ class ElementDisplayModesTest {
         SchedulerReducer.reduce(s, SchedulerIntent.SetDisplayModes(keys.toList(), mode))
 
     @Test
-    fun a_row_is_the_default_and_only_another_mode_is_stored() {
+    fun a_row_is_the_default_and_a_mode_set_is_stored() {
         assertEquals(DisplayMode.Row, ElementDisplayModes.modeOf(state, "Timer/a"))
         val checked = set(state, DisplayMode.CheckBox, "Timer/a", "Timer/b")
         assertEquals(DisplayMode.CheckBox, ElementDisplayModes.modeOf(checked, "Timer/a"))
         assertEquals(2, checked.displayModes.size)
-        assertEquals(listOf(ElementDisplayMode("Timer/b", DisplayMode.CheckBox)), set(checked, DisplayMode.Row, "Timer/a").displayModes)
+        // A plain row is kept (user 2026-12-16: it is what an element holds over a default of another mode).
+        assertEquals(DisplayMode.Row, ElementDisplayModes.modeOf(set(checked, DisplayMode.Row, "Timer/a"), "Timer/a"))
     }
 
     @Test

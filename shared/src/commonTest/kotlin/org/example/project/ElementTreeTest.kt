@@ -427,7 +427,11 @@ class ElementTreeTest {
                 SearchDomain.addedActions("", setOf(Kind.Chrono)),
                 listOf(SearchDomain.ItemResult(Kind.Creation, Kind.Chrono.name, "New chrono", "")),
             )
-        assertTrue(creation.flatMap { it.second }.none { it in SearchDomain.ELEMENT_ACTIONS })
+        // User 2026-12-16: a "New …" row has the values every element has, its defaults ([ElementDefaults]) — no other.
+        assertEquals(
+            org.example.project.scheduler.domain.ElementDefaults.ACTIONS,
+            creation.flatMap { it.second }.filter { it in SearchDomain.ELEMENT_ACTIONS }.toSet(),
+        )
     }
 
     @Test

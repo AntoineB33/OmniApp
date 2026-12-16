@@ -65,8 +65,32 @@ internal fun MdElementsEditor(
 ) {
     val keys = remember(added) { added.map(SearchDomain::keyOf) }
     val shown = remember(state.mdElements, keys) { MdDomain.associatedWithAny(state, keys) }
+    // User 2026-12-16 (*"By default, a task element is associated with an md file"*): elements with no notes of their own
+    // show their kind's default notes ([org.example.project.scheduler.domain.ElementDefaults.notesOf]) — a task, an md file of its
+    // own, empty — made theirs the first time one is written; its ✕ leaves them none.
+    val followed = remember(state.mdElements, state.heldValues, keys) {
+        if (shown.isNotEmpty()) emptyList()
+        else keys.map { org.example.project.scheduler.domain.ElementDefaults.notesOf(state, it) }.distinct().singleOrNull()
+            ?.takeIf { it.followed }?.mds.orEmpty()
+    }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (shown.isEmpty()) NoteText("No md element.")
+        if (shown.isEmpty() && followed.isEmpty()) NoteText("No md element.")
+        for ((index, md) in followed.withIndex()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MdBlock(md.copy(id = "default-$index"), Modifier.weight(1f), state.mdElements, null) { text ->
+                    run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetMdElements(
+                        org.example.project.scheduler.domain.ElementDefaults.ownNotes(state, keys, followed.mapIndexed { i, m -> if (i == index) text else m.text }),
+                    )))
+                }
+                CrossButton {
+                    keys.forEach { k ->
+                        run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetHeld(
+                            org.example.project.scheduler.domain.ElementDefaults.heldId(k, SearchDomain.AddedAction.ElementMd), true,
+                        )))
+                    }
+                }
+            }
+        }
         for (md in shown) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 MdBlock(md, Modifier.weight(1f), state.mdElements, mdLinkNew(state, md, run)) { text -> run(SearchDomain.AddedCommand.MdSetText(md.id, text, editKey = "md/" + md.id)) }
@@ -544,7 +568,11 @@ internal fun AssociationsField(
     rowId: String,
 ) {
     val keys = added.map(SearchDomain::keyOf)
-    val shared = keys.map { org.example.project.scheduler.domain.Associations.of(state, it) }.distinct().singleOrNull()
+    // A "New …" row's as it follows its default ([org.example.project.scheduler.domain.ElementDefaults.associationsOf]).
+    val shared = keys.map { k ->
+        if (org.example.project.scheduler.domain.ElementDefaults.isCreationKey(k)) org.example.project.scheduler.domain.ElementDefaults.associationsOf(state, k)
+        else org.example.project.scheduler.domain.Associations.of(state, k)
+    }.distinct().singleOrNull()
     ElementSelectorField(state, null, shared?.toList().orEmpty(), { chosen ->
         for (key in keys) {
             run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetAssociated(key, chosen - key)))

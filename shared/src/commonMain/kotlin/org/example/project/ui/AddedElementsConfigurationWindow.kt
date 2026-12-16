@@ -423,7 +423,8 @@ private fun AddedActionList(
     // and what they write turned into that level's ([org.example.project.scheduler.domain.DefaultLevels]). One funnel.
     val levels = remember(listedAdded) { org.example.project.scheduler.domain.DefaultLevels.levelsOf(listedAdded) }
     val state = if (levels.isEmpty()) accountState else remember(accountState, levels) { org.example.project.scheduler.domain.DefaultLevels.stateAt(accountState, levels) }
-    val added = if (levels.isEmpty()) listedAdded else remember(listedAdded) { org.example.project.scheduler.domain.DefaultLevels.asLevelOne(listedAdded) }
+    // Its rows keep their ids: a level's "New …" row reads the shifted fields as level 1's, and its own values by its key.
+    val added = listedAdded
     val latestAccount by rememberUpdatedState(accountState)
     val onIntent: (SchedulerIntent) -> Unit =
         if (levels.isEmpty()) accountIntent
@@ -796,7 +797,7 @@ private fun AddedActionList(
         val members = actingMembers[actionRow.id] ?: actionRow.group.members
         val kind = action?.let { org.example.project.scheduler.domain.DefaultLevels.defaultKindOf(it, members) }
         if (action == null || kind == null) emptyList() else {
-            val level = org.example.project.scheduler.domain.DefaultLevels.levelOfMembers(kind, members, levels)
+            val level = org.example.project.scheduler.domain.DefaultLevels.levelOfMembers(members)
             listOfNotNull(
                 MenuAction(DEFAULT_VALUE_LABEL, id = DEFAULT_VALUE_LABEL, onClick = {
                     handlers.onOpenSearch(

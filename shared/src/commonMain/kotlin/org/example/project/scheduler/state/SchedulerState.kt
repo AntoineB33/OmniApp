@@ -1039,6 +1039,11 @@ data class SchedulerState(
      */
     val defaultLevels: List<org.example.project.scheduler.domain.DefaultLevel> = emptyList(),
     /**
+     * User 2026-12-16: **the "New …" rows that hold their own value of an action though it is empty** ("key|Action"), so
+     * they do not follow their default ([org.example.project.scheduler.domain.ElementDefaults]). Synced, merged as a set.
+     */
+    val heldValues: List<String> = emptyList(),
+    /**
      * User rule 2026-10-03: the account's **quotas** ([org.example.project.scheduler.model.QuotaEntry]). Authoritative,
      * persisted and synced like [chronos]; a quota's progression is derived and never stored.
      */

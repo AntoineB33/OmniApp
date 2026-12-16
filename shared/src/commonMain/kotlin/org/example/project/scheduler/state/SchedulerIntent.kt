@@ -953,13 +953,16 @@ sealed interface SchedulerIntent {
     data class PublishDeviceWindows(val rows: List<org.example.project.scheduler.domain.DeviceWindow>, val whole: Boolean = false) : SchedulerIntent
 
     /** User 2026-12-16: [elements] (keys) drawn in [mode] in every list ([org.example.project.scheduler.domain.ElementDisplayModes]). */
-    data class SetDisplayModes(val elements: List<String>, val mode: org.example.project.scheduler.domain.DisplayMode) : SchedulerIntent
+    data class SetDisplayModes(val elements: List<String>, val mode: org.example.project.scheduler.domain.DisplayMode?) : SchedulerIntent
 
     /** User 2026-12-16: [element] associated with exactly [keys] ([org.example.project.scheduler.domain.Associations.withAssociated]). */
     data class SetAssociated(val element: String, val keys: List<String>) : SchedulerIntent
 
     /** User 2026-12-16: level [level] (≥ 2) of [kind]'s default configuration set to [row], or following its default where null. */
     data class SetDefaultLevel(val kind: String, val level: Int, val row: org.example.project.scheduler.domain.DefaultLevel?) : SchedulerIntent
+
+    /** User 2026-12-16: the mark [id] ("key|Action") that a "New …" row holds its own value, put or taken out. */
+    data class SetHeld(val id: String, val on: Boolean) : SchedulerIntent
 
     data class SetChronos(
         val entries: List<org.example.project.scheduler.model.ChronoEntry>,

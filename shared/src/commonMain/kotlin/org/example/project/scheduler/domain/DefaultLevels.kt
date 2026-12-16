@@ -129,12 +129,6 @@ object DefaultLevels {
     fun stateAt(state: SchedulerState, levels: Map<SearchDomain.Kind, Int>): SchedulerState =
         levels.entries.fold(state) { s, (kind, level) -> applied(s, resolved(state, kind, level)) }
 
-    /** [added] with every creation row of a level past the first as its kind's level-1 row, which [stateAt] shows it as. */
-    fun asLevelOne(added: List<SearchDomain.Result>): List<SearchDomain.Result> = added.map { row ->
-        val (kind, level) = (row as? SearchDomain.ItemResult)?.takeIf { it.kind == SearchDomain.Kind.Creation }?.id?.let(::levelOf) ?: return@map row
-        if (level < 2) row else row.copy(id = kind.name)
-    }
-
     /**
      * What [intent], computed on [stateAt] ([state], [levels]), says of the account: a change of level 1's fields becomes a
      * change of the level's row; anything else is as it was.
@@ -180,52 +174,69 @@ object DefaultLevels {
      * elements of one kind of [KINDS]. Its row's right-click then has "its default value" and the rows beside it.
      */
     fun defaultKindOf(action: SearchDomain.AddedAction, members: List<SearchDomain.Result>): SearchDomain.Kind? {
-        if (members.isEmpty() || action !in SearchDomain.DEFAULT_CONFIGURATION_ACTIONS || !(SearchDomain.isValueAction(action) || action == SearchDomain.AddedAction.TaskNewCategories) ||
+        if (members.isEmpty()) return null
+        // The values every element has: of the kind every member is, element or "New …" row ([ElementDefaults]).
+        if (action in ElementDefaults.ACTIONS) {
+            return members.map { ElementDefaults.levelOfKey(SearchDomain.keyOf(it))?.first }.distinct().singleOrNull()
+        }
+        if (action !in SearchDomain.DEFAULT_CONFIGURATION_ACTIONS || !(SearchDomain.isValueAction(action) || action == SearchDomain.AddedAction.TaskNewCategories) ||
             // A task's naming system is a chain of its own ([NewTaskDefaults.naming]), each level with its "back to its default".
             action == SearchDomain.AddedAction.TaskNewName) return null
         val kind = members.map(SearchDomain::actionKindOf).distinct().singleOrNull() ?: return null
         return kind.takeIf { it in KINDS && it == action.section }
     }
 
-    /** The level [members] stand at: 0 for elements, the level of a "New …" row (1 where [levels], the window's, has none). */
-    fun levelOfMembers(kind: SearchDomain.Kind, members: List<SearchDomain.Result>, levels: Map<SearchDomain.Kind, Int>): Int =
-        if (members.all { it.kind == SearchDomain.Kind.Creation }) levels[kind] ?: 1 else 0
+    /** The level [members] stand at: 0 for elements, a "New …" row's own level (its id, [creationId]). */
+    fun levelOfMembers(members: List<SearchDomain.Result>): Int =
+        if (members.isNotEmpty() && members.all { it.kind == SearchDomain.Kind.Creation }) {
+            members.maxOf { (it as? SearchDomain.ItemResult)?.id?.let(::levelOf)?.second ?: 1 }
+        } else 0
 
-    /** The "New …" row of level [level] of [kind], as level 1's row is named in a window showing that level. */
-    private fun levelOneRow(kind: SearchDomain.Kind): SearchDomain.ItemResult =
-        SearchDomain.ItemResult(SearchDomain.Kind.Creation, kind.name, creationName(kind, 1), "")
+    /** The "New …" row of level [level] ≥ 1 of [kind], by its own id. */
+    private fun levelRow(kind: SearchDomain.Kind, level: Int): SearchDomain.ItemResult =
+        SearchDomain.ItemResult(SearchDomain.Kind.Creation, creationId(kind, level), creationName(kind, level), "")
 
     /** The key of the "New …" row of the default of [members]' level: what "its default value" opens. */
     fun nextLevelKey(kind: SearchDomain.Kind, level: Int): String = SearchDomain.Kind.Creation.name + "/" + creationId(kind, level + 1)
 
     /**
-     * What [action]'s value written from level [from] to level [to] of [kind] does — [fromRows] read in level [from],
+     * What [action]'s value written from level [from] to level [to] of [kind] does — [fromRow] read in level [from],
      * [toRows] written in level [to] (a "New …" row stands for a level ≥ 1, an element for 0). The one way a value moves
-     * along the chain: the same reading and giving as "every element's value" ([SearchDomain.actionStateWrites]).
+     * along the chain: the same reading and giving as "every element's value" ([SearchDomain.actionStateWrites]); a value
+     * every element has, by its keys ([ElementDefaults.moved]).
      */
     private fun moved(
         account: SchedulerState, kind: SearchDomain.Kind, action: SearchDomain.AddedAction,
         from: Int, fromRow: SearchDomain.Result, to: Int, toRows: List<SearchDomain.Result>, nowMillis: Long,
     ): List<SchedulerIntent> {
+        if (action in ElementDefaults.ACTIONS) return ElementDefaults.moved(account, action, SearchDomain.keyOf(fromRow), toRows.map(SearchDomain::keyOf))
         val writes = SearchDomain.actionStateWrites(stateAt(account, kind, from), action, fromRow, toRows) ?: return emptyList()
         val target = stateAt(account, kind, to)
         val levels = if (to >= 2) mapOf(kind to to) else emptyMap()
         return writes.flatMap { w -> SearchDomain.addedIntents(target, w.to, w.command, nowMillis) }.map { atLevel(account, levels, it) }
     }
 
-    /** "Back to its default value": [members], at [level], given [action]'s value of level [level] + 1. */
+    /**
+     * "Back to its default value": [members], at [level], given [action]'s value of level [level] + 1. A value every element
+     * has: a "New …" row's own taken out, so it follows again — an element's display mode and notes too, which follow; what
+     * an element is associated with and its parents, given.
+     */
     fun backToDefaultValue(
         account: SchedulerState, kind: SearchDomain.Kind, action: SearchDomain.AddedAction, level: Int,
         members: List<SearchDomain.Result>, nowMillis: Long,
-    ): List<SchedulerIntent> =
-        moved(account, kind, action, level + 1, levelOneRow(kind), level, if (level == 0) members else listOf(levelOneRow(kind)), nowMillis)
+    ): List<SchedulerIntent> {
+        if (action in ElementDefaults.ACTIONS && (level >= 1 || action == SearchDomain.AddedAction.ElementDisplayMode || action == SearchDomain.AddedAction.ElementMd)) {
+            return members.flatMap { ElementDefaults.cleared(account, action, SearchDomain.keyOf(it)) }
+        }
+        return moved(account, kind, action, level + 1, levelRow(kind, level + 1), level, if (level == 0) members else listOf(levelRow(kind, level)), nowMillis)
+    }
 
     /** "Make it its default value": level [level] + 1 given [action]'s value of [member], at [level]. */
     fun makeDefaultValue(
         account: SchedulerState, kind: SearchDomain.Kind, action: SearchDomain.AddedAction, level: Int,
         member: SearchDomain.Result, nowMillis: Long,
     ): List<SchedulerIntent> =
-        moved(account, kind, action, level, if (level == 0) member else levelOneRow(kind), level + 1, listOf(levelOneRow(kind)), nowMillis)
+        moved(account, kind, action, level, if (level == 0) member else levelRow(kind, level), level + 1, listOf(levelRow(kind, level + 1)), nowMillis)
 
     /** [rows] with the row of [kind] at [level] set to [row], or taken out where null. */
     fun withLevel(rows: List<DefaultLevel>, kind: String, level: Int, row: DefaultLevel?): List<DefaultLevel> {

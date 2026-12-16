@@ -218,7 +218,8 @@ object SchedulerReducer {
         val next =
             SearchDomain.withLastTreePathsStamped(
                 state,
-                CategoryRules.settle(state, settleDefaultSubtree(reduceIntent(state, intent))),
+                // User 2026-12-16: a new element given its kind's relations ([org.example.project.scheduler.domain.ElementDefaults.settleNew]).
+                org.example.project.scheduler.domain.ElementDefaults.settleNew(state, CategoryRules.settle(state, settleDefaultSubtree(reduceIntent(state, intent)))) { s, intents -> intents.fold(s) { acc, i -> reduceIntent(acc, i) } },
             )
         return refusedWhenTooSlow(state, next) ?: next
     }
@@ -816,7 +817,15 @@ object SchedulerReducer {
                         if (rows == it.defaultLevels) it else it.copy(defaultLevels = rows)
                     }
                 }
-            is SchedulerIntent.SetAssociated -> org.example.project.scheduler.domain.Associations.withAssociated(state, intent.element, intent.keys)
+            is SchedulerIntent.SetHeld -> {
+                val next = if (intent.on) (state.heldValues + intent.id).distinct() else state.heldValues - intent.id
+                if (next == state.heldValues) state else state.copy(heldValues = next)
+            }
+            is SchedulerIntent.SetAssociated -> org.example.project.scheduler.domain.Associations.withAssociated(state, intent.element, intent.keys).let { s ->
+                // A "New …" row set by hand holds its own value, empty or not ([ElementDefaults.held]).
+                val mark = org.example.project.scheduler.domain.ElementDefaults.heldId(intent.element, org.example.project.scheduler.domain.SearchDomain.AddedAction.ElementAssociations)
+                if (!org.example.project.scheduler.domain.ElementDefaults.isCreationKey(intent.element) || mark in s.heldValues) s else s.copy(heldValues = s.heldValues + mark)
+            }
             is SchedulerIntent.SetDisplayModes -> {
                 val next = org.example.project.scheduler.domain.ElementDisplayModes.withMode(state.displayModes, intent.elements, intent.mode)
                 if (next == state.displayModes) state else state.copy(displayModes = next)
