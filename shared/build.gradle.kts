@@ -341,3 +341,19 @@ val specCheck by tasks.registering(Test::class) {
         }
     }
 }
+
+// `PopupResizeOnScreenTest`: a pop-up's edges dragged by `java.awt.Robot` on a REAL window. It TAKES THE SCREEN (listed in
+// `.claude/screen-commands.txt`): run it only with the user away. Never part of `checkChange`.
+val popupScreenCheck by tasks.registering(Test::class) {
+    group = "verification"
+    description = "Drags a real pop-up window's edges on the screen (takes the screen)."
+    val testCompilation = kotlin.jvm().compilations.getByName("test")
+    testClassesDirs = testCompilation.output.classesDirs
+    classpath = files(testCompilation.output.allOutputs, testCompilation.runtimeDependencyFiles)
+    dependsOn("jvmTestClasses")
+    filter { includeTestsMatching("org.example.project.PopupResizeOnScreenTest") }
+    systemProperty("omniapp.screenTests", "true")
+    systemProperty("java.awt.headless", "false")
+    testLogging { showStandardStreams = true }
+    outputs.upToDateWhen { false }
+}

@@ -11,7 +11,8 @@ Newest first within each section.
 
 - `docs/general.md`: *"Every window is resizable and movable"*, a pop-up being a window. A far edge resizes it where it
   stands; its edge on its caller makes it a window with a tab, resized by the rest of that drag (user rule 2026-11-15).
-  Moving one was already its head's. `PopupResizeEdges`, `PopupResizer`, `PopupResizeEdgesTest`.
+  Moving one was already its head's. `PopupResizeEdges`, `PopupResizer`, `PopupResizeEdgesTest`; on a real screen
+  `./gradlew :shared:popupScreenCheck` (`PopupResizeOnScreenTest`, takes the screen, not in `checkChange`).
 
 ### A window's header holds no ▾; every window's header can be hidden — 2026-12-16
 
