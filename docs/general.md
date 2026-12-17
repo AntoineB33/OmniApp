@@ -22,13 +22,13 @@ Example of a search configuration: every element that have an ordered list of ro
 Whether expanded result rows show their task sub-trees or linked element children is itself a setting in that window's search configuration, shared by every caller and sections (contexts of window apparition).
 
 # caller
-A button/input field/right-click can summon a window. When a caller opens a pop-up window, the pop-up window must be sticking to the row of the caller without overlapping it, but, in this order of priority:
+A button/input field/right-click can summon a window. When a caller opens a pop-up window, the pop-up window must be sticking to the row of the caller without overlapping it[^exception], but, in this order of priority:
 - as close as possible to the caller,
 - hiding as little as possible the rows at the same level as the caller's row in the same rows list, and if it hides them, it must hide as much as possible on the right,
 - as far away as possible from the bottom right,
 - where the pop-up window has to reduce its size as little as possible.
 
-In the case of the caller being a mathematical point (right-click), then the rule to not make the pop-up window overlap with the row of the caller is ignored. It is also ignored if there is really not enough space outside the caller's row.
+[^exception]: In the case of the caller being a mathematical point (right-click), then the rule to not make the pop-up window overlap with the row of the caller is ignored. It is also ignored if there is really not enough space outside the caller's row.
 
 The invoking button or field is the pop-up's caller, not the list containing that control; the pop-up remains attached to its caller.
 When a caller supplies its text as the pop-up's search query, the search bar remains editable and edits to it update that text.
