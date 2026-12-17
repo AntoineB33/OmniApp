@@ -1,6 +1,7 @@
 package org.example.project.spec
 
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.datetime.TimeZone
 import org.example.project.scheduler.domain.DynamicPeriods
@@ -223,4 +224,41 @@ class DefaultRulesOnDefaultAccountTest {
 
     @Test
     fun with_a_task_from_the_evening_before_bed() = check(22 * 3_600_000L + 30 * 60_000L, withTask = true)
+
+    /**
+     * **An app closed for a while is judged on the line it draws once it has walked there** (`specCheck`, 2026-12-17
+     * 19:36 and 19:45: the release app closed at 18:54, a 20s break "due" at the chip and one "placed by no rule" at 19:51).
+     * The record ends where the app was closed; ahead of a later chip the machine places its breaks from there, through
+     * the stretch nothing banked. Judged on that record the next 20s break looks owed since its due, and the one drawn
+     * after it has no anchor the record shows. The app never draws that: it walks the line there first
+     * (`catchUpAfterNotRunning`), banking the breaks of the stretch — and draws the same future.
+     */
+    @Test
+    fun an_app_closed_for_a_while_is_judged_after_the_walk_to_the_chip() {
+        DrawnLine.zone = java.time.ZoneOffset.UTC
+        val t0 = 1_900_800_000_000L / day * day
+        val state = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
+        val closed = t0 + 9 * 3_600_000L + 30 * 60_000L
+        // Lived at a screen from 9:00 to 9:30, the app closed there.
+        val lived = org.example.project.LivedLine(state, tz = TimeZone.UTC)
+        var t = t0 + 9 * 3_600_000L
+        while (t < closed) { lived.to(t); t = minOf(closed, t + 30_000L) }
+        lived.to(closed)
+        val record = lived.record!!
+        val now = closed + 50 * 60_000L
+        val until = now + 3 * day
+        val unwalked = DrawnLine.of(lived.state, now, until, TimeZone.UTC, record)
+        assertTrue(
+            unwalked.check().any { it.rule == "20s break due" },
+            "the case reproduces the half-walked line (the record stopping at the close): ${unwalked.report(unwalked.check())}",
+        )
+        val (walkedState, walkedRecord) = DefaultRulesOnRealAccountTest.walkedTo(now, lived.state, record, TimeZone.UTC)
+        assertTrue(walkedRecord!!.untilMillis >= now, "the walk reaches the chip")
+        val line = DrawnLine.of(walkedState, now, until, TimeZone.UTC, walkedRecord)
+        val violations = line.check()
+        println("default account closed at ${DrawnLine.clock(closed)} UTC, judged at ${DrawnLine.clock(now)}:\n" + line.report(violations))
+        violations.firstOrNull()?.let { println("  around the first one:\n" + line.dump(it.at - 90 * 60_000, it.at + 30 * 60_000)) }
+        assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default_scheduler_rules.md (printed above)")
+        assertEquals(unwalked.line.breaks.filter { it.span.start > now }, line.line.breaks.filter { it.span.start > now }, "the walk changes the past only, not what is drawn ahead")
+    }
 }

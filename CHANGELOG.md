@@ -7,6 +7,22 @@ Newest first within each section.
 
 ---
 
+### specCheck judges the line walked to the chip — 2026-12-17
+
+`specCheck` was red on 2026-12-17 from ~19:07 to 19:58 with the release app closed since 18:54: a 20s break "due" at the
+chip and the one at 19:51:41 "placed by no rule". The harness drew the future off the breaks the machine places from the
+record's front (18:54) on — 20s at 19:06:41 and 19:27:01, behind the chip — and the past off the record, which holds none
+of them. The app never draws that line: it walks the line from the front to now first (`catchUpAfterNotRunning`, the
+same breaks banked, `startupCheck`'s diagnostics). `DefaultRulesOnRealAccountTest` now walks it too (`walkedTo`, through
+`LivedLine`); the judge is unchanged. It went green after 19:58 only because the chip was then inside the hour before bed.
+`-PspecNow=yyyy-MM-ddTHH:mm:ss` replays a finding at another chip. The 1–5 s pieces of 20s / 15min breaks at 18:12 and
+18:29–18:31 are the user's input cutting a due break, which the rule places again right after (accepted 2026-12-12).
+
+Guard: `DefaultRulesOnDefaultAccountTest.an_app_closed_for_a_while_is_judged_after_the_walk_to_the_chip` (the half-walked
+line reproduces the finding; walked, every rule kept and the same breaks ahead).
+
+---
+
 ### Each device's windows sync to the account — 2026-12-16
 
 User: *"As much information as possible is synced between devices. The user must be able to do anything, so they can see

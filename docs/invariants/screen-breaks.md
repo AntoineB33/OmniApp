@@ -15,7 +15,10 @@ Three judges, none sharing code with the scheduler (`:shared:jvmTest`, package `
   machine moved at random with the user acting here and there, against the WHOLE past: it keeps only what a rule can
   still read, and the breaks ahead must be those the past whole gives.
 - `DefaultRulesOnDefaultAccountTest`, `StartStateTest`, `specCheck` — what the calendar DRAWS (`DrawnLine`), judged.
-  `DrawnFutureIsStableTest` — a line that lives what was drawn draws the same future.
+  `DrawnFutureIsStableTest` — a line that lives what was drawn draws the same future. `specCheck` first walks the
+  copy's line from its record's front to the chip, as the app's catch-up does: judged half-walked (the future placed
+  through a stretch the record does not hold), a closed app's line shows a break "due" that the app never draws
+  (2026-12-17).
 
 A test that moves a line uses `LivedLine`: the engine records each night once it is behind the line, and a line stepped
 without that sees the night vanish at its end.

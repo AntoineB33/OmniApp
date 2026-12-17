@@ -328,6 +328,7 @@ val specCheck by tasks.registering(Test::class) {
     systemProperty("omniapp.specCheckDir", copyDir.absolutePath)
     systemProperty("omniapp.stateDir", copyDir.absolutePath)
     providers.gradleProperty("specHours").orNull?.let { systemProperty("omniapp.specHours", it) }
+    providers.gradleProperty("specNow").orNull?.let { systemProperty("omniapp.specNow", it) }
     maxHeapSize = "4g"
     testLogging { showStandardStreams = true }
     outputs.upToDateWhen { false }
