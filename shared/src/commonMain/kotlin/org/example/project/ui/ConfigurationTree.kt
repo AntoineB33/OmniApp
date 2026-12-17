@@ -589,7 +589,9 @@ private fun TreeColumn(
     val kindShown = nodes.any { it is SearchDomain.ConfigurationOther }
     val kindWidth = rememberKindSectionWidth(remember(nodes) { nodes.map(SearchDomain::configurationRowOf) })
     val rows = LocalTreeRowsOf.current
-    val columnRows = remember { CallerRows() }
+    // Anomaly 2026-12-17: its rows are rows of the Search window it is drawn in too — what the ▾ in that window's bar hides.
+    val windowRows = LocalCallerRows.current
+    val columnRows = remember(windowRows) { CallerRows(windowRows) }
     // docs/general.md § caller: its rows say where they are and at what level, for the pop-ups their callers open.
     androidx.compose.runtime.CompositionLocalProvider(LocalCallerRows provides columnRows) {
     Column(

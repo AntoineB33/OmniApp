@@ -521,6 +521,17 @@ means.
     - So a field in the middle of a wide row has its window just above or below it, not off the list's edge, even made
       smaller: the "list of parents" field near the top of a 900 px scene opens a window 211 px tall above it rather than
       440 px tall 34 px below it (`ParentsActionTest`).
+    - **A caller ENDING its row is measured from the row's end** (anomaly 2026-12-17: *"left-side menu > down arrow >
+      down arrow … almost completely overlapping the search configuration of the left-side menu, even though there is
+      enough space on the right and the down arrow is on the right end of the row"*; `reachOf`,
+      `MenuPlacementTest.a_caller_at_its_rows_end_opens_off_that_end_not_over_its_list`). "Nearest the caller" is the
+      gap to the caller stretched, on each side where nothing of its row stands between them (2 px), to the row as the
+      list shows it: the list's margin (10 dp) is no distance. Measured to the ▾ alone, the spot off the bar's right end
+      stood 10 px away and lost to the spot below the bar (0 px), over the window's rows. **And a ▾ window's tree
+      column registers its rows in that window's list too** (`CallerRows(within)`): registered in the column alone, the
+      bar's list held the bar only, so below the bar "hid none of its level" and reached left, over almost the whole
+      window. The pure tests had fed `popupFit` rows they made up — a field in mid-row, every row known — never the rows
+      the real ▾ window registers nor its margins.
     - A field's drop-down keeps the list it stands in (`FieldDropdownMenuContext`): the field is still its caller, the
       list only says which row is the field's.
     - **Really not enough space outside the row** (user rule 2026-12-16): no side of the row leaves the pop-up a usable

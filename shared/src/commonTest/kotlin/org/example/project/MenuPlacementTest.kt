@@ -388,6 +388,49 @@ class MenuPlacementTest {
     }
 
     /**
+     * Anomaly 2026-12-17 (*"left-side menu > down arrow > down arrow … a pop-up window almost completely overlapping the
+     * search configuration of the left-side menu, even though there is enough space on the right and the down arrow is
+     * on the right end of the row"*). The ▾ ends its bar row; the list's own margin (10 dp) lies between it and the list's
+     * edge. Measured to the arrow alone, the spot at the row's right stood 10 px off it and lost to the spot below the bar
+     * (0 px) — over every row of the configuration window. A caller ending its row is as near any spot off that end of
+     * the row as the row lets a pop-up be.
+     */
+    @Test
+    fun a_caller_at_its_rows_end_opens_off_that_end_not_over_its_list() {
+        val app = IntRect(0, 0, 1600, 900)
+        // The first ▾ window, right of the left-side menu: its list 300..700 with a 10 px margin, its bar the first row.
+        val list = IntRect(300, 30, 700, 860)
+        val bar = IntRect(310, 36, 690, 66)
+        val rows = listOf(LeveledRow(bar, 0)) + (70 until 850 step 30).map { LeveledRow(IntRect(310, it, 690, it + 30), 0) }
+        val arrow = IntRect(666, 39, 690, 63)
+        val pop = IntSize(420, 560)
+        val fit = popupFit(arrow, pop, app, list, rows)
+        val shown = IntRect(fit.at.x, fit.at.y, fit.at.x + fit.size.width, fit.at.y + fit.size.height)
+        assertEquals(700, fit.at.x, "off the row's right end, where the arrow is: $fit")
+        assertEquals(pop, fit.size, "the whole of it: there is room on the right")
+        assertFalse(rows.any { shown.overlaps(it.rect) }, "over none of the window's rows: $fit")
+        // The same at the left end (a ▾ on a window's far side, the left).
+        val leftArrow = IntRect(310, 39, 334, 63)
+        val farList = IntRect(900, 30, 1300, 860)
+        val farRows = rows.map { LeveledRow(IntRect(910, it.rect.top, 1290, it.rect.bottom), 0) }
+        val left = popupFit(IntRect(leftArrow.left + 600, 39, leftArrow.right + 600, 63), pop, app, farList, farRows)
+        assertEquals(900 - pop.width, left.at.x, "off the row's left end: $left")
+        // The second half of the anomaly: the ▾ window's tree rows were registered in their column alone, so its bar's
+        // list held the bar and nothing else — below the bar hid "no row of its level" and reached left, furthest from
+        // the bottom right: over almost the whole window. A column's rows are its window's list's rows too.
+        val windowRows = org.example.project.ui.CallerRows()
+        val column = org.example.project.ui.CallerRows(windowRows)
+        column.put("a", androidx.compose.ui.geometry.Rect(310f, 70f, 690f, 100f), 0)
+        column.put("b", androidx.compose.ui.geometry.Rect(310f, 100f, 690f, 130f), 0)
+        val toInt = { r: androidx.compose.ui.geometry.Rect -> IntRect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()) }
+        assertEquals(2, windowRows.shown(toInt).size, "the column's rows are the window's")
+        column.remove("a")
+        assertEquals(1, windowRows.shown(toInt).size, "and leave it with the column")
+        // A caller in the middle of its row keeps its spot above or below it.
+        assertEquals(MenuFit(IntOffset(500, 250), IntSize(200, 150)), popupFit(IntRect(500, 400, 600, 430), IntSize(200, 150), app.let { IntRect(0, 0, 1000, 800) }, IntRect(200, 100, 900, 700), rowsOf(IntRect(200, 100, 900, 700))))
+    }
+
+    /**
      * User rule 2026-12-16 (`docs/general.md` § *caller*): *"In the case of the caller being a mathematical point
      * (right-click), then the rule to not make the pop-up window overlap with the row of the caller is ignored."*
      */

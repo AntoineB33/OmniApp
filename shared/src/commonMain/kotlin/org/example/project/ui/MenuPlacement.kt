@@ -142,6 +142,29 @@ internal fun menuFit(
     return MenuFit(spot, size)
 }
 
+/**
+ * Anomaly 2026-12-17 (*"left-side menu > down arrow > down arrow … a pop-up window almost completely overlapping the
+ * search configuration of the left-side menu, even though there is enough space on the right and the down arrow is on
+ * the right end of the row"*): **the caller as near a spot is measured from** (`docs/general.md` § *caller*, *"as close
+ * as possible to the caller"*). A caller that ENDS its row — nothing of the row between it and the row's end, within
+ * [ROW_END_TOLERANCE_PX] — reaches the [row] as its list shows it on that side: the list's own margin is no distance a
+ * pop-up off that end of the row could close. Measured to the caller alone, a ▾ ending its bar stood 10 px from the spot
+ * at the row's right and 0 px from the spot below the bar, which took the window's rows.
+ */
+internal fun reachOf(anchor: IntRect, row: IntRect, rows: List<LeveledRow>): IntRect {
+    val own = ownRowOf(anchor, rows)?.rect ?: return anchor
+    fun ends(a: Int, b: Int) = kotlin.math.abs(a - b) <= ROW_END_TOLERANCE_PX
+    return IntRect(
+        left = if (ends(anchor.left, own.left)) minOf(anchor.left, row.left) else anchor.left,
+        top = if (ends(anchor.top, own.top)) minOf(anchor.top, row.top) else anchor.top,
+        right = if (ends(anchor.right, own.right)) maxOf(anchor.right, row.right) else anchor.right,
+        bottom = if (ends(anchor.bottom, own.bottom)) maxOf(anchor.bottom, row.bottom) else anchor.bottom,
+    )
+}
+
+/** How far a caller may stand off its row's end and still end it ([reachOf]): the rounding of dp to the screen's units. */
+internal const val ROW_END_TOLERANCE_PX = 2
+
 /** A row of a caller's list as it is shown ([CallerRows]): its bounds and its level (0 at the top, 1 under an open row…). */
 internal data class LeveledRow(val rect: IntRect, val depth: Int)
 
@@ -283,7 +306,7 @@ internal fun popupFit(
     rows: List<LeveledRow> = emptyList(),
 ): MenuFit {
     val row = callerRowOf(anchor, list, rows)
-    spotsAround(row, anchor, size, area, levelRows(anchor, list, rows, withOwn = false))
+    spotsAround(row, reachOf(anchor, row, rows), size, area, levelRows(anchor, list, rows, withOwn = false))
         .filter { usable(it.fit.size, size) }.minWithOrNull(byGeneralMd)?.let { return it.fit }
     val around = spotsAround(anchor, anchor, size, area, levelRows(anchor, list, rows, withOwn = true))
     (around.filter { usable(it.fit.size, size) }.ifEmpty { around }).minWithOrNull(byGeneralMd)?.let { return it.fit }
@@ -326,10 +349,16 @@ internal fun pointFit(point: IntOffset, size: IntSize, area: IntRect, list: IntR
  * ([callerRow]) and read by a pop-up its caller opens ([popupFit]) — in the window's pixels, as [LocalCallerList]. Only
  * the rows laid out are in it (a lazy list's visible ones): what a pop-up can hide.
  */
-class CallerRows {
+class CallerRows(
+    /**
+     * The rows of the list this one lies in, in the same window (anomaly 2026-12-17): a ▾ window's tree column is a part
+     * of that window's list — its rows are the rows the ▾ in the window's bar would hide. Each row put here is put there.
+     */
+    private val within: CallerRows? = null,
+) {
     private val rows = LinkedHashMap<Any, Pair<androidx.compose.ui.geometry.Rect, Int>>()
-    internal fun put(key: Any, bounds: androidx.compose.ui.geometry.Rect, depth: Int) { rows[key] = bounds to depth }
-    internal fun remove(key: Any) { rows.remove(key) }
+    internal fun put(key: Any, bounds: androidx.compose.ui.geometry.Rect, depth: Int) { rows[key] = bounds to depth; within?.put(key, bounds, depth) }
+    internal fun remove(key: Any) { rows.remove(key); within?.remove(key) }
     /** The rows shown, each turned by [toInt] into the pixels its reader places in. */
     internal fun shown(toInt: (androidx.compose.ui.geometry.Rect) -> IntRect): List<LeveledRow> =
         rows.values.filter { it.first.width > 0f && it.first.height > 0f }.map { (r, d) -> LeveledRow(toInt(r), d) }
