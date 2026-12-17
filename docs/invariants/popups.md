@@ -542,6 +542,16 @@ means.
     - **Judged on the real windows** (`CallerPopupsOnRealWindowsTest`): the real ▾ and drop-downs clicked in a scene,
       each pop-up drawn by `InWindowMenu` and judged by an independent brute-force reading of the order written from the
       drawn scene (rows, levels, lists, the controls in the caller's row) — never from what `popupFit` was handed.
+    - **Judged on the whole app** (`general/GeneralMdOnTheAppTest`, 2026-12-17): the real `App` composed headless,
+      every left-side menu entry clicked, every ▾ of every window it opens and of the left-side menu clicked, and every
+      ▾ of those pop-ups in turn (the anomaly was a ▾ in the pop-up of a ▾); each pop-up judged by `general/SceneJudge`.
+      A caller's row and list are read off the semantics tree (its ancestors), never off the geometry: windows overlap
+      in one layer, and the rows of another window under the pop-up are not the caller's list. The same walk judges
+      § *UI components* (every text of a window in a row of it or its head, `GeneralMdMarks.Head`), § *window
+      attributes* (a list past its room scrolls and shows its scrollbar; every Search window has its ▾) and § *types of
+      windows* (every frame and pop-up is a Search window; the shortcut hint bubble, `GeneralMdMarks.Bubble`, is neither).
+      It counts what each check looked at and fails on a check that looked at nothing. A note standing alone in a
+      section is a row of a list of its own (`LoneRow`).
     - A field's drop-down keeps the list it stands in (`FieldDropdownMenuContext`): the field is still its caller, the
       list only says which row is the field's.
     - **Really not enough space outside the row** (user rule 2026-12-16): no side of the row leaves the pop-up a usable

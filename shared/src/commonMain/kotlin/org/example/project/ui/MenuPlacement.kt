@@ -679,3 +679,14 @@ internal fun CallerMustBeInARow(shown: Boolean, what: String) {
     val inRow = LocalInCallerRow.current
     if (shown && !inRow) androidx.compose.runtime.SideEffect { UiContract.report("$what opened from a caller in no row") }
 }
+
+/**
+ * A row standing alone in its section — the note an empty section shows — drawn as the one row of a list of its own,
+ * since every text of a window is in a row of a list (docs/general.md: *"The UI of the app is composed of rows … and
+ * windows that display those rows"*). [content] gets the modifier that makes its root that row.
+ */
+@androidx.compose.runtime.Composable
+internal fun LoneRow(content: @androidx.compose.runtime.Composable (androidx.compose.ui.Modifier) -> Unit) {
+    val list = rememberCallerList()
+    ProvideCallerList(list) { content(androidx.compose.ui.Modifier.callerList(list).callerRow(0)) }
+}

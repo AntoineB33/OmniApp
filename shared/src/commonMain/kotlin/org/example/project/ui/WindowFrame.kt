@@ -1711,6 +1711,8 @@ internal fun AppWindowFrameContent(
             // (the Alarms window could not be brought forward at all, 2026-09-21). `align` is parent data
             // and is read from anywhere in the chain, so nothing is lost by moving the caller down here.
             .then(modifier)
+            // docs/general.md: a window of the app, said for a check of the drawn scene ([GeneralMdMarks]).
+            .semantics { this[GeneralMdMarks.Frame] = title }
             // Raise AFTER the offset so the hit region tracks the (possibly dragged) window.
             .raiseOnPress {
                 host?.focus(state.id)
@@ -1943,6 +1945,7 @@ private fun WindowHead(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .semantics { this[GeneralMdMarks.Head] = Unit }
             .onSizeChanged { onHeadHeight(it.height.toFloat()) }
             .onGloballyPositioned {
                 headVisible[0] = it.boundsInRoot()

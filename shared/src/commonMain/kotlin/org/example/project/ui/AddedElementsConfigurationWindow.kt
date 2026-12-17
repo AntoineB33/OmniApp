@@ -42,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -332,7 +333,7 @@ internal fun AddedActionsSection(
     CompactFields {
     Column(modifier.padding(contentPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // No "All configurations" button (removed 2026-10-04): every action is listed right here.
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().semantics { this[GeneralMdMarks.Head] = Unit }) {
             SectionArrow(collapsed, onToggleCollapsed)
             Text(
                 text = "Actions on the added elements" + if (added.isEmpty() || listedActions == 0) "" else "  ·  $listedActions",
@@ -347,14 +348,15 @@ internal fun AddedActionsSection(
         // The filter is set in the configurations window; said here, with its way off, so a quarter showing one
         // action is never a mystery.
         if (config.actionQuery.isNotBlank()) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // A row of the section (docs/general.md: *"The UI of the app is composed of rows … and windows"*).
+            LoneRow { asRow -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = asRow) {
                 // The way off first: it is the part a narrow section must keep in view.
                 FrameButton("Show all") { onConfigChange(config.copy(actionQuery = "")) }
                 NoteText("Only the actions matching “${config.actionQuery.trim()}”")
-            }
+            } }
         }
         if (added.isEmpty()) {
-            NoteText("Nothing is added yet: the actions act on every added element at once.")
+            LoneRow { asRow -> NoteText("Nothing is added yet: the actions act on every added element at once.", modifier = asRow) }
             return@Column
         }
         val sections =
@@ -2421,7 +2423,8 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.CategoryKind -> {
             val categories = SearchDomain.addedIds(added, SearchDomain.Kind.Category).mapNotNull { state.categoryById(CategoryId(it)) }
             val kinds = categories.map { it.kind }.distinct()
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // A row of the section (docs/general.md: *"The UI of the app is composed of rows … and windows"*).
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.callerRow(0)) {
                 androidx.compose.material3.Switch(
                     checked = kinds.singleOrNull() == org.example.project.scheduler.model.CategoryKind.TaskCell,
                     enabled = categories.isNotEmpty(),
@@ -2808,7 +2811,8 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.PeriodTellsTimeline -> {
             val periods = SearchDomain.addedPeriodKinds(state, added)
             val values = periods.map { state.periodKindConfig.tellsTimeline(it) }.distinct()
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // A row of the section (docs/general.md: *"The UI of the app is composed of rows … and windows"*).
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.callerRow(0)) {
                 androidx.compose.material3.Switch(
                     checked = values.singleOrNull() == true,
                     enabled = periods.isNotEmpty(),
@@ -4448,7 +4452,8 @@ private fun GoalForm(state: SchedulerState, elements: List<String>, run: (Search
 private fun TimerPartRows(timers: List<TimerEntry>, handlers: AddedActionHandlers, part: RunPart) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         for (timer in timers) key(timer.id) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // A row of the section (docs/general.md: *"The UI of the app is composed of rows … and windows"*).
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.callerRow(0)) {
                 if (timers.size > 1) Text(timer.label.ifBlank { "Timer" }, style = MaterialTheme.typography.labelLarge)
                 handlers.timerRunPart(setOf(AlarmWindowSubject(timer.id, AlarmWindowSubject.Kind.Timer)), part)
             }

@@ -1797,7 +1797,7 @@ fun SearchWindow(
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) { ProvideCallerList(searchList) {
-            if (picker == null && !embedded) Row(verticalAlignment = Alignment.CenterVertically) {
+            if (picker == null && !embedded) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { this[GeneralMdMarks.Head] = Unit }) {
                 SectionArrow(collapsed = false, onToggle = { searchCollapsed = true })
                 // One line, never wrapped: a section narrowed to an edge cuts its title, it does not squeeze it.
                 // User rule 2026-11-26: how many elements it lists, as the added elements' title says theirs — its creation
@@ -1970,6 +1970,8 @@ fun SearchWindow(
                             },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        // The list's one row while it lists nothing (docs/general.md § *UI components*).
+                        modifier = Modifier.callerRow(0),
                     )
                 } else {
                     // The list holds the keyboard once the user leaves the bar: the tree's keys, for its rows.
@@ -2766,7 +2768,7 @@ fun SearchWindow(
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { this[GeneralMdMarks.Head] = Unit }) {
                     SectionArrow(addedCollapsed) { addedCollapsed = !addedCollapsed }
                     Text(
                         text = "Added elements" + if (shownAddedRows.isEmpty()) "" else "  ·  ${shownAddedRows.size}",
@@ -2778,11 +2780,13 @@ fun SearchWindow(
                     )
                 }
                 if (!addedCollapsed && shownAddedRows.isEmpty()) {
-                    Text(
+                    LoneRow { asRow -> Text(
                         text = "Right-click selected rows of the results and choose add (Ctrl+A selects them all).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                        // A row of the section, as every text of a window is (docs/general.md § *UI components*).
+                        modifier = asRow,
+                    ) }
                 } else if (!addedCollapsed) {
                     // User rule 2026-11-13: *"Make the 'added elements' list also a Search window."* The very
                     // [SearchWindow], its search section alone: its rows the added elements ([AddedSearchRows]), drawn as
@@ -3007,7 +3011,10 @@ fun SearchWindow(
         if (frame != null || popupResizer == null || isSearchSection(actionRows, addedList)) null
         else { { PopupResizeEdges(popupResizer, popupControl?.let { c -> { c.pointerMoved() } }) { edge -> popupWindow?.resizeDetach?.invoke(edge) } } }
     // Where it stands, for the window it becomes; hidden while its head's drag carries that window.
-    val placed = Modifier.recordsPresses()
+    val windowTitle = SearchDomain.windowTitle(config)
+    // docs/general.md: a Search window, said for a check of the drawn scene ([GeneralMdMarks]).
+    val marked = Modifier.semantics { this[GeneralMdMarks.SearchWindow] = windowTitle }
+    val placed = Modifier.recordsPresses().then(marked)
         .onGloballyPositioned { shownBounds[0] = it.boundsInWindow() }
         .then(if (detachDrag != null && popupControl == null && !copies) Modifier.alpha(0f) else Modifier)
     if (frame == null && popupChrome != null) {
@@ -3055,7 +3062,7 @@ fun SearchWindow(
             state = frame,
             onClose = onDismiss,
             sizeContext = config.context ?: org.example.project.scheduler.domain.ContextDomain.SEARCH_WINDOW,
-            modifier = modifier.recordsPresses(),
+            modifier = modifier.recordsPresses().then(marked),
             onRaise = onRaise,
             onGeometryChange = onGeometryChange,
             claimsKeyboard = true,

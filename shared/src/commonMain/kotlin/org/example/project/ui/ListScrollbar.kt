@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -150,6 +151,8 @@ internal fun Modifier.verticalScrollWithBar(state: ScrollState, enabled: Boolean
                 cornerRadius = CornerRadius(SCROLLBAR_CORNER.toPx()),
             )
         }
+        // docs/general.md: the bar shown, said for a check of the drawn scene ([GeneralMdMarks]).
+        .then(if (state.maxValue > 0) Modifier.semantics { this[GeneralMdMarks.Scrollbar] = Unit } else Modifier)
         .verticalScroll(state, enabled)
 }
 
@@ -183,7 +186,7 @@ private fun ScrollbarTrack(
     drag: (Float) -> Unit,
 ) {
     val density = LocalDensity.current
-    BoxWithConstraints(modifier.fillMaxHeight().width(SCROLLBAR_WIDTH)) {
+    BoxWithConstraints(modifier.fillMaxHeight().width(SCROLLBAR_WIDTH).semantics { this[GeneralMdMarks.Scrollbar] = Unit }) {
         val trackPx = constraints.maxHeight.toFloat()
         val thumb = thumbOf(m, trackPx, with(density) { SCROLLBAR_MIN_THUMB.toPx() })
         val thumbPx = thumb.size

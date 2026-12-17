@@ -1,0 +1,235 @@
+package org.example.project.general
+
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.pointer.PointerButton
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
+import kotlin.test.Test
+import kotlin.test.assertTrue
+import org.example.project.onEdt
+import org.example.project.ui.GeneralMdMarks
+import org.example.project.ui.ListPart
+import org.example.project.ui.ListPartKey
+import org.example.project.ui.RowListKey
+import org.example.project.ui.UiContract
+
+/**
+ * **`docs/general.md`, judged on the whole app as it is drawn** (anomaly 2026-12-17: three clicks after a deploy found
+ * the rule of § *caller* broken, which every test had passed). The real [org.example.project.App] is composed headless;
+ * each entry of the left-side menu is clicked in turn, as a user would; after each, the scene is judged rule by rule by
+ * [SceneJudge] and the checks below, read off what is drawn — and every ▾ and drop-down of every window that appeared is
+ * opened and its pop-up judged by § *caller*.
+ *
+ * - § *types of windows*: every window of the app (a frame) and every pop-up holds a Search window.
+ * - § *UI components*: every text of a list of rows is in one of its rows.
+ * - § *window attributes*: every list that does not show all of its rows scrolls, and shows its scrollbar; every Search
+ *   window has its search configuration button (its ▾), wherever its bar is shown.
+ * - § *caller*: [SceneJudge.judge].
+ */
+@OptIn(androidx.compose.ui.InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+class GeneralMdOnTheAppTest {
+    private val width = 1400
+    private val height = 900
+    private val judge = SceneJudge(width, height)
+    private var clock = 0L
+
+    /** How many of each thing the checks looked at: a check that looks at nothing proves nothing. */
+    private val examined = LinkedHashMap<String, Int>()
+
+    private fun ImageComposeScene.settle(n: Int = 30) = repeat(n) { clock += 16_000_000L; onEdt { render(clock) }; Thread.sleep(5) }
+    private fun ImageComposeScene.nodes() = with(judge) { nodes() }
+    private fun SemanticsNode.text(): String? = with(judge) { text() }
+    private fun Rect.inside(o: Rect) = center.x >= o.left && center.x <= o.right && center.y >= o.top && center.y <= o.bottom
+
+    private fun ImageComposeScene.press(at: Offset) = onEdt {
+        val t = clock / 1_000_000L
+        sendPointerEvent(PointerEventType.Move, at, timeMillis = t)
+        sendPointerEvent(PointerEventType.Press, at, timeMillis = t + 1, buttons = PointerButtons(isPrimaryPressed = true), button = PointerButton.Primary)
+        sendPointerEvent(PointerEventType.Release, at, timeMillis = t + 2, button = PointerButton.Primary)
+    }
+
+    private fun ImageComposeScene.escape() = onEdt {
+        sendKeyEvent(KeyEvent(Key.Escape, KeyEventType.KeyDown))
+        sendKeyEvent(KeyEvent(Key.Escape, KeyEventType.KeyUp))
+    }
+
+    /** What the scene breaks of the rules this test reads itself (§ caller apart), read off the semantics tree. */
+    private fun staticProblems(nodes: List<Pair<Int, SemanticsNode>>): List<String> {
+        val problems = ArrayList<String>()
+        for (layer in nodes.map { it.first }.distinct()) {
+            val here = nodes.filter { it.first == layer }.map { it.second }
+            if (here.any { it.config.contains(GeneralMdMarks.Bubble) }) continue
+            fun under(n: SemanticsNode, a: SemanticsNode) = ancestorsOf(n).any { it.id == a.id }
+            val windows = here.filter { it.config.contains(GeneralMdMarks.SearchWindow) }
+            // § types of windows: a frame holds a Search window; a pop-up is one.
+            for (frame in here.filter { it.config.contains(GeneralMdMarks.Frame) }) {
+                if (windows.none { under(it, frame) || it.id == frame.id }) problems += "the window \"${frame.config[GeneralMdMarks.Frame]}\" holds no Search window"
+            }
+            if (layer > 0 && windows.isEmpty()) problems += "a pop-up that is no Search window: ${here.mapNotNull { it.text() }.take(12)}"
+            // § UI components: every text of a list is in one of its rows (a head is the window's, no row of its list).
+            for (t in here) {
+                val text = t.text() ?: continue
+                if (text.isBlank() || t.boundsInWindow.width <= 0f || t.boundsInWindow.height <= 0f) continue
+                val up = ancestorsOf(t)
+                // § UI components: *"The UI of the app is composed of rows … and windows"* — every text of a window is in a row of
+                // it (or its head), a list or not.
+                val list = up.indexOfFirst { it.config.contains(GeneralMdMarks.SearchWindow) || it.config.contains(GeneralMdMarks.Frame) }
+                if (list < 0) continue
+                examined["texts in windows"] = (examined["texts in windows"] ?: 0) + 1
+                val row = up.indexOfFirst { it.config.getOrNull(ListPartKey) == ListPart.Row || it.config.getOrNull(ListPartKey) == ListPart.Item }
+                val head = up.indexOfFirst { it.config.contains(GeneralMdMarks.Head) }
+                if ((row < 0 || row > list) && (head < 0 || head > list) && t.config.getOrNull(ListPartKey) != ListPart.Row) {
+                    problems += "a text of a window in no row of it: \"$text\" (in \"${up.firstNotNullOfOrNull { it.config.getOrNull(GeneralMdMarks.SearchWindow) }}\")"
+                }
+            }
+            // § window attributes: a list that scrolls past its room shows its scrollbar.
+            val bars = here.filter { it.config.contains(GeneralMdMarks.Scrollbar) }
+            for (s in here) {
+                val range = s.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) ?: continue
+                if (range.maxValue() <= 0.5f || s.boundsInWindow.height < 1f) continue
+                examined["scrolling lists"] = (examined["scrolling lists"] ?: 0) + 1
+                val parent = s.parent
+                if (!s.config.contains(GeneralMdMarks.Scrollbar) && bars.none { b -> parent != null && under(b, parent) }) {
+                    problems += "a list that does not show all of its rows has no scrollbar: ${s.boundsInWindow} in \"${ancestorsOf(s).firstNotNullOfOrNull { it.config.getOrNull(GeneralMdMarks.SearchWindow) }}\" ${here.filter { under(it, s) }.mapNotNull { it.text() }.take(5)}"
+                }
+            }
+            // § window attributes: a row cut by its list's edge is in a list that scrolls.
+            for (list in here.filter { it.config.contains(RowListKey) }) {
+                val lb = list.boundsInWindow
+                val cut = here.filter { it.config.getOrNull(ListPartKey) == ListPart.Row && under(it, list) }.map { it.boundsInWindow }
+                    .filter { r -> r.top < lb.bottom - 1f && r.bottom > lb.bottom + 1f }
+                val scrolls = here.any { under(it, list) && (it.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.maxValue?.invoke() ?: 0f) > 0.5f }
+                if (cut.isNotEmpty() && !scrolls) problems += "a list cuts its rows and does not scroll: $lb"
+            }
+            // § window attributes: every Search window has its configuration button, its bar shown.
+            for (w in windows) {
+                if (w.boundsInWindow.width < 40f || w.boundsInWindow.height < 40f) continue
+                examined["Search windows"] = (examined["Search windows"] ?: 0) + 1
+                val inside = here.filter { under(it, w) }
+                val bar = inside.any { it.text() == "Search" }
+                val arrow = inside.any { it.text() == "▾" && it.config.contains(SemanticsActions.OnClick) }
+                if (bar && !arrow) problems += "the Search window \"${w.config[GeneralMdMarks.SearchWindow]}\" has no configuration button"
+            }
+        }
+        return problems
+    }
+
+    private fun Rect.overlaps(o: Rect) = minOf(right, o.right) - maxOf(left, o.left) > 0.5f && minOf(bottom, o.bottom) - maxOf(top, o.top) > 0.5f
+
+    private fun ImageComposeScene.layerCount() = nodes().map { it.first }.distinct().size
+
+    /** Closes every pop-up down to [base] layers. */
+    private fun ImageComposeScene.closeTo(base: Int) {
+        repeat(4) { if (layerCount() > base) { escape(); settle(8) } }
+        if (layerCount() > base) { press(Offset(width - 3f, 3f)); settle(8) }
+    }
+
+    /** The clickable ▾ of the top layer at [b], clicked: false when it is not there. */
+    private fun ImageComposeScene.clickTop(b: Rect): Boolean {
+        val all = nodes()
+        val top = all.maxOf { it.first }
+        val node = all.firstOrNull { (l, n) -> l == top && n.boundsInWindow == b && n.config.contains(SemanticsActions.OnClick) }?.second ?: return false
+        onEdt { node.config[SemanticsActions.OnClick].action?.invoke() }
+        settle()
+        return true
+    }
+
+    /**
+     * Every ▾ and drop-down of the top layer inside [area] opened, its pop-up judged by § *caller*, and — to
+     * [depth] — every ▾ of that pop-up in turn (the anomaly of 2026-12-17 was a ▾ in the pop-up of a ▾). [path] is the
+     * chain of callers that opens the top layer from [base] layers: re-opened before each caller, as a user would.
+     */
+    private fun ImageComposeScene.callers(base: Int, path: List<Rect>, area: Rect, depth: Int, problems: MutableList<String>, seen: MutableSet<String>) {
+        fun reopen(): Boolean { closeTo(base); return path.all { clickTop(it) } }
+        if (!reopen()) return
+        val top = nodes().maxOf { it.first }
+        val at = nodes().filter { (l, n) ->
+            l == top && n.text()?.endsWith("▾") == true && n.config.contains(SemanticsActions.OnClick) && n.boundsInWindow.inside(area)
+        }.map { it.second.boundsInWindow to it.second.text() }
+        WalkLog.say("  ".repeat(path.size + 1) + "callers in $area, top layer $top of ${layerCount()}: ${at.size}")
+        for ((b, name) in at) {
+            if (!seen.add("${path.size}:${b.left.toInt()},${b.top.toInt()}")) continue
+            if (nodes().maxOf { it.first } != top && !reopen()) return
+            val before = layerCount()
+            WalkLog.say("  ".repeat(path.size + 1) + "caller \"$name\" at $b")
+            val callerNode = nodes().firstOrNull { (l, n) -> l == top && n.boundsInWindow == b && n.config.contains(SemanticsActions.OnClick) }?.second ?: continue
+            if (!clickTop(b)) continue
+            val now = nodes()
+            if (layerCount() > before) {
+                val layer = now.maxOf { it.first }
+                val popup = judge.surfaceOf(now, layer)
+                WalkLog.say("  ".repeat(path.size + 2) + "opened layer $layer at $popup")
+                examined["pop-ups of callers"] = (examined["pop-ups of callers"] ?: 0) + 1
+                if (area.left == 0f && area.right == 400f && path.isEmpty()) examined["left-side menu pop-ups"] = (examined["left-side menu pop-ups"] ?: 0) + 1
+                if (path.isNotEmpty()) examined["pop-ups of pop-ups"] = (examined["pop-ups of pop-ups"] ?: 0) + 1
+                problems += judge.judge(now, top, b, popup, callerNode).map { "\"$name\" at $b (after ${path.size} callers): $it" }
+                problems += staticProblems(now).map { "with \"$name\" open: $it" }
+                if (depth > 0) callers(base, path + b, popup, depth - 1, problems, seen)
+            }
+            reopen()
+        }
+        closeTo(base)
+    }
+
+    @Test
+    fun the_app_as_drawn_keeps_docs_general_md() {
+        val scene = onEdt { ImageComposeScene(width, height, density = Density(1f)) { org.example.project.App(store = null) } }
+        val problems = ArrayList<String>()
+        val walked = ArrayList<String>()
+        try {
+            UiContract.take()
+            WalkLog.say("composed")
+            scene.settle(60)
+            WalkLog.say("settled")
+            problems += staticProblems(scene.nodes()).map { "at start: $it" }
+            val menu = scene.nodes().filter { (l, n) -> l == 0 && n.boundsInWindow.left < 60f && n.text() != null && n.boundsInWindow.top > 40f }
+                .map { it.second.text()!! to it.second.boundsInWindow.center }
+            val skip = setOf("Mute all sound", "Voice", "Notifications", "Look away now", "Ping this time") + (System.getProperty("omniapp.generalMdSkip") ?: "").split(",")
+            val seen = HashSet<String>()
+            for ((entry, at) in menu) {
+                if (entry in skip) continue
+                val before = scene.nodes().filter { it.second.config.contains(GeneralMdMarks.SearchWindow) }.map { it.second.boundsInWindow }.toSet()
+                WalkLog.say("menu entry $entry")
+                scene.press(at)
+                scene.settle()
+                walked += entry
+                WalkLog.say("  rendered")
+                val now = scene.nodes()
+                problems += staticProblems(now).map { "after \"$entry\": $it" }
+                WalkLog.say("  judged ${now.size} nodes")
+                val opened = now.filter { it.first == 0 && it.second.config.contains(GeneralMdMarks.SearchWindow) }.map { it.second.boundsInWindow }.filter { it !in before }
+                for (w in opened) scene.callers(scene.layerCount(), emptyList(), w, 1, problems, seen)
+            }
+            // The left-side menu's own callers (the anomaly's first ▾ is one), and the ▾ of their pop-ups.
+            scene.closeTo(1)
+            scene.callers(1, emptyList(), Rect(0f, 0f, 400f, height.toFloat()), 1, problems, HashSet())
+            problems += UiContract.take().map { "contract: $it" }
+        } finally {
+            onEdt { scene.close() }
+        }
+        println("WALKED $walked")
+        WalkLog.say("examined $examined")
+        for (what in listOf("texts in windows", "scrolling lists", "Search windows", "pop-ups of callers", "pop-ups of pop-ups", "left-side menu pop-ups")) {
+            assertTrue((examined[what] ?: 0) > 0, "the check of $what looked at none: $examined")
+        }
+        val distinct = problems.distinct()
+        assertTrue(distinct.isEmpty(), "${distinct.size} breaks of docs/general.md:\n" + distinct.joinToString("\n"))
+    }
+}
+
+/** Progress of the walk, flushed as it goes (`-Pomniapp.generalMdLog=<file>`): where a slow or stuck walk is. */
+internal object WalkLog {
+    private val file = java.io.File(System.getProperty("omniapp.generalMdLog") ?: (System.getProperty("java.io.tmpdir") + "/generalmd-walk.log")).also { it.delete() }
+    private val start = System.nanoTime()
+    fun say(what: String) { file.appendText("${(System.nanoTime() - start) / 1_000_000} ms  $what\n") }
+}
