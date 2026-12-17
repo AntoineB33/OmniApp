@@ -105,7 +105,16 @@ class TreeRowMenuTest {
                 scene.sendPointerEvent(PointerEventType.Release, at, timeMillis = time + 30, button = PointerButton.Secondary)
             }
             frames()
-            return texts()
+            // docs/general.md § caller: hiding the fewest rows comes before the least made smaller, so the menu may be shorter
+            // than its entries and scroll: what it offers is what the wheel shows of it, to its end.
+            val seen = LinkedHashSet(texts())
+            val over = nodes().lastOrNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "add" } == true }?.boundsInWindow?.center
+            if (over != null) repeat(10) {
+                onEdt { time += 50L; scene.sendPointerEvent(PointerEventType.Scroll, over, scrollDelta = Offset(0f, 1f), timeMillis = time) }
+                frames()
+                seen += texts()
+            }
+            return seen.toList()
         } finally {
             onEdt { scene.close() }
         }

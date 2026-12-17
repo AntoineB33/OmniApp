@@ -39,7 +39,7 @@ class SettingRowHeightTest {
         val out = LinkedHashMap<Setting, Float>()
         val content: @Composable () -> Unit = {
             MaterialTheme {
-                Column(Modifier.width(width)) {
+                InAList { Column(Modifier.width(width)) {
                     for (setting in Setting.entries) {
                         Box(Modifier.onGloballyPositioned { out[setting] = it.size.height.toFloat() }) {
                             ConfigurationLeafRow(
@@ -47,7 +47,7 @@ class SettingRowHeightTest {
                             )
                         }
                     }
-                }
+                } }
             }
         }
         val scene = onEdt { ImageComposeScene(1200, 8000, density = Density(1f), content = content) }

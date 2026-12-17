@@ -4981,7 +4981,8 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             // The reduce bar is drawn OVER the lateral menu, so the app is inset by its height only where
             // the windows live — the content area below.
             val minimizedInset = if (windowFrames.registrations.isNotEmpty()) MINIMIZED_BAR_HEIGHT else 0.dp
-            Row(modifier = Modifier.fillMaxSize()) {
+            // Every press heard, for a menu drawn in the window to know a right-click's ([org.example.project.ui.InWindowPresses]).
+            Row(modifier = Modifier.fillMaxSize().then(org.example.project.ui.recordsPressesModifier())) {
                 // User rule 2026-10-08: the whole menu under the page button is the user's list — windows' buttons and
                 // controls of the app ([MenuControl]), drawn by the one code each has ([MenuControlItem]).
                 // The menu is no window: what its controls change is undone from whichever one has the focus.

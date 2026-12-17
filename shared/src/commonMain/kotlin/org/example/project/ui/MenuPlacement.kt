@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.composed
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 
@@ -340,7 +341,9 @@ internal fun pointFit(point: IntOffset, size: IntSize, area: IntRect, list: IntR
     if (xLo <= xHi && yLo <= yHi) {
         for (x in listOf(xLo, xHi).distinct()) for (y in listOf(yLo, yHi).distinct()) spots += spot(IntOffset(x, y), size, size, caller, area, others)
     }
-    return spots.minWithOrNull(byGeneralMd)?.fit
+    // Anomaly 2026-12-17: as a caller's pop-up ([popupFit]), only where it can still be used ([usable]) — the size comes last
+    // in the order, yet a corner a few rows tall hid fewer rows than the whole menu and took it, its entries out of view.
+    return (spots.filter { usable(it.fit.size, size) }.ifEmpty { spots }).minWithOrNull(byGeneralMd)?.fit
         ?: MenuFit(IntOffset(point.x.coerceIn(area.left, maxOf(area.left, area.right - 1)), point.y.coerceIn(area.top, maxOf(area.top, area.bottom - 1))), IntSize(minOf(size.width, maxOf(1, area.width)), minOf(size.height, maxOf(1, area.height))))
 }
 
@@ -367,13 +370,29 @@ class CallerRows(
 /** The rows of the list a caller stands in ([CallerRows]), given with [LocalCallerList]; null outside one. */
 val LocalCallerRows = androidx.compose.runtime.compositionLocalOf<CallerRows?> { null }
 
-/** A row of a list ([CallerRows]) at level [depth]: where it is shown, for the pop-ups its callers open. */
+/**
+ * `docs/general.md` § *UI components*: **a row of a list, the one marker of one** (anomaly 2026-12-17). A row is what
+ * "everything is in rows" checks ([ListPart.Row], [RowDepthKey]) AND what a pop-up its callers open sticks to and hides
+ * the least of ([CallerRows]) — two markers before, set on different rows, so a lateral-menu item and a row with a drop
+ * cross were rows to one rule and not to the other. A row drawn in no list ([LocalCallerRows]) is told to [UiContract].
+ */
 internal fun androidx.compose.ui.Modifier.callerRow(depth: Int): androidx.compose.ui.Modifier = composed {
-    val registry = LocalCallerRows.current ?: return@composed androidx.compose.ui.Modifier
+    val marked = androidx.compose.ui.Modifier.semantics { this[ListPartKey] = ListPart.Row; this[RowDepthKey] = depth }
+    val registry = LocalCallerRows.current
+    if (registry == null) {
+        androidx.compose.runtime.SideEffect { UiContract.report("a row drawn in no list of rows") }
+        return@composed marked
+    }
     val key = androidx.compose.runtime.remember { Any() }
     androidx.compose.runtime.DisposableEffect(registry, key) { onDispose { registry.remove(key) } }
-    androidx.compose.ui.Modifier.onGloballyPositioned { registry.put(key, it.boundsInWindow(), depth) }
+    marked.onGloballyPositioned { registry.put(key, it.boundsInWindow(), depth) }
 }
+
+/** The level of a row ([callerRow]), for a check of a scene to read: 0 at the top of its list, 1 under an open row… */
+val RowDepthKey: androidx.compose.ui.semantics.SemanticsPropertyKey<Int> = androidx.compose.ui.semantics.SemanticsPropertyKey("RowDepth")
+
+/** A list of rows ([callerList]), for a check of a scene to read. */
+val RowListKey: androidx.compose.ui.semantics.SemanticsPropertyKey<Unit> = androidx.compose.ui.semantics.SemanticsPropertyKey("RowList")
 
 /**
  * `docs/general.md` § *UI components*: **a list of rows** — its shown bounds ([LocalCallerList]) and its rows
@@ -389,7 +408,7 @@ internal fun rememberCallerList(): CallerList = androidx.compose.runtime.remembe
 
 /** The layout whose bounds are [list]'s ([CallerList]). */
 internal fun androidx.compose.ui.Modifier.callerList(list: CallerList): androidx.compose.ui.Modifier =
-    onGloballyPositioned { list.bounds = it.boundsInWindow() }
+    semantics { this[RowListKey] = Unit }.onGloballyPositioned { list.bounds = it.boundsInWindow() }
 
 /** [content] stands in [list]: its rows register there ([callerRow]), its callers' pop-ups read it ([popupFit]). */
 @androidx.compose.runtime.Composable

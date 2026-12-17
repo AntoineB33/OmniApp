@@ -443,7 +443,8 @@ means.
     x), or the pointer itself (`atPointer`) — which the calendar's two menus now use, being declared on a whole day
     column. This REPLACED the port of material's `DropdownMenuPositionProvider` (2026-10-13), whose fallback centred
     the menu on its anchor's top edge and hid the field. The global task picker (`TaskPickerOverlay`) opens by the
-    same rule beside the pointer. Phones and the browser keep material's own menu and placement.
+    same rule beside the pointer. Phones, the browser and a headless scene draw the menu in the window ([InWindowMenu], anomaly 2026-12-17), placed by
+    the same [popupFit] / [pointFit] — material's own placement there broke docs/general.md and hid it from every test.
   - **No menu or pop-up appears outside the app** (user rule 2026-11-16: *"No window must appear outside the app."*;
     `appArea` in `AppDropdownMenu.jvm.kt`). The room `menuSpot` places in is the APP's window — the content of the
     window at the root of the menus it hangs from, cut to the screen's work area — and the menu window is never sized
@@ -532,6 +533,15 @@ means.
       bar's list held the bar only, so below the bar "hid none of its level" and reached left, over almost the whole
       window. The pure tests had fed `popupFit` rows they made up — a field in mid-row, every row known — never the rows
       the real ▾ window registers nor its margins.
+    - **A row is ONE marker** (anomaly 2026-12-17; `callerRow`): what "everything is in rows" reads (`ListPart.Row`,
+      `RowDepthKey`) and what a pop-up sticks to and hides the least of (`CallerRows`). They were two markers on
+      different rows: a lateral-menu item and a row with a drop cross were rows to one rule only. A row drawn in no
+      list is told to `UiContract`; a test drawing rows alone puts them in one (`InAList`).
+    - **A right-click's menu is used at a usable size too** (`pointFit` filters by `usable`, as `popupFit` does): the
+      size comes last in the order, yet a corner a row tall hid fewer rows and took the menu.
+    - **Judged on the real windows** (`CallerPopupsOnRealWindowsTest`): the real ▾ and drop-downs clicked in a scene,
+      each pop-up drawn by `InWindowMenu` and judged by an independent brute-force reading of the order written from the
+      drawn scene (rows, levels, lists, the controls in the caller's row) — never from what `popupFit` was handed.
     - A field's drop-down keeps the list it stands in (`FieldDropdownMenuContext`): the field is still its caller, the
       list only says which row is the field's.
     - **Really not enough space outside the row** (user rule 2026-12-16): no side of the row leaves the pop-up a usable

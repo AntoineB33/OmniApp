@@ -2306,7 +2306,7 @@ fun SearchWindow(
                                 Box(
                                     Modifier
                                         .fillMaxWidth()
-                                        .listPart(ListPart.Row)
+                                        .callerRow(0)
                                         .outsidePressPart(resultRows)
                                         .then(selectionLook(rowSelected(index), rowInSelection(index)))
                                         .then(
@@ -3007,7 +3007,7 @@ fun SearchWindow(
         if (frame != null || popupResizer == null || isSearchSection(actionRows, addedList)) null
         else { { PopupResizeEdges(popupResizer, popupControl?.let { c -> { c.pointerMoved() } }) { edge -> popupWindow?.resizeDetach?.invoke(edge) } } }
     // Where it stands, for the window it becomes; hidden while its head's drag carries that window.
-    val placed = Modifier
+    val placed = Modifier.recordsPresses()
         .onGloballyPositioned { shownBounds[0] = it.boundsInWindow() }
         .then(if (detachDrag != null && popupControl == null && !copies) Modifier.alpha(0f) else Modifier)
     if (frame == null && popupChrome != null) {
@@ -3055,7 +3055,7 @@ fun SearchWindow(
             state = frame,
             onClose = onDismiss,
             sizeContext = config.context ?: org.example.project.scheduler.domain.ContextDomain.SEARCH_WINDOW,
-            modifier = modifier,
+            modifier = modifier.recordsPresses(),
             onRaise = onRaise,
             onGeometryChange = onGeometryChange,
             claimsKeyboard = true,
@@ -3864,7 +3864,7 @@ internal fun DropButtonRow(drop: (() -> Unit)?, content: @Composable () -> Unit)
         return
     }
     // Anomaly 2026-12-10 (*"Everything must be in rows"*): the cross is the row's own, so the two are one row ([ListPart]).
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().listPart(ListPart.Row)) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().callerRow(0)) {
         Box(Modifier.weight(1f)) { content() }
         CrossButton(onClick = drop)
     }
@@ -5500,7 +5500,7 @@ internal fun ItemResultRow(
         // the indent stands outside the row's background and selection outline, as a task cell's does.
         // Anomaly 2026-11-19: the guide-lines of the levels it hangs from, as a tree cell has ([nestingGuideLines]).
         modifier = Modifier.nestingGuideLines(depth, NESTING_STEP, itemArrowCenter(item.kind, kindWidth))
-            .padding(start = NESTING_STEP * depth).listPart(ListPart.Row).callerRow(depth).then(resultRowModifier(selected, inSelection))
+            .padding(start = NESTING_STEP * depth).callerRow(depth).then(resultRowModifier(selected, inSelection))
             .then(if (outlined) Modifier.addedOutline() else Modifier)
             .redRow(problem)
             // A red row that can do nothing is red, not greyed: what it says is to be read.

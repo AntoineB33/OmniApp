@@ -12,3 +12,13 @@ import org.example.project.ui.LocalInCallerRow
 fun InARow(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalInCallerRow provides true, content = content)
 }
+
+/**
+ * `docs/general.md` § *UI components*: a row stands in a list of rows. A scene drawing rows on their own puts them in a
+ * list, as the app does — or each is reported ([org.example.project.ui.callerRow]: "a row drawn in no list of rows").
+ */
+@Composable
+fun InAList(content: @Composable () -> Unit) {
+    val list = org.example.project.ui.rememberCallerList()
+    org.example.project.ui.ProvideCallerList(list, content)
+}

@@ -103,15 +103,9 @@ actual fun AppDropdownMenu(
     val here = LocalAppWindow.current
     val owner = remember { if (MENUS_ARE_WINDOWS) inMenu ?: here ?: owningWindow() else null }
     if (owner == null) {
-        // Material's menu closes itself on a press outside it: one on its opener is that opener's click to answer
-        // (anomaly 2026-11-20, [PopupOpener]), as it is for a menu window's loss of the keyboard.
-        val opener = LocalPopupOpener.current
-        val dismiss = androidx.compose.runtime.rememberUpdatedState(onDismissRequest)
-        androidx.compose.material3.DropdownMenu(
-            true, { if (!PopupOpeners.pressAnsweredBy(opener)) dismiss.value() }, modifier, offset, properties = properties,
-        ) {
-            androidx.compose.runtime.CompositionLocalProvider(LocalPopupOpener provides null, LocalInCallerRow provides false) { content() }
-        }
+        // Anomaly 2026-12-17: drawn in the scene and placed by the app's one rule ([InWindowMenu]) — material's own
+        // placement here meant no test ever saw where a pop-up stands.
+        InWindowMenu(onDismissRequest, modifier, offset, properties, content = content)
         return
     }
     HangingMenu(owner, at = null, offset, properties.focusable, onDismissRequest, modifier, atPointer || ROW_MENUS_AT_POINTER_EVERYWHERE, content)

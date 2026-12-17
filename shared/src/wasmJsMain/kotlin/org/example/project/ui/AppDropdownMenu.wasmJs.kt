@@ -1,13 +1,12 @@
 package org.example.project.ui
 
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.window.PopupProperties
 
-/** The browser: material's menu, as it is — there is no other application's window for it to be under ([AppDropdownMenu]). */
+/** The browser: a menu drawn in the window ([InWindowMenu]), placed by docs/general.md § caller — there is no other application's window for it to be under. */
 @Composable
 actual fun AppDropdownMenu(
     expanded: Boolean,
@@ -17,4 +16,4 @@ actual fun AppDropdownMenu(
     properties: PopupProperties,
     atPointer: Boolean,
     content: @Composable ColumnScope.() -> Unit,
-) = DropdownMenu(expanded, onDismissRequest, modifier, offset, properties = properties, content = content)
+) { if (expanded) InWindowMenu(onDismissRequest, modifier, offset, properties, content = content) }

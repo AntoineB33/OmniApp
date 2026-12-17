@@ -271,7 +271,17 @@ class ElementSelectorSceneTest {
         var opened: SearchDomain.Config? = null
         inScene(1600, 1600, searchWindow(state, config, { intents += it }, { opened = it }) { _, _ -> }) {
             press(node("Duration").boundsInWindow.center, secondary = true)
-            assertTrue(listOf(DEFAULT_VALUE_LABEL, MAKE_DEFAULT_LABEL, BACK_TO_DEFAULT_LABEL).all { it in texts() }, "its right-click: ${texts()}")
+            // Its menu may be shorter than its entries (docs/general.md § caller: its size comes last): wheeled to its end.
+            val seen = LinkedHashSet(texts())
+            val over = node(MAKE_DEFAULT_LABEL).boundsInWindow.center
+            repeat(20) {
+                if (BACK_TO_DEFAULT_LABEL !in seen) {
+                    onEdt { scene.sendPointerEvent(PointerEventType.Scroll, over, scrollDelta = Offset(0f, 1f), timeMillis = ++time) }
+                    frames()
+                    seen += texts()
+                }
+            }
+            assertTrue(listOf(DEFAULT_VALUE_LABEL, MAKE_DEFAULT_LABEL, BACK_TO_DEFAULT_LABEL).all { it in seen }, "its right-click: $seen")
             click(MAKE_DEFAULT_LABEL)
             assertEquals(180, intents.filterIsInstance<SchedulerIntent.SetNewTimerDefaults>().single().defaults.durationSeconds)
             press(Offset(100f, 1500f))
