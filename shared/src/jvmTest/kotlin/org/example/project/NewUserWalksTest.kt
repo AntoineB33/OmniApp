@@ -173,7 +173,7 @@ class NewUserWalksTest {
     fun the_arrow_bar_finds_the_batch_fixes_by_their_words() {
         val tree = SearchDomain.configurationTree(SearchDomain.Config(kinds = Kind.entries.toSet()))
         val rows = SearchDomain.ConfigurationTreeRows(tree)
-        fun typed(q: String) = SearchDomain.shownConfigurationNodes(SchedulerState.empty(), tree, root = true, rows, SearchDomain.CONFIGURATION_SEARCH.copy(query = q))
+        fun typed(q: String) = SearchDomain.shownConfigurationNodes(SchedulerState.empty(), rows, SearchDomain.CONFIGURATION_SEARCH.copy(query = q))
             .filterIsInstance<SearchDomain.ConfigurationLeaf>().map { it.setting }.toSet()
         assertTrue(Setting.DatedFrom in typed("yesterday"), typed("yesterday").toString())
         assertTrue(Setting.DatedFrom in typed("last 7 days"))

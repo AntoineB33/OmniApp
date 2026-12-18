@@ -2374,7 +2374,20 @@ suggestions before it was ever entered.
     (`SearchDomain.withCallerDefaults`, the one place a caller's rule enters a configuration), off when the user turned
     it off — every task listed then, and a pick the field cannot take does nothing;
   - a ▾'s configurations tree — its own configuration's search of the type "search configuration"
-    (`shownConfigurationNodes`).
+    (`shownConfigurationNodes`), **Children of** (`Filters.childrenOf`) its root (`CONFIGURATION_ROOT_KEY`, the ▾
+    context's default) or, for a category's pop-up, that category — set by the arrow that opens it
+    (`SearchDomain.underTreeNode`, docs/general.md: *"The caller defines the search configuration of the window it
+    summons"*), never a list handed in (user 2026-12-18). Every configuration of the tree is an element with its
+    parents (`ConfigurationTreeRows.of`); "Currently on", "Recent"… are the window's, their children read off it. A ▾
+    configuration stored before is healed to its caller's (`healedTreeParent`) unless its change times say the user
+    cleared it.
+- **The configurations tree is the user's to reshape** (user 2026-12-18: *"claim 3 comes from the objective of the app to
+  allow the user to do anything"*). Its shape is `CONFIGURATION_LAYOUT` with the account's links under its root and
+  categories (`ElementLink`s, as any element is given a child) and without the code's children the user took off (the
+  `ContextDefault` row `configurations-tree:unlinked`, link ids in its `added`): `SearchDomain.ConfigurationShape`,
+  the one reading of it — the ▾ draws it (`configurationTree(…, shape)`), `ElementTree` gives its parents and
+  children, `parentIntents` writes it. What a window computes ("Currently on", "Recent", "Default for this") and a
+  configuration itself take no child (`isShapedConfigurationNode`). `ConfigurationTreeIsConfigurationTest`.
   `RowSourcesAreFiltersTest` fails on a new row-source parameter of `SearchWindow` with no filter of its own, and on any
   return of "Listed from".
 - **Rows pinned at the top, and the row a filter starts at** (user 2026-12-09: *"It should be something like 'Types

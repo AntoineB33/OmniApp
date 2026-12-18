@@ -194,7 +194,7 @@ class PizzaWalkTest {
     fun the_arrow_finds_the_new_configurations_by_the_words_of_the_request() {
         val tree = SearchDomain.configurationTree(SearchDomain.Config(kinds = Kind.entries.toSet()))
         val rows = SearchDomain.ConfigurationTreeRows(tree)
-        fun typed(q: String) = SearchDomain.shownConfigurationNodes(SchedulerState.empty(), tree, root = true, rows, SearchDomain.CONFIGURATION_SEARCH.copy(query = q))
+        fun typed(q: String) = SearchDomain.shownConfigurationNodes(SchedulerState.empty(), rows, SearchDomain.CONFIGURATION_SEARCH.copy(query = q))
             .filterIsInstance<SearchDomain.ConfigurationLeaf>().map { it.setting }.toSet()
         assertTrue(Setting.RowsListed in typed("rows"), typed("rows").toString())
         assertTrue(Setting.RowsListed in typed("down arrow"), typed("down arrow").toString())

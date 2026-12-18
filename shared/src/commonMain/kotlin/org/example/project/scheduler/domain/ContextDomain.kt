@@ -378,6 +378,8 @@ object ContextDomain {
         // window" takes the code's three (`SearchDomain.healedAddedList`), or its change would take them away.
         val stored = defaults.firstOrNull { it.id == id }?.let { d ->
             SearchDomain.Config.decode(d.config)?.let { migrateMdLinkKinds(id, d.config, SearchDomain.healedAddedList(d.config, it, code)) }
+                // Healed (2026-12-18): a ▾ context's default saved before the ▾ listed "Children of" its root.
+                ?.let { SearchDomain.healedTreeParent(it, code) }
         }
             ?: return base
         return if (base === code) stored else withChange(base, code, stored)

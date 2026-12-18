@@ -121,7 +121,7 @@ class RandomRequestsTest {
     fun the_arrow_bar_finds_checked_on_by_the_words_of_the_request() {
         val tree = SearchDomain.configurationTree(SearchDomain.Config(kinds = Kind.entries.toSet()))
         val rows = SearchDomain.ConfigurationTreeRows(tree)
-        fun typed(q: String) = SearchDomain.shownConfigurationNodes(SchedulerState.empty(), tree, root = true, rows, SearchDomain.CONFIGURATION_SEARCH.copy(query = q))
+        fun typed(q: String) = SearchDomain.shownConfigurationNodes(SchedulerState.empty(), rows, SearchDomain.CONFIGURATION_SEARCH.copy(query = q))
             .filterIsInstance<SearchDomain.ConfigurationLeaf>().map { it.setting }
         assertEquals(listOf(SearchDomain.Setting.CheckedOnDays), typed("checked on sunday"))
         assertEquals(setOf(SearchDomain.Setting.DatedOnDays, SearchDomain.Setting.CheckedOnDays, SearchDomain.Setting.AlarmDays), typed("sunday").toSet())
@@ -213,7 +213,7 @@ class RandomRequestsTest {
     fun the_arrow_bar_finds_letters_at_places_by_the_words_of_the_request() {
         val tree = SearchDomain.configurationTree(SearchDomain.Config(kinds = Kind.entries.toSet()))
         val rows = SearchDomain.ConfigurationTreeRows(tree)
-        fun typed(q: String) = SearchDomain.shownConfigurationNodes(SchedulerState.empty(), tree, root = true, rows, SearchDomain.CONFIGURATION_SEARCH.copy(query = q))
+        fun typed(q: String) = SearchDomain.shownConfigurationNodes(SchedulerState.empty(), rows, SearchDomain.CONFIGURATION_SEARCH.copy(query = q))
             .filterIsInstance<SearchDomain.ConfigurationLeaf>().map { it.setting }
         assertEquals(listOf(SearchDomain.Setting.LettersAt), typed("5th letter").distinct())
         assertEquals(true, SearchDomain.Setting.LettersAt in typed("starts with"))
@@ -275,7 +275,7 @@ class RandomRequestsTest {
     fun the_arrow_bar_finds_the_window_history_and_the_date_sorts_by_the_words_of_the_request() {
         val tree = SearchDomain.configurationTree(SearchDomain.Config(kinds = Kind.entries.toSet()))
         val rows = SearchDomain.ConfigurationTreeRows(tree)
-        fun typed(q: String) = SearchDomain.shownConfigurationNodes(SchedulerState.empty(), tree, root = true, rows, SearchDomain.CONFIGURATION_SEARCH.copy(query = q))
+        fun typed(q: String) = SearchDomain.shownConfigurationNodes(SchedulerState.empty(), rows, SearchDomain.CONFIGURATION_SEARCH.copy(query = q))
             .filterIsInstance<SearchDomain.ConfigurationLeaf>().map { it.setting }.toSet()
         assertEquals(true, SearchDomain.Setting.HistoryWindowChangeSetting in typed("window opened"), typed("window opened").toString())
         assertEquals(true, SearchDomain.Setting.HistoryWindowChangeSetting in typed("closed"))

@@ -1,3 +1,4 @@
+The aim of this app is to do anything and know anything very rapidly, easily and intuitively.
 docs\general.md, docs\scheduler\ and the first paragraph of CLAUDE.md is written by me. The rest is written by AI agents, so be careful not to blindly trust them.
 What is written by me:
 - don't change anything there unless specifically told.

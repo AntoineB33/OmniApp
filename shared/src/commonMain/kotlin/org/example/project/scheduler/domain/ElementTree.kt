@@ -75,8 +75,11 @@ object ElementTree {
     fun childrenOf(state: SchedulerState, key: String, claudeLogs: ClaudeLogCatalog = ClaudeLogCatalog.EMPTY): List<String> {
         val links = state.elementLinks.filter { it.parent == key }.sortedWith(compareBy({ it.rank }, { it.id })).map { it.child }
         // User rule 2026-11-13: a node of the configurations tree has its search configurations as children, derived.
+        // User 2026-12-18: a category's are the tree as the account reshaped it ([SearchDomain.ConfigurationShape]).
         if (kindOf(key) == Kind.SearchConfiguration) {
-            return (SearchDomain.configurationChildIds(idOf(key)).map { Kind.SearchConfiguration.name + "/" + it } + links).distinct()
+            val code = SearchDomain.configurationShapeOf(state).keptLayoutChildren(key)
+                ?: SearchDomain.configurationChildIds(idOf(key)).map { Kind.SearchConfiguration.name + "/" + it }
+            return (code + links).distinct()
         }
         // User rule 2026-11-21: an md element's children are the md elements its text links to as children (`[[>Name]]`),
         // derived from the text ([MdDomain.childIdsOf]), then its links.
@@ -118,6 +121,10 @@ object ElementTree {
     /** The direct parents of [key], categories included: a task's are the tree's and what it carries, then the links'. */
     fun parentsOf(state: SchedulerState, key: String): List<String> {
         val links = state.elementLinks.filter { it.child == key }.map { it.parent }
+        // User 2026-12-18: a search configuration's categories, as the account reshaped the tree ([SearchDomain.ConfigurationShape]).
+        if (kindOf(key) == Kind.SearchConfiguration) {
+            return (SearchDomain.configurationShapeOf(state).layoutParents[key].orEmpty() + links).distinct()
+        }
         // User rule 2026-11-21: the md elements whose text makes it their child ([MdDomain.childIdsOf]).
         if (kindOf(key) == Kind.Md) return (MdDomain.parentIdsOf(state.mdElements, idOf(key)).map(MdDomain::keyOf) + links).distinct()
         // User 2026-12-01: a ▾ context's parent is the context of the list it opens from ([ContextDomain.openerOf]).
@@ -145,6 +152,7 @@ object ElementTree {
         for (link in state.elementLinks) add(link.child, link.parent)
         for ((child, parents) in MdDomain.parentIndex(state.mdElements)) parents.forEach { add(child, it) }
         for (context in ContextDomain.CONTEXTS) ContextDomain.openerOf(context.id)?.let { add(ContextDomain.keyOf(context.id), ContextDomain.keyOf(it)) }
+        for ((child, parents) in SearchDomain.configurationShapeOf(state).layoutParents) parents.forEach { add(child, it) }
         return out
     }
 
@@ -212,6 +220,11 @@ object ElementTree {
             if ((childKind == Kind.Task || childKind == Kind.CalendarBlock) && category.kind != CategoryKind.TaskId) return false
             if (child in childrenOf(state, parent)) return false
         }
+        // User 2026-12-18: the configurations tree is the user's to reshape — under its root and its categories, any element
+        // not there already; nothing under a configuration itself, nor under what a window computes ("Currently on"…).
+        if (parentKind == Kind.SearchConfiguration) {
+            if (!SearchDomain.isShapedConfigurationNode(parent) || child in childrenOf(state, parent)) return false
+        }
         return state.elementLinks.none { it.parent == parent && it.child == child }
     }
 
@@ -233,8 +246,11 @@ object ElementTree {
     fun canUnlink(state: SchedulerState, parent: String, child: String, claudeLogs: ClaudeLogCatalog = ClaudeLogCatalog.EMPTY): Boolean {
         // What the logs make a child (a prompt's answer) is read off them, so no ✕ takes it out.
         if (child in claudeChildren(parent, claudeLogs)) return false
-        // Nor what the configurations tree makes a child of one of its nodes.
-        if (kindOf(parent) == Kind.SearchConfiguration && idOf(child) in SearchDomain.configurationChildIds(idOf(parent))) return false
+        // Nor what a configuration holds itself (its check boxes) or a window computes; a category's children are the user's
+        // to take off (user 2026-12-18, [SearchDomain.ConfigurationShape]).
+        if (kindOf(parent) == Kind.SearchConfiguration && !SearchDomain.isShapedConfigurationNode(parent) &&
+            idOf(child) in SearchDomain.configurationChildIds(idOf(parent))
+        ) return false
         // Nor what an md text makes a child (`[[>Name]]`): the text says it, and is where it is taken out.
         if (kindOf(parent) == Kind.Md && kindOf(child) == Kind.Md) {
             val md = state.mdElements.firstOrNull { it.id == idOf(parent) }
@@ -291,7 +307,17 @@ object ElementTree {
         if (blocks.isNotEmpty()) {
             out += SchedulerIntent.SetPanelsCategory(blocks, org.example.project.scheduler.model.CategoryId(idOf(parent)), on)
         }
-        val rest = (if (inTree) kept.filter { taskIdOf(it) == null } else kept).filter { panelIdOf(it) == null || parentKind != Kind.Category }
+        val loose = (if (inTree) kept.filter { taskIdOf(it) == null } else kept).filter { panelIdOf(it) == null || parentKind != Kind.Category }
+        // User 2026-12-18: a child the code gives a category of the configurations tree is taken off it, or put back, in
+        // the account's row of what was taken off ([SearchDomain.UNLINKED_CONFIGURATIONS_ROW]); any other child is a link.
+        val code = SearchDomain.layoutChildKeys(parent)?.toSet().orEmpty()
+        val (shaped, rest) = loose.partition { it in code }
+        if (shaped.isNotEmpty()) {
+            val before = SearchDomain.unlinkedConfigurations(state.contextDefaults)
+            val ids = shaped.map { linkId(parent, it) }
+            val after = if (on) before - ids.toSet() else before + ids
+            if (after != before) out += SchedulerIntent.SetContextDefaults(SearchDomain.withUnlinkedConfigurations(state.contextDefaults, after))
+        }
         val next = rest.fold(state.elementLinks) { links, child -> if (on) linked(links, parent, child) else unlinked(links, parent, child) }
         if (next != state.elementLinks) out += SchedulerIntent.SetElementLinks(next)
         return out
