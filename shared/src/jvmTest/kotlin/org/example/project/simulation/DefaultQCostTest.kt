@@ -1,6 +1,7 @@
 package org.example.project.simulation
 
 import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -10,6 +11,7 @@ import org.example.project.scheduler.domain.SearchBudget
 import org.example.project.scheduler.domain.SearchReport
 import org.example.project.scheduler.engine.pacedStepSearchMillis
 import org.example.project.scheduler.state.DEFAULT_PLAN_RESOURCES
+import org.example.project.scheduler.state.DevicePlanResources
 import org.example.project.scheduler.state.planQ
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
@@ -31,9 +33,19 @@ class DefaultQCostTest {
         SchedulerReducer.planSearchSink,
     )
 
+    // The device's automatic q is process-wide: an engine built with `autoPlanResources` (the app's, which a scene test
+    // composes) sets it to this machine's and leaves it there. This test is about the default q, so it pins it.
+    private val automaticQ = DevicePlanResources.auto
+
+    @BeforeTest
+    fun pinTheDefaultQ() {
+        DevicePlanResources.auto = DEFAULT_PLAN_RESOURCES
+    }
+
     @AfterTest
     @Suppress("UNCHECKED_CAST")
     fun restore() {
+        DevicePlanResources.auto = automaticQ
         SchedulerReducer.tpMode = hooks[0] as () -> Int
         SchedulerReducer.frozenScreenBreaks = hooks[1] as () -> org.example.project.scheduler.domain.FrozenScreenBreaks?
         SchedulerReducer.planAbandoned = hooks[2] as (Long) -> Boolean
