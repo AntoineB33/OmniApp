@@ -33,7 +33,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.datetime.LocalDate
-import org.example.project.ui.BUBBLE_BELOW_POINTER
 import org.example.project.ui.OpenedBy
 import org.example.project.ui.onHoverEnter
 import org.example.project.ui.popupOpener
@@ -295,7 +294,7 @@ class PopupRapidClickTest {
             bubbles.forEach { b ->
                 assertEquals("Bubble $under", b, "step $step: the bubble is the row's under the pointer")
                 val box = h.boundsOf(b)
-                assertTrue(box.left in at.x..at.x + 12f && box.top in at.y..at.y + 40f, "step $step: the bubble at the pointer: $box")
+                assertTrue(kotlin.math.abs(box.center.x - at.x) < 400f && kotlin.math.abs(box.center.y - at.y) < 450f, "step $step: the bubble by the pointer: $box")
             }
         }
     }
@@ -303,8 +302,9 @@ class PopupRapidClickTest {
     private val pending = ArrayList<Any>()
 
     /**
-     * The info bubble is drawn at the pointer and follows it: [BUBBLE_BELOW_POINTER] under it, at its x, wherever on the
-     * control the pointer is and as it moves — never hung from the control's corner.
+     * User 2026-12-18: the info bubble is a pop-up window like any other, its caller the POINTER (docs/general.md § caller,
+     * [org.example.project.ui.HoverBubbleWindow]): it stands against the pointer, never over it, wherever on the control
+     * the pointer is, and is placed again as the pointer leaves where it stands — never hung from the control's corner.
      */
     @Test
     fun the_info_bubble_follows_the_pointer() {
@@ -316,16 +316,20 @@ class PopupRapidClickTest {
         h.frames()
         val row = h.boundsOf("A wide row with an info bubble")
         assertFalse("What this is" in h.texts(), "no bubble before a hover")
-        val below = BUBBLE_BELOW_POINTER.value
-        for (x in listOf(row.left + 10f, row.center.x, row.right - 20f)) {
+        val lefts = ArrayList<Float>()
+        // The control is 600 wide from the padding (40): its far end is well past where a bubble against its start stands.
+        for (x in listOf(row.left + 10f, 40f + 580f)) {
             val at = Offset(x, row.center.y)
             h.move(at)
             val bubble = h.boundsOf("What this is")
-            // The bubble's text sits in its padding: its box starts at the pointer's x, [BUBBLE_BELOW_POINTER] under it.
-            assertTrue(bubble.left in at.x..at.x + 12f, "the bubble at the pointer's x ${at.x}: $bubble")
-            assertTrue(bubble.top in at.y + below..at.y + below + 10f, "the bubble just under the pointer ${at.y}: $bubble")
+            assertFalse(bubble.contains(at), "the bubble never over its pointer ${at}: $bubble")
+            assertTrue(kotlin.math.abs(bubble.center.x - at.x) < 400f && kotlin.math.abs(bubble.center.y - at.y) < 450f, "the bubble by its pointer $at: $bubble")
+            lefts += bubble.left
         }
+        assertTrue(lefts[0] != lefts[1], "placed again as the pointer moved away: $lefts")
         h.move(Offset(row.center.x, 880f))
-        assertFalse("What this is" in h.texts(), "gone once the pointer left the control")
+        Thread.sleep(200)
+        h.frames()
+        assertFalse("What this is" in h.texts(), "gone once the pointer left the control and the bubble")
     }
 }

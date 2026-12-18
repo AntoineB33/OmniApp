@@ -240,19 +240,21 @@ class MenuPlacementTest {
     }
 
     /**
-     * User rule 2026-12-16 (`docs/general.md` § *caller*): *"In the case of the caller being a mathematical point
-     * (right-click), then the rule to not make the pop-up window overlap with the row of the caller is ignored."*
+     * `docs/general.md` § *caller* (user 2026-12-18): a right-click is a caller like any other — its exception for a
+     * mathematical point is gone. Its menu sticks to the row under the point and hides as little of it as possible, then
+     * stands as near the point as it can.
      */
     @Test
-    fun a_right_clicks_menu_stands_on_its_point_by_the_order_of_general_md() {
+    fun a_right_clicks_menu_sticks_to_the_row_under_its_point_by_the_order_of_general_md() {
         val app = IntRect(0, 0, 1000, 800)
         val list = IntRect(200, 100, 900, 700)
         val pop = IntSize(200, 150)
-        // Every spot touches the point and hides as much of its level: the one on the right, then up.
-        assertEquals(MenuFit(IntOffset(500, 250), pop), pointFit(IntOffset(500, 400), pop, app, list, rowsOf(list)), "hiding as much: on the right")
-        // The rows above deeper than the one clicked: above hides only a strip of its own row (down hides it and the rows
-        // of its level below); hiding some, on the right.
-        assertEquals(MenuFit(IntOffset(500, 265), pop), pointFit(IntOffset(500, 415), pop, app, list, rowsOf(list) { if (it < 390) 1 else 0 }), "up, on the right")
+        // On the line between two rows: the row above it is the point's; below it, touching the point, hiding none of that
+        // row; it hides rows of its level below, so on the right — its left on the point.
+        assertEquals(MenuFit(IntOffset(500, 400), pop), pointFit(IntOffset(500, 400), pop, app, list, rowsOf(list)), "below the row, on the right")
+        // Inside a row whose rows above are deeper: above and below are as near; above hides none of its level, so above,
+        // as far left as it stays as near (the furthest from the bottom right).
+        assertEquals(MenuFit(IntOffset(300, 250), pop), pointFit(IntOffset(500, 415), pop, app, list, rowsOf(list) { if (it < 390) 1 else 0 }), "above, left")
         // Outside a list, near the bottom right corner: up and left of it.
         assertEquals(MenuFit(IntOffset(790, 640), pop), pointFit(IntOffset(990, 790), pop, app))
         // Too big for a corner at its size: its own size slid along the room with the point on it, at the top left — the
@@ -264,7 +266,11 @@ class MenuPlacementTest {
             val size = IntSize(random.nextInt(20, 1100), random.nextInt(20, 900))
             val fit = pointFit(point, size, app, list, rowsOf(list) { random.nextInt(0, 3) })
             val r = IntRect(fit.at.x, fit.at.y, fit.at.x + fit.size.width, fit.at.y + fit.size.height)
-            assertTrue(point.x in r.left..r.right && point.y in r.top..r.bottom, "on its point: $point $size -> $fit")
+            if (point.x in list.left..list.right && point.y in list.top until list.bottom) {
+                val top = list.top + (point.y - list.top) / 30 * 30
+                val rowTops = if ((point.y - list.top) % 30 == 0 && top > list.top) listOf(top - 30, top) else listOf(top)
+                assertTrue(rowTops.any { t -> r.bottom >= t && r.top <= t + 30 && r.right >= list.left && r.left <= list.right }, "stuck to its row: $point $size -> $fit")
+            }
             assertTrue(r.left >= 0 && r.top >= 0 && r.right <= 1000 && r.bottom <= 800, "in the app: $fit")
             assertTrue(fit.size.width <= size.width && fit.size.height <= size.height, "never larger: $fit")
         }

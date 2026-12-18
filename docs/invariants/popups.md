@@ -500,13 +500,12 @@ means.
     of its caller holds it.
   - **A CALLER's pop-up: stuck to the caller's row, by the order of `docs/general.md` § *caller*** (user rule 2026-12-18:
     *"the pop-up window must be sticking to the row of the caller, but, from biggest to lowest priority: hiding as little
-    as possible the row of the caller (except if the caller is a mathematical point, for right-click menus or hitting
-    bubbles for example), as close as possible to the caller, hiding as little as possible the rows at the same level as
-    the caller's row in the same rows list, and if it hides them, it must hide as much as possible on the right, as far
+    as possible the row of the caller, as close as possible to the caller, hiding as little as possible the
+    rows at the same level as the caller's row in the same rows list, and if it hides them, it must hide as much as possible on the right, as far
     away as possible from the bottom right, where the pop-up window has to reduce its size as little as possible."*;
     `placeByGeneralMd`, `popupFit`, `pointFit`, `callerRowOf`, `CallerRows`, `menuPlacement`'s `fromCaller`,
     `fieldPopupBounds`). **The one funnel**: every pop-up a caller opens — a field's, a button's, an arrow's, a ▾'s, a
-    hover arrow's, a right-click's — is placed by `placeByGeneralMd`, through `popupFit` (a rectangle) or `pointFit` (a
+    hover arrow's, a right-click's, a hover bubble's — is placed by `placeByGeneralMd`, through `popupFit` (a rectangle) or `pointFit` (a
     point). The sides a call site named (`LocalMenuSides`, `MenuSide.SUBMENU` / `POPUP`, `menuFit`, `arrowTreeSides`) are
     gone (2026-12-18): they answered with a second rule. `menuSpot` is left to the global task picker alone (a hot-key, at
     the pointer, outside the app: no caller). `general/PopupPlacementFunnelTest` keeps it so, off the sources.
@@ -519,18 +518,20 @@ means.
       between those edges, or convex — so the best is among them.
     - **The values it sets** (the doc leaves them open, each set once, in `placeByGeneralMd`): **sticking** — over the
       row, or against one of its sides sharing the whole of the shorter of the two edges (a corner or a pixel of contact
-      is not stuck; a point: on the pop-up). **Hiding** — the area of a row under the pop-up. **Close** — the squared gap
+      is not stuck; a point outside any list: on the pop-up). **Hiding** — the area of a row under the pop-up. **Close** — the squared gap
       between the two rectangles, from the caller stretched to its row's end where it ends its row (`reachOf`). **On the
       right** — its left edge as far right as it goes. **Far from the bottom right** — its TOP-LEFT corner's distance from
-      the app's bottom-right corner (measured by its near corner, a smaller pop-up stood further away and rule 4 shrank
-      every pop-up to its least, over rule 5; asked of the user 2026-12-18). **Reduced** — the area lost. **The least it is
+      the app's bottom-right corner: more left or more up is further (user 2026-12-18: *"if it has a
+      choice between a position and one more on the left or more to the top, it will choose the second one"*; measured by
+      its bottom-right corner, a smaller pop-up stood further away and rule 4 shrank every pop-up to its least). **Reduced** — the area lost. **The least it is
       reduced to rather than hide more**: `POPUP_MIN_WIDTH` x `POPUP_MIN_HEIGHT` (240 x 160), or its own size where
       smaller — under it a pop-up shows too little to be used; where no rectangle that large sticks, any size. Ties:
       topmost, leftmost, narrowest, shortest.
     - So, the row of the caller hidden least first: a pop-up stands off the row whenever a usable size fits there, and
       where none does it goes over the row as little as it can (made as small as its least) — no "really not enough
-      space" exception any more (2026-12-16's footnote, taken back by the doc 2026-12-18). A right-click's or a bubble's
-      point is exempt: it may stand over the row there, which counts with the rows of its level.
+      space" exception any more (2026-12-16's footnote, taken back by the doc 2026-12-18). A right-click's and a
+      bubble's point have no exemption since the doc took it back (user 2026-12-18): the row under the point is their
+      caller's row, hidden least first.
     - **The row of the caller** is a row as its list shows it: every row of a Search window's result list (an item row
       at its depth, a task row at 0) and of a configurations tree column says where it is and at what level
       (`Modifier.callerRow`, into the list's `CallerRows`, given with `LocalCallerList` as `LocalCallerRows`); the
@@ -566,15 +567,15 @@ means.
       in one layer, and the rows of another window under the pop-up are not the caller's list. The same walk judges
       § *UI components* (every text of a window in a row of it or its head, `GeneralMdMarks.Head`), § *window
       attributes* (a list past its room scrolls and shows its scrollbar; every Search window has its ▾) and § *types of
-      windows* (every frame and pop-up is a Search window; the shortcut hint bubble, `GeneralMdMarks.Bubble`, is neither). `SceneJudge` ranks hiding the caller's row first since 2026-12-18 (it no longer fails a pop-up over the row: it fails one where a spot hiding less of it was free).
+      windows* (every frame and pop-up is a Search window; the hover bubbles too since 2026-12-18, `GeneralMdMarks.Bubble` gone). `SceneJudge` ranks hiding the caller's row first since 2026-12-18 (it no longer fails a pop-up over the row: it fails one where a spot hiding less of it was free).
       It counts what each check looked at and fails on a check that looked at nothing. A note standing alone in a
       section is a row of a list of its own (`LoneRow`).
     - A field's drop-down keeps the list it stands in (`FieldDropdownMenuContext`): the field is still its caller, the
       list only says which row is the field's.
-    - **A right-click's menu** (`docs/general.md`: *"except if the caller is a mathematical point, for right-click menus or
-      hitting bubbles for example"*; `pointFit`): EVERY
-      right-click's menu opens at the pointer (`openedOnRight` reads it), a corner or an edge on the point, by the same
-      order — the rows of the point's level hidden counting its own row. `menuFit` (gone 2026-12-18: `placeByGeneralMd`)'s sides no longer place one.
+    - **A right-click's menu and a hover bubble: callers of no size** (user 2026-12-18 took back docs/general.md's
+      exception for a mathematical point; `pointFit` = `popupFit` of the point): EVERY right-click's menu opens from the
+      pointer (`openedOnRight` reads it), stuck to the row under it, hiding the least of that row, then as near the point
+      as it can — the same order as any caller. Outside any list the point itself is what it sticks to (on its edge). `menuFit` (gone 2026-12-18: `placeByGeneralMd`)'s sides no longer place one.
     - **A caller stands in a row** (`LocalInCallerRow`, `CallerMustBeInARow`): a field's window, a menu (not a
       right-click's), a hover pop-up or a ▾'s tree opened where no row encloses the caller is told to `UiContract`, and
       every scene test fails on it. A test drawing a field alone puts it in a row (`InARow`).
@@ -965,14 +966,18 @@ means.
     a press in the edits its field stands in (`LocalEnclosingEdits`: the pop-up it was opened from, a cell's Edit Mode).
     What a Search window of the app gives what is inside it is ONE funnel in `App`, `InsideSearchWindow` — the Search
     window and its Added elements configurations window each had a copy, and the second had lost the calendar element.
-  - Not menus, and still drawn in the window: the calendar's hover bubble and the shortcut hints (`Popup`).
-  - **Every hover bubble is drawn AT THE POINTER and follows it** (user rule 2026-11-20: *"The bubble info must appear
-    only at the position of the mouse, even if it is moving."*): `BUBBLE_BELOW_POINTER` (16 dp) under it, at its x — the
-    calendar's bubble and `InfoHint` / `ShortcutHint` alike, the one constant (`ShortcutHint.kt`). `InfoHint` hung its
-    bubble under the control's left corner, far from a pointer at the other end of a wide row; it now reads the pointer
-    on Enter and every Move (`PopupRapidClickTest`). Never anchor a bubble to its control. **A bubble whose element moves goes** (anomaly 2026-11-22: a list scrolled under a resting
-    pointer carried a bubble up under it, the bubble took the pointer and stayed): `InfoHint` drops it when its element
-    moves in its window or the wheel turns over it.
+  - **Every hover bubble is a pop-up window like any other** (user 2026-12-18: *"hover bubbles must be windows like any
+    other"*; `HoverBubbleWindow`, the one drawing of the calendar's bubble and `InfoHint` / `ShortcutHint`): a Search
+    window listing what it says as rows, in a menu window, placed by docs/general.md § caller with the POINTER as its
+    caller — stuck to the row under the pointer, hiding as little of it as possible, then as near the pointer as it can.
+    It replaces the 2026-11-20 rule (*"The bubble info must appear only at the position of the mouse, even if it is
+    moving"*, `BUBBLE_BELOW_POINTER`, gone): it is placed again as the pointer moves only where it no longer sticks to
+    it. It is a hover pop-up ([MenuHoverTracker]): the pointer may cross into it and it stays; it goes once the pointer
+    has left its element and it; a press in it pins it, a press on its element does not. It never takes the keyboard
+    as it opens. Never anchor a bubble to its control. **A bubble whose element moves goes** (anomaly 2026-11-22: a
+    list scrolled under a resting pointer carried a bubble up under it, the bubble took the pointer and stayed):
+    `InfoHint` drops it, unpinned, when its element moves in its window or the wheel turns over it
+    (`PopupRapidClickTest`). `PopupPlacementFunnelTest` keeps any other bubble drawing out of the sources.
 - **A right-click on a window's HEAD opens its menu, at the pointer** (user rule 2026-10-15: *"The user can modify
   the title of a window by right-clicking on the header of the window. It opens a menu with 'rename', 'remove from
   menu' and one option for each button in the right side of the header of the window."*; `WindowHead`'s `HeadMenu`, a

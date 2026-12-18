@@ -3372,9 +3372,9 @@ internal val OPTION_HANDLERS =
     )
 
 /** The widest and tallest a drop-down's Search window is; it is as tall as its rows below that. */
-private val OPTION_MENU_WIDTH = 290.dp
-private val OPTION_MENU_MAX_HEIGHT = 420.dp
-private val OPTION_MENU_BAR_HEIGHT = 56.dp
+internal val OPTION_MENU_WIDTH = 290.dp
+internal val OPTION_MENU_MAX_HEIGHT = 420.dp
+internal val OPTION_MENU_BAR_HEIGHT = 56.dp
 
 /**
  * User rule 2026-11-12: *"All the drop-down menus of the app must be Search windows as well."* **The list a drop-down opens

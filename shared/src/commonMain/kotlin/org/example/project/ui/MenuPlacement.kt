@@ -112,13 +112,12 @@ private fun ownRowOf(anchor: IntRect, rows: List<LeveledRow>): LeveledRow? {
 
 /**
  * `docs/general.md` § *caller*: **the rows at the caller's level** — the rows of [rows] as deep as the row holding the
- * point ([anchor]'s middle), cut to the [list] that shows them, that row itself only where [withOwn] (a pop-up that may
- * overlap it); the whole [list] where the caller's row is not known.
+ * point ([anchor]'s middle), cut to the [list] that shows them, that row itself apart (rule 1 weighs it); the whole [list] where the caller's row is not known.
  */
-private fun levelRows(anchor: IntRect, list: IntRect?, rows: List<LeveledRow>, withOwn: Boolean): List<IntRect> {
+private fun levelRows(anchor: IntRect, list: IntRect?, rows: List<LeveledRow>): List<IntRect> {
     if (list == null) return emptyList()
     val own = ownRowOf(anchor, rows) ?: return listOf(list)
-    return rows.filter { (withOwn || it !== own) && it.depth == own.depth }.mapNotNull { r ->
+    return rows.filter { it !== own && it.depth == own.depth }.mapNotNull { r ->
         val top = maxOf(r.rect.top, list.top)
         val bottom = minOf(r.rect.bottom, list.bottom)
         val left = maxOf(r.rect.left, list.left)
@@ -133,13 +132,12 @@ internal val POPUP_LEAST = IntSize(POPUP_MIN_WIDTH, POPUP_MIN_HEIGHT)
 /**
  * `docs/general.md` § *caller* (user rule 2026-12-18): *"When a caller opens a pop-up window, the pop-up window must be
  * sticking to the row of the caller, but, from biggest to lowest priority: hiding as little as possible the row of the
- * caller (except if the caller is a mathematical point, for right-click menus or hitting bubbles for example), as close as
- * possible to the caller, hiding as little as possible the rows at the same level as the caller's row in the same rows
+ * caller, as close as possible to the caller, hiding as little as possible the rows at the same level as the caller's row in the same rows
  * list, and if it hides them, it must hide as much as possible on the right, as far away as possible from the bottom
  * right, where the pop-up window has to reduce its size as little as possible."*
  *
  * **Where a pop-up a button, a field or an arrow opens stands, and at what size** — THE answer for one opened from a
- * rectangle; [pointFit] for one opened at a point; both are [placeByGeneralMd], the one funnel. The row of the caller is
+ * rectangle, and through [pointFit] for one opened at a point; both reach [placeByGeneralMd], the one funnel. The row of the caller is
  * [callerRowOf]; near is measured from [reachOf]; the rows of its level are [levelRows] (its own row apart: rule 1).
  */
 internal fun popupFit(
@@ -152,14 +150,15 @@ internal fun popupFit(
 ): MenuFit {
     val row = callerRowOf(anchor, list, rows)
     return placeByGeneralMd(
-        PlacementProblem(area, size, least, stick = row, ownRow = row, reach = reachOf(anchor, row, rows), level = levelRows(anchor, list, rows, withOwn = false)),
+        PlacementProblem(area, size, least, stick = row, ownRow = row, reach = reachOf(anchor, row, rows), level = levelRows(anchor, list, rows)),
     )
 }
 
 /**
- * `docs/general.md` § *caller*, a caller that is **a mathematical point** (a right-click, the pointer a bubble is shown
- * at): the pop-up has the [point] on it (on its edge or inside), the row there exempt from rule 1 — and counted, as a row
- * of the point's level, by rule 3 ([levelRows] with its own). Otherwise the same order, by [placeByGeneralMd].
+ * `docs/general.md` § *caller*, a caller that is **a mathematical point** (a right-click, the pointer a hover bubble is
+ * shown at): an ordinary caller since the doc took its exception back (2026-12-18) — a caller of no size, its row the row
+ * under the point, which the pop-up sticks to and hides the least of first, then nearest the point ([popupFit]). Outside
+ * any list the point itself is what it sticks to: the pop-up has it on its edge or inside.
  */
 internal fun pointFit(
     point: IntOffset,
@@ -168,16 +167,13 @@ internal fun pointFit(
     list: IntRect? = null,
     rows: List<LeveledRow> = emptyList(),
     least: IntSize = POPUP_LEAST,
-): MenuFit {
-    val at = IntRect(point.x, point.y, point.x, point.y)
-    return placeByGeneralMd(PlacementProblem(area, size, least, stick = at, ownRow = null, reach = at, level = levelRows(at, list, rows, withOwn = true)))
-}
+): MenuFit = popupFit(IntRect(point.x, point.y, point.x, point.y), size, area, list, rows, least)
 
 /**
  * What `docs/general.md` § *caller* places a pop-up by: the [area] it must stay in (the app's window), the size it
  * [wanted], the [least] it is made rather than hide more (a sensible value, below which a pop-up shows too little to be
  * used: it is not made smaller than that where any spot holds it so), what it must [stick] to (the row of its caller; a
- * point: a degenerate rectangle it must have on it), the row it hides the least of first ([ownRow], null for a point),
+ * point: a degenerate rectangle it must have on it), the row it hides the least of first ([ownRow]),
  * what "near" is measured from ([reach]), and the rows of the caller's level ([level], cut to their list).
  */
 internal data class PlacementProblem(
@@ -185,7 +181,7 @@ internal data class PlacementProblem(
     val wanted: IntSize,
     val least: IntSize,
     val stick: IntRect,
-    val ownRow: IntRect?,
+    val ownRow: IntRect,
     val reach: IntRect,
     val level: List<IntRect>,
 )
@@ -196,7 +192,7 @@ internal data class PlacementProblem(
  * the two edges shared — a value of "sticking" set here: a corner or a pixel of contact is not stuck; a point: on it), lies inside
  * the area, is no larger than wanted and no smaller than [PlacementProblem.least] (or what it wants, where less; where no
  * rectangle is that large, any size), by this key, term after term, the smaller first:
- *  1. the area of [PlacementProblem.ownRow] it hides (none for a point);
+ *  1. the area of [PlacementProblem.ownRow] it hides;
  *  2. the squared gap between it and [PlacementProblem.reach];
  *  3. the area of the [PlacementProblem.level] rows it hides;
  *  4. hiding some, its left edge negated (as far right as it goes); else nothing;
@@ -226,7 +222,7 @@ private fun solve(p: PlacementProblem, minW: Int, minH: Int): MenuFit? {
     fun edges(vararg fixed: Int, rows: (IntRect) -> Pair<Int, Int>): IntArray {
         val set = HashSet<Int>()
         fixed.forEach { set += it }
-        p.ownRow?.let { val (lo, hi) = rows(it); set += lo; set += hi }
+        p.ownRow.let { val (lo, hi) = rows(it); set += lo; set += hi }
         p.level.forEach { val (lo, hi) = rows(it); set += lo; set += hi }
         return set.toIntArray().also { it.sort() }
     }
@@ -259,7 +255,7 @@ private fun solve(p: PlacementProblem, minW: Int, minH: Int): MenuFit? {
     for (i in 0 until nx) {
         val l = (xs[i] shr 32).toInt(); val r = xs[i].toInt()
         xL[i] = l; xR[i] = r
-        xOwn[i] = p.ownRow?.let { ov(l, r, it.left, it.right) } ?: 0L
+        xOwn[i] = ov(l, r, p.ownRow.left, p.ownRow.right)
         val d = maxOf(0, p.reach.left - r, l - p.reach.right).toLong(); xNear[i] = d * d
         xOver[i] = l < s.right && r > s.left
         xAcross[i] = l >= s.left && r <= s.right || l <= s.left && r >= s.right
@@ -272,7 +268,7 @@ private fun solve(p: PlacementProblem, minW: Int, minH: Int): MenuFit? {
     for (j in 0 until ny) {
         val t = (ys[j] shr 32).toInt(); val b = ys[j].toInt()
         yT[j] = t; yB[j] = b
-        yOwn[j] = p.ownRow?.let { ov(t, b, it.top, it.bottom) } ?: 0L
+        yOwn[j] = ov(t, b, p.ownRow.top, p.ownRow.bottom)
         val d = maxOf(0, p.reach.top - b, t - p.reach.bottom).toLong(); yNear[j] = d * d
         yOver[j] = t < s.bottom && b > s.top
         yAcross[j] = t >= s.top && b <= s.bottom || t <= s.top && b >= s.bottom

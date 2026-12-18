@@ -20,6 +20,4 @@ object GeneralMdMarks {
     /** A head: a window's or a section's (§ *window attributes*: *"Every window has a header top"*) — no row of its list. */
     val Head = SemanticsPropertyKey<Unit>("GeneralMd.Head")
 
-    /** A hint bubble under the pointer (a shortcut's): no window, no pop-up of a caller. */
-    val Bubble = SemanticsPropertyKey<Unit>("GeneralMd.Bubble")
 }

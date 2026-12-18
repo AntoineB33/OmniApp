@@ -5682,11 +5682,13 @@ private fun WeekView(
     // (non-scrolling) space; [hoverScope] is threaded down to every hoverable element.
     var titleHover by remember { mutableStateOf<CalendarTitleHover?>(null) }
     var viewportCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val hoverScope = remember {
+    val bubbleHover = rememberMenuHoverTracker(parent = LocalMenuHover.current) { titleHover = null }
+    val hoverScope = remember(bubbleHover) {
         CalendarTitleHoverScope(
             viewportCoords = { viewportCoords },
             currentOwner = { titleHover?.ownerId },
             onHover = { titleHover = it },
+            hover = bubbleHover,
         )
     }
 
@@ -6162,8 +6164,8 @@ private fun WeekView(
                 },
             )
         }
-        // PRD §8 hover title bubble, drawn above all columns; non-interactive so the cursor passes through.
-        titleHover?.let { CalendarTitleBubble(it.sections, it.pos, taskColors) }
+        // PRD §8 hover title bubble: a pop-up window like any other, its caller the pointer.
+        titleHover?.let { CalendarTitleBubble(it.sections, it.pos, taskColors, bubbleHover) { titleHover = null } }
         }
     }
 }
@@ -9001,6 +9003,8 @@ private class CalendarTitleHoverScope(
     val viewportCoords: () -> LayoutCoordinates?,
     val currentOwner: () -> Any?,
     val onHover: (CalendarTitleHover?) -> Unit,
+    /** The calendar and its bubble, one hover pop-up: the pointer crossing into the bubble keeps it ([HoverBubbleWindow]). */
+    val hover: MenuHoverTracker,
 )
 
 /**
@@ -9029,7 +9033,9 @@ private fun Modifier.calendarTitleHover(
         .onGloballyPositioned { coords = it }
         .onPointerEventCompat(PointerEventType.Enter) { report(it.changes.first().position) }
         .onPointerEventCompat(PointerEventType.Move) { report(it.changes.first().position) }
-        .onPointerEventCompat(PointerEventType.Exit) { if (scope.currentOwner() === ownerId) scope.onHover(null) }
+        // Left, the bubble goes once the pointer is in none of the calendar's elements nor the bubble ([CalendarTitleHoverScope.hover]);
+        // a press on an element is the element's, never a pin.
+        .reportsHover(scope.hover, pinOnPress = false)
 }
 
 /**
@@ -9054,59 +9060,34 @@ internal fun Modifier.onPointerEventCompat(
 }
 
 /**
- * The hover bubble (PRD §8), drawn at [pos] (+16dp below the cursor, mirroring the old cursor-anchored
- * placement). Rendered with plain draw modifiers only — no `Surface`/clickable/pointer-input — so it is
- * invisible to hit-testing and the cursor falls through to the block underneath even when it overtakes the
- * bubble during a fast scroll, keeping the title live.
- *
- * [sections] arrive already ordered (see [orderedBubbleSections]); each draws a title + times line, and a
- * thin divider separates one from the next.
+ * The hover bubble (PRD §8): a pop-up window like any other ([HoverBubbleWindow], user 2026-12-18), its caller the
+ * pointer at [pos] (viewport space), placed by docs/general.md § caller. Its rows are the [sections], already ordered
+ * ([orderedBubbleSections]): each its title and times, a section naming a task marked in that task's colour.
  */
 @Composable
 private fun CalendarTitleBubble(
     sections: List<CalendarBubbleSection>,
     pos: Offset,
-    /**
-     * The ACCENT reading of the task hues, not the sheet one every other surface uses: this bubble is drawn
-     * on `inverseSurface`, where a pale tint is invisible. Which reading to pass is the one thing a caller
-     * of [TaskTitleLabel] configures, and it follows the surface's own background.
-     */
+    /** The task hues, as every surface naming a task reads them ([TaskTitleLabel]). */
     taskColors: Map<TaskId, Color>,
+    hover: MenuHoverTracker,
+    onLeft: () -> Unit,
 ) {
     if (sections.isEmpty()) return
-    val yOffsetPx = with(LocalDensity.current) { BUBBLE_BELOW_POINTER.roundToPx() }
-    Column(
-        Modifier
-            .offset { IntOffset(pos.x.roundToInt(), pos.y.roundToInt() + yOffsetPx) }
-            // As wide as its widest line and no wider: the divider between two sections fills the width it
-            // is offered, so without this a bubble of several sections took the whole viewport's.
-            .width(androidx.compose.foundation.layout.IntrinsicSize.Max)
-            .shadow(4.dp, RoundedCornerShape(4.dp))
-            .background(MaterialTheme.colorScheme.inverseSurface, RoundedCornerShape(4.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-    ) {
-        sections.forEachIndexed { index, section ->
-            if (index > 0) {
-                HorizontalDivider(
-                    Modifier.padding(vertical = 4.dp),
-                    color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.3f),
-                )
-            }
-            TaskTitleLabel(
-                label = SchedulerDomain.taskTitleLabel(section.title),
-                taskColor = section.taskId?.let { taskColors[it] },
-                textColor = MaterialTheme.colorScheme.inverseOnSurface,
-                style = MaterialTheme.typography.labelMedium,
-            )
-            if (section.times != null) {
-                Text(
-                    text = section.times,
-                    color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.8f),
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
-        }
+    val rows = sections.mapIndexed { i, section ->
+        "$i" to listOfNotNull(SchedulerDomain.taskTitleLabel(section.title), section.times).joinToString(" · ")
     }
+    HoverBubbleWindow(
+        name = "calendar",
+        at = pos,
+        rows = rows,
+        hover = hover,
+        onLeft = onLeft,
+        leading = { id ->
+            val color = sections.getOrNull(id.toIntOrNull() ?: -1)?.taskId?.let { taskColors[it] }
+            if (color != null) Box(Modifier.size(10.dp).background(color, RoundedCornerShape(2.dp)))
+        },
+    )
 }
 
 /**

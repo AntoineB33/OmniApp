@@ -38,8 +38,6 @@ class PopupPlacementFunnelTest {
         "AppDropdownMenu.jvm.kt" to "popupFit / pointFit",
         // A field's window drawn in the app: popupFit.
         "CellEditPopup.kt" to "popupFit",
-        // The shortcut hint bubble at the pointer: a bubble, not a window (docs/general.md's "hitting bubbles": asked).
-        "ShortcutHint.kt" to "a bubble at the pointer",
         // "Constrain to reminder": a window with its tab in the system tray (a frame), lifted out of its nesting — no pop-up.
         "CalendarUi.kt" to "a framed window, centred",
         // The global task picker: opened by a system-wide chord at the pointer, outside the app — no caller.

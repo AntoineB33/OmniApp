@@ -18,13 +18,13 @@ import org.example.project.ui.popupFit
  * caller anywhere in a row (or a point), a pop-up of any size, a least size of any — an ORACLE written here alone tries
  * EVERY rectangle of whole units the pop-up could take and keeps the best by the doc's order:
  *
- *  0. sticking to the row of the caller (an edge shared or over it; a point: on it), inside the app, never larger than it
+ *  0. sticking to the row of the caller (an edge shared or over it; a point outside any list: on it), inside the app, never larger than it
  *     wants, never smaller than its least where any rectangle allows it;
- *  1. hiding as little as possible of the row of the caller (not for a point);
+ *  1. hiding as little as possible of the row of the caller (a point too: docs/general.md took its exception back);
  *  2. as close as possible to the caller (the squared gap; a caller ending its row reaches the row's end);
- *  3. hiding as little as possible of the rows of the caller's level in its list (a point: the row there included);
+ *  3. hiding as little as possible of the rows of the caller's level in its list, its own row apart;
  *  4. hiding some, as far right as it goes;
- *  5. its bottom-right corner as far as possible from the app's;
+ *  5. its top-left corner as far as possible from the app's bottom right (user 2026-12-18: more left or more up wins);
  *  6. reduced as little as possible;
  *  then topmost, leftmost, narrowest, shortest — so the answer is ONE rectangle. The app's answer must be that rectangle.
  *
@@ -48,48 +48,38 @@ class PopupPlacementFuzzTest {
         s.rows.filter { cx >= it.rect.left && cx <= it.rect.right && cy >= it.rect.top && cy <= it.rect.bottom }
             .minByOrNull { it.rect.width.toLong() * it.rect.height }
 
-    private fun levelOf(s: Scene, own: LeveledRow?, withOwn: Boolean): List<IntRect> {
+    private fun levelOf(s: Scene, own: LeveledRow?): List<IntRect> {
         val list = s.list ?: return emptyList()
         if (own == null) return listOf(list)
-        return s.rows.filter { (withOwn || it !== own) && it.depth == own.depth }.mapNotNull { r ->
+        return s.rows.filter { it !== own && it.depth == own.depth }.mapNotNull { r ->
             val c = IntRect(maxOf(r.rect.left, list.left), maxOf(r.rect.top, list.top), minOf(r.rect.right, list.right), minOf(r.rect.bottom, list.bottom))
             c.takeIf { it.width > 0 && it.height > 0 }
         }
     }
 
-    /** The best rectangle by the doc's order, trying every one; [point] or [caller]. */
-    private fun oracle(s: Scene, caller: IntRect?, point: IntOffset?): IntRect {
-        val cx = point?.x ?: ((caller!!.left + caller.right) / 2)
-        val cy = point?.y ?: ((caller!!.top + caller.bottom) / 2)
+    /** The best rectangle by the doc's order, trying every one, for a [caller] (a point: of no size). */
+    private fun oracle(s: Scene, c: IntRect): IntRect {
+        val cx = (c.left + c.right) / 2
+        val cy = (c.top + c.bottom) / 2
         val own = ownRow(s, cx, cy)
-        val stick: IntRect
-        val rowOfCaller: IntRect?
-        val reach: IntRect
-        if (point != null) {
-            stick = IntRect(point.x, point.y, point.x, point.y)
-            rowOfCaller = null
-            reach = stick
-        } else {
-            val c = caller!!
-            val list = s.list
-            rowOfCaller = when {
-                list == null -> c
-                own == null -> IntRect(list.left, c.top, list.right, c.bottom)
-                else -> IntRect(list.left, minOf(own.rect.top, c.top), list.right, maxOf(own.rect.bottom, c.bottom))
-            }
-            stick = rowOfCaller
-            // A caller ending its own row (within 2 units) is as near what is off that end as the row lets it be.
-            reach = if (own == null) c else IntRect(
-                if (kotlin.math.abs(c.left - own.rect.left) <= 2) minOf(c.left, rowOfCaller.left) else c.left,
-                if (kotlin.math.abs(c.top - own.rect.top) <= 2) minOf(c.top, rowOfCaller.top) else c.top,
-                if (kotlin.math.abs(c.right - own.rect.right) <= 2) maxOf(c.right, rowOfCaller.right) else c.right,
-                if (kotlin.math.abs(c.bottom - own.rect.bottom) <= 2) maxOf(c.bottom, rowOfCaller.bottom) else c.bottom,
-            )
+        val list = s.list
+        val rowOfCaller = when {
+            list == null -> c
+            own == null -> IntRect(list.left, c.top, list.right, c.bottom)
+            else -> IntRect(list.left, minOf(own.rect.top, c.top), list.right, maxOf(own.rect.bottom, c.bottom))
         }
-        val level = levelOf(s, own, withOwn = point != null)
+        val stick = rowOfCaller
+        // A caller ending its own row (within 2 units) is as near what is off that end as the row lets it be.
+        val reach = if (own == null) c else IntRect(
+            if (kotlin.math.abs(c.left - own.rect.left) <= 2) minOf(c.left, rowOfCaller.left) else c.left,
+            if (kotlin.math.abs(c.top - own.rect.top) <= 2) minOf(c.top, rowOfCaller.top) else c.top,
+            if (kotlin.math.abs(c.right - own.rect.right) <= 2) maxOf(c.right, rowOfCaller.right) else c.right,
+            if (kotlin.math.abs(c.bottom - own.rect.bottom) <= 2) maxOf(c.bottom, rowOfCaller.bottom) else c.bottom,
+        )
+        val level = levelOf(s, own)
         fun sticks(r: IntRect): Boolean = sticksTo(r, stick)
         fun key(r: IntRect): List<Long> {
-            val rowHidden = rowOfCaller?.let { hides(r, it) } ?: 0L
+            val rowHidden = hides(r, rowOfCaller)
             val dx = maxOf(0, reach.left - r.right, r.left - reach.right).toLong()
             val dy = maxOf(0, reach.top - r.bottom, r.top - reach.bottom).toLong()
             val hidden = level.sumOf { hides(r, it) }
@@ -185,7 +175,7 @@ class PopupPlacementFuzzTest {
             val s = scene(random, withList = i % 5 != 0)
             val caller = callerIn(random, s)
             val got = popupFit(caller, s.wanted, s.area, s.list, s.rows, s.least).rect()
-            val want = oracle(s, caller, null)
+            val want = oracle(s, caller)
             assertEquals(want, got, "scene #$i: area=${s.area} list=${s.list} rows=${s.rows} caller=$caller wanted=${s.wanted} least=${s.least}")
             if (s.list != null && got.overlaps(IntRect(s.list.left, caller.top, s.list.right, caller.bottom))) overRow++
             if (got.width < s.wanted.width || got.height < s.wanted.height) shrunk++
@@ -202,7 +192,7 @@ class PopupPlacementFuzzTest {
             val s = scene(random, withList = i % 5 != 0)
             val point = IntOffset(random.nextInt(s.area.left, s.area.right + 1), random.nextInt(s.area.top, s.area.bottom + 1))
             val got = pointFit(point, s.wanted, s.area, s.list, s.rows, s.least).rect()
-            val want = oracle(s, null, point)
+            val want = oracle(s, IntRect(point.x, point.y, point.x, point.y))
             assertEquals(want, got, "scene #$i: area=${s.area} list=${s.list} rows=${s.rows} point=$point wanted=${s.wanted} least=${s.least}")
         }
     }
@@ -278,7 +268,7 @@ class PopupPlacementFuzzTest {
             if (kotlin.math.abs(caller.right - own.rect.right) <= 2) maxOf(caller.right, rowOfCaller.right) else caller.right,
             if (kotlin.math.abs(caller.bottom - own.rect.bottom) <= 2) maxOf(caller.bottom, rowOfCaller.bottom) else caller.bottom,
         )
-        val level = levelOf(s, own, withOwn = false)
+        val level = levelOf(s, own)
         val dx = maxOf(0, reach.left - r.right, r.left - reach.right).toLong()
         val dy = maxOf(0, reach.top - r.bottom, r.top - reach.bottom).toLong()
         val hidden = level.sumOf { hides(r, it) }

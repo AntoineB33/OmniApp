@@ -68,7 +68,6 @@ class GeneralMdOnTheAppTest {
         val problems = ArrayList<String>()
         for (layer in nodes.map { it.first }.distinct()) {
             val here = nodes.filter { it.first == layer }.map { it.second }
-            if (here.any { it.config.contains(GeneralMdMarks.Bubble) }) continue
             fun under(n: SemanticsNode, a: SemanticsNode) = ancestorsOf(n).any { it.id == a.id }
             val windows = here.filter { it.config.contains(GeneralMdMarks.SearchWindow) }
             // § types of windows: a frame holds a Search window; a pop-up is one.
