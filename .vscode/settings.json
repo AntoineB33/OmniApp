@@ -1,5 +1,15 @@
 {
   "java.compile.nullAnalysis.mode": "automatic",
   "java.configuration.updateBuildConfiguration": "automatic",
-  "cSpell.words": ["Chrono"]
+  "cSpell.enabledFileTypes": {
+    "markdown": false
+  },
+  "ltex.language": "auto",
+  "ltex.dictionary": {
+    "en-US": ["TODO"],
+    "fr": ["TODO"]
+  },
+  "ltex.disabledRules": {
+    "fr": ["FRENCH_WHITESPACE"]
+  }
 }
