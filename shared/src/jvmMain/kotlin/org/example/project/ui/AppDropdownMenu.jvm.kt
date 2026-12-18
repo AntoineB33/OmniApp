@@ -1084,8 +1084,9 @@ private fun menuPlacement(
     }
     // docs/general.md § caller: THE placement of every menu — a caller's by [popupFit], a right-click's at its point by
     // [pointFit], both [placeByGeneralMd]. No other answer is reachable from here (`PopupPlacementFunnelTest`).
-    val fit = if (fromCaller) popupFit(on, IntSize(size.width, size.height), area, listOn, rowsOn)
-    else pointFit(IntOffset(on.left, on.top), IntSize(size.width, size.height), area, listOn, rowsOn)
+    // AWT units are dp (AWT applies the screen's scale): the least is [popupLeast] of 1.
+    val fit = if (fromCaller) popupFit(on, IntSize(size.width, size.height), area, listOn, rowsOn, least = popupLeast(1f))
+    else pointFit(IntOffset(on.left, on.top), IntSize(size.width, size.height), area, listOn, rowsOn, least = popupLeast(1f))
     return Placed(Point(fit.at.x, fit.at.y), Dimension(fit.size.width, fit.size.height))
 }
 

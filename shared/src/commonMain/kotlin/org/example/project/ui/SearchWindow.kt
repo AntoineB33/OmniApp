@@ -1829,7 +1829,7 @@ fun SearchWindow(
             if (picker == null && !barOutside && barShown)
             Row(
                 // docs/general.md: the search bar is an input field in a row — the first of its window's list.
-                modifier = Modifier.fillMaxWidth().callerRow(0),
+                modifier = Modifier.fillMaxWidth().callerRow(0, org.example.project.scheduler.domain.SearchDomain.PINNED_SEARCH_BAR),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1971,7 +1971,7 @@ fun SearchWindow(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         // The list's one row while it lists nothing (docs/general.md § *UI components*).
-                        modifier = Modifier.callerRow(0),
+                        modifier = Modifier.callerRow(0, "nothing listed"),
                     )
                 } else {
                     // The list holds the keyboard once the user leaves the bar: the tree's keys, for its rows.
@@ -2308,7 +2308,7 @@ fun SearchWindow(
                                 Box(
                                     Modifier
                                         .fillMaxWidth()
-                                        .callerRow(0)
+                                        .callerRow(0, rowKey)
                                         .outsidePressPart(resultRows)
                                         .then(selectionLook(rowSelected(index), rowInSelection(index)))
                                         .then(
@@ -2418,7 +2418,7 @@ fun SearchWindow(
                             // User rule 2026-11-29: the button the element's own "Clicks and keys" put on its row.
                             // User 2026-12-01: "Text at the left of a row" stands at the left of the row at its place.
                             RowPressButton(state, result, openers, onIntent, shown = !arranging, leftText = config.rowText?.takeIf { it.row == index + 1 }?.text) {
-                            DropButtonRow(drop = dropOf(result)) {
+                            DropButtonRow(id = rowKey, drop = dropOf(result)) {
                             when (result) {
                                 is SearchDomain.TaskResult -> taskRow(index, result, false)
                                 // A picker's creation row makes the cell's new task at one click, as a task row picks.
@@ -2780,7 +2780,7 @@ fun SearchWindow(
                     )
                 }
                 if (!addedCollapsed && shownAddedRows.isEmpty()) {
-                    LoneRow { asRow -> Text(
+                    LoneRow("no added rows") { asRow -> Text(
                         text = "Right-click selected rows of the results and choose add (Ctrl+A selects them all).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -3865,13 +3865,13 @@ internal val WEIGHTS_POPUP_PARTS: SearchSplits = SearchSplits.actionsOnly(Search
  * is null), the app's cross ([CrossButton]) — the row keeps the rest of the width.
  */
 @Composable
-internal fun DropButtonRow(drop: (() -> Unit)?, content: @Composable () -> Unit) {
+internal fun DropButtonRow(id: String, drop: (() -> Unit)?, content: @Composable () -> Unit) {
     if (drop == null) {
         content()
         return
     }
     // Anomaly 2026-12-10 (*"Everything must be in rows"*): the cross is the row's own, so the two are one row ([ListPart]).
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().callerRow(0)) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().callerRow(0, id)) {
         Box(Modifier.weight(1f)) { content() }
         CrossButton(onClick = drop)
     }
@@ -4825,7 +4825,7 @@ private fun SearchTaskRow(
         }
 
     Column(Modifier.fillMaxWidth()) {
-        Box((if (layout != null) Modifier.fillMaxWidth().horizontalScroll(layout.scroll) else Modifier).callerRow(0)) {
+        Box((if (layout != null) Modifier.fillMaxWidth().horizontalScroll(layout.scroll) else Modifier).callerRow(0, resultKey(result))) {
         // The cell IS the row: it takes the list's row height itself (no slot around it, whose bare band
         // above and below showed as a white gap between two task rows). Its minimum time and categories are only as
         // wide as what they show ([LocalTightRowColumns]): the path has what they leave. The sub-tree under it is
@@ -5500,7 +5500,7 @@ internal fun ItemResultRow(
         // the indent stands outside the row's background and selection outline, as a task cell's does.
         // Anomaly 2026-11-19: the guide-lines of the levels it hangs from, as a tree cell has ([nestingGuideLines]).
         modifier = Modifier.nestingGuideLines(depth, NESTING_STEP, itemArrowCenter(item.kind, kindWidth))
-            .padding(start = NESTING_STEP * depth).callerRow(depth).then(resultRowModifier(selected, inSelection))
+            .padding(start = NESTING_STEP * depth).callerRow(depth, resultKey(item)).then(resultRowModifier(selected, inSelection))
             .then(if (outlined) Modifier.addedOutline() else Modifier)
             .redRow(problem)
             // A red row that can do nothing is red, not greyed: what it says is to be read.
@@ -5809,7 +5809,7 @@ private fun ElementChildren(
         Box(Modifier.outsidePressPart(selection.editor)) {
             Box(
                 // docs/general.md § caller: a row of its parent's children, at their level.
-                modifier = indent.callerRow(depth).then(
+                modifier = indent.callerRow(depth, blankKey).then(
                     resultRowModifier(
                         selected = blankKey in selection.selected && isMain,
                         inSelection = blankKey in selection.selected && !isMain,

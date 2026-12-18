@@ -25,6 +25,9 @@ object ContextDomain {
     /** A Search window opened on nothing. */
     const val SEARCH_WINDOW: String = "search-window"
 
+    /** The system tray's window: a Search window whose one row is the window bar (`WindowBar`). */
+    const val WINDOW_BAR: String = "window-bar"
+
     /** A drop-down's list no context of its own names ([menuContextId]). */
     const val DROP_DOWN: String = "drop-down"
 
@@ -295,6 +298,9 @@ object ContextDomain {
             listOf(
                 SearchContext(DROP_DOWN, "default of a drop-down", SearchDomain.OPTION_SEARCH),
                 SearchContext("integers", "default of a list of integers", SearchDomain.INTEGER_SEARCH),
+                // docs/general.md: *"The system tray in the app is actually a row in a window"* — its window lists that row alone,
+                // no search bar row (`WindowBar`).
+                SearchContext(WINDOW_BAR, "default of the system tray (the window bar)", SearchDomain.OPTION_SEARCH.copy(pinned = emptyList())),
             ) +
             DROP_DOWNS.map { (name, what) ->
                 val config = if (name == MD_LINKS_MENU) SearchDomain.MD_LINK_SEARCH else SearchDomain.OPTION_SEARCH

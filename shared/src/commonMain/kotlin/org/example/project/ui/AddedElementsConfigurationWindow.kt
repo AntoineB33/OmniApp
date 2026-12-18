@@ -349,14 +349,14 @@ internal fun AddedActionsSection(
         // action is never a mystery.
         if (config.actionQuery.isNotBlank()) {
             // A row of the section (docs/general.md: *"The UI of the app is composed of rows … and windows"*).
-            LoneRow { asRow -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = asRow) {
+            LoneRow("action filter") { asRow -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = asRow) {
                 // The way off first: it is the part a narrow section must keep in view.
                 FrameButton("Show all") { onConfigChange(config.copy(actionQuery = "")) }
                 NoteText("Only the actions matching “${config.actionQuery.trim()}”")
             } }
         }
         if (added.isEmpty()) {
-            LoneRow { asRow -> NoteText("Nothing is added yet: the actions act on every added element at once.", modifier = asRow) }
+            LoneRow("nothing added") { asRow -> NoteText("Nothing is added yet: the actions act on every added element at once.", modifier = asRow) }
             return@Column
         }
         val sections =
@@ -2424,7 +2424,7 @@ private fun AddedActionBlocks(
             val categories = SearchDomain.addedIds(added, SearchDomain.Kind.Category).mapNotNull { state.categoryById(CategoryId(it)) }
             val kinds = categories.map { it.kind }.distinct()
             // A row of the section (docs/general.md: *"The UI of the app is composed of rows … and windows"*).
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.callerRow(0)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.callerRow(0, SearchDomain.AddedAction.CategoryKind.name)) {
                 androidx.compose.material3.Switch(
                     checked = kinds.singleOrNull() == org.example.project.scheduler.model.CategoryKind.TaskCell,
                     enabled = categories.isNotEmpty(),
@@ -2812,7 +2812,7 @@ private fun AddedActionBlocks(
             val periods = SearchDomain.addedPeriodKinds(state, added)
             val values = periods.map { state.periodKindConfig.tellsTimeline(it) }.distinct()
             // A row of the section (docs/general.md: *"The UI of the app is composed of rows … and windows"*).
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.callerRow(0)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.callerRow(0, SearchDomain.AddedAction.PeriodTellsTimeline.name)) {
                 androidx.compose.material3.Switch(
                     checked = values.singleOrNull() == true,
                     enabled = periods.isNotEmpty(),
@@ -4453,7 +4453,7 @@ private fun TimerPartRows(timers: List<TimerEntry>, handlers: AddedActionHandler
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         for (timer in timers) key(timer.id) {
             // A row of the section (docs/general.md: *"The UI of the app is composed of rows … and windows"*).
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.callerRow(0)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.callerRow(0, "timer ${timer.id} $part")) {
                 if (timers.size > 1) Text(timer.label.ifBlank { "Timer" }, style = MaterialTheme.typography.labelLarge)
                 handlers.timerRunPart(setOf(AlarmWindowSubject(timer.id, AlarmWindowSubject.Kind.Timer)), part)
             }

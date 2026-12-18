@@ -262,6 +262,22 @@ class ElementChildrenTest {
         val scene = onEdt { scene(links, SearchSplits(expandedElements = open), {}, ArrayList()) }
         try {
             repeat(6) { i -> onEdt { scene.render((i + 1) * 16_000_000L) } }
+            // docs/general.md § row attributes: *"every element that have an ordered list of row children with an expansion button
+            // set to expanded will have them showing beneath them, each shifted to the right more than the expanded row"*.
+            val rows = onEdt {
+                scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                    .filter { it.config.getOrNull(org.example.project.ui.ListPartKey) == org.example.project.ui.ListPart.Row && it.config.getOrNull(org.example.project.ui.RowDepthKey) != null }
+                    .map { it.config[org.example.project.ui.RowDepthKey] to it.boundsInWindow }
+                    .sortedBy { it.second.top }
+            }
+            val deep = rows.filter { it.first > 0 }
+            kotlin.test.assertTrue(deep.size >= 2, "the expanded rows show their children: $rows")
+            for ((i, row) in rows.withIndex()) {
+                if (row.first == 0) continue
+                val parent = rows.subList(0, i).lastOrNull { it.first < row.first } ?: kotlin.test.fail("a child row under no expanded row: $rows")
+                kotlin.test.assertTrue(row.second.top >= parent.second.bottom - 1f, "a child beneath its expanded row: $row under $parent")
+                kotlin.test.assertTrue(row.second.left > parent.second.left, "a child shifted to the right more than its expanded row: $row, $parent")
+            }
         } finally {
             onEdt { scene.close() }
         }

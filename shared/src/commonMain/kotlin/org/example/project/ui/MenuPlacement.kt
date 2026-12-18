@@ -59,7 +59,7 @@ internal fun menuSpot(
 internal data class MenuFit(val at: IntOffset, val size: IntSize)
 
 /**
- * The least a pop-up is shrunk to rather than hide more ([placeByGeneralMd], a sensible value of docs/general.md § caller), in the units it is placed in: smaller, it
+ * The least a pop-up is shrunk to rather than hide more ([placeByGeneralMd], a sensible value of docs/general.md § caller), in dp ([popupLeast] in the units it is placed in): smaller, it
  * would show too little to be used, and it covers rows at its own size instead.
  */
 internal const val POPUP_MIN_WIDTH = 240
@@ -128,6 +128,16 @@ private fun levelRows(anchor: IntRect, list: IntRect?, rows: List<LeveledRow>): 
 
 /** The least a pop-up is made rather than hide more (`docs/general.md` § *caller*): [POPUP_MIN_WIDTH] x [POPUP_MIN_HEIGHT]. */
 internal val POPUP_LEAST = IntSize(POPUP_MIN_WIDTH, POPUP_MIN_HEIGHT)
+
+/**
+ * The least a pop-up is shrunk to, [POPUP_MIN_WIDTH] x [POPUP_MIN_HEIGHT] DP on every device, in the units it is placed in:
+ * [unitsPerDp] of them a dp — 1 on the desktop, whose menu windows are placed in AWT units (a dp each, the screen's scale
+ * applied by AWT), the density on the platforms placing in the window's pixels ([InWindowMenu], a field's window). Every
+ * call of [popupFit] / [pointFit] in the app names its least (`PopupPlacementFunnelTest`): a phone at 3x placed in pixels
+ * against a least of 240 px gave its pop-ups a third of the room the desktop does.
+ */
+internal fun popupLeast(unitsPerDp: Float): IntSize =
+    IntSize(kotlin.math.round(POPUP_MIN_WIDTH * unitsPerDp).toInt(), kotlin.math.round(POPUP_MIN_HEIGHT * unitsPerDp).toInt())
 
 /**
  * `docs/general.md` § *caller* (user rule 2026-12-18): *"When a caller opens a pop-up window, the pop-up window must be
@@ -352,8 +362,8 @@ val LocalCallerRows = androidx.compose.runtime.compositionLocalOf<CallerRows?> {
  * the least of ([CallerRows]) — two markers before, set on different rows, so a lateral-menu item and a row with a drop
  * cross were rows to one rule and not to the other. A row drawn in no list ([LocalCallerRows]) is told to [UiContract].
  */
-internal fun androidx.compose.ui.Modifier.callerRow(depth: Int): androidx.compose.ui.Modifier = composed {
-    val marked = androidx.compose.ui.Modifier.semantics { this[ListPartKey] = ListPart.Row; this[RowDepthKey] = depth }
+internal fun androidx.compose.ui.Modifier.callerRow(depth: Int, id: String): androidx.compose.ui.Modifier = composed {
+    val marked = androidx.compose.ui.Modifier.semantics { this[ListPartKey] = ListPart.Row; this[RowDepthKey] = depth; this[RowIdKey] = id }
     val registry = LocalCallerRows.current
     if (registry == null) {
         androidx.compose.runtime.SideEffect { UiContract.report("a row drawn in no list of rows") }
@@ -366,6 +376,12 @@ internal fun androidx.compose.ui.Modifier.callerRow(depth: Int): androidx.compos
 
 /** The level of a row ([callerRow]), for a check of a scene to read: 0 at the top of its list, 1 under an open row… */
 val RowDepthKey: androidx.compose.ui.semantics.SemanticsPropertyKey<Int> = androidx.compose.ui.semantics.SemanticsPropertyKey("RowDepth")
+
+/**
+ * docs/general.md § *row attributes*: *"A row has an id"* — **the id of a row** ([callerRow], an element's row its key),
+ * for a check of a scene to read: the same id may stand in several windows at once.
+ */
+val RowIdKey: androidx.compose.ui.semantics.SemanticsPropertyKey<String> = androidx.compose.ui.semantics.SemanticsPropertyKey("RowId")
 
 /** A list of rows ([callerList]), for a check of a scene to read. */
 val RowListKey: androidx.compose.ui.semantics.SemanticsPropertyKey<Unit> = androidx.compose.ui.semantics.SemanticsPropertyKey("RowList")
@@ -626,7 +642,10 @@ internal fun CallerMustBeInARow(shown: Boolean, what: String) {
  * windows that display those rows"*). [content] gets the modifier that makes its root that row.
  */
 @androidx.compose.runtime.Composable
-internal fun LoneRow(content: @androidx.compose.runtime.Composable (androidx.compose.ui.Modifier) -> Unit) {
+internal fun LoneRow(
+    /** The row's id (docs/general.md: *"A row has an id"*). */
+    id: String,
+    content: @androidx.compose.runtime.Composable (androidx.compose.ui.Modifier) -> Unit) {
     val list = rememberCallerList()
-    ProvideCallerList(list) { content(androidx.compose.ui.Modifier.callerList(list).callerRow(0)) }
+    ProvideCallerList(list) { content(androidx.compose.ui.Modifier.callerList(list).callerRow(0, id)) }
 }

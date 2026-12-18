@@ -88,12 +88,14 @@ internal fun fieldPopupBounds(
     popup: IntSize,
     room: IntSize,
     rows: List<LeveledRow> = emptyList(),
+    /** The least it is shrunk to, in the room's pixels ([popupLeast]). */
+    least: IntSize = POPUP_LEAST,
 ): androidx.compose.ui.unit.IntRect {
     fun Rect.int() = androidx.compose.ui.unit.IntRect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
     val area = androidx.compose.ui.unit.IntRect(0, 0, room.width, room.height)
     // User rule 2026-11-27 (*"Make sure the window appears only stuck to the caller"*): the pop-ups' one placing and sizing,
     // [popupFit] since 2026-12-16 — the spot pushed back into the room afterwards used to leave the field.
-    val fit = popupFit(anchor.int(), popup, area, list?.int(), rows)
+    val fit = popupFit(anchor.int(), popup, area, list?.int(), rows, least = least)
     return androidx.compose.ui.unit.IntRect(fit.at.x, fit.at.y, fit.at.x + fit.size.width, fit.at.y + fit.size.height)
 }
 
@@ -717,7 +719,7 @@ private fun FieldSearchPopup(
             val anchorHere = it.translate(-origin)
             val listHere = request.list()?.translate(-origin)
             lastBounds[1] = callerRowOf(anchorHere.int(), listHere?.int(), rowsHere)
-            fieldPopupBounds(anchorHere, listHere, IntSize(width, height), IntSize(constraints.maxWidth, constraints.maxHeight), rowsHere)
+            fieldPopupBounds(anchorHere, listHere, IntSize(width, height), IntSize(constraints.maxWidth, constraints.maxHeight), rowsHere, least = popupLeast(density))
         }
         lastBounds[0] = bounds
         val placeable = measurables.single().measure(Constraints.fixed(bounds?.width ?: width, bounds?.height ?: height))

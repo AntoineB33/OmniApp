@@ -1836,7 +1836,7 @@ fun LateralMenu(
                     // The window bar is drawn OVER this menu along the bottom of the app (WindowBar), so the list ends a
                     // bar's height lower: scrolled to the end, the last item always clears the bar. Always, not only
                     // while the bar shows — the menu does not jump when a window opens or closes.
-                    bottomPadding = 12.dp + MINIMIZED_BAR_HEIGHT,
+                    bottomPadding = 12.dp + WINDOW_TRAY_HEIGHT,
                     scrollToEnd = scrollToEnd,
                 )
             }

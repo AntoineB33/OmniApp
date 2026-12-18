@@ -1500,6 +1500,12 @@ val LocalHeadObstacle = staticCompositionLocalOf<State<Rect?>?> { null }
 /** Height reserved for [WindowBar]; `App` insets the content area by it while it has rows. */
 val MINIMIZED_BAR_HEIGHT: Dp = 38.dp
 
+/** The system tray's window ([WindowBar]): its row of tabs ([MINIMIZED_BAR_HEIGHT]) and the list's margins round it. */
+val WINDOW_TRAY_HEIGHT: Dp = 54.dp
+
+/** What the tray's row keeps for its name and the list's margins, beside its tabs ([WindowBar]). */
+private val WINDOW_TRAY_NAME_ROOM: Dp = 120.dp
+
 /** How close two presses on the head must be to count as the double-click that maximizes it. */
 private const val HEAD_DOUBLE_CLICK_MILLIS: Long = 350
 
@@ -2444,19 +2450,61 @@ private fun Modifier.unplaced(active: Boolean): Modifier =
  * its right corner, closes every window at once and opens none (user rule 2026-12-01; it was "Reset", which then
  * reopened the page's first window, before that "Close all", and before that the lateral menu's "Close windows").
  */
+/**
+ * docs/general.md § *types of windows*: *"The system tray in the app is actually a row in a window."* — **the system tray**,
+ * a Search window ([OptionSearchList], its context [ContextDomain.WINDOW_BAR]: no search bar row, no header) whose one row
+ * ([WINDOW_BAR_ROW]) holds the tabs ([WindowBarTabs]) after its name. Drawn whenever a window is open.
+ */
 @Composable
 fun WindowBar(
     host: WindowFrameHost,
     modifier: Modifier = Modifier,
     onUndo: () -> Unit = {},
     onRedo: () -> Unit = {},
+    isGlobal: (String) -> Boolean = { false },
+    canBeGlobal: (String) -> Boolean = { false },
+    onSetGlobal: (ids: List<String>, global: Boolean) -> Unit = { _, _ -> },
+) {
+    if (host.registrations.isEmpty()) return
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth().height(WINDOW_TRAY_HEIGHT)) {
+    // On the row's line, after its name: the room the row leaves it (a control as wide as the row is put on a line of its own).
+    val tabsWidth = (maxWidth - WINDOW_TRAY_NAME_ROOM).coerceAtLeast(0.dp)
+    val tabs: @Composable () -> Unit = { WindowBarTabs(host, Modifier.width(tabsWidth), onUndo, onRedo, isGlobal, canBeGlobal, onSetGlobal) }
+    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shadowElevation = 12.dp, modifier = Modifier.fillMaxSize()) {
+        OptionSearchList(
+            name = "window bar",
+            contextId = org.example.project.scheduler.domain.ContextDomain.WINDOW_BAR,
+            options = SearchOptions(
+                options = listOf(WINDOW_BAR_ROW to "Windows"),
+                checked = null,
+                onClick = {},
+                listName = "window bar",
+                trailing = { id -> if (id == WINDOW_BAR_ROW) tabs else null },
+            ),
+            onDismiss = {},
+            summoned = false,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+    }
+}
+
+/** The id of the system tray's one row ([WindowBar]). */
+internal const val WINDOW_BAR_ROW: String = "windows"
+
+@Composable
+private fun WindowBarTabs(
+    host: WindowFrameHost,
+    modifier: Modifier,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
     /**
      * User rule 2026-10-18: whether a window (by frame id) is GLOBAL — drawn, and its tab in this bar, on every feature
      * page — whether it can be, and the bar menu's "Global" setting the selected tabs' windows so or not.
      */
-    isGlobal: (String) -> Boolean = { false },
-    canBeGlobal: (String) -> Boolean = { false },
-    onSetGlobal: (ids: List<String>, global: Boolean) -> Unit = { _, _ -> },
+    isGlobal: (String) -> Boolean,
+    canBeGlobal: (String) -> Boolean,
+    onSetGlobal: (ids: List<String>, global: Boolean) -> Unit,
 ) {
     val rows = host.registrations
     if (rows.isEmpty()) return
@@ -2485,7 +2533,6 @@ fun WindowBar(
     }
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
-        shadowElevation = 12.dp,
         modifier = modifier
             .fillMaxWidth()
             .height(MINIMIZED_BAR_HEIGHT)

@@ -17,6 +17,11 @@ messages — **a pop-up window** is a window that:
    ROW*; `HoverPopupRow`, `AppDropdownMenu`'s anchor);
 3. **has no tab in the system tray**, the window bar (`WindowBar`): it is drawn inside the window of its caller
    (`RegisterEmbeddedSearch`, "a window drawn inside another has no tab in the window bar").
+   **The system tray is itself a row in a window** (docs/general.md § *types of windows*; `WindowBar`, 2026-12-18): a Search
+   window of its own context (`ContextDomain.WINDOW_BAR`: no search bar row, no header) whose one row, "Windows", holds the
+   tabs on its line (`WINDOW_TRAY_HEIGHT`). `GeneralMdOnTheAppTest` fails on any text of the app standing in no window (the
+   left-side menu's « / » apart: its own button, at its top right, § *types of windows*) and on any row with no id
+   (`RowIdKey`, set by `callerRow(depth, id)`).
 
 A window missing any of the three is **a window**, not a pop-up window — a Search window opened in the window bar with
 its search and added elements hidden (`SearchSplits.actionsOnly`) is a window showing its actions section alone. A
@@ -524,7 +529,9 @@ means.
       the app's bottom-right corner: more left or more up is further (user 2026-12-18: *"if it has a
       choice between a position and one more on the left or more to the top, it will choose the second one"*; measured by
       its bottom-right corner, a smaller pop-up stood further away and rule 4 shrank every pop-up to its least). **Reduced** — the area lost. **The least it is
-      reduced to rather than hide more**: `POPUP_MIN_WIDTH` x `POPUP_MIN_HEIGHT` (240 x 160), or its own size where
+      reduced to rather than hide more**: `POPUP_MIN_WIDTH` x `POPUP_MIN_HEIGHT` (240 x 160 DP on every device, `popupLeast`: 1 unit a dp in the desktop's AWT
+      units, the density in the in-window pixels of a phone or a browser — every placing names it, `PopupPlacementFunnelTest`;
+      2026-12-18, a 3x phone had a third of the desktop's), or its own size where
       smaller — under it a pop-up shows too little to be used; where no rectangle that large sticks, any size. Ties:
       topmost, leftmost, narrowest, shortest.
     - So, the row of the caller hidden least first: a pop-up stands off the row whenever a usable size fits there, and

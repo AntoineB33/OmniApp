@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import kotlin.test.Test
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.example.project.onEdt
 import org.example.project.ui.GeneralMdMarks
@@ -91,6 +92,19 @@ class GeneralMdOnTheAppTest {
                     problems += "a text of a window in no row of it: \"$text\" (in \"${up.firstNotNullOfOrNull { it.config.getOrNull(GeneralMdMarks.SearchWindow) }}\")"
                 }
             }
+            // § row attributes: *"A row has an id"*.
+            for (r in here.filter { it.config.getOrNull(ListPartKey) == ListPart.Row }) {
+                examined["rows"] = (examined["rows"] ?: 0) + 1
+                if (r.config.getOrNull(org.example.project.ui.RowIdKey).isNullOrEmpty()) problems += "a row with no id: ${here.filter { under(it, r) }.mapNotNull { it.text() }.take(4)}"
+            }
+            // § UI components: *"The UI of the app is composed of rows … and windows that display those rows"* — no text of the
+            // app stands outside a window; the left-side menu's hide/show button is that window's own (§ types of windows).
+            for (t in here) {
+                val text = t.text() ?: continue
+                if (text.isBlank() || text in MENU_TOGGLE || t.boundsInWindow.width <= 0f || t.boundsInWindow.height <= 0f) continue
+                examined["texts of the app"] = (examined["texts of the app"] ?: 0) + 1
+                if (ancestorsOf(t).none { it.config.contains(GeneralMdMarks.SearchWindow) || it.config.contains(GeneralMdMarks.Frame) }) problems += "a text in no window: \"$text\" at ${t.boundsInWindow}"
+            }
             // § window attributes: a list that scrolls past its room shows its scrollbar.
             val bars = here.filter { it.config.contains(GeneralMdMarks.Scrollbar) }
             for (s in here) {
@@ -122,6 +136,8 @@ class GeneralMdOnTheAppTest {
         }
         return problems
     }
+
+    private val MENU_TOGGLE = setOf("«", "»")
 
     private fun Rect.overlaps(o: Rect) = minOf(right, o.right) - maxOf(left, o.left) > 0.5f && minOf(bottom, o.bottom) - maxOf(top, o.top) > 0.5f
 
@@ -218,11 +234,100 @@ class GeneralMdOnTheAppTest {
         }
         println("WALKED $walked")
         WalkLog.say("examined $examined")
-        for (what in listOf("texts in windows", "scrolling lists", "Search windows", "pop-ups of callers", "pop-ups of pop-ups", "left-side menu pop-ups")) {
+        for (what in listOf("texts in windows", "texts of the app", "rows", "scrolling lists", "Search windows", "pop-ups of callers", "pop-ups of pop-ups", "left-side menu pop-ups")) {
             assertTrue((examined[what] ?: 0) > 0, "the check of $what looked at none: $examined")
         }
         val distinct = problems.distinct()
         assertTrue(distinct.isEmpty(), "${distinct.size} breaks of docs/general.md:\n" + distinct.joinToString("\n"))
+    }
+    private fun ImageComposeScene.drag(from: Offset, by: Offset) {
+        var t = clock / 1_000_000L
+        onEdt {
+            sendPointerEvent(PointerEventType.Move, from, timeMillis = t)
+            sendPointerEvent(PointerEventType.Press, from, timeMillis = t + 1, buttons = PointerButtons(isPrimaryPressed = true), button = PointerButton.Primary)
+        }
+        settle(2)
+        for (i in 1..10) {
+            t = clock / 1_000_000L
+            onEdt { sendPointerEvent(PointerEventType.Move, from + by * (i / 10f), timeMillis = t, buttons = PointerButtons(isPrimaryPressed = true)) }
+            settle(1)
+        }
+        t = clock / 1_000_000L
+        onEdt { sendPointerEvent(PointerEventType.Release, from + by, timeMillis = t, button = PointerButton.Primary) }
+        settle(8)
+    }
+
+    private fun ImageComposeScene.frames(): List<SemanticsNode> = nodes().filter { (l, n) -> l == 0 && n.config.contains(GeneralMdMarks.Frame) }.map { it.second }
+
+    private fun rowIdsUnder(all: List<SemanticsNode>, top: SemanticsNode): Set<String> =
+        all.filter { n -> ancestorsOf(n).any { it.id == top.id } }.mapNotNull { it.config.getOrNull(org.example.project.ui.RowIdKey) }.toSet()
+
+    /**
+     * § types of windows (the left-side menu's button at its top right to hide or show it; the system tray a row in a
+     * window), § window attributes (*"Every window is resizable and movable"*), § row attributes (*"The same row id can be
+     * displayed in several search windows at the same time"*) — on the real app.
+     */
+    @Test
+    fun the_app_s_menu_tray_and_windows_keep_docs_general_md() {
+        val scene = onEdt { ImageComposeScene(width, height, density = Density(1f)) { org.example.project.App(store = null) } }
+        try {
+            scene.settle(60)
+            fun menu() = scene.nodes().filter { (l, n) -> l == 0 && n.config.contains(GeneralMdMarks.SearchWindow) && n.boundsInWindow.left < 4f && n.boundsInWindow.height > 200f }
+                .maxByOrNull { it.second.boundsInWindow.height }?.second?.boundsInWindow
+            fun textAt(s: String) = scene.nodes().firstOrNull { (l, n) -> l == 0 && n.text() == s }?.second?.boundsInWindow
+            // The left-side menu's button at its top right hides it, and shows it again.
+            val shown = assertNotNull(menu(), "the left-side menu")
+            val hide = assertNotNull(textAt("«"), "its hide button")
+            // Its glyph stands in the button, against the menu's border (the menu's Search window inside it, a border and a margin in).
+            assertTrue(hide.left >= shown.right - 6f && hide.left - shown.right <= 24f && hide.top <= shown.top + 40f, "the button at the menu's top right: $hide, the menu $shown")
+            scene.press(hide.center); scene.settle()
+            assertTrue(menu() == null, "hidden by its button")
+            val show = assertNotNull(textAt("»"), "the button stays to show it again")
+            scene.press(show.center); scene.settle()
+            assertNotNull(menu(), "shown again by its button")
+
+            // The same row id in two windows at once: a menu entry opening a window, clicked twice (a NEW window each).
+            val entries = scene.nodes().filter { (l, n) -> l == 0 && n.boundsInWindow.left < 60f && n.text() != null && n.boundsInWindow.top > 40f }
+                .map { it.second.text()!! to it.second.boundsInWindow.center }
+            val skip = setOf("Mute all sound", "Voice", "Notifications", "Look away now", "Ping this time")
+            var shared: Set<String> = emptySet()
+            for ((entry, at) in entries) {
+                if (entry in skip) continue
+                val before = scene.frames().map { it.id }.toSet()
+                scene.press(at); scene.settle()
+                val first = scene.frames().filter { it.id !in before }
+                if (first.isEmpty()) continue
+                scene.press(at); scene.settle()
+                val both = scene.frames().filter { it.id !in before }
+                if (both.size < 2) continue
+                val all = scene.nodes().map { it.second }
+                shared = rowIdsUnder(all, both[0]) intersect rowIdsUnder(all, both[1])
+                if (shared.isNotEmpty()) break
+            }
+            assertTrue(shared.isNotEmpty(), "two windows showing rows of the same ids at once")
+
+            // The system tray: a row in a window.
+            val tray = scene.nodes().filter { (l, n) -> l == 0 && n.boundsInWindow.top > height - 70f && n.text() != null }
+            assertTrue(tray.isNotEmpty(), "the system tray, a window open")
+            for ((_, t) in tray) {
+                val up = ancestorsOf(t)
+                assertTrue(up.any { it.config.contains(GeneralMdMarks.SearchWindow) } && (up.any { it.config.getOrNull(ListPartKey) == ListPart.Row } || t.config.getOrNull(ListPartKey) == ListPart.Row),
+                    "the tray's \"${t.text()}\" in a row of a window")
+            }
+
+            // Every window is movable (by its head) and resizable (by its edge).
+            val frame = scene.frames().last()
+            val was = frame.boundsInWindow
+            val head = assertNotNull(scene.nodes().map { it.second }.firstOrNull { n -> n.config.contains(GeneralMdMarks.Head) && ancestorsOf(n).any { it.id == frame.id } }, "the window's head")
+            scene.drag(Offset(head.boundsInWindow.left + head.boundsInWindow.width * 0.4f, head.boundsInWindow.center.y), Offset(-60f, 40f))
+            val moved = assertNotNull(scene.frames().firstOrNull { it.id == frame.id }, "the window, still there").boundsInWindow
+            assertTrue(kotlin.math.abs(moved.left - (was.left - 60f)) <= 6f && kotlin.math.abs(moved.top - (was.top + 40f)) <= 6f, "moved by its head: $was -> $moved")
+            scene.drag(Offset(moved.right - 2f, moved.bottom - 2f), Offset(-50f, -30f))
+            val sized = scene.frames().first { it.id == frame.id }.boundsInWindow
+            assertTrue(sized.width < moved.width - 20f && sized.height < moved.height - 10f, "resized by its corner: $moved -> $sized")
+        } finally {
+            onEdt { scene.close() }
+        }
     }
 }
 

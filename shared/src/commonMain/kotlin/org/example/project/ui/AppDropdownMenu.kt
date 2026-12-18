@@ -89,7 +89,7 @@ internal fun InWindowMenu(
     var cap by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<androidx.compose.ui.unit.IntSize?>(null) }
     // Read once, as it opens: a later press is no right-click of this menu.
     val opened = androidx.compose.runtime.remember { point }
-    val provider = androidx.compose.runtime.remember(list, rows, opened, offsetPx) {
+    val provider = androidx.compose.runtime.remember(list, rows, opened, offsetPx, density) {
         object : androidx.compose.ui.window.PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: androidx.compose.ui.unit.IntRect,
@@ -103,9 +103,9 @@ internal fun InWindowMenu(
                 val rowsOn = rows?.shown(toInt).orEmpty()
                 val wanted = androidx.compose.ui.unit.IntSize(maxOf(1, popupContentSize.width), maxOf(1, popupContentSize.height))
                 val fit = if (opened != null) {
-                    pointFit(androidx.compose.ui.unit.IntOffset(opened.x.toInt(), opened.y.toInt()), wanted, area, listOn, rowsOn)
+                    pointFit(androidx.compose.ui.unit.IntOffset(opened.x.toInt(), opened.y.toInt()), wanted, area, listOn, rowsOn, least = popupLeast(density.density))
                 } else {
-                    popupFit(anchorBounds.translate(offsetPx), wanted, area, listOn, rowsOn)
+                    popupFit(anchorBounds.translate(offsetPx), wanted, area, listOn, rowsOn, least = popupLeast(density.density))
                 }
                 val shrunk = fit.size.takeIf { it.width < wanted.width || it.height < wanted.height }
                 if (shrunk != null && shrunk != cap) cap = shrunk

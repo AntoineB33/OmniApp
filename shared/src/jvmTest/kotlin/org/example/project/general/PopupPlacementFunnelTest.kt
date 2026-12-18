@@ -16,6 +16,8 @@ import kotlin.test.assertEquals
  * - the older placements (`menuSpot`) are called only where no caller is: the global task picker, opened by a
  *   system-wide chord at the pointer, outside the app;
  * - no call site chooses sides any more (`LocalMenuSides`, `MenuSide.SUBMENU`, `MenuSide.POPUP`, `menuFit` are gone).
+ * - every placing in the app names the least it shrinks a pop-up to, in its own units (`popupLeast`: 240 x 160 dp on every
+ *   device — the default, in raw units, made a phone's pop-ups a third of the desktop's).
  */
 class PopupPlacementFunnelTest {
     private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").isFile }
@@ -59,5 +61,14 @@ class PopupPlacementFunnelTest {
     @Test
     fun no_call_site_chooses_where_its_pop_up_opens() {
         assertEquals(emptyList(), hits(Regex("""\bLocalMenuSides\b|MenuSide\.SUBMENU|MenuSide\.POPUP\b|\bmenuFit\(|\barrowTreeSides\("""), emptySet()), "a call site choosing sides")
+    }
+
+    @Test
+    fun every_placing_names_its_least_in_its_own_units() {
+        val calls = hits(Regex("""(?<![\w.])(popupFit|pointFit|fieldPopupBounds)\("""), setOf("MenuPlacement.kt"))
+        assertEquals(emptyList(), calls.filterNot { "least = popupLeast(" in it || "fun " in it || "least = least)" in it }, "placings shrinking to a least not scaled to the device")
+        kotlin.test.assertTrue(calls.size >= 5, "the gate looked at the placings: $calls")
+        assertEquals(androidx.compose.ui.unit.IntSize(720, 480), org.example.project.ui.popupLeast(3f), "240 x 160 dp at 3 px a dp")
+        assertEquals(org.example.project.ui.POPUP_LEAST, org.example.project.ui.popupLeast(1f))
     }
 }

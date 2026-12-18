@@ -1,6 +1,8 @@
 package org.example.project
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.InternalComposeUiApi
@@ -75,7 +77,8 @@ class WindowBarDragTest {
         return host
     }
 
-    private fun drag(host: WindowFrameHost, from: Offset, by: Float, steps: Int = 8) {
+    /** A press on [tab]'s name (its right end is its ✕), moved by [by], released. */
+    private fun drag(host: WindowFrameHost, tab: String, by: Float, steps: Int = 8) {
         val scene =
             ImageComposeScene(width = 900, height = 100, density = Density(1f)) {
                 MaterialTheme { WindowBar(host) }
@@ -84,6 +87,10 @@ class WindowBarDragTest {
             var time = 0L
             fun frames() = repeat(4) { time += 16_000_000L; scene.render(time) }
             frames()
+            // The tray is a row of a window (docs/general.md): its tabs stand after the row's name, wherever it draws them.
+            val name = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                .first { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.any { it.text == tab } == true }.boundsInWindow
+            val from = Offset(name.left + 4f, name.center.y)
             val primary = PointerButtons(isPrimaryPressed = true)
             scene.sendPointerEvent(PointerEventType.Move, from, type = PointerType.Mouse)
             scene.sendPointerEvent(PointerEventType.Press, from, buttons = primary, button = PointerButton.Primary, type = PointerType.Mouse)
@@ -104,8 +111,8 @@ class WindowBarDragTest {
         val host = host("A", "Search", "Conf", "B")
         var told: Pair<List<String>, List<String>>? = null
         host.onTabOrderChanged = { before, after -> told = before to after }
-        // The first tab, on its name (its right end is its ✕), to the far right: past every other group.
-        drag(host, Offset(12f, 20f), 800f)
+        // The first tab, by its name, to the far right: past every other group.
+        drag(host, "A", 800f)
         assertEquals(listOf("Search", "Conf", "B", "A"), host.tabLayout.order)
         assertEquals(emptyList<String>() to listOf("Search", "Conf", "B", "A"), told)
         assertEquals(null, host.focusedId, "a drag is no click: the tab took no focus")
@@ -115,7 +122,7 @@ class WindowBarDragTest {
     @Test
     fun a_press_that_does_not_move_is_still_a_click() = onEdt<Unit> {
         val host = host("A", "B")
-        drag(host, Offset(12f, 20f), 0f, steps = 1)
+        drag(host, "A", 0f, steps = 1)
         assertEquals(setOf("A"), host.selectedTabs)
         assertEquals(listOf("A", "B"), host.tabLayout.order)
     }
