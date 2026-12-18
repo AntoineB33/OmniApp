@@ -709,6 +709,10 @@ object SearchDomain {
                 filters = Filters(
                     searchChildren = true, childDistance = CHILD_DISTANCE_ANY,
                     searchIn = setOf(SearchField.Name, SearchField.Buttons),
+                    // User 2026-12-18 (docs/general.md: the caller defines the search configuration of the window it
+                    // summons): what the ▾ lists is "Children of" the tree's root, a configuration of it like any — a
+                    // category's pop-up is given its category instead ([underTreeNode]).
+                    childrenOf = setOf(CONFIGURATION_ROOT_KEY),
                 ),
                 // User rule 2026-11-27: the ▾ lays its configurations out as a tree to navigate ([configurationTree]).
                 navigationTree = true,
@@ -3794,9 +3798,11 @@ object SearchDomain {
          * root's flat list — its row says the way to that category ([homePathOf]); none where it stands in it.
          */
         val pathed: Boolean = false,
+        /** User 2026-12-18: its way in the tree as the user reshaped it; null: its place in the code's ([homePathOf]). */
+        val at: List<String>? = null,
     ) : ConfigurationNode {
         /** The categories above the configuration's own place, root first: shown above its name where [pathed]. */
-        val path: List<String> get() = if (pathed) homePathOf(setting) else emptyList()
+        val path: List<String> get() = if (pathed) at ?: homePathOf(setting) else emptyList()
 
         override val label: String
             get() = when {
@@ -3881,24 +3887,57 @@ object SearchDomain {
      * row named as the tree names it, and what a category holds its rows' children ([ConfigurationRows]).
      */
     class ConfigurationTreeRows(tree: List<ConfigurationNode>) {
-        private val byId = HashMap<String, ConfigurationNode>().also { index ->
-            fun walk(nodes: List<ConfigurationNode>) {
+        /** Every node of the tree by row id, the first met top down: the tree's order. */
+        private val byId = LinkedHashMap<String, ConfigurationNode>()
+
+        /** By parent key, its children by row id, in its order: a configuration is drawn as it stands under its parent. */
+        private val under = HashMap<String, LinkedHashMap<String, ConfigurationNode>>()
+
+        /** By element key, its parents in this tree — the root's children have [CONFIGURATION_ROOT_KEY]. */
+        private val parents = HashMap<String, MutableSet<String>>()
+
+        init {
+            val walked = HashSet<String>()
+            fun walk(parentKey: String, nodes: List<ConfigurationNode>) {
                 for (node in nodes) {
+                    if (node is ConfigurationOther) continue
                     val id = configurationRowId(node)
-                    if (id in index) continue
-                    index[id] = node
-                    if (node is ConfigurationCategory) walk(node.children)
+                    if (id !in byId) byId[id] = node
+                    under.getOrPut(parentKey, ::LinkedHashMap).let { if (id !in it) it[id] = node }
+                    parents.getOrPut(Kind.SearchConfiguration.name + "/" + id, ::LinkedHashSet).add(parentKey)
+                    if (node is ConfigurationCategory && walked.add(id)) walk(Kind.SearchConfiguration.name + "/" + id, node.children)
                 }
             }
-            walk(tree)
+            walk(CONFIGURATION_ROOT_KEY, tree)
         }
 
         fun rowsOf(nodes: List<ConfigurationNode>): List<Result> =
             nodes.filter { it !is ConfigurationOther }.map(::configurationRowOf)
 
-        /** The rows of [level] with what each holds: what [results] reads. */
-        fun of(level: List<ConfigurationNode>): ConfigurationRows =
-            ConfigurationRows(rowsOf(level)) { id -> (byId[id] as? ConfigurationCategory)?.children?.let(::rowsOf).orEmpty() }
+        /**
+         * The node of row [id] as it stands under one of [parentKeys] — a configuration says its path at the root's flat
+         * list, not in its own category — else as it stands first.
+         */
+        fun nodeOf(id: String, parentKeys: Set<String>): ConfigurationNode? =
+            parentKeys.firstNotNullOfOrNull { under[it]?.get(id) } ?: byId[id]
+
+        /**
+         * User 2026-12-18 (docs/general.md: a window's rows are its search configuration's answer): **every configuration
+         * of the tree, each once, with its parents** ([ConfigurationRows]) — what "Children of" ([Filters.childrenOf]) and
+         * the other filters keep rows of, as of any element. Laid out for [parentKeys]: their children first, in their order.
+         */
+        fun of(): ConfigurationRows =
+            ConfigurationRows(
+                rows = rowsOf(byId.values.toList()),
+                childrenOf = { id -> (byId[id] as? ConfigurationCategory)?.children?.let(::rowsOf).orEmpty() },
+                parentsOf = { key -> parents[key].orEmpty() },
+                rowsUnder = { parentKeys ->
+                    val first = parentKeys.flatMap { under[it]?.keys.orEmpty() }.distinct()
+                    val firstSet = first.toHashSet()
+                    val ids = first + byId.keys.filter { it !in firstSet }
+                    ids.mapNotNull { id -> nodeOf(id, parentKeys)?.let(::configurationRowOf) }
+                },
+            )
     }
 
     /**
@@ -3911,29 +3950,29 @@ object SearchDomain {
      */
     fun shownConfigurationNodes(
         state: SchedulerState,
-        level: List<ConfigurationNode>,
-        root: Boolean,
         rows: ConfigurationTreeRows,
         search: Config,
         windows: List<WindowEntry> = emptyList(),
         claudeLogs: ClaudeLogCatalog = ClaudeLogCatalog.EMPTY,
     ): List<ConfigurationNode> {
-        // User rule 2026-11-27 (anomaly the same day: *"Make sure there are not lots of elements in one node"* — the root
-        // listed some 140 rows of its flat list under its categories): **the root's flat list is there to be typed into**,
-        // so it is listed only while a bar holds text; with none, the root is its categories alone.
-        val typed = search.query.isNotBlank() || search.extraQueries.any { it.isNotBlank() }
-        // "Tree to navigate" off, the flat list is all there is: listed as it is.
-        val shownLevel = if (root && !typed && search.navigationTree) level.filterNot(::isFlatEntry) else level
-        val tree = rows.of(shownLevel)
+        // User 2026-12-18 (docs/general.md: the states of a window's search configuration rows define what it shows; the
+        // caller defines that configuration): **no list is handed in** — every configuration of the tree is an element,
+        // and which of them are listed is the search's own "Children of" ([Filters.childrenOf]): the root's for the ▾,
+        // its category's for a category's pop-up, whatever the user set it to since.
+        val under = search.filters.childrenOf
         val found = results(
             state, search.searchedKinds, search.query,
             filters = search.filters, sorts = search.sorts, windows = windows, claudeLogs = claudeLogs,
             match = search.filters.queryOptions, extraQueries = search.extraQueries, queryFormula = search.queryFormula,
-            given = if (root) null else tree.rows,
-            configurationRows = tree,
+            configurationRows = rows.of(),
         )
-        val byRow = shownLevel.associateBy(::configurationRowId)
-        return found.map { row -> (row as? ItemResult)?.takeIf { it.kind == Kind.SearchConfiguration }?.let { byRow[it.id] } ?: ConfigurationOther(row) }
+        val nodes = found.map { row -> (row as? ItemResult)?.takeIf { it.kind == Kind.SearchConfiguration }?.let { rows.nodeOf(it.id, under) } ?: ConfigurationOther(row) }
+        // User rule 2026-11-27 (anomaly the same day: *"Make sure there are not lots of elements in one node"* — the root
+        // listed some 140 rows of its flat list under its categories): **the root's flat list is there to be typed into**,
+        // so it is listed only while a bar holds text; with none, the root is its categories alone. "Tree to navigate"
+        // off, the flat list is all there is: listed as it is.
+        val typed = search.query.isNotBlank() || search.extraQueries.any { it.isNotBlank() }
+        return if (CONFIGURATION_ROOT_KEY in under && !typed && search.navigationTree) nodes.filterNot(::isFlatEntry) else nodes
     }
 
     /**
@@ -3941,7 +3980,8 @@ object SearchDomain {
      * configuration standing at the root, which is only ever there as part of that list.
      */
     fun isFlatEntry(node: ConfigurationNode): Boolean =
-        node is ConfigurationLeaf || (node is ConfigurationCategory && node.id.startsWith(FLAT_NODE_PREFIX))
+        // A configuration the user put at the root itself is no part of that list ([ConfigurationShape]).
+        (node is ConfigurationLeaf && node.pathed) || (node is ConfigurationCategory && node.id.startsWith(FLAT_NODE_PREFIX))
 
     /** A category of configurations, which reveals [children] on hover. [id] is unique in the tree. */
     data class ConfigurationCategory(val id: String, override val label: String, val children: List<ConfigurationNode>) : ConfigurationNode
@@ -4159,9 +4199,13 @@ object SearchDomain {
         relevant: List<Setting> = emptyList(),
         /** What the other ▾ trees changed and looked into ([Elsewhere]): "Recent › Elsewhere". */
         elsewhere: Elsewhere = Elsewhere(),
+        /** User 2026-12-18: the tree as the account reshaped it ([configurationShapeOf]); the code's tree by default. */
+        shape: ConfigurationShape = ConfigurationShape.NONE,
     ): List<ConfigurationNode> {
         fun qualified(settings: List<Setting>) = settings.map { ConfigurationLeaf(it, qualified = true) }
-        fun pathed(settings: List<Setting>) = settings.map { ConfigurationLeaf(it, pathed = true) }
+        // Where each configuration stands first in the tree as the user reshaped it; null: the code's tree ([homePathOf]).
+        var homes: Map<Setting, List<String>>? = null
+        fun pathed(settings: List<Setting>) = settings.map { s -> ConfigurationLeaf(s, pathed = true, at = homes?.let { it[s].orEmpty() }) }
         // What this window holds by default: what it was opened on, else what its page's Search button opens.
         val defaultList = contextSettings(opened ?: pageDefaultConfig(config.page))
         val defaults = defaultList.toSet()
@@ -4169,26 +4213,56 @@ object SearchDomain {
         fun defaultsOf(id: String, settings: List<Setting>) =
             settings.filter { it in defaults }.takeIf { it.isNotEmpty() }?.let { ConfigurationCategory("$id/default", DEFAULT_NODE_LABEL, qualified(it)) }
         val changedHere = Setting.entries.filter { it in config.settingsChangedAt }.sortedByDescending { config.settingsChangedAt.getValue(it) }
+        // User rule 2026-11-28: the categories as the layout gives them; two configurations of one category that read the
+        // same say their type.
+        // User 2026-12-18: what the user linked under a category stands in it after the code's children it kept ([shape]):
+        // a configuration, or a category of the layout — never one it already stands under.
+        fun linkedItem(key: String): Any? {
+            val id = key.removePrefix(Kind.SearchConfiguration.name + "/").takeIf { it != key } ?: return null
+            Setting.entries.firstOrNull { it.name == id }?.let { return it }
+            return id.takeIf { it.startsWith(CONFIGURATION_NODE_PREFIX) }?.let { LAYOUT_BY_ID[it.removePrefix(CONFIGURATION_NODE_PREFIX)] }
+        }
+        fun itemsUnder(parentKey: String, own: List<Any>, above: Set<String>): List<Any> =
+            (own.filter { shape.keeps(parentKey, layoutItemKey(it)) } + shape.linkedUnder(parentKey).mapNotNull(::linkedItem))
+                .filter { it !is LayoutNode || it.id !in above }
+                .distinctBy(::layoutItemKey)
+        fun leavesOf(nodes: List<ConfigurationNode>): List<Setting> =
+            nodes.flatMap { if (it is ConfigurationLeaf) listOf(it.setting) else if (it is ConfigurationCategory && it.label != DEFAULT_NODE_LABEL) leavesOf(it.children) else emptyList() }.distinct()
+        fun built(n: LayoutNode, above: Set<String> = emptySet()): ConfigurationCategory {
+            val items = itemsUnder(configurationNodeKey(n.id), n.items, above + n.id)
+            val children = items.map { if (it is Setting) ConfigurationLeaf(it) else built(it as LayoutNode, above + n.id) }
+            val twice = children.filterIsInstance<ConfigurationLeaf>().groupBy { it.label }.filterValues { it.size > 1 }.keys
+            val named = children.map { if (it is ConfigurationLeaf && it.label in twice) it.copy(qualified = true) else it }
+            return ConfigurationCategory(n.id, n.label, named + listOfNotNull(defaultsOf(n.id, leavesOf(children))))
+        }
+        // User 2026-12-18: a configuration the user moved says its new way ([ConfigurationLeaf.at]): its first place in the
+        // reshaped layout, read as [HOME_PATHS] reads the code's.
+        if (shape !== ConfigurationShape.NONE) {
+            val out = HashMap<Setting, List<String>>()
+            fun walk(parentKey: String, own: List<Any>, path: List<String>, above: Set<String>) {
+                for (item in itemsUnder(parentKey, own, above)) {
+                    if (item is Setting) { if (item !in out) out[item] = path }
+                    else (item as LayoutNode).let { n -> walk(configurationNodeKey(n.id), n.items, path + n.label, above + n.id) }
+                }
+            }
+            walk(CONFIGURATION_ROOT_KEY, CONFIGURATION_LAYOUT, emptyList(), emptySet())
+            homes = out
+        }
         val on = activeSettings(config).takeIf { it.isNotEmpty() }?.let { ConfigurationCategory(ON_NODE, "Currently on", pathed(it)) }
         val about = relevant.distinct().takeIf { it.isNotEmpty() }?.let { ConfigurationCategory("context", RELEVANT_NODE_LABEL, pathed(it)) }
         val byDefault = defaultList.takeIf { it.isNotEmpty() }?.let { ConfigurationCategory("default", DEFAULT_NODE_LABEL, pathed(it)) }
-        // User rule 2026-11-28: the categories as the layout gives them; two configurations of one category that read the
-        // same say their type.
-        fun built(n: LayoutNode): ConfigurationCategory {
-            val children = n.items.map { if (it is Setting) ConfigurationLeaf(it) else built(it as LayoutNode) }
-            val twice = children.filterIsInstance<ConfigurationLeaf>().groupBy { it.label }.filterValues { it.size > 1 }.keys
-            val named = children.map { if (it is ConfigurationLeaf && it.label in twice) it.copy(qualified = true) else it }
-            return ConfigurationCategory(n.id, n.label, named + listOfNotNull(defaultsOf(n.id, n.settings)))
-        }
         // The window's own page, if it is another than the Task Scheduler, stands at the root, out of "Other pages".
         val ownPage = "page/" + config.page
-        val layout = CONFIGURATION_LAYOUT.flatMap { top ->
+        val tops = itemsUnder(CONFIGURATION_ROOT_KEY, CONFIGURATION_LAYOUT, emptySet())
+        val layout = tops.filterIsInstance<LayoutNode>().flatMap { top ->
             if (top.id != OTHER_PAGES_NODE) return@flatMap listOf(top)
             val own = top.items.filterIsInstance<LayoutNode>().filter { it.id == ownPage }
             val rest = top.items.filterNot { it is LayoutNode && it.id == ownPage }
             own + listOfNotNull(LayoutNode(top.id, top.label, top.description, rest).takeIf { rest.isNotEmpty() })
         }
-        val structure: List<ConfigurationNode> = layout.map { bounded(built(it), ranked = false) }
+        // A configuration the user put at the root stands there as itself (no flat entry: [isFlatEntry]).
+        val structure: List<ConfigurationNode> =
+            layout.map { bounded(built(it), ranked = false) } + tops.filterIsInstance<Setting>().map { ConfigurationLeaf(it) }
         // Every category, by its path, as it stands away from its place: what only leads to other configurations is
         // found by its name too, in the root's flat list (those below the root) and in "Recent › Elsewhere".
         fun nested(nodes: List<ConfigurationNode>, above: List<String>): List<Pair<Boolean, ConfigurationCategory>> =
@@ -4197,7 +4271,8 @@ object SearchDomain {
                 listOf((above.isEmpty()) to node.copy(id = FLAT_NODE_PREFIX + node.id, label = path.joinToString(TREE_PATH_SEPARATOR))) +
                     nested(node.children, path)
             }
-        val away = nested(structure, emptyList())
+        // A category the user linked under a second one is one category: listed once ([shape]).
+        val away = nested(structure, emptyList()).distinctBy { it.second.id }
         val awayById = away.associate { (_, node) -> node.id.removePrefix(FLAT_NODE_PREFIX) to node }
         // User rule 2026-11-16: "Recent › Here" (this window), "› Elsewhere" (the other ▾ trees: what they changed, what
         // they looked into, then both, the last first), then every configuration, the last changed anywhere first.
@@ -4568,6 +4643,7 @@ object SearchDomain {
             "$RECENT_NODE/elsewhere/changed" -> "The configurations changed from other ▾ trees, the last first."
             "$RECENT_NODE/elsewhere/looked" -> "The categories looked into from other ▾ trees, the last first."
             ON_NODE -> "The configurations set otherwise than \"any\" in this window."
+            ROOT_NODE -> "The configurations tree itself: the down arrow lists its children, as a category's arrow lists that category's."
             "context" -> "What this window is about, on or off."
             OTHER_PAGES_NODE -> "The feature pages other than this window's, each with its types."
             else -> null
@@ -4587,7 +4663,9 @@ object SearchDomain {
         fun walk(nodes: List<ConfigurationNode>): List<ConfigurationCategory> =
             // A category of the root's flat list is one found elsewhere: no row of its own.
             nodes.filterIsInstance<ConfigurationCategory>().filterNot { it.id.startsWith(FLAT_NODE_PREFIX) }.flatMap { listOf(it) + walk(it.children) }
-        FEATURE_PAGES.flatMap { walk(configurationTree(Config(page = it.id))) }.distinctBy { it.id }
+        // User 2026-12-18: the root is an element too — what the ▾'s "Children of" names by default.
+        val root = ConfigurationCategory(ROOT_NODE, ROOT_NODE_LABEL, configurationTree(Config()).filterNot(::isFlatEntry))
+        listOf(root) + FEATURE_PAGES.flatMap { walk(configurationTree(Config(page = it.id))) }.distinctBy { it.id }
     }
 
     /** The search configuration children of the [Kind.SearchConfiguration] row [id], by id: a node's, in the tree's order; a leaf has none. */
@@ -4602,6 +4680,121 @@ object SearchDomain {
         val node = configurationCategories().firstOrNull { it.id == own } ?: return emptyList()
         return node.children.map(::configurationRowId)
     }
+
+    /**
+     * User 2026-12-18 (docs/general.md: *"On the app, the user can get any row they want, displayed the way they want"*,
+     * the configurations "have defined trees … the user can modify those trees"): **the root of the configurations tree**,
+     * an element like its categories ([CONFIGURATION_ROOT_KEY]). The ▾ lists its children ([Filters.childrenOf], set by the
+     * ▾ that opens it), as a category's pop-up lists that category's.
+     */
+    const val ROOT_NODE: String = "root"
+
+    /** What the root of the configurations tree is called where it is named ("Children of: …"). */
+    const val ROOT_NODE_LABEL: String = "Configurations tree"
+
+    /** The key of the configurations tree's root ([ROOT_NODE]): what the ▾'s "Children of" holds by default. */
+    const val CONFIGURATION_ROOT_KEY: String = "SearchConfiguration/" + CONFIGURATION_NODE_PREFIX + ROOT_NODE
+
+    /** The element key of the category [nodeId] of the configurations tree (`SearchConfiguration/node:display`). */
+    fun configurationNodeKey(nodeId: String): String = Kind.SearchConfiguration.name + "/" + CONFIGURATION_NODE_PREFIX + nodeId
+
+    /** The element key of [setting] (`SearchConfiguration/MatchCase`). */
+    fun configurationKey(setting: Setting): String = Kind.SearchConfiguration.name + "/" + setting.name
+
+    /** The element key an item of [CONFIGURATION_LAYOUT] is: a configuration's, a category's. */
+    private fun layoutItemKey(item: Any): String = if (item is Setting) configurationKey(item) else configurationNodeKey((item as LayoutNode).id)
+
+    /**
+     * The children the code gives the category [parentKey] — the root's are the top categories of [CONFIGURATION_LAYOUT];
+     * null where [parentKey] is no category the user can reshape (a configuration, "Recent", "Currently on"… which say
+     * what the window is, not where a configuration stands).
+     */
+    fun layoutChildKeys(parentKey: String): List<String>? {
+        if (parentKey == CONFIGURATION_ROOT_KEY) return CONFIGURATION_LAYOUT.map(::layoutItemKey)
+        val prefix = Kind.SearchConfiguration.name + "/" + CONFIGURATION_NODE_PREFIX
+        if (!parentKey.startsWith(prefix)) return null
+        return LAYOUT_BY_ID[parentKey.removePrefix(prefix)]?.items?.map(::layoutItemKey)
+    }
+
+    /** Whether the user can give [parentKey] children or take them off: the root and the categories of [CONFIGURATION_LAYOUT]. */
+    fun isShapedConfigurationNode(parentKey: String): Boolean = layoutChildKeys(parentKey) != null
+
+    /**
+     * User 2026-12-18: **the configurations tree as the account has reshaped it** — the code's tree ([CONFIGURATION_LAYOUT])
+     * with the user's [links] under its categories ([ElementLink]s, as any element is given a child) and without the
+     * children the user took off ([unlinked], by [ElementTree.linkId]). The one reading of the tree's shape: the ▾ draws it
+     * ([configurationTree]), and the parents and children of a configuration are it ([ElementTree]).
+     */
+    class ConfigurationShape(links: List<ElementLink>, val unlinked: Set<String>) {
+        private val linksUnder: Map<String, List<String>> =
+            links.filter { it.parent.startsWith(Kind.SearchConfiguration.name + "/") }
+                .groupBy { it.parent }
+                .mapValues { (_, l) -> l.sortedWith(compareBy({ it.rank }, { it.id })).map { it.child } }
+
+        /** What the user linked under [parentKey], in its order. */
+        fun linkedUnder(parentKey: String): List<String> = linksUnder[parentKey].orEmpty()
+
+        /** Whether the code's child [childKey] still stands under [parentKey]. */
+        fun keeps(parentKey: String, childKey: String): Boolean = ElementTree.linkId(parentKey, childKey) !in unlinked
+
+        /** The code's children of [parentKey] the user did not take off ([layoutChildKeys]); null for no such category. */
+        fun keptLayoutChildren(parentKey: String): List<String>? = layoutChildKeys(parentKey)?.filter { keeps(parentKey, it) }
+
+        /** Every configuration element's parents in the code's tree the user did not take off: what [ElementTree.parentIndex] adds. */
+        val layoutParents: Map<String, Set<String>> by lazy {
+            val out = HashMap<String, MutableSet<String>>()
+            val parents = listOf(CONFIGURATION_ROOT_KEY) + LAYOUT_BY_ID.keys.map(::configurationNodeKey)
+            for (parent in parents) for (child in keptLayoutChildren(parent).orEmpty()) out.getOrPut(child, ::LinkedHashSet).add(parent)
+            out
+        }
+
+        companion object {
+            val NONE: ConfigurationShape = ConfigurationShape(emptyList(), emptySet())
+        }
+    }
+
+    /**
+     * The [ContextDefault] row keeping the code's children the user took off the configurations tree: its `added` the
+     * links' ids ([ElementTree.linkId]). One small row, synced as the contexts' defaults are; never a context of its own.
+     */
+    const val UNLINKED_CONFIGURATIONS_ROW: String = "configurations-tree:unlinked"
+
+    /** The code's children the user took off the configurations tree, by link id ([UNLINKED_CONFIGURATIONS_ROW]). */
+    fun unlinkedConfigurations(defaults: List<ContextDefault>): Set<String> =
+        defaults.firstOrNull { it.id == UNLINKED_CONFIGURATIONS_ROW }?.let { Config.decode(it.config)?.added?.toSet() }.orEmpty()
+
+    /** [defaults] keeping [unlinked] as the configurations tree's children taken off: its row dropped once none is. */
+    fun withUnlinkedConfigurations(defaults: List<ContextDefault>, unlinked: Set<String>): List<ContextDefault> {
+        val rest = defaults.filterNot { it.id == UNLINKED_CONFIGURATIONS_ROW }
+        return if (unlinked.isEmpty()) rest else rest + ContextDefault(UNLINKED_CONFIGURATIONS_ROW, Config(added = unlinked.sorted()).encode())
+    }
+
+    /** The configurations tree as [state] has reshaped it ([ConfigurationShape]), kept for the last lists it was read from. */
+    fun configurationShapeOf(state: SchedulerState): ConfigurationShape {
+        shapeMemo?.let { (links, defaults, shape) -> if (links === state.elementLinks && defaults === state.contextDefaults) return shape }
+        val unlinked = unlinkedConfigurations(state.contextDefaults)
+        // An account that reshaped nothing has the code's tree, as one: nothing to read twice ([ConfigurationShape.NONE]).
+        val shape =
+            if (unlinked.isEmpty() && state.elementLinks.none { it.parent.startsWith(Kind.SearchConfiguration.name + "/") }) ConfigurationShape.NONE
+            else ConfigurationShape(state.elementLinks, unlinked)
+        shapeMemo = Triple(state.elementLinks, state.contextDefaults, shape)
+        return shape
+    }
+
+    @Volatile
+    private var shapeMemo: Triple<List<ElementLink>, List<ContextDefault>, ConfigurationShape>? = null
+
+    /**
+     * Healed (2026-12-18): **a ▾ window's configuration stored before its rows were "Children of" its category** — it says
+     * no parent and never had one set — takes the one its caller gives ([opened]). One the user cleared says so in its
+     * change times ([Config.settingsChangedAt]) and stays cleared.
+     */
+    fun healedTreeParent(stored: Config, opened: Config): Config =
+        if (opened.filters.childrenOf.isEmpty() || stored.filters.childrenOf.isNotEmpty() || Setting.ChildrenOf in stored.settingsChangedAt) stored
+        else stored.copy(filters = stored.filters.copy(childrenOf = opened.filters.childrenOf))
+
+    /** What a ▾ window under the category [parentKey] opens with: [opened], its "Children of" that category (docs/general.md: the caller defines it). */
+    fun underTreeNode(opened: Config, parentKey: String): Config = opened.copy(filters = opened.filters.copy(childrenOf = setOf(parentKey)))
 
     /** The [Setting] an added [Kind.SearchConfiguration] row is, where it has no search configuration children; else null. */
     fun settingOf(row: Result): Setting? =
@@ -5786,7 +5979,7 @@ object SearchDomain {
                 .filter { it in kinds }
                 .flatMap { kind ->
                     if (kind == Kind.SearchConfiguration && configurationRows != null) {
-                        return@flatMap configurationRows.rows.filter { kindQuery.isBlank() || matchRank(it.name, kindQuery) != null }
+                        return@flatMap configurationRows.rowsUnder(filters.childrenOf).filter { kindQuery.isBlank() || matchRank(it.name, kindQuery) != null }
                     }
                     if (kind == Kind.Action && actionRows != null) {
                         return@flatMap actionRows.filter { kindQuery.isBlank() || matchRank(it.name, kindQuery) != null }
@@ -5850,17 +6043,31 @@ object SearchDomain {
                     // User rule 2026-11-12: no parent of the checked kinds — every element's parents read once.
                     // ...and only the parents of the given elements.
                     if (filters.noParentOfKinds.isEmpty() && filters.parentsOf.isEmpty() && filters.childrenOf.isEmpty() && filters.hasCategory == Tri.Any) return@let rows
-                    val parents = ElementTree.parentIndex(state)
+                    val index = ElementTree.parentIndex(state)
+                    // User 2026-12-18: a configuration of a ▾ tree has the parents that tree gives it too — "Currently on",
+                    // "Recent"… are what the window is, not the account's ([ConfigurationRows.parentsOf]).
+                    val parents: Map<String, Set<String>> =
+                        if (configurationRows == null) index
+                        else object : AbstractMap<String, Set<String>>() {
+                            override val entries: Set<Map.Entry<String, Set<String>>> get() = index.entries
+                            override fun get(key: String): Set<String>? {
+                                val own = index[key]
+                                if (!key.startsWith(Kind.SearchConfiguration.name + "/")) return own
+                                val tree = configurationRows.parentsOf(key)
+                                return if (tree.isEmpty()) own else own.orEmpty() + tree
+                            }
+                        }
                     // ...as far above them as the parent distance says.
                     val wanted =
                         if (filters.parentsOf.isEmpty()) null
                         else ElementTree.parentsWithin(parents, filters.parentsOf, filters.parentDistance.takeIf { it != PARENT_DISTANCE_HIGHEST })
                     rows.filter { row ->
                         val key = keyOf(row)
-                        (wanted == null || key in wanted) && parents[key].orEmpty().none { ElementTree.kindOf(it) in filters.noParentOfKinds } &&
-                            (filters.childrenOf.isEmpty() || parents[key].orEmpty().any { it in filters.childrenOf }) &&
+                        val above = parents[key].orEmpty()
+                        (wanted == null || key in wanted) && above.none { ElementTree.kindOf(it) in filters.noParentOfKinds } &&
+                            (filters.childrenOf.isEmpty() || above.any { it in filters.childrenOf }) &&
                             // "Has a category": carrying one is being its child, whatever the type.
-                            (filters.hasCategory == Tri.Any || (filters.hasCategory == Tri.Yes) == parents[key].orEmpty().any { ElementTree.kindOf(it) == Kind.Category })
+                            (filters.hasCategory == Tri.Any || (filters.hasCategory == Tri.Yes) == above.any { ElementTree.kindOf(it) == Kind.Category })
                     }
                 }
                 .let { rows ->
@@ -5963,7 +6170,7 @@ object SearchDomain {
                 .let { rows -> if (!isEndless(kinds, filters)) rows else rows.partition { it.kind !in ENDLESS_KINDS }.let { (rest, endless) -> rest + endless } }
         if (sorts == DEFAULT_SORTS) return base
         // User rule 2026-11-16, "tree order": the place of each row in the tree it comes from.
-        val treeOrder = (given ?: configurationRows?.rows)?.withIndex()?.associate { (i, row) -> keyOf(row) to i }.orEmpty()
+        val treeOrder = (given ?: configurationRows?.rowsUnder(filters.childrenOf))?.withIndex()?.associate { (i, row) -> keyOf(row) to i }.orEmpty()
         // "When added to the window": the place of each row in the added elements of the window "Added in window" names.
         val addedOrder =
             if (sorts.none { it.key == SortKey.AddedOrder }) emptyMap()
@@ -6744,7 +6951,14 @@ object SearchDomain {
      * User rule 2026-11-16: **the search configurations a configurations tree lays out**, as a Search window lists them
      * ([results]' `configurationRows`): its [rows] at one level, and what the row of id [childrenOf] holds.
      */
-    class ConfigurationRows(val rows: List<Result>, val childrenOf: (String) -> List<Result>)
+    class ConfigurationRows(
+        val rows: List<Result>,
+        val childrenOf: (String) -> List<Result>,
+        /** User 2026-12-18: the parents an element key has in this tree, read by the parent filters as [ElementTree]'s are. */
+        val parentsOf: (String) -> Set<String> = { emptySet() },
+        /** Every row, those under these parent keys first in their order and drawn as they stand there ([ConfigurationTreeRows.of]). */
+        val rowsUnder: (Set<String>) -> List<Result> = { rows },
+    )
 
     /**
      * The description of [row], as its info bubble says it; null where it has none. A search configuration's is its

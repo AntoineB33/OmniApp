@@ -68,17 +68,17 @@ class NavigationTreeTest {
         for (page in SearchDomain.FEATURE_PAGES) {
             for (tree in listOf(fullTree(page), SearchDomain.configurationTree(SearchDomain.pageDefaultConfig(page.id)))) {
                 val rows = SearchDomain.ConfigurationTreeRows(tree)
-                val shown = SearchDomain.shownConfigurationNodes(state, tree, root = true, rows, SearchDomain.CONFIGURATION_SEARCH)
+                val shown = SearchDomain.shownConfigurationNodes(state, rows, SearchDomain.CONFIGURATION_SEARCH)
                 assertTrue(shown.size <= max, "the root of '${page.label}' lists ${shown.size}: ${shown.map { it.label }}")
                 assertTrue(shown.none(SearchDomain::isFlatEntry))
                 // Typed, the configuration is right there, at the root.
-                val typed = SearchDomain.shownConfigurationNodes(state, tree, root = true, rows, SearchDomain.CONFIGURATION_SEARCH.copy(query = "Match case"))
+                val typed = SearchDomain.shownConfigurationNodes(state, rows, SearchDomain.CONFIGURATION_SEARCH.copy(query = "Match case"))
                 assertTrue(typed.any { it is ConfigurationLeaf && it.setting == Setting.MatchCase }, typed.map { it.label }.toString())
             }
         }
         // "Tree to navigate" off: every configuration, flat.
         val flat = SearchDomain.flatConfigurationList()
-        val off = SearchDomain.shownConfigurationNodes(state, flat, root = true, SearchDomain.ConfigurationTreeRows(flat), SearchDomain.CONFIGURATION_SEARCH.copy(navigationTree = false))
+        val off = SearchDomain.shownConfigurationNodes(state, SearchDomain.ConfigurationTreeRows(flat), SearchDomain.CONFIGURATION_SEARCH.copy(navigationTree = false))
         assertEquals(Setting.entries.size, off.size)
     }
 

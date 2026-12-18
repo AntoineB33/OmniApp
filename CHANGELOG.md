@@ -7,6 +7,23 @@ Newest first within each section.
 
 ---
 
+### The ▾ lists "Children of" its category; the configurations tree is the user's — 2026-12-18
+
+User: *"make the code satisfy docs\general.md and therefore make the four claims right"*, *"claim 3 comes from the
+objective of the app to allow the user to do anything"*. A ▾'s rows and its categories' pop-ups were lists handed in by
+the caller (`shownConfigurationNodes(level, root, …)`, `given = node.children`), not states of their configuration
+(docs/general.md: *"The caller defines the search configuration of the window it summons. The user can change it."*).
+Now every configuration of the tree is an element with its parents, and what a ▾ window lists is its own **Children of**:
+the tree's root by default (the ▾ context's default), a category's for its pop-up (set by its arrow), shown in its own
+▾'s "Currently on" and changed there or from "State in each window". The tree itself is reshaped through the parents
+any element is given: links under its root and categories, and the code's children taken off in the `ContextDefault`
+row `configurations-tree:unlinked` — no new table or column, no Supabase change. Stored ▾ configurations and ▾ context
+defaults are healed to their caller's "Children of" unless the user cleared it (`healedTreeParent`).
+`ArrowSearchSameLogicTest`'s chrono case now says a chrono is listed once "Children of" is cleared or it is put under
+the root. A moved configuration's path label ("Find by text › Match case") says its new place (`ConfigurationLeaf.at`).
+
+---
+
 ### specCheck judges the line walked to the chip — 2026-12-17
 
 `specCheck` was red on 2026-12-17 from ~19:07 to 19:58 with the release app closed since 18:54: a 20s break "due" at the

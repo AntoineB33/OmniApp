@@ -474,13 +474,16 @@ private fun ConfigurationTreeColumns(
     // User rule 2026-11-13: what the window was opened on comes first ([SearchDomain.contextSettings]).
     // User rule 2026-11-27: laid out as a tree while its own search says so ([SearchDomain.Config.navigationTree], on in
     // the ▾'s context); off, every configuration flat in the tree's order.
-    val whole = remember(shown, openedConfig, relevant, elsewhere, search.navigationTree) {
-        if (search.navigationTree) SearchDomain.configurationTree(shown, openedConfig, relevant, elsewhere) else SearchDomain.flatConfigurationList()
+    // User 2026-12-18: the tree as the account reshaped it ([SearchDomain.ConfigurationShape]).
+    val shape = SearchDomain.configurationShapeOf(state)
+    val whole = remember(shown, openedConfig, relevant, elsewhere, search.navigationTree, shape) {
+        if (search.navigationTree) SearchDomain.configurationTree(shown, openedConfig, relevant, elsewhere, shape) else SearchDomain.flatConfigurationList()
     }
     val treeRows = remember(whole) { SearchDomain.ConfigurationTreeRows(whole) }
-    // User rule 2026-11-16: what the pop-up lists is its own search's answer, the one funnel ([SearchDomain.results]).
-    val tree = remember(whole, search, state, windows, claudeLogs) {
-        SearchDomain.shownConfigurationNodes(state, whole, root = true, treeRows, search, windows, claudeLogs)
+    // User rule 2026-11-16: what the pop-up lists is its own search's answer, the one funnel ([SearchDomain.results]):
+    // "Children of" the tree's root by default (user 2026-12-18).
+    val tree = remember(treeRows, search, state, windows, claudeLogs) {
+        SearchDomain.shownConfigurationNodes(state, treeRows, search, windows, claudeLogs)
     }
     val leaf: @Composable (SearchDomain.ConfigurationLeaf, androidx.compose.ui.unit.Dp, Boolean) -> Unit = { node, kindWidth, kindShown ->
         ConfigurationLeafRow(
@@ -703,15 +706,20 @@ private fun TreeColumn(
                                     // were the root's one query. Each pop-up is a search of its own over its
                                     // category's children ([SearchDomain.CONFIGURATION_SEARCH]), which goes with it.
                                     // A category's pop-up is of the same ▾: its context opens from the window's list, as the root's.
-                                    var own by rememberArrowSearch(branchId, true, config.context)
+                                    // User 2026-12-18 (docs/general.md: the caller defines the search configuration of the
+                                    // window it summons, and the user can change it): the row's arrow opens it on "Children
+                                    // of" this category — a configuration of it, in its ▾'s "Currently on" — not on a list
+                                    // handed to it. A category of the flat list is that category again.
+                                    val categoryKey = SearchDomain.keyOf(SearchDomain.configurationElementOf(node))
+                                    var own by rememberArrowSearch(branchId, true, config.context, parent = categoryKey)
                                     // Anomaly 2026-11-11 (*"the right-click menu doesn't appear on the background of the
                                     // 2nd headless search window"*): it is a Search window too, as the root's pop-up is.
                                     var parts by rememberKeptParts(branchId, CellEditPopupHost.PICKER_SPLITS)
-                                    // User rule 2026-11-16: its own search's answer over the category's children, the one funnel.
+                                    // User rule 2026-11-16: its own search's answer, the one funnel.
                                     val treeRows = LocalTreeRows.current
                                     val children = remember(node.children, own, treeRows, state, windows, claudeLogs) {
                                         if (treeRows == null) node.children
-                                        else SearchDomain.shownConfigurationNodes(state, node.children, root = false, treeRows, own, windows, claudeLogs)
+                                        else SearchDomain.shownConfigurationNodes(state, treeRows, own, windows, claudeLogs)
                                     }
                                     val closeThis = { if (path.getOrNull(depth) == node.id) onPathChange(path.take(depth)) }
                                     val ownControl = LocalPopupWindowControl.current
@@ -1036,6 +1044,8 @@ class ArrowSearches(
             // Healed (2026-11-27): one stored before contexts were kept says no context, and read no "Tree to navigate":
             // it takes what it opens with ([SearchDomain.Config.navigationTree]).
             ?.let { if (it.context == null) it.copy(navigationTree = opened.navigationTree) else it }
+            // Healed (2026-12-18): one stored before its rows were "Children of" its category takes the one it opens with.
+            ?.let { SearchDomain.healedTreeParent(it, opened) }
             ?: opened
     }
 
@@ -1204,12 +1214,21 @@ private fun rememberArrowSearch(
     open: Boolean,
     /** The context of the list the ▾ is of: the ▾ opens in that list's ▾ context ([SearchDomain.arrowSearchOf]). */
     opener: String?,
+    /**
+     * User 2026-12-18 (docs/general.md: *"The caller defines the search configuration of the window it summons. The user
+     * can change it."*): the category whose arrow opens it, by key — it opens on "Children of" that category; null: the
+     * ▾ of a bar, on the tree's root.
+     */
+    parent: String? = null,
 ): androidx.compose.runtime.MutableState<SearchDomain.Config> {
     val registry = LocalArrowSearches.current
     val root = LocalArrowRoot.current
     // User rule 2026-11-27: the ▾ opens with its context's default as the account has it.
     val defaults = LocalContextDefaults.current
-    val opened = remember(defaults, opener) { org.example.project.scheduler.domain.ContextDomain.opened(defaults, SearchDomain.arrowSearchOf(opener)) }
+    val opened = remember(defaults, opener, parent) {
+        org.example.project.scheduler.domain.ContextDomain.opened(defaults, SearchDomain.arrowSearchOf(opener))
+            .let { if (parent == null) it else SearchDomain.underTreeNode(it, parent) }
+    }
     val local = remember(opened) { mutableStateOf(opened) }
     if (registry == null || id == null || root == null || !id.startsWith(root)) return local
     val relative = id.removePrefix(root)

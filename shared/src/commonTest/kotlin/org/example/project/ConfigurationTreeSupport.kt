@@ -12,11 +12,17 @@ import org.example.project.scheduler.state.SchedulerState
 internal fun List<ConfigurationNode>.filterConfigurationNodes(
     query: String,
     filters: SearchDomain.Filters = SearchDomain.CONFIGURATION_SEARCH.filters,
-): List<ConfigurationNode> =
-    SearchDomain.shownConfigurationNodes(
-        SchedulerState.empty(), this, root = false, SearchDomain.ConfigurationTreeRows(this),
-        SearchDomain.CONFIGURATION_SEARCH.copy(query = query, filters = filters),
+): List<ConfigurationNode> {
+    // User 2026-12-18: a pop-up lists "Children of" the category its arrow stands for — here one holding [this] level.
+    val holder = SearchDomain.ConfigurationCategory(LEVEL_HOLDER, "level", this)
+    return SearchDomain.shownConfigurationNodes(
+        SchedulerState.empty(), SearchDomain.ConfigurationTreeRows(listOf(holder)),
+        SearchDomain.CONFIGURATION_SEARCH.copy(query = query, filters = filters.copy(childrenOf = setOf(SearchDomain.configurationNodeKey(LEVEL_HOLDER)))),
     )
+}
+
+/** The category [filterConfigurationNodes] puts a level under, as its pop-up's caller. */
+private const val LEVEL_HOLDER = "test-level"
 
 /**
  * User rule 2026-11-27: "Recent"'s list of every configuration, the last changed first — under its own node since it is

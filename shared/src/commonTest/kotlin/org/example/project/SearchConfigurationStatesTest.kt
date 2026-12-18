@@ -55,9 +55,14 @@ class SearchConfigurationStatesTest {
         val tasks = ElementTree.childrenOf(empty, key(SearchDomain.CONFIGURATION_NODE_PREFIX + "tasks"))
         assertTrue(key(SearchDomain.CONFIGURATION_NODE_PREFIX + "kind/Task") in tasks)
         assertTrue(key(Setting.TaskSchedulable.name) in ElementTree.childrenOf(empty, key(SearchDomain.CONFIGURATION_NODE_PREFIX + "kind/Task")))
-        // One that changes something has none; and what the tree makes a child is not taken out.
+        // One that changes something has none. User 2026-12-18 (*"the objective of the app to allow the user to do
+        // anything"*): what the tree makes a child of a category, the user takes out ([SearchDomain.ConfigurationShape]);
+        // what a configuration holds itself (its check boxes) is not.
         assertEquals(emptyList(), ElementTree.childrenOf(empty, key(Setting.ParentDistance.name)))
-        assertFalse(ElementTree.canUnlink(empty, key(SearchDomain.CONFIGURATION_NODE_PREFIX + "which/parents"), key(Setting.ParentDistance.name)))
+        assertTrue(ElementTree.canUnlink(empty, key(SearchDomain.CONFIGURATION_NODE_PREFIX + "which/parents"), key(Setting.ParentDistance.name)))
+        val withBoxes = Setting.entries.first { SearchDomain.configurationChildIds(it.name).isNotEmpty() }
+        val box = key(SearchDomain.configurationChildIds(withBoxes.name).first())
+        assertFalse(ElementTree.canUnlink(empty, key(withBoxes.name), box))
         // Every child is a row the list can show.
         assertEquals(general.size, SearchDomain.resolve(empty, general, { emptyMap() }).size)
     }

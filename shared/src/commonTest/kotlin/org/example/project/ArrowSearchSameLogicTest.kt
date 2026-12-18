@@ -48,12 +48,12 @@ class ArrowSearchSameLogicTest {
         assertEquals(SearchDomain.TREE_ORDER_SORTS, SearchDomain.defaultSortsOf(arrow.copy(query = "match")), "whatever the bar holds")
         val tree = SearchDomain.configurationTree(SearchDomain.Config())
         val rows = SearchDomain.ConfigurationTreeRows(tree)
-        val shown = SearchDomain.shownConfigurationNodes(SchedulerState.empty(), tree, root = true, rows, arrow)
+        val shown = SearchDomain.shownConfigurationNodes(SchedulerState.empty(), rows, arrow)
         // Nothing typed, the root's flat list is not listed (anomaly 2026-11-27: the root held some 140 rows of it).
         val navigated = tree.filterNot(SearchDomain::isFlatEntry)
         assertEquals(navigated, shown, "the tree's own order")
         // Sorted by name, the list obeys: what the ▾ ▾ sets acts on the ▾.
-        val byName = SearchDomain.shownConfigurationNodes(SchedulerState.empty(), tree, root = true, rows, arrow.copy(sorts = listOf(SortMethod(null, SortKey.Name))))
+        val byName = SearchDomain.shownConfigurationNodes(SchedulerState.empty(), rows, arrow.copy(sorts = listOf(SortMethod(null, SortKey.Name))))
         assertEquals(navigated.map { it.label.lowercase() }.sorted(), byName.map { it.label.lowercase() })
     }
 
@@ -63,10 +63,16 @@ class ArrowSearchSameLogicTest {
         val tree = SearchDomain.configurationTree(SearchDomain.Config())
         val rows = SearchDomain.ConfigurationTreeRows(tree)
         val both = arrow.copy(kinds = setOf(Kind.SearchConfiguration, Kind.Chrono))
-        val shown = SearchDomain.shownConfigurationNodes(state, tree, root = true, rows, both)
+        // User 2026-12-18: what it lists is "Children of" the tree's root, of every type it checks — a chrono no child
+        // of it is no row of it, and comes once that filter is cleared, or once the user puts it there.
+        assertTrue(SearchDomain.shownConfigurationNodes(state, rows, both).none { it is SearchDomain.ConfigurationOther })
+        val anywhere = both.copy(filters = both.filters.copy(childrenOf = emptySet()))
+        val shown = SearchDomain.shownConfigurationNodes(state, rows, anywhere)
         assertTrue(shown.any { it is SearchDomain.ConfigurationOther && it.label == "kettle" }, shown.map { it.label }.toString())
+        val linked = state.copy(elementLinks = org.example.project.scheduler.domain.ElementTree.linked(emptyList(), SearchDomain.CONFIGURATION_ROOT_KEY, "Chrono/c1"))
+        assertTrue(SearchDomain.shownConfigurationNodes(linked, rows, both).any { it is SearchDomain.ConfigurationOther && it.label == "kettle" })
         // Without the search configurations, the tree is gone from it.
-        val chronosOnly = SearchDomain.shownConfigurationNodes(state, tree, root = true, rows, arrow.copy(kinds = setOf(Kind.Chrono)))
+        val chronosOnly = SearchDomain.shownConfigurationNodes(state, rows, anywhere.copy(kinds = setOf(Kind.Chrono)))
         assertTrue(chronosOnly.all { it is SearchDomain.ConfigurationOther })
     }
 

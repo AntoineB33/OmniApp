@@ -3760,6 +3760,8 @@ private fun ConfigurationStatesAction(
     claudeLogs: org.example.project.claudelogs.ClaudeLogCatalog,
 ) {
     val settings = added.mapNotNull(SearchDomain::settingOf)
+    // The app's clock, as the time fields read it: what the change is stamped with ([SearchDomain.withChanged]).
+    val now = LocalAppNowMillis.current
     for (setting in settings) {
         ElementHeading(setting.label, settings.size)
         if (windows.isEmpty()) NoteText("No Search window is open or saved.")
@@ -3771,7 +3773,11 @@ private fun ConfigurationStatesAction(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Box(if (window.set == null) Modifier.graphicsLayer { alpha = 0.6f } else Modifier) {
-                    SettingEditor(state, setting, window.config, null, { window.set?.invoke(it) }, claudeLogs = claudeLogs)
+                    // Stamped as the ▾ stamps it: a change made here is the user's, in "Recent" and kept on reopening
+                    // (user 2026-12-18: a "Children of" cleared here is not healed back, [SearchDomain.healedTreeParent]).
+                    SettingEditor(state, setting, window.config, null, { next ->
+                        window.set?.invoke(SearchDomain.withChanged(window.config, next, listOf(setting), now()))
+                    }, claudeLogs = claudeLogs)
                     if (window.set == null) {
                         // Shown, not changed from here: every press stops on it.
                         Box(
@@ -3807,6 +3813,7 @@ private fun configurationContextStateRows(
 ): List<SubRowSpec> {
     val contexts = org.example.project.scheduler.domain.ContextDomain
     val settings = added.mapNotNull(SearchDomain::settingOf)
+    val now = LocalAppNowMillis.current
     return settings.flatMap { setting ->
         val groups = remember(state.contextDefaults, state.elementLinks, setting) { contexts.groups(org.example.project.scheduler.domain.ContextDomain.effectiveDefaults(state), setting) }
         headed(setting.label, settings.size, groups.mapIndexed { index, group ->
@@ -3820,7 +3827,9 @@ private fun configurationContextStateRows(
                 values = listOf(
                     SubRowSpec("state", "state", copyDetail = if (group.on) listOfNotNull("on", group.value).joinToString(": ") else "off", content = {
                         val shown = contexts.configOf(org.example.project.scheduler.domain.ContextDomain.effectiveDefaults(state), group.contexts.first().id)
-                        SettingEditor(state, setting, shown, null, { next ->
+                        SettingEditor(state, setting, shown, null, { edited ->
+                            // Stamped: the user's change, kept as such (user 2026-12-18, [SearchDomain.healedTreeParent]).
+                            val next = SearchDomain.withChanged(shown, edited, listOf(setting), now())
                             var defaults = state.contextDefaults
                             for (context in group.contexts) {
                                 val own = contexts.configOf(defaults, context.id)
