@@ -2201,7 +2201,7 @@ suggestions before it was ever entered.
   `ConfigurationTreeTest`). Hovered (pressed, without a pointer), it opens the **configurations tree** in a pop-up, an
   end node being the configuration itself with its control (the configurations window's `SettingEditor`). **A category
   hovered reveals its children in a pop-up of their own**, hung from its row at its left, else its right, else below,
-  else above (`MenuSide.SUBMENU`) — over its grandparents' pop-ups if that is where the room is: **no pop-up moves or
+  else above (`MenuSide.SUBMENU` (gone 2026-12-18: `placeByGeneralMd`)) — over its grandparents' pop-ups if that is where the room is: **no pop-up moves or
   changes size when a child opens** (user rule 2026-11-04; it was one window of columns, which grew and moved).
   **It vanishes once the pointer has left the arrow, the pop-up and all of its descendants** (user rule 2026-11-04,
   `MenuHoverTracker`, `MenuHoverTrackerTest`): each part reports the pointer entering and leaving it (`reportsHover`),

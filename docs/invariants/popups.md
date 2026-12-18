@@ -118,7 +118,7 @@ window, a period's, a category's, a notice — is the same thing with the same m
 - **The blank row ending a list of children shows a POP-UP, never a window** (user rule 2026-11-25: *"instead of opening a
   new window with a tab in the system tray, open a pop-up window. Add the arrow indicating that a pop-up window will appear
   when hovered over."*; `ChildSearchPopup`, `HoverPopupRow`'s `ask`). Hovered it shows the Search window of what can be
-  made its parent's child (`ElementTree.childSearchConfig`), stuck to the row on `MenuSide.SUBMENU`'s sides. **Only a
+  made its parent's child (`ElementTree.childSearchConfig`), stuck to the row on `MenuSide.SUBMENU` (gone 2026-12-18: `placeByGeneralMd`)'s sides. **Only a
   click shows it** (user rule 2026-11-26: *"remove the arrow in the empty rows at the end of children list. The pop-up
   window must appear only when the row is clicked."*; `HoverPopupRow`'s `opensOnHover` false): a click, a double-click or
   Enter, never a hover, and the row wears no arrow.
@@ -478,47 +478,65 @@ means.
     *"Make sure the pop-up window is stuck to the caller (a row or a button). Its position and sizes must be adjusted for
     the best. It must avoid as much as possible to hide the rows in the same section as the caller, even if it means
     reducing the size of the pop-up window. It must prioritize appearing to the left and to the top (I often work with a
-    video playing in a picture-in-picture window on the bottom right corner of my laptop screen)."*; `menuFit`,
+    video playing in a picture-in-picture window on the bottom right corner of my laptop screen)."*; `menuFit` (gone 2026-12-18: `placeByGeneralMd`),
     `MenuSession.shrunkTo`, `MenuSurface`'s cap, `MenuPlacementTest`). Every pop-up that is not a right-click's menu is
-    placed by `menuFit`: whole where `menuSpot`'s spot holds it stuck and hiding no row; else shrunk on a side of its
+    placed by `menuFit` (gone 2026-12-18: `placeByGeneralMd`): whole where `menuSpot`'s spot holds it stuck and hiding no row; else shrunk on a side of its
     caller hiding no row (a row's left or right as the list shows it, above the first row, below the last; any side of
     a field or a button), the spot keeping the most of it, the sides' order breaking ties; never under
     `POPUP_MIN_WIDTH` × `POPUP_MIN_HEIGHT` (240 × 160), below which it keeps its size and hides the fewest rows. The window
     is shown at the shrunk size and its content LAID OUT within it (it scrolls or narrows, never cut); the size it wants
     is kept apart (`size`), so a pop-up placed afresh (the app moved or resized) grows back. **The left and the top
-    first**: `MenuSide.SUBMENU` is left, above, right, below (it was left, right, below, above, 2026-11-04); beside its
+    first**: `MenuSide.SUBMENU` (gone 2026-12-18: `placeByGeneralMd`) is left, above, right, below (it was left, right, below, above, 2026-11-04); beside its
     row a pop-up reaches UP from it (its bottom on the row's bottom), down only where the room's top stops it; above or
-    below its caller it reaches left. `MenuSide.POPUP` already led with the left, then above. A right-click's menu keeps
+    below its caller it reaches left. `MenuSide.POPUP` (gone 2026-12-18: `placeByGeneralMd`) already led with the left, then above. A right-click's menu keeps
     `DEFAULT` (below first, 2026-10-14) at its own size.
   - **…and NEVER leaves its caller, a right-click's menu included** (user rule 2026-11-27: *"Make sure the window appears
-    only stuck to the caller. Make sure of that in the whole app."*; `menuFit`, `menuPlacement`'s `stuck` always,
+    only stuck to the caller. Make sure of that in the whole app."*; `menuFit` (gone 2026-12-18: `placeByGeneralMd`), `menuPlacement`'s `stuck` always,
     `fieldPopupBounds`, `MenuPlacementTest.a_pop_up_is_always_stuck_to_its_caller`): where no spot above holds it,
-    `menuFit` takes its whole spot stuck to the caller over the fewest rows, else shrinks it against its caller over the
+    `menuFit` (gone 2026-12-18: `placeByGeneralMd`) takes its whole spot stuck to the caller over the fewest rows, else shrinks it against its caller over the
     fewest rows (above or below a middle row included), else as large as a side holds it. Its last resort used to be
     `menuSpot`'s fallback, pushed back onto the screen off its caller; a right-click's menu was placed by `menuSpot` alone,
     and a field's window was pushed into the room after placing. A right-click's menu keeps its own size wherever a side
     of its caller holds it.
-  - **A CALLER's pop-up: stuck to the caller's row, by the order of `docs/general.md` § *caller*** (user rule 2026-12-16:
-    *"the pop-up window must be sticking to the row of the caller without overlapping it, but, in this order of priority:
-    as close as possible to the caller, hiding as little as possible the other rows at the same level as the caller's row
-    in the same rows list, and if it hides them, it must hide as much as possible on the right, as far away as possible
-    from the bottom right, where the pop-up window has to reduce its size as little as possible."*; `popupFit`,
-    `callerRowOf`, `CallerRows`, `menuPlacement`'s `fromCaller`, `fieldPopupBounds`, `MenuPlacementTest`). **This
-    supersedes, for every pop-up a field, a button or an arrow opens, the three bullets above** (hide the fewest rows,
-    shrink rather than hide, the sides' order) and the ▾'s and a hover arrow's "against the arrow, even over the list":
-    those now describe a right-click's menu alone (`menuFit`).
+  - **A CALLER's pop-up: stuck to the caller's row, by the order of `docs/general.md` § *caller*** (user rule 2026-12-18:
+    *"the pop-up window must be sticking to the row of the caller, but, from biggest to lowest priority: hiding as little
+    as possible the row of the caller (except if the caller is a mathematical point, for right-click menus or hitting
+    bubbles for example), as close as possible to the caller, hiding as little as possible the rows at the same level as
+    the caller's row in the same rows list, and if it hides them, it must hide as much as possible on the right, as far
+    away as possible from the bottom right, where the pop-up window has to reduce its size as little as possible."*;
+    `placeByGeneralMd`, `popupFit`, `pointFit`, `callerRowOf`, `CallerRows`, `menuPlacement`'s `fromCaller`,
+    `fieldPopupBounds`). **The one funnel**: every pop-up a caller opens — a field's, a button's, an arrow's, a ▾'s, a
+    hover arrow's, a right-click's — is placed by `placeByGeneralMd`, through `popupFit` (a rectangle) or `pointFit` (a
+    point). The sides a call site named (`LocalMenuSides`, `MenuSide.SUBMENU` / `POPUP`, `menuFit`, `arrowTreeSides`) are
+    gone (2026-12-18): they answered with a second rule. `menuSpot` is left to the global task picker alone (a hot-key, at
+    the pointer, outside the app: no caller). `general/PopupPlacementFunnelTest` keeps it so, off the sources.
+    - **Exact, and fuzzed against every rectangle** (`general/PopupPlacementFuzzTest`): on 12,000 random small scenes (a
+      list of rows of random heights and levels, a caller anywhere or a point, any size, any least size) an oracle written
+      apart tries every rectangle of whole units and the app's answer must be its best; at the app's scale (1,600 x 900,
+      up to 60 rows) no move or resize of the answer by 1 to 64 px is better, and the 99th percentile placement takes under
+      16 ms (about 3 ms measured). The solver tries only the rectangles whose edges stand on an edge of the area, the row,
+      the reach or a row of its level, or one least or one wanted size from one: on each axis every term is linear
+      between those edges, or convex — so the best is among them.
+    - **The values it sets** (the doc leaves them open, each set once, in `placeByGeneralMd`): **sticking** — over the
+      row, or against one of its sides sharing the whole of the shorter of the two edges (a corner or a pixel of contact
+      is not stuck; a point: on the pop-up). **Hiding** — the area of a row under the pop-up. **Close** — the squared gap
+      between the two rectangles, from the caller stretched to its row's end where it ends its row (`reachOf`). **On the
+      right** — its left edge as far right as it goes. **Far from the bottom right** — its TOP-LEFT corner's distance from
+      the app's bottom-right corner (measured by its near corner, a smaller pop-up stood further away and rule 4 shrank
+      every pop-up to its least, over rule 5; asked of the user 2026-12-18). **Reduced** — the area lost. **The least it is
+      reduced to rather than hide more**: `POPUP_MIN_WIDTH` x `POPUP_MIN_HEIGHT` (240 x 160), or its own size where
+      smaller — under it a pop-up shows too little to be used; where no rectangle that large sticks, any size. Ties:
+      topmost, leftmost, narrowest, shortest.
+    - So, the row of the caller hidden least first: a pop-up stands off the row whenever a usable size fits there, and
+      where none does it goes over the row as little as it can (made as small as its least) — no "really not enough
+      space" exception any more (2026-12-16's footnote, taken back by the doc 2026-12-18). A right-click's or a bubble's
+      point is exempt: it may stand over the row there, which counts with the rows of its level.
     - **The row of the caller** is a row as its list shows it: every row of a Search window's result list (an item row
       at its depth, a task row at 0) and of a configurations tree column says where it is and at what level
       (`Modifier.callerRow`, into the list's `CallerRows`, given with `LocalCallerList` as `LocalCallerRows`); the
       caller's row is the smallest holding the caller's middle, at the list's width. A Search window's list is its bar and
       its results (`CallerList`, `ProvideCallerList`): its search bar is its first row (`callerRow(0)`), the blank row ending
       a children list a row of their level. Where no row is known: the caller's height across the list; outside a list, the caller itself.
-    - The pop-up stands against one of the row's four sides, touching it, never over it, as large as the room on that
-      side lets it be (smaller only where the room makes it). Of every such spot: **nearest the caller** (the gap between
-      the two rectangles); then **hiding the least of the other rows of the caller's level** (the same depth in the same
-      list; the whole list where its rows are not known) — and over them, **slid as far right** as it stays across the
-      caller; then **its bottom-right corner furthest from the room's**; then **made the least smaller**. Ties: left,
-      above, right, below.
     - So a field in the middle of a wide row has its window just above or below it, not off the list's edge, even made
       smaller: the "list of parents" field near the top of a 900 px scene opens a window 211 px tall above it rather than
       440 px tall 34 px below it (`ParentsActionTest`).
@@ -537,8 +555,7 @@ means.
       `RowDepthKey`) and what a pop-up sticks to and hides the least of (`CallerRows`). They were two markers on
       different rows: a lateral-menu item and a row with a drop cross were rows to one rule only. A row drawn in no
       list is told to `UiContract`; a test drawing rows alone puts them in one (`InAList`).
-    - **A right-click's menu is used at a usable size too** (`pointFit` filters by `usable`, as `popupFit` does): the
-      size comes last in the order, yet a corner a row tall hid fewer rows and took the menu.
+    - **A right-click's menu is used at a usable size too** (the same least size, `pointFit` as `popupFit`).
     - **Judged on the real windows** (`CallerPopupsOnRealWindowsTest`): the real ▾ and drop-downs clicked in a scene,
       each pop-up drawn by `InWindowMenu` and judged by an independent brute-force reading of the order written from the
       drawn scene (rows, levels, lists, the controls in the caller's row) — never from what `popupFit` was handed.
@@ -549,18 +566,15 @@ means.
       in one layer, and the rows of another window under the pop-up are not the caller's list. The same walk judges
       § *UI components* (every text of a window in a row of it or its head, `GeneralMdMarks.Head`), § *window
       attributes* (a list past its room scrolls and shows its scrollbar; every Search window has its ▾) and § *types of
-      windows* (every frame and pop-up is a Search window; the shortcut hint bubble, `GeneralMdMarks.Bubble`, is neither).
+      windows* (every frame and pop-up is a Search window; the shortcut hint bubble, `GeneralMdMarks.Bubble`, is neither). `SceneJudge` ranks hiding the caller's row first since 2026-12-18 (it no longer fails a pop-up over the row: it fails one where a spot hiding less of it was free).
       It counts what each check looked at and fails on a check that looked at nothing. A note standing alone in a
       section is a row of a list of its own (`LoneRow`).
     - A field's drop-down keeps the list it stands in (`FieldDropdownMenuContext`): the field is still its caller, the
       list only says which row is the field's.
-    - **Really not enough space outside the row** (user rule 2026-12-16): no side of the row leaves the pop-up a usable
-      size (`POPUP_MIN_WIDTH` x `POPUP_MIN_HEIGHT`, or its own where smaller) — it may overlap the row: against the caller
-      itself, by the same order, its own row counted among those it hides.
-    - **A right-click's menu** (user rule 2026-12-16: *"In the case of the caller being a mathematical point (right-click),
-      then the rule to not make the pop-up window overlap with the row of the caller is ignored"*; `pointFit`): EVERY
+    - **A right-click's menu** (`docs/general.md`: *"except if the caller is a mathematical point, for right-click menus or
+      hitting bubbles for example"*; `pointFit`): EVERY
       right-click's menu opens at the pointer (`openedOnRight` reads it), a corner or an edge on the point, by the same
-      order — the rows of the point's level hidden counting its own row. `menuFit`'s sides no longer place one.
+      order — the rows of the point's level hidden counting its own row. `menuFit` (gone 2026-12-18: `placeByGeneralMd`)'s sides no longer place one.
     - **A caller stands in a row** (`LocalInCallerRow`, `CallerMustBeInARow`): a field's window, a menu (not a
       right-click's), a hover pop-up or a ▾'s tree opened where no row encloses the caller is told to `UiContract`, and
       every scene test fails on it. A test drawing a field alone puts it in a row (`InARow`).
@@ -600,7 +614,7 @@ means.
     that window** (`LocalAppWindow`, given by the desktop's `main`; anomaly 2026-11-04: after the configurations tree
     vanished on a hover out, the active window was one of its hidden menus, and the next tree opened elsewhere at every
     try). A focusable menu closed while it holds the keyboard gives it back to the nearest window still on screen. The sides it tries are its call site's
-    (`LocalMenuSides`, `menuSpot`'s `sides`; the configurations tree's children: left, right, below, above), a menu's
+    (`LocalMenuSides` (gone 2026-12-18: `placeByGeneralMd`), `menuSpot`'s `sides`; the configurations tree's children: left, right, below, above), a menu's
     own content being given back the default.
   - **A hover pop-up vanishes once the pointer has left it and all of its descendants** (`MenuHoverTracker`,
     `LocalMenuHover`: the configurations tree's), the menus opened inside it being its descendants — a category's
@@ -615,7 +629,7 @@ means.
     hovered over must now open it only when the arrow is hovered over. The caller is the arrow, so be careful that the
     opened window always appears sticking to the caller."*; `HoverPopupCaller`, `LocalHoverPopupCaller`): the row hands
     its `HoverPopupArrow` the hover, the hover branch and the pop-up, which is composed inside the arrow — so the
-    desktop's menu anchors on the arrow — with no caller list (as the ▾'s tree), so `menuFit` places it against the
+    desktop's menu anchors on the arrow — with no caller list (as the ▾'s tree), so `menuFit` (gone 2026-12-18: `placeByGeneralMd`) places it against the
     arrow itself, even over the list. A hover of the rest of the row opens nothing; a click on the row still opens it
     pinned (a finger's way). A row drawing no arrow (`opensOnHover` false: the blank child row) hangs it from itself,
     off its list, as before.
@@ -728,7 +742,7 @@ means.
     I click on one check box and the window moves. The window must not move, even if the caller doesn't stick anymore to
     the new window, which must be verified only when the window opens."*; `MenuSession.placing`, `keptInPlace`,
     `MenuPlacementTest`). For its first `SETTLE_NANOS` (600 ms) its anchor moving and its content measuring place it
-    against its caller (`menuFit`, `reStuck`) — that is where "stuck to its caller" is checked. After, its anchor moving
+    against its caller (`menuFit` (gone 2026-12-18: `placeByGeneralMd`), `reStuck`) — that is where "stuck to its caller" is checked. After, its anchor moving
     does nothing and a change of its content's size keeps its top-left where it stands, its size cut only where it would
     leave the app. A pop-up it hangs from changing size moves nothing; one moving moves it (that one moves only with the
     app). **The app's window moving or resized places every pop-up afresh and opens that placing time again**
@@ -746,19 +760,19 @@ means.
     spot is off the screen or over the caller.
   - **The ▾ of a window that appears stands on its side furthest from its caller, and its tree opens on that side
     first** (user rule 2026-11-19: *"I want it for the down arrow of the appearing window"*; `farSideOf`,
-    `LocalPopupFarSide` given by the desktop's `MenuSession` as it places the pop-up, `arrowTreeSides`): before the bar
+    `LocalPopupFarSide` given by the desktop's `MenuSession` as it places the pop-up, `arrowTreeSides` (gone 2026-12-18: `placeByGeneralMd`)): before the bar
     in a pop-up at its caller's left, after it at its right. Where no pop-up says it (a window of the app, a phone's
     material menu), at the bar's right as ever. **Not a row's hover arrow**: asked the same day and cancelled, it stays
-    at the row's end, its pop-up on `MenuSide.SUBMENU`'s sides.
+    at the row's end, its pop-up on `MenuSide.SUBMENU` (gone 2026-12-18: `placeByGeneralMd`)'s sides.
   - **A pop-up opened from a field or a button opens at its left hanging down, else above reaching left, else below
     reaching left, else at its right hanging down** (user rule 2026-11-15: *"A pop-up window opened from a field/button
     must adjust its position on four choices …, depending on the available space, then on its size, when the pop-up
     appears but also as the app gets resized"*; its order the same day, last: *"the right side to the top, then bottom
     side to the right, then top side to the right, then left side to the top"* — the pop-up's side stuck to the field
-    and where on it the field is; `MenuSide.POPUP` = `LeftTop, AboveEnd, BelowEnd, RightTop`). Each spot holds it whole
+    and where on it the field is; `MenuSide.POPUP` (gone 2026-12-18: `placeByGeneralMd`) = `LeftTop, AboveEnd, BelowEnd, RightTop`). Each spot holds it whole
     where it stands, unslid, or is passed over. Told by the press that opened it (`RightPresses.justPressed`, an AWT listener that
     hears every press before any component): a right-click's menu keeps below, above, right, left; a click, a hover or a
-    key opens a pop-up; a call site that names its own sides (`MenuSide.SUBMENU`) keeps them. **Where no side holds it
+    key opens a pop-up; a call site that names its own sides (`MenuSide.SUBMENU` (gone 2026-12-18: `placeByGeneralMd`)) keeps them. **Where no side holds it
     whole, it takes the side with the most room for its size** on both axes (off the anchor for its depth, the screen
     along the side for its length), slid along that side as little as it must — no longer below over its anchor.
   - **The window a menu hangs from moving or changing size places it again, afresh** (same rule, `MenuSession.ownerMoves`):

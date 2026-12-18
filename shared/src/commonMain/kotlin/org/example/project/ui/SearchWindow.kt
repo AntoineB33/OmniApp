@@ -4449,17 +4449,10 @@ internal fun <T> CheckBoxDropDown(name: String,
 }
 
 @Composable
-internal fun FieldDropdownMenuContext(rightClick: Boolean = false, content: @Composable () -> Unit) {
-    if (rightClick) {
-        content()
-        return
-    }
-    androidx.compose.runtime.CompositionLocalProvider(
-        // A field drop-down is anchored to its field, its caller; the list it stands in only says which row is the field's
-        // (docs/general.md § caller, [popupFit]), so it is kept.
-        LocalMenuSides provides MenuSide.POPUP,
-        content = content,
-    )
+internal fun FieldDropdownMenuContext(@Suppress("UNUSED_PARAMETER") rightClick: Boolean = false, content: @Composable () -> Unit) {
+    // A field drop-down is anchored to its field, its caller; the list it stands in only says which row is the field's
+    // (docs/general.md § caller, [popupFit]). Nothing of a call site chooses where it opens.
+    content()
 }
 
 /** How close to its bottom a list is "at its end" ([CheckBoxDropDown]'s `onNearEnd`): about two rows. */

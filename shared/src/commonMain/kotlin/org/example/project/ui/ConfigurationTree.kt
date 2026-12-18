@@ -298,8 +298,6 @@ internal fun ConfigurationTreeArrow(
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         )
         androidx.compose.runtime.CompositionLocalProvider(
-            // User rule 2026-11-19: a ▾ at the right of a window that appears opens its tree further right, away from the caller.
-            LocalMenuSides provides if (LocalPopupFarSide.current == FarSide.Right) arrowTreeSides(FarSide.Right) else LocalMenuSides.current,
             LocalMenuHover provides hover,
             LocalPopupOpener provides opener,
             LocalTreeKeeper provides keeper,
@@ -436,7 +434,7 @@ private const val LOOKED_INTO_DWELL_MS = 800L
 
 /**
  * The tree from its root: one pop-up per level. A category hovered shows its children in a pop-up of their own, hung from
- * its row at its left, else its right, else below, else above ([MenuSide.SUBMENU]) — so a pop-up never changes size or
+ * its row by docs/general.md § caller ([popupFit]) — so a pop-up never changes size or
  * moves when a child opens (user rule 2026-11-04), and a child may stand over its grandparents.
  */
 @Composable
@@ -681,7 +679,6 @@ private fun TreeColumn(
                     val shown: @Composable (Boolean) -> Unit = { onArrow ->
                         if (revealing) {
                             androidx.compose.runtime.CompositionLocalProvider(
-                                LocalMenuSides provides MenuSide.SUBMENU,
                                 // docs/general.md § caller (2026-12-16): its arrow too sticks it to the row, never over it.
                                 LocalCallerList provides { columnBounds[0] },
                                 LocalCallerRows provides columnRows,

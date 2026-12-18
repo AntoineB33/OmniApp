@@ -17,8 +17,6 @@ import kotlin.test.assertTrue
 import org.example.project.ui.CheckBoxDropDown
 import org.example.project.ui.FieldDropdownMenuContext
 import org.example.project.ui.LocalCallerList
-import org.example.project.ui.LocalMenuSides
-import org.example.project.ui.MenuSide
 
 /**
  * User rules 2026-10-11: the check-box drop-down *"when it is long enough to be scrollable"* has a vertical scroll
@@ -90,19 +88,15 @@ class CheckBoxDropDownRenderTest {
     @Test
     fun a_field_dropdown_keeps_the_list_its_field_stands_in() = onEdt<Unit> {
         var callerList: (() -> Rect?)? = null
-        var sides: List<MenuSide>? = null
         val scene = ImageComposeScene(width = 300, height = 200, density = Density(1f)) {
     InARow {
             CompositionLocalProvider(
                 LocalCallerList provides { Rect(10f, 10f, 290f, 190f) },
-                LocalMenuSides provides MenuSide.SUBMENU,
             ) {
                 FieldDropdownMenuContext {
                     val currentCallerList = LocalCallerList.current
-                    val currentSides = LocalMenuSides.current
                     SideEffect {
                         callerList = currentCallerList
-                        sides = currentSides
                     }
                 }
             }
@@ -113,7 +107,6 @@ class CheckBoxDropDownRenderTest {
             // docs/general.md § caller (2026-12-16): the field is the caller; the list it stands in says which row is the field's
             // (popupFit), so it is kept.
             assertEquals(Rect(10f, 10f, 290f, 190f), callerList?.invoke(), "the list kept: it says which row is the field's")
-            assertEquals(MenuSide.POPUP, sides)
         } finally {
             scene.close()
         }
@@ -122,20 +115,16 @@ class CheckBoxDropDownRenderTest {
     @Test
     fun a_right_click_menu_keeps_its_pointer_context() = onEdt<Unit> {
         var callerList: (() -> Rect?)? = null
-        var sides: List<MenuSide>? = null
         val scene = ImageComposeScene(width = 300, height = 200, density = Density(1f)) {
     InARow {
             val bounds = { Rect(10f, 10f, 290f, 190f) }
             CompositionLocalProvider(
                 LocalCallerList provides bounds,
-                LocalMenuSides provides MenuSide.SUBMENU,
             ) {
                 FieldDropdownMenuContext(rightClick = true) {
                     val currentCallerList = LocalCallerList.current
-                    val currentSides = LocalMenuSides.current
                     SideEffect {
                         callerList = currentCallerList
-                        sides = currentSides
                     }
                 }
             }
@@ -144,7 +133,6 @@ class CheckBoxDropDownRenderTest {
         try {
             repeat(3) { scene.render() }
             assertEquals(Rect(10f, 10f, 290f, 190f), callerList?.invoke())
-            assertEquals(MenuSide.SUBMENU, sides)
         } finally {
             scene.close()
         }

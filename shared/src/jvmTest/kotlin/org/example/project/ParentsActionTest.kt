@@ -169,6 +169,15 @@ class ParentsActionTest {
             }
             frames(6)
         }
+        // docs/general.md § caller: hiding the fewest rows of its level comes before the least made smaller, so a right-click's
+        // menu may be shorter than its entries and scroll — the wheel takes it to its end, where [text] (the last part) stands whole.
+        fun reveal(text: String) {
+            val over = nodes().lastOrNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { Regex("(Show|Hide) the (header|search bar|search|actions|added elements)").matches(it.text) } == true }?.boundsInWindow?.center ?: return
+            repeat(10) {
+                onEdt { time += 50L; scene.sendPointerEvent(PointerEventType.Scroll, over, scrollDelta = Offset(0f, 1f), timeMillis = time) }
+                frames(4)
+            }
+        }
         // The background menu stays open after a toggle: a click on the list's own field closes it, the list staying. On the
         // field's bare right part: its window now stands above the field (docs/general.md § caller), and a right-click menu
         // opened in it hangs down over the field's label.
@@ -223,10 +232,12 @@ class ParentsActionTest {
                 assertTrue(popups.request != null, "the list's window is still open: ${texts()}")
                 // Under its one row: the list's background.
                 rightClick(underTheRow())
+                reveal("Show the added elements")
                 assertTrue(texts().any { it == "Show the added elements" }, "the background menu: ${texts()}")
                 click(find("Show the added elements"))
                 frames(6)
                 // Anomaly 2026-11-15: the menu stays, its entry now the other way round, ready for the next part.
+                reveal("Hide the added elements")
                 assertTrue(texts().any { it == "Hide the added elements" }, "the background menu stays open: ${texts()}")
                 closeMenu()
                 assertTrue(texts().any { it.startsWith("Added elements") && it.endsWith("1") }, "the added elements hold the parent: ${texts()}")
@@ -243,6 +254,7 @@ class ParentsActionTest {
                     // The main window's own list ("Clock") is the one "Added elements  ·  1" left on screen.
                     assertEquals(1, texts().count { it == "Added elements  ·  1" }, "its added elements are not shown by default: ${texts()}")
                     rightClick(underTheRow())
+                    reveal("Show the added elements")
                     click(find("Show the added elements"))
                     closeMenu()
                     frames(6)

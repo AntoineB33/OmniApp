@@ -1,0 +1,65 @@
+package org.example.project.general
+
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/**
+ * **`docs/general.md` § *caller*: no code path places a pop-up but the one funnel** (user 2026-12-18: *"Make sure no code
+ * path can bypass these rules"*). Every pop-up a caller opens stands where `placeByGeneralMd` says — through `popupFit`
+ * (a caller that is a rectangle) or `pointFit` (a point) — and the fuzz (`PopupPlacementFuzzTest`) proves that answer the
+ * best by the doc's order. This gate keeps the funnel the only door, read off the sources:
+ *
+ * - every placement of a pop-up (`PopupPositionProvider`, `Popup(`, a dialog's `location =`) stands in a file named here,
+ *   with what places it — a new one fails until it is routed through the funnel and named;
+ * - the solver's inner pieces (`placeByGeneralMd`, `PlacementProblem`) are called only by `popupFit` / `pointFit`;
+ * - the older placements (`menuSpot`) are called only where no caller is: the global task picker, opened by a
+ *   system-wide chord at the pointer, outside the app;
+ * - no call site chooses sides any more (`LocalMenuSides`, `MenuSide.SUBMENU`, `MenuSide.POPUP`, `menuFit` are gone).
+ */
+class PopupPlacementFunnelTest {
+    private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").isFile }
+    private val sources =
+        listOf("shared/src/commonMain", "shared/src/jvmMain", "shared/src/androidMain", "shared/src/iosMain", "shared/src/jsMain", "shared/src/wasmJsMain", "desktopApp/src", "androidApp/src", "webApp/src")
+            .map { File(root, it) }.filter { it.isDirectory }
+            .flatMap { dir -> dir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList() }
+
+    private fun code(line: String) = line.trimStart().let { !it.startsWith("//") && !it.startsWith("*") && !it.startsWith("/*") }
+
+    private fun hits(pattern: Regex, allowed: Set<String>): List<String> = sources.filter { it.name !in allowed }.flatMap { file ->
+        file.readLines().mapIndexedNotNull { i, line -> "${file.relativeTo(root)}:${i + 1}: ${line.trim()}".takeIf { code(line) && pattern.containsMatchIn(line) } }
+    }
+
+    /** Where a pop-up is placed, and by what — each by the funnel, or not a caller's pop-up (said why). */
+    private val placements = mapOf(
+        // InWindowMenu: popupFit / pointFit in its PopupPositionProvider.
+        "AppDropdownMenu.kt" to "popupFit / pointFit",
+        // The desktop's menu window: menuPlacement → popupFit / pointFit; `location =` sets what it answered.
+        "AppDropdownMenu.jvm.kt" to "popupFit / pointFit",
+        // A field's window drawn in the app: popupFit.
+        "CellEditPopup.kt" to "popupFit",
+        // The shortcut hint bubble at the pointer: a bubble, not a window (docs/general.md's "hitting bubbles": asked).
+        "ShortcutHint.kt" to "a bubble at the pointer",
+        // "Constrain to reminder": a window with its tab in the system tray (a frame), lifted out of its nesting — no pop-up.
+        "CalendarUi.kt" to "a framed window, centred",
+        // The global task picker: opened by a system-wide chord at the pointer, outside the app — no caller.
+        "TaskPickerOverlay.jvm.kt" to "menuSpot, no caller",
+    )
+
+    @Test
+    fun every_pop_up_is_placed_by_the_funnel_or_named_here() {
+        val found = hits(Regex("""\bPopupPositionProvider\b|\bPopup\(|\.location = |\bsetLocation\("""), placements.keys + "MenuPlacement.kt")
+        assertEquals(emptyList(), found, "pop-ups placed outside the funnel")
+    }
+
+    @Test
+    fun the_solver_is_reached_only_through_popup_fit_and_point_fit() {
+        assertEquals(emptyList(), hits(Regex("""\bplaceByGeneralMd\(|\bPlacementProblem\("""), setOf("MenuPlacement.kt")), "the solver called around its two doors")
+        assertEquals(emptyList(), hits(Regex("""\bmenuSpot\("""), setOf("MenuPlacement.kt", "TaskPickerOverlay.jvm.kt")), "the older placement used for a caller's pop-up")
+    }
+
+    @Test
+    fun no_call_site_chooses_where_its_pop_up_opens() {
+        assertEquals(emptyList(), hits(Regex("""\bLocalMenuSides\b|MenuSide\.SUBMENU|MenuSide\.POPUP\b|\bmenuFit\(|\barrowTreeSides\("""), emptySet()), "a call site choosing sides")
+    }
+}

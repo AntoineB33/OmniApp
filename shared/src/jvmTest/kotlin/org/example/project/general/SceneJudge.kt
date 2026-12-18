@@ -80,52 +80,59 @@ internal class SceneJudge(val width: Int, val height: Int) {
         val wanted = popup.size
         fun gap(a: Float, b: Float, c: Float, d: Float) = maxOf(0f, maxOf(a, c) - minOf(b, d))
         fun key(r: Rect): List<Double> {
-            val dx = gap(r.left, r.right, reach.left, reach.right).toDouble()
-            val dy = gap(r.top, r.bottom, reach.top, reach.bottom).toDouble()
-            val hidden = level.sumOf { o ->
+            fun ovl(o: Rect): Double {
                 val w = minOf(r.right, o.right) - maxOf(r.left, o.left)
                 val h = minOf(r.bottom, o.bottom) - maxOf(r.top, o.top)
-                if (w <= 0f || h <= 0f) 0.0 else (w * h).toDouble()
+                return if (w <= 0f || h <= 0f) 0.0 else (w * h).toDouble()
             }
-            val corner = (area.right - r.right).toDouble().let { it * it } + (area.bottom - r.bottom).toDouble().let { it * it }
-            return listOf(dx * dx + dy * dy, hidden, if (hidden > 0) -r.left.toDouble() else 0.0, -corner, (wanted.width * wanted.height - r.width * r.height).toDouble())
+            val dx = gap(r.left, r.right, reach.left, reach.right).toDouble()
+            val dy = gap(r.top, r.bottom, reach.top, reach.bottom).toDouble()
+            val hidden = level.sumOf(::ovl)
+            val corner = (area.right - r.left).toDouble().let { it * it } + (area.bottom - r.top).toDouble().let { it * it }
+            return listOf(ovl(row), dx * dx + dy * dy, hidden, if (hidden > 0) -r.left.toDouble() else 0.0, -corner, (wanted.width * wanted.height - r.width * r.height).toDouble())
         }
         val problems = ArrayList<String>()
-        if (popup.overlaps(row)) problems += "over its caller's row: popup=$popup row=$row"
-        val touches = (popup.right in row.left - 1..row.left + 1 || popup.left in row.right - 1..row.right + 1) && popup.bottom > row.top && popup.top < row.bottom ||
-            (popup.bottom in row.top - 1..row.top + 1 || popup.top in row.bottom - 1..row.bottom + 1) && popup.right > row.left && popup.left < row.right
-        if (!touches) problems += "not stuck to its caller's row: popup=$popup row=$row"
-        // Every spot touching the row, beside it, at the size the room there allows: the best of them by the order.
-        val spots = ArrayList<Rect>()
+        // Sticking to its row (2026-12-18: hiding the row is ranked, first): over it, or against one of its sides with the whole
+        // of the shorter of the two edges shared — a pixel of rounding is no gap.
+        fun across(a0: Float, a1: Float, b0: Float, b1: Float) = a0 >= b0 - 1 && a1 <= b1 + 1 || a0 <= b0 + 1 && a1 >= b1 - 1
+        fun near(a: Float, b: Float) = kotlin.math.abs(a - b) <= 1f
+        fun sticksTo(r: Rect) = r.overlaps(row) || (near(r.right, row.left) || near(r.left, row.right)) && across(r.top, r.bottom, row.top, row.bottom) ||
+            (near(r.bottom, row.top) || near(r.top, row.bottom)) && across(r.left, r.right, row.left, row.right)
+        val sticks = sticksTo(popup)
+        if (!sticks) problems += "not stuck to its caller's row: popup=$popup row=$row"
+        // Every spot sticking to the row — beside it or over it — at a usable size no larger than the one drawn, on a grid
+        // of 8 px (and each range's far end): the best of them by the order. The sizes tried: the one drawn, the least
+        // usable (240 x 160, a value set here apart from the app's), and what the room off each side of the row leaves.
         val w = wanted.width
         val h = wanted.height
-        for (side in 0..3) {
-            val sw = when (side) { 0 -> minOf(w, row.left - area.left); 2 -> minOf(w, area.right - row.right); else -> minOf(w, area.width) }
-            val sh = when (side) { 1 -> minOf(h, row.top - area.top); 3 -> minOf(h, area.bottom - row.bottom); else -> minOf(h, area.height) }
-            if (sw < 1f || sh < 1f) continue
-            if (side == 0 || side == 2) {
-                val x = if (side == 0) row.left - sw else row.right
-                var y = maxOf(area.top, row.top - sh + 1)
-                while (y <= minOf(area.bottom - sh, row.bottom - 1)) { spots += Rect(x, y, x + sw, y + sh); y += 2f }
-            } else {
-                val y = if (side == 1) row.top - sh else row.bottom
-                var x = maxOf(area.left, row.left - sw + 1)
-                while (x <= minOf(area.right - sw, row.right - 1)) { spots += Rect(x, y, x + sw, y + sh); x += 2f }
+        val minW = minOf(240f, w)
+        val minH = minOf(160f, h)
+        val widths = listOf(w, minW, row.left - area.left, area.right - row.right).filter { it >= minW - 0.5f && it <= w + 0.5f }.distinct()
+        val heights = listOf(h, minH, row.top - area.top, area.bottom - row.bottom).filter { it >= minH - 0.5f && it <= h + 0.5f }.distinct()
+        fun steps(lo: Float, hi: Float): List<Float> = if (hi < lo) emptyList() else (generateSequence(lo) { it + 8f }.takeWhile { it < hi } + hi).toList()
+        val spots = ArrayList<Rect>()
+        for (sw in widths) for (sh in heights) {
+            for (x in steps(maxOf(area.left, row.left - sw), minOf(area.right - sw, row.right))) {
+                for (y in steps(maxOf(area.top, row.top - sh), minOf(area.bottom - sh, row.bottom))) {
+                    val r = Rect(x, y, x + sw, y + sh)
+                    if (sticksTo(r)) spots += r
+                }
             }
         }
         val order = Comparator<List<Double>> { a, b -> a.zip(b).map { (p, q) -> p.compareTo(q) }.firstOrNull { it != 0 } ?: 0 }
-        // The footnote's *"really not enough space outside the caller's row"*: a spot too small to read a pop-up in
-        // (under 240 × 160 dp, or the pop-up's own size if smaller) is no space. A reading of a subjective word, the
-        // same the placement makes — set here apart, so a change of one is seen by the other.
-        val usable = spots.filter { it.width >= minOf(240f, w) - 0.5f && it.height >= minOf(160f, h) - 0.5f }.ifEmpty { spots }
-        spots.retainAll(usable.toSet())
         val best = spots.map(::key).minWithOrNull(order)
         val got = key(popup)
-        // The first two terms are what can be seen: nearer, or as near and hiding less (2 px of sliding is the brute
-        // force's step; a px² of distance, the rounding of dp).
-        if (best != null && (got[0] > best[0] + 4.0 || got[0] <= best[0] + 4.0 && best[0] <= got[0] + 4.0 && got[1] > best[1] + 2 * row.height)) {
+        // The first three terms are what can be seen: hiding its row less; as much and nearer; as near and hiding fewer
+        // rows of its level. Tolerances: the rounding of dp to px along the row, a px² of distance.
+        val tol = 2.0 * maxOf(row.width, row.height)
+        val worse = best != null && (
+            got[0] > best[0] + tol ||
+                got[0] <= best[0] + tol && best[0] <= got[0] + tol && (got[1] > best[1] + 4.0 ||
+                    got[1] <= best[1] + 4.0 && best[1] <= got[1] + 4.0 && got[2] > best[2] + tol)
+            )
+        if (worse) {
             val bestSpot = spots.minWithOrNull(compareBy(order, ::key))
-            problems += "a better spot was free: got near=${got[0]} hidden=${got[1]}, best near=${best[0]} hidden=${best[1]} at $bestSpot (popup=$popup row=$row list=$list caller=$caller hides ${level.filter { it.overlaps(popup) }})"
+            problems += "a better spot was free: got row=${got[0]} near=${got[1]} hidden=${got[2]}, best row=${best!![0]} near=${best[1]} hidden=${best[2]} at $bestSpot (popup=$popup row=$row list=$list caller=$caller hides ${level.filter { it.overlaps(popup) }})"
         }
         return problems
     }
