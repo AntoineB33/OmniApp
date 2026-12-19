@@ -604,8 +604,14 @@ open class SchedulerSyncEngine(
             val since = (all.maxOfOrNull { it.endMillis } ?: 0L) - ACTIVE_SESSION_SYNC_HORIZON_MILLIS
             val ownId = meta().deviceId
             // Only rows recorded under this install's real device id are ours to push: rows written while
-            // signed out ("local") or by the retired remote-activity adoption never leave the device.
-            val own = all.filter { it.deviceId == ownId && it.endMillis >= since }
+            // signed out ("local") or by the retired remote-activity adoption never leave the device. Its app sessions and
+            // the unlocks its OS recorded go to this account only where the device was associated with it
+            // (`docs/scheduler/scheduler_requirements.md`, DeviceAssociation): never what it did under another account.
+            val log = runCatching { (metaStore as? org.example.project.scheduler.persistence.DeviceAccountLogStore)?.loadDeviceAccountLog() }
+                .getOrNull().orEmpty()
+            val own =
+                org.example.project.scheduler.domain.DeviceAssociation.ownRowsFor(all, ownId, log, session.userId)
+                    .filter { it.endMillis >= since }
             val pushed = pushedSessions?.takeIf { it.first == session.userId }?.second.orEmpty()
             val changed = own.filter { pushed[it.startMillis] != it }
             if (changed.isNotEmpty()) {
@@ -616,7 +622,10 @@ open class SchedulerSyncEngine(
             // read back they were only thrown away here.
             val cursor = pulledSessionsRevision?.takeIf { it.first == session.userId }?.second
             val (pulled, revision) = withAuth(session) { client.fetchActiveSessionRows(it, since, cursor, excludeDeviceId = ownId) }
-            val peers = pulled.filter { it.deviceId != ownId }
+            val peers = pulled.filter { org.example.project.scheduler.domain.DeviceAssociation.deviceOf(it.deviceId) != ownId }
+            // A first pull for this account (a launch, a switch) reads its whole horizon: the peers' rows another account
+            // left here are not this account's devices, so they go before it lands.
+            if (cursor == null) store.deleteActiveSessionsExceptDevice(ownId)
             pulledSessionsRevision = session.userId to revision
             store.saveActiveSessions(peers)
             Diagnostics.log("reconcile: active sessions pushed=${changed.size}, pulled=${peers.size} (since=$since)")

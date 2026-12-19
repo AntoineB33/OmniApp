@@ -1,0 +1,12 @@
+-- Schema v22 -> v23: which account this device was logged to, and since when.
+--
+-- Added 2026-12-19 (docs/scheduler/scheduler_requirements.md: a device's unlocks count for the account it was
+-- associated with at the time). An older build kept no such log: the account signed in now is taken to cover the
+-- whole past, which is all this device can still tell.
+
+CREATE TABLE device_account_log (
+    since_ms INTEGER NOT NULL PRIMARY KEY,
+    account_id TEXT NOT NULL
+);
+
+INSERT INTO device_account_log(since_ms, account_id) SELECT 0, user_id FROM sync_meta WHERE id = 0 AND user_id IS NOT NULL;

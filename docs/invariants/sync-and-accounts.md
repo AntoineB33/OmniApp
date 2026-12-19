@@ -21,7 +21,7 @@ Global rules that always apply: `AGENTS.md`.
   may smear between partitions. Partitions are never merged.
 - The revision baseline / `dirty` / logout baseline are per account too. `saveSyncMeta` refuses to write
   bookkeeping when the save changes the active account.
-- Device-level facts (device id, sleep-scan checkpoint, window placement, recorded active sessions) are
+- Device-level facts (device id, sleep-scan checkpoint, window placement, recorded active sessions, the account log) are
   **not** account-scoped. The window placement is also published to the active account as this device's rows
   (`deviceWindows`, `persistence.md` § *State*, user rule 2026-12-16): the account sees each device's windows; an
   account switched away from keeps them as last published.
@@ -59,6 +59,14 @@ button is a force-now fallback only — do not reintroduce a button-only model.
   replayed. A refused join (migration 20260916000000 not applied) leaves the head subscription running and every
   device planning for itself — do not treat it as an auth failure.
 - **Every launch reconciles once**, and **every account change reconciles once**.
+- **A device's activity counts for the account it was associated with then** (`docs/scheduler/scheduler_requirements.md`,
+  2026-12-19; `DeviceAssociation`): the account it was logged to at that instant (a guest is an account), the first
+  account also covering the time before it. The device logs its accounts (`device_account_log`, written by
+  `saveSyncMeta` itself, migration 22.sqm); a reconcile pushes its own rows only where it was associated with the
+  account signed in, cut at a switch, and a first pull for an account drops the peers' rows another account left.
+  Its rows are its app sessions and the stretches its OS recorded it unlocked (device id `<id>/os`,
+  `SchedulerEngine.recordOsUnlocksNow`: at launch, and on a phone at each lock and unlock), so the account's pauses —
+  its stretches with no "exhausting the eyes" — are where no associated device was unlocked, app running or not.
 - Active-session rows ride **every** reconcile — never a timer or beat — and are not re-sent when this device's
   own rows are those it last pushed.
 

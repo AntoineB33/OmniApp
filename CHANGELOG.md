@@ -8,6 +8,26 @@ Newest first within each section.
 
 ---
 
+### No "exhausting the eyes" where no associated device was unlocked, by the OS record — 2026-12-19
+
+`docs/scheduler/scheduler_requirements.md` (user, a2c63793 and 257bd7be): the stretches with no "exhausting the eyes"
+are those where no device associated with the account was unlocked, read off the devices' records of locks and
+unlocks; a device is associated at `t` with the next account it is logged to. Before, the account's pauses were the
+complement of the stretches the APP ran in (signed in, unlocked): a device used with the app closed, or a phone used in
+other apps, was a pause. And a device pushed its whole week of sessions to whichever account it was signed in to.
+- `SchedulerEngine.recordOsUnlocksNow` keeps the stretches the OS recorded unlocked (`deviceLockedIntervals`, its
+  complement) as the device's rows under `<id>/os`: at launch, and on a phone at each lock and unlock.
+- `device_account_log` (migration 22.sqm, seeded with the account signed in) logs this device's accounts;
+  `DeviceAssociation` says which of its rows count for which account: the push sends each to that account alone, the
+  local derive counts them so, and a first pull for an account drops the peers' rows another account left.
+- No migration on Supabase, no new request: the rows ride the reconcile's existing session push and pull.
+  `ServerQuotaTest`'s phone now records a heavy day of unlocks (`server-quota.md`: 47.8 MB a year of the 50).
+- Limits: Windows exposes no lock record to a non-elevated reader, so a computer's record is its screen-off, standby
+  and shutdown history (`WindowsPowerLog`); a phone's needs usage access. Rows a device pushed under another account
+  before this change stay on the server until they age out of the week read.
+
+---
+
 ### The presence ratios are matched in every window; the past joins, never catches up — 2026-12-19
 
 `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example* (user, 257bd7be): A 10 %, B and C

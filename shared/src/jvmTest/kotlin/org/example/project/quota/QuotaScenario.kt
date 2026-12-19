@@ -105,6 +105,12 @@ class QuotaScenario(private val test: TestScope, val server: FakeSupabase, val t
                 postNotification = { _, _, _ -> },
                 clearNotifications = {},
                 sleepGapQuery = { emptyList() },
+                // `docs/scheduler/scheduler_requirements.md` (2026-12-19): the OS record of unlocks is activity of the account.
+                // A heavy phone: unlocked a minute in every five, all day, mostly in other apps — one row each, read at
+                // each lock and unlock the app sees. The desktop's sessions cover its unlocks while the app runs.
+                recordOsUnlocks = kind == org.example.project.scheduler.platform.DeviceKind.Phone,
+                lockedIntervalsQuery = { since, until -> heavyPhoneLocks(since, until) },
+                accountLogStore = store,
                 activeSessionStore = store,
                 pauseCue = sync,
                 schedulerPeers = realtime,
@@ -113,6 +119,20 @@ class QuotaScenario(private val test: TestScope, val server: FakeSupabase, val t
         init {
             realtime.onRemoteChange = { vm.syncNow() }
             engine.start()
+        }
+
+        /** Locked but one minute in every five ([recordOsUnlocks] on the phone). */
+        private fun heavyPhoneLocks(since: Long, until: Long): List<org.example.project.scheduler.platform.DeviceSleepGap> {
+            val period = 5 * 60_000L
+            val out = ArrayList<org.example.project.scheduler.platform.DeviceSleepGap>()
+            var at = Math.floorDiv(since, period) * period
+            while (at < until) {
+                val a = maxOf(at + 60_000L, since)
+                val b = minOf(at + period, until)
+                if (b > a) out += org.example.project.scheduler.platform.DeviceSleepGap(a, b)
+                at += period
+            }
+            return out
         }
 
         /** The account's Claude Code logs on this device, kept as the app keeps them (`App`'s logs page). */

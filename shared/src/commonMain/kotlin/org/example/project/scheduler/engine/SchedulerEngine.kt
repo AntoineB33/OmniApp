@@ -548,6 +548,13 @@ class SchedulerEngine(
     // PRD §8: this device's own "not unlocked" history over a window (defaults to the platform reader; `null` = the
     // log could not be read). The one reader of it here: the no-screen evidence scan and the restart catch-up's modes.
     private val lockedIntervalsQuery: (Long, Long) -> List<DeviceSleepGap>? = ::deviceLockedIntervals,
+    // `docs/scheduler/scheduler_requirements.md` (2026-12-19): the stretches this device's OS recorded it unlocked are
+    // activity of the account it was associated with then ([recordOsUnlocks]). Off by default so a test engine never
+    // asks the OS; the app's engines turn it on.
+    private val recordOsUnlocks: Boolean = false,
+    // The accounts this device was logged to, and since when ([org.example.project.scheduler.domain.DeviceAssociation]):
+    // which of its own rows count for the account signed in. Null: the account signed in counts for all of them.
+    private val accountLogStore: org.example.project.scheduler.persistence.DeviceAccountLogStore? = null,
     // PRD §15 device-sleep gaps: LOCAL-ONLY watermark of how far the OS sleep/wake log has been scanned, so the
     // launch backfill resumes instead of re-reading the full 3-day horizon each launch; null re-scans it fully.
     private val sleepScanCheckpoint: SleepScanCheckpointStore? = null,
@@ -751,6 +758,9 @@ class SchedulerEngine(
     private fun noteScreenEdge() {
         // From the platform's own notification thread as well as the engine's: an atomic bump.
         _screenEdges.update { it + 1 }
+        // The phone's sessions are its foreground: what it was unlocked for in other apps is only in its OS record, read
+        // at each lock and unlock. A computer's sessions cover every unlock while the app runs: its launch reads the rest.
+        if (deviceKind == DeviceKind.Phone) recordOsUnlocksLater()
     }
 
     // The break dues the server holds may be stale: the break machine stepped, or its inputs were rebuilt. Published
@@ -1028,6 +1038,7 @@ class SchedulerEngine(
         purgeLegacyAdoptedRows()
         launchActiveSessionTracking()
         refreshDerivedPauses()
+        recordOsUnlocksLater()
         // The manual Sync button is the only path that can pull PEER session rows into the local store (the
         // reconcile's per-row active-session merge); after every reconcile, reload the stored sessions and
         // re-derive the Inactivity bands so the pulled activity shows at once. Fires on every reconcile
@@ -2279,7 +2290,10 @@ class SchedulerEngine(
     private fun localDerivedPauses(since: Long, until: Long): List<TaskTimeRange> {
         val records = activeSessionStore?.loadActiveSessions() ?: return emptyList()
         _activeSessions.value = records
-        return SchedulerDomain.derivePauses(records.map { TaskTimeRange(it.startMillis, it.endMillis) }, since, until)
+        // This device's own rows count for the account signed in only where it was associated with it.
+        val log = runCatching { accountLogStore?.loadDeviceAccountLog() }.getOrNull().orEmpty()
+        val counted = org.example.project.scheduler.domain.DeviceAssociation.rowsForAccount(records, activeSessionDeviceId, log, log.lastOrNull()?.accountId)
+        return SchedulerDomain.derivePauses(counted.map { TaskTimeRange(it.startMillis, it.endMillis) }, since, until)
     }
 
     /**
@@ -4205,6 +4219,61 @@ class SchedulerEngine(
     // rather than re-reading the full 3-day horizon on every launch, and records the current time as the new
     // checkpoint afterward (see [SchedulerDomain.sleepScanFloor]). The floor still clamps the first run / a long
     // gap offline to 3 days.
+    /** How far this process has read the OS record of locks and unlocks ([recordOsUnlocks]); null before the first read. */
+    private var osUnlocksReadThrough: Long? = null
+
+    /** One read of the OS record at a time: a lock and an unlock a second apart ask once. */
+    private val osUnlockReading = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * `docs/scheduler/scheduler_requirements.md` (2026-12-19): *"If the app looks at the records of locks and unlocks of
+     * the device, and for each period no device associated with the account at that time was unlocked, there is a no
+     * "exhausting the eyes" period."* The stretches the OS recorded this device unlocked since the last read (the first
+     * read reaches back over the derive's horizon) are kept as its activity rows, under
+     * [org.example.project.scheduler.domain.DeviceAssociation.osUnlockDeviceId], beside its app sessions: they ride the
+     * next reconcile to the account it was associated with then, and the account's pauses are derived again here.
+     * Nothing is recorded where the OS cannot tell (`null`) or does not answer within [CATCH_UP_LOCK_QUERY_MILLIS].
+     */
+    private fun recordOsUnlocksLater() {
+        if (!recordOsUnlocks || activeSessionStore == null) return
+        scope.launch { recordOsUnlocksNow() }
+    }
+
+    /** [recordOsUnlocksLater], awaited: for a test. */
+    internal suspend fun recordOsUnlocksForTest() = recordOsUnlocksNow()
+
+    private suspend fun recordOsUnlocksNow() {
+        if (!recordOsUnlocks) return
+        val store = activeSessionStore ?: return
+        run {
+            val recorded = osUnlockReading.withLock {
+                val now = clock.nowMillis()
+                val osId = org.example.project.scheduler.domain.DeviceAssociation.osUnlockDeviceId(activeSessionDeviceId)
+                val existing = withContext(Dispatchers.Default) {
+                    runCatching { store.loadActiveSessions() }.getOrDefault(emptyList()).filter { it.deviceId == osId }
+                }
+                val floor = now - PAUSE_DERIVE_HORIZON_MILLIS
+                val since = maxOf(floor, osUnlocksReadThrough ?: existing.maxOfOrNull { it.endMillis } ?: floor)
+                if (since >= now) return@withLock false
+                val query = scope.async(Dispatchers.Default) { runCatching { lockedIntervalsQuery(since, now) }.getOrNull() }
+                val locked = withTimeoutOrNull(CATCH_UP_LOCK_QUERY_MILLIS) { query.await() } ?: return@withLock false
+                osUnlocksReadThrough = now
+                val stretches = org.example.project.scheduler.domain.DeviceAssociation.unlockedStretches(locked, since, now)
+                if (stretches.isEmpty()) return@withLock false
+                // A stretch that goes on from the last one read lengthens that row (the same key) rather than adding one.
+                val rows = stretches.map { r ->
+                    val before = existing.firstOrNull { it.startMillis <= r.startEpochMillis && r.startEpochMillis <= it.endMillis }
+                    if (before != null) before.copy(endMillis = maxOf(before.endMillis, r.endEpochMillis), updatedAtMillis = now)
+                    else ActiveSessionRecord(osId, r.startEpochMillis, r.endEpochMillis, now, sessionKind)
+                }
+                withContext(Dispatchers.Default) { runCatching { store.saveActiveSessions(rows) } }
+                Diagnostics.log("OS record of locks read from ${Diagnostics.formatInstant(since)}: unlocked over ${Diagnostics.formatRanges(stretches)}")
+                true
+            }
+            if (recorded) refreshDerivedPausesNow()
+        }
+    }
+
     private fun backfillSleepGaps() {
         val store = sleepGapStore ?: return
         scope.launch {

@@ -100,6 +100,9 @@ object SchedulerHolder {
                 lastActionBetween = { from, until -> org.example.project.scheduler.platform.lastUserActionMillis(from, until) },
                 frozenBreakStore = store as? org.example.project.scheduler.persistence.FrozenScreenBreakStore,
                 activeSessionStore = store as? ActiveSessionStore,
+                // The OS record of locks and unlocks counts as activity of the account the device was associated with then.
+                recordOsUnlocks = true,
+                accountLogStore = store as? org.example.project.scheduler.persistence.DeviceAccountLogStore,
                 pauseCue = vm.pauseCue,
                 // `docs/invariants/scheduler.md` § *One device plans*: the account's broadcast channel.
                 schedulerPeers = vm.schedulerPeers,

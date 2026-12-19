@@ -24,10 +24,12 @@ class SqlDelightSchedulerStore(
     private val database: SchedulerDatabase,
     /** The driver [database] runs on, for [usedBytes]; null where the caller did not hand it in (nothing is measured). */
     private val driver: app.cash.sqldelight.db.SqlDriver? = null,
+    /** The wall clock an account change is logged at ([DeviceAccountLogStore]). */
+    private val wallClockMillis: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
 ) :
     SchedulerStore, SyncMetaStore, WindowPlacementStore, DeviceSleepGapStore, ActiveSessionStore,
     SleepScanCheckpointStore, DeclaredAwayStore, NetworkModeStore, ServerChoiceStore, FrozenScreenBreakStore, ClaudeLogStore,
-    DeviceUsageStore {
+    DeviceUsageStore, DeviceAccountLogStore {
     private val queries = database.schedulerQueries
 
     override fun usedBytes(): Long? = driver?.let(::sqliteLiveBytes)
@@ -263,6 +265,13 @@ class SqlDelightSchedulerStore(
                 user_id = meta.userId,
                 email = meta.email,
             )
+            // The device is now logged to another account: from now on its unlocks count for that one. The first entry
+            // also covers everything before it, so a device's first account has its whole past.
+            val account = meta.userId
+            if (account != null && queries.selectDeviceAccountLog().executeAsList().lastOrNull()?.account_id != account) {
+                val first = queries.selectDeviceAccountLog().executeAsList().isEmpty()
+                queries.insertDeviceAccountLog(if (first) 0L else wallClockMillis(), account)
+            }
             if (meta.userId != null && meta.userId == previousAccount) {
                 queries.upsertAccountSync(
                     account_id = meta.userId,
@@ -276,6 +285,9 @@ class SqlDelightSchedulerStore(
             }
         }
     }
+
+    override fun loadDeviceAccountLog(): List<DeviceAccountEntry> =
+        queries.selectDeviceAccountLog().executeAsList().map { DeviceAccountEntry(it.since_ms, it.account_id) }
 
     override fun saveRowEditedAt(meta: SyncMeta) {
         val account = meta.userId ?: return

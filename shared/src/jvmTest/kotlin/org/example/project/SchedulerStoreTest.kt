@@ -2046,6 +2046,44 @@ class SchedulerStoreTest {
         }
     }
 
+    /**
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the previous schema (v22 — no account
+     * log) must still load, with 22.sqm adding `device_account_log` seeded with the account signed in (its whole past,
+     * which is all this device can still tell); a switch after the upgrade is logged at the store's clock.
+     */
+    @Test
+    fun upgrades_pre_account_log_v22_db_and_seeds_the_account_signed_in() {
+        val dbFile = File.createTempFile("scheduler-v22", ".db").also { it.delete() }
+        try {
+            val url = "jdbc:sqlite:${dbFile.absolutePath}"
+            val current = JdbcSqliteDriver(url, Properties(), SchedulerDatabase.Schema)
+            current.execute(null, "INSERT INTO sync_meta(id, device_id, user_id) VALUES (0, 'dev-1', 'user-1')", 0)
+            current.execute(null, "DROP TABLE device_account_log", 0)
+            current.execute(null, "PRAGMA user_version = 22", 0)
+            current.close()
+
+            val driver = JdbcSqliteDriver(url, Properties(), SchedulerDatabase.Schema)
+            val store = SqlDelightSchedulerStore(SchedulerDatabase(driver), wallClockMillis = { 5_000L })
+            assertEquals(
+                listOf(org.example.project.scheduler.persistence.DeviceAccountEntry(0, "user-1")),
+                store.loadDeviceAccountLog(),
+                "the account signed in has the whole past",
+            )
+            val meta = store.loadSyncMeta()!!
+            store.saveSyncMeta(meta.copy(lastKnownRevision = 3))
+            assertEquals(1, store.loadDeviceAccountLog().size, "a save in the same account logs nothing")
+            store.saveSyncMeta(meta.copy(userId = "user-2"))
+            assertEquals(
+                org.example.project.scheduler.persistence.DeviceAccountEntry(5_000L, "user-2"),
+                store.loadDeviceAccountLog().last(),
+                "a switch is logged when it happens",
+            )
+            driver.close()
+        } finally {
+            dbFile.delete()
+        }
+    }
+
     @Test
     fun file_backed_db_persists_across_reopen() {
         val dbFile = File.createTempFile("scheduler-test", ".db").also { it.delete() }

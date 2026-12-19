@@ -45,4 +45,13 @@ interface ActiveSessionStore {
      * [org.example.project.scheduler.engine.SchedulerEngine.REMOTE_ACTIVITY_DEVICE_ID]).
      */
     fun deleteActiveSessionsForDevice(deviceId: String)
+
+    /**
+     * Deletes every row but [deviceId]'s own (its app sessions and the unlocks its OS recorded): the peers' rows of the
+     * account it pulled them for, before a first pull for an account lands. Default: one delete per peer device.
+     */
+    fun deleteActiveSessionsExceptDevice(deviceId: String) {
+        val own = setOf(deviceId, org.example.project.scheduler.domain.DeviceAssociation.osUnlockDeviceId(deviceId))
+        loadActiveSessions().map { it.deviceId }.toSet().filter { it !in own }.forEach(::deleteActiveSessionsForDevice)
+    }
 }

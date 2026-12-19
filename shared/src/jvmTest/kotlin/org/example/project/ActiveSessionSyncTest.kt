@@ -70,6 +70,8 @@ class ActiveSessionSyncTest {
         var logoutAtMillis: Long? = null,
     ) {
         val pushedDeviceIds = mutableListOf<String>()
+        /** Each pushed row as `device:start-end`. */
+        val pushedRows = mutableListOf<String>()
         var sessionRequests = 0
         /** The filters of each session read, in order. */
         val sessionReads = mutableListOf<Map<String, String>>()
@@ -114,6 +116,10 @@ class ActiveSessionSyncTest {
                         server.sessionRequests++
                         json.parseToJsonElement(body).jsonArray.forEach {
                             server.pushedDeviceIds.add(it.jsonObject["device_id"]!!.jsonPrimitive.content)
+                            server.pushedRows.add(
+                                "${it.jsonObject["device_id"]!!.jsonPrimitive.content}:" +
+                                    "${it.jsonObject["start_ms"]!!.jsonPrimitive.content}-${it.jsonObject["end_ms"]!!.jsonPrimitive.content}",
+                            )
                         }
                         respond("", HttpStatusCode.Created, jsonHeader)
                     }
@@ -162,6 +168,70 @@ class ActiveSessionSyncTest {
         assertEquals("phone", peer.kind, "the pulled peer row carries its device kind for the bubble label")
         // The server's echo of our own row must not clobber the fresher local one.
         assertEquals(30L, store.rows["self" to 10L]!!.endMillis)
+    }
+
+    /** A meta store that also keeps the device's account log, as the SQLite store does. */
+    private class LoggedMetaStore(
+        private var meta: SyncMeta?,
+        private val log: List<org.example.project.scheduler.persistence.DeviceAccountEntry>,
+    ) : SyncMetaStore, org.example.project.scheduler.persistence.DeviceAccountLogStore {
+        override fun loadSyncMeta(): SyncMeta? = meta
+
+        override fun saveSyncMeta(meta: SyncMeta) {
+            this.meta = meta
+        }
+
+        override fun loadDeviceAccountLog() = log
+    }
+
+    @Test
+    fun own_rows_go_only_to_the_account_the_device_was_associated_with() = runTest {
+        // docs/scheduler/scheduler_requirements.md (2026-12-19): a device is associated with the account at t if the next
+        // account it is logged to after t is that one. This device was in user-0 until 1000, then in user-1 (the sign-in).
+        val server = FakeServer()
+        val store = FakeSessionStore()
+        store.saveActiveSessions(
+            listOf(
+                ActiveSessionRecord("self", 100, 200, 200, "desktop"),
+                ActiveSessionRecord("self", 900, 1_100, 1_100, "desktop"),
+                ActiveSessionRecord("self/os", 1_200, 1_300, 1_300, "desktop"),
+            ),
+        )
+        val log = listOf(
+            org.example.project.scheduler.persistence.DeviceAccountEntry(0, "user-0"),
+            org.example.project.scheduler.persistence.DeviceAccountEntry(1_000, "user-1"),
+        )
+        val sync = SchedulerSyncEngine(harness(server), LoggedMetaStore(SyncMeta(deviceId = "self"), log), json, activeSessionStore = store)
+            .apply { bind({ snap() }, {}) }
+        sync.signIn("a@b.c", "pw")
+        sync.reconcile()
+        assertEquals(
+            setOf("self:1000-1100", "self/os:1200-1300"),
+            server.pushedRows.toSet(),
+            "what it did under user-0 stays out of user-1; a session across the switch is cut there; the OS record goes too",
+        )
+    }
+
+    @Test
+    fun a_first_pull_for_an_account_drops_the_peers_another_account_left() = runTest {
+        val server = FakeServer(sessionRowsJson = """[{"device_id":"peer","start_ms":100,"end_ms":200,"updated_at":250,"kind":"phone","revision":3}]""")
+        val store = FakeSessionStore()
+        store.saveActiveSessions(
+            listOf(
+                ActiveSessionRecord("other-account-peer", 10, 20, 20, "phone"),
+                ActiveSessionRecord("self", 10, 30, 35, "desktop"),
+                ActiveSessionRecord("self/os", 40, 50, 50, "desktop"),
+            ),
+        )
+        val sync = SchedulerSyncEngine(harness(server), FakeMetaStore(SyncMeta(deviceId = "self")), json, activeSessionStore = store)
+            .apply { bind({ snap() }, {}) }
+        sync.signIn("a@b.c", "pw")
+        sync.reconcile()
+        assertEquals(
+            setOf("peer", "self", "self/os"),
+            store.rows.keys.map { it.first }.toSet(),
+            "a peer of the account pulled before is not a device of this one; this device's own rows stay",
+        )
     }
 
     @Test

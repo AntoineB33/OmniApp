@@ -190,6 +190,16 @@ CREATE TABLE sleep_scan_checkpoint (
     scanned_through INTEGER NOT NULL
 );
 
+-- docs/scheduler/scheduler_requirements.md: "A device is associated with the account at t if there exist t_a such that
+-- the device was logged to the account at t_a > t and there is no t_b such that the device was logged to another
+-- account at t_b and t < t_b < t_a." DEVICE-level, LOCAL-ONLY: from `since_ms` on, this device was logged to
+-- `account_id` (the app is always in an account, a guest included), until the next row. The first row's account
+-- also covers everything before it. Added in migration 22.sqm, seeded there with the account signed in.
+CREATE TABLE device_account_log (
+    since_ms INTEGER NOT NULL PRIMARY KEY,
+    account_id TEXT NOT NULL
+);
+
 -- Working offline (docs/invariants/sync-and-accounts.md): the user's choice to cut this DEVICE off the server.
 -- LOCAL-ONLY, device-level, one row (id always 0), separate from sync_meta for the same reason as
 -- sleep_scan_checkpoint. No row = never chosen. Added in migration 13.sqm.
@@ -375,6 +385,12 @@ SELECT scanned_through FROM sleep_scan_checkpoint WHERE id = 0;
 
 upsertSleepScanCheckpoint:
 INSERT OR REPLACE INTO sleep_scan_checkpoint(id, scanned_through) VALUES (0, ?);
+
+selectDeviceAccountLog:
+SELECT since_ms, account_id FROM device_account_log ORDER BY since_ms;
+
+insertDeviceAccountLog:
+INSERT OR REPLACE INTO device_account_log(since_ms, account_id) VALUES (?, ?);
 
 selectNetworkMode:
 SELECT offline FROM network_mode WHERE id = 0;

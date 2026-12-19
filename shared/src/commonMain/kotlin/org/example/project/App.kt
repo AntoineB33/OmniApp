@@ -1294,6 +1294,9 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     declaredAwayStore = store as? DeclaredAwayStore,
                     frozenBreakStore = store as? org.example.project.scheduler.persistence.FrozenScreenBreakStore,
                     activeSessionStore = store as? ActiveSessionStore,
+                    // The OS record of locks and unlocks counts as activity of the account the device was associated with then.
+                    recordOsUnlocks = true,
+                    accountLogStore = store as? org.example.project.scheduler.persistence.DeviceAccountLogStore,
                     pauseCue = vm.pauseCue,
                     // `docs/invariants/scheduler.md` § *One device plans*: the account's broadcast channel.
                     schedulerPeers = vm.schedulerPeers,
@@ -4327,8 +4330,8 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         .minOfOrNull { it.startEpochMillis },
                     displayState.tasks.values.flatMap { it.record }.minOfOrNull { it.startEpochMillis },
                 ).minOrNull()
-            // This device's own lock history, once it was read. It is SHOWN (the devices' layers) and cuts nothing: no rule
-            // reads it (`default_scheduler_rules.md`).
+            // This device's own lock history, once it was read, as the devices' layers show it. The rules read it through
+            // the account's activity rows instead (`SchedulerEngine.recordOsUnlocksNow`, the pauses derived from them).
             val ownScannedLocked = lockedIntervals?.takeIf { lockHistoryScanned }
             val ownIsComputer = ownLayer == SchedulerDomain.ActivityLayer.NoComputerUnlocked
             // Where this device's OS log KNOWS it was unlocked — known only once the history was read; a peer's

@@ -1,0 +1,114 @@
+package org.example.project.scheduler.domain
+
+import org.example.project.scheduler.model.TaskTimeRange
+import org.example.project.scheduler.persistence.ActiveSessionRecord
+import org.example.project.scheduler.persistence.DeviceAccountEntry
+import org.example.project.scheduler.platform.DeviceSleepGap
+
+/**
+ * **Which device counts for which account, and when** (`docs/scheduler/scheduler_requirements.md`, 2026-12-19):
+ *
+ * > If the app looks at the records of locks and unlocks of the device, and for each period no device associated with
+ * > the account at that time was unlocked, there is a no "exhausting the eyes" period.
+ * > A device is associated with the account at t if there exist $t_a$ such that the device was logged to the account at
+ * > $t_a > t$ and there is no $t_b$ such that the device was logged to another account at $t_b$ and $t < t_b < t_a$.
+ *
+ * The app is always in an account (a guest is one), so the first account a device is logged to after `t` is the one it
+ * is logged to at `t` — or, before the device's first account, that first account. The device's activity rows (its
+ * app sessions and the unlocked stretches its OS recorded, [osUnlockDeviceId]) are pushed to an account only where the
+ * device was associated with it ([ownRowsFor]); the account's pauses are the complement of what its devices pushed.
+ */
+object DeviceAssociation {
+
+    /**
+     * The device id the stretches this device's OS recorded as unlocked are kept under: beside its app sessions, never
+     * mixed with them — the app's own rows also say when the app ran (the line's walk over a stretch it did not run in
+     * reads them), which an OS record does not.
+     */
+    fun osUnlockDeviceId(deviceId: String): String = deviceId + OS_UNLOCK_SUFFIX
+
+    /** The device a row of [deviceId] belongs to: an OS record's is the device that recorded it. */
+    fun deviceOf(deviceId: String): String = deviceId.removeSuffix(OS_UNLOCK_SUFFIX)
+
+    private const val OS_UNLOCK_SUFFIX = "/os"
+
+    /**
+     * Where this device was associated with [accountId], as half-open stretches; the first and last are open
+     * (`Long.MIN_VALUE`, `Long.MAX_VALUE`). An empty [log] (a store that keeps none) is the account signed in now over the
+     * whole time.
+     */
+    fun associatedStretches(log: List<DeviceAccountEntry>, accountId: String): List<TaskTimeRange> {
+        if (log.isEmpty()) return listOf(TaskTimeRange(Long.MIN_VALUE, Long.MAX_VALUE))
+        val sorted = log.sortedBy { it.sinceMillis }
+        val out = ArrayList<TaskTimeRange>()
+        for ((i, e) in sorted.withIndex()) {
+            if (e.accountId != accountId) continue
+            val from = if (i == 0) Long.MIN_VALUE else e.sinceMillis
+            val to = sorted.getOrNull(i + 1)?.sinceMillis ?: Long.MAX_VALUE
+            if (to <= from) continue
+            val last = out.lastOrNull()
+            if (last != null && last.endEpochMillis == from) out[out.size - 1] = TaskTimeRange(last.startEpochMillis, to)
+            else out += TaskTimeRange(from, to)
+        }
+        return out
+    }
+
+    /**
+     * This device's rows ([deviceId]'s app sessions and its OS records) as far as they fall where it was associated with
+     * [accountId]: a row inside such a stretch as it is, one across its edge cut there. Peers' rows are left out.
+     */
+    fun ownRowsFor(
+        records: List<ActiveSessionRecord>,
+        deviceId: String,
+        log: List<DeviceAccountEntry>,
+        accountId: String,
+    ): List<ActiveSessionRecord> {
+        val stretches = associatedStretches(log, accountId)
+        val os = osUnlockDeviceId(deviceId)
+        return records.filter { it.deviceId == deviceId || it.deviceId == os }.flatMap { r ->
+            stretches.mapNotNull { s ->
+                val a = maxOf(r.startMillis, s.startEpochMillis)
+                val b = minOf(r.endMillis, s.endEpochMillis)
+                when {
+                    b < a || (b == a && r.endMillis > r.startMillis) -> null
+                    a == r.startMillis && b == r.endMillis -> r
+                    else -> r.copy(startMillis = a, endMillis = b)
+                }
+            }
+        }
+    }
+
+    /**
+     * The rows the account's pauses are derived from on this device: this device's own as far as it was associated with
+     * [accountId] ([ownRowsFor]), and every peer's row the account's reconcile pulled.
+     */
+    fun rowsForAccount(
+        records: List<ActiveSessionRecord>,
+        deviceId: String,
+        log: List<DeviceAccountEntry>,
+        accountId: String?,
+    ): List<ActiveSessionRecord> {
+        if (accountId == null) return records
+        val os = osUnlockDeviceId(deviceId)
+        return records.filter { it.deviceId != deviceId && it.deviceId != os } + ownRowsFor(records, deviceId, log, accountId)
+    }
+
+    /**
+     * The stretches of `[sinceMillis, untilMillis)` the OS recorded this device unlocked: the complement of [locked]
+     * (`deviceLockedIntervals`, whose null — the platform cannot tell — the caller keeps as "nothing recorded").
+     */
+    fun unlockedStretches(locked: List<DeviceSleepGap>, sinceMillis: Long, untilMillis: Long): List<TaskTimeRange> {
+        if (untilMillis <= sinceMillis) return emptyList()
+        val out = ArrayList<TaskTimeRange>()
+        var at = sinceMillis
+        for (l in locked.sortedBy { it.startMillis }) {
+            val a = maxOf(l.startMillis, sinceMillis)
+            val b = minOf(l.endMillis, untilMillis)
+            if (b <= a) continue
+            if (a > at) out += TaskTimeRange(at, a)
+            at = maxOf(at, b)
+        }
+        if (at < untilMillis) out += TaskTimeRange(at, untilMillis)
+        return out
+    }
+}
