@@ -15,6 +15,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import kotlin.test.Test
+import kotlinx.coroutines.asCoroutineDispatcher
+import javax.swing.SwingUtilities
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.example.project.onEdt
@@ -137,6 +139,23 @@ class GeneralMdOnTheAppTest {
         return problems
     }
 
+    /**
+     * The real app, composed headless, its effects dispatched as the deployed window dispatches them: queued on the AWT
+     * event thread ([eventThread], as `Dispatchers.Swing` does), never run where they are launched. `ImageComposeScene`'s
+     * default, `Dispatchers.Unconfined`, started a `LaunchedEffect` inside a frame's apply step: `SearchWindow`'s
+     * `scrollToItem(0)` (a new row on top of a list read at its top) measured a lazy list whose items were recomposed
+     * but not yet applied, *"pending composition has not been applied"* (2026-12-19, in the full suite only, where a
+     * row arrived mid-walk). The broken composition opened no window ("two windows showing rows of the same ids at
+     * once"), and its uncaught error failed the next `runTest` of the JVM (`DeviceWindowsSyncTest`:
+     * `UncaughtExceptionsBeforeTest`). Unconfined, a coroutine resumed after a `delay` also ran scene code on
+     * `DefaultExecutor` beside the event thread, and their locks crossed (the hang of the same day).
+     */
+    private val eventThread = java.util.concurrent.Executor { SwingUtilities.invokeLater(it) }.asCoroutineDispatcher()
+
+    private fun appScene() = onEdt {
+        ImageComposeScene(width, height, density = Density(1f), coroutineContext = eventThread) { org.example.project.App(store = null) }
+    }
+
     private val MENU_TOGGLE = setOf("«", "»")
 
     private fun Rect.overlaps(o: Rect) = minOf(right, o.right) - maxOf(left, o.left) > 0.5f && minOf(bottom, o.bottom) - maxOf(top, o.top) > 0.5f
@@ -198,7 +217,7 @@ class GeneralMdOnTheAppTest {
 
     @Test
     fun the_app_as_drawn_keeps_docs_general_md() {
-        val scene = onEdt { ImageComposeScene(width, height, density = Density(1f)) { org.example.project.App(store = null) } }
+        val scene = appScene()
         val problems = ArrayList<String>()
         val walked = ArrayList<String>()
         try {
@@ -269,7 +288,7 @@ class GeneralMdOnTheAppTest {
      */
     @Test
     fun the_app_s_menu_tray_and_windows_keep_docs_general_md() {
-        val scene = onEdt { ImageComposeScene(width, height, density = Density(1f)) { org.example.project.App(store = null) } }
+        val scene = appScene()
         try {
             scene.settle(60)
             fun menu() = scene.nodes().filter { (l, n) -> l == 0 && n.config.contains(GeneralMdMarks.SearchWindow) && n.boundsInWindow.left < 4f && n.boundsInWindow.height > 200f }
