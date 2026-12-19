@@ -267,12 +267,12 @@ The full decision records are in `docs/adr/` (indexed by `docs/adr/README.md`); 
 | MVI with one immutable state object; delta-based multi-pointer history | §1, §5, and `docs/PRD_TaskScheduler.md` §6 |
 | Scheduling on a rule change rather than on the clock, and why its two former exceptions were removed | §3, §3.1, `docs/adr/0008-task-trees-and-timeline.md` |
 | The score-based scheduler and its rejected predecessors (the proportional-share walk, debt-with-a-bound, EDF) | §3, `docs/scheduler_score.md`, `docs/adr/0001-scheduler-model.md` |
-| Persist/sync only what cannot be recomputed | §4, §8.1, `AGENTS.md` ("State: authoritative vs. derived") and `docs/adr/0007-accounts-and-persistence.md` |
+| Persist/sync only what cannot be recomputed | §4, §8.1, `docs/invariants/persistence.md` (§ *State: authoritative, derived, local-only*) and `docs/adr/0007-accounts-and-persistence.md` |
 | Sync by rows with a three-way merge, and the server-quota budget | §8.1, `docs/adr/0005-sync-and-merge.md`, `docs/adr/0016-sync-by-rows-and-the-server-quota.md` |
 | One device plans for the account | `docs/adr/0015-one-device-plans.md` |
 | A pg_cron heartbeat instead of Realtime presence or an external worker; two Edge Functions instead of one | §8 (with the history of what was removed and why) |
 | Local OS alarms vs. a server push for the pause cue | §9 |
 | Debug tooling that drives production code paths only | §7 |
-| Old on-disk shapes must be healed on load, not surfaced as anomalies | §4 and `AGENTS.md` ("Persisted-DB compatibility") |
+| Old on-disk shapes must be healed on load, not surfaced as anomalies | §4 and `docs/invariants/persistence.md` (§ *Persisted-DB compatibility*) |
 
 **Keeping this file honest.** `AGENTS.md` (global) and `docs/invariants/` (per subsystem) are the fast-moving record of *invariants*; `docs/adr/` holds the reasoning and the regressions that produced them, and `CHANGELOG.md` the dated log (migration numbers included). It is normal for all three to be ahead of this file. This file is the stable one: it should change when a *component boundary, a data flow, an external dependency or a rationale* changes, and a change that makes any statement here wrong is not finished until the statement is fixed. The details that belong in `AGENTS.md` / `docs/adr/` / `CHANGELOG.md` (exact constants, individual test names, migration numbers) are cited here only where they identify the mechanism, so that this document can stay readable end to end by someone who has not read the source.

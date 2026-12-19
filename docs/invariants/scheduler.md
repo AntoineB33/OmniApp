@@ -1,7 +1,7 @@
 # Scheduler
 
 Active invariants. Reasoning and post-mortems: `docs/adr/`. Dated log: `CHANGELOG.md`.
-Global rules that always apply: `CLAUDE.md`.
+Global rules that always apply: `AGENTS.md`.
 The requirements are `docs/scheduler/scheduler_requirements.md` (user-owned — never edit it); the score its two optimization
 criteria are measured by is defined in `docs/scheduler_score.md`.
 

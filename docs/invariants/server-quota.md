@@ -1,7 +1,7 @@
 # Server quota: what the app may cost Supabase
 
 Active invariants. Reasoning and post-mortems: `docs/adr/` (ADR 0016). Dated log: `CHANGELOG.md`.
-Global rules that always apply: `CLAUDE.md`.
+Global rules that always apply: `AGENTS.md`.
 
 ---
 

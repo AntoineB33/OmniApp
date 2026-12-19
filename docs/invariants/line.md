@@ -1,7 +1,7 @@
 # The line: edits, reversal, rule adaptation
 
 Active invariants. Reasoning and post-mortems: `docs/adr/0018-the-line-is-the-reduction-of-its-edits.md`. Dated log:
-`CHANGELOG.md`. Global rules that always apply: `CLAUDE.md`.
+`CHANGELOG.md`. Global rules that always apply: `AGENTS.md`.
 
 ---
 

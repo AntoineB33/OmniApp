@@ -1,13 +1,22 @@
 # Persistence: history units and the store
 
 Active invariants. Reasoning and post-mortems: `docs/adr/`. Dated log: `CHANGELOG.md`.
-Global rules that always apply: `CLAUDE.md`.
+Global rules that always apply: `AGENTS.md`.
 
 ---
 
+### Persisted-DB compatibility
+
+Moved here from `AGENTS.md` 2026-12-19 (code comments cite it as `CLAUDE.md` § *Persisted-DB compatibility*).
+
+- Any change to `SchedulerState` / `SchedulerStateCodec` / the `Persisted*` types, or to reducer logic that writes state, **must come with a test** that loads a payload written by the *previous* shape and asserts it still loads correctly or is migrated on load.
+- New field on a `Persisted*` type ⇒ give it a default, and extend a decode test with a payload lacking it.
+- `decode` must **heal** states an older build wrote that current invariants forbid — not surface them as anomalies.
+- Same for the SQLite schema (`Scheduler.sq` + a new `N.sqm`): reproduce the previous on-disk shape in a test and assert the upgrade keeps the data.
+
 ### State: authoritative, derived, local-only
 
-The rule is in `CLAUDE.md` § *State: authoritative vs. derived*; this is the whole of the classification. A new field of the state is classified here in the change that adds it. → ADR 0007.
+**Persist and sync only state that cannot be recomputed from other persisted data.** Before persisting or syncing a field, ask whether it can be re-derived; if so, recompute it. Derived state is stripped from the wire, and an engine tick that *only* re-derives something never marks the state dirty or triggers a sync push. Local-only view state is persisted locally and never synced. (Moved here from `AGENTS.md` 2026-12-19, where code comments cite it as `CLAUDE.md` § *State*.) This is the whole of the classification. A new field of the state is classified here in the change that adds it. → ADR 0007.
 
 | Class | Contents | Rule |
 | --- | --- | --- |

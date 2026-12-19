@@ -1,7 +1,7 @@
 # Task tree, colours, clipboard and projections
 
 Active invariants. Reasoning and post-mortems: `docs/adr/`. Dated log: `CHANGELOG.md`.
-Global rules that always apply: `CLAUDE.md`.
+Global rules that always apply: `AGENTS.md`.
 
 ---
 
