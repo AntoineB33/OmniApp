@@ -95,7 +95,7 @@ class TaskSchedulerViewModel(
      * PRD §6/§9: the History window's [org.example.project.scheduler.state.HistorySource.SchedulerEngine]
      * rows — one per run of the scheduler this session, newest last, carrying the set of rules the run read.
      *
-     * **RAM-only and never persisted** (CLAUDE.md authoritative-vs-derived): the rules are a function of the
+     * **RAM-only and never persisted** (docs/invariants/persistence.md authoritative-vs-derived): the rules are a function of the
      * state, so storing them would persist something re-derivable — and a rolling tail of one line per
      * schedulable task would put hundreds of KB of text on the save path ADR 0007 exists to keep short. It
      * is capped at [SchedulerRunEntry.MAX_ENTRIES] and starts empty on every launch, exactly like the
@@ -123,7 +123,7 @@ class TaskSchedulerViewModel(
      * its activity heartbeat (~10 s while active), and a phone registers its FCM/APNs token + claims the
      * account's last phone so the Edge push can reach it. Null when sync is disabled. (The old
      * presence/sleep-gap/derived-pause channels and the Realtime-presence listener are gone — the server's
-     * `tick_pause_cues()` cron reads the `device_heartbeat` table; see CLAUDE.md.)
+     * `tick_pause_cues()` cron reads the `device_heartbeat` table; see docs/invariants/pause-cue.md.)
      */
     val pauseCue: PauseCueGateway? get() = syncEngine
 
@@ -143,7 +143,7 @@ class TaskSchedulerViewModel(
     // a user edit followed within the debounce by an engine tick still pushes (the tick can't cancel its push).
     private var syncPending = false
 
-    // CLAUDE.md reconstructibility rule: the authoritative projection ([SchedulerStateCodec.syncFingerprint])
+    // docs/invariants/persistence.md reconstructibility rule: the authoritative projection ([SchedulerStateCodec.syncFingerprint])
     // last flagged for a server push. A state change whose fingerprint equals this carries no new
     // authoritative data — an engine-tick reschedule that only re-derived the auto/side/sleep panels — so it
     // must NOT mark state dirty or push (the "known deviation": an idle session was syncing once per tick).
@@ -216,7 +216,7 @@ class TaskSchedulerViewModel(
             // The PUSHED payload is the authoritative projection ([SchedulerStateCodec.syncFingerprint]),
             // not the full local snapshot: the regenerated auto/side/sleep panels and the per-device view
             // state are recomputed/kept locally by every device, so shipping them would only spend
-            // bandwidth on data the puller discards or re-derives (CLAUDE.md reconstructibility rule).
+            // bandwidth on data the puller discards or re-derives (docs/invariants/persistence.md reconstructibility rule).
             engine.bind(
                 localSnapshot = { SchedulerStateCodec.syncFingerprint(_state.value) },
                 applyRemote = { snapshot -> applyRemoteSnapshot(snapshot) },
@@ -395,7 +395,7 @@ class TaskSchedulerViewModel(
      * Retries are counted (`reduce.contended` in the perf overlay) rather than bounded: a bound would have to
      * choose between dropping the intent and clobbering the winner, and both are wrong. If that counter is
      * ever more than a trickle, the re-plan is being asked for far too often — which is a rule-change problem
-     * upstream (CLAUDE.md: *time passing must never re-plan*), not something to fix here.
+     * upstream (docs/invariants/scheduler.md: *time passing must never re-plan*), not something to fix here.
      */
     fun dispatch(intent: SchedulerIntent) {
         // R114: while a calculation is held behind the display ([holdDisplay]), an intent waits for it, and is reduced
@@ -465,7 +465,7 @@ class TaskSchedulerViewModel(
     }
 
     /**
-     * CLAUDE.md reconstructibility rule: the schedule-advance intents only re-derive state that another device
+     * docs/invariants/persistence.md reconstructibility rule: the schedule-advance intents only re-derive state that another device
      * recomputes by advancing its own now-line over the synced task tree — the auto/side/sleep panels AND the
      * completed-work **records** [org.example.project.scheduler.state.SchedulerReducer] banks as auto panels
      * elapse (`AdvanceSchedule`/`RefreshSchedule`). None of
@@ -516,7 +516,7 @@ class TaskSchedulerViewModel(
      * Schedules a debounced persist of the current state, replacing any pending one.
      *
      * The local SQLite write always runs (it is the source of truth and cheap on the debounce). The *server*
-     * push, however, is gated on an authoritative change (reconstructibility rule — see CLAUDE.md): a state
+     * push, however, is gated on an authoritative change (reconstructibility rule — see docs/invariants/persistence.md): a state
      * change that only re-derived the auto/side/sleep panels (an engine-tick reschedule — a pure function of
      * `now` + the tree + sleep/side config) leaves [SchedulerStateCodec.syncFingerprint] unchanged and so
      * neither marks the state dirty nor pushes. Only authoritative changes (tree edits, MANUAL record edits,
@@ -815,7 +815,7 @@ class TaskSchedulerViewModel(
             (SchedulerStateCodec.decodeSnapshot(snapshot) ?: return)
                 // The account's rows carry no history: it syncs unit by unit, so this device's own stays as it is.
                 .let { if (snapshot.history.isEmpty()) it.copy(histories = _state.value.histories) else it }
-        // CLAUDE.md reconstructibility rule: the per-device view state (focused window, tree selection,
+        // docs/invariants/persistence.md reconstructibility rule: the per-device view state (focused window, tree selection,
         // calendar display switches, WindowNav/Selection history) is local-only and must never be adopted
         // from another device — carry the current local values across the pull. (syncFingerprint likewise
         // neutralizes them, so pushing them never happens in the first place.)

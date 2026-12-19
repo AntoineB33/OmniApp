@@ -419,7 +419,7 @@ class CalendarPanelOutlineTest {
         s = unpin(s, id)
         assertFalse(s.panels.first { it.id == id }.pinned)
         assertFalse(s.panels.first { it.id == id }.pins.existence)
-        // CLAUDE.md: whatever wants to re-plan belongs in the signature, never in a fresh dispatch site.
+        // docs/invariants/scheduler.md: whatever wants to re-plan belongs in the signature, never in a fresh dispatch site.
         assertTrue(before != SchedulerDomain.schedulingSignature(s), "the rule watcher is what re-plans")
     }
 

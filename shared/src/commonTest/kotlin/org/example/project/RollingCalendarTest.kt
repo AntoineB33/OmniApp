@@ -444,7 +444,7 @@ class RollingCalendarTest {
 
     @Test
     fun the_rows_composed_follow_the_viewport_and_the_zoom_not_the_distance_scrolled() {
-        // CLAUDE.md hot-path rule: what the grid composes must be bounded by the SCREEN. Under the
+        // display hot-path rule (docs/invariants/display-hot-path.md): what the grid composes must be bounded by the SCREEN. Under the
         // `0 <= offset < dayHeight` invariant, covering the viewport needs the days that fit plus one for
         // the partly-scrolled row at the top — and nothing about how far from today the user has scrolled.
         assertEquals(2, rollingRowCount(viewportPx = 600f, dayHeightPx = dayHeight))

@@ -268,7 +268,7 @@ class HistoryChordsByWindowTest {
         }
     }
 
-    // ----- Persistence (CLAUDE.md: persisted-DB compatibility) --------------------------------------
+    // ----- Persistence (docs/invariants/persistence.md: persisted-DB compatibility) --------------------------------------
 
     @Test
     fun the_new_positions_survive_the_codec_and_the_old_shapes_still_decode() {

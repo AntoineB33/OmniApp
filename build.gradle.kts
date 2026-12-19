@@ -41,7 +41,7 @@ allprojects {
 }
 // ---- Test your change (README § Test your change) ----------------------------------------------------------------
 // Four commands, the same on Windows, macOS and Linux, so a change is checked and tried with no script to choose and
-// no setting to know. None of them touches the live release app's data (`~/.omniapp-release`, CLAUDE.md): the
+// no setting to know. None of them touches the live release app's data (`~/.omniapp-release`, AGENTS.md): the
 // desktop and web runs use their own throwaway state, and the phone install is never uninstalled.
 
 val tryGroup = "test your change"

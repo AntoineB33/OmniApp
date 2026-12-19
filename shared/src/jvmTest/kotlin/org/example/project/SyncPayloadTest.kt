@@ -40,7 +40,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * Bandwidth rule (ARCHITECTURE.md §8 / CLAUDE.md reconstructibility): the snapshot that goes **over the
+ * Bandwidth rule (ARCHITECTURE.md §8 / docs/invariants/persistence.md reconstructibility): the snapshot that goes **over the
  * wire** is the authoritative projection — task tree, records, pinned/user panels, reminders, sleep,
  * settings, history — with the regenerated auto/side/sleep panels stripped and the per-device view state
  * neutralized. Every device re-derives/keeps those locally, so pushing them would only spend bandwidth on

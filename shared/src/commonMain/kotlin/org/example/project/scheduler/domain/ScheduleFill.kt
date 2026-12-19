@@ -950,7 +950,7 @@ internal object ScheduleFill {
      * thirty-three hours, and the task was placed at the line instead of not for weeks.
      *
      * [capMillis] is the one approximation that remains, and it is what keeps a pathological tree — a leaf at a
-     * near-zero share has an enormous `tau` — from making a fill cost O(total history) (CLAUDE.md). [floorMillis] is
+     * near-zero share has an enormous `tau` — from making a fill cost O(total history) (docs/invariants/display-hot-path.md). [floorMillis] is
      * what every ordinary account gets, since its `Theta` is hours.
      */
     fun pastLookbackMillis(

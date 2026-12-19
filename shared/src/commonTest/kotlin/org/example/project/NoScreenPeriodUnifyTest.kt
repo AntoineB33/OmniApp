@@ -27,7 +27,7 @@ import org.example.project.ui.overlapLayout
  *
  * Until then the two were FUSED into one period ([SchedulerDomain.unifyNoScreenPeriods]), which lost the period
  * underneath for good. The fusion is still what [SchedulerStateCodec]'s decode heals an older build's overlapping
- * periods with (CLAUDE.md § *Persisted-DB compatibility*); the reducer hides instead
+ * periods with (docs/invariants/persistence.md § *Persisted-DB compatibility*); the reducer hides instead
  * ([org.example.project.scheduler.domain.TimelineLevels]).
  */
 class NoScreenPeriodUnifyTest {

@@ -138,7 +138,7 @@ class TimerEngineTest {
     @Test
     fun a_desktop_rings_a_timer_from_the_now_line_exactly_once() = runTest {
         // The desktop has no OS alarm clock, so the now-line crossing IS the trigger — for a timer exactly as
-        // for an alarm (CLAUDE.md: a pure function of the boundary instants the clock crossed).
+        // for an alarm (docs/invariants/screen-breaks.md: a pure function of the boundary instants the clock crossed).
         val start = at(7, 0)
         val scheduler = testScheduler
         val clock = object : AppClock {

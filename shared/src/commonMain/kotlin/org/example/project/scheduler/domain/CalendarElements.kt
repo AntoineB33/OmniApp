@@ -36,7 +36,7 @@ object CalendarElements {
      * `task` means **a task panel**: a block of work on the timeline. The §13 task window and PRD §17's
      * sleep schedule are not here and must not be — neither is laid by the calendar, both are reached from
      * the menu row that names them, and copying their fields into this window would be a second editor for
-     * an object that already has one (CLAUDE.md § *One rule, one funnel*). A **timer** is not here either:
+     * an object that already has one (AGENTS.md § *One rule, one funnel*). A **timer** is not here either:
      * a timer marker is drawn from a countdown whose remaining time is DERIVED state, so there is no start
      * on it to give.
      */

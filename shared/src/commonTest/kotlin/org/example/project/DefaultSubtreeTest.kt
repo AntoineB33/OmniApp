@@ -1041,7 +1041,7 @@ class DefaultSubtreeTest {
 
     @Test
     fun a_stored_template_row_pointing_at_a_vanished_task_is_healed_on_decode() {
-        // CLAUDE.md: decode heals a state an older build wrote. The previous build persisted exactly this — a
+        // docs/invariants/persistence.md: decode heals a state an older build wrote. The previous build persisted exactly this — a
         // switch-off row whose live task is gone — so the payload is that state, written without the heal.
         var s = SchedulerState.empty()
         val live = firstCell(s)
@@ -1074,7 +1074,7 @@ class DefaultSubtreeTest {
 
     @Test
     fun a_payload_written_before_the_promise_decodes_to_owing_nothing() {
-        // CLAUDE.md persisted-DB compatibility: the previous shape wrote no `pendingDefaultSubtree`, because
+        // docs/invariants/persistence.md persisted-DB compatibility: the previous shape wrote no `pendingDefaultSubtree`, because
         // the build that wrote it grafted the template eagerly. Absent must decode to "owes nothing" — which
         // is exactly right for those tasks: their rows are already there.
         val s = withTemplate(listOf(node("dst/0", "Plan")))
@@ -1122,7 +1122,7 @@ class DefaultSubtreeTest {
 
     @Test
     fun a_pre_1_6_0_template_of_titles_is_migrated_into_the_real_tree() {
-        // CLAUDE.md persisted-DB compatibility: a payload written by the PREVIOUS shape — the template as a
+        // docs/invariants/persistence.md persisted-DB compatibility: a payload written by the PREVIOUS shape — the template as a
         // tree of titles — must still load, migrated. The fixture is that exact shape: an empty account's
         // payload (which carries no template at all) with the old node array spliced in.
         val bare = SchedulerStateCodec.encode(SchedulerState.empty())
@@ -1734,7 +1734,7 @@ class DefaultSubtreeTest {
 
     @Test
     fun a_unit_written_before_the_live_half_existed_still_loads_and_undoes() {
-        // Persisted-DB compatibility (CLAUDE.md): every `defaultSubtree` unit already on disk was written by
+        // Persisted-DB compatibility (docs/invariants/persistence.md): every `defaultSubtree` unit already on disk was written by
         // a build that moved only the template, and says so by carrying no live half at all.
         val (s0, row, liveChildList) = withRowOnLiveTask()
         val s = reduceInTemplate(s0, SchedulerIntent.SetCellTitle(typingRowUnder(s0, row), "AddedInWindow"))

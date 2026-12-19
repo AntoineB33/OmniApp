@@ -15,7 +15,7 @@ import org.example.project.scheduler.model.AlarmEntry
  * PRD §18 Alarms: the pure time arithmetic behind the alarm rings — when an [AlarmEntry] next goes off and
  * which alarm instants a clock interval crossed.
  *
- * Per CLAUDE.md, a trigger must be a pure function of the boundary instants the clock crossed (each fires
+ * Per docs/invariants/screen-breaks.md, a trigger must be a pure function of the boundary instants the clock crossed (each fires
  * exactly once, in order), never of how a sweep happens to align with the calendar: an alarm's boundary is
  * the **fixed** wall-clock instant `startOfDay(localDay) + timeOfDayMinutes` **on a day the alarm rings on**
  * ([AlarmEntry.days], every day by default), so [crossingsBetween] returns every such instant in a half-open
@@ -75,7 +75,7 @@ object AlarmDomain {
     /**
      * Every alarm instant in `[fromMillis, toMillis)` — what the calendar DRAWS over the window it is
      * showing. Closed at the start and open at the end so each occurrence belongs to exactly one displayed
-     * window, and bounded by that window rather than by the account's history, per the CLAUDE.md hot-path
+     * window, and bounded by that window rather than by the account's history, per the docs/invariants/display-hot-path.md hot-path
      * rule (cost follows the screen: days-on-screen × alarms).
      */
     fun occurrencesInWindow(

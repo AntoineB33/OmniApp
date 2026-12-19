@@ -56,7 +56,7 @@ class SleepModeTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a payload written before the Sleep/Work toggle existed (no
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a payload written before the Sleep/Work toggle existed (no
      * `sleepingUntilMillis` field) must still decode, defaulting to null (working).
      */
     @Test

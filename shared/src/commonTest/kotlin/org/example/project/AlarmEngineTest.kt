@@ -144,7 +144,7 @@ class AlarmEngineTest {
 
     @Test
     fun a_desktop_rings_from_the_now_line_since_it_has_no_os_alarm_to_arm() = runTest {
-        // PRD §18 + CLAUDE.md: a device with no OS alarm clock rings from the boundary the now-line crossed.
+        // PRD §18 + docs/invariants/screen-breaks.md: a device with no OS alarm clock rings from the boundary the now-line crossed.
         // The clock follows virtual time so `advanceTimeBy` moves the engine's now-line with the scheduler.
         val start = at(6, 59)
         val scheduler = testScheduler

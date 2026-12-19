@@ -17,7 +17,7 @@ import org.example.project.scheduler.state.SchedulerState
  * restrictive period from 0 to 1"** — the model that replaced the pair of screen switches.
  *
  * Covers the undoable [SchedulerIntent.SetTaskResilience] mutation, defining and removing kinds, and — per
- * CLAUDE.md's persisted-DB compatibility rule — that a payload written by the *previous* shape (the
+ * docs/invariants/persistence.md's persisted-DB compatibility rule — that a payload written by the *previous* shape (the
  * `onScreen` / `doableDuringBreak` booleans) still loads and is migrated to the resilience it means.
  */
 class TaskResilienceTest {
@@ -157,7 +157,7 @@ class TaskResilienceTest {
     }
 
     /**
-     * CLAUDE.md / the edit window: **"no task allowed" is the one kind a task cannot be given a resilience
+     * docs/invariants/scheduler.md / the edit window: **"no task allowed" is the one kind a task cannot be given a resilience
      * to** — it accepts nobody by its own name, so its multiplier is always `0` and there is nothing to
      * choose. The window filters its rows with this predicate, so the rule is asserted where it lives rather
      * than in Compose.
@@ -247,7 +247,7 @@ class TaskResilienceTest {
 
     @Test
     fun codec_migrates_the_pre_resilience_on_screen_flag() {
-        // CLAUDE.md persisted-DB rule: a payload written by the previous shape must still load. An
+        // docs/invariants/persistence.md persisted-DB rule: a payload written by the previous shape must still load. An
         // on-screen task is exactly a 0 against PeriodKinds.NO_SCREEN.
         val json =
             """

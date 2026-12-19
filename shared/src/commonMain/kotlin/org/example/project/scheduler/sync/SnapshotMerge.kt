@@ -61,7 +61,7 @@ import org.example.project.scheduler.state.TaskTreeEntry
  * restores a tree that never existed and silently discards the merge. Keeping this device's own stack is the
  * one choice that leaves Ctrl+Z meaning what its user just did. (Under the old pull the *remote's* stack was
  * adopted wholesale, which was strictly more surprising.) The per-device view state is not merged either, for
- * the ordinary reason — it is neutralized in all three snapshots anyway (CLAUDE.md reconstructibility rule).
+ * the ordinary reason — it is neutralized in all three snapshots anyway (docs/invariants/persistence.md reconstructibility rule).
  *
  * Everything here is pure: three [PersistedSnapshot]s in, one out, no clock and no I/O, which is what lets
  * `SnapshotMergeTest` assert the rules directly.

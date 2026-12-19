@@ -4205,7 +4205,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
 
             // PRD §15: a screen break the now-line has REACHED is a period accepting no task, and in `t_p` mode 1
             // it slides right with the now-line for as long as it stays owed. The plan under it was materialized
-            // by a fill that ran at a rule change (CLAUDE.md: time passing never re-plans), so the auto panels
+            // by a fill that ran at a rule change (docs/invariants/scheduler.md: time passing never re-plans), so the auto panels
             // have to be cut out of the break's span here, on the display side — the reference's sliding-period regime, pinned to the
             // plan's own origin (`side-dev/scheduler_logic.py` tests 10–11).
             val displayWorkPlanPanels =
@@ -4247,7 +4247,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             // PRD §18: every ring of every alarm that falls in the WEEK ON SCREEN — past ones included, since an
             // alarm is a fixed wall-clock boundary and a ring that already went off stays where it happened. The
             // days each alarm is triggered on are its own synced [AlarmEntry.days], so every device draws the same
-            // markers. Bounded by the displayed window per the CLAUDE.md hot-path rule (cost follows the screen:
+            // markers. Bounded by the displayed window per the display hot-path rule, docs/invariants/display-hot-path.md (cost follows the screen:
             // days-on-screen × alarms), not by the account's history — and independent of `nowMillis`, so the
             // per-tick recompute is a fixed, tiny amount of work.
             val displayAlarmOccurrences =
@@ -4352,7 +4352,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 Perf.measure("display.baseCalendarRecords") {
                 (
                 displayState.tasks.values.flatMap { task ->
-                    // BOUNDED BY THE VISIBLE WINDOW, never by the account's history (CLAUDE.md hot path,
+                    // BOUNDED BY THE VISIBLE WINDOW, never by the account's history (docs/invariants/display-hot-path.md,
                     // ADR 0009). A task's `record` is every stretch of it ever worked, and this ran over all
                     // of them on every reading of the line: the release account carried 2333 of them against
                     // the ~150 a displayed week holds, and each one was clipped, wrapped and handed to the
@@ -6857,7 +6857,7 @@ internal data class CalendarDisplay(
 )
 
 /**
- * ADR 0009 / CLAUDE.md hot path: **the derivation is a pure function of the values listed at its call site,
+ * ADR 0009 / docs/invariants/display-hot-path.md: **the derivation is a pure function of the values listed at its call site,
  * so a state change that touches none of them cannot have changed the picture** — and re-deriving for one is
  * ~25 ms of the frame it lands in, on top of the recomposition every equal-but-new record list forces the
  * calendar into. `App`'s body recomposes for every state change there is (a log row appended, a selection

@@ -12,7 +12,7 @@ import kotlin.time.TimeSource
  *    section costing 4 ms that runs 30x/s is 120 ms/s out of a 1000 ms budget, and that ratio is the number
  *    that decides whether the app is smooth.
  *  * **Counters** ([count]) — how often something happened at all. Recompositions above everything else:
- *    the CLAUDE.md hot-path rule is about *frequency* as much as cost, and a counter is how you catch a
+ *    the display hot-path rule (docs/invariants/display-hot-path.md) is about *frequency* as much as cost, and a counter is how you catch a
  *    derivation that is correct, cheap, and running two hundred times a second for no reason.
  *  * **Gauges** ([gauge]) — the size of a live collection (panels, sessions, history units, cached maps).
  *    Their **slope over time** is the leak signal: a gauge that only ever grows is a leak whatever the heap

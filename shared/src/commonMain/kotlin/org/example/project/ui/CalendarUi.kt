@@ -1328,7 +1328,7 @@ fun calendarEditChoices(hits: List<PlacedRecord>): List<CalendarEditChoice> {
  *
  * It is deliberately NOT everything that has a chooser row, and the three it drops are dropped for one
  * reason each:
- *  - **a timer** draws its marker from a countdown whose remaining time is DERIVED state (CLAUDE.md's
+ *  - **a timer** draws its marker from a countdown whose remaining time is DERIVED state (docs/invariants/persistence.md's
  *    table), so there is no start on it to be given;
  *  - **the `task` and `sleep schedule` rows** name objects the calendar does not lay — the §13 task window
  *    and the §17 recurring rule — and both keep their own menu entry beside "edit…". Copying their fields in
@@ -3619,7 +3619,7 @@ private const val HISTORY_ENTRY_INFO_WINDOW_ID = "HistoryEntryInfo"
  *
  * It is one window for all four kinds of row, over [historyEntryInfos], rather than one per kind: what a row
  * holds is a question the list already answers, and a second window per kind would be a second answer to it
- * (CLAUDE.md *one rule, one funnel*).
+ * (AGENTS.md *one rule, one funnel*).
  *
  * A **notification** adds one control: the button that plays its vocal message again —
  * [NotificationLogEntry.utterance], the same [VoiceUtterance.forNotification] call the engine spoke it
@@ -4776,7 +4776,7 @@ internal fun rollingDayShift(offsetPx: Float, dayHeightPx: Float): Int =
 /**
  * PRD §8 infinite scroll: how many day-tall rows the grid must compose to cover a [viewportPx]-tall
  * viewport under the `0 <= offset < dayHeightPx` invariant — the days that fit, plus one for the
- * partly-scrolled row at the top. This is what bounds the work to the SCREEN (CLAUDE.md hot-path rule):
+ * partly-scrolled row at the top. This is what bounds the work to the SCREEN (docs/invariants/display-hot-path.md):
  * the number of columns composed follows the viewport and the zoom, never how far the user has scrolled
  * from today.
  */
@@ -5513,7 +5513,7 @@ private fun WeekView(
     // the zoom, the viewport height — and once when the switch is turned on. It is an effect rather than a
     // layout-phase read of a derived offset because centring can roll the ANCHOR DAY over (at either end of
     // the day the middle of the view belongs to the neighbouring one), which is a composition-level change.
-    // Cost follows the screen, not the history (CLAUDE.md hot-path rule): it is a handful of arithmetic per
+    // Cost follows the screen, not the history (docs/invariants/display-hot-path.md): it is a handful of arithmetic per
     // observed now-line, and the observed now-line is already quantized upstream.
     LaunchedEffect(lockNowLine, lockTaskMillis, nowMillis, zoom, viewportHpx, displayMode) {
         if (lockNowLine || lockTaskMillis != null) centerOnNowLine(dayHeightPxAt(zoom))
@@ -6547,7 +6547,7 @@ private fun DayColumn(
 
     // PRD §8 / where the current-time indicator goes, and
     // where the overdue reminder tags stack on it. Two readings of one instant, and they must be ONE
-    // instant (CLAUDE.md: "the lock's centring fraction and the reminder stack's anchor read the same
+    // instant (docs/invariants/calendar.md: "the lock's centring fraction and the reminder stack's anchor read the same
     // instant, or the line is not the one on screen"):
     //  • [nowHour] — the QUANTIZED display instant, in composition. It decides what EXISTS: whether this
     //    column carries a line at all, whether it is scrolled into view, which tags are overdue.
@@ -6679,7 +6679,7 @@ private fun DayColumn(
     // PRD §18: where each ring is DRAWN — the downward stacking sweep (rings at, or within a marker's height
     // of, the same instant push one another down, exactly like the §14 tags). Hoisted out of the drawing
     // pass because TWO things read it now: the marker itself, and [alarmOverlays] below. One placement
-    // derivation, not two (CLAUDE.md: one rule, one funnel) — a second copy is how the bubble would start
+    // derivation, not two (AGENTS.md: one rule, one funnel) — a second copy is how the bubble would start
     // naming a ring at a position the calendar does not draw it at.
     // User rule 2026-10-15: every pile of chips is kept inside the view ([keptInView]) — against its EXACT edges, read
     // here alone and through derived states, so a scroll recomposes a pile only where it is pressed against an edge.

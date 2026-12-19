@@ -128,7 +128,7 @@ class SetOfTasksTest {
         assertEquals(0.8, undone.tasks.getValue(x).fulfilment[chemistry])
     }
 
-    /** CLAUDE.md § *Persisted-DB compatibility*: a payload without sets, and one holding what decode must heal. */
+    /** docs/invariants/persistence.md § *Persisted-DB compatibility*: a payload without sets, and one holding what decode must heal. */
     @Test
     fun the_set_survives_the_store_and_an_older_payload_reads_as_none() {
         val (s, x) = withSpanishVideos()

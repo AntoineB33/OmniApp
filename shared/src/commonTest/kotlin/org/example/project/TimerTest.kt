@@ -26,7 +26,7 @@ import org.example.project.scheduler.state.SchedulerState
  * [SchedulerIntent.PauseTimer] / [SchedulerIntent.ResetTimer] / [SchedulerIntent.SetTimerCountdownField] /
  * [SchedulerIntent.NudgeTimerRemaining] mutations, and persistence — including that a
  * DB written **before** timers existed still loads and that a payload holding a run shape the current
- * invariants forbid is healed rather than surfaced (CLAUDE.md persisted-DB rule). The engine half is in
+ * invariants forbid is healed rather than surfaced (docs/invariants/persistence.md persisted-DB rule). The engine half is in
  * [TimerEngineTest]; the window itself is UI code and not unit-tested here.
  */
 class TimerTest {
@@ -496,7 +496,7 @@ class TimerTest {
 
     @Test
     fun crossings_are_half_open_so_consecutive_sweeps_neither_gap_nor_double_fire() {
-        // CLAUDE.md: consecutive scans must tile the timeline — the end instant belongs to the sweep that
+        // docs/invariants/screen-breaks.md: consecutive scans must tile the timeline — the end instant belongs to the sweep that
         // ends on it, and to that one only.
         val t = timer(endsAtMillis = now + minute)
         assertEquals(
@@ -588,7 +588,7 @@ class TimerTest {
     @Test
     fun healing_keeps_the_instant_a_timer_is_due_at_over_a_stale_remainder() {
         // The two run fields are both persisted and both synced, so a merge (or an older build) can produce a
-        // row holding both. CLAUDE.md: decode HEALS such a state rather than surfacing it.
+        // row holding both. docs/invariants/persistence.md: decode HEALS such a state rather than surfacing it.
         val both = timer(endsAtMillis = now + minute, remainingMillis = 9 * minute)
         val healed = TimerDomain.healed(both)
         assertEquals(now + minute, healed.endsAtMillis)
@@ -888,7 +888,7 @@ class TimerTest {
 
     @Test
     fun timers_are_authoritative_so_they_ride_the_sync_wire() {
-        // CLAUDE.md reconstructibility rule: a timer's settings AND the instant it is due at are
+        // docs/invariants/persistence.md reconstructibility rule: a timer's settings AND the instant it is due at are
         // user-authored and not re-derivable, so both must move the sync fingerprint — a peer that never
         // heard the start could not ring.
         val s0 = SchedulerState.empty()
@@ -911,7 +911,7 @@ class TimerTest {
 
     @Test
     fun a_running_timer_writes_nothing_as_it_counts_down() {
-        // The remaining time is DERIVED (CLAUDE.md § State), so the state — and therefore the sync
+        // The remaining time is DERIVED (docs/invariants/persistence.md § State), so the state — and therefore the sync
         // fingerprint — is identical however far the clock has moved since the start.
         val s = SchedulerReducer.reduce(
             SchedulerReducer.reduce(SchedulerState.empty(), SchedulerIntent.SetTimers(listOf(timer()))),

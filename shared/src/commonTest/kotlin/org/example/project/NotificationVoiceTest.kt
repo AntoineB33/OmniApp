@@ -195,7 +195,7 @@ class NotificationVoiceTest {
     }
 
     /**
-     * CLAUDE.md (persisted-DB compatibility): the switch is still written under the key it has always had —
+     * docs/invariants/persistence.md (persisted-DB compatibility): the switch is still written under the key it has always had —
      * `lookAwayVoiceEnabled`, from when it governed the look-away cue alone — so a payload written by the
      * previous build still loads, and one written by this build still loads on it. Only the field's meaning
      * widened, and a meaning is not something a payload carries.

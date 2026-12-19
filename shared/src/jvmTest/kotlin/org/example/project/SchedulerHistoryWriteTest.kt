@@ -258,7 +258,7 @@ class SchedulerHistoryWriteTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the previous schema (v10 — `history_unit`
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the previous schema (v10 — `history_unit`
      * keyed by the dense `ordinal`, no digest columns) must still load, and the first save must reuse its
      * rows rather than rewrite them. Reproduces the on-disk v10 shape, then opens it with the current schema.
      */
@@ -292,7 +292,7 @@ class SchedulerHistoryWriteTest {
     }
 
     /**
-     * PRD §6 + persisted-DB compatibility (CLAUDE.md): the window a History Unit was made in survives a
+     * PRD §6 + persisted-DB compatibility (docs/invariants/persistence.md): the window a History Unit was made in survives a
      * round trip through the `history_unit` table, and a unit that names none comes back naming none.
      */
     @Test
@@ -307,7 +307,7 @@ class SchedulerHistoryWriteTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the previous schema (v11 — `history_unit`
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the previous schema (v11 — `history_unit`
      * without the PRD §6 `window` column) must still load, its units reading as "no window recorded", and
      * the first save must REUSE its rows: `window` takes no part in the digest that decides row reuse, so
      * adding it may not cost the release account a rewrite of its whole history.

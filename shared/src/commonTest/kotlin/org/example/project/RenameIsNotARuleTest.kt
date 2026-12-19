@@ -24,7 +24,7 @@ import kotlin.test.assertTrue
  * reaches the plan, so:
  *
  *  - a rename that moves no task past another must leave [SchedulerDomain.schedulingSignature] alone (it is
- *    the one trigger of a re-plan, CLAUDE.md), while emptying a title, or moving a task in title order, must
+ *    the one trigger of a re-plan, docs/invariants/scheduler.md), while emptying a title, or moving a task in title order, must
  *    move it;
  *  - and because the plan is then NOT what rewrites the panels, the rename itself must — otherwise every
  *    block already on the calendar would keep the old name until some unrelated edit re-planned.

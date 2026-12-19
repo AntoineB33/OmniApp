@@ -316,7 +316,7 @@ class AlarmHistoryTest {
     }
 
     /**
-     * CLAUDE.md persisted-DB rule: a payload written by the **previous** shape — alarms and timers in the
+     * docs/invariants/persistence.md persisted-DB rule: a payload written by the **previous** shape — alarms and timers in the
      * state, a Main history that predates these unit kinds — still loads, and the units it does hold still
      * walk. The new [org.example.project.scheduler.state.AlarmsDelta] /
      * [org.example.project.scheduler.state.TimersDelta] are new `PersistedDelta` subtypes, not new fields on
@@ -367,7 +367,7 @@ class AlarmHistoryTest {
         assertEquals(1, units.size)
         assertEquals(510, SchedulerReducer.reduce(decoded, SchedulerIntent.Undo).sleep?.sleepDurationMinutes)
         // PRD §6: the payload predates the `window` field, so the unit names no window — and is still
-        // listed, under the History window's "All windows" (CLAUDE.md persisted-DB compatibility).
+        // listed, under the History window's "All windows" (docs/invariants/persistence.md persisted-DB compatibility).
         assertNull(units.single().window)
     }
 }

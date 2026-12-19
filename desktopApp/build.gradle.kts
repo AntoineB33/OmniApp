@@ -39,7 +39,7 @@ compose.desktop {
 // property so dev scripts can point the app at an isolated state directory.
 // (The compose `run` task is a JavaExec subtype.)
 // `./gradlew tryDesktop` (root build, README § Test your change): the app on a THROWAWAY account in ~/.omniapp-try,
-// never the live release app's state (CLAUDE.md), and offline unless `-Ponline` — a try needs no account, no secret
+// never the live release app's state (AGENTS.md), and offline unless `-Ponline` — a try needs no account, no secret
 // and no server traffic. An explicit -Pomniapp.stateDir / -Pomniapp.startOffline still wins.
 val tryingDesktop = gradle.startParameter.taskNames.any { it.substringAfterLast(':') == "tryDesktop" }
 

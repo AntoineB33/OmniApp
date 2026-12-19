@@ -213,7 +213,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the *previous* schema (v1: app_state +
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the *previous* schema (v1: app_state +
      * history_unit + history_pointer, no sync_meta) must still load after the sync feature ships, with the
      * 1.sqm migration adding sync_meta on open. Reproduces the on-disk v1 shape, then opens it with the
      * current schema and asserts old data survives and sync_meta is usable.
@@ -296,7 +296,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the *previous* schema (v2: app_state +
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the *previous* schema (v2: app_state +
      * history_unit + history_pointer + sync_meta, no window_placement) must still load after this feature
      * ships, with the 2.sqm migration adding window_placement on open. Reproduces the on-disk v2 shape, then
      * opens it with the current schema and asserts old data survives and window placements are usable.
@@ -394,7 +394,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the *previous* schema (v3: app_state + history_unit
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the *previous* schema (v3: app_state + history_unit
      * + history_pointer + sync_meta + window_placement, no device_sleep_gap) must still load after this feature
      * ships, with the 3.sqm migration adding device_sleep_gap on open. Reproduces the on-disk v3 shape, then
      * opens it with the current schema and asserts old data survives and gap storage is usable.
@@ -455,7 +455,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the *previous* schema (v4: everything through
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the *previous* schema (v4: everything through
      * device_sleep_gap, no device_active_session) must still load after this feature ships, with the 4.sqm
      * migration adding device_active_session on open. Reproduces the on-disk v4 shape, then opens it with the
      * current schema and asserts old data survives and active-session storage is usable.
@@ -526,7 +526,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by schema v7 (device_active_session WITHOUT the
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by schema v7 (device_active_session WITHOUT the
      * `kind` column) holds session rows an older build recorded. Opening it with the current schema must run
      * 7.sqm (adding `kind`), keep those rows (defaulting to '' → the generic "Device" bubble label), and
      * store new rows with their kind.
@@ -638,7 +638,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the *previous* schema (v6: everything through
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the *previous* schema (v6: everything through
      * device_active_session + acknowledged_logout_at, no sleep_scan_checkpoint) must still load after this
      * feature ships, with the 6.sqm migration adding sleep_scan_checkpoint on open. Reproduces the on-disk v6
      * shape, then opens it with the current schema and asserts old data survives and the checkpoint is usable.
@@ -781,7 +781,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the previous schema (v8: one unscoped
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the previous schema (v8: one unscoped
      * `app_state` row and a `sync_meta` carrying the revision baseline) must still load after the accounts
      * rework. Its data belongs to whatever account was signed in, so the 8.sqm migration files it under that
      * account — data, history, pointer and per-account bookkeeping alike — and the device-level rows (device
@@ -856,7 +856,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the previous schema (v9: `account_sync` without
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the previous schema (v9: `account_sync` without
      * a `base_payload`) must still load after the sync-merge work, keeping its account partition and its
      * revision baseline. The upgraded DB simply has no merge ancestor yet — `null`, which the sync engine
      * reads as "fall back to the last-write-wins pull" — and the column must be usable straight afterwards so
@@ -1025,7 +1025,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the *previous* schema (v12 — everything
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the *previous* schema (v12 — everything
      * through `history_unit.window`, no `device_away_span`) must still load, with 12.sqm adding the table
      * on open and the existing data untouched.
      */
@@ -1129,7 +1129,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the *previous* schema (v13 — everything
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the *previous* schema (v13 — everything
      * through `device_away_span`, no `network_mode`) must still load, with 13.sqm adding the table on open, the
      * existing data untouched, and no offline choice on record.
      */
@@ -1238,7 +1238,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the *previous* schema (v14 — `window_placement`
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the *previous* schema (v14 — `window_placement`
      * with position, size and visibility only) must still load, with 14.sqm adding the chrome-state and config
      * columns on open: the existing placement kept, not filled, not reduced, no config — and the new columns
      * usable at once.
@@ -1363,7 +1363,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the *previous* schema (v15 — everything through the
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the *previous* schema (v15 — everything through the
      * window chrome columns, no screen-break history) must still load, with 15.sqm adding the two tables on open:
      * nothing banked yet (a first run re-derives the past once and banks from there), everything else kept, and
      * the new tables usable at once.
@@ -1498,7 +1498,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the *previous* schema (v16 — the banked screen breaks and
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the *previous* schema (v16 — the banked screen breaks and
      * their front, no break machine) must still load, with 16.sqm adding the front's `machine` column on open: the
      * banked record and the front kept, no machine yet (the machine then starts rested at the line, its bars raised by
      * the record), and the machine round-tripping at once.
@@ -1607,7 +1607,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the *previous* schema (v17 — the banked screen breaks,
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the *previous* schema (v17 — the banked screen breaks,
      * their front and the break machine, no `by_hand`) must still load, with 17.sqm adding the column on open: every
      * break an older build banked is the line's (not put by hand), and a break the user dragged round-trips as theirs.
      */
@@ -1721,7 +1721,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the *previous* schema (v18 — no Claude Code logs kept)
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the *previous* schema (v18 — no Claude Code logs kept)
      * must still load, with 18.sqm adding the logs' tables on open: the state and the banked breaks are kept, the
      * account has no logs yet, and logs saved after the upgrade round-trip, per account.
      */
@@ -1834,7 +1834,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the *previous* schema (v19 — no server chosen, the app's own
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the *previous* schema (v19 — no server chosen, the app's own
      * always) must still load, with 19.sqm adding `server_choice` on open: the state and the logs are kept, the device has
      * no server of its own yet (the built-in one), and a choice saved after the upgrade round-trips, and goes back.
      */
@@ -1954,7 +1954,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the previous schema (v20 — no end-to-end encryption key)
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the previous schema (v20 — no end-to-end encryption key)
      * must still load, with 20.sqm adding `account_sync.e2ee_key` on open: the account's bookkeeping is kept, it has no
      * key yet (the engine then makes or asks for one), and a key saved after the upgrade round-trips.
      */
@@ -1999,7 +1999,7 @@ class SchedulerStoreTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a DB written by the previous schema (v21 — no row edit dates) must still
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a DB written by the previous schema (v21 — no row edit dates) must still
      * load, with 21.sqm adding `account_sync.row_edited_at` on open: the account's bookkeeping and its key are kept, no
      * edit is dated, and the dates saved after the upgrade round-trip without rewriting the rest.
      */

@@ -12,7 +12,7 @@ import org.example.project.scheduler.model.TimerEntry
  * The counterpart of [AlarmDomain], and deliberately much smaller: an alarm's boundary has to be derived from
  * the local calendar on every day it rings, whereas a timer's boundary IS its stored
  * [TimerEntry.endsAtMillis] — one absolute instant, fixed at the moment it was started. There is therefore no
- * time zone here and no DST question, and the CLAUDE.md trigger rule is satisfied trivially: the crossings a
+ * time zone here and no DST question, and the docs/invariants/screen-breaks.md trigger rule is satisfied trivially: the crossings a
  * clock interval passed are exactly the running timers whose end instant falls in it, so each fires once, in
  * order, however the sweep happens to align.
  *
@@ -66,7 +66,7 @@ object TimerDomain {
     /**
      * The timer rings falling in `[fromMillis, toMillis)` — what the calendar DRAWS over the window it is
      * showing. Closed at the start and open at the end so each ring belongs to exactly one displayed window,
-     * and bounded by that window rather than by the account's timers' history, per the CLAUDE.md hot-path
+     * and bounded by that window rather than by the account's timers' history, per the docs/invariants/display-hot-path.md hot-path
      * rule.
      *
      * A timer has at most ONE occurrence, and only while it is running: its due instant is stored, not
@@ -438,7 +438,7 @@ object TimerDomain {
      *
      * Exists because both halves are persisted and synced: a merge that took [TimerEntry.endsAtMillis] from
      * one side and [TimerEntry.remainingMillis] from the other, or a payload an older/hand-edited build wrote,
-     * can hold a combination the current invariants forbid — and CLAUDE.md says decode must **heal** those,
+     * can hold a combination the current invariants forbid — and docs/invariants/persistence.md says decode must **heal** those,
      * not surface them.
      */
     fun healed(entry: TimerEntry): TimerEntry {

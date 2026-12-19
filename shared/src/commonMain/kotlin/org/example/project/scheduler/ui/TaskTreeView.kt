@@ -117,7 +117,7 @@ import org.example.project.ui.verticalScrollWithBar
  * - [state] is the tree to draw, [priorities] the percentages its rows show (the template's are its own
  *   shares — see `defaultSubtreePriorities`), and [onIntent] where its intents go.
  * - the four `onSet…` callbacks hoist the windows it opens up to the app, so they land on the top
- *   layer above every floating window rather than under one (CLAUDE.md *Pop-up windows*).
+ *   layer above every floating window rather than under one (docs/invariants/popups.md *Pop-up windows*).
  * - [keyboardActive] says whether this tree currently owns the keyboard; [aboveTreeKeyHandler] lets whatever
  *   sits above it claim a key first (returning null to decline).
  * - [rowTrailing] draws one extra cell at the end of every row — the template's switch, the Search window's

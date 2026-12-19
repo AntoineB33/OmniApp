@@ -132,7 +132,7 @@ import kotlin.math.roundToInt
  * Why one composable instead of a shared "header" helper: the five buttons and the three edges are not
  * decoration, they are the *same* geometry ([WindowFrameState]) read five ways. A second copy of that
  * arithmetic is how two windows come to disagree about what "maximized" means — the mistake
- * `CLAUDE.md`'s *one rule, one funnel* names.
+ * `AGENTS.md`'s *one rule, one funnel* names.
  */
 
 /** A half of the content area the app holds a window in, across its whole width ([WindowFrameState.holdHalf]). */

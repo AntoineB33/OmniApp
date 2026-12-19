@@ -1695,7 +1695,7 @@ object SchedulerDomain {
      * The one funnel for the rule: [org.example.project.scheduler.state.SchedulerReducer]'s
      * `resolveScreenOverrides` runs it at every point a period is laid or moved, and
      * [org.example.project.scheduler.persistence.SchedulerStateCodec] runs it on decode, so a state an
-     * older build wrote with overlapping periods in it is healed rather than surfaced (CLAUDE.md).
+     * older build wrote with overlapping periods in it is healed rather than surfaced (docs/invariants/persistence.md).
      */
     fun unifyNoScreenPeriods(panels: List<TaskPanel>, keepId: String? = null): List<TaskPanel> {
         // Per KIND, not per flag: the rule is about a period that states a LAYER, and there are three such
@@ -2083,7 +2083,7 @@ object SchedulerDomain {
 
     /**
      * The ceiling over it (90 days), and the **one approximation the backward side still carries**: a leaf at a
-     * near-zero share has an enormous `tau`, and without this a fill would cost O(total history) — CLAUDE.md:
+     * near-zero share has an enormous `tau`, and without this a fill would cost O(total history) — docs/invariants/display-hot-path.md:
      * hot-path derivations scale with the screen, not with the whole record. A task whose window reaches past it
      * is rarer than once a quarter, and its lag is clamped exactly as it was before.
      */
@@ -4367,7 +4367,7 @@ object SchedulerDomain {
             .toList()
 
     /**
-     * PRD §15 / CLAUDE.md "each fires exactly once, **in order**": the cue boundaries the line crossed, as a single list
+     * PRD §15 / docs/invariants/screen-breaks.md "each fires exactly once, **in order**": the cue boundaries the line crossed, as a single list
      * sorted by their true boundary [CueCrossing.instant]. This is the pure core the engine's one cue sweep drives.
      *
      * **The breaks are the machine's own transitions** ([BreakMachine.Event], `docs/scheduler/scheduler_requirements.md` §
@@ -4905,7 +4905,7 @@ object SchedulerDomain {
      *
      * A refusal is outstanding until some **other** task has actually been served past the instant it was made.
      * That is what granting it means, and reading it off [past] (the same recorded history the frozen past
-     * is replayed from) is what keeps CLAUDE.md's resume contract: a chain of re-plans over the refusal reaches
+     * is replayed from) is what keeps docs/invariants/scheduler.md's resume contract: a chain of re-plans over the refusal reaches
      * the same schedule as one long plan, because each of them asks the history the same question rather than
      * carrying a flag the next one cannot reconstruct. A marker stamped in the future (a peer's clock ahead of
      * ours) is not yet live.
@@ -4930,7 +4930,7 @@ object SchedulerDomain {
      * the same event ends both. While the named task is still the one running since [ForcedTaskStart.atMillis]
      * the request is unanswered, so a re-plan in between (a rule change, the hourly staleness refresh) keeps
      * the user on it instead of quietly picking somebody else. Reading it off [past] — the same recorded
-     * history the frozen past is replayed from — is what keeps CLAUDE.md's resume contract. A marker stamped
+     * history the frozen past is replayed from — is what keeps docs/invariants/scheduler.md's resume contract. A marker stamped
      * in the future (a peer's clock ahead of ours) is not yet live.
      */
     internal fun liveForcedStartTask(
@@ -5142,7 +5142,7 @@ object SchedulerDomain {
     }
 
     /**
-     * CLAUDE.md reconstructibility rule: true for a panel [fillSchedule] **regenerates** deterministically
+     * docs/invariants/persistence.md reconstructibility rule: true for a panel [fillSchedule] **regenerates** deterministically
      * from `now` + the tree + the sleep/screen-break config — the screen-break, sleep-obstacle and §17
      * wind-down ("before bed") panels and the
      * non-pinned auto-fill panels. These carry no authoritative user state, so a re-derive that only moves
@@ -5429,7 +5429,7 @@ object SchedulerDomain {
         // navigating back simply refills the nearer window. The default is the ceiling, for tests and for any
         // caller that genuinely wants the maximum span.
         horizonMillis: Long = nowMillis + SCHEDULE_HORIZON_MILLIS,
-        // PRD §9 / CLAUDE.md trigger rule: when non-null, this is an **extension**, not a re-plan — the auto
+        // PRD §9 / docs/invariants/scheduler.md trigger rule: when non-null, this is an **extension**, not a re-plan — the auto
         // panels already materialized before this instant are KEPT (replayed as served time, exactly as if the
         // fill had just placed them) and only the tail past them is generated. The
         // rolling-horizon / calendar-navigation refills use it so that merely *displaying* more days never
@@ -5486,7 +5486,7 @@ object SchedulerDomain {
         fillObserver?.invoke()
         // Only the fill itself is measured: describing it is a diagnostic the two plan reductions ask for,
         // and folding its cost into `scheduler.fillSchedule` would misreport what a re-plan costs a user
-        // (CLAUDE.md — the section is how the re-plan cost is checked rather than assumed).
+        // (docs/PERFORMANCE.md — the section is how the re-plan cost is checked rather than assumed).
         fun fillOnce(
             planned: List<TaskPanel>,
             held: List<RestrictivePeriod> = emptyList(),
@@ -5545,7 +5545,7 @@ object SchedulerDomain {
             }
         // The returned set of rules is read off what the fill RETURNED, here, rather than collected inside
         // it: the fill has several exits and a rule list assembled at one of them would be a second, partial
-        // reading of the same answer (CLAUDE.md *one rule, one funnel*).
+        // reading of the same answer (AGENTS.md *one rule, one funnel*).
         rulesSink?.invoke(
             SchedulerRunRules(
                 ruleState = ruleState,
@@ -5561,7 +5561,7 @@ object SchedulerDomain {
      *
      * The requirement is about what is SHOWN: *"the user goes to see thousands of years in the future: the schedule
      * displayed doesn't break any rules, and the ratio targets and minimum lengths are roughly respected"*. So its cost
-     * follows the window, never its distance from the line (CLAUDE.md, *cost follows the screen*).
+     * follows the window, never its distance from the line (docs/invariants/display-hot-path.md, *cost follows the screen*).
      *
      * **What it shows at an instant depends on the instant, never on the window** (`docs/scheduler/`, 2026-12-04: the
      * line is ONE state, the instantaneous scheduler publishes a generated script for it, and the calendar draws the
@@ -5999,7 +5999,7 @@ object SchedulerDomain {
 
     /**
      * [fillSchedule]'s body. Split out only so the fill can be timed as one section without a `return@measure`
-     * on every one of its exits — CLAUDE.md's rule is that a re-plan happens on a rule change and never on a
+     * on every one of its exits — docs/invariants/scheduler.md's rule is that a re-plan happens on a rule change and never on a
      * tick, and this section is how that is checked rather than assumed.
      */
     /** How many times a fill may read the user's rules on the plan it made ([fillSchedule]); it stops as soon as the plan stops moving. */
@@ -6600,7 +6600,7 @@ object SchedulerDomain {
     }
 
     /**
-     * PRD §9 / CLAUDE.md trigger rule: **everything the plan is a function of, except `now`.**
+     * PRD §9 / docs/invariants/scheduler.md trigger rule: **everything the plan is a function of, except `now`.**
      *
      * The scheduler is re-run only when this value changes — i.e. only when the user (or, through a pulled
      * remote snapshot, another device's user) changed something that can change the scheduling rules. Time
@@ -6616,7 +6616,7 @@ object SchedulerDomain {
      *
      * What is deliberately NOT in it:
      * - the regenerated panels themselves — including them would make every fill re-trigger the next one;
-     * - the **records**, which the schedule-advance banks continuously as auto panels elapse (CLAUDE.md's
+     * - the **records**, which the schedule-advance banks continuously as auto panels elapse (docs/invariants/persistence.md's
      *   reconstructibility rule puts them on the derived side). A record edit that IS user-authored
      *   (`RemoveRecordPeriod`, work hidden under a period) counts itself in [SchedulerState.recordRewrites], which
      *   the engine watches beside this signature — it is never planned for inside its reducer.
@@ -6724,7 +6724,7 @@ object SchedulerDomain {
             result = 31 * result + task.minimumFormula.hashCode()
             result = 31 * result + task.inputValues.hashCode()
             // `side-dev/README.md`: a resilience IS a scheduling rule — changing one changes the plan, so it
-            // belongs in the signature (CLAUDE.md: anything new that wants to re-plan belongs here).
+            // belongs in the signature (docs/invariants/scheduler.md: anything new that wants to re-plan belongs here).
             for ((kind, value) in task.resilience.entries.sortedBy { it.key }) {
                 result = 31 * result + kind.hashCode()
                 result = 31 * result + value.hashCode()

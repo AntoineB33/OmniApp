@@ -582,7 +582,7 @@ internal fun CellListSection(
             .coerceIn(PRIORITY_COLUMN_MIN, PRIORITY_COLUMN_MAX)
     val priorityColumnPx = with(density) { priorityColumnWidth.toPx() }
 
-    // THE ROW'S CALLBACKS READ THE STATE THROUGH THESE, never by capturing it (CLAUDE.md hot path).
+    // THE ROW'S CALLBACKS READ THE STATE THROUGH THESE, never by capturing it (docs/invariants/display-hot-path.md).
     //
     // Compose can only skip a row whose arguments it can tell are unchanged, and a lambda that captures the
     // whole [SchedulerState] (or the visible order, or a [Cell]) is a NEW argument on every state change

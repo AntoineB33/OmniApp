@@ -27,7 +27,7 @@ import org.example.project.scheduler.state.SchedulerState
  * phone arms its OS alarm from. Covers the [AlarmDomain] boundary math (next occurrence + the crossings a
  * moving now-line passed, incl. a multi-day jump), the [SchedulerIntent.SetAlarms] /
  * [SchedulerIntent.SetAlarmEnabled] mutations, and persistence — including that a DB written **before** alarms
- * existed still loads (CLAUDE.md persisted-DB rule). The window itself and the Android ring service are
+ * existed still loads (docs/invariants/persistence.md persisted-DB rule). The window itself and the Android ring service are
  * platform/UI code and not unit-tested here.
  */
 class AlarmTest {
@@ -119,7 +119,7 @@ class AlarmTest {
 
     @Test
     fun a_multi_day_jump_yields_every_crossed_ring_in_order() {
-        // CLAUDE.md: a trigger is a pure function of the boundary instants the clock crossed — a leap over
+        // docs/invariants/screen-breaks.md: a trigger is a pure function of the boundary instants the clock crossed — a leap over
         // three days must yield all three rings of each alarm, ordered by instant (not per alarm).
         val morning = alarm(id = "alarm-0", minutes = 7 * 60)
         val evening = alarm(id = "alarm-1", minutes = 21 * 60)
@@ -379,7 +379,7 @@ class AlarmTest {
 
     @Test
     fun the_days_an_alarm_rings_on_are_synced_to_the_other_devices() {
-        // CLAUDE.md reconstructibility rule: the days are user-authored and not re-derivable, so narrowing
+        // docs/invariants/persistence.md reconstructibility rule: the days are user-authored and not re-derivable, so narrowing
         // them must move the sync fingerprint — otherwise a peer would keep ringing on the old days.
         val everyDay = SchedulerReducer.reduce(SchedulerState.empty(), SchedulerIntent.SetAlarms(listOf(alarm())))
         val weekdaysOnly =
@@ -395,7 +395,7 @@ class AlarmTest {
 
     @Test
     fun alarms_are_authoritative_so_they_ride_the_sync_wire() {
-        // CLAUDE.md reconstructibility rule: an alarm is user-authored and NOT re-derivable, so changing the
+        // docs/invariants/persistence.md reconstructibility rule: an alarm is user-authored and NOT re-derivable, so changing the
         // list must move the sync fingerprint (i.e. it is pushed to the account's other devices).
         val s0 = SchedulerState.empty()
         val s1 = SchedulerReducer.reduce(s0, SchedulerIntent.SetAlarms(listOf(alarm())))

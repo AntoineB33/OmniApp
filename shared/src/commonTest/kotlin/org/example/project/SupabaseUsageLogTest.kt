@@ -68,7 +68,7 @@ class SupabaseUsageLogTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a payload written before the usage log existed (no
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a payload written before the usage log existed (no
      * `supabaseUsageLog` field) must still decode, with the log defaulting to empty.
      */
     @Test

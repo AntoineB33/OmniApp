@@ -56,7 +56,7 @@ import org.example.project.scheduler.model.WellKnownIds
  * looked at at all. Whatever the reducer did to the rest of it is simply never read.
  *
  * Reachable from the template's root, though, is exactly the sub-tree of a row pointing at a live task — and
- * that sub-tree **is** the live tree's, because a sub-list belongs to the task id (CLAUDE.md). Editing it
+ * that sub-tree **is** the live tree's, because a sub-list belongs to the task id (docs/invariants/task-tree.md). Editing it
  * here is editing it everywhere, the same way editing under a mirrored cell in the tree is. So the walk
  * splits in two: what the template owns is captured into `defaultSubtree`, and everything from a live-owned
  * task downwards is written back to the live tree.
@@ -174,7 +174,7 @@ fun SchedulerState.defaultSubtreePriorities(): Map<TaskId, Double> {
  * live-tree field of the receiver as it was.
  *
  * The template is whatever is **reachable from its root**. The walk stops at a task the live tree owns: a
- * sub-list belongs to the task id (CLAUDE.md), so a row mirroring a live task must not drag a copy of that
+ * sub-list belongs to the task id (docs/invariants/task-tree.md), so a row mirroring a live task must not drag a copy of that
  * task's sub-tree into the template, where it would immediately start going stale. Such a row keeps pointing
  * at the id, and the projection is what resolves it again next time.
  *

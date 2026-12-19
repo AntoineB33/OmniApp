@@ -17,7 +17,7 @@ import org.example.project.scheduler.state.SchedulerState
  *
  * The rule had drifted into six spellings — `UNTITLED_LABEL`, `.ifBlank { "(untitled)" }`,
  * `.ifEmpty { "(untitled)" }`, `.orEmpty().ifBlank { … }` — across thirteen render sites, which is the
- * "second copy of a rule" `CLAUDE.md` names as the source of nearly every recorded regression. The companion
+ * "second copy of a rule" `AGENTS.md` names as the source of nearly every recorded regression. The companion
  * half of the rule (a named task is drawn in its own colour) lives in `org.example.project.ui.TaskTitleLabel`
  * and is a Compose concern, so what can be pinned here is the string.
  */

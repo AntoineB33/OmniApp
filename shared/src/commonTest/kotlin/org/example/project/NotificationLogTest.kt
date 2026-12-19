@@ -245,7 +245,7 @@ class NotificationLogTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): an entry written before the log recorded its voice cue carries
+     * Persisted-DB compatibility (docs/invariants/persistence.md): an entry written before the log recorded its voice cue carries
      * no `cue` and decodes to `null` (replayed from its own text); a cue name no build knows any more does too,
      * rather than failing the whole payload.
      */
@@ -267,7 +267,7 @@ class NotificationLogTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a payload written before the notification log existed (no
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a payload written before the notification log existed (no
      * `notificationLog` field) must still decode, with the log defaulting to empty.
      */
     @Test

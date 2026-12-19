@@ -24,7 +24,7 @@ import kotlin.time.TimeSource
  *
  * The in-app overlay ([org.example.project.ui.PerfOverlay]) answers "what is it doing *now*"; this answers
  * "what does one of these cost, and does the cost follow the screen or the account". The second question is
- * the one CLAUDE.md's hot-path rule is about, and it is the one a test can pin — a wall-clock budget cannot
+ * the one docs/invariants/display-hot-path.md's hot-path rule is about, and it is the one a test can pin — a wall-clock budget cannot
  * be asserted on an unknown machine, but the *shape* of a cost can:
  *
  *  * [display_derivation_cost_follows_the_visible_window_not_total_history] is a real regression guard. It
@@ -112,7 +112,7 @@ class PerfBenchmarkTest {
     // ---- the regression guard ------------------------------------------------------------------
 
     /**
-     * CLAUDE.md: *anything recomputed on every `nowMillis` tick must be bounded by the visible window, never
+     * docs/invariants/display-hot-path.md: *anything recomputed on every `nowMillis` tick must be bounded by the visible window, never
      * O(total history)*. The display asks its questions over `[displayFloor, now]`, and `displayFloor` is
      * pinned to the visible span — so lengthening the account's stored history behind that span must not
      * make the same visible week cost more.
@@ -156,7 +156,7 @@ class PerfBenchmarkTest {
         assertTrue(
             ratio < 4.0,
             "the display derivation grew ${ratio}x when only the STORED history behind the visible window " +
-                "did — it is now O(total history). See CLAUDE.md and docs/invariants/display-hot-path.md.",
+                "did — it is now O(total history). See docs/invariants/display-hot-path.md.",
         )
     }
 
@@ -181,7 +181,7 @@ class PerfBenchmarkTest {
 
         val rows = mutableListOf<Pair<String, Long>>()
 
-        // The plan itself — the one derivation that is allowed to be expensive, because CLAUDE.md says it
+        // The plan itself — the one derivation that is allowed to be expensive, because docs/invariants/display-hot-path.md says it
         // runs on a rule change and never on a tick. If it shows up in the overlay's per-second ranking at
         // all, that rule has been broken somewhere.
         rows += "fillSchedule 24h" to medianNanos { SchedulerDomain.fillSchedule(state, now, tz, horizonMillis = now + day) }

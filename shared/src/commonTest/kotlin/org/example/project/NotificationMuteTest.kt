@@ -162,7 +162,7 @@ class NotificationMuteTest {
     }
 
     /**
-     * Persisted-DB compatibility (CLAUDE.md): a payload written before the switch existed carries no such
+     * Persisted-DB compatibility (docs/invariants/persistence.md): a payload written before the switch existed carries no such
      * field and must decode to exactly the behaviour it had — notifications ON.
      */
     @Test

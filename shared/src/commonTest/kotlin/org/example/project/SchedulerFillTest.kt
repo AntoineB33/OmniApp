@@ -175,7 +175,7 @@ class SchedulerFillTest {
 
     @Test
     fun a_full_horizon_fill_with_the_real_screen_breaks_stays_linear() {
-        // CLAUDE.md: a fill that goes quadratic in the number of screen breaks is how the app ends up with a
+        // docs/invariants/display-hot-path.md: a fill that goes quadratic in the number of screen breaks is how the app ends up with a
         // window that never presents a frame. Over 168 h the §15 grid lays down ~500 breaks, i.e. ~1000
         // periods and ~500 exclusion spans per task — the walk must stay comfortably sub-second.
         val (s0, _) = stateWithTasks("A", "B", "C", "D", minMinutes = 30)

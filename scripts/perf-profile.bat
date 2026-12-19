@@ -13,7 +13,7 @@ REM      `run`). The sim clock ticks the now-line ~20x a second, which inflates
 REM      every display-path cost by more than an order of magnitude over what a
 REM      user ever pays. A profile taken under it measures the simulator.
 REM
-REM   2. IT NEVER TOUCHES THE RELEASE APP'S STATE DIR. CLAUDE.md: the deployed
+REM   2. IT NEVER TOUCHES THE RELEASE APP'S STATE DIR. AGENTS.md: the deployed
 REM      Windows app owns %USERPROFILE%\.omniapp-release and a dev build must
 REM      never run against it. The default here is the account-2 dir; pass a
 REM      different one as the first argument if you want another.
@@ -22,7 +22,7 @@ REM  Usage:
 REM    scripts\perf-profile.bat                 (account 2's data)
 REM    scripts\perf-profile.bat %USERPROFILE%\.omniapp-perf   (a scratch dir)
 REM
-REM  Profile a REALISTIC account, never an emptied one (CLAUDE.md): an empty
+REM  Profile a REALISTIC account, never an emptied one (AGENTS.md): an empty
 REM  account hides every cost this tool exists to show.
 REM
 REM  In the app: "more" expands the panel, "reset" zeroes the counters so a

@@ -19,7 +19,7 @@ import kotlin.time.measureTimedValue
 /**
  * ADR 0018 step 7, its measuring stage: OmniApp's scheduler and the rule engine's on the same real account, judged by
  * the rule engine's score (`docs/scheduler_score.md`, ported from the reference). Skipped unless `OMNIAPP_SHADOW_DB`
- * names a COPY of a release DB (never the live file: CLAUDE.md). Prints; asserts nothing yet.
+ * names a COPY of a release DB (never the live file: AGENTS.md). Prints; asserts nothing yet.
  */
 class RuleEngineShadowTest {
 

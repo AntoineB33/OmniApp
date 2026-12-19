@@ -140,7 +140,7 @@ object TaskRelationsDomain {
      * row** of a sub-list's priority-weight table, paired with that sub-list's own parent task.
      *
      * Derived on purpose — the user removing the row from the table is what takes the pair off this list,
-     * with nothing to keep in step (CLAUDE.md § *State*).
+     * with nothing to keep in step (docs/invariants/persistence.md § *State*).
      */
     fun weightTableRelations(state: SchedulerState): Set<TaskRelationKey> {
         val result = mutableSetOf<TaskRelationKey>()

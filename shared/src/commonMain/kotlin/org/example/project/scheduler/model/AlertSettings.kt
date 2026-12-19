@@ -21,7 +21,7 @@ import org.example.project.scheduler.platform.AlertSound
  * switch silences every channel of every row, and the **Voice** switch silences [voice] alone. These say what
  * *this row* is allowed to do when the account is not muted; they can never make a muted account speak.
  *
- * Authoritative user data (CLAUDE.md § *State*) — it rides with the row it belongs to, is persisted and
+ * Authoritative user data (docs/invariants/persistence.md § *State*) — it rides with the row it belongs to, is persisted and
  * synced with it, and is never re-derived.
  */
 data class AlertSettings(

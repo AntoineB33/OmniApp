@@ -543,7 +543,7 @@ data class PlanBasis(
  * clipboard as its own section.
  *
  * **RAM-only, this session only** — held by `TaskSchedulerViewModel`, capped at [MAX_ENTRIES], and never
- * written to the DB or the wire. Both lists are re-derivable from the state by definition (CLAUDE.md
+ * written to the DB or the wire. Both lists are re-derivable from the state by definition (docs/invariants/persistence.md
  * authoritative-vs-derived), and a rolling tail of them in `app_state` would put hundreds of KB of text on
  * the save path that ADR 0007 exists to keep short.
  *
@@ -1185,7 +1185,7 @@ data class SchedulerState(
      * The "Default sub-tree" window's own selection and in-flight Edit Mode session. They key cells of
      * [defaultSubtree]'s tree, not of the live one, so they cannot share the live tree's fields.
      *
-     * **Deliberately not persisted and not synced** — a selection is local view state (CLAUDE.md), and the
+     * **Deliberately not persisted and not synced** — a selection is local view state (docs/invariants/persistence.md), and the
      * template window opening with nothing selected is exactly right. Keeping them out of the payload also
      * keeps them out of the sync fingerprint for free, so moving the caret in the template can never enqueue
      * a push.
@@ -1196,7 +1196,7 @@ data class SchedulerState(
      * PRD §7 *Search*: the same three for the sub-trees the Search window's expanded task rows show
      * ([projectSearchSubtree]) — facts about that window, not about the tree, so a cell open or selected there
      * is not open or selected in the tree. **Deliberately not persisted and not synced**, for the reason
-     * [defaultSubtreeSelection] is not: a selection — and here an expansion — is local view state (CLAUDE.md).
+     * [defaultSubtreeSelection] is not: a selection — and here an expansion — is local view state (docs/invariants/persistence.md).
      *
      * **The cells open are each Search window's own, by its id** (anomaly 2026-11-19: *"I turned 'Menu keeps open rows'
      * off, expanded some task rows, closed the window and clicked on 'Task trees' again, but the task rows are expanded as
@@ -1487,7 +1487,7 @@ data class SchedulerState(
     fun isSleeping(nowMillis: Long): Boolean = sleepingUntilMillis?.let { nowMillis < it } ?: false
 
     /**
-     * CLAUDE.md reconstructibility rule: the per-device **view state** that must never sync — it is only
+     * docs/invariants/persistence.md reconstructibility rule: the per-device **view state** that must never sync — it is only
      * useful to the local app, so switching it must not write the remote `scheduler_snapshot` and a pulled
      * remote snapshot must not adopt another device's value. It covers:
      *  - [focusedWindow] — PRD §7 window navigation (the tree vs. a floating window),

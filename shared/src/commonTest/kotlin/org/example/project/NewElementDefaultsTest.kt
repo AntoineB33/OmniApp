@@ -83,7 +83,7 @@ class NewElementDefaultsTest {
         assertSame(alarms, SchedulerReducer.reduce(alarms, SchedulerIntent.SetNewAlarmDefaults(quietAlarm)))
     }
 
-    // ----- persisted-DB compatibility (CLAUDE.md) ----------------------------------------------------------
+    // ----- persisted-DB compatibility (docs/invariants/persistence.md) ----------------------------------------------------------
 
     @Test
     fun a_payload_written_before_the_defaults_existed_decodes_to_the_built_in_ones() {

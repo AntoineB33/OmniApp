@@ -33,7 +33,7 @@ import org.example.project.scheduler.state.SchedulerState
  * Two things follow from the tree's own shape and are deliberate:
  *
  * - **The walk visits each LIST once, and a colour belongs to the TASK.** A sub-list belongs to the task id
- *   (CLAUDE.md *A sub-list belongs to the task id, not to the cell*), so a mirrored task is one list under
+ *   (docs/invariants/task-tree.md *A sub-list belongs to the task id, not to the cell*), so a mirrored task is one list under
  *   many parents; re-walking it per occurrence is exponential, and would also leave the task with as many
  *   colours as it has cells — while the calendar panel, which knows only the task, could pick none of them.
  *   So the **first** occurrence reached names the task and walks its sub-tree, and a later one adds nothing.

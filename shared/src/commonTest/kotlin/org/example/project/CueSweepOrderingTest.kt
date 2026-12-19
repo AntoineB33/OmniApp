@@ -9,7 +9,7 @@ import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.model.ScreenBreak
 
 /**
- * PRD §15 / CLAUDE.md "each fires exactly once, **in order**": the unified cue sweep. The reported bug — "a 20 s
+ * PRD §15 / docs/invariants/screen-breaks.md "each fires exactly once, **in order**": the unified cue sweep. The reported bug — "a 20 s
  * look-away was announced AFTER the 5-min rest pose that is still starting at the now-line" — came from two cues read
  * off two projections and racing.
  *

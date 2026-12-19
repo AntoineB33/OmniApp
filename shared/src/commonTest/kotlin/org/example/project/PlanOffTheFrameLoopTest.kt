@@ -25,7 +25,7 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * CLAUDE.md hot path: **the plan is the one derivation allowed to be expensive** — 25-80 ms on a real
+ * docs/invariants/display-hot-path.md: **the plan is the one derivation allowed to be expensive** — 25-80 ms on a real
  * account ([PerfBenchmarkTest]) — and both production hosts run the engine on a main-thread scope (the
  * composition's on desktop, the foreground service's on Android). Spending those milliseconds there costs
  * four dropped frames every time a rule change settles, which is exactly when the user is typing.

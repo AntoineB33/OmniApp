@@ -398,7 +398,7 @@ class SchedulerSchedulerTest {
 
     @Test
     fun the_displayed_plan_is_cut_out_of_a_break_that_slid_onto_it() {
-        // The fill that materialized the plan ran when the break was elsewhere (CLAUDE.md: time passing never
+        // The fill that materialized the plan ran when the break was elsewhere (docs/invariants/scheduler.md: time passing never
         // re-plans). As the owed break slides right with the now-line it drifts over auto panels the fill
         // placed past it, so the display has to cut them — "a period that accepts no task" has to stay true
         // between fills, which is the sliding-period regime of `side-dev/scheduler_logic.py` tests 10–11.

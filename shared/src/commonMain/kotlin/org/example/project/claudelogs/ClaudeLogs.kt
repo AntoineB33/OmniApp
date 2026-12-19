@@ -325,7 +325,7 @@ class ClaudeLogIndex(
 
 /**
  * What the Claude Code logs keep on this device: the directory the user defined. Local-only view state, never synced and
- * never a History Unit (CLAUDE.md, *State*), on the placement row [PLACEMENT_ID]. How the logs are searched is a Search
+ * never a History Unit (docs/invariants/persistence.md, *State*), on the placement row [PLACEMENT_ID]. How the logs are searched is a Search
  * window's configuration, kept like every Search window's.
  */
 @Serializable

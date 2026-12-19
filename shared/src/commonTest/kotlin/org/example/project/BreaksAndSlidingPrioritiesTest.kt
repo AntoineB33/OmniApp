@@ -181,7 +181,7 @@ class BreaksAndSlidingPrioritiesTest {
 
     @Test
     fun the_formulas_and_the_breaks_are_both_scheduling_inputs() {
-        // CLAUDE.md trigger rule: the plan is re-run when [schedulingSignature] moves. Test 13's two moving
+        // docs/invariants/scheduler.md trigger rule: the plan is re-run when [schedulingSignature] moves. Test 13's two moving
         // parts are a keyframe's contents and the break grid, so an edit to either must re-plan — otherwise
         // "the priorities of exactly this position" would be whatever the last unrelated edit left behind.
         val s = keyframes()

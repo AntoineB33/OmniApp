@@ -1,4 +1,4 @@
-Invariants for this directory. Paths are from the repo root; global rules are in `CLAUDE.md`.
+Invariants for this directory. Paths are from the repo root; global rules are in `AGENTS.md`.
 
 The Claude Code logs page (`OmniPage.ClaudeLogs`) is the Task Scheduler page's own code — its lateral menu, window bar
 and Search window — over `SearchDomain`'s three logs kinds (`CLAUDE_KINDS`). Never draw a second page or a second search

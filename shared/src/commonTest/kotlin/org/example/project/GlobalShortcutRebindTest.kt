@@ -227,7 +227,7 @@ class GlobalShortcutRebindTest {
 
     @Test
     fun decode_heals_a_binding_table_the_rules_would_refuse() {
-        // CLAUDE.md: decode must HEAL what an older build (or a hand edit) wrote that today's invariants
+        // docs/invariants/persistence.md: decode must HEAL what an older build (or a hand edit) wrote that today's invariants
         // forbid. A shortcut this build does not know, a key it does not know, a chord below the modifier
         // floor and a duplicate all drop back to the default rather than reaching the claim.
         val json =

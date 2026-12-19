@@ -190,7 +190,7 @@ private const val FOREGROUND_CONFIRMATIONS = 2
  *    closed the menu ~300 ms after it opened.
  *
  * Hence: re-ask at most every [FOREGROUND_REASK_EVERY] polls, and take [FOREGROUND_CONFIRMATIONS] readings
- * in a row before believing it. None of this is a poll in the sense `CLAUDE.md` forbids — it re-asks nothing
+ * in a row before believing it. None of this is a poll in the sense `AGENTS.md` forbids — it re-asks nothing
  * of the server or the plan, it is bounded, and it stops the moment the focus is ours.
  */
 private suspend fun takeForegroundWhenShown(window: AwtWindow): Boolean {

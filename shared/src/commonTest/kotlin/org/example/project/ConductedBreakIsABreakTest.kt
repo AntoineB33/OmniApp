@@ -58,7 +58,7 @@ class ConductedBreakIsABreakTest {
         assertEquals(PeriodKinds.INACTIVITY, legacy.copy(conductedBreak = false).restrictiveKind)
     }
 
-    /** CLAUDE.md § *Persisted-DB compatibility*: what an older build wrote — the 11:27:36 break — loads healed. */
+    /** docs/invariants/persistence.md § *Persisted-DB compatibility*: what an older build wrote — the 11:27:36 break — loads healed. */
     @Test
     fun a_payload_an_older_build_wrote_loads_with_the_work_out_of_the_break() {
         val (s0, task) = withATask()

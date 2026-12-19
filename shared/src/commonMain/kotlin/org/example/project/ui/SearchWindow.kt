@@ -4631,7 +4631,7 @@ internal fun resultRowModifier(selected: Boolean, inSelection: Boolean = false):
     Modifier
         .fillMaxWidth()
         // docs/general.md: *"A row can vary in height, from standard row height to higher."* A text too long for its
-        // room wraps and its row grows (no text is cut, CLAUDE.md), as a row carrying a control of several rows does.
+        // room wraps and its row grows (no text is cut, AGENTS.md), as a row carrying a control of several rows does.
         .heightIn(min = RESULT_ROW_HEIGHT)
         // Said to accessibility, and to the tests that read which rows show as selected.
         .semantics { this.selected = selected }

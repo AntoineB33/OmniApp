@@ -24,7 +24,7 @@ import org.example.project.scheduler.state.SchedulerState
  * PRD §17 **the hour before bed is covered by the period "before bed"**.
  *
  * The wind-down used to be a hard-coded extension of the sleep obstacle — a second mechanism for "where may
- * this task run", which is exactly what the resilience model exists to prevent (CLAUDE.md). It is now one
+ * this task run", which is exactly what the resilience model exists to prevent (docs/invariants/scheduler.md). It is now one
  * restrictive period of one built-in KIND ([PeriodKinds.BEFORE_BED]), and the hour stays empty for the one
  * reason any period empties a stretch: every task's default resilience to that kind is `0`.
  */
@@ -152,7 +152,7 @@ class BeforeBedPeriodTest {
 
     @Test
     fun a_legacy_user_defined_kind_of_that_name_decodes_into_the_built_in_one() {
-        // CLAUDE.md persisted-DB compatibility: a payload written before the kind was built in could hold it
+        // docs/invariants/persistence.md persisted-DB compatibility: a payload written before the kind was built in could hold it
         // in the account's own list. `periodKinds` keeps only user-defined names, so it collapses into the
         // built-in — and the tasks' overrides, which are keyed by the NAME, go on answering for it.
         val (s0, solo) = soloTask()

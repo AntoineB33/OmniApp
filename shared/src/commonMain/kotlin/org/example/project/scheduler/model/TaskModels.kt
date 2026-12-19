@@ -426,7 +426,7 @@ data class AlarmEntry(
  * arming, the desktop's now-line sweep, the ring itself — is the alarms' machinery unchanged
  * (see [org.example.project.scheduler.domain.TimerDomain]).
  *
- * **The run state is authoritative, not derived** (CLAUDE.md § *State*): [endsAtMillis] cannot be recomputed
+ * **The run state is authoritative, not derived** (docs/invariants/persistence.md § *State*): [endsAtMillis] cannot be recomputed
  * from anything else, so it is persisted and synced with the rest of the row — starting a timer on the
  * desktop makes the phone ring too, which is what "it rings on every device of the account" already means for
  * an alarm. What IS derived, and therefore never stored, is the remaining time while running: it is
@@ -958,7 +958,7 @@ data class TaskPanel(
      * a reminder tag — and on a stretch only one task was allowed in, where there is nobody to name and
      * "the same task again" would be no answer at all.
      *
-     * **Derived, never persisted and never synced** (CLAUDE.md § *State*): it is a function of the search at
+     * **Derived, never persisted and never synced** (docs/invariants/persistence.md § *State*): it is a function of the search at
      * the instant the panel was placed, recomputed in full by every fill exactly as the panel itself is. The
      * requirements' own use of it is PRD §7 "Switch task" — refuse the scheduled task and the fill's first run
      * is the best one among the others, which is how the alternative is named
@@ -1086,7 +1086,7 @@ data class TaskPanel(
  *
  * **Live only while it is still outstanding.** The refusal is honoured by every re-plan until some *other*
  * task has actually been served past [atMillis] — that is what "the request was granted" means, and it is
- * read off the recorded past, so a chain of re-plans reaches the same schedule as one long plan (CLAUDE.md's
+ * read off the recorded past, so a chain of re-plans reaches the same schedule as one long plan (docs/invariants/scheduler.md's
  * resume contract). The reducer's advance tick drops the spent marker so it cannot linger in the payload.
  *
  * Authoritative user intent — nothing re-derives it — so it is persisted **and** synced, like the alarms.
@@ -1117,7 +1117,7 @@ data class ForcedTaskSwitch(
  * re-plan in between (a rule change, the hourly staleness refresh) keeps the user on the task they asked for
  * instead of quietly handing them another one; the instant the timeline genuinely moves on, the request has
  * been honoured. Read off the recorded past like the refusal, so a chain of re-plans still reaches the same
- * schedule as one long plan (CLAUDE.md's resume contract), and the reducer's advance tick drops the spent
+ * schedule as one long plan (docs/invariants/scheduler.md's resume contract), and the reducer's advance tick drops the spent
  * marker so it cannot linger in the payload.
  *
  * Authoritative user intent — nothing re-derives it — so it is persisted **and** synced, like the refusal and

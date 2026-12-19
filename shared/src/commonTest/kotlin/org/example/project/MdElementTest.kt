@@ -69,7 +69,7 @@ class MdElementTest {
         assertEquals(s.mdElements, decoded.mdElements)
     }
 
-    /** CLAUDE.md § *Persisted-DB compatibility*: the text an older build stored on a task is lifted into an md element. */
+    /** docs/invariants/persistence.md § *Persisted-DB compatibility*: the text an older build stored on a task is lifted into an md element. */
     @Test
     fun a_task_text_an_older_build_wrote_is_lifted_into_an_md_element_associated_with_it() {
         val json =

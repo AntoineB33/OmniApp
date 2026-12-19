@@ -6136,7 +6136,7 @@ private fun periodResilienceTargets(
  *    resilience the task is given to a kind is.
  *  - **The weights a rule moves are in no unit at all.** They are re-established after every intent from the
  *    rules themselves ([CategoryRules.settle]), so undoing to an older tree simply settles again — recording
- *    the adjustment would be recording something the state already implies (CLAUDE.md § *State*).
+ *    the adjustment would be recording something the state already implies (docs/invariants/persistence.md § *State*).
  */
 
 /**

@@ -1006,7 +1006,7 @@ class SearchWindowTest {
         assertTrue(SearchDomain.results(s, emptySet(), "").isEmpty())
     }
 
-    // ----- Persistence (CLAUDE.md: persisted-DB compatibility) --------------------------------------
+    // ----- Persistence (docs/invariants/persistence.md: persisted-DB compatibility) --------------------------------------
 
     @Test
     fun the_last_path_survives_a_round_trip() {

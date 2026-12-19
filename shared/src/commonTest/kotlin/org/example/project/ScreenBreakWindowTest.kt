@@ -8,7 +8,7 @@ import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.model.ScreenBreak
 
 /**
- * CLAUDE.md "hot-path display derivations must scale with the SCREEN, not with total history": the breaks ahead of the
+ * docs/invariants/display-hot-path.md "hot-path display derivations must scale with the SCREEN, not with total history": the breaks ahead of the
  * line are the break machine run forward ([BreakMachine.predict]) — one transition per break, never a search — so a far
  * span costs what it holds. Pinned here as the count the machine places, which is bounded by the requirements' own
  * bars whatever the configuration (the reported freeze was tens of thousands of markers under a shrunk interval).

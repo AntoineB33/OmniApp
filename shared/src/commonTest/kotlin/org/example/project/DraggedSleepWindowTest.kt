@@ -162,7 +162,7 @@ class DraggedSleepWindowTest {
         assertEquals(skipped, s2.sleep?.skippedWakeEpochDays)
     }
 
-    /** Persisted-DB compatibility (CLAUDE.md): the new fields have defaults, and a payload without them still loads. */
+    /** Persisted-DB compatibility (docs/invariants/persistence.md): the new fields have defaults, and a payload without them still loads. */
     @Test
     fun the_skipped_nights_round_trip_and_a_payload_written_before_them_skips_none() {
         val s1 = drag(state(), PeriodKinds.BEFORE_BED, hours(state())[1], -3 * HOUR)

@@ -32,7 +32,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.AfterTest
 
 /**
- * CLAUDE.md reconstructibility rule / the "known deviation" fix: the ViewModel must sync the
+ * docs/invariants/persistence.md reconstructibility rule / the "known deviation" fix: the ViewModel must sync the
  * `scheduler_snapshot` only on an **authoritative** change, never on an engine-tick reschedule that merely
  * re-derived the auto/side/sleep panels — otherwise an idle session chatters once per tick. The gate is
  * [SchedulerStateCodec.syncFingerprint] (the persisted snapshot minus the regenerated panels), consulted by
@@ -182,7 +182,7 @@ class SyncFingerprintGateTest {
             assertNotEquals(true, meta.loadSyncMeta()?.dirty, "a derived-only reschedule must not push")
 
             // Local-only view state (window navigation + the calendar display switches) is per-device and must
-            // NOT push — it is neutralized in the sync fingerprint (CLAUDE.md reconstructibility rule).
+            // NOT push — it is neutralized in the sync fingerprint (docs/invariants/persistence.md reconstructibility rule).
             vm.dispatch(SchedulerIntent.FocusWindow(HistoryWindow.Calendar))
             advanceTimeBy(500)
             runCurrent()

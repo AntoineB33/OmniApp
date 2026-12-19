@@ -31,7 +31,7 @@ import org.example.project.scheduler.platform.AlertSound
  *
  * ONE editor, used by the Alarms window's two sections and by the reminders manager, because it is one
  * question ([AlertSettings]) asked of all three. A second copy of these four toggles is exactly the drift
- * CLAUDE.md's *one rule, one funnel* is about — and here it would be visible, as two rows of switches that
+ * AGENTS.md's *one rule, one funnel* is about — and here it would be visible, as two rows of switches that
  * slowly stopped agreeing about what "Vibrate" means.
  *
  * The toggles are **chips rather than `Switch`es**: four switches with their labels take more width than any

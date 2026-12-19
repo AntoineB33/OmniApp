@@ -216,7 +216,7 @@ object SchedulerStateCodec {
      * PRD §8 is healed here too: **overlapping "No screen" periods are one period**
      * ([SchedulerDomain.unifyNoScreenPeriods]), so a payload a build before that rule wrote — two periods
      * that would draw as two blocks splitting the day column's width — loads as the union rather than
-     * surfacing a shape the current invariants forbid (CLAUDE.md § *Persisted-DB compatibility*).
+     * surfacing a shape the current invariants forbid (docs/invariants/persistence.md § *Persisted-DB compatibility*).
      *
      * And the root task of every tree the payload carries **beside** the live one — the §4 template's and
      * each stored task tree's — is healed with it ([SchedulerDomain.withRootTask]): [SchedulerDomain.withRoot]
@@ -325,7 +325,7 @@ object SchedulerStateCodec {
     }
 
     /**
-     * The **authoritative projection** of [state] for cross-device sync (CLAUDE.md reconstructibility rule):
+     * The **authoritative projection** of [state] for cross-device sync (docs/invariants/persistence.md reconstructibility rule):
      * the same [PersistedSnapshot] [encodeSnapshot] produces, but with everything that another device can
      * re-derive or that is purely local removed — namely the derived (regenerated) panels (see
      * [SchedulerDomain.isRegeneratedPanel]) and the per-device **view state** (focused window, tree
@@ -617,7 +617,7 @@ object SchedulerStateCodec {
             chores = chores.map { it.toPersisted() },
             alarms = alarms.map { it.toPersisted() },
             // PRD §18 Timers: the run state rides along with the settings — `endsAtMillis` is an absolute
-            // instant nothing else can recompute, so it is authoritative and belongs on the wire (CLAUDE.md
+            // instant nothing else can recompute, so it is authoritative and belongs on the wire (docs/invariants/persistence.md
             // § State). The remaining time never is: it is derived from that instant and the now-line.
             timers = timers.map { it.toPersisted() },
             // PRD §18 Chronos: the run state rides along, the timers' rule — the start instant is authoritative.
@@ -1376,7 +1376,7 @@ object SchedulerStateCodec {
             // id was somehow blank gets one minted here (the same healing the reminders get above).
             alarms = AlarmDomain.assignAlarmIds(alarms.map { it.toAlarmEntry() }),
             // PRD §18 Timers: a payload written before timers existed decodes to an empty list. Every row
-            // is healed on the way in (CLAUDE.md: decode heals a shape an older build wrote rather than
+            // is healed on the way in (docs/invariants/persistence.md: decode heals a shape an older build wrote rather than
             // surfacing it) — a blank id gets one minted, and a row holding BOTH run fields keeps only the
             // instant it is due at.
             timers = TimerDomain.assignTimerIds(timers.map { it.toTimerEntry() }).map(TimerDomain::healed),
@@ -2177,7 +2177,7 @@ private fun dayOfWeekOrNull(isoDayNumber: Int): DayOfWeek? =
  * PRD §7 Keyboard shortcuts: the stored override rows, back as the map
  * [org.example.project.scheduler.state.SchedulerState.shortcutBindings] holds.
  *
- * **Decode heals** (CLAUDE.md): a row this build cannot name — a shortcut or a key that has since gone, a
+ * **Decode heals** (docs/invariants/persistence.md): a row this build cannot name — a shortcut or a key that has since gone, a
  * duplicate, or a chord [GlobalShortcutBindings] would refuse today because the rules tightened — is dropped,
  * and that shortcut falls back to the chord it ships with. The alternative is an account whose claim silently
  * holds a chord the app would never let the user set, which is undiagnosable from the window.
@@ -3357,7 +3357,7 @@ private data class PersistedCell(
  * invariants forbid.
  */
     /**
-     * A task's set of tasks, healed (CLAUDE.md: decode heals what current invariants forbid): a fraction above 1 is 1,
+     * A task's set of tasks, healed (docs/invariants/persistence.md: decode heals what current invariants forbid): a fraction above 1 is 1,
      * one at or below 0 (or not a number) fulfils nothing and is dropped, and a task never fulfils itself.
      */
     private fun decodeFulfilment(p: PersistedTask): Map<TaskId, Double> =

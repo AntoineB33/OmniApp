@@ -118,7 +118,7 @@ class HistoryUnitSizeTest {
     }
 
     /**
-     * CLAUDE.md *Persisted-DB compatibility*: a unit an older build wrote holds the WHOLE tree on both sides. It must
+     * docs/invariants/persistence.md *Persisted-DB compatibility*: a unit an older build wrote holds the WHOLE tree on both sides. It must
      * still load — converted into the change it describes — and undo exactly as before.
      */
     @Test

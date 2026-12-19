@@ -541,7 +541,7 @@ class SchedulerEngine(
     private val clearNotifications: () -> Unit = ::cancelSystemNotifications,
     // PRD §15 device-sleep gaps: LOCAL-ONLY store for the exact pause intervals read from the OS sleep log;
     // null disables gap recording. These feed this device's own rest-pose seeding / Inactivity bands only —
-    // they are NEVER synced any more (the cross-device sleep-gap channel is retired; see CLAUDE.md).
+    // they are NEVER synced any more (the cross-device sleep-gap channel is retired; see docs/invariants/persistence.md).
     private val sleepGapStore: DeviceSleepGapStore? = null,
     // PRD §15: the OS sleep/wake-log query (defaults to the platform reader); injectable for tests.
     private val sleepGapQuery: (Long) -> List<DeviceSleepGap> = ::platformRecentSleepGaps,
@@ -1011,7 +1011,7 @@ class SchedulerEngine(
         startCoordinator()
         launchTpModeReschedule()
         launchUserActions()
-        // PRD §15 / CLAUDE.md "each fires exactly once, in order": ONE now-line sweep drives the
+        // PRD §15 / docs/invariants/screen-breaks.md "each fires exactly once, in order": ONE now-line sweep drives the
         // task-switch, look-away, rest-pose and wind-down cues, ordered by their true boundary instants —
         // so a single leap that crosses several boundaries fires them chronologically (the
         // look-away whose boundary precedes a rest-pose due is announced first), instead of racing four
@@ -1165,7 +1165,7 @@ class SchedulerEngine(
      * to the next ring — without that delay a ring would sound up to one production tick
      * ([ADVANCE_TICK_MILLIS_PROD], 30 s) late and then be swallowed as stale by its own freshness budget.
      *
-     * Per CLAUDE.md the trigger is a pure function of the boundary instants the clock crossed: the ring
+     * Per docs/invariants/screen-breaks.md the trigger is a pure function of the boundary instants the clock crossed: the ring
      * instants come from [AlarmDomain.crossingsBetween] (a fixed wall-clock instant per local day, so a leap
      * over several days still fires each one, in order), consecutive sweeps tile the timeline via
      * [BoundarySweep.scanFloorMillis] so a clock jump cannot clip a crossing out of the scan, and whether a
@@ -1388,7 +1388,7 @@ class SchedulerEngine(
     // Sleep/Work toggle: if the user pressed "Sleep" and the scheduled wake instant has already passed by the
     // time the app (re)starts, reset the button to "Sleep" (working) and tell the server. While the wake
     // instant is still in the future the sleeping state persists across the restart, so the user needn't
-    // re-press "Sleep" after briefly reopening the app during the night (see the CLAUDE.md sleep-button note).
+    // re-press "Sleep" after briefly reopening the app during the night.
     private fun resolveSleepModeOnStartup() {
         val until = vm.state.value.sleepingUntilMillis ?: return
         if (clock.nowMillis() >= until) vm.setSleepMode(null)
@@ -3023,7 +3023,7 @@ class SchedulerEngine(
      *
      * Nothing about the RULE moves: this reduces the very same intent through the very same
      * [org.example.project.scheduler.state.SchedulerReducer], so there is still exactly one place that knows
-     * what a re-plan is (CLAUDE.md *one rule, one funnel*). All that changes is the thread the fill burns its
+     * what a re-plan is (AGENTS.md *one rule, one funnel*). All that changes is the thread the fill burns its
      * 25–80 ms on, and — since it is now concurrent with the UI's own dispatches — the publish is a
      * compare-and-set (see [TaskSchedulerViewModel.dispatch]), so a keystroke landing mid-fill makes the plan
      * re-derive against that keystroke rather than reverting it.
@@ -3658,7 +3658,7 @@ class SchedulerEngine(
 
     // PRD §11/§13 Notifications: whenever "the task to do now" changes to a DIFFERENT task, post a system
     // notification naming it (with each schedule-unit step's deadline when present).
-    // PRD §15 / CLAUDE.md "each fires exactly once, in order": the ONE ordered cue sweep. Every now-line
+    // PRD §15 / docs/invariants/screen-breaks.md "each fires exactly once, in order": the ONE ordered cue sweep. Every now-line
     // advance recomputes the cue boundaries the clock crossed since the previous sweep and fires them in the
     // chronological order of their boundary instants — collapsing the task-switch, look-away, rest-pose and
     // wind-down cues that used to run as four independent now-line collectors. That independence was the
@@ -4016,7 +4016,7 @@ class SchedulerEngine(
                         }
                     }
 
-                    // Fire everything in true boundary order (CLAUDE.md "in order").
+                    // Fire everything in true boundary order (docs/invariants/screen-breaks.md "in order").
                     firings.sortedWith(compareBy({ it.instant }, { it.tie })).forEach { it.run() }
 
                     // Keep the pose de-dupe map bounded: retain only still-existing rest-pose titles.

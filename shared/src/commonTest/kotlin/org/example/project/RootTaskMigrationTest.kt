@@ -24,7 +24,7 @@ import org.example.project.scheduler.state.SchedulerState
  * task trees (PRD §6) are how the account actually holds several trees, so the level is gone and the one
  * survivor is `task/root` / `list/root`.
  *
- * CLAUDE.md *Persisted-DB compatibility*: every one of these loads a payload written by the PREVIOUS shape
+ * docs/invariants/persistence.md *Persisted-DB compatibility*: every one of these loads a payload written by the PREVIOUS shape
  * and asserts what it becomes. The ids are named from far more places than the tree — pin keys, relation
  * keys, a category rule's legacy scope, stored task trees, and the whole tree snapshot inside a history
  * unit — and each of those is a separate way for the account to come back wrong.

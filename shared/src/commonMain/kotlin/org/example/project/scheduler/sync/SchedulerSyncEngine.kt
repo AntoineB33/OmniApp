@@ -558,7 +558,7 @@ open class SchedulerSyncEngine(
         // server-side `account_logout` marker advanced past the baseline this device recorded at login, drop the
         // session locally and push NOTHING — otherwise a still-running device would re-seed the snapshot the
         // empty just deleted. `null` baseline = unknown (pre-feature / failed login fetch), which still logs out
-        // if a marker exists; `0` = seen with no marker at login. See CLAUDE.md "Account scripts".
+        // if a marker exists; `0` = seen with no marker at login. See docs/invariants/sync-and-accounts.md "Account scripts".
         if (isRemotelyLoggedOut(session)) {
             Diagnostics.log("remote force-logout detected — signing out, pushing nothing")
             signOut()
