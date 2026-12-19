@@ -165,6 +165,140 @@ class ScheduleOptimizer(
         model.serve(cursor, best, if (stop > u) stop else minOf(untilU, model.nextEdge(u)))
     }
 
+    /**
+     * `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: continuations made by the
+     * rules that match the presence ratios in every window directly, for the score ([ScoreModel], criterion 1) to judge
+     * beside the rollout's — whose trials look one window of minimums ahead, too short to see a whole cycle's windows.
+     *
+     * Each task's **virtual time** is its error `e_j` ([ScoreModel.estimateLag]) plus `φ_j` of its minimum, over its
+     * target share `f_j`: the task furthest behind it runs (the first of the tie order on a tie, so from scratch the
+     * highest share opens). A run lasts its minimum (what is left of it for the run in progress); then
+     * - **fixed**: the next decision is taken anew, the same task again if it is still the furthest behind;
+     * - **dwell**: the run goes on until another task's virtual time is crossed, `dt = f_c·((e_h + φ_h M_h)/f_h − e_c/f_c)`
+     *   (the hysteresis that gives a dominant task one long run per cycle: A 23.3 min / B 10 min for 70 % / 30 %).
+     * Phases: ½ for every task, and staggered over the tie order (`(k + ½)/n`), which spaces tasks of equal share. Every
+     * edge of the environment is a decision point, pre-placed blocks are laid as they are, refused or barred tasks are
+     * not candidates, and only [forcedFirst] / [refusedFirst] / [firstAmong] decide the first run.
+     */
+    /**
+     * The best of [windowSeeds] by the score, nothing searched: what the window rules alone lay from [start] — the
+     * result without the past a join chooses x in ([ScheduleFill.join]), which needs its rhythm, not its last polish
+     * (laid by the search, it cost a fill 25 times its time on the real account, 2026-12-19).
+     */
+    fun windowPlan(start: ScoreCursor, untilU: Double): List<Run> {
+        var best: List<Run> = emptyList()
+        var bestCost: DoubleArray? = null
+        for (seed in windowSeeds(start, untilU, -1, -1, emptySet())) {
+            val c = scoreOf(start, seed)
+            if (Scores.better(c, bestCost)) {
+                best = seed
+                bestCost = c
+            }
+        }
+        return best
+    }
+
+    private fun windowSeeds(start: ScoreCursor, untilU: Double, forcedFirst: Int, refusedFirst: Int, firstAmong: Set<Int>): List<List<Run>> {
+        if (model.n == 0 || untilU <= start.u + ScoreModel.EPS) return emptyList()
+        val half = DoubleArray(model.n) { 0.5 }
+        val staggered = DoubleArray(model.n) { (it + 0.5) / model.n }
+        return listOf(
+            windowSeed(start, untilU, half, dwell = false, forcedFirst, refusedFirst, firstAmong),
+            windowSeed(start, untilU, half, dwell = true, forcedFirst, refusedFirst, firstAmong),
+            windowSeed(start, untilU, staggered, dwell = false, forcedFirst, refusedFirst, firstAmong),
+            windowSeed(start, untilU, staggered, dwell = true, forcedFirst, refusedFirst, firstAmong),
+        ).filter { it.isNotEmpty() }.distinct()
+    }
+
+    private fun windowSeed(
+        start: ScoreCursor,
+        untilU: Double,
+        phase: DoubleArray,
+        dwell: Boolean,
+        forcedFirst: Int,
+        refusedFirst: Int,
+        firstAmong: Set<Int>,
+    ): List<Run> {
+        val c = start.copy()
+        val runs = ArrayList<Run>()
+        fun lay(task: Int, to: Double) {
+            val from = c.u
+            model.serve(c, task, to)
+            if (c.u <= from + ScoreModel.EPS) return
+            val last = runs.lastOrNull()
+            if (last != null && last.task == task && abs(last.toU - from) <= ScoreModel.EPS) runs[runs.size - 1] = last.copy(toU = c.u)
+            else runs += Run(task, from, c.u, 0)
+        }
+        var first = true
+        var guard = 0
+        while (c.u < untilU - ScoreModel.EPS && guard++ < MAX_ROLLOUT_STEPS) {
+            val u = c.u
+            val fixed = model.fixedAt(u)
+            if (fixed >= 0) {
+                lay(fixed, minOf(untilU, model.fixedEnd(u)))
+                first = false
+                continue
+            }
+            var cands = model.candidatesAt(c)
+            if (first) cands = firstOptions(cands, forcedFirst, refusedFirst, firstAmong)
+            val edge = minOf(untilU, model.nextEdge(u))
+            if (cands.isEmpty()) {
+                lay(ScoreModel.IDLE, if (edge > u + ScoreModel.EPS) edge else untilU)
+                first = false
+                continue
+            }
+            val f = model.targetAt(u)
+            fun share(j: Int) = maxOf(f[j], SEED_MIN_SHARE)
+            fun virtual(j: Int) = (model.estimateLag(c, j, u) + phase[j] * model.minimum[j]) / share(j)
+            val running = c.run
+            val owedNow = if (running >= 0 && running in cands) model.minimum[running] - c.runLen else 0.0
+            val chosen =
+                if (owedNow > ScoreModel.EPS) running
+                else {
+                    var best = -1
+                    var bestKey = Double.POSITIVE_INFINITY
+                    for (j in cands) {
+                        val key = virtual(j)
+                        if (best < 0 || key < bestKey - TIE * maxOf(1.0, abs(bestKey))) {
+                            best = j
+                            bestKey = key
+                        }
+                    }
+                    best
+                }
+            val owed = if (chosen == c.run) model.minimum[chosen] - c.runLen else model.minimum[chosen]
+            var length =
+                if (owed > ScoreModel.EPS) owed
+                else if (!dwell) maxOf(model.minimum[chosen], ScoreModel.MIN_WINDOW_MILLIS)
+                else {
+                    // Until the first other candidate's virtual time is crossed.
+                    val ec = model.estimateLag(c, chosen, u) / share(chosen)
+                    var dt = Double.POSITIVE_INFINITY
+                    for (h in cands) {
+                        if (h == chosen) continue
+                        val cross = share(chosen) * (virtual(h) - ec)
+                        if (cross < dt) dt = cross
+                    }
+                    dt.coerceAtLeast(ScoreModel.MIN_WINDOW_MILLIS)
+                }
+            if (!length.isFinite()) length = untilU - u
+            val stop = minOf(untilU, model.runLimit(chosen, c), u + length, if (edge > u + ScoreModel.EPS) edge else untilU)
+            lay(chosen, if (stop > u + ScoreModel.EPS) stop else minOf(untilU, u + ScoreModel.MIN_WINDOW_MILLIS))
+            first = false
+        }
+        return runs
+    }
+
+    /**
+     * The first task of the tie order that may open a schedule made from scratch at [start] (its windows begin there,
+     * nothing runs, nothing is pre-placed): -1 otherwise.
+     */
+    private fun tieOrderOpening(start: ScoreCursor): Int {
+        if (!start.windowsU.isFinite() || abs(start.u - start.windowsU) > ScoreModel.EPS || start.run >= 0) return -1
+        if (model.fixedAt(start.u) >= 0) return -1
+        return model.candidatesAt(start).minOrNull() ?: -1
+    }
+
     private fun rollout(cursor: ScoreCursor, untilU: Double) {
         var guard = 0
         while (cursor.u < untilU - ScoreModel.EPS && guard++ < MAX_ROLLOUT_STEPS) {
@@ -185,7 +319,7 @@ class ScheduleOptimizer(
         val baseline: Array<DoubleArray> = Array(model.n) { i ->
             val c = start.copy()
             model.advance(c, i, windowEnd, served = false)
-            model.scoreWith(c, model.lowerBound(i, c.lag[i], windowEnd, windowEnd + windowMillis, c.originU))
+            model.scoreWith(c, model.lowerBound(i, c, windowEnd, windowEnd + windowMillis))
         }
 
         /** The value of [trial] (disposable: it is advanced to the window end): its score minus the baselines. */
@@ -197,7 +331,7 @@ class ScheduleOptimizer(
             val v = model.scoreOf(trial)
             for (i in 0 until model.n) {
                 if (!touched[i]) continue
-                v[model.presenceTier] += model.lowerBound(i, trial.lag[i], windowEnd, windowEnd + windowMillis, trial.originU)
+                v[model.presenceTier] += model.lowerBound(i, trial, windowEnd, windowEnd + windowMillis)
                 val b = baseline[i]
                 for (t in v.indices) v[t] -= b[t]
             }
@@ -336,6 +470,13 @@ class ScheduleOptimizer(
         // Pass 2, then pass 3 on the best [IMPROVED_CANDIDATES] of them: a seed that scores worse as it stands can be
         // the better one improved (the rule engine's continuation against the plan on screen, `RuleEngineShadowTest`).
         val candidates = ArrayList<Pair<List<Run>, DoubleArray>>()
+        // The window rules' own continuations ([windowSeed]) first: on a tie of the score they are the plan, so a
+        // schedule made from scratch opens with the first task of the tie order (the requirements' "B10 then C10").
+        for (seed in windowSeeds(start, untilU, forcedFirst, refusedFirst, firstAmong)) {
+            val completed =
+                complete(start, seed, untilU, forcedFirst, refusedFirst, firstAmong, built, budget) ?: continue
+            candidates.add(completed to scoreOf(start, completed))
+        }
         candidates.add(built to scoreOf(start, built))
         for (seed in seeds) {
             val completed =
@@ -384,6 +525,24 @@ class ScheduleOptimizer(
                         cost = c
                         solverImproved = true
                     }
+                }
+            }
+        }
+        // From scratch, every phase of the result ties over an unbounded timeline: the requirements' example then opens with
+        // the first task of the tie order ("starting with 10min of B, then 10min of C"). A finite horizon breaks that tie
+        // by where it cuts the last cycle — at most one window `Θ` over the horizon of the score, and never more than
+        // [END_EFFECT_TOLERANCE] — so within that the tie order's opening is kept, whatever the horizon (`ScheduleCycleTest`:
+        // a two-day fill and a six-day one split by 0.23 %; a looser 20 % starved a 1.4 % task, `ScheduleSimulationTest`).
+        if (!pinFirst && runs.isNotEmpty()) {
+            val tieFirst = tieOrderOpening(start)
+            if (tieFirst >= 0 && runs.first().task != tieFirst) {
+                val forced = plan(start, untilU, forcedFirst = tieFirst, alternatives = false, seeds = seeds).runs
+                val c = scoreOf(start, forced)
+                val best = cost ?: scoreOf(start, runs)
+                val tol = minOf(END_EFFECT_TOLERANCE, model.theta / (untilU - start.u).coerceAtLeast(model.theta))
+                if (forced.isNotEmpty() && Scores.withinRelative(c, best, tol)) {
+                    runs = forced
+                    cost = c
                 }
             }
         }
@@ -762,6 +921,12 @@ class ScheduleOptimizer(
         /** How many of the most promising trials are looked into one run deeper. */
         const val BEAM: Int = 4
         const val TIE: Double = 1e-9
+
+        /** The most a horizon's end is taken to split a tie of the result from scratch by ([plan], the tie order's opening). */
+        const val END_EFFECT_TOLERANCE: Double = 0.005
+
+        /** A task with no target share still has a virtual time in [windowSeed]: its error over this. */
+        private const val SEED_MIN_SHARE = 1e-3
         const val SAME_LENGTH_MILLIS: Double = 1_000.0
         /** How finely the instant an alternative changes inside a run is located. */
         const val ALTERNATIVE_RESOLUTION_MILLIS: Double = 1_000.0

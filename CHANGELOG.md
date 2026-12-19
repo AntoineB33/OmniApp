@@ -8,6 +8,27 @@ Newest first within each section.
 
 ---
 
+### The presence ratios are matched in every window; the past joins, never catches up — 2026-12-19
+
+`docs/scheduler/scheduler_requirements.md` § *expected result from a specific example* (user, 257bd7be): A 10 %, B and C
+45 %, 10-minute minimums open B10 C10, the targets "matched as much as possible in any windows", and a past only decides
+where the result without it joins the line. Checked against the user's `C:\deposit\schedule.py` (its tests 1–5).
+- **Criterion 1** is now every window's squared error, `Σ_i w_i ∬ (e_i(t) − e_i(s))² ds dt`, integrated exactly
+  (`ScoreModel.integrateWindows`); it replaces the lag that forgot over `max(λ, τ_i)`. Each task keeps its own unit
+  `w_i` (`lagWeight`); criterion 2 is scaled into the same unit; the lower bound is the never-decreasing spread.
+- **The past**: `ScheduleFill.join` lays the result from scratch by the window rules, chooses x by every window over the past, and places
+  the result's state at x at the line; its own continuation competes as a seed. A re-plan joins at the line, an
+  extension where its plan was made (`SchedulerState.planBasis`), carrying on everything since (`carryOn`).
+- **Evolving targets**: the rule states along the timeline are one `ScoreModel.Evolution`, searched once; the walk that
+  planned each stretch under the state in force there alone, a new state catching up (a rule the requirements dropped
+  on 2026-11-12), and its decide-one-run path are gone.
+- **The search** gets the window rules' own continuations as seeds (`ScheduleOptimizer.windowSeeds`), and from scratch
+  keeps the tie order's opening within a horizon's end effect (`END_EFFECT_TOLERANCE`, 0.5 %).
+- Tests: `EveryWindowExampleTest` (new); `RuleStateEvolutionTest` and three `SchedulePastLookbackTest` cases rewritten
+  to the new rule. Docs: `docs/scheduler_score.md`, `docs/invariants/scheduler.md`.
+
+---
+
 ### Root docs follow AGENTS.md's opening paragraph — 2026-12-19
 
 The owner's opening of `AGENTS.md` now states the app's aim (*"to do anything and know anything very rapidly, easily

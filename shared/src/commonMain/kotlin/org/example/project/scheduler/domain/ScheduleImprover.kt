@@ -185,7 +185,7 @@ internal class ScheduleImprover(
 
     /** Task [i]'s criterion-1 term over the continuation, from the start's lag — its own runs and the runs that serve it. */
     private fun taskCost(segs: List<Seg>, i: Int): DoubleArray {
-        val c = ScoreCursor(start.lag.copyOf(), start.lagU.copyOf(), start.u, start.run, start.runLen, 0.0, start.originU, tiers = DoubleArray(start.tiers.size))
+        val c = ScoreCursor(start.lag.copyOf(), start.lagU.copyOf(), start.u, start.run, start.runLen, 0.0, start.originU, tiers = DoubleArray(start.tiers.size), windowsU = start.windowsU, m1 = start.m1.copyOf(), m2 = start.m2.copyOf())
         for (s in segs) {
             if (s.task == i) {
                 model.advance(c, i, s.from, served = false)
@@ -229,7 +229,7 @@ internal class ScheduleImprover(
         if (run < 0) return 0.0
         val s = model.minimum[run] - runLen
         if (s <= ScoreModel.EPS) return 0.0
-        return exp(-(atU - start.originU) / model.discount[run]) * model.shortfallCost(run, s)
+        return model.shortfallAt(run, s, start)
     }
 
     private companion object {

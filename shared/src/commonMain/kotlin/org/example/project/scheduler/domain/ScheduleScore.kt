@@ -58,7 +58,20 @@ class ScoreModel(
      * `(PresenceRatios, MinimumTimes)` 0): [tierCount].
      */
     val minimumTierOffset: Int = 0,
+    /**
+     * `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: the **presence ratio target
+     * evolution** — the priorities along the timeline, when they change over it (null: [tasks]' own everywhere). Each
+     * piece's target is read from the priorities where it lies, so criterion 1 matches every window against the target
+     * integrated over it ([integrateWindows]).
+     */
+    val evolution: Evolution? = null,
 ) {
+    /**
+     * The priorities along the wall timeline: [at] is right-continuous and changes only at [edges] (a moving stretch is
+     * sampled into steps there); a task [at] does not name has priority 0.
+     */
+    class Evolution(val edges: List<Long>, val at: (Long) -> Map<TaskId, Double>)
+
     val n: Int = tasks.size
     val indexOf: Map<TaskId, Int> = tasks.withIndex().associate { (i, t) -> t.id to i }
 
@@ -284,6 +297,7 @@ class ScoreModel(
             if (b.startMillis in fromMillis..toMillis) edgeSet += b.startMillis
             if (b.endMillis in fromMillis..toMillis) edgeSet += b.endMillis
         }
+        evolution?.edges?.forEach { if (it in fromMillis..toMillis) edgeSet += it }
         for (w in windows) {
             if (w.startMillis in fromMillis..toMillis) edgeSet += w.startMillis
             w.endMillis?.let { if (it in fromMillis..toMillis) edgeSet += it }
@@ -293,6 +307,10 @@ class ScoreModel(
         val sortedWindows = windows.sortedBy { it.startMillis }
         val sortedBlocks = blocks.filter { it.endMillis > it.startMillis }.sortedBy { it.startMillis }
         val segMult = ArrayList<DoubleArray>(segCount)
+        // The priorities each segment lies under ([evolution]); the same instance while they hold, so pieces merge.
+        val segPriority = ArrayList<DoubleArray>(segCount)
+        var lastPriority = priority
+        var lastPriorityMap: Map<TaskId, Double>? = null
         val segFixed = IntArray(segCount)
         // The quantities each segment lies in: a piece never spans one's edge (its target is raised inside it).
         val segQ = LongArray(segCount)
@@ -345,6 +363,15 @@ class ScoreModel(
                 }
             }
             segMult += mult
+            if (evolution != null) {
+                val m = evolution.at(a)
+                if (m != lastPriorityMap) {
+                    val next = DoubleArray(n) { (m[tasks[it].id] ?: 0.0).coerceAtLeast(0.0) }
+                    if (!next.contentEquals(lastPriority)) lastPriority = next
+                    lastPriorityMap = m
+                }
+            }
+            segPriority += lastPriority
             segFixed[s] = fixed
             var mask = 0L
             // Two bits a quantity, so no piece straddles one of its edges: the stretch it is counted over, and the one
@@ -365,18 +392,22 @@ class ScoreModel(
         val pMult = ArrayList<DoubleArray>()
         val pFixed = ArrayList<Int>()
         val pQ = ArrayList<Long>()
+        val pPriority = ArrayList<DoubleArray>()
         var u = 0.0
         for (s in 0 until segCount) {
             wallU0[s] = u
             if (!wallSchedulable[s]) continue
             val len = (wallEnd[s] - wallStart[s]).toDouble()
             val last = pMult.size - 1
-            if (last >= 0 && pFixed[last] == segFixed[s] && pMult[last].contentEquals(segMult[s]) && pQ[last] == segQ[s]) {
+            if (last >= 0 && pFixed[last] == segFixed[s] && pMult[last].contentEquals(segMult[s]) && pQ[last] == segQ[s] &&
+                pPriority[last] === segPriority[s]
+            ) {
                 pLen[last] = pLen[last] + len
             } else {
                 pStart += u
                 pLen += len
                 pMult += segMult[s]
+                pPriority += segPriority[s]
                 pFixed += segFixed[s]
                 pQ += segQ[s]
             }
@@ -389,7 +420,7 @@ class ScoreModel(
         pieceMult = pMult.toTypedArray()
         pieceFixed = pFixed.toIntArray()
         pieceNeed = Array(pieceCount) { p -> needOf(pieceMult[p], pieceFixed[p]) }
-        pieceShare = Array(pieceCount) { p -> localShares(pieceNeed[p], pieceFixed[p]) }
+        pieceShare = Array(pieceCount) { p -> localShares(pieceNeed[p], pieceFixed[p], pPriority[p]) }
         initQuantities()
 
         // --- compensation coefficients
@@ -466,7 +497,7 @@ class ScoreModel(
         return need
     }
 
-    private fun localShares(mult: DoubleArray, fixed: Int): DoubleArray {
+    private fun localShares(mult: DoubleArray, fixed: Int, priority: DoubleArray = this.priority): DoubleArray {
         val q = DoubleArray(n)
         if (fixed >= 0) {
             q[fixed] = 1.0
@@ -963,11 +994,15 @@ class ScoreModel(
         return if (total <= 1.0) q * (1.0 - total) + c else c / total
     }
 
-    /** A fresh cursor at [u], every lag at zero, discounting from [originU]. */
-    fun cursor(u: Double = 0.0, originU: Double = u): ScoreCursor =
+    /**
+     * A fresh cursor at [u], every lag at zero, discounting from [originU], its windows starting at [windowsU]
+     * ([ScoreCursor.windowsU]: by default here — a schedule made from scratch).
+     */
+    fun cursor(u: Double = 0.0, originU: Double = u, windowsU: Double = u): ScoreCursor =
         ScoreCursor(
             DoubleArray(n + goalSlots), DoubleArray(n + goalSlots) { u }, u, -1, 0.0, 0.0, originU,
             DoubleArray(qCount) { quantities[it].servedMillis.toDouble() }, DoubleArray(if (tierCount > 1) tierCount else 0),
+            windowsU, DoubleArray(n), DoubleArray(n),
         )
 
     /**
@@ -1010,7 +1045,7 @@ class ScoreModel(
     fun rebase(cursor: ScoreCursor): ScoreCursor {
         val c = cursor.copy()
         settle(c)
-        return ScoreCursor(c.lag, DoubleArray(c.lagU.size) { c.u }, c.u, c.run, c.runLen, 0.0, c.u, c.qServed, DoubleArray(c.tiers.size))
+        return ScoreCursor(c.lag, DoubleArray(c.lagU.size) { c.u }, c.u, c.run, c.runLen, 0.0, c.u, c.qServed, DoubleArray(c.tiers.size), c.windowsU, c.m1, c.m2)
     }
 
     /** Task [i]'s lag at [u] without integrating it — a quick estimate for the base policy (forgetting ignored). */
@@ -1107,6 +1142,11 @@ class ScoreModel(
         cursor: ScoreCursor, i: Int, x: Double, f: Double, u: Double, h: Double, slot: Int = i, tier: Int = presenceTier,
     ) {
         if (h <= 0.0) return
+        if (slot < n) {
+            integrateWindows(cursor, slot, x - f, u, h)
+            return
+        }
+        // A goal of the user's ([advanceGoal]) keeps the forgetting lag its tier was defined with.
         val t = memory[i]
         val kd = 1.0 / discount[i]
         val lInf = (x - f) * t
@@ -1116,6 +1156,49 @@ class ScoreModel(
         charge(cursor, tier, lagWeight[i] * exp(-(u - cursor.originU) / discount[i]) * acc)
         cursor.lag[slot] = lInf + d * exp(-h / t)
     }
+
+    /**
+     * `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: **"the presence ratio
+     * targets are matched as much as possible in any windows"** — criterion 1, as of 2026-12-19.
+     *
+     * `e_i(t)` is task `i`'s service minus its target since the windows began ([ScoreCursor.windowsU]: the schedule's own
+     * start when it is made from scratch, the replayed past's start otherwise) — [ScoreCursor.lag], never forgotten. The
+     * error of the window `[s, t]` is `e_i(t) − e_i(s)`, counted in the task's own unit ([lagWeight]: relative to its
+     * share, so a 1 % task's percentage is matched like a 45 % one's), and **every window counts**: the score is
+     * `Σ_i w_i ∬_{s<t} (e_i(t) − e_i(s))² ds dt`. It is additive along the timeline — the instant `t` adds the windows
+     * ending there, `T·e² − 2e·S₁ + S₂` (`T` the windows' age, `S₁ = ∫e`, `S₂ = ∫e²` since they began,
+     * [ScoreCursor.m1] / [ScoreCursor.m2]), never negative — and a cubic in time over a stretch where `e` moves at one
+     * rate `a`: `c₀ = T₀e₀² − 2e₀S₁ + S₂`, `c₁ = 2a(T₀e₀ − S₁)`, `c₂ = T₀a²`, `c₃ = a²/3`, integrated exactly.
+     *
+     * Checked against `C:\deposit\schedule.py` (2026-12-19): its window-optimal 20-block cycle (A 10 %, B and C 45 %, 10 min
+     * minimums) is this score's optimum — every phase of it equally, the tie order then opening with B10 C10 as the
+     * requirements' example says — and its dwell schedules (tests 2 and 3) score best among its three schedulers.
+     */
+    private fun integrateWindows(cursor: ScoreCursor, i: Int, a: Double, u: Double, h: Double) {
+        val e0 = cursor.lag[i]
+        val s1 = cursor.m1[i]
+        val s2 = cursor.m2[i]
+        val t0 = windowsAge(cursor, u)
+        val c0 = t0 * e0 * e0 - 2.0 * e0 * s1 + s2
+        val c1 = 2.0 * a * (t0 * e0 - s1)
+        val c2 = t0 * a * a
+        val c3 = a * a / 3.0
+        val acc = h * (c0 + h * (c1 / 2.0 + h * (c2 / 3.0 + h * c3 / 4.0)))
+        charge(cursor, presenceTier, lagWeight[i] * acc.coerceAtLeast(0.0))
+        cursor.m1[i] = s1 + h * (e0 + a * h / 2.0)
+        cursor.m2[i] = s2 + h * (e0 * e0 + h * (e0 * a + h * a * a / 3.0))
+        cursor.lag[i] = e0 + a * h
+    }
+
+    /** How long the windows have been counted at [u] ([ScoreCursor.windowsU]; a cursor with none counts from its origin). */
+    private fun windowsAge(cursor: ScoreCursor, u: Double): Double {
+        val w = if (cursor.windowsU.isFinite()) cursor.windowsU else cursor.originU
+        return (u - w).coerceAtLeast(0.0)
+    }
+
+    /** How long [e0] takes to reach zero moving at [a] ([integrateWindows]: `e` is never forgotten), +∞ when it never does. */
+    private fun timeToZero(e0: Double, a: Double): Double =
+        if (a != 0.0 && (a > 0.0) == (e0 < 0.0)) -e0 / a else Double.POSITIVE_INFINITY
 
     /**
      * Task [i]'s goal lag ([goalTierOf]) from where it stands to [toU]: its presence against 0 — or its absence against 1
@@ -1145,11 +1228,10 @@ class ScoreModel(
      * § *Sets of tasks*: task [i] served for [h] through another task's set at rate [rate], against its target [f] —
      * the credit **fills its shortfall and never over-serves it**. Below its share (`L < 0`) it is served at [rate];
      * at its share it is held there when [rate] could keep it ([rate] ≥ [f]), else it falls back at [rate]; above it,
-     * the credit gives nothing. The lag's path is the same closed form as [integrateOne], cut where it reaches zero.
+     * the credit gives nothing. The lag moves linearly ([integrateWindows]) and is cut where it reaches zero.
      */
     private fun integrateCredit(cursor: ScoreCursor, i: Int, rate: Double, f: Double, u: Double, h: Double) {
         if (h <= 0.0) return
-        val t = memory[i]
         var from = u
         var left = h
         var guard = 0
@@ -1157,8 +1239,7 @@ class ScoreModel(
             val l0 = cursor.lag[i]
             when {
                 l0 < -EPS -> {
-                    val lInf = (rate - f) * t
-                    val toZero = if (lInf > 0.0) t * ln((lInf - l0) / lInf) else Double.POSITIVE_INFINITY
+                    val toZero = timeToZero(l0, rate - f)
                     val seg = minOf(left, toZero)
                     integrateOne(cursor, i, rate, f, from, seg)
                     if (seg == toZero) cursor.lag[i] = 0.0
@@ -1166,8 +1247,7 @@ class ScoreModel(
                     left -= seg
                 }
                 l0 > EPS -> {
-                    val lInf = -f * t
-                    val toZero = if (lInf < 0.0) t * ln((l0 - lInf) / -lInf) else Double.POSITIVE_INFINITY
+                    val toZero = timeToZero(l0, -f)
                     val seg = minOf(left, toZero)
                     integrateOne(cursor, i, 0.0, f, from, seg)
                     if (seg == toZero) cursor.lag[i] = 0.0
@@ -1196,33 +1276,36 @@ class ScoreModel(
         if (run < 0) return
         val s = minimum[run] - cursor.runLen
         if (s <= EPS) return
-        charge(cursor, minimumTier, exp(-(cursor.u - cursor.originU) / discount[run]) * shortfallCost(run, s))
+        charge(cursor, minimumTier, shortfallAt(run, s, cursor))
     }
 
     /**
-     * Criterion 2's charge for a panel of task [i] short by [s]: `w·w_i·τ_i·s·(2M_i + s)` — what raising a lag of `M_i`
-     * to `M_i + s` costs over the task's window, in the task's own unit ([lagWeight]) and at the account's balance
-     * ([minimumWeight]). Its slope at `s = 0` is `2M_i·τ_i`, more than any lag a panel of
-     * minimum length leaves behind can repay, so a panel is cut short only where a larger debt calls for it.
+     * [shortfallCost] for a panel of [i] short by [s] on [cursor]'s windows: scaled by every window the plan counts,
+     * from where they begin to the model's end (at least `Θ`) — the windows crossing the panel, wherever it is.
+     */
+    fun shortfallAt(i: Int, s: Double, cursor: ScoreCursor): Double = shortfallCost(i, s) * maxOf(windowsAge(cursor, uEnd), theta)
+
+    /**
+     * Criterion 2's charge for a panel of task [i] short by [s], before its scale ([shortfallAt]):
+     * `w·w_i·τ_i·s·(2M_i + s)` in the task's own unit ([lagWeight]) at the account's balance ([minimumWeight]) — what raising an error of `M_i` to `M_i + s` costs
+     * over the task's window `τ_i`; [shortfallAt] multiplies it by the plan's windows (at least `Θ`), as every window
+     * crossing the panel carries the error, which is criterion 1's unit ([integrateWindows]). Its slope at `s = 0` is
+     * `2M_i·τ_i`, so a panel is cut short only where a larger error calls for it.
      */
     fun shortfallCost(i: Int, s: Double): Double = lagWeight[i] * minimumWeight * tau[i] * s * (2.0 * minimum[i] + s)
 
     /**
-     * A LOWER bound on task [i]'s criterion 1 from [fromU] to [untilU], from its lag [lag] at [fromU], whatever is
-     * scheduled: the lag is driven towards zero as fast as any schedule could (a rate of 1 plus its own forgetting)
-     * and held there. Used to prune and to close a window; never used as a score.
+     * A LOWER bound on task [i]'s criterion 1 from [fromU] to [untilU] on [cursor], whatever is scheduled: the windows
+     * ending at each instant carry at least the spread `S₂ − S₁²/T` of the error already made ([integrateWindows]),
+     * which never decreases (its derivative is `(e − S₁/T)²`). Used to prune and to close a window; never used as a score.
      */
-    fun lowerBound(i: Int, lag: Double, fromU: Double, untilU: Double, originU: Double): Double {
+    fun lowerBound(i: Int, cursor: ScoreCursor, fromU: Double, untilU: Double): Double {
         val span = untilU - fromU
-        val l0 = abs(lag)
-        if (span <= 0.0 || l0 <= 0.0) return 0.0
-        val kd = 1.0 / discount[i]
-        val t = memory[i]
-        // |L|(w) ≥ (l0 + τ)e^(−w/τ) − τ, which reaches 0 at w0 = τ·ln(1 + l0/τ).
-        val w0 = minOf(span, t * ln(1.0 + l0 / t))
-        val a = l0 + t
-        val acc = a * a * integral(kd + 2.0 / t, w0) - 2.0 * a * t * integral(kd + 1.0 / t, w0) + t * t * integral(kd, w0)
-        return lagWeight[i] * exp(-(fromU - originU) / discount[i]) * acc.coerceAtLeast(0.0)
+        if (span <= 0.0 || i >= n || !scored[i]) return 0.0
+        val t = windowsAge(cursor, cursor.lagU[i])
+        if (t <= EPS) return 0.0
+        val spread = cursor.m2[i] - cursor.m1[i] * cursor.m1[i] / t
+        return lagWeight[i] * spread.coerceAtLeast(0.0) * span
     }
 
     /** The lower bound of every task's criterion 1 from a settled [cursor] to [untilU]. */
@@ -1230,7 +1313,7 @@ class ScoreModel(
         val c = cursor.copy()
         settle(c)
         var acc = 0.0
-        for (i in 0 until n) acc += lowerBound(i, c.lag[i], c.u, untilU, c.originU)
+        for (i in 0 until n) acc += lowerBound(i, c, c.u, untilU)
         return acc
     }
 
@@ -1340,8 +1423,19 @@ class ScoreCursor(
      * the score has one tier.
      */
     val tiers: DoubleArray = DoubleArray(0),
+    /**
+     * `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: where the windows the
+     * presence ratios are matched in begin, on the schedulable clock. A schedule made from scratch has no window before
+     * its start ([ScoreModel.cursor]); not finite, they begin at [originU].
+     */
+    val windowsU: Double = Double.NEGATIVE_INFINITY,
+    /** Each task's `S₁ = ∫e` since the windows began, up to its [lagU] ([ScoreModel] criterion 1). */
+    val m1: DoubleArray = DoubleArray(lag.size),
+    /** Each task's `S₂ = ∫e²` since the windows began, up to its [lagU]. */
+    val m2: DoubleArray = DoubleArray(lag.size),
 ) {
-    fun copy(): ScoreCursor = ScoreCursor(lag.copyOf(), lagU.copyOf(), u, run, runLen, cost, originU, qServed.copyOf(), tiers.copyOf())
+    fun copy(): ScoreCursor =
+        ScoreCursor(lag.copyOf(), lagU.copyOf(), u, run, runLen, cost, originU, qServed.copyOf(), tiers.copyOf(), windowsU, m1.copyOf(), m2.copyOf())
 }
 
 /**
@@ -1368,6 +1462,21 @@ object Scores {
             if (y < x - tol) return false
         }
         return false
+    }
+
+    /**
+     * [a] is no worse than [b] by more than [tol] of it, at the first tier they differ in (the tiers above it equal): a
+     * tie of scores a horizon's end alone splits ([ScheduleOptimizer.plan], the tie order's opening).
+     */
+    fun withinRelative(a: DoubleArray, b: DoubleArray, tol: Double): Boolean {
+        for (t in a.indices) {
+            val x = a[t]
+            val y = b[t]
+            if (x == y) continue
+            if (x == Double.POSITIVE_INFINITY) return false
+            return x <= y + tol * abs(y) + ABS_TIE
+        }
+        return true
     }
 
     /** The better of the two, [a] on a tie. */

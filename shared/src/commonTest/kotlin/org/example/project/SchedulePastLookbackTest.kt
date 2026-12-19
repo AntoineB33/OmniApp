@@ -101,21 +101,17 @@ class SchedulePastLookbackTest {
     }
 
     /**
-     * The same rule from the other end: a task that runs once every twenty days, served nineteen days ago. The lag
-     * the ceiling gave was a third short of the truth, always in the same direction — the task looks less owed than
-     * it is, so it comes later than the rules say.
+     * The same rule from the other end: a task that runs once every twenty days, served nineteen days ago. The past
+     * decides where the result without it joins the line (`docs/scheduler/scheduler_requirements.md` § *expected result
+     * from a specific example*), so the window must reach the panel: read back as far as the rule says, the decision is
+     * the one the whole history gives.
      */
     @Test
-    fun a_lag_older_than_a_week_is_not_re_seeded_at_zero() {
+    fun a_panel_older_than_a_week_still_decides_the_join() {
         val ts = tasks()
         val served = history(NOW - 19 * DAY, NOW - 19 * DAY + 30 * MIN)
-        val truth = lagOfRare(120 * DAY, ts, served)
-        val now = lagOfRare(lookbackFor(ts), ts, served)
-        val old = lagOfRare(SchedulerDomain.SCHEDULE_PAST_LOOKBACK_FLOOR_MILLIS, ts, served)
-        // Four windows leave `e^(-4)` of the lag at the cutoff behind — under a minute here, against the six the
-        // ceiling lost.
-        assertTrue(abs(now - truth) < 1.0, "the lag is the full-history one: $now vs $truth min")
-        assertTrue(old - truth > 4.0, "the old ceiling read RARE as far less owed: $old vs $truth min")
+        fun rare(lookback: Long) = fill(lookback, ts, served).placements.filter { it.taskId == rare }.map { it.startMillis to it.endMillis }
+        assertEquals(rare(120 * DAY), rare(lookbackFor(ts)), "the window the rule gives decides as the whole history does")
     }
 
     /** An ordinary account's `Theta` is hours, so four windows of it are well under the floor: nothing changes. */
@@ -178,32 +174,25 @@ class SchedulePastLookbackTest {
 
     /**
      * User question 2026-11-29: a task at 50 % gets 50 % of the time in a perfect situation, *"even if task A was
-     * present 100 % of the time for 4 years straight a few days ago"*. The lag forgets over its memory
-     * (`max(λ, τ_i)`, λ = 4 h, [ScoreModel.COMPENSATION_LENGTH_MILLIS]): four years of surplus saturate at
-     * `(1 − π)·4 h` and are gone a day later, so replaying the WHOLE four years changes nothing.
+     * present 100 % of the time for 4 years straight a few days ago"*. The past only decides where the result without it
+     * joins the line (`docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*): nothing of
+     * the four years is caught up, however much of them is read.
      */
     @Test
     fun four_years_of_surplus_a_few_days_ago_leave_the_share_at_its_target() {
         val history = listOf(PlanBlock(a, NOW - 4 * 365 * DAY, NOW - 3 * DAY)) + alternating(NOW - 3 * DAY, NOW)
         val everything = 4 * 365 * DAY + WEEK
-        val model = ScoreModel(even, emptyList(), emptyList(), NOW - everything, NOW + WEEK)
-        val lag = ScheduleFill.replay(model, history, NOW).lag[model.indexOf.getValue(a)] / MIN
-        assertTrue(abs(lag) < 20.0, "nothing of the four years is left in A's lag: $lag min")
         for (lookback in listOf(lookbackFor(even), everything)) {
             val share = shareOfA(history, lookback)
             assertTrue(abs(share - 0.5) < 0.02, "A gets its 50 % (lookback ${lookback / DAY}d): $share")
         }
     }
 
-    /** The same four years ending NOW: what they buy is bounded (saturation), and the week still splits about evenly. */
+    /** The same four years ending NOW: still nothing caught up — B is not owed the four years, the week splits evenly. */
     @Test
-    fun four_years_of_surplus_ending_now_cost_b_at_most_a_bounded_catch_up() {
+    fun four_years_of_surplus_ending_now_are_not_caught_up() {
         val history = listOf(PlanBlock(a, NOW - 4 * 365 * DAY, NOW))
-        val model = ScoreModel(even, emptyList(), emptyList(), NOW - 4 * 365 * DAY, NOW + WEEK)
-        val lag = ScheduleFill.replay(model, history, NOW).lag[model.indexOf.getValue(a)]
-        val memory = model.memory[model.indexOf.getValue(a)]
-        assertTrue(lag <= 0.5 * memory + MIN, "the lag saturates at (1 − π)·memory: ${lag / MIN} min")
         val share = shareOfA(history, lookbackFor(even))
-        assertTrue(share in 0.45..0.5, "a bounded catch-up for B, then 50/50: $share")
+        assertTrue(abs(share - 0.5) < 0.03, "no catch-up for B: A still gets about half the week, $share")
     }
 }

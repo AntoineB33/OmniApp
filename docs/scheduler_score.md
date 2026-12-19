@@ -14,11 +14,12 @@ cycle in closed form, and the past beyond the cap. line_manager's score (`tests/
 ## Notation
 
 * All times are in minutes. $x$ is the $now line$ and $m$ its mode.
-* $R(t)$ is the rule state input in force at instant $t$ (§ *Rule state input evolution*). **The decision at $t$ is
-  scored with every quantity read from $R(t)$ alone, over the whole timeline, past included** — the past measured
-  against $R(t)$'s targets (the catch-up), the future as if $R(t)$ held forever (its hypothetical backward
-  compensation). Where $R$ holds over a stretch, that is one continuation searched under it and emitted up to its
-  next change; where it moves, one decision at a time. Nothing of a later rule state reaches back before it.
+* $R(t)$ is the rule state input in force at instant $t$. *(2026-12-19)* **The targets along the timeline are one
+  evolution** — `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example* speaks of the
+  "presence ratio target evolution" and asks for the targets to be matched "as much as possible in any windows": a
+  window's target is the evolution integrated over it (`ScoreModel.Evolution`, a moving stretch sampled in steps), and
+  the fill is one search under it. Until then each stretch was decided under the state in force there alone, a new state
+  catching up on the past; the requirements dropped that rule on 2026-11-12 and now forbid the catch-up.
 * For each task $i$: priority $P_i \ge 0$, minimum execution time $M_i$, maximum execution time $X_i$ ($\infty$ by
   default, never below $M_i$: a rule state with $X_i < M_i$ is refused where it is entered), resilience $r_{i,k}$ to
   each kind $k$, and quantities by a date (§ *Quantities by a date*).
@@ -87,14 +88,10 @@ cycle in closed form, and the past beyond the cap. line_manager's score (`tests/
 
 ## How far back the frozen past is read
 
-§ *Core Constraints*: *"The timeline is infinite forward **and backward**"*. $L_i(x)$ is determined by the frozen
-past, so the past has to be replayed far enough back that what is left out no longer moves it.
+*(2026-12-19)* The past no longer seeds a lag that is caught up: it decides **where the result without the past joins
+the line** (§ *The past: the join*). It still has to be read far enough back to decide that as the whole history would,
+so the reach below is kept (`SchedulePastLookbackTest`).
 
-* **The window is measured in each task's own lengths, on the schedulable clock**, never in wall time. A lag
-  forgets over its own $\tau_i$, so replaying from a cutoff rather than from the beginning of time gets exactly
-  $L_i(\text{cutoff})\,e^{-\Delta/\tau_i}$ wrong — the whole lag standing at the cutoff, re-seeded at zero. At
-  $\Delta = 4\tau_i$ of schedulable time under 2 % of it survives. A stretch nobody may run in buys the window no
-  lag at all, so the walk reaches past it exactly as every other distance here does.
 * **What a wall-time ceiling did.** A flat 168 h is what shipped, and it zeroed the lag of every task whose
   $\tau_i$ exceeded it — a share under about $M_i / 168\text{h}$, i.e. 0.3 % for a 30-minute minimum, a task that
   runs once a fortnight. A three-day pre-placed task ending nine days ago did not count as served at all: the task
@@ -117,64 +114,75 @@ past, so the past has to be replayed far enough back that what is left out no lo
   a task due every few years by a fraction of one panel, at most.
 
 
-## Criterion 1: priority percentages over the smallest possible window
+## Criterion 1: the presence ratios matched in every window *(2026-12-19)*
 
-* The **lag** of task $i$ is its service minus its target, forgetting exponentially over its own window, on the
-  schedulable clock:
-  $$\frac{dL_i}{du} = \mathbb{1}[\sigma = i] - f_i - \frac{L_i}{m_i}, \qquad m_i = \max(\lambda, \tau_i)$$
-  $m_i$ is **how long the lag is remembered** *(2026-11-18; $\tau_i$ until then)*: the default compensation length
-  $\lambda$ for every ordinary task, a rare task's own window past it.
-  $L_i(x)$ is determined by the frozen past (the past schedule measured against the targets of $R(x)$).
-* Criterion 1 is the discounted squared lag of the continuation, **each task's lag counted in its own unit**
-  $\pi_i m_i$ — the lag it settles at when served a whole share under its target (its minimum $M_i$ while $m_i$ was
-  $\tau_i$, since $\pi_i\tau_i = M_i$; still a rare task's). Below, $\max(M_i, 1)$ reads $\max(\pi_i m_i, 1)$:
-  $$J_1 = \int_{u(x)}^{\infty} \sum_i e^{-(u - u(x))/\Theta_i} \Big(\frac{L_i}{\max(M_i, 1)}\Big)^2 \, du$$
-  ($\Theta_i = \Theta$ for every ordinary task, so with no rare task this is the single discount it always was.)
-  A block twice as long produces a lag excursion twice as high, so this criterion strictly prefers the smallest
-  windows: two 50% tasks alternating every 10min score 4 times better than every 20min.
-* **Why the memory is the same for every ordinary task** (2026-11-18, `ScoreModel.memory`). Remembered over $\tau_i$, a
-  lag saturates at one unit: a task never served cost no more than one a minimum behind, a task due every forty minutes
-  forgot a deficit within the hour while one due every two days remembered its own for days, and the search neglected
-  the first to keep the second — 5 % of the simulations' time left to nobody and their short, high-share tasks under
-  the instant schedule's own division. Remembered alike, and in $\pi_i m_i$ so a relative miss $\delta$ still costs
-  $\delta^2$ for every task, the long simulations pass for the first time (`docs/invariants/scheduler.md`
-  § *Simulations*). On a cold start the lags' oscillation is centered once (one run longer than its minimum), then the
-  alternation is the smallest the minimums allow.
-* **Why the unit was the task's own minimum** (2026-10-06, `ScoreModel.lagWeight`). A task served a fraction
-  $\delta$ under its share settles at a lag of $-\delta\,\pi_i\tau_i = -\delta M_i$. Counted in bare minutes that
-  costs $\delta^2 M_i^2$: the same RELATIVE miss weighed 81 times less on a task with a 5-minute minimum than on one
-  with 45 minutes, so the best continuation under-served the short-minimum tasks to spare the long ones — and, a
-  missed share costing so little there, left time to nobody rather than give it to them. Measured by the simulations
-  (`docs/invariants/scheduler.md` § *Simulations*) on ten-task accounts over a week: up to 31 % of the schedulable
-  time left to nobody and a task at 0.63× its share. In its own unit the same miss costs $\delta^2$ for every task —
-  the requirement is that EACH task's percentage is matched — and the same accounts read 0 % to 5 % and 0.88×. The
-  unit changes nothing between tasks of equal minimum (the two examples of § *Priority, Granularity and
-  Compensation* are scored as before).
+`docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: *"the presence ratio targets are
+matched as much as possible in any windows. That means here starting with 10min of B, then 10min of C."*
+
+* $e_i(t)$ is task $i$'s service minus its target since the windows began (the schedule's start when it is made from
+  scratch): $\frac{de_i}{du} = \mathbb{1}[\sigma = i] - f_i(u)$, never forgotten. The error of the window $[s, t]$ is
+  $e_i(t) - e_i(s)$, and **every window counts**:
+  $$J_1 = \sum_i w_i \iint_{s < t} \big(e_i(t) - e_i(s)\big)^2 \, ds\, dt$$
+* It is additive along the timeline: the instant $t$ adds the windows ending there, $T e^2 - 2e S_1 + S_2 \ge 0$ ($T$
+  the windows' age, $S_1 = \int e$, $S_2 = \int e^2$ since they began, carried on the cursor). Over a stretch where $e$
+  moves at one rate $a$ it is a quartic in the stretch's length, integrated exactly (`ScoreModel.integrateWindows`).
+* $S_2 - S_1^2/T$ never decreases (its derivative is $(e - S_1/T)^2$): times the time left, it is the lower bound the
+  search prunes and closes a window with.
+* **Each task in its own unit** $w_i$ (`ScoreModel.lagWeight`, $\propto 1/\pi_i^2$ for a task due within four hours):
+  each task's percentage is matched, not only the large ones'. Counted in bare minutes a 1.4 % task's error is
+  negligible beside a 45 % one's, and the simulations left such a task at 0.71× its share. The unit leaves the example's
+  optimum unchanged (checked offline under $1$, $1/f$ and $1/f^2$).
+* **Checked against `C:\deposit\schedule.py`** (the user's file, 2026-12-19): its window-optimal 20-block cycle for the
+  example (A 10 %, B and C 45 %, 10-minute minimums) is this criterion's optimum. Every phase of it ties, and the tie
+  order opens with B10 C10. Its dwell schedules (its tests 2 and 3) score best among its schedulers.
+* **Ties and the horizon.** From scratch, every phase of the result ties over an unbounded timeline; a finite horizon
+  splits the tie by where it cuts the last cycle. Within `ScheduleOptimizer.END_EFFECT_TOLERANCE` (0.5 %, and at most
+  $\Theta$ over the horizon) the tie order's opening is kept (`ScheduleCycleTest`, `EveryWindowExampleTest`).
+* **The search's seeds.** The window rules' own continuations (`ScheduleOptimizer.windowSeeds`: the task furthest behind
+  its virtual time $(e_j + \phi_j M_j)/f_j$, fixed or dwelling) compete with the rollout's. The rollout's trials look one
+  window of minimums ahead, too short to see a whole cycle's windows.
+
+## The past: the join *(2026-12-19)*
+
+*"If the past already has tasks, we take the result without taking them into account, decide a window [x, inf) of it
+from the past tasks and place it at the now line."* (`ScheduleFill.join`)
+
+* **The result without the past** is laid from the line on a cursor whose windows start there, over
+  `ScheduleFill.joinSpanMillis`: three $\Theta$ (at least two hours, at most a day), or a rare task's whole period. It is
+  laid by the window rules alone (`ScheduleOptimizer.windowPlan`, the best of the window seeds by this score). x needs
+  its rhythm, and the search follows anyway. Laid by the search, the join cost a fill 25 times its time on the real
+  account (`startupCheck`, 2026-12-19).
+* **x** is decided by criterion 1 itself. Each candidate is a run start of the result, or a point inside a run of the
+  task the line stands in, as far into it as that run already is. It is laid after the real past, its windows reaching
+  back over the past, and the best is kept (the earliest on a tie).
+* **Placed at the line**: the cursor carries the result's errors and moments at x, and windows as old as x. The past keeps
+  only what is not a matter of windows: the run in progress (criterion 2) and what the quantities served. The result's
+  own continuation from x competes as a seed.
+* **Once per plan.** A re-plan joins at the line. An extension joins where the plan in force was made
+  (`SchedulerState.planBasis`) and carries on everything since, what the line ran and the kept head
+  (`ScheduleFill.carryOn`). Re-deciding x at every extension restarted a task due every day or two before it was ever
+  due (`ScheduleSimulationTest`).
 
 ## Criterion 2: soft minimum execution time
 
 * A **task panel** is a maximal run of task $i$ on the schedulable clock. A stretch where no task may run does
   not interrupt it (it is not schedulable time); the panel is interrupted only when schedulable time is given to
   another task or to nobody. Its length $\ell$ is measured on the schedulable clock, part before $x$ included.
-* Its **shortfall** is $s = (M_i - \ell)^+$. A panel short by $s$ costs what raising a lag of $M_i$ to
-  $M_i + s$ costs over the task's own window in criterion 1, charged when the panel ends, for every panel ending
-  at or after $x$ (the panel still open at the end of the continuation is not charged). A panel that ends AT $x$ is
-  charged: the continuation ends it there, and free, a re-plan at the line would drop a short panel for nothing
-  (2026-11-08: `ScoreModel` charged it, line_manager's score did not; the two now agree):
-  $$J_2 = \sum_{\text{panels ending at } u_e \ge u(x)} e^{-(u_e - u(x))/\Theta_i}\; \frac{\tau_i\, s\,(2M_i + s)}{\max(M_i, 1)^2}$$
-  (in the task's own unit, like the lag it is derived from)
-  This common unit is what lets the two criteria form one score, and two properties of it are deliberate:
-  * **It is scaled by $\tau_i$, not by $M_i$.** A lag in criterion 1 is forgotten over $\tau_i = M_i/\pi_i$, so it
-    costs in proportion to $\tau_i$. Scaled by $M_i$ alone, a shortfall would grow cheaper against the lag as the
-    number of tasks grows (by the factor $\pi_i$), and on an account with thirty tasks nearly every panel would
-    be trimmed below its minimum.
-  * **Its slope at $s = 0$ is $2M_i\tau_i$, not 0.** A squared shortfall makes the first minutes missed free, so
-    the best continuation would shave a minute or two off most panels to follow the percentages marginally
-    better. With this slope, a panel is cut short only where the lag it repays is larger than its own minimum,
-    which is what "the ideal situation is that each task panel spans at least its minimum" asks for.
+* Its **shortfall** is $s = (M_i - \ell)^+$. A panel short by $s$ costs what raising an error of $M_i$ to $M_i + s$
+  costs over the task's window $\tau_i$, in the task's unit $w_i$, scaled by every window the plan counts (from where
+  they begin to the model's end, at least $\Theta$): those windows cross the panel, which is criterion 1's unit. It is
+  charged when the panel ends, for every panel ending at or after $x$ (the panel still open at the end of the
+  continuation is not charged):
+  $$J_2 = \sum_{\text{panels}} w_i\, \tau_i\, s\,(2M_i + s)\cdot \max(T_{end}, \Theta)$$
+  * **It is scaled by $\tau_i$, not by $M_i$.** Scaled by $M_i$ alone, a shortfall would grow cheaper against the
+    error as the number of tasks grows (by the factor $\pi_i$), and on an account with thirty tasks nearly every panel
+    would be trimmed below its minimum.
+  * **Its slope at $s = 0$ is $2M_i\tau_i$, not 0.** A squared shortfall makes the first minutes missed free, so the
+    best continuation would shave a minute or two off most panels. With this slope, a panel is cut short only where a
+    larger error calls for it.
 
-  It reproduces the example of § *Priority, Granularity and Compensation*: A 30min, B 15min, C 15min at 33% each
-  gives A30 B15 C15 B15 C15, because splitting A into two 15min panels would gain less on criterion 1 than its
+  It reproduces the example the requirements held until 2026-11-12 (`ScheduleCycleTest` keeps it): A 30min, B 15min,
+  C 15min at 33% each gives A30 B15 C15 B15 C15, because splitting A into two 15min panels would gain less on criterion 1 than its
   shortfall costs on criterion 2.
 
 ## Criterion 3: soft maximum execution time *(2026-11-07)*

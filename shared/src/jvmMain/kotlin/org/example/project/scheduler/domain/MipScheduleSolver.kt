@@ -423,7 +423,7 @@ internal class MipScheduleSolver : ExternalScheduleSolver {
         fun costFrom(lag: Double): Double {
             val lags = start.lag.copyOf().also { it[i] = lag }
             val lagU = start.lagU.copyOf().also { it[i] = b }
-            val c = ScoreCursor(lags, lagU, b, -1, 0.0, 0.0, start.originU)
+            val c = ScoreCursor(lags, lagU, b, -1, 0.0, 0.0, start.originU, windowsU = start.windowsU, m1 = start.m1.copyOf(), m2 = start.m2.copyOf())
             for (r in after) {
                 if (r.task != i) continue
                 model.advance(c, i, r.fromU, served = false)

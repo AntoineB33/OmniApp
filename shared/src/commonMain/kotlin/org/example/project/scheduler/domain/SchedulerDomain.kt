@@ -6484,6 +6484,12 @@ object SchedulerDomain {
                     budget = searchBudget,
                     ruleStates = timeline,
                     unrollOnly = unrollOnly,
+                    // The result without the past is joined at the line when the plan is MADE; an extension (a kept head)
+                    // joins where the plan in force was made ([SchedulerState.planBasis]) and carries on everything since —
+                    // what the line ran and the head — so x is decided once per plan, not again at every extension (which
+                    // reset a task due every day or two before it was ever due, `ScheduleSimulationTest` 2026-12-19).
+                    nowMillis = if (keepExistingUntilMillis == null) nowMillis
+                    else state.planBasis?.madeAtMillis?.takeIf { it in scoreFrom..nowMillis } ?: nowMillis,
                     minimumWeight = state.minimumTimeWeight,
                     // `goals: MinimumTimes ≫ PresenceRatios` and its like: criterion 2's tier.
                     minimumTierOffset = UserGoals.minimumTierOffset(state),

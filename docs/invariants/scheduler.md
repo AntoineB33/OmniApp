@@ -20,12 +20,17 @@ criteria are one score, defined in `docs/scheduler_score.md`. `SchedulerDomain.f
   stretch nobody may run in (a night, a 20 s look-away) neither separates a panel, nor discounts, nor forgets, nor
   creates any compensation. Do not reintroduce wall-time distances anywhere in it.
 - **How far back the frozen past is replayed is measured in `Θ`, on the SCHEDULABLE clock**
-  (`ScheduleFill.pastLookbackMillis`; four windows, floored at 168 h and capped at 90 days). A lag forgets over its
-  own `τ_i`, so a cutoff loses exactly the lag standing there — and `τ_i = max(M_i, 1min)/π_i` grows without bound
-  as a task gets rarer. The flat 168 h of WALL time that shipped re-seeded at zero the lag of every task under
-  about `M_i/168h` of share (0.3 % for a 30-minute minimum): a three-day pre-placed block ending nine days ago did
-  not count as served, and the task was laid at the line instead of not for weeks (`SchedulePastLookbackTest`). Do
-  not put a wall-time span back in, and do not raise the cap without bounding what a fill then costs.
+  (`ScheduleFill.pastLookbackMillis`; four windows, floored at 168 h and capped at 90 days). Since 2026-12-19 the past
+  decides where the result without it joins the line (`docs/scheduler_score.md` § *The past: the join*); it must still
+  reach back far enough to decide that as the whole history would — `τ_i = max(M_i, 1min)/π_i` grows without bound as a
+  task gets rarer. The flat 168 h of WALL time that shipped once hid a three-day pre-placed block ending nine days ago,
+  and the task was laid at the line instead of not for weeks (`SchedulePastLookbackTest`). Do not put a wall-time span
+  back in, and do not raise the cap without bounding what a fill then costs.
+- **No past is caught up** (`docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*): a
+  fill plans the result without the past and places its `[x, ∞)` at the line, `x` decided by the past through every
+  window. A re-plan joins at the line; an extension joins where the plan in force was made (`SchedulerState.planBasis`)
+  and carries on everything since — deciding `x` again at every extension reset a task due every day or two before it
+  was ever due.
 - **A task's lag depends on its own service and its own target alone.** Both the optimizer's per-decision
   baselines and the improver's per-task terms rest on it; a coupling between tasks' lags would silently make both
   wrong.
@@ -449,8 +454,8 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   - `TOLERATED` is today's behaviour with a margin: the tests fail past it, so nothing gets worse unnoticed, and
     every long run prints how far it is from `GOAL`. **Tighten `TOLERATED` when the scheduler improves; never loosen
     it to make a change pass.** A stretch that FOLLOWS a rule change is held to `TOLERATED_AFTER_CHANGE`: the
-    requirements ask a new rule state to catch up on how the past deviated from its goals, so the days after a change
-    are divided away from the new shares by design.
+    the days after a change are divided away from the new shares (until 2026-12-19 a new rule state caught up on the
+    past by design; it no longer does — tighten `TOLERATED_AFTER_CHANGE` once the long runs show the margin).
 - **Two targets per task, and the truth between them**: its priority percentage of every instant it MAY run at
   (resilience applied — no deprivation repaid), and its percentage of all the time anybody may run in (every
   deprivation repaid). Compensation is bounded (`docs/scheduler_score.md`), so the service is owed between the two; a
@@ -491,27 +496,19 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   prefix that breaks a hard constraint is cut (`legalPrefix`), and a seed whose first free run breaks §7/§13 is
   dropped whole.
 - **`Fraction` → `Double` millis**, with the tie tolerance of `docs/scheduler_score.md` § *Ties*.
-- **EVERY STRETCH IS PLACED UNDER THE RULE STATE IN FORCE THERE** (§ *Rule state input evolution*, rewritten by
-  the user 2026-10-04; `ScheduleFill.run`, the walk over `ScheduleFill.RuleStates`). Never under the one at the line:
-  - where the rule state **holds** up to its next change `t_s`, the stretch is the perfect schedule of that state
-    ALONE on the whole timeline — searched past `t_s` under it, so its hypothetical backward compensation from what
-    lies beyond reaches back — and emitted only up to `t_s`
-    (`RuleStateEvolutionTest.before_a_switch_the_plan_is_the_one_the_old_rule_state_alone_would_give`);
-  - from `t_s` the next state plans with everything placed before `t_s` as its **frozen past**, so it catches up on
-    how that past deviated from its goals, and nothing of it leaks back before `t_s`
-    (`a_switch_ahead_is_planned_under_the_rule_state_in_force_on_each_side_of_it`);
-  - where it **moves** (a transition), the same to infinitesimals: one decision at a time, each under `R` at its own
-    instant with all before it frozen, and a run the moving `R` turns against ends where it does (probed at evenly
-    spaced positions, bisected to a second; `a_run_the_moving_rule_state_turns_against_ends_where_it_does`). One
-    decision searches one decision window ahead (`ScheduleOptimizer.searchMarginMillis`), not the whole reach — the
-    whole reach for every run of a transition cost 30 times a fill.
+- **THE TARGETS ALONG THE TIMELINE ARE ONE EVOLUTION, MATCHED IN EVERY WINDOW** (2026-12-19;
+  `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: the "presence ratio target
+  evolution", matched "as much as possible in any windows"). `ScheduleFill.run` reads `ScheduleFill.RuleStates` as one
+  `ScoreModel.Evolution` — every switch an edge, a moving stretch sampled in steps (`ScheduleFill.evolutionOf`) — and
+  searches once under it: a window's target is the evolution integrated over it, so the plan before a switch already
+  sees the windows crossing it. Each side of a switch matches its own targets clear of it, a new target is not caught
+  up on the past, and inside a transition the shares follow the target integrated over each stretch
+  (`RuleStateEvolutionTest`, `BreaksAndSlidingPrioritiesTest`). The model's tasks are the state at the start then any a
+  later state adds; minimums and units are read at the start. Until 2026-12-19 each stretch was planned under the state
+  in force there ALONE and a new state caught up on its frozen past (§ *Rule state input evolution*, removed from the
+  requirements on 2026-11-12).
   - The timeline is **right-continuous** (`SchedulerDomain.taskTreeBlendAt`): of several keyframes on ONE date the
     last is in force from that instant — a discrete switch. Distinct dates blend linearly.
-  So the far side of a switch or a transition is right BEFORE the line gets there, and stays definitive as it passes
-  (`the_far_side_of_a_switch_is_definitive_before_the_line_reaches_it`,
-  `inside_a_transition_every_run_is_decided_under_the_rule_state_at_its_own_instant`): time never re-plans for it. Two
-  transitions of the same slope still give the same schedule while they overlap
-  (`the_same_slope_gives_the_same_schedule_while_the_two_transitions_overlap`).
 
 ### One device plans
 

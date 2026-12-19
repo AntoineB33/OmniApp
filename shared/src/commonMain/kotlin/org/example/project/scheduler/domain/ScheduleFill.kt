@@ -119,6 +119,14 @@ internal object ScheduleFill {
          */
         val instant: Boolean = false,
         /**
+         * Where the now line is, at or before [startMillis] (null: at [startMillis]). The result without the past is
+         * joined THERE ([joinFromScratch]); what [history] holds between it and [startMillis] — the head an extension
+         * keeps, the stretches this fill already laid — is the plan made from that join, carried on, not a past.
+         */
+        val nowMillis: Long? = null,
+        /** [ruleStates] read as one evolution of the targets for the score model ([run] sets it). */
+        internal val evolution: ScoreModel.Evolution? = null,
+        /**
          * ADR 0018 step 7: a fill given search time also asks the rule engine's search (`scheduler/ruleline/`,
          * [RuleEngineBridge]) for a continuation, which competes as a seed — kept only if THIS score finds it better.
          * Off by default: measured on the real account (2026-11-28, `RuleEngineShadowTest`), the app's own search,
@@ -137,8 +145,8 @@ internal object ScheduleFill {
      * fill, not with sets of tasks (none of which the rule engine's score has yet). Null otherwise, or when it fails:
      * the app's own search answers then, as before.
      */
-    private fun ruleEngineSeed(input: Input, firstOnly: Boolean, among: Set<Int>): List<RulePlacement>? {
-        if (!input.ruleEngine || firstOnly || input.instant || !input.budget.granted()) return null
+    private fun ruleEngineSeed(input: Input, among: Set<Int>): List<RulePlacement>? {
+        if (!input.ruleEngine || input.instant || !input.budget.granted()) return null
         if (input.forcedFirst != null || input.refusedFirst != null || among.isNotEmpty() || input.ruleStates != null) return null
         if (input.ruleState.any { it.credits.isNotEmpty() }) return null
         val millis = minOf(input.budget.remainingMillis() / 2, RULE_ENGINE_MILLIS)
@@ -153,12 +161,6 @@ internal object ScheduleFill {
         input.budget.checkAbandoned()
         return runs
     }
-
-    /** How finely the instant a moving rule state changes the first run is located. */
-    const val RULE_SWITCH_RESOLUTION_MILLIS: Long = 1_000
-
-    /** How many evenly spaced positions of the line a first run is probed at before the bisection. */
-    private const val RULE_SWITCH_PROBES: Int = 32
 
     /** How far a peer's first run may start after the line and still be taken as starting on it (clock skew). */
     const val ADOPT_SKEW_MILLIS: Long = 60_000
@@ -233,10 +235,6 @@ internal object ScheduleFill {
         val report: SearchReport = SearchReport(),
         val cost: Double? = null,
         val idle: List<TaskTimeRange> = emptyList(),
-        /** How far this placed, when it decided less than its horizon (one decision of a moving rule state). */
-        internal val endMillis: Long? = null,
-        /** The task a moving rule state turned against at [endMillis]: it may not be the next first run. */
-        internal val turnedAgainst: TaskId? = null,
     )
 
     /**
@@ -276,71 +274,68 @@ internal object ScheduleFill {
     fun run(input: Input): Result {
         if (input.instant) org.example.project.perf.InstantTrace.mark("ScheduleFill.run start")
         observeInput?.invoke(input)
-        val states = input.ruleStates ?: return runSegment(input, firstOnly = false)
-        if (input.unrollOnly) return runSegment(input.copy(ruleState = states.at(input.startMillis)), firstOnly = false)
-        val placements = ArrayList<Placement>()
-        val idle = ArrayList<TaskTimeRange>()
-        var history = input.history
-        var start = input.startMillis
-        var forced = input.forcedFirst
-        var refused = input.refusedFirst
-        var first: Result? = null
-        var cycle: ScheduleCycle? = null
-        while (start < input.horizonMillis) {
-            // A fill nobody wants any more stops here rather than planning the next stretch of a timeline that has
-            // already changed.
-            input.budget.checkAbandoned()
-            val change = states.nextChange(start)?.takeIf { it < input.horizonMillis }
-            val stepEnd = change ?: input.horizonMillis
-            val moving = states.movingAt(start)
-            val ruleState = states.at(start)
-            val searchCeiling = maxOf(input.horizonMillis, input.searchUntilMillis ?: input.horizonMillis)
-            // One decision of a moving rule state looks one decision window ahead — the view every published run is
-            // decided with ([ScheduleOptimizer.searchMarginMillis]) — rather than the whole reach: the score's discount
-            // has forgotten what lies further, and searching it again for every run of a transition cost 30 times a fill.
-            val margin = ScheduleOptimizer.searchMarginMillis(ruleState)
-            val emitUntil = if (moving) minOf(stepEnd, start + margin) else stepEnd
-            val step = input.copy(
-                startMillis = start,
-                horizonMillis = emitUntil,
-                lookbackMillis = input.lookbackMillis + (start - input.startMillis),
-                ruleState = ruleState,
-                history = history,
-                forcedFirst = forced,
-                refusedFirst = refused,
-                // The rule state in force here ALONE, searched past its own end: what lies beyond is its hypothetical
-                // future, whose backward compensation reaches back into this stretch.
-                searchUntilMillis =
-                    if (moving) maxOf(emitUntil, minOf(emitUntil + margin, searchCeiling))
-                    else maxOf(stepEnd, searchCeiling),
-            )
-            var result = runSegment(step, firstOnly = moving)
-            var until = result.endMillis ?: emitUntil
-            if (until <= start) {
-                // A decision that placed nothing (cannot happen on a well-formed model): never loop on it.
-                result = runSegment(step, firstOnly = false)
-                until = emitUntil
+        val states = input.ruleStates ?: return runSegment(input)
+        if (input.unrollOnly) return runSegment(input.copy(ruleState = states.at(input.startMillis)))
+        // `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: the targets are matched in
+        // every window, a window's target being the presence ratio target evolution integrated over it. So the rule states
+        // along the timeline are ONE evolution of the score's targets, and the fill is one search under it — not a walk
+        // deciding each stretch under the state at its own instant, which no window reads.
+        val from = input.startMillis - input.lookbackMillis
+        val to = maxOf(input.horizonMillis, input.searchUntilMillis ?: input.horizonMillis)
+        val evolution = evolutionOf(states, from, to)
+        val tasks = tasksAlong(states, input.startMillis, evolution.edges)
+        val changesAhead = evolution.edges.any { it > input.startMillis && it < to }
+        val result = runSegment(
+            input.copy(ruleState = tasks, evolution = evolution, cycle = input.cycle.takeIf { !changesAhead }),
+        )
+        return if (changesAhead) Result(result.placements, null, result.report, result.cost, result.idle) else result
+    }
+
+    /** Wall time a moving stretch of the rule states is sampled at, at least ([evolutionOf]). */
+    private const val EVOLUTION_STEP_MILLIS: Long = 15 * 60_000L
+
+    /** At most this many steps sample one moving stretch ([evolutionOf]). */
+    private const val EVOLUTION_STEPS: Long = 96
+
+    /**
+     * [states] over `[from, to]` as the score's [ScoreModel.Evolution]: every instant they change at, and a moving
+     * stretch sampled in steps (the target of a step is the state at its start).
+     */
+    fun evolutionOf(states: RuleStates, from: Long, to: Long): ScoreModel.Evolution {
+        val edges = ArrayList<Long>()
+        var x = from
+        var guard = 0
+        while (x < to && guard++ < 10_000) {
+            val next = states.nextChange(x)
+            val end = minOf(next ?: to, to)
+            if (states.movingAt(x) && end > x) {
+                val step = maxOf(EVOLUTION_STEP_MILLIS, (end - x) / EVOLUTION_STEPS)
+                var t = x + step
+                while (t < end) {
+                    edges += t
+                    t += step
+                }
             }
-            if (first == null) first = result
-            placements += result.placements
-            idle += result.idle
-            history = history + result.placements.map { PlanBlock(it.taskId, it.startMillis, it.endMillis) }
-            forced = null
-            refused = result.turnedAgainst
-            // The rules repeat only where one rule state holds to the end.
-            cycle = if (!moving && change == null && until >= input.horizonMillis) result.cycle else null
-            start = until
+            if (next == null || next >= to) break
+            edges += next
+            x = next
         }
-        val head = first ?: return Result(emptyList(), null)
-        return Result(placements, cycle, head.report, head.cost, idle)
+        return ScoreModel.Evolution(edges) { t -> states.at(t).associate { it.id to it.priority } }
+    }
+
+    /** The tasks of the model: the state at [at], in its tie order, then any task a later state adds. */
+    private fun tasksAlong(states: RuleStates, at: Long, edges: List<Long>): List<PlanTask> {
+        val tasks = ArrayList(states.at(at))
+        val seen = tasks.mapTo(HashSet()) { it.id }
+        for (e in edges) if (e > at) for (t in states.at(e)) if (seen.add(t.id)) tasks += t
+        return tasks
     }
 
     /**
-     * One rule state ([Input.ruleState]) over `[startMillis, horizonMillis)`. With [firstOnly], only the first decision
-     * is placed — the first free run, ended where [Input.ruleStates] turns against it — and [Result.endMillis] says
-     * where the next one is taken.
+     * One search over `[startMillis, horizonMillis)` under [Input.ruleState] (and [Input.evolution] where the targets
+     * move along it).
      */
-    private fun runSegment(input: Input, firstOnly: Boolean): Result {
+    private fun runSegment(input: Input): Result {
         input.budget.checkAbandoned()
         val from = input.startMillis - input.lookbackMillis
         val emitEnd = input.horizonMillis
@@ -359,10 +354,10 @@ internal object ScheduleFill {
         // from the past does the instant schedule below plan it as before: a set of rules the user customized may miss
         // the 0.1 s (R86).
         val repairable = input.adopted
-        if (input.instant && !firstOnly && repairable != null && quantities.isEmpty()) {
+        if (input.instant && repairable != null && quantities.isEmpty()) {
             org.example.project.perf.InstantTrace.mark("fill: repair")
             val model =
-                ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, input.startMillis, to), input.startMillis, to, input.minimumWeight, quantities, input.minimumTierOffset)
+                ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, input.startMillis, to), input.startMillis, to, input.minimumWeight, quantities, input.minimumTierOffset, evolution = input.evolution)
             val emitU = model.uAt(emitEnd)
             val runs =
                 InstantSchedule(model).repair(
@@ -385,7 +380,7 @@ internal object ScheduleFill {
         // runs competing as a seed, exactly as a device with no rules does.
         var adoptedSeed: List<RulePlacement>? = null
         input.adopted?.let { adopted ->
-            val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, from, to), from, to, input.minimumWeight, quantities, input.minimumTierOffset)
+            val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, from, to), from, to, input.minimumWeight, quantities, input.minimumTierOffset, evolution = input.evolution)
             val cursor = replay(model, input.history, input.startMillis)
             val among = firstAmong(input, model)
             if (ScheduleOptimizer(model).isLegalContinuation(cursor, adoptedRuns(model, adopted, input.startMillis), model.uAt(emitEnd), among)) {
@@ -402,7 +397,7 @@ internal object ScheduleFill {
             input.refusedFirst == null && linePoints(input).isEmpty() && cycle.anchorMillis <= input.startMillis
         ) {
             val modelFrom = minOf(from, cycle.anchorMillis)
-            val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, modelFrom, to), modelFrom, to, input.minimumWeight, quantities, input.minimumTierOffset)
+            val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, modelFrom, to), modelFrom, to, input.minimumWeight, quantities, input.minimumTierOffset, evolution = input.evolution)
             val unrolled = unroll(model, cycle, model.uAt(input.startMillis), model.uAt(emitEnd))
             if (unrolled != null) {
                 emit(model, unrolled.first, raw, model.uAt(emitEnd))
@@ -413,8 +408,16 @@ internal object ScheduleFill {
 
         if (input.unrollOnly) return Result(emptyList(), input.cycle)
 
-        val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, from, to), from, to, input.minimumWeight, quantities, input.minimumTierOffset)
-        val cursor = replay(model, input.history, input.startMillis)
+        val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, from, to), from, to, input.minimumWeight, quantities, input.minimumTierOffset, evolution = input.evolution)
+        val line = (input.nowMillis ?: input.startMillis).coerceIn(from, input.startMillis)
+        val joinTo = line + joinSpanMillis(model)
+        val scratch =
+            ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, line, joinTo), line, joinTo, input.minimumWeight, quantities, input.minimumTierOffset, evolution = input.evolution)
+        val joined = org.example.project.perf.Perf.measure("fill.join") { join(model, input.history, line, scratch, joinPlanner(scratch)) }
+        val cursor = carryOn(model, joined.cursor, input.history, line, input.startMillis)
+        // The result's own continuation from x competes as a seed where this fill starts at the line (an extension
+        // carries on its kept head instead): the search keeps it unless it finds better from the same state.
+        val joinSeed = if (line == input.startMillis) joined.continuation.filter { it.toU > cursor.u + ScoreModel.EPS } else emptyList()
         val forcedFirst = input.forcedFirst?.let { model.indexOf[it] } ?: -1
         val refusedFirst = input.refusedFirst?.let { model.indexOf[it] } ?: -1
         val among = firstAmong(input, model)
@@ -426,10 +429,11 @@ internal object ScheduleFill {
         val approximate = limit != null && emitEnd >= limit && input.quantities.none { it.toMillis > limit }
         val searchUntil = if (approximate) model.uAt(limit!!) else model.uEnd
         val emitU = model.uAt(emitEnd)
-        val engineSeed = ruleEngineSeed(input, firstOnly, among)
-        val seeds = (input.seeds + listOfNotNull(adoptedSeed, engineSeed)).map { seedRuns(model, it, input.startMillis) }.filter { it.isNotEmpty() }
+        val engineSeed = ruleEngineSeed(input, among)
+        val seeds = (listOf(joinSeed) + (input.seeds + listOfNotNull(adoptedSeed, engineSeed)).map { seedRuns(model, it, input.startMillis) })
+            .filter { it.isNotEmpty() }
         // § *Two paces*, the instant schedule: the score's policy, ruled and rolled by parts, nothing searched.
-        if (input.instant && !firstOnly) {
+        if (input.instant) {
             val runs = InstantSchedule(model).plan(cursor, emitU, forcedFirst, refusedFirst, among)
             emit(model, runs, raw, emitU)
             val laid = group(raw)
@@ -444,18 +448,6 @@ internal object ScheduleFill {
             // Nothing repeats here (the environment ahead is not uniform): the search has to reach the horizon itself.
             plan = optimizer.plan(cursor, model.uEnd, forcedFirst, refusedFirst, seeds = seeds + listOf(plan.runs), budget = input.budget, firstAmong = among)
             settled = plan.runs to null
-        }
-        if (firstOnly) {
-            // The moving rule state may turn against the first run only where nothing else decided it.
-            val probe = input.ruleStates.takeIf { forcedFirst < 0 && refusedFirst < 0 && among.isEmpty() }
-            val decision = firstDecision(input, model, settled.first, emitEnd, probe)
-            emit(model, decision.head, raw, model.uAt(decision.cut))
-            val laid = group(raw)
-            return Result(
-                laid, null, plan.report, plan.cost, idleSpans(model, laid, input.startMillis, decision.cut),
-                endMillis = decision.cut,
-                turnedAgainst = decision.turnedAgainst,
-            )
         }
         emit(model, settled.first, raw, emitU)
         val laid = group(raw)
@@ -474,7 +466,7 @@ internal object ScheduleFill {
         val to = maxOf(input.horizonMillis, input.startMillis + 1)
         val model = ScoreModel(
             input.ruleState, input.blocks, windowsFor(input.periods, input.ruleState, from, to), from, to,
-            input.minimumWeight, quantities, input.minimumTierOffset,
+            input.minimumWeight, quantities, input.minimumTierOffset, evolution = input.evolution,
         )
         return quantities.indices.map { model.quantityMost(it).toLong() }
     }
@@ -523,107 +515,6 @@ internal object ScheduleFill {
             }
             .sortedBy { it.fromU }
             .toList()
-
-    /** One decision of a moving rule state: the runs up to [cut], and the task turned against there (if any). */
-    private class Decision(val cut: Long, val head: List<ScheduleOptimizer.Run>, val turnedAgainst: TaskId?)
-
-    /**
-     * The first decision of [runs]: the pre-placed pieces before it, then the first free run (a task's, or one left to
-     * nobody) to its end — or to where [states] turns against it, when given.
-     */
-    private fun firstDecision(
-        input: Input,
-        model: ScoreModel,
-        runs: List<ScheduleOptimizer.Run>,
-        emitEnd: Long,
-        states: RuleStates?,
-    ): Decision {
-        val firstIndex = runs.indexOfFirst { model.fixedAt(it.fromU) < 0 && model.wallEndAt(it.toU) > input.startMillis }
-        if (firstIndex < 0) return Decision(emitEnd, runs, null)
-        if (states != null && runs[firstIndex].task >= 0) {
-            ruleStateSwitch(input, model, runs, emitEnd, states::at)?.let { (cut, head) ->
-                return Decision(cut, head, model.taskId(runs[firstIndex].task))
-            }
-        }
-        var lastIndex = firstIndex
-        while (lastIndex + 1 < runs.size && runs[lastIndex + 1].task == runs[firstIndex].task &&
-            abs(runs[lastIndex + 1].fromU - runs[lastIndex].toU) <= ScoreModel.EPS && model.fixedAt(runs[lastIndex + 1].fromU) < 0
-        ) lastIndex++
-        return Decision(minOf(model.wallEndAt(runs[lastIndex].toU), emitEnd), runs.subList(0, lastIndex + 1), null)
-    }
-
-    /**
-     * *"When $now line$ is between two rule states, the
-     * rule state being applied is the one found at this moment in the transition."* The runs were searched under
-     * `R(start)`; as the line moves through the FIRST free run, `R` moves with it, and where the best first run under
-     * `R(x)` — the run so far being the frozen past — is no longer this task, the rules switch there.
-     *
-     * The earliest such `x` (probed at [RULE_SWITCH_PROBES] positions of the emitted run, then bisected to
-     * [RULE_SWITCH_RESOLUTION_MILLIS]) and the runs up to it, or null when the run is never turned against. What follows
-     * the cut is planned under `R(cut)` by the walk ([run]).
-     */
-    private fun ruleStateSwitch(
-        input: Input,
-        model: ScoreModel,
-        runs: List<ScheduleOptimizer.Run>,
-        emitEnd: Long,
-        ruleStateAt: (Long) -> List<PlanTask>,
-    ): Pair<Long, List<ScheduleOptimizer.Run>>? {
-        val firstIndex = runs.indexOfFirst { model.fixedAt(it.fromU) < 0 }
-        // A first run of nobody holds no task for the moving rule state to turn against.
-        if (firstIndex < 0 || runs[firstIndex].task < 0) return null
-        // The whole task run (consecutive pieces of one task), bounded by what is emitted.
-        var lastIndex = firstIndex
-        while (lastIndex + 1 < runs.size && runs[lastIndex + 1].task == runs[firstIndex].task &&
-            abs(runs[lastIndex + 1].fromU - runs[lastIndex].toU) <= ScoreModel.EPS && model.fixedAt(runs[lastIndex + 1].fromU) < 0
-        ) lastIndex++
-        val first = runs[firstIndex]
-        val taskId = model.taskId(first.task)
-        val runStart = model.wallStartAt(first.fromU)
-        val runEnd = minOf(model.wallEndAt(runs[lastIndex].toU), emitEnd)
-        if (runEnd - runStart <= RULE_SWITCH_RESOLUTION_MILLIS) return null
-        val prefixHistory = runs.subList(0, firstIndex).filter { it.task >= 0 }.flatMap { r ->
-            model.wallIntervals(r.fromU, r.toU).map { PlanBlock(model.taskId(r.task), it.startMillis, it.endMillis) }
-        }
-
-        // Does the best first run at wall instant [x], under R(x), leave [taskId]?
-        fun switchesAt(x: Long): Boolean {
-            val tasks = ruleStateAt(x)
-            val idx = tasks.indexOfFirst { it.id == taskId }
-            if (idx < 0) return true
-            val probe = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, model.fromMillis, model.toMillis), model.fromMillis, model.toMillis, input.minimumWeight, quantitiesAt(input), input.minimumTierOffset)
-            val at = replay(probe, input.history + prefixHistory + PlanBlock(taskId, runStart, x), x)
-            if (!probe.permitted(idx, at.u)) return true
-            val eval = ScheduleOptimizer(probe).evaluate(at, probe.uEnd) ?: return false
-            if (eval.fixed >= 0) return false
-            val k = eval.choose()
-            return k >= 0 && eval.candidates[k] != idx
-        }
-
-        val step = maxOf(RULE_SWITCH_RESOLUTION_MILLIS, (runEnd - runStart) / RULE_SWITCH_PROBES)
-        var lo = runStart
-        var hi: Long? = null
-        var x = runStart + step
-        while (x < runEnd) {
-            if (switchesAt(x)) {
-                hi = x
-                break
-            }
-            lo = x
-            x += step
-        }
-        var cut = hi ?: return null
-        while (cut - lo > RULE_SWITCH_RESOLUTION_MILLIS) {
-            val mid = lo + (cut - lo) / 2
-            if (switchesAt(mid)) cut = mid else lo = mid
-        }
-        val cutU = model.uAt(cut)
-        if (cutU <= first.fromU + ScoreModel.EPS) return null
-        val head = runs.subList(0, lastIndex + 1).mapNotNull { r ->
-            if (r.fromU >= cutU - ScoreModel.EPS) null else r.copy(toU = minOf(r.toU, cutU))
-        }
-        return cut to head
-    }
 
     // ----- `docs/scheduler_score.md` § *The rules repeat* ----------------------------------------------
 
@@ -872,6 +763,147 @@ internal object ScheduleFill {
             }
         }
         return out
+    }
+
+    /**
+     * How far the result without the past is laid out to decide x ([joinFromScratch]): three of the longest ordinary
+     * task windows `Θ` (its rhythm, twice over, with room to choose x in the first half), between 2 h and a day — and at
+     * least the longest period `τ_i` of a RARE task (up to [JOIN_REACH_CAP_MILLIS]), so x can put off a task due every few
+     * weeks that the past served well (an ordinary task's period is inside the rhythm already: a longer x range there let
+     * each extension's x restart the low-share tasks' clocks, `ScheduleSimulationTest` 2026-12-19); in wall time doubled for the nights and breaks in it.
+     */
+    fun joinSpanMillis(model: ScoreModel): Long {
+        val theta = if (model.theta.isFinite() && model.theta > 0.0) model.theta else 2 * HOUR_MILLIS.toDouble()
+        val rhythm = (3.0 * theta).coerceIn(2.0 * HOUR_MILLIS, 24.0 * HOUR_MILLIS)
+        var period = 0.0
+        for (i in 0 until model.n) {
+            if (model.share[i] > 0.0 && model.tau[i].isFinite() && model.tau[i] > ScoreModel.RARE_AFTER_MILLIS) period = maxOf(period, model.tau[i])
+        }
+        return 2L * maxOf(rhythm, minOf(period, JOIN_REACH_CAP_MILLIS.toDouble())).toLong()
+    }
+
+    private const val HOUR_MILLIS: Long = 3_600_000L
+
+    /** The longest stretch x is chosen over ([joinSpanMillis]). */
+    private const val JOIN_REACH_CAP_MILLIS: Long = 45L * 24 * HOUR_MILLIS
+
+    /** The planner of the result without the past over [scratch]: the window rules alone ([ScheduleOptimizer.windowPlan]). */
+    private fun joinPlanner(scratch: ScoreModel): (ScoreCursor, Double) -> List<ScheduleOptimizer.Run> =
+        { c, until -> ScheduleOptimizer(scratch).windowPlan(c, until) }
+
+    /**
+     * `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: *"If the past already has
+     * tasks, we take the result without taking them into account, decide a window [x, inf) of it from the past tasks
+     * and place it at the now line."*
+     *
+     * - **The result without the past** is [fromScratch]: planned from [atMillis] by [planner] on a cursor whose windows
+     *   start there ([ScoreCursor.windowsU]), over [joinSpanMillis] of wall time (a model of its own, so a fill that only
+     *   reaches twenty minutes ahead still sees the result's rhythm).
+     * - **x is decided from the past** by the same requirement, every window counted: each candidate — a run start of the
+     *   result, or a point inside a run of the task the line is standing in, as far into it as that run already is — is
+     *   laid after the real past ([replay], its windows reaching back over it) for half the result, and the one whose
+     *   windows, those crossing the line included, match the ratios best is kept (the earliest on a tie).
+     * - **Placed at the line**: the cursor returned has the result's lags at x and windows as old as x, so the search from
+     *   it continues that result; the past keeps only what is not a matter of windows — the run in progress
+     *   (criterion 2, `docs/invariants/scheduler.md` § *The frozen past includes the block the line is STANDING IN*)
+     *   and what the quantities served.
+     */
+    fun joinFromScratch(
+        model: ScoreModel,
+        history: List<PlanBlock>,
+        atMillis: Long,
+        fromScratch: ScoreModel,
+        planner: (ScoreCursor, Double) -> List<ScheduleOptimizer.Run>,
+    ): ScoreCursor = join(model, history, atMillis, fromScratch, planner).cursor
+
+    /** [joinFromScratch]'s cursor, and the result's own runs from x placed at the line ([Join.continuation]). */
+    class Join(val cursor: ScoreCursor, val continuation: List<ScheduleOptimizer.Run>)
+
+    fun join(
+        model: ScoreModel,
+        history: List<PlanBlock>,
+        atMillis: Long,
+        fromScratch: ScoreModel,
+        planner: (ScoreCursor, Double) -> List<ScheduleOptimizer.Run>,
+    ): Join {
+        val real = replay(model, history, atMillis)
+        val uNow = real.u
+        val hasPast = history.any { b ->
+            b.taskId != null && model.indexOf.containsKey(b.taskId) && b.endMillis > model.fromMillis && b.startMillis < atMillis
+        }
+        fun placed(from: ScoreCursor?, age: Double): ScoreCursor {
+            val size = real.lag.size
+            return ScoreCursor(
+                from?.lag?.copyOf() ?: DoubleArray(size), DoubleArray(size) { uNow }, uNow, real.run, real.runLen, 0.0, uNow,
+                real.qServed.copyOf(), DoubleArray(real.tiers.size), windowsU = uNow - age,
+                m1 = from?.m1?.copyOf() ?: DoubleArray(size), m2 = from?.m2?.copyOf() ?: DoubleArray(size),
+            )
+        }
+        if (!hasPast || fromScratch.n != model.n) return Join(placed(null, 0.0), emptyList())
+        val start = fromScratch.cursor(0.0)
+        val result = planner(start, fromScratch.uEnd).filter { it.toU > it.fromU + ScoreModel.EPS }
+        if (result.isEmpty()) return Join(placed(null, 0.0), emptyList())
+        val span = result.last().toU / 2.0
+        val found = ArrayList<Double>()
+        found += 0.0
+        for (r in result) if (r.fromU <= span) found += r.fromU
+        if (real.run >= 0) for (r in result) {
+            val inside = r.fromU + real.runLen
+            if (r.task == real.run && inside < r.toU - ScoreModel.EPS && inside <= span) found += inside
+        }
+        val candidates = found.distinct().sorted()
+        var best: DoubleArray? = null
+        var bestX = 0.0
+        for (x in candidates) {
+            val c = real.copy()
+            for (r in result) {
+                if (r.toU <= x + ScoreModel.EPS) continue
+                if (r.fromU >= x + span) break
+                model.serve(c, r.task, uNow + minOf(r.toU, x + span) - x)
+            }
+            model.chargeShortfall(c)
+            model.settle(c, uNow + span)
+            val score = model.scoreOf(c)
+            if (Scores.better(score, best)) {
+                best = score
+                bestX = x
+            }
+        }
+        val at = start.copy()
+        for (r in result) {
+            if (r.fromU >= bestX - ScoreModel.EPS) break
+            fromScratch.serve(at, r.task, minOf(r.toU, bestX))
+        }
+        fromScratch.settle(at, bestX)
+        // The requirement places the result's [x, ∞) at the line: its own runs from x, on the line's clock.
+        val continuation = ArrayList<ScheduleOptimizer.Run>()
+        for (r in result) {
+            if (r.toU <= bestX + ScoreModel.EPS) continue
+            continuation += ScheduleOptimizer.Run(r.task, uNow + maxOf(r.fromU, bestX) - bestX, uNow + r.toU - bestX, -1)
+        }
+        return Join(placed(at, bestX), continuation)
+    }
+
+    /**
+     * [cursor], joined at the now line [lineMillis], carried on through what [history] lays from there to [atMillis]:
+     * the plan already made from the join, served as it is (time it gives nobody, nobody's), and rebased there.
+     */
+    fun carryOn(model: ScoreModel, cursor: ScoreCursor, history: List<PlanBlock>, lineMillis: Long, atMillis: Long): ScoreCursor {
+        if (atMillis <= lineMillis) return cursor
+        val c = cursor.copy()
+        for (b in history.sortedWith(compareBy({ it.startMillis }, { it.endMillis }))) {
+            val s = maxOf(b.startMillis, lineMillis)
+            val e = minOf(b.endMillis, atMillis)
+            if (e <= s) continue
+            val us = model.uAt(s)
+            val ue = model.uAt(e)
+            if (ue <= c.u + ScoreModel.EPS) continue
+            if (us > c.u + ScoreModel.EPS) model.serve(c, -1, us)
+            model.serve(c, b.taskId?.let { model.indexOf[it] } ?: -1, ue)
+        }
+        val end = model.uAt(atMillis)
+        if (end > c.u + ScoreModel.EPS) model.serve(c, -1, end)
+        return model.rebase(c)
     }
 
     /**
