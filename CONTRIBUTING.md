@@ -13,7 +13,8 @@ Follow [Requirements](README.md#requirements) and [Installation](README.md#insta
 
 1. **Run the checks.** `./gradlew checkChange` runs the shared tests and builds every app your machine can build — the gate before pushing. While working, `./gradlew :shared:jvmTest` alone is the fast loop.
 2. **Add tests for behaviour, not just for code.** This project is test-driven by policy: state changes, selection rules, scheduler decisions and history mechanics are validated against the state holders *before* any UI exists for them. A pull request that changes behaviour without a test asserting the new behaviour will be asked for one.
-3. **Describe the user-visible change** in the PR body, and link the specification section it implements or changes — [`docs/PRD_TaskScheduler.md`](docs/PRD_TaskScheduler.md) for anything on the Task Scheduler page, [`PRD.md`](PRD.md) for the application shell around it (page navigation, accounts, persistence, sync). If the behaviour you are adding contradicts the spec, update the spec in the same PR — the two are meant to agree.
+3. **Describe the user-visible change** in the PR body, and link the specification section it implements or changes — [`docs/PRD_TaskScheduler.md`](docs/PRD_TaskScheduler.md) for anything on the Task Scheduler page, [`PRD.md`](PRD.md) for the application shell around it (page navigation, accounts, persistence, sync). If the behaviour you are adding contradicts the spec, update the spec in the same PR — the two are meant to agree. **Except the owner's documents:** [`docs/general.md`](docs/general.md), [`docs/scheduler/`](docs/scheduler/) and the opening paragraph of [`AGENTS.md`](AGENTS.md) are never edited by a pull request unless the owner asked for it; the code is changed to satisfy them, and they win over every other document.
+4. **Serve the aim.** The app is meant to let you do anything and know anything very rapidly, easily and intuitively; a change that makes something slower, harder or less obvious to do or find needs a reason.
 
 ## Project rules that are easy to get wrong
 
@@ -35,7 +36,7 @@ Per-device view state (window positions, selection, display toggles) is persiste
 
 ### Time passing must not re-plan the schedule
 
-The scheduler runs when its *inputs* change — the tree, priorities, minimums, pinned blocks, the sleep schedule, the screen-break configuration. It does not run because the clock advanced. A re-plan triggered per tick will churn the user's whole plan while they are away from the machine. There are two deliberate, quantized exceptions, both documented in [`CLAUDE.md`](CLAUDE.md); if you think you need a third, that is worth discussing in an issue first.
+The scheduler runs when its *inputs* change — the tree, priorities, minimums, pinned blocks, the sleep schedule, the screen-break configuration. It does not run because the clock advanced. A re-plan triggered per tick will churn the user's whole plan while they are away from the machine. Whatever wants a re-plan goes through the scheduling signature (or an explicit reschedule request), never a tick — [`AGENTS.md`](AGENTS.md) and [`docs/invariants/scheduler.md`](docs/invariants/scheduler.md); if you think you need another way in, that is worth discussing in an issue first.
 
 ### Notification and cue triggers must be exact
 

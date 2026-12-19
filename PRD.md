@@ -5,6 +5,10 @@
 **Phase:** Core Framework & Initial Module (Task Scheduler)
 
 ## 1. Executive Summary
+**Aim:** to let the user do anything and know anything very rapidly, easily and intuitively. Every requirement below serves it.
+
+*This document is agent-written. The owner's requirements are `docs/general.md` (the whole UI) and `docs/scheduler/` (the scheduler); where this document disagrees with them, they win.*
+
 OmniApp is a unified, multi-platform workspace application. The initial release focuses on establishing the application framework, navigation scaffolding, and the first core module: a hierarchical Task Scheduler featuring advanced, spreadsheet-like interaction mechanics.
 
 ## 2. Platform Strategy

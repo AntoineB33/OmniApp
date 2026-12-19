@@ -1,5 +1,9 @@
 # OmniApp
 
+**The aim of OmniApp is to let you do anything and know anything very rapidly, easily and intuitively.** Every part of it is judged against that aim.
+
+> **Which documents are authoritative.** [`docs/general.md`](docs/general.md), [`docs/scheduler/`](docs/scheduler/) and the opening paragraph of [`AGENTS.md`](AGENTS.md) are written by the project owner: they are the requirements, the code must satisfy them fully (as far as possible for subjective rules), and they are never changed unless the owner asks. Every other document, this README included, is written by AI agents — useful, but not to be trusted blindly; where one disagrees with the owner's documents, the owner's documents win.
+
 **OmniApp is a multi-platform workspace made of feature pages**, switched between from a persistent menu in the top-left corner. Today it ships **one** page — the **Task Scheduler** — plus the shell the next ones will slot into: accounts, offline-first persistence, cross-device sync, undo/redo and a floating-window system, none of which are specific to scheduling.
 
 **The Task Scheduler plans your day for you.** You tell it what you want to work on and how much each thing matters; it lays out a calendar that keeps every task at its intended share of your time, reminds you to switch, and makes you take eye-care breaks away from the screen.
@@ -231,7 +235,7 @@ The shared business logic — state holders, MVI intents, the scheduler, the und
 - **`/scripts`** — Windows development and deployment scripts (below).
 - **`/docs`** — the product spec (`PRD_TaskScheduler.md`), the per-subsystem invariants (`invariants/`), the decision records (`adr/`), the scheduler's score (`scheduler_score.md`) and the script, server and testing guides.
 
-Architecture principles worth knowing before changing anything: **MVI** with an immutable state object, **SQLDelight** for local persistence, and a strict rule that only data which cannot be recomputed is persisted and synced. Both are explained in [`ARCHITECTURE.md`](ARCHITECTURE.md) and [`CLAUDE.md`](CLAUDE.md).
+Architecture principles worth knowing before changing anything: **MVI** with an immutable state object, **SQLDelight** for local persistence, and a strict rule that only data which cannot be recomputed is persisted and synced. Both are explained in [`ARCHITECTURE.md`](ARCHITECTURE.md) and [`AGENTS.md`](AGENTS.md).
 
 ### Development scripts (Windows)
 
@@ -269,11 +273,13 @@ Helpers in `scripts/internal/` are **not run by hand**: `account_db_admin.py` (c
 
 | File | What's in it |
 | --- | --- |
+| [`docs/general.md`](docs/general.md) | **Written by the owner.** The rules of the whole UI: rows, windows, search configurations, callers, sections. Every rule must hold. |
+| [`docs/scheduler/`](docs/scheduler/) | **Written by the owner.** The scheduler's requirements, its default rules and the calendar's. Every rule must hold. |
 | [`PRD.md`](PRD.md) | **Core** product requirements — the application framework itself: page navigation, platform strategy, accounts, sync model, and the roadmap of future pages. |
-| [`docs/PRD_TaskScheduler.md`](docs/PRD_TaskScheduler.md) | The full behavioural specification of the **Task Scheduler page** — every interaction, in detail. The authority on what that page should do. |
+| [`docs/PRD_TaskScheduler.md`](docs/PRD_TaskScheduler.md) | The full behavioural specification of the **Task Scheduler page** — every interaction, in detail. Agent-written: where it disagrees with `docs/general.md` or `docs/scheduler/`, those win. |
 | [`docs/USER_ACTIONS.md`](docs/USER_ACTIONS.md) | Every action a user takes, with real-life examples, the ways back from a mistake and where to find things. |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | How it is built: state model, persistence, history engine, sync. |
-| [`CLAUDE.md`](CLAUDE.md) | The active invariants — what you must not break. Read before changing the scheduler, the sync engine or anything persisted. |
+| [`AGENTS.md`](AGENTS.md) | The app's aim and which documents are the owner's (its opening paragraph), then the active invariants — what you must not break. Read before changing the scheduler, the sync engine or anything persisted. |
 | [`docs/adr/`](docs/adr/README.md) | Architecture decision records: *why* each invariant exists, what was tried first, and the post-mortems behind it. |
 | [`CHANGELOG.md`](CHANGELOG.md) | Dated log of what changed when, including every Supabase and SQLite migration. |
 | [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md) | A new user's first hour: server, account, two tasks, the calendar, the phone's break-end voice. |

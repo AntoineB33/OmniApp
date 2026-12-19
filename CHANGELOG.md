@@ -1,9 +1,21 @@
 # Changelog
 
-Dated history extracted from `CLAUDE.md`. `CLAUDE.md` holds only the active invariants; the *why* behind each
-decision lives in `docs/adr/`. This file answers "when did this change, and what did it replace?"
+Dated history extracted from `AGENTS.md` (named `CLAUDE.md` until 2026-12-16; older entries keep the old name).
+`AGENTS.md` holds only the active invariants; the *why* behind each decision lives in `docs/adr/`. This file answers
+"when did this change, and what did it replace?"
 
 Newest first within each section.
+
+---
+
+### Root docs follow AGENTS.md's opening paragraph — 2026-12-19
+
+The owner's opening of `AGENTS.md` now states the app's aim (*"to do anything and know anything very rapidly, easily
+and intuitively"*) and that `docs/general.md`, `docs/scheduler/` and that paragraph are theirs. The root docs say so:
+`README.md` opens with the aim and which documents are authoritative and lists the owner's two in its documentation
+table; `PRD.md` states the aim and ranks itself below them; `CONTRIBUTING.md` forbids a PR editing them unasked and asks
+a change to serve the aim; `ARCHITECTURE.md` points at them; `cursorrules` points at `AGENTS.md`. Every root link to
+`CLAUDE.md` (renamed `AGENTS.md` on 2026-12-16) now names `AGENTS.md`. Docs only, no deploy needed.
 
 ---
 
