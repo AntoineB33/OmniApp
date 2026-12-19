@@ -8,6 +8,19 @@ Newest first within each section.
 
 ---
 
+### Each device's unlocked times on the timeline: a layer reads every device of its kind — 2026-12-19
+
+`docs/scheduler/scheduler_requirements.md`: *"Each device recorded to have been using this account is associated with a
+period, to show in the timeline which was unlocked and when."* The two layers answer it (the user, 2026-09-12), but a
+layer of a kind this device is not was hatched over the whole past: nothing carried another device's lock history.
+Since the OS records sync as rows (the entry below), `DeviceAssociation.layerLocked` reads each layer from every device
+of its kind associated with the account: this device's OS record where it was associated, the others' rows (their OS
+records and sessions). The engine publishes the rows that count for the account (`activeSessions`) and where this device
+was associated (`ownAssociated`), so the calendar's Inactivity bands over past weeks count them as the engine does.
+`OsUnlocksAreActivityTest`. No deploy of Supabase.
+
+---
+
 ### No "exhausting the eyes" where no associated device was unlocked, by the OS record — 2026-12-19
 
 `docs/scheduler/scheduler_requirements.md` (user, a2c63793 and 257bd7be): the stretches with no "exhausting the eyes"

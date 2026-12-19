@@ -114,4 +114,38 @@ class OsUnlocksAreActivityTest {
             counted.map { Triple(it.deviceId, it.startMillis, it.endMillis) }.toSet(),
         )
     }
+
+    @Test
+    fun each_layer_reads_every_device_of_its_kind_associated_with_the_account() {
+        // R121: "Each device recorded to have been using this account is associated with a period, to show in the timeline
+        // which was unlocked and when" — the two layers (the user, 2026-09-12). This is a computer; the account's phone
+        // left rows: unlocked [100, 200) in other apps (its OS record) and [300, 350) in the app.
+        val m = 60_000L // minutes: a stretch under a minute is a seam (the layers' rule)
+        val computer = SchedulerDomain.ActivityLayer.NoComputerUnlocked
+        val phone = SchedulerDomain.ActivityLayer.NoPhoneUnlocked
+        val rows = listOf(
+            ActiveSessionRecord("ph/os", 100 * m, 200 * m, 200 * m, "phone"),
+            ActiveSessionRecord("ph", 300 * m, 350 * m, 350 * m, "phone"),
+            ActiveSessionRecord("me", 0 * m, 50 * m, 50 * m, "desktop"),
+        )
+        fun locked(layer: SchedulerDomain.ActivityLayer, ownLocked: List<TaskTimeRange>?, scanned: Boolean = true, associated: List<TaskTimeRange> = listOf(TaskTimeRange(Long.MIN_VALUE, Long.MAX_VALUE)), r: List<ActiveSessionRecord> = rows) =
+            DeviceAssociation.layerLocked(layer, computer, ownLocked, scanned, associated, r, "me", 0, 1_000 * m)
+        assertEquals(
+            listOf(TaskTimeRange(0 * m, 100 * m), TaskTimeRange(200 * m, 300 * m), TaskTimeRange(350 * m, 1_000 * m)),
+            locked(phone, listOf(TaskTimeRange(0 * m, 1_000 * m))),
+            "the phone's layer is where the phone left no unlocked time — not the whole past",
+        )
+        assertEquals(null, locked(phone, emptyList(), r = rows.filter { it.kind != "phone" }), "a kind no device of the account left a row of: nothing can tell")
+        assertEquals(
+            listOf(TaskTimeRange(500 * m, 1_000 * m)),
+            locked(computer, listOf(TaskTimeRange(500 * m, 1_000 * m))),
+            "this computer by its OS record",
+        )
+        assertEquals(
+            listOf(TaskTimeRange(0 * m, 200 * m), TaskTimeRange(500 * m, 1_000 * m)),
+            locked(computer, listOf(TaskTimeRange(500 * m, 1_000 * m)), associated = listOf(TaskTimeRange(200 * m, Long.MAX_VALUE))),
+            "its own unlocks while it was in another account are not this account's",
+        )
+        assertEquals(emptyList(), locked(computer, null, scanned = false), "its record not read yet: nothing known locked")
+    }
 }

@@ -651,6 +651,15 @@ class SchedulerEngine(
     /** All stored active sessions (own + pulled peers); the UI derives the per-panel device sets from these. */
     val activeSessions: StateFlow<List<ActiveSessionRecord>> = _activeSessions.asStateFlow()
 
+    // Where this device was associated with the account signed in (`DeviceAssociation`), refreshed with [activeSessions].
+    private val _ownAssociated = MutableStateFlow(listOf(TaskTimeRange(Long.MIN_VALUE, Long.MAX_VALUE)))
+
+    /** Where this device was associated with the account signed in: its own OS record counts for the account there. */
+    val ownAssociated: StateFlow<List<TaskTimeRange>> = _ownAssociated.asStateFlow()
+
+    /** The id this device's activity rows are kept under (its OS record's: [DeviceAssociation.osUnlockDeviceId] of it). */
+    val ownDeviceId: String get() = activeSessionDeviceId
+
     // PRD §15 server-derived pauses: this device's currently-open active session (null while inactive), tracked
     // in the LOCAL store only. Mutated only under [activeSessionMutex] because the beat loop, the debug
     // forced-inactivity flip ([setDebugForcedInactive]), and [freshenOpenSession] all advance it.
@@ -2289,10 +2298,15 @@ class SchedulerEngine(
     // the moments the stored set can change structurally (startup, post-reconcile, leap end).
     private fun localDerivedPauses(since: Long, until: Long): List<TaskTimeRange> {
         val records = activeSessionStore?.loadActiveSessions() ?: return emptyList()
-        _activeSessions.value = records
-        // This device's own rows count for the account signed in only where it was associated with it.
+        // This device's own rows count for the account signed in only where it was associated with it; what is published
+        // is what counts, so the calendar's bands and layers read the same rows as this derive.
         val log = runCatching { accountLogStore?.loadDeviceAccountLog() }.getOrNull().orEmpty()
-        val counted = org.example.project.scheduler.domain.DeviceAssociation.rowsForAccount(records, activeSessionDeviceId, log, log.lastOrNull()?.accountId)
+        val account = log.lastOrNull()?.accountId
+        val counted = org.example.project.scheduler.domain.DeviceAssociation.rowsForAccount(records, activeSessionDeviceId, log, account)
+        _activeSessions.value = counted
+        _ownAssociated.value =
+            if (account == null) listOf(TaskTimeRange(Long.MIN_VALUE, Long.MAX_VALUE))
+            else org.example.project.scheduler.domain.DeviceAssociation.associatedStretches(log, account)
         return SchedulerDomain.derivePauses(counted.map { TaskTimeRange(it.startMillis, it.endMillis) }, since, until)
     }
 

@@ -116,8 +116,16 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   unlocked and the user said nobody is at it — a period drawn of the fake kind, or a spell declared with the "I'm away" button of a build before 2026-12-12. **The two
   never overlap** (`SchedulerDomain.fakeLayerRegions`: the real layer wins). The fake layer is its OWN band (`CalendarRecord.layerFake`), in the fake kind's drawing —
   by default the real slope dotted (`PeriodDrawing.DottedRisingObliques` / `DottedFallingObliques`), the look the
-  away stretches had before. A peer's fake layer is not drawn: nothing carries a peer's layers (its real one is
-  assumed locked whole), and the mode reads the account's away flag.
+  away stretches had before. A peer's fake layer is not drawn: nothing carries a peer's fake layer, and the mode reads
+  the account's away flag.
+- **A LAYER IS EVERY DEVICE OF ITS KIND ASSOCIATED WITH THE ACCOUNT** (2026-12-19; `docs/scheduler/scheduler_requirements.md`:
+  *"Each device recorded to have been using this account is associated with a period, to show in the timeline which was
+  unlocked and when"*, which the two layers answer — the user, 2026-09-12; `DeviceAssociation.layerLocked`). This device
+  by its OS record, where it was associated with the account; every other device by the rows the account holds of it:
+  its OS record (`<id>/os`, which it records since 2026-12-19) and its app sessions, each an unlocked time. Until then a
+  peer's layer was hatched over the whole past, "nothing carries a peer's layers". A device that left only sessions is
+  read as the default says, locked except where it is known unlocked; a kind no device of the account left a row of is
+  still `null`, hatched whole.
 - **COMBINATION RULES** (`PeriodCombination`, `PeriodKindConfig.combinations`, `SchedulerState.periodCombinations`;
   the period edit window's *Combinations* section, user rules 2026-09-30 / 2026-10-01): wherever a rule's **"When"
   formula** holds, its **"then" formula** is made true over that stretch — **always derived, never stored**. Both sides
@@ -145,7 +153,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
     unlocked' or 'not on a computer') where there is no 'no computer unlocked', then 'not on a computer' is placed
     because the OS knows that one computer was unlocked. Same for the phone."*). Fed only with
     `SchedulerDomain.knownUnlockedRegions` — this device's own layer, the asked past minus its locks (same seam
-    rule), and only once its history was read; a peer's layer and an unread history are never "known unlocked".
+    rule), and only once its history was read; a peer's rows and an unread history are never "known unlocked" there.
     So a "No screen" drawn (or a sleep window lying) over hours this computer was really unlocked shows the
     dotted "not on a computer" band there. (A "no computer unlocked" period drawn directly over them is shown the
     same way, by `declaredLayerRegions`: dotted obliques are "not on a computer", whoever said it.)

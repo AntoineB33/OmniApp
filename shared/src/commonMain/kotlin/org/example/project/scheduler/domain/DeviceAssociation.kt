@@ -93,6 +93,50 @@ object DeviceAssociation {
         return records.filter { it.deviceId != deviceId && it.deviceId != os } + ownRowsFor(records, deviceId, log, accountId)
     }
 
+    /** The layer a row of device kind [kind] speaks for: a phone's, else a computer's (`layerForDeviceKind`). */
+    fun layerOfKind(kind: String): SchedulerDomain.ActivityLayer =
+        if (kind.equals("phone", ignoreCase = true)) SchedulerDomain.ActivityLayer.NoPhoneUnlocked
+        else SchedulerDomain.ActivityLayer.NoComputerUnlocked
+
+    /**
+     * **What one of the calendar's two layers reads as LOCKED over `[sinceMillis, untilMillis]`** (`docs/scheduler/
+     * scheduler_requirements.md`: *"Each device recorded to have been using this account is associated with a period, to
+     * show in the timeline which was unlocked and when"*; the user, 2026-09-12: the two layers answer which devices were
+     * unlocked). The layer is every device of its kind associated with the account: this device by its OS record
+     * ([ownLocked], `null` when it cannot be asked) where it was associated ([ownAssociated]), every other device by the
+     * rows the account holds of it ([rows]: its app sessions and its OS record, each unlocked time).
+     *
+     * `null` — nothing can tell, so the layer hatches the whole window — only where no device of the kind left a row and
+     * this device is not of the kind or cannot be asked. This device of the kind and its record not read yet: nothing is
+     * known locked (`emptyList`), as before.
+     */
+    fun layerLocked(
+        layer: SchedulerDomain.ActivityLayer,
+        ownLayer: SchedulerDomain.ActivityLayer,
+        ownLocked: List<TaskTimeRange>?,
+        ownScanned: Boolean,
+        ownAssociated: List<TaskTimeRange>,
+        rows: List<ActiveSessionRecord>,
+        ownDeviceId: String,
+        sinceMillis: Long,
+        untilMillis: Long,
+    ): List<TaskTimeRange>? {
+        if (layer == ownLayer && !ownScanned) return emptyList()
+        val window = listOf(TaskTimeRange(sinceMillis, untilMillis))
+        val peers = rows.filter { deviceOf(it.deviceId) != ownDeviceId && layerOfKind(it.kind) == layer && it.endMillis >= it.startMillis }
+        val ownUnlocked =
+            if (layer != ownLayer || ownLocked == null) null
+            else SchedulerDomain.intersectRegions(
+                SchedulerDomain.knownUnlockedRegions(ownLocked, sinceMillis, untilMillis),
+                ownAssociated,
+            )
+        if (ownUnlocked == null && peers.isEmpty()) return if (layer == ownLayer && ownLocked != null) window else null
+        val unlocked = SchedulerDomain.mergeOccupied(
+            ownUnlocked.orEmpty() + SchedulerDomain.intersectRegions(peers.map { TaskTimeRange(it.startMillis, it.endMillis) }, window),
+        )
+        return SchedulerDomain.subtractRegions(window, unlocked).filter { it.endEpochMillis > it.startEpochMillis }
+    }
+
     /**
      * The stretches of `[sinceMillis, untilMillis)` the OS recorded this device unlocked: the complement of [locked]
      * (`deviceLockedIntervals`, whose null — the platform cannot tell — the caller keeps as "nothing recorded").

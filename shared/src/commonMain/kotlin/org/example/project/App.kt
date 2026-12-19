@@ -1440,6 +1440,8 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // (hover bubble + dashed separators) and to re-derive the display Inactivity bands over any focused past
         // week (PRD §12/§15 — the engine's own [inactivityGaps] only reaches back 168h).
         val activeSessions by engine.activeSessions.collectAsState()
+        // Where this device was associated with the account: its own OS record counts for the account's layer there.
+        val ownAssociated by engine.ownAssociated.collectAsState()
         // User rule 2026-11-27: a history unit's "Device" fact names the device's kind ("phone"), read off its sessions.
         androidx.compose.runtime.LaunchedEffect(engine) {
             SearchDomain.deviceKinds = {
@@ -4489,12 +4491,21 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                             },
                     )
                 SchedulerDomain.ActivityLayer.entries.flatMap { layer ->
+                    // Every device of the layer's kind associated with the account: this one by its OS record, the others by
+                    // the rows the account holds of them (their sessions and their OS records). Null only where nothing
+                    // can tell; this device's record not read yet, nothing known locked.
                     val layerLocked =
-                        when {
-                            layer != ownLayer -> null // no channel carries a peer's lock history
-                            lockHistoryScanned -> lockedIntervals
-                            else -> emptyList() // not asked yet ≠ cannot be asked
-                        }
+                        org.example.project.scheduler.domain.DeviceAssociation.layerLocked(
+                            layer = layer,
+                            ownLayer = ownLayer,
+                            ownLocked = lockedIntervals,
+                            ownScanned = lockHistoryScanned,
+                            ownAssociated = ownAssociated,
+                            rows = activeSessions,
+                            ownDeviceId = engine.ownDeviceId,
+                            sinceMillis = displayFloorMillis,
+                            untilMillis = nowMillis,
+                        )
                     // The "I'm away" stretches belong to THIS device's FAKE layer alone — a press on the computer says
                     // nothing about the phone, and a device declared away is unlocked (`docs/scheduler/scheduler_requirements.md`
                     // § *$now line$ 3 modes*: "not on a computer", drawn as its own band below).
