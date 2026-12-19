@@ -133,3 +133,8 @@ Elements placed in the timeline by the program at its first startup:
 
 If the app looks at the records of locks and unlocks of the device, and for each period no device associated with the account at that time was unlocked, there is a no "exhausting the eyes" period.
 A device is associated with the account at t if there exist $t_a$ such that the device was logged to the account at $t_a > t$ and there is no $t_b$ such that the device was logged to another account at $t_b$ and $t < t_b < t_a$.
+
+# expected result from a specific example
+Here is an example with three tasks A, B and C, with the presence ratio target evolution as a constant, 10% for A and 45% for B and C, and every task has the minimum target evolution to 10 minutes constantly. The constraints are just no task can overlap another, and the whole timeline is clear.
+It should be done in a way that the presence ratio targets are matched as much as possible in any windows. That means here starting with 10min of B, then 10min of C.
+If the past already has tasks, we take the result without taking them into account, decide a window [x, inf) of it from the past tasks and place it at the now line.
