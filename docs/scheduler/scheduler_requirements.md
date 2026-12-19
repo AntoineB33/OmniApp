@@ -130,3 +130,6 @@ Elements placed in the timeline by the program at its first startup:
   - “inactivity” on (−∞, +∞)
   - "sleep", applying the current sleep frequency configuration in the whole timeline
   - "exhausting the eyes" everywhere else
+
+If the app looks at the records of lockings and unlockings of the device, and for each period no device associated with the account at that time was unlocked, there is a no "exhausting the eyes" period.
+A device is associated with the account at t if there exist $t_a$ such that the device was logged to the account at $t_a > t$ and there is no $t_b$ such that the device was logged to anothere account at $t_b$ and $t < t_b < t_a$.
