@@ -92,8 +92,17 @@ A run of the big scheduler is progressive: it publishes a series of generated sc
 When the user defines a set of rules that makes it difficult for the two schedulers to satisfy those paces, then those two paces are modified accordingly. The default set of rules must abide by those two paces.
 The two schedulers must be ultra optimized for the default scheduler rules.
 
+
+# anticipating changes
+Why a program to generate a script instead of the schedule directly? Because it allows the schedule to smoothly adapt to quasi-continuous changes that can probably happen.
+Examples:
+- the user adds a block of task A, the generated script may react by triggering a new run of both schedulers. The result is a generated script that could give instructions parameterized by the position of the block of task A if the user drags it with the mouse. As a result, if the user drags this block, instead of launching both schedulers in a rafal, reacting to every new position of task A, it already knows what is the best schedule as the block moves.
+- if the user starts dragging the bound of a block, the generated script launches both schedulers to get the perfect or very good schedule depending on the position of the bound around its current one.
+Of course, it must not be an excuse to increase the cpu usage for little gain. This is only an option when q is high and the resources are high too, or when the parameterized schedule is actually easy to get.
+
 The "probability finder" program is used to find probability rules in the mode transitions pattern. This helps the rules generator be more performant with a low q.
 
+# user edits
 Edits from the user (including mode switches) win over what is on the line. The fewest older elements are changed. If a result cannot be computed in reasonable time, the edit is refused and a pop-up tells the user that something is wrong with the rules. For example:
 "A → B 100% or C 100%"
 A and B at [1, 2]
