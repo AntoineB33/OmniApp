@@ -103,7 +103,7 @@ fun CategoriesWindow(
         modifier = modifier,
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
-        // docs/general.md: its content is rows of its Search window — one per category (its name the row's line, what it
+        // docs/general/window_row.md: its content is rows of its Search window — one per category (its name the row's line, what it
         // is doing and its ✎ under it), then the naming field that adds one.
         rows = (if (rows.isEmpty()) listOf(
             org.example.project.ui.WindowRow("none", "No category yet") {

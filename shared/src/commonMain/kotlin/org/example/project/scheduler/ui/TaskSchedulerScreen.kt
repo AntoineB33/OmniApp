@@ -862,7 +862,9 @@ internal fun CellListSection(
             rowLeading = rowLeading?.takeIf { !isRootRow }?.let { leading -> { leading(cellId) } },
         )
 
-        if (expanded && hasChildren && !pinned) {
+        // A cycle (allowed since 2026-12-20): a row met again on its own path is not drawn under a second time —
+        // [SchedulerDomain.visibleRows]' rule, so the drawing and the walk agree.
+        if (expanded && hasChildren && !pinned && cellId !in rowPath) {
             val childListId = state.tasks[cell.taskId]!!.childListId!!
             CellListSection(
                 state = state,
@@ -1972,7 +1974,7 @@ internal fun PriorityWeightWindow(
         // tree while it is the focused window.
         claimsKeyboard = true,
         contentModifier = keyed,
-        // docs/general.md: the table is a row of its Search window, as tall as the window shows (it scrolls itself).
+        // docs/general/window_row.md: the table is a row of its Search window, as tall as the window shows (it scrolls itself).
         rows = listOf(org.example.project.ui.WindowRow("weight table", "Weight table", fill = true) { content() }),
     )
 }
@@ -2378,7 +2380,7 @@ internal fun RelativePriorityWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Relative priority"),
             claimsKeyboard = true,
             modifier = modifier,
-            // docs/general.md: its content is a row of its Search window.
+            // docs/general/window_row.md: its content is a row of its Search window.
             rows = listOf(org.example.project.ui.WindowRow("relative priority", "Relative priority", fill = true) { content() }),
         )
     }
@@ -3956,7 +3958,7 @@ internal fun TaskEditWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Task"),
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
-            // docs/general.md: its content is rows of its Search window, a row per field.
+            // docs/general/window_row.md: its content is rows of its Search window, a row per field.
             rows = listOfNotNull(
                 org.example.project.ui.WindowRow("paths", "Where the task sits") {
                 // Section 0: where the task sits, and where else it may go. Structural, so applied at once — each
@@ -4173,7 +4175,7 @@ internal fun DeepCopyWindow(
                         false
                     }
                 },
-            // docs/general.md: its content is rows of its Search window, a row per field.
+            // docs/general/window_row.md: its content is rows of its Search window, a row per field.
             rows = listOf(
                 org.example.project.ui.WindowRow("depth", "Maximum depth") {
                 Row(

@@ -245,7 +245,7 @@ internal fun ConfigurationTreeArrow(
                 closeSelf()
                 if (at != null) detach.detach(owner, at, how, name)
             },
-            // docs/general.md (*"Every window is resizable"*): its edge on the ▾ dragged — its window, resized by that drag.
+            // docs/general/window_row.md (*"Every window is resizable"*): its edge on the ▾ dragged — its window, resized by that drag.
             resizeDetach = { _ ->
                 val at = bounds()
                 onDragStart()
@@ -434,7 +434,7 @@ private const val LOOKED_INTO_DWELL_MS = 800L
 
 /**
  * The tree from its root: one pop-up per level. A category hovered shows its children in a pop-up of their own, hung from
- * its row by docs/general.md § caller ([popupFit]) — so a pop-up never changes size or
+ * its row by docs/general/window_row.md § caller ([popupFit]) — so a pop-up never changes size or
  * moves when a child opens (user rule 2026-11-04), and a child may stand over its grandparents.
  */
 @Composable
@@ -593,7 +593,7 @@ private fun TreeColumn(
     // Anomaly 2026-12-17: its rows are rows of the Search window it is drawn in too — what the ▾ in that window's bar hides.
     val windowRows = LocalCallerRows.current
     val columnRows = remember(windowRows) { CallerRows(windowRows) }
-    // docs/general.md § caller: its rows say where they are and at what level, for the pop-ups their callers open.
+    // docs/general/window_row.md § caller: its rows say where they are and at what level, for the pop-ups their callers open.
     androidx.compose.runtime.CompositionLocalProvider(LocalCallerRows provides columnRows) {
     Column(
         Modifier
@@ -682,7 +682,7 @@ private fun TreeColumn(
                     val shown: @Composable (Boolean) -> Unit = { onArrow ->
                         if (revealing) {
                             androidx.compose.runtime.CompositionLocalProvider(
-                                // docs/general.md § caller (2026-12-16): its arrow too sticks it to the row, never over it.
+                                // docs/general/window_row.md § caller (2026-12-16): its arrow too sticks it to the row, never over it.
                                 LocalCallerList provides { columnBounds[0] },
                                 LocalCallerRows provides columnRows,
                                 LocalMenuHover provides branch,
@@ -706,7 +706,7 @@ private fun TreeColumn(
                                     // were the root's one query. Each pop-up is a search of its own over its
                                     // category's children ([SearchDomain.CONFIGURATION_SEARCH]), which goes with it.
                                     // A category's pop-up is of the same ▾: its context opens from the window's list, as the root's.
-                                    // User 2026-12-18 (docs/general.md: the caller defines the search configuration of the
+                                    // User 2026-12-18 (docs/general/window_row.md: the caller defines the search configuration of the
                                     // window it summons, and the user can change it): the row's arrow opens it on "Children
                                     // of" this category — a configuration of it, in its ▾'s "Currently on" — not on a list
                                     // handed to it. A category of the flat list is that category again.
@@ -1215,7 +1215,7 @@ private fun rememberArrowSearch(
     /** The context of the list the ▾ is of: the ▾ opens in that list's ▾ context ([SearchDomain.arrowSearchOf]). */
     opener: String?,
     /**
-     * User 2026-12-18 (docs/general.md: *"The caller defines the search configuration of the window it summons. The user
+     * User 2026-12-18 (docs/general/window_row.md: *"The caller defines the search configuration of the window it summons. The user
      * can change it."*): the category whose arrow opens it, by key — it opens on "Children of" that category; null: the
      * ▾ of a bar, on the tree's root.
      */

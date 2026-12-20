@@ -42,7 +42,7 @@ import org.example.project.ui.customMenuRows
  * the right end of the row"*), checked where it happened: on the real windows, by clicking the real ▾, the pop-ups placed
  * by the app's own rule ([org.example.project.ui.InWindowMenu] in a scene) — never on rectangles a test makes up.
  *
- * Each pop-up is judged by an INDEPENDENT reading of `docs/general.md` § *caller*, written here from the drawn scene alone
+ * Each pop-up is judged by an INDEPENDENT reading of `docs/general/window_row.md` § *caller*, written here from the drawn scene alone
  * (the rows drawn, their levels, the lists, the controls inside the caller's row), never from what the placement code
  * was handed: of every spot touching the caller's row and not over it, the pop-up takes one no worse, in the order —
  * nearest the caller; the fewest rows of the caller's level in its list hidden, and those on the right; furthest from the

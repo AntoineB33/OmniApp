@@ -2821,7 +2821,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     windowFrames.placeAt(id, topLeft, shown, commit = false)
                 },
                 done = { if (dragged) windowFrames.placeAt(id, topLeft, shown, commit = true) },
-                // docs/general.md (*"Every window is resizable"*): the pop-up's edge stuck to its caller dragged — the window
+                // docs/general/window_row.md (*"Every window is resizable"*): the pop-up's edge stuck to its caller dragged — the window
                 // it became, resized by that edge, the opposite one staying.
                 resizeBy = { edge, d ->
                     val minW = org.example.project.ui.MIN_WINDOW_WIDTH_PX

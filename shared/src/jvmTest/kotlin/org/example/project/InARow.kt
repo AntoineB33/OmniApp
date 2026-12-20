@@ -5,7 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import org.example.project.ui.LocalInCallerRow
 
 /**
- * `docs/general.md` § *caller*: a caller stands in a row. A scene drawing one field, drop-down or editor on its own puts
+ * `docs/general/window_row.md` § *caller*: a caller stands in a row. A scene drawing one field, drop-down or editor on its own puts
  * it in a row, as the app does — or every pop-up it opens is reported ([org.example.project.ui.CallerMustBeInARow]).
  */
 @Composable
@@ -14,7 +14,7 @@ fun InARow(content: @Composable () -> Unit) {
 }
 
 /**
- * `docs/general.md` § *UI components*: a row stands in a list of rows. A scene drawing rows on their own puts them in a
+ * `docs/general/window_row.md` § *UI components*: a row stands in a list of rows. A scene drawing rows on their own puts them in a
  * list, as the app does — or each is reported ([org.example.project.ui.callerRow]: "a row drawn in no list of rows").
  */
 @Composable

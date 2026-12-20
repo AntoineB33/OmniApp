@@ -142,7 +142,7 @@ class ConfigurationTreeTest {
         assertEquals(listOf("recent", "on"), tree.take(2).map { (it as ConfigurationCategory).id })
         val on = tree[1] as ConfigurationCategory
         assertEquals("Currently on", on.label)
-        // docs/general.md: the search bar is a row the configuration pins at the top, said as any setting on (2026-12-09).
+        // docs/general/window_row.md: the search bar is a row the configuration pins at the top, said as any setting on (2026-12-09).
         assertEquals(listOf("Tasks & targets › Tasks › Root of a tree", "Display › Show children of expanded rows", "Display › Rows pinned at the top", "Display › Pinned by the added elements", "Display › Search bar in edit mode on opening"), on.children.map { it.label })
         assertEquals(listOf(listOf("Tasks & targets", "Tasks"), listOf("Display"), listOf("Display"), listOf("Display"), listOf("Display")), on.children.map { (it as ConfigurationLeaf).path })
         assertEquals(listOf(Setting.ShowExpandedChildren, Setting.PinnedRows, Setting.PinWhen, Setting.BarInEditMode), SearchDomain.configurationTree(SearchDomain.Config(kinds = SearchDomain.Kind.entries.toSet()))

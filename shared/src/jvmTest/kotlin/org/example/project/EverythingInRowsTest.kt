@@ -40,7 +40,7 @@ import org.example.project.ui.SearchWindow
  * Anomalies 2026-12-10, as rules any drawn Search window is held to — never one case at a time:
  *
  * - *"Under the row 'v Open or remove from the list', there is something that is not a row … Everything must be in rows"*
- *   (docs/general.md, *"The UI of the app is composed of rows"*): every text and control a list draws is inside one of
+ *   (docs/general/window_row.md, *"The UI of the app is composed of rows"*): every text and control a list draws is inside one of
  *   its rows ([ListPart]).
  * - *"some elements, when not enough horizontal space, are squished and end up having one letter on each line … it should
  *   return on the line and increase the height of the row instead of being reshaped"*: no text is broken inside a word —

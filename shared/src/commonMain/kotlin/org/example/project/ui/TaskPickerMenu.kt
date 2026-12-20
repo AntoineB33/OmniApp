@@ -155,7 +155,7 @@ fun TaskPickerMenu(
         tonalElevation = 3.dp,
         shadowElevation = 8.dp,
     ) {
-        // docs/general.md (anomalies 2026-12-10, *"Everything must be in rows"*): the picker is a Search window, its list and
+        // docs/general/window_row.md (anomalies 2026-12-10, *"Everything must be in rows"*): the picker is a Search window, its list and
         // its field each a row of it ([WindowRows]); the keys above still mean the list.
         WindowRows(
             contextId = org.example.project.scheduler.domain.ContextDomain.frameContextId("Task picker"),

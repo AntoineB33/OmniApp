@@ -80,7 +80,7 @@ fun CategoryEditWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Category"),
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
-            // docs/general.md: its content is rows of its Search window — the category, then Close.
+            // docs/general/window_row.md: its content is rows of its Search window — the category, then Close.
             rows = listOf(
                 org.example.project.ui.WindowRow("category", "Category") {
                     CategoryEditor(state, categoryId, onIntent, onDeleted = onDismiss)

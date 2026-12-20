@@ -1,6 +1,6 @@
 # OmniApp Global Architecture
 
-> **What this file is.** How OmniApp is *built*: its components, how they talk to each other, and the reasoning behind the decisions that were expensive to reverse. It is not the product spec (the owner's `docs/general.md` and `docs/scheduler/` own *what* the app should do — its aim: to do anything and know anything very rapidly, easily and intuitively — with the agent-written `PRD.md` and `docs/PRD_TaskScheduler.md` below them) and not the day-to-day working rules (`AGENTS.md` owns the global ones and `docs/invariants/` the per-subsystem ones). **Section numbers §1–§8 are cited from source comments and from other docs — extend them, but do not renumber them.**
+> **What this file is.** How OmniApp is *built*: its components, how they talk to each other, and the reasoning behind the decisions that were expensive to reverse. It is not the product spec (the owner's `docs/general/window_row.md` and `docs/scheduler/` own *what* the app should do — its aim: to do anything and know anything very rapidly, easily and intuitively — with the agent-written `PRD.md` and `docs/PRD_TaskScheduler.md` below them) and not the day-to-day working rules (`AGENTS.md` owns the global ones and `docs/invariants/` the per-subsystem ones). **Section numbers §1–§8 are cited from source comments and from other docs — extend them, but do not renumber them.**
 
 ## 0. System overview
 

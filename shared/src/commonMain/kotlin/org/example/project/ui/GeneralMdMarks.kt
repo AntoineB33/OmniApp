@@ -3,12 +3,12 @@ package org.example.project.ui
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 
 /**
- * What `docs/general.md` speaks of, said in the semantics of what is drawn, so a check of a real scene (`GeneralMdCheck`)
+ * What `docs/general/window_row.md` speaks of, said in the semantics of what is drawn, so a check of a real scene (`GeneralMdCheck`)
  * reads the app's windows as the user sees them — never from what the code was handed. Rows and lists: [ListPartKey],
  * [RowDepthKey], [RowListKey].
  */
 object GeneralMdMarks {
-    /** A Search window (`docs/general.md` § *types of windows*: every window is one), by its title. */
+    /** A Search window (`docs/general/window_row.md` § *types of windows*: every window is one), by its title. */
     val SearchWindow = SemanticsPropertyKey<String>("GeneralMd.SearchWindow")
 
     /** A window of the app's frame host (a tab of the app's tray): what it holds must be a Search window. */

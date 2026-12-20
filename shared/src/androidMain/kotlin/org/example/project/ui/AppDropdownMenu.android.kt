@@ -6,7 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.window.PopupProperties
 
-/** Android: a menu drawn in the window ([InWindowMenu]), placed by docs/general.md § caller — there is no other application's window for it to be under. */
+/** Android: a menu drawn in the window ([InWindowMenu]), placed by docs/general/window_row.md § caller — there is no other application's window for it to be under. */
 @Composable
 actual fun AppDropdownMenu(
     expanded: Boolean,

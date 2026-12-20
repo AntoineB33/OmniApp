@@ -11,7 +11,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 
 /**
- * `docs/general.md` § *caller*: *"In the case of the caller being a mathematical point (right-click) …"* — **the last
+ * `docs/general/window_row.md` § *caller*: *"In the case of the caller being a mathematical point (right-click) …"* — **the last
  * press in a window, and whether it was a right one**, for a menu drawn inside its window ([InWindowMenu]): opened just
  * after a right press, it is that right-click's menu and stands on its point ([pointFit]). The desktop's menu windows
  * read the same off AWT (`RightPresses`); a scene, a phone and a browser have no AWT, and every menu there was taken for

@@ -99,7 +99,7 @@ object TaskPathsDomain {
      * added, and is asked again then.
      */
     fun canAddUnder(state: SchedulerState, taskId: TaskId, parentTaskId: TaskId?): Boolean {
-        if (parentTaskId == taskId) return false
+        // A task under itself is allowed (docs/general/window_row.md: any element a child of any element).
         // A parent with no list yet is given one when the path is added — on one of its cells, else one no cell owns: a
         // task in no tree holds children all the same (user rule 2026-11-13).
         val listId =

@@ -19,7 +19,7 @@ one of them, check the numbers again (`git diff` of the file).
 draws obeys it (`DefaultRulesOracle`, an independent checker: `DefaultRulesFuzzTest`, `DefaultRulesOnDefaultAccountTest`,
 `StartStateTest`, `:shared:specCheck` on a copy of the release DB) · ❌ not satisfied · ⏳ not judged.
 
-**Not covered here:** `docs/general.md`, which `docs/AGENTS.md` also requires to be fully satisfied.
+**Not covered here:** `docs/general/window_row.md`, which `docs/AGENTS.md` also requires to be fully satisfied.
 
 ## Lines of `docs/scheduler/` an agent wrote
 

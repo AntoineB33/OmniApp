@@ -8,7 +8,7 @@ import org.example.project.ui.pinnedListRow
 import org.example.project.ui.pinnedParent
 
 /**
- * `docs/general.md` (2026-12-07): *"the parent of the highest row that has its upper bound at or under the upper bound of
+ * `docs/general/window_row.md` (2026-12-07): *"the parent of the highest row that has its upper bound at or under the upper bound of
  * the scrolling window is frozen at the top in standard row height."* One row, never a stack of its ancestors (anomaly
  * 2026-11-19: "Calendar: Calendar" and "Calendar" were stacked). One function ([pinnedParent]) for the tree and the lists
  * ([pinnedListRow]).

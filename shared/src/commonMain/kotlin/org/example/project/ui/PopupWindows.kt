@@ -489,7 +489,7 @@ fun MessagePopup(message: String, onDismiss: () -> Unit, id: String = "Notice") 
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
         ) {
-            // docs/general.md: the UI is rows and the Search windows showing them — the notice is a Search window whose
+            // docs/general/window_row.md: the UI is rows and the Search windows showing them — the notice is a Search window whose
             // rows are what it says and its "OK", with its own search configuration window (its bar's ▾).
             NoticeSearch(id, message) { latestDismiss() }
         }

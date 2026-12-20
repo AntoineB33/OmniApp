@@ -271,7 +271,7 @@ class ElementSelectorSceneTest {
         var opened: SearchDomain.Config? = null
         inScene(1600, 1600, searchWindow(state, config, { intents += it }, { opened = it }) { _, _ -> }) {
             press(node("Duration").boundsInWindow.center, secondary = true)
-            // Its menu may be shorter than its entries (docs/general.md § caller: its size comes last): wheeled to its end.
+            // Its menu may be shorter than its entries (docs/general/window_row.md § caller: its size comes last): wheeled to its end.
             val seen = LinkedHashSet(texts())
             val over = node(MAKE_DEFAULT_LABEL).boundsInWindow.center
             repeat(20) {

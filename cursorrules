@@ -1,6 +1,6 @@
 You are working on a Kotlin Multiplatform (KMP) project targeting Windows Desktop first.
 The aim of this app is to do anything and know anything very rapidly, easily and intuitively.
-Read `AGENTS.md` first: `docs/general.md`, `docs/scheduler/` and its opening paragraph are the owner's — never change them unless told, and satisfy them fully. Every other document is agent-written; do not trust it blindly.
+Read `AGENTS.md` first: `docs/general/window_row.md`, `docs/scheduler/` and its opening paragraph are the owner's — never change them unless told, and satisfy them fully. Every other document is agent-written; do not trust it blindly.
 
 - After writing or modifying Kotlin logic in the `shared` module, run: `./gradlew checkChange` to verify syntax, compile errors and tests.
 - To verify UI changes or desktop implementations, run the desktop app locally using: `./gradlew :desktopApp:run` (or your specific JVM run task).

@@ -26,7 +26,7 @@ import org.example.project.ui.customMenuRows
  * background color is the only difference in the logic."* It was drawn over an empty account, with openers and handlers
  * that did nothing. Built by the app's one builder of an embedded Search window.
  *
- * User 2026-12-09 (docs/general.md): **what it lists is what its configuration says** — with "In the left-side menu of: this
+ * User 2026-12-09 (docs/general/window_row.md): **what it lists is what its configuration says** — with "In the left-side menu of: this
  * page" on, its items; turned off, the account's elements of the types checked, as any window's, and none of its items.
  * Before, its items were drawn beside whatever its search found, whatever its configuration said.
  */

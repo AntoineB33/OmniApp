@@ -15,7 +15,7 @@ import org.example.project.ui.RowDepthKey
 import org.example.project.ui.RowListKey
 
 /**
- * **An independent reading of `docs/general.md`, applied to a drawn scene** of [width] x [height]: what it judges is read
+ * **An independent reading of `docs/general/window_row.md`, applied to a drawn scene** of [width] x [height]: what it judges is read
  * off the scene's semantics alone (the rows drawn, their levels, the lists, the windows, the controls), never from what the
  * app's code was handed — so a rule the code reads wrongly, or is fed wrongly, shows here.
  */
@@ -44,7 +44,7 @@ internal class SceneJudge(val width: Int, val height: Int) {
             .map { it.second }.minByOrNull { it.boundsInWindow.top } ?: fail("no ▾ in layer $layer: ${nodes.filter { it.first == layer }.mapNotNull { it.second.text() }}")
 
     /**
-     * The independent judge of `docs/general.md` § *caller* for a pop-up drawn at [popup], opened by [caller] in [layer].
+     * The independent judge of `docs/general/window_row.md` § *caller* for a pop-up drawn at [popup], opened by [caller] in [layer].
      * Returns what breaks the rule, empty when nothing does.
      */
     fun judge(nodes: List<Pair<Int, SemanticsNode>>, layer: Int, caller: Rect, popup: Rect, callerNode: SemanticsNode? = null): List<String> {

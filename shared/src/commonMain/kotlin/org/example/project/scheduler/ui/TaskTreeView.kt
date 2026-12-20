@@ -317,7 +317,7 @@ internal fun TaskTreeView(
         last
     }
 
-    // THE PINNED PARENT ROW (docs/general.md): the direct parent of the highest row whose top is at or under the
+    // THE PINNED PARENT ROW (docs/general/window_row.md): the direct parent of the highest row whose top is at or under the
     // viewport's top is drawn over a band of one normal row height there, so the user always sees what the rows
     // under it belong to. A multi-line parent shows its last [TASK_ROW_MIN_HEIGHT] only, the part that sits just
     // above its children. Read off the bands the rows already report, so it follows the scroll with no layout of

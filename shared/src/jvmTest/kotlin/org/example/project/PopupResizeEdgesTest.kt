@@ -34,7 +34,7 @@ import org.example.project.ui.SearchOptions
 import org.example.project.ui.SearchWindow
 
 /**
- * `docs/general.md`: *"Every window is resizable and movable"* — a pop-up is a window. **Its far edges resize it where it
+ * `docs/general/window_row.md`: *"Every window is resizable and movable"* — a pop-up is a window. **Its far edges resize it where it
  * stands**, a pop-up still; **its edge on its caller makes it a window** (user rule 2026-11-15: *"When a pop-up window gets
  * the position of the side that is stuck to the caller change, it gets shown in the [window bar]"*), that window resized
  * by the rest of the drag, the pop-up gone as it ends. Moving it is its head's ([EveryPopupHeadTest]).

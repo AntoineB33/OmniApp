@@ -418,7 +418,7 @@ fun AlarmWindow(
     fun hidden(kind: AlarmWindowSubject.Kind, id: String) = only != null && AlarmWindowSubject(id, kind) !in only
 
     /**
-     * docs/general.md (user 2026-12-10, *"split them"*): **the window's parts, each a row of it** — a section's title, an
+     * docs/general/window_row.md (user 2026-12-10, *"split them"*): **the window's parts, each a row of it** — a section's title, an
      * element's editor, its "+ Add" — its name the row's line ([header]: nothing under it in the window). Embedded in a
      * Search window's action, they are drawn one under the other, the action's row holding them all.
      */
@@ -629,7 +629,7 @@ fun AlarmWindow(
             runCatching { windowFocus.requestFocus() }
         },
         onGeometryChange = onGeometryChange,
-        // docs/general.md: its content is rows of its Search window — a row per part ([parts]), a section's title a row
+        // docs/general/window_row.md: its content is rows of its Search window — a row per part ([parts]), a section's title a row
         // that is its line alone.
         rows = parts().map { part -> org.example.project.ui.WindowRow(part.id, part.name, content = part.content.takeIf { !part.header }) },
     )

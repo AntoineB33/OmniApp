@@ -5608,8 +5608,11 @@ private fun createTaskDelta(state: SchedulerState, titleRaw: String): Delta? {
     val title = titleRaw.trim()
     if (title.isEmpty() || state.editSession != null) return null
     val placeholder = TaskPathsDomain.placeholderOf(state, state.rootListId) ?: return null
-    val after = applySetCellTitle(state, placeholder, title)
-    if (after === state) return null
+    val named = applySetCellTitleNaming(state, placeholder, title)
+    if (named === state) return null
+    // docs/general/default behaviors.md (user 2026-12-20): *"a task's priority value is 0 if created not as a child of
+    // another task"* — its row holds 0 in every column, and the trees beside it keep their shares.
+    val after = named.cells[placeholder]?.let { c -> named.copy(cells = named.cells + (placeholder to c.copy(priorityWeights = c.priorityWeights.map { 0.0 }))) } ?: named
     return TreeMutationDelta(before = state.captureTree(), after = after.captureTree(), label = "New task")
 }
 
@@ -7181,6 +7184,60 @@ private fun applyDefaultSubtreeTemplate(
 }
 
 private fun applySetCellTitle(
+    state: SchedulerState,
+    cellId: CellId,
+    title: String,
+    forceTaskId: TaskId? = null,
+    keepTask: Boolean = false,
+): SchedulerState {
+    val arriving = title.isNotEmpty() && SchedulerDomain.isSelectableCell(state, cellId) && SchedulerDomain.isTextuallyEmptyCell(state, cellId)
+    val named = applySetCellTitleNaming(state, cellId, title, forceTaskId, keepTask)
+    return if (arriving && named !== state) sharedOnArrival(named, cellId) else named
+}
+
+/**
+ * docs/general/default behaviors.md (user 2026-12-20): *"If this task T is then added in the sublist of another task P,
+ * then all the task children of P that don't have a pinned priority relative to P share equivalently the rest of the
+ * priority relative to P."* The task [cellId] has just arrived in its sub-list: every child of P keeps its share where it
+ * is pinned relative to P (a relative-priority pin, a pinned weight of its row, or a weight given as a formula), and the
+ * others, the arriving one included, take equal parts of what is left. Each row of the table then carries its share in
+ * every column, so every column says the same and the cascade of the columns changes nothing.
+ */
+private fun sharedOnArrival(state: SchedulerState, cellId: CellId): SchedulerState {
+    val cell = state.cells[cellId] ?: return state
+    val list = state.lists[cell.parentListId] ?: return state
+    val parent = SchedulerDomain.parentTaskIdOfList(state, list.id) ?: return state
+    val members = list.cellIds.filter { SchedulerDomain.isPopulatedCell(state, it) }
+    if (members.size < 2) return state
+    val weightPins = state.priorityWeightPins[list.id].orEmpty()
+    fun pinned(id: CellId): Boolean {
+        if (id == cellId) return false
+        val c = state.cells[id] ?: return false
+        val task = c.taskId ?: return false
+        return state.relativePriorityPins[RelativePriorityPinKey(task, parent)].orEmpty().isNotEmpty() ||
+            weightPins.any { it.cellId == id } || c.weightFormula.isNotBlank()
+    }
+    // The shares before the arrival: the table without the arriving row.
+    val before = state.copy(cells = state.cells + (cellId to cell.copy(taskId = null)))
+    val held = members.filter(::pinned).associateWith { RelativePriorityDomain.cellShare(before, it) }
+    // With no pin, the arriving row takes the table's default row, which shares equally with the children left at it
+    // ("by default"): weights the user gave are theirs, never rewritten by an arrival.
+    if (held.isEmpty()) return state
+    val free = members.filterNot { it in held }
+    val rest = (1.0 - held.values.sum()).coerceAtLeast(0.0)
+    val each = rest / free.size
+    val columns = list.weightColumns.size.coerceAtLeast(1)
+    val cells = state.cells.toMutableMap()
+    for (id in members) {
+        val c = cells[id] ?: continue
+        if (c.weightFormula.isNotBlank()) continue
+        val share = held[id] ?: each
+        cells[id] = c.copy(priorityWeights = List(columns) { share })
+    }
+    return state.copy(cells = cells)
+}
+
+private fun applySetCellTitleNaming(
     state: SchedulerState,
     cellId: CellId,
     title: String,

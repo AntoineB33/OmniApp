@@ -242,7 +242,7 @@ object ContextDomain {
     /**
      * User rule 2026-11-27 (*"For a context element, there should be a width and height values"*): **the windows drawn by
      * `AppWindowFrame`, by the name each opens its size under** — each a Search window of its rows since 2026-12-10
-     * (docs/general.md, `WindowRows`: its context's configuration is a drop-down's, [SearchDomain.OPTION_SEARCH], at its size) (`AppWindowFrame`'s `sizeContext`, `contextSize`), what
+     * (docs/general/window_row.md, `WindowRows`: its context's configuration is a drop-down's, [SearchDomain.OPTION_SEARCH], at its size) (`AppWindowFrame`'s `sizeContext`, `contextSize`), what
      * the user calls it, and the size the code gives it ([SearchDomain.WindowSize]). Each is a context of its own, so its
      * size is set like any context's value ([sizeOf]). A Search window's is its own context's ([SEARCH_WINDOW]'s where
      * that sets none). `ContextCatalogTest` lists every name the code opens a window under.
@@ -298,7 +298,7 @@ object ContextDomain {
             listOf(
                 SearchContext(DROP_DOWN, "default of a drop-down", SearchDomain.OPTION_SEARCH),
                 SearchContext("integers", "default of a list of integers", SearchDomain.INTEGER_SEARCH),
-                // docs/general.md: *"The system tray in the app is actually a row in a window"* — its window lists that row alone,
+                // docs/general/window_row.md: *"The system tray in the app is actually a row in a window"* — its window lists that row alone,
                 // no search bar row (`WindowBar`).
                 SearchContext(WINDOW_BAR, "default of the system tray (the window bar)", SearchDomain.OPTION_SEARCH.copy(pinned = emptyList())),
             ) +
@@ -307,7 +307,7 @@ object ContextDomain {
                 SearchContext(DROP_DOWN_PREFIX + name, "default of the drop-down of $what", config)
             } +
             SearchDomain.WINDOW_CONTEXTS.map { (id, title, config) -> SearchContext(id, title, config) } +
-            // docs/general.md: a window's content is rows of a Search window ([WindowRows]) — its given parts, as a drop-down's.
+            // docs/general/window_row.md: a window's content is rows of a Search window ([WindowRows]) — its given parts, as a drop-down's.
             FRAMES.map { (name, what, size) -> SearchContext(frameContextId(name), "default of $what", SearchDomain.OPTION_SEARCH.copy(size = size)) }
         // User 2026-12-01 (*"A context element is associated to the context of apparition of a window"*): the ▾ of each
         // list is a context of its own, and the ▾ of that ▾ too, as deep as the arrows go ([ARROW_DEPTH]).

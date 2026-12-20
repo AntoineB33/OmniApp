@@ -87,7 +87,7 @@ class WindowBarDragTest {
             var time = 0L
             fun frames() = repeat(4) { time += 16_000_000L; scene.render(time) }
             frames()
-            // The tray is a row of a window (docs/general.md): its tabs stand after the row's name, wherever it draws them.
+            // The tray is a row of a window (docs/general/window_row.md): its tabs stand after the row's name, wherever it draws them.
             val name = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
                 .first { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.any { it.text == tab } == true }.boundsInWindow
             val from = Offset(name.left + 4f, name.center.y)

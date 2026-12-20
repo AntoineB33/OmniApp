@@ -1535,10 +1535,9 @@ class DefaultSubtreeTest {
     }
 
     @Test
-    fun add_default_sub_tree_still_mints_for_a_binding_refused_by_constraint_2() {
-        // The skip is Constraint 1 ONLY. Constraint 2 — the bound task's own sub-tree holds one of the
-        // cell's ancestors, so mirroring it would make it its own descendant — is still the mint fallback:
-        // the task is not in this list, so dropping the row would lose it silently.
+    fun add_default_sub_tree_mirrors_an_ancestor_binding_since_cycles_are_allowed() {
+        // User 2026-12-20 (docs/general/window_row.md: any element a child of any element): Constraint 2 is gone, so
+        // a row bound to an ANCESTOR of the cell is honoured — the task under its own descendant, a cycle.
         var s = SchedulerState.empty()
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(firstCell(s), "Project"))
         val project = firstCell(s)
@@ -1553,7 +1552,7 @@ class DefaultSubtreeTest {
 
         assertEquals(listOf("Project"), childTitles(s, child), "the row still appears rather than vanishing")
         val placed = childCells(s, child).first()
-        assertTrue(s.cells[placed]!!.taskId != projectTask, "under a fresh task, never its own ancestor")
+        assertEquals(projectTask, s.cells[placed]!!.taskId, "the binding is honoured: the ancestor mirrored under its child")
     }
 
     @Test

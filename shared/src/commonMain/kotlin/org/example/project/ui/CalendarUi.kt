@@ -1815,7 +1815,7 @@ fun LateralMenu(
                 // User rule 2026-11-14: *"The feature page selector must be an element, so it must appear below the
                 // search bar"* — the first of the menu's rows, found by the bar as the items are: by the page it shows,
                 // or by any page it leads to. Never moved: the items are dragged below it.
-                // User 2026-12-09 (docs/general.md): the window's configuration says what is drawn — the selector is a row
+                // User 2026-12-09 (docs/general/window_row.md): the window's configuration says what is drawn — the selector is a row
                 // it pins ([SearchDomain.Config.pinned]), found by the bar from its row ("Search text from row 2", by
                 // [MenuSearchRows.answers]); the items are what "In the left-side menu of" lists.
                 MenuSearchRows(
@@ -2631,7 +2631,7 @@ fun ChoresManagerWindow(
         // (the title field, menu rows, other inputs/buttons) consume their own taps, so this only fires
         // for clicks that land on bare window chrome.
         modifier = modifier.pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
-        // docs/general.md: its content is rows of its Search window — the reminder, then "+ New reminder" and the
+        // docs/general/window_row.md: its content is rows of its Search window — the reminder, then "+ New reminder" and the
         // default configuration, each a row.
         rows = listOfNotNull(
             WindowRow("reminder", if (defaults) "Default reminder" else "Reminder") {
@@ -2959,7 +2959,7 @@ fun HistoryManagerWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("History"),
             onRaise = onRaise,
             onGeometryChange = onGeometryChange,
-            // docs/general.md: its content is rows of its Search window — the filter, then one row per entry (its title the
+            // docs/general/window_row.md: its content is rows of its Search window — the filter, then one row per entry (its title the
             // row's line, what it holds under it, its text selectable), then what the list leaves out.
             rows = buildList {
                 add(org.example.project.ui.WindowRow("filter", "Filter") {
@@ -2981,7 +2981,7 @@ fun HistoryManagerWindow(
                         // of them is filtering, and the undo-chord field, which narrows the History-Unit half
                         // and so is enabled and greyed with the window field rather than on its own. An
                         // inactive field is greyed and inert rather than hidden, so what the other half of the
-                        // filter would ask stays readable. They wrap rather than squish (docs/general.md).
+                        // filter would ask stays readable. They wrap rather than squish (docs/general/window_row.md).
                         androidx.compose.foundation.layout.FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -3655,7 +3655,7 @@ private fun HistoryEntryInfoWindow(
         },
         // The same button in the head's right-click menu (user rule 2026-10-15).
         headMenu = listOf(HeadMenuEntry("Copy all") { writeSystemClipboardText(infos.joinToString("\n") { "${it.label}: ${it.value}" }) }),
-        // docs/general.md: its content is rows of its Search window — the voice message, then each value it stores.
+        // docs/general/window_row.md: its content is rows of its Search window — the voice message, then each value it stores.
         rows = listOfNotNull(
             voice?.let { v ->
                 org.example.project.ui.WindowRow("voice", "Voice message") {
@@ -9061,7 +9061,7 @@ internal fun Modifier.onPointerEventCompat(
 
 /**
  * The hover bubble (PRD §8): a pop-up window like any other ([HoverBubbleWindow], user 2026-12-18), its caller the
- * pointer at [pos] (viewport space), placed by docs/general.md § caller. Its rows are the [sections], already ordered
+ * pointer at [pos] (viewport space), placed by docs/general/window_row.md § caller. Its rows are the [sections], already ordered
  * ([orderedBubbleSections]): each its title and times, a section naming a task marked in that task's colour.
  */
 @Composable
@@ -10516,7 +10516,7 @@ fun ManualEntryEditWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Edit task"),
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
-            // docs/general.md: its content is rows of its Search window, a row per field.
+            // docs/general/window_row.md: its content is rows of its Search window, a row per field.
             rows = listOf(
                 org.example.project.ui.WindowRow("task", "Task") {
                 // --- The task: a task cell, configured ([NamingCell], user rule 2026-10-03 — every field that selects
@@ -10835,7 +10835,7 @@ fun PeriodEditWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Period"),
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
-            // docs/general.md: its content is rows of its Search window, a row per field.
+            // docs/general/window_row.md: its content is rows of its Search window, a row per field.
             rows = listOf(
                 org.example.project.ui.WindowRow("kind", "What this period is") {
                 Text(
@@ -11080,7 +11080,7 @@ fun ReminderEditWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Add reminder"),
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
-            // docs/general.md: its content is rows of its Search window, a row per field.
+            // docs/general/window_row.md: its content is rows of its Search window, a row per field.
             rows = listOf(
                 org.example.project.ui.WindowRow("title and time", "Title and time") {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -11220,7 +11220,7 @@ fun ReminderConstraintEditWindow(
                 sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Constrain to reminder"),
                 claimsKeyboard = true,
                 modifier = Modifier.align(Alignment.Center),
-                // docs/general.md: its content is rows of its Search window, a row per field.
+                // docs/general/window_row.md: its content is rows of its Search window, a row per field.
                 rows = listOf(
                     org.example.project.ui.WindowRow("title", "Title") {
                     OutlinedTextField(

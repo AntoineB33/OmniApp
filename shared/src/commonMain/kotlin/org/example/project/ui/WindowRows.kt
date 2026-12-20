@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 import org.example.project.scheduler.domain.ContextDomain
 
 /**
- * docs/general.md (anomalies 2026-12-10, *"Everything must be in rows"*): **one row of a window** — its [id], the [name] its
+ * docs/general/window_row.md (anomalies 2026-12-10, *"Everything must be in rows"*): **one row of a window** — its [id], the [name] its
  * line shows and its bar finds, and what it holds under that line ([content]: fields, buttons, a table), drawn INSIDE the
  * row, so a press anywhere on it is the row's. *"A row can vary in height, from standard row height to higher."*
  *
@@ -32,7 +32,7 @@ class WindowRow(
 private val ROWS_CHROME_HEIGHT = 96.dp
 
 /**
- * docs/general.md: **a window is a Search window, its content rows** ([WindowRow]) — the list a drop-down shows
+ * docs/general/window_row.md: **a window is a Search window, its content rows** ([WindowRow]) — the list a drop-down shows
  * ([OptionSearchList], the one body of both), its bar, its ▾ configuration window, its scrollbar, its configuration the
  * window's context's ([contextId], [ContextDomain.frameContextId]) as the user left it. [AppWindowFrame] draws every
  * window of the app this way; nothing a window draws stands outside a row of it.

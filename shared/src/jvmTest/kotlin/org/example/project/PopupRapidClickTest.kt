@@ -302,7 +302,7 @@ class PopupRapidClickTest {
     private val pending = ArrayList<Any>()
 
     /**
-     * User 2026-12-18: the info bubble is a pop-up window like any other, its caller the POINTER (docs/general.md § caller,
+     * User 2026-12-18: the info bubble is a pop-up window like any other, its caller the POINTER (docs/general/window_row.md § caller,
      * [org.example.project.ui.HoverBubbleWindow]): it stands against the pointer, never over it, wherever on the control
      * the pointer is, and is placed again as the pointer leaves where it stands — never hung from the control's corner.
      */

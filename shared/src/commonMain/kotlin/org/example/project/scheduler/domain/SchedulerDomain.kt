@@ -308,7 +308,9 @@ object SchedulerDomain {
                 if (isTextuallyEmptyCell(state, cellId)) continue
                 val task = cell.taskId?.let { state.tasks[it] } ?: continue
                 val childListId = task.childListId ?: continue
-                if (cellId in state.expanded) {
+                // A cycle (allowed since 2026-12-20, docs/general/window_row.md): a row met again on its own path is
+                // drawn, but not walked under a second time — the drawing stays finite.
+                if (cellId in state.expanded && cellId !in parentPath) {
                     walk(childListId, renderViaOf(state, cellId), occurrence, path)
                 }
             }
@@ -477,7 +479,8 @@ object SchedulerDomain {
         val childListId =
             state.cells[via]?.taskId?.let { state.tasks[it]?.childListId } ?: return false
         var current: CellId? = cellId
-        while (current != null) {
+        val seen = HashSet<CellId>()
+        while (current != null && seen.add(current)) {
             val parentListId = state.cells[current]?.parentListId ?: return false
             if (parentListId == childListId) return true
             current = state.lists[parentListId]?.parentCellId
@@ -721,27 +724,6 @@ object SchedulerDomain {
     }
 
     /**
-     * PRD §1 *Constraint 2* / PRD §4 *Filtering*: the tasks a candidate's own sub-tree must not contain
-     * when assigned to [cellId] — **the cell's ancestor path**, and nothing more. A candidate holding one of
-     * its own ancestors would be its own descendant, which is the infinite mirrored cycle Constraint 2
-     * exists to forbid. Root-level cells have no ancestors, so anything may be assigned there.
-     *
-     * It used to be the union of the ancestors' whole **sub-trees** (the "parents set"): with a→c and b→c,
-     * a cell under b was refused the candidate a, because c would then sit twice inside b's sub-tree. That
-     * is a fourth constraint the PRD never states — *Filtering* is "already in the same list, or in the
-     * cell's ancestor path", and Constraint 1 forbids a repeat within one **list**, which two different
-     * lists under one parent are not. Recurring under many parents is mirroring, the thing the tree is for
-     * (Constraint 3), and on a real account that rule hid the id menu for **a third** of the (empty cell,
-     * existing title) pairs in the tree — the user types a title that exists and gets no id row at all.
-     *
-     * It was also the second answer to a question the tree already answered: [canMoveTaskIntoList] asks
-     * exactly this one (the target's ancestors against the moving task's descendants), so the very layout
-     * the menu refused could be built by dragging the cell there instead. One rule, one funnel.
-     */
-    private fun assignCollisionScope(state: SchedulerState, cellId: CellId): Set<TaskId> =
-        ancestorTaskIds(state, cellId)
-
-    /**
      * Whether [movingTaskId] (with its whole sub-tree) may be inserted into the list owning
      * [targetCellId] without breaking PRD constraints: 1 (a taskId cannot appear twice in one
      * list) or 2 (a taskId cannot equal one of its ancestors — that would create an infinite
@@ -762,9 +744,13 @@ object SchedulerDomain {
                 .filter { it !in movingCells }
                 .mapNotNull { state.cells[it]?.taskId }
         if (movingTaskId in existing) return false
-        val newAncestors = ancestorTaskIds(state, targetCellId)
-        val subtree = descendantTaskIds(state, movingTaskId)
-        if (newAncestors.any { it in subtree }) return false
+        // A task under its own descendant is allowed ([canAssignTaskId]) — but a MOVE of its last cells into its own
+        // sub-tree would leave it nowhere the tree reaches: the row would vanish with everything under it.
+        val targetParent = parentTaskIdOfList(state, targetListId)
+        if (targetParent != null && targetParent in structuralSubtreeTaskIds(state, movingTaskId)) {
+            val elsewhere = state.cells.values.any { it.taskId == movingTaskId && it.id !in movingCells && isPopulatedCell(state, it.id) }
+            if (!elsewhere) return false
+        }
         return true
     }
 
@@ -960,6 +946,68 @@ object SchedulerDomain {
         return state.tasks[taskId]?.title?.isNotBlank() == true
     }
 
+    private class CycleMemo(val cells: Any, val lists: Any, val tasks: Any, val value: Set<TaskId>)
+
+    private var cycleMemo: CycleMemo? = null
+
+    /**
+     * docs/general/default behaviors.md (user 2026-12-20): the tasks that are **one of their own ascendants** — on a cycle
+     * of the tree (allowed since docs/general/window_row.md: any element a child of any element), a task under itself
+     * included. The strongly connected parts of the parent graph, read once per tree.
+     */
+    fun tasksAmongTheirAscendants(state: SchedulerState): Set<TaskId> {
+        cycleMemo?.let { m -> if (m.cells === state.cells && m.lists === state.lists && m.tasks === state.tasks) return m.value }
+        val children = HashMap<TaskId, MutableSet<TaskId>>()
+        val out = HashSet<TaskId>()
+        for (cell in state.cells.values) {
+            val t = cell.taskId ?: continue
+            if (!isPopulatedCell(state, cell.id)) continue
+            val p = parentTaskIdOfList(state, cell.parentListId) ?: continue
+            if (p == t) out += t else children.getOrPut(p) { LinkedHashSet() } += t
+        }
+        // Tarjan, iterative: every part of more than one task is a cycle.
+        val index = HashMap<TaskId, Int>()
+        val low = HashMap<TaskId, Int>()
+        val onStack = HashSet<TaskId>()
+        val stack = ArrayDeque<TaskId>()
+        var next = 0
+        for (start in children.keys.toList()) {
+            if (start in index) continue
+            val work = ArrayDeque<Pair<TaskId, Iterator<TaskId>>>()
+            index[start] = next; low[start] = next; next++
+            stack.addLast(start); onStack += start
+            work.addLast(start to children[start].orEmpty().iterator())
+            while (work.isNotEmpty()) {
+                val (v, it) = work.last()
+                if (it.hasNext()) {
+                    val w = it.next()
+                    if (w !in index) {
+                        index[w] = next; low[w] = next; next++
+                        stack.addLast(w); onStack += w
+                        work.addLast(w to children[w].orEmpty().iterator())
+                    } else if (w in onStack) {
+                        low[v] = minOf(low[v]!!, index[w]!!)
+                    }
+                } else {
+                    work.removeLast()
+                    work.lastOrNull()?.let { (u, _) -> low[u] = minOf(low[u]!!, low[v]!!) }
+                    if (low[v] == index[v]) {
+                        val part = ArrayList<TaskId>()
+                        while (true) {
+                            val w = stack.removeLast()
+                            onStack -= w
+                            part += w
+                            if (w == v) break
+                        }
+                        if (part.size > 1) out += part
+                    }
+                }
+            }
+        }
+        cycleMemo = CycleMemo(state.cells, state.lists, state.tasks, out)
+        return out
+    }
+
     /** [withEvolutions] false: the weights' answer alone, what a presence formula's `priority` reads ([PresenceEvolutions]). */
     fun absoluteTaskPriorities(state: SchedulerState, atMillis: Long? = null, withEvolutions: Boolean = true): Map<TaskId, Double> {
         // User rule 2026-11-16: a weight given as a formula of the instant is read at [atMillis] (null: now).
@@ -1008,6 +1056,11 @@ object SchedulerDomain {
 
         val memo = HashMap<TaskId, Double>()
         val visiting = HashSet<TaskId>()
+        // docs/general/default behaviors.md (user 2026-12-20): *"If T is also one of its ascendants, its priority, if
+        // unpinned, is 0"* — and so is every share taken through it.
+        for (t in tasksAmongTheirAscendants(state)) {
+            if (state.relativePriorityPins.none { (key, cells) -> key.taskId == t && cells.isNotEmpty() }) memo[t] = 0.0
+        }
 
         fun absolute(taskId: TaskId): Double {
             if (taskId == WellKnownIds.ROOT_TASK) return 1.0
@@ -7109,19 +7162,18 @@ object SchedulerDomain {
     }
 
     /**
-     * The tasks of the cells [cellId] hangs under — PRD §1 *Constraint 2*'s "ancestor cells", and the set
-     * the assign / move collision rules are read against.
+     * The tasks of the cells [cellId] hangs under, by each list's first parent cell.
      *
      * **The root cell is not one of them.** It stands for the whole tree rather than being a parent inside
-     * it, so its sub-tree IS the tree: counting it would make every task an ancestor of every cell, and
-     * `assignCollisionScope` would read that as "everything collides" — no task could be assigned to any
-     * cell any more. The walk therefore stops at the first non-selectable parent, which is exactly where it
-     * used to stop when the top list had no parent cell at all.
+     * it. The walk therefore stops at the first non-selectable parent, which is exactly where it used to stop
+     * when the top list had no parent cell at all. A cycle (allowed since 2026-12-20) ends the walk where it
+     * comes back to a list it has read.
      */
     fun ancestorTaskIds(state: SchedulerState, cellId: CellId): Set<TaskId> {
         val ancestors = mutableSetOf<TaskId>()
         var listId = state.cells[cellId]?.parentListId ?: return ancestors
-        while (true) {
+        val seen = HashSet<CellListId>()
+        while (seen.add(listId)) {
             val list = state.lists[listId] ?: break
             val parentCellId = list.parentCellId ?: break
             if (!isSelectableCell(state, parentCellId)) break
@@ -7146,13 +7198,10 @@ object SchedulerDomain {
         if (isRootTask(taskId)) return false
         // "already in the sub-list": the same task can't appear twice in the cell's own list.
         if (taskId in siblingTaskIds(state, cellId)) return false
-        // Constraint 2: a candidate whose own sub-tree holds one of the cell's ancestors would become its
-        // own descendant — the infinite mirrored cycle. Read against the ancestor PATH ([assignCollisionScope]),
-        // which is the same question [canMoveTaskIntoList] asks of a drop.
-        val collisionScope = assignCollisionScope(state, cellId)
-        if (structuralSubtreeTaskIds(state, taskId, excludeCellId = cellId).any { it in collisionScope }) {
-            return false
-        }
+        // docs/general/window_row.md (user 2026-12-20): *"Any element can be associated with any element, as children,
+        // parents, or neither one of them"*, and `docs/general/default behaviors.md` gives a task that is one of its own
+        // ascendants a priority of 0. So PRD §1's Constraint 2 (no task among its own ancestors) is gone: a cycle is
+        // allowed, and every walk of the tree is guarded against it (`TaskTreeCyclesTest`).
         return true
     }
 
@@ -7344,9 +7393,8 @@ object SchedulerDomain {
 
     /**
      * Task IDs eligible for "Change Task" on [cellId] while editing [text].
-     * PRD §4 *Filtering* — "impossible IDs (already in the same list, or in the cell's ancestor path) are
-     * hidden": tasks already in the cell's list ("sub-list") and tasks whose own sub-tree holds one of the
-     * cell's ancestors (see [assignCollisionScope]) are dropped; sorts by path length, path label, child
+     * PRD §4 *Filtering* — impossible IDs are hidden: tasks already in the cell's list ("sub-list"); a task among the
+     * cell's ancestors is offered since cycles are allowed (docs/general/window_row.md, [canAssignTaskId]); sorts by path length, path label, child
      * titles (PRD §4). A task already recurring elsewhere under the same ancestor IS offered — that is
      * mirroring (Constraint 3), not a collision.
      */
@@ -7366,11 +7414,7 @@ object SchedulerDomain {
         excludeTaskId: TaskId?,
     ): List<TaskId> {
         val siblings = siblingTaskIds(state, cellId)
-        val collisionScope = assignCollisionScope(state, cellId)
-        return matchingUserTaskIds(state, text, paths, excludeTaskId).filter { candidate ->
-            candidate !in siblings &&
-                structuralSubtreeTaskIds(state, candidate, excludeCellId = cellId).none { it in collisionScope }
-        }
+        return matchingUserTaskIds(state, text, paths, excludeTaskId).filter { candidate -> candidate !in siblings }
     }
 
     /**
@@ -7381,11 +7425,7 @@ object SchedulerDomain {
     fun assignableTaskIds(state: SchedulerState, cellId: CellId): Set<TaskId> {
         if (!isSelectableCell(state, cellId)) return emptySet()
         val siblings = siblingTaskIds(state, cellId)
-        val collisionScope = assignCollisionScope(state, cellId)
-        return state.tasks.keys.filterTo(HashSet()) { candidate ->
-            !isRootTask(candidate) && candidate !in siblings &&
-                structuralSubtreeTaskIds(state, candidate, excludeCellId = cellId).none { it in collisionScope }
-        }
+        return state.tasks.keys.filterTo(HashSet()) { candidate -> !isRootTask(candidate) && candidate !in siblings }
     }
 
     /**
@@ -8285,6 +8325,8 @@ object SchedulerDomain {
         cellId: CellId,
         remainingDepth: Int,
         options: CopyOptions,
+        /** The tasks above, on this path: a task met again (a cycle, allowed since 2026-12-20) is copied without its children. */
+        above: Set<TaskId> = emptySet(),
     ): CopiedNode? {
         val cell = state.cells[cellId]
         val taskId = cell?.taskId
@@ -8298,10 +8340,10 @@ object SchedulerDomain {
         // Without the tables there is no header to carry: the shares above ARE the single column.
         val childHeader = if (options.priorityTables) childList?.weightColumns ?: DEFAULT_WEIGHTS else DEFAULT_WEIGHTS
         val children =
-            if (remainingDepth <= 1) emptyList()
+            if (remainingDepth <= 1 || taskId == null || taskId in above) emptyList()
             else childList?.cellIds.orEmpty()
                 .filter { isPopulated(state, it) }
-                .mapNotNull { copiedSubtree(state, it, remainingDepth - 1, options) }
+                .mapNotNull { copiedSubtree(state, it, remainingDepth - 1, options, above + taskId) }
         return CopiedNode(
             title = title,
             children = children,

@@ -100,7 +100,7 @@ fun OnlineWindow(
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
         claimsKeyboard = true,
-        // docs/general.md: its content is rows of its Search window — status, work offline, account.
+        // docs/general/window_row.md: its content is rows of its Search window — status, work offline, account.
         rows = onlineRows(state, account, offline, onSetOffline, onSignIn, onCreateAccount, onSignOut, onFetch),
     )
 }
@@ -127,7 +127,7 @@ fun OnlineContent(
 }
 
 /**
- * docs/general.md (user 2026-12-10, *"split them"*): **the Online window's parts, each a row** — what the Online window
+ * docs/general/window_row.md (user 2026-12-10, *"split them"*): **the Online window's parts, each a row** — what the Online window
  * lists and [OnlineContent] draws one under the other. The one drawing of them.
  */
 internal fun onlineRows(

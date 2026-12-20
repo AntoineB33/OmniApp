@@ -27,7 +27,7 @@ import org.example.project.ui.RowListKey
 import org.example.project.ui.UiContract
 
 /**
- * **`docs/general.md`, judged on the whole app as it is drawn** (anomaly 2026-12-17: three clicks after a deploy found
+ * **`docs/general/window_row.md`, judged on the whole app as it is drawn** (anomaly 2026-12-17: three clicks after a deploy found
  * the rule of § *caller* broken, which every test had passed). The real [org.example.project.App] is composed headless;
  * each entry of the left-side menu is clicked in turn, as a user would; after each, the scene is judged rule by rule by
  * [SceneJudge] and the checks below, read off what is drawn — and every ▾ and drop-down of every window that appeared is
@@ -257,7 +257,7 @@ class GeneralMdOnTheAppTest {
             assertTrue((examined[what] ?: 0) > 0, "the check of $what looked at none: $examined")
         }
         val distinct = problems.distinct()
-        assertTrue(distinct.isEmpty(), "${distinct.size} breaks of docs/general.md:\n" + distinct.joinToString("\n"))
+        assertTrue(distinct.isEmpty(), "${distinct.size} breaks of docs/general/window_row.md:\n" + distinct.joinToString("\n"))
     }
     private fun ImageComposeScene.drag(from: Offset, by: Offset) {
         var t = clock / 1_000_000L

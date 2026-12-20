@@ -132,7 +132,7 @@ fun CalendarElementsWindow(
             sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Calendar elements"),
             claimsKeyboard = true,
             modifier = Modifier.align(Alignment.Center),
-            // docs/general.md: its content is rows of its Search window — what to put here, the elements picked, a row per
+            // docs/general/window_row.md: its content is rows of its Search window — what to put here, the elements picked, a row per
             // field of the configuration (a row per group sharing it), then Save.
             rows = buildList {
             add(org.example.project.ui.WindowRow("select", mode.selectionLabel) {

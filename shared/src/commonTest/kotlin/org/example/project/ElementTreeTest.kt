@@ -115,7 +115,7 @@ class ElementTreeTest {
         assertTrue(a in ElementTree.childrenOf(linked, one))
         assertEquals(listOf(one), ElementTree.parentsOf(linked, a))
         assertEquals(s.cells.size, linked.cells.size, "the tree holds no chrono")
-        assertFalse(ElementTree.canLink(linked, a, one), "no loop through a link either")
+        assertTrue(ElementTree.canLink(linked, a, one), "a loop through a link is allowed (user 2026-12-20, docs/general/window_row.md)")
         assertTrue(ElementTree.canUnlink(linked, one, a))
         assertEquals(emptyList(), run(linked, ElementTree.parentIntents(linked, listOf(a), one, on = false)).elementLinks)
     }
@@ -305,18 +305,20 @@ class ElementTreeTest {
         assertEquals(emptyList(), linked.elementLinks, "no second copy of the tree")
         assertEquals(listOf(two), ElementTree.childrenOf(linked, one))
         assertTrue(one in ElementTree.parentsOf(linked, two))
-        assertFalse(ElementTree.canLink(linked, two, one), "no loop through the tree either")
+        assertTrue(ElementTree.canLink(linked, two, one), "a loop through the tree is allowed (user 2026-12-20)")
     }
 
     @Test
-    fun nothing_is_its_own_parent_or_below_itself_and_a_creation_row_is_no_element() {
+    fun anything_may_be_its_own_parent_or_below_itself_but_a_creation_row_is_no_element() {
+        // User 2026-12-20 (docs/general/window_row.md): *"Any element can be associated with any element, as children,
+        // parents, or neither one of them."*
         val s = link(link(chronos, a, b), b, c)
-        assertFalse(ElementTree.canLink(s, a, a))
-        assertFalse(ElementTree.canLink(s, c, a), "a loop")
+        assertTrue(ElementTree.canLink(s, a, a), "itself")
+        assertTrue(ElementTree.canLink(s, c, a), "a loop")
         assertFalse(ElementTree.canLink(s, a, b), "already there")
         assertFalse(ElementTree.canLink(s, "Creation/Timer", a))
         assertFalse(ElementTree.canLink(s, a, "Creation/Timer"))
-        assertEquals(s, run(s, ElementTree.parentIntents(s, listOf(a), c, on = true)))
+        assertTrue(a in ElementTree.childrenOf(run(s, ElementTree.parentIntents(s, listOf(a), c, on = true)), c))
     }
 
     @Test

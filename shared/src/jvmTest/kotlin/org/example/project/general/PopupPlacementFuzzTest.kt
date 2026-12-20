@@ -13,14 +13,14 @@ import org.example.project.ui.pointFit
 import org.example.project.ui.popupFit
 
 /**
- * **`docs/general.md` § *caller*, the placement math fuzzed exhaustively** (user 2026-12-18: *"the placement math is
+ * **`docs/general/window_row.md` § *caller*, the placement math fuzzed exhaustively** (user 2026-12-18: *"the placement math is
  * exhaustively fuzzed"*). On small random scenes — an area of a few units, a list of rows of random heights and levels, a
  * caller anywhere in a row (or a point), a pop-up of any size, a least size of any — an ORACLE written here alone tries
  * EVERY rectangle of whole units the pop-up could take and keeps the best by the doc's order:
  *
  *  0. sticking to the row of the caller (an edge shared or over it; a point outside any list: on it), inside the app, never larger than it
  *     wants, never smaller than its least where any rectangle allows it;
- *  1. hiding as little as possible of the row of the caller (a point too: docs/general.md took its exception back);
+ *  1. hiding as little as possible of the row of the caller (a point too: docs/general/window_row.md took its exception back);
  *  2. as close as possible to the caller (the squared gap; a caller ending its row reaches the row's end);
  *  3. hiding as little as possible of the rows of the caller's level in its list, its own row apart;
  *  4. hiding some, as far right as it goes;

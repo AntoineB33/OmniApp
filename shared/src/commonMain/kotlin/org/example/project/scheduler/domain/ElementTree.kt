@@ -199,7 +199,9 @@ object ElementTree {
     }
 
     /**
-     * **What may be a child of what**, the one rule. An element is no child of itself, nor of what stands under it.
+     * **What may be a child of what**, the one rule. docs/general/window_row.md (user 2026-12-20): *"Any element can be
+     * associated with any element, as children, parents, or neither one of them"* — itself and what stands under it
+     * included, so a cycle is allowed ([below] is kept for the callers' signature).
      *
      * User rule 2026-11-12: *"The task element can only have other task elements as children, but in the action section, any
      * element can be linked to any element."* So a task under a task is the tree's, through its own assignment rule — the
@@ -208,10 +210,10 @@ object ElementTree {
      * category is carried by one occurrence of a task, never by the task: no task is its child. [below] is what stands
      * under [child], for a caller asking about several parents.
      */
-    fun canLink(state: SchedulerState, parent: String, child: String, below: Collection<String> = descendantsOf(state, child)): Boolean {
+    fun canLink(state: SchedulerState, parent: String, child: String, @Suppress("UNUSED_PARAMETER") below: Collection<String> = emptyList()): Boolean {
         val parentKind = kindOf(parent) ?: return false
         val childKind = kindOf(child) ?: return false
-        if (!isElement(parentKind) || !isElement(childKind) || parent == child || parent in below) return false
+        if (!isElement(parentKind) || !isElement(childKind)) return false
         if (parentKind == Kind.Task && childKind == Kind.Task) {
             return TaskPathsDomain.canAddUnder(state, TaskId(idOf(child)), TaskId(idOf(parent)))
         }

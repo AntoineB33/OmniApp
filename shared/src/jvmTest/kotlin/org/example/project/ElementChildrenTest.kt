@@ -262,7 +262,7 @@ class ElementChildrenTest {
         val scene = onEdt { scene(links, SearchSplits(expandedElements = open), {}, ArrayList()) }
         try {
             repeat(6) { i -> onEdt { scene.render((i + 1) * 16_000_000L) } }
-            // docs/general.md § row attributes: *"every element that have an ordered list of row children with an expansion button
+            // docs/general/window_row.md § row attributes: *"every element that have an ordered list of row children with an expansion button
             // set to expanded will have them showing beneath them, each shifted to the right more than the expanded row"*.
             val rows = onEdt {
                 scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }

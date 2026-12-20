@@ -213,7 +213,7 @@ object SearchDomain {
         Option("option"),
 
         /**
-         * User 2026-12-09 (docs/general.md: *"the state of the search configuration row defines the search configuration"*):
+         * User 2026-12-09 (docs/general/window_row.md: *"the state of the search configuration row defines the search configuration"*):
          * **an item of a left-side menu** — a window's button, a folder, a control the user put there. Not in the account's
          * state but in the menu `App` keeps (`CustomMenuButtons`), so a search of the kind lists the items "In the left-side
          * menu of" names ([Filters.menuOf]), as "Added in window" lists a window's added elements. Before, the items were
@@ -356,7 +356,7 @@ object SearchDomain {
 
     /**
      * The drop-down's Search window as it is kept: its bar empty, the order its entries were given in. User 2026-12-09
-     * (docs/general.md: *"The caller defines the search configuration of the window it summons"*): its rows are "Entries of
+     * (docs/general/window_row.md: *"The caller defines the search configuration of the window it summons"*): its rows are "Entries of
      * its field"'s answer ([Filters.optionsOf]) — the field that opened it gives them at each opening — and no type is
      * set: "Types: option" said nothing true of a menu of tasks or windows.
      */
@@ -378,7 +378,7 @@ object SearchDomain {
     /** The window's search bar among its pinned rows ([Config.pinned]). */
     const val PINNED_SEARCH_BAR: String = "bar"
 
-    /** What a window pins by default: its search bar's row (docs/general.md). */
+    /** What a window pins by default: its search bar's row (docs/general/window_row.md). */
     val DEFAULT_PINNED: List<String> = listOf(PINNED_SEARCH_BAR)
 
     /**
@@ -709,7 +709,7 @@ object SearchDomain {
                 filters = Filters(
                     searchChildren = true, childDistance = CHILD_DISTANCE_ANY,
                     searchIn = setOf(SearchField.Name, SearchField.Buttons),
-                    // User 2026-12-18 (docs/general.md: the caller defines the search configuration of the window it
+                    // User 2026-12-18 (docs/general/window_row.md: the caller defines the search configuration of the window it
                     // summons): what the ▾ lists is "Children of" the tree's root, a configuration of it like any — a
                     // category's pop-up is given its category instead ([underTreeNode]).
                     childrenOf = setOf(CONFIGURATION_ROOT_KEY),
@@ -746,7 +746,7 @@ object SearchDomain {
             c(PRESENCE_TASKS_CONTEXT, "default of a presence row's tasks field", Config(kinds = setOf(Kind.Task))),
             c(PRESENCE_RELATIVE_CONTEXT, "default of a presence row's \"relative to\" field", Config(kinds = setOf(Kind.Task), sorts = PICKER_SORTS, sortFollowsDefault = false)),
             c(PRESENCE_CATEGORIES_CONTEXT, "default of a presence row's categories field", Config(kinds = setOf(Kind.Category))),
-            // User 2026-12-09 (docs/general.md): its rows are what its configuration says — the items of this page's menu
+            // User 2026-12-09 (docs/general/window_row.md): its rows are what its configuration says — the items of this page's menu
             // ("In the left-side menu of"), under its bar and its page selector (pinned, the bar finding the selector too:
             // "Search text from row 2"). No type set: "Types: option" said nothing true of a menu's items.
             c(LATERAL_MENU_CONTEXT, "default of the left-side menu", LATERAL_MENU_DEFAULT),
@@ -1622,7 +1622,7 @@ object SearchDomain {
          */
         val rowText: RowText? = null,
         /**
-         * User 2026-12-09 (docs/general.md: *"in the default search configuration of a window A that is the added elements
+         * User 2026-12-09 (docs/general/window_row.md: *"in the default search configuration of a window A that is the added elements
          * list section … a search bar row at the top"*), a search configuration ([Setting.PinnedRows]): **the rows pinned at
          * the top of the list, in this order** — [PINNED_SEARCH_BAR] for the window's search bar, else a row's key ([keyOf]):
          * the left-side menu's page selector. Row 1 is the first of them. Without the bar's key the window has no bar.
@@ -2497,21 +2497,21 @@ object SearchDomain {
          */
         val actionsOf: String? = null,
         /**
-         * User 2026-12-09 (docs/general.md): **only the items of one left-side menu** ([Kind.MenuItem]) — the page's id
+         * User 2026-12-09 (docs/general/window_row.md): **only the items of one left-side menu** ([Kind.MenuItem]) — the page's id
          * (`CustomMenuButtons.PAGES`), or [MENU_OF_THIS_PAGE] for the page the window stands on; null = no menu's. What
          * the left-side menu opens with ([LATERAL_MENU_CONTEXT]): its rows are this filter's answer, read off the menu `App`
          * keeps, as the added elements list's are [addedIn]'s — never rows handed to its window.
          */
         val menuOf: String? = null,
         /**
-         * User 2026-12-09 (docs/general.md: *"The caller defines the search configuration of the window it summons"*): **only
+         * User 2026-12-09 (docs/general/window_row.md: *"The caller defines the search configuration of the window it summons"*): **only
          * the entries the field that opened the window gives** — a drop-down's, a right-click menu's, a list of integers'
          * ([OPTIONS_OF_CALLER]); null = none. What every such list opens with: its rows are this filter's answer, narrowed by
          * the rest of its configuration, never rows drawn beside it.
          */
         val optionsOf: String? = null,
         /**
-         * User 2026-12-09 (docs/general.md: *"The caller defines the search configuration of the window it summons"*): **only
+         * User 2026-12-09 (docs/general/window_row.md: *"The caller defines the search configuration of the window it summons"*): **only
          * the tasks the field that opened the window can take** — a cell's Edit Mode, a parent to add, a "relative to"
          * (no cycle made, the root where it can be one). Null: what its caller says — on where a field picks a task, off
          * elsewhere; false: off, the user's.
@@ -3356,7 +3356,7 @@ object SearchDomain {
         /** User 2026-12-16: a check box at the left of each row, checked while the row is an added element ([Config.checkBoxes]). */
         CheckBoxes(null, "Check boxes"),
         /**
-         * User 2026-12-09 (docs/general.md: *"a search bar row at the top"*): **the rows pinned at the top of the list**, the
+         * User 2026-12-09 (docs/general/window_row.md: *"a search bar row at the top"*): **the rows pinned at the top of the list**, the
          * search bar's row first where it is one ([Config.pinned]). The filters start after them unless their row says
          * otherwise ([Config.filtersFrom]).
          */
@@ -3638,7 +3638,7 @@ object SearchDomain {
             Setting.Entries.takeIf { config.entries.isNotEmpty() },
             Setting.RowLayout.takeIf { config.rowLayout.isNotEmpty() },
             Setting.RowText.takeIf { config.rowText != null },
-            // docs/general.md: *"in the default search configuration of a window A that is the added elements list section of the
+            // docs/general/window_row.md: *"in the default search configuration of a window A that is the added elements list section of the
             // window W, we can find [...] a search bar row at the top"*: the bar is a row its configuration pins, said as any.
             Setting.PinnedRows.takeIf { config.pinned.isNotEmpty() },
             Setting.PinWhen.takeIf { config.pinWhen.isNotEmpty() },
@@ -3922,7 +3922,7 @@ object SearchDomain {
             parentKeys.firstNotNullOfOrNull { under[it]?.get(id) } ?: byId[id]
 
         /**
-         * User 2026-12-18 (docs/general.md: a window's rows are its search configuration's answer): **every configuration
+         * User 2026-12-18 (docs/general/window_row.md: a window's rows are its search configuration's answer): **every configuration
          * of the tree, each once, with its parents** ([ConfigurationRows]) — what "Children of" ([Filters.childrenOf]) and
          * the other filters keep rows of, as of any element. Laid out for [parentKeys]: their children first, in their order.
          */
@@ -3955,7 +3955,7 @@ object SearchDomain {
         windows: List<WindowEntry> = emptyList(),
         claudeLogs: ClaudeLogCatalog = ClaudeLogCatalog.EMPTY,
     ): List<ConfigurationNode> {
-        // User 2026-12-18 (docs/general.md: the states of a window's search configuration rows define what it shows; the
+        // User 2026-12-18 (docs/general/window_row.md: the states of a window's search configuration rows define what it shows; the
         // caller defines that configuration): **no list is handed in** — every configuration of the tree is an element,
         // and which of them are listed is the search's own "Children of" ([Filters.childrenOf]): the root's for the ▾,
         // its category's for a category's pop-up, whatever the user set it to since.
@@ -4682,7 +4682,7 @@ object SearchDomain {
     }
 
     /**
-     * User 2026-12-18 (docs/general.md: *"On the app, the user can get any row they want, displayed the way they want"*,
+     * User 2026-12-18 (docs/general/window_row.md: *"On the app, the user can get any row they want, displayed the way they want"*,
      * the configurations "have defined trees … the user can modify those trees"): **the root of the configurations tree**,
      * an element like its categories ([CONFIGURATION_ROOT_KEY]). The ▾ lists its children ([Filters.childrenOf], set by the
      * ▾ that opens it), as a category's pop-up lists that category's.
@@ -4793,7 +4793,7 @@ object SearchDomain {
         if (opened.filters.childrenOf.isEmpty() || stored.filters.childrenOf.isNotEmpty() || Setting.ChildrenOf in stored.settingsChangedAt) stored
         else stored.copy(filters = stored.filters.copy(childrenOf = opened.filters.childrenOf))
 
-    /** What a ▾ window under the category [parentKey] opens with: [opened], its "Children of" that category (docs/general.md: the caller defines it). */
+    /** What a ▾ window under the category [parentKey] opens with: [opened], its "Children of" that category (docs/general/window_row.md: the caller defines it). */
     fun underTreeNode(opened: Config, parentKey: String): Config = opened.copy(filters = opened.filters.copy(childrenOf = setOf(parentKey)))
 
     /** The [Setting] an added [Kind.SearchConfiguration] row is, where it has no search configuration children; else null. */

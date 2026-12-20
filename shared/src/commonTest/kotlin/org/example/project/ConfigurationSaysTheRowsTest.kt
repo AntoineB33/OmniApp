@@ -10,7 +10,7 @@ import org.example.project.scheduler.domain.SearchDomain.Setting
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * User 2026-12-09 (docs/general.md: *"the state of the search configuration row defines the search configuration of A"*):
+ * User 2026-12-09 (docs/general/window_row.md: *"the state of the search configuration row defines the search configuration of A"*):
  * **a window's rows are its configuration's answer** — the left-side menu's included. Before, its items were handed to its
  * window as options by their titles, under "Types: option", which said nothing true of them; and "Types" took the search
  * bar's row away with the rest (*"Types: … should be something like 'Types from row [2]: [type]'"*).

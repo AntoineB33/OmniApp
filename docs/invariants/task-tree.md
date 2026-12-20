@@ -5,6 +5,18 @@ Global rules that always apply: `AGENTS.md`.
 
 ---
 
+### Cycles are allowed (user 2026-12-20)
+
+`docs/general/window_row.md`: *"Any element can be associated with any element, as children, parents, or neither one of
+them."* `ElementTree.canLink`, `SchedulerDomain.canAssignTaskId` / `canMoveTaskIntoList` and `TaskPathsDomain.canAddUnder`
+no longer refuse a task under its own descendant or under itself (PRD §1 Constraint 2 is gone; Constraint 1, one task
+once per list, stays). One move is still refused: a task's LAST cells into its own sub-tree (`canMoveTaskIntoList`),
+which would leave it nowhere the tree reaches. So **every walk of the tree must end on a cycle**: walk each list once, or stop where a path
+meets a cell or task it already holds. The drawing (`visibleRows`, `CellListSection`) draws a row met again on its own
+path and does not walk under it a second time; a deep copy copies a task met again without its children. A task that is
+one of its own ascendants (`SchedulerDomain.tasksAmongTheirAscendants`) has a priority of 0 unless pinned, and so has
+every share taken through it. `TaskTreeCyclesTest` walks, draws, copies, plans and undoes over a cycle.
+
 ### Every element is in one tree of parents and children
 
 `scheduler/domain/ElementTree.kt`, user rule 2026-11-02. **The one reading of "parent" and "child" between elements**: never a
@@ -708,7 +720,7 @@ the child"*):
 
 ### The pinned parent row
 
-User requirement (`docs/general.md`, 2026-12-07): *"the parent of the highest row that has its upper bound at or under
+User requirement (`docs/general/window_row.md`, 2026-12-07): *"the parent of the highest row that has its upper bound at or under
 the upper bound of the scrolling window is frozen at the top in standard row height."* The row read is the first whose
 TOP is at or under the viewport's top — a row the top cuts is not it, however much of it still shows; its direct parent
 is drawn over a band of one normal row height (`TASK_ROW_MIN_HEIGHT`) at the top. A multi-line parent shows its
@@ -994,7 +1006,7 @@ suggestions before it was ever entered.
 #### Everything a list draws is in a row, and nothing is squished
 
 - **Every text and control of a list is inside one of its rows** (anomaly 2026-12-10: *"Under the row 'v Open or remove
-  from the list', there is something that is not a row"*; `docs/general.md`: *"A row can vary in height"*). An open
+  from the list', there is something that is not a row"*; `docs/general/window_row.md`: *"A row can vary in height"*). An open
   action's controls are drawn INSIDE its row (`ItemResultRow`'s `under`): a press between them is the row's, its menu the
   row's. A list's places and rows say so in the semantics (`ListPart`); `EverythingInRowsTest` draws a Search window, every
   action open, scrolls its actions section to the end, and fails on a text or control under a place and in no row.
@@ -1585,7 +1597,7 @@ suggestions before it was ever entered.
   - **A group is a set of added elements and the actions drawn over THAT set** — the editors are the same ones, handed
     the group's members as their added elements, so nothing is drawn by a second implementation. An action added to
     the lateral menu from a group carries that group's elements.
-  - **What a row's arrow opens is ROWS UNDER IT, never controls in the row itself** (user 2026-12-13; docs/general.md): an
+  - **What a row's arrow opens is ROWS UNDER IT, never controls in the row itself** (user 2026-12-13; docs/general/window_row.md): an
     open action's controls are its child row (`SubRow.body`, `bodyRowOf`), drawn alone; a new action gets it with no code
     of its own. `UiContract` reports a row that breaks it.
   - **EVERY group of elements opens with ONE micro group holding "Open all" and "Remove from list"** (user rule
@@ -2376,7 +2388,7 @@ suggestions before it was ever entered.
   - a ▾'s configurations tree — its own configuration's search of the type "search configuration"
     (`shownConfigurationNodes`), **Children of** (`Filters.childrenOf`) its root (`CONFIGURATION_ROOT_KEY`, the ▾
     context's default) or, for a category's pop-up, that category — set by the arrow that opens it
-    (`SearchDomain.underTreeNode`, docs/general.md: *"The caller defines the search configuration of the window it
+    (`SearchDomain.underTreeNode`, docs/general/window_row.md: *"The caller defines the search configuration of the window it
     summons"*), never a list handed in (user 2026-12-18). Every configuration of the tree is an element with its
     parents (`ConfigurationTreeRows.of`); "Currently on", "Recent"… are the window's, their children read off it. A ▾
     configuration stored before is healed to its caller's (`healedTreeParent`) unless its change times say the user

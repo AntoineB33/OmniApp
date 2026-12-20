@@ -2,7 +2,7 @@
 
 **The aim of OmniApp is to let you do anything and know anything very rapidly, easily and intuitively.** Every part of it is judged against that aim.
 
-> **Which documents are authoritative.** [`docs/general.md`](docs/general.md), [`docs/scheduler/`](docs/scheduler/) and the opening paragraph of [`AGENTS.md`](AGENTS.md) are written by the project owner: they are the requirements, the code must satisfy them fully (as far as possible for subjective rules), and they are never changed unless the owner asks. Every other document, this README included, is written by AI agents — useful, but not to be trusted blindly; where one disagrees with the owner's documents, the owner's documents win.
+> **Which documents are authoritative.** [`docs/general/window_row.md`](docs/general/window_row.md), [`docs/scheduler/`](docs/scheduler/) and the opening paragraph of [`AGENTS.md`](AGENTS.md) are written by the project owner: they are the requirements, the code must satisfy them fully (as far as possible for subjective rules), and they are never changed unless the owner asks. Every other document, this README included, is written by AI agents — useful, but not to be trusted blindly; where one disagrees with the owner's documents, the owner's documents win.
 
 **OmniApp is a multi-platform workspace made of feature pages**, switched between from a persistent menu in the top-left corner. Today it ships **one** page — the **Task Scheduler** — plus the shell the next ones will slot into: accounts, offline-first persistence, cross-device sync, undo/redo and a floating-window system, none of which are specific to scheduling.
 
@@ -273,10 +273,10 @@ Helpers in `scripts/internal/` are **not run by hand**: `account_db_admin.py` (c
 
 | File | What's in it |
 | --- | --- |
-| [`docs/general.md`](docs/general.md) | **Written by the owner.** The rules of the whole UI: rows, windows, search configurations, callers, sections. Every rule must hold. |
+| [`docs/general/window_row.md`](docs/general/window_row.md) | **Written by the owner.** The rules of the whole UI: rows, windows, search configurations, callers, sections. Every rule must hold. |
 | [`docs/scheduler/`](docs/scheduler/) | **Written by the owner.** The scheduler's requirements, its default rules and the calendar's. Every rule must hold. |
 | [`PRD.md`](PRD.md) | **Core** product requirements — the application framework itself: page navigation, platform strategy, accounts, sync model, and the roadmap of future pages. |
-| [`docs/PRD_TaskScheduler.md`](docs/PRD_TaskScheduler.md) | The full behavioural specification of the **Task Scheduler page** — every interaction, in detail. Agent-written: where it disagrees with `docs/general.md` or `docs/scheduler/`, those win. |
+| [`docs/PRD_TaskScheduler.md`](docs/PRD_TaskScheduler.md) | The full behavioural specification of the **Task Scheduler page** — every interaction, in detail. Agent-written: where it disagrees with `docs/general/window_row.md` or `docs/scheduler/`, those win. |
 | [`docs/USER_ACTIONS.md`](docs/USER_ACTIONS.md) | Every action a user takes, with real-life examples, the ways back from a mistake and where to find things. |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | How it is built: state model, persistence, history engine, sync. |
 | [`AGENTS.md`](AGENTS.md) | The app's aim and which documents are the owner's (its opening paragraph), then the active invariants — what you must not break. Read before changing the scheduler, the sync engine or anything persisted. |

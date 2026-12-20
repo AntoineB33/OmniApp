@@ -151,7 +151,7 @@ class MenuPlacementTest {
         (list.top until list.bottom step 30).map { top -> LeveledRow(IntRect(list.left, top, list.right, minOf(top + 30, list.bottom)), depthAt(top)) }
 
     /**
-     * `docs/general.md` § *caller* (2026-12-18): *"the pop-up window must be sticking to the row of the caller, but, from
+     * `docs/general/window_row.md` § *caller* (2026-12-18): *"the pop-up window must be sticking to the row of the caller, but, from
      * biggest to lowest priority: hiding as little as possible the row of the caller …, as close as possible to the caller, hiding as little as
      * possible the other rows at the same level as the caller's row in the same rows list, and if it hides them, it must
      * hide as much as possible on the right, as far away as possible from the bottom right, where the pop-up window has to
@@ -240,7 +240,7 @@ class MenuPlacementTest {
     }
 
     /**
-     * `docs/general.md` § *caller* (user 2026-12-18): a right-click is a caller like any other — its exception for a
+     * `docs/general/window_row.md` § *caller* (user 2026-12-18): a right-click is a caller like any other — its exception for a
      * mathematical point is gone. Its menu sticks to the row under the point and hides as little of it as possible, then
      * stands as near the point as it can.
      */

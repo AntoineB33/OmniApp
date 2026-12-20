@@ -486,7 +486,7 @@ internal fun DayField(date: LocalDate?, blank: String, today: LocalDate, enabled
                 .padding(horizontal = 10.dp, vertical = fieldFaceVerticalPadding()),
         )
         // Anomaly 2026-12-10 (*"Everything must be in rows (the calendar must be in a row)"*): the drop-down is a Search window
-        // (docs/general.md: a pop-up is one) of two rows — the week's days, then the month's calendar in its own row, as
+        // (docs/general/window_row.md: a pop-up is one) of two rows — the week's days, then the month's calendar in its own row, as
         // tall as it needs. It was a bare pop-up of a strip and a grid.
         OptionSearchMenu(
             "day field",
@@ -793,7 +793,7 @@ internal fun QuotaResilienceEditor(state: SchedulerState, quotas: List<QuotaEntr
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
             FrameButton("Resilience values  ▾", enabled = quotas.isNotEmpty() && kinds.isNotEmpty()) { open = true }
-            // Anomaly 2026-12-10 (a pop-up that is no Search window): docs/general.md, a pop-up IS a Search window — each period
+            // Anomaly 2026-12-10 (a pop-up that is no Search window): docs/general/window_row.md, a pop-up IS a Search window — each period
             // a row of it, its field at its right ([SearchOptions.trailing]), found by its bar.
             OptionSearchMenu(
                 "resilience values",

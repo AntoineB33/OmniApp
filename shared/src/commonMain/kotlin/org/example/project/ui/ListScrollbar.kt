@@ -151,7 +151,7 @@ internal fun Modifier.verticalScrollWithBar(state: ScrollState, enabled: Boolean
                 cornerRadius = CornerRadius(SCROLLBAR_CORNER.toPx()),
             )
         }
-        // docs/general.md: the bar shown, said for a check of the drawn scene ([GeneralMdMarks]).
+        // docs/general/window_row.md: the bar shown, said for a check of the drawn scene ([GeneralMdMarks]).
         .then(if (state.maxValue > 0) Modifier.semantics { this[GeneralMdMarks.Scrollbar] = Unit } else Modifier)
         .verticalScroll(state, enabled)
 }

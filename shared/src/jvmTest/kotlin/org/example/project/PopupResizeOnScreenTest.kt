@@ -24,7 +24,7 @@ import org.example.project.ui.PopupDetacher
 import org.example.project.ui.SearchOptions
 
 /**
- * `docs/general.md`: *"Every window is resizable and movable"* — **on a real screen**: a drop-down's menu window (its own
+ * `docs/general/window_row.md`: *"Every window is resizable and movable"* — **on a real screen**: a drop-down's menu window (its own
  * OS window, `MenuSession`) dragged by its far edge grows where it stands, its edge on its caller staying; dragged by
  * that edge, it becomes a window ([PopupDetacher]) and the menu goes. It TAKES THE SCREEN: it runs only in
  * `./gradlew :shared:popupScreenCheck` (`-Domniapp.screenTests=true`), never in `jvmTest`.

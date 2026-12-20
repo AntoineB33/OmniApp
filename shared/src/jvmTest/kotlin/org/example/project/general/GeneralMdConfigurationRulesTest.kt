@@ -49,7 +49,7 @@ import org.example.project.ui.WindowFrameHost
 import org.example.project.ui.transientMenuDismissRoot
 
 /**
- * **`docs/general.md`'s rules of search configurations, each gated** (user 2026-12-18: *"every rule in docs\general.md has a
+ * **`docs/general/window_row.md`'s rules of search configurations, each gated** (user 2026-12-18: *"every rule in docs\general.md has a
  * structural or automated enforcement gate"*):
  *
  * - § row attributes: *"Whether expanded result rows show their task sub-trees or linked element children is itself a

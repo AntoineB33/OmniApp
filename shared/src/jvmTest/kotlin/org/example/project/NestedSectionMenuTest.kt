@@ -112,7 +112,7 @@ class NestedSectionMenuTest {
             assertTrue(texts().any { it.startsWith("Actions on the added elements  ·  ") }, "the actions section's count: ${texts()}")
             // The inner section's one row: "Action: Parents".
             val row = nodes().first { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }?.startsWith("Action:") == true }
-            // Low enough in the section's background that the whole menu fits up and left of the point, where docs/general.md
+            // Low enough in the section's background that the whole menu fits up and left of the point, where docs/general/window_row.md
             // § caller puts it (furthest from the bottom right before the least made smaller): above, it is cut to the room.
             val at = Offset(row.boundsInRoot.center.x, row.boundsInRoot.bottom + 500f)
             fun press(where: Offset, secondary: Boolean) = onEdt {

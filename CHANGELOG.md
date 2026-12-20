@@ -8,6 +8,37 @@ Newest first within each section.
 
 ---
 
+### Cycles in the tree, a task among its ascendants at 0, siblings sharing on arrival — 2026-12-20
+
+User c10b3a15: `docs/general.md` became `docs/general/window_row.md` (every reference follows), and
+`docs/general/default behaviors.md` was added. Read against the code:
+
+- *"Any element can be associated with any element, as children, parents, or neither one of them"*: PRD §1 Constraint 2
+  is gone. `ElementTree.canLink`, `canAssignTaskId`, `canMoveTaskIntoList` and `TaskPathsDomain.canAddUnder` take a task
+  under its own descendant or under itself. The walks that could loop on one were guarded: `ancestorTaskIds`,
+  `isInVisualSubtree`, the deep copy (Ctrl+X took the sub-tree at `Int.MAX_VALUE` levels), and the drawing
+  (`visibleRows`, `CellListSection`: a stack overflow, found by `TaskTreeCyclesTest` rendering a cycle expanded). A
+  MOVE of a task's last cells into its own sub-tree is still refused: the task would be left nowhere the tree reaches.
+- *"If T is also one of its ascendants, its priority, if unpinned, is 0"*: `tasksAmongTheirAscendants` (Tarjan over the
+  parent graph, once per tree) seeds `absoluteTaskPriorities` with 0 for them.
+- *"all the task children of P that don't have a pinned priority relative to P share equivalently the rest"*:
+  `sharedOnArrival` after a task is named into a sub-list where a child is pinned relative to P (without a pin the
+  default row already shares equally among the children left at it, and weights the user gave are never rewritten by an
+  arrival: rewriting them broke pasting rows with their tables). *"0 if created not as a child of another task"*: `CreateTask`
+  gives its row 0.
+- Already held, now tested (`DefaultBehaviorsTest`): the two default tasks, a priority relative to an ascendant as the
+  product along each path summed over the paths, the default presence ratio target (each task's priority relative to
+  the main tree's root, constant), 45 min minimum, and the new user's A/B/C example (B, C 50 %; A and the main root
+  100 %). The tree's constraints (siblings never overlap, a parent needs one of its children, a child one of its parents)
+  are the leaf-only placement: one leaf at a time, counted for each of its ancestors.
+- Not done: `window_row.md` § *user edit errors* (the parent row of the row used goes red, the change displayed but not
+  applied until that row is hidden) holds only where `RowProblem` is already used (selectors, element-value pairs,
+  goals).
+
+No deploy of Supabase; the client apps need a rebuild.
+
+---
+
 ### Moving presence ratio targets: the instant plan at the constant targets' cost, the big scheduler sampling finer — 2026-12-20
 
 `docs/scheduler/default_scheduler_rules_english_draft.md` (user, 2c9d8294): goals like `0.8 − t/4` then `0.1`, and

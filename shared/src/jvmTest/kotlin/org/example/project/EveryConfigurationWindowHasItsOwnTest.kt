@@ -21,7 +21,7 @@ import org.example.project.ui.SearchTreeList
 import org.example.project.ui.SearchWindow
 
 /**
- * `docs/general.md`: *"Every window is associated to another search window called its search configuration window."* A
+ * `docs/general/window_row.md`: *"Every window is associated to another search window called its search configuration window."* A
  * ▾ window is a window too, at whatever depth: its bar has the ▾ that opens ITS search configuration window. Until
  * 2026-12-07 the ▾ stopped at the third level.
  */

@@ -631,7 +631,7 @@ private fun FieldSearchPopup(
                 asked.onClose()
                 if (at != null) detacher.detachSearch(asked.embedded.config, at, how, name, null)
             },
-            // docs/general.md (*"Every window is resizable"*): its edge on its caller dragged — its window, resized by it.
+            // docs/general/window_row.md (*"Every window is resizable"*): its edge on its caller dragged — its window, resized by it.
             resizeDetach = { _ ->
                 latestCloseAbove()
                 shownAt?.let { at -> detacher.detachSearch(latestRequest.embedded.config, at, DetachedAs.Moved, null, null) }?.let { made ->
@@ -649,7 +649,7 @@ private fun FieldSearchPopup(
             },
         )
     }
-    // docs/general.md (*"Every window is resizable"*): where the user's hand left it by a far edge, in the layer's pixels;
+    // docs/general/window_row.md (*"Every window is resizable"*): where the user's hand left it by a far edge, in the layer's pixels;
     // null: placed by its caller ([fieldPopupBounds]). The last place it was given, and its caller's row there.
     var handBounds by remember { mutableStateOf<androidx.compose.ui.unit.IntRect?>(null) }
     val lastBounds = remember { arrayOfNulls<androidx.compose.ui.unit.IntRect>(2) }

@@ -1541,7 +1541,7 @@ private val RESIZE_CORNER_SIZE: Dp = 14.dp
  * is its content's cannot be given a *different* height by dragging its bottom edge. [content] is laid out in a column below the head, so a scrolling list inside
  * it takes `Modifier.weight(1f)` and follows the window's height instead of a `heightIn(max = …)` cap.
  *
- * docs/general.md (anomalies 2026-12-10): **a window's content is [rows]**, drawn as a Search window's ([WindowRows]) —
+ * docs/general/window_row.md (anomalies 2026-12-10): **a window's content is [rows]**, drawn as a Search window's ([WindowRows]) —
  * no window draws anything outside a row. [contentModifier] is put on that Search window (a window's own key handlers).
  */
 @Composable
@@ -1562,7 +1562,7 @@ fun AppWindowFrame(
     contentModifier: Modifier = Modifier,
     rows: List<WindowRow>,
 ) {
-    // docs/general.md: *"Every window has a header top, shown or hidden"* — hidden by its rows' Search window's own
+    // docs/general/window_row.md: *"Every window has a header top, shown or hidden"* — hidden by its rows' Search window's own
     // background menu ("Header"), which is this window's: the frame draws the header that Search window takes off.
     val headRemoved = androidx.compose.runtime.remember(state.id) { androidx.compose.runtime.mutableStateOf(false) }
     AppWindowFrameContent(
@@ -1717,7 +1717,7 @@ internal fun AppWindowFrameContent(
             // (the Alarms window could not be brought forward at all, 2026-09-21). `align` is parent data
             // and is read from anywhere in the chain, so nothing is lost by moving the caller down here.
             .then(modifier)
-            // docs/general.md: a window of the app, said for a check of the drawn scene ([GeneralMdMarks]).
+            // docs/general/window_row.md: a window of the app, said for a check of the drawn scene ([GeneralMdMarks]).
             .semantics { this[GeneralMdMarks.Frame] = title }
             // Raise AFTER the offset so the hit region tracks the (possibly dragged) window.
             .raiseOnPress {
@@ -2451,7 +2451,7 @@ private fun Modifier.unplaced(active: Boolean): Modifier =
  * reopened the page's first window, before that "Close all", and before that the lateral menu's "Close windows").
  */
 /**
- * docs/general.md § *types of windows*: *"The system tray in the app is actually a row in a window."* — **the system tray**,
+ * docs/general/window_row.md § *types of windows*: *"The system tray in the app is actually a row in a window."* — **the system tray**,
  * a Search window ([OptionSearchList], its context [ContextDomain.WINDOW_BAR]: no search bar row, no header) whose one row
  * ([WINDOW_BAR_ROW]) holds the tabs ([WindowBarTabs]) after its name. Drawn whenever a window is open.
  */

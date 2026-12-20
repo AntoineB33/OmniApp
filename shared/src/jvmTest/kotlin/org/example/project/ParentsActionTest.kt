@@ -169,7 +169,7 @@ class ParentsActionTest {
             }
             frames(6)
         }
-        // docs/general.md § caller: hiding the fewest rows of its level comes before the least made smaller, so a right-click's
+        // docs/general/window_row.md § caller: hiding the fewest rows of its level comes before the least made smaller, so a right-click's
         // menu may be shorter than its entries and scroll — the wheel takes it to its end, where [text] (the last part) stands whole.
         fun reveal(text: String) {
             val over = nodes().lastOrNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { Regex("(Show|Hide) the (header|search bar|search|actions|added elements)").matches(it.text) } == true }?.boundsInWindow?.center ?: return
@@ -179,13 +179,13 @@ class ParentsActionTest {
             }
         }
         // The background menu stays open after a toggle: a click on the list's own field closes it, the list staying. On the
-        // field's bare right part: its window now stands above the field (docs/general.md § caller), and a right-click menu
+        // field's bare right part: its window now stands above the field (docs/general/window_row.md § caller), and a right-click menu
         // opened in it hangs down over the field's label.
         fun closeMenu() {
             val label = nodes().first { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "list of parents" } == true }.boundsInWindow
             click(Offset(label.left + 450f, label.center.y))
         }
-        // The list's bare background under its one row, inside its window wherever docs/general.md § caller put it (above
+        // The list's bare background under its one row, inside its window wherever docs/general/window_row.md § caller put it (above
         // its field and made smaller where that is nearest): the largest thing that came on screen as the list opened.
         var listOpenedOver: Set<Int> = emptySet()
         fun underTheRow(): Offset {
@@ -308,7 +308,7 @@ class ParentsActionTest {
                 val over = find("Open or remove from the list")
                 fun scrollTo(text: String, before: Int) {
                     repeat(120) {
-                        // Listed AND in view: the window above its field (docs/general.md § caller) is short, a row of it may be
+                        // Listed AND in view: the window above its field (docs/general/window_row.md § caller) is short, a row of it may be
                         // composed out of sight or cut by its edge.
                         val shown = nodes().lastOrNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true }
                             ?.boundsInWindow?.let { it.height >= 16f } == true

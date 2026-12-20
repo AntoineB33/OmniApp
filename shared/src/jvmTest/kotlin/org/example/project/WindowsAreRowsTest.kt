@@ -10,8 +10,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * docs/general.md (anomalies 2026-12-10: *"Everything must be in rows"*, *"I won't be able to find something contradicting
- * docs/general.md"*): **every window of the app is a Search window, its content rows.** `AppWindowFrame` takes rows
+ * docs/general/window_row.md (anomalies 2026-12-10: *"Everything must be in rows"*, *"I won't be able to find something contradicting
+ * docs/general/window_row.md"*): **every window of the app is a Search window, its content rows.** `AppWindowFrame` takes rows
  * ([org.example.project.ui.WindowRow]) and draws them as a Search window's ([org.example.project.ui.WindowRows]); the frame
  * around free content (`AppWindowFrameContent`) is a Search window's own alone, or a frame whose whole content is a Search
  * window — listed here, each with what it holds.
@@ -98,7 +98,7 @@ class WindowsAreRowsTest {
     }
 
     /**
-     * docs/general.md (user 2026-12-10, *"split them"*): **a window is a row per field, entry or part** — never one
+     * docs/general/window_row.md (user 2026-12-10, *"split them"*): **a window is a row per field, entry or part** — never one
      * row holding the whole window. A window of ONE row is a single table or tree (its own grid, scrolled as one), named
      * here; any other one-row window fails.
      */

@@ -25,7 +25,7 @@ internal fun WithHoverPopup(popup: (@Composable () -> Unit)?, keptId: String? = 
  * over. The caller is the arrow, so be careful that the opened window always appears sticking to the caller."* — **what a
  * row hands its [HoverPopupArrow]**: the arrow, not the row, is what a hover opens the pop-up from ([onHover]), what the
  * pop-up's hover branch counts as its caller ([branch]), and what the pop-up hangs from: [popup] is composed inside the
- * arrow, so the desktop's menu takes the arrow as its anchor. Since 2026-12-16 (docs/general.md, caller) it keeps the
+ * arrow, so the desktop's menu takes the arrow as its anchor. Since 2026-12-16 (docs/general/window_row.md, caller) it keeps the
  * list and rows the arrow stands in ([LocalCallerRows]), and is placed against the arrow's ROW, never over it ([popupFit]).
  */
 internal class HoverPopupCaller(
@@ -82,7 +82,7 @@ private fun HoverPopupGlyph(modifier: Modifier) {
  * User rule 2026-11-21: *"Right-clicking in the calendar must open a search window with options such like 'add' or
  * 'edit'. Those two options open when hovered over windows to precise what to add or edit."* — **a menu's row that shows
  * a pop-up of its own when hovered** ([MenuAction.hoverPopup]), the configurations tree's category row made general: the
- * pop-up opens by docs/general.md § caller ([popupFit]) and vanishes once the pointer has left its caller, it and the pop-ups opened
+ * pop-up opens by docs/general/window_row.md § caller ([popupFit]) and vanishes once the pointer has left its caller, it and the pop-ups opened
  * inside it ([MenuHoverTracker]). A click on the row opens it pinned — a finger's way to it too, a finger making no
  * hover — and a press inside it pins it. The row draws [HoverPopupArrow] before its name (the Search window's option
  * rows: their `leading` mark). User rule 2026-11-27: only a hover of that ARROW opens it, and it hangs from the arrow
@@ -141,7 +141,7 @@ internal fun HoverPopupRow(
     val shown: @Composable (fromArrow: Boolean) -> Unit = { fromArrow ->
         if (open) {
             androidx.compose.runtime.CompositionLocalProvider(
-                // The arrow is the caller; docs/general.md § caller (2026-12-16): the pop-up sticks to the arrow's ROW, never
+                // The arrow is the caller; docs/general/window_row.md § caller (2026-12-16): the pop-up sticks to the arrow's ROW, never
                 // over it ([popupFit]) — the list and its rows say which row that is.
                 LocalCallerList provides callerList,
                 LocalCallerRows provides callerRows,

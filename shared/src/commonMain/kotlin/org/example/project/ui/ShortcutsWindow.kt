@@ -196,7 +196,7 @@ fun ShortcutsWindow(
         modifier = modifier.then(captureModifier),
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
-        // docs/general.md: its content is rows of its Search window — a row per group (its note under it), then a row per
+        // docs/general/window_row.md: its content is rows of its Search window — a row per group (its note under it), then a row per
         // chord: what it does is the row's line, the chord and its buttons under it (and, while it listens, what to press).
         rows = buildList {
             val globalGroup = KeyboardShortcutCatalog.globalGroup(bindings)

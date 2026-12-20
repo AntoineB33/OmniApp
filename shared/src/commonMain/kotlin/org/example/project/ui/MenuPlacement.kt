@@ -59,7 +59,7 @@ internal fun menuSpot(
 internal data class MenuFit(val at: IntOffset, val size: IntSize)
 
 /**
- * The least a pop-up is shrunk to rather than hide more ([placeByGeneralMd], a sensible value of docs/general.md § caller), in dp ([popupLeast] in the units it is placed in): smaller, it
+ * The least a pop-up is shrunk to rather than hide more ([placeByGeneralMd], a sensible value of docs/general/window_row.md § caller), in dp ([popupLeast] in the units it is placed in): smaller, it
  * would show too little to be used, and it covers rows at its own size instead.
  */
 internal const val POPUP_MIN_WIDTH = 240
@@ -68,7 +68,7 @@ internal const val POPUP_MIN_HEIGHT = 160
 /**
  * Anomaly 2026-12-17 (*"left-side menu > down arrow > down arrow … a pop-up window almost completely overlapping the
  * search configuration of the left-side menu, even though there is enough space on the right and the down arrow is on
- * the right end of the row"*): **the caller as near a spot is measured from** (`docs/general.md` § *caller*, *"as close
+ * the right end of the row"*): **the caller as near a spot is measured from** (`docs/general/window_row.md` § *caller*, *"as close
  * as possible to the caller"*). A caller that ENDS its row — nothing of the row between it and the row's end, within
  * [ROW_END_TOLERANCE_PX] — reaches the [row] as its list shows it on that side: the list's own margin is no distance a
  * pop-up off that end of the row could close. Measured to the caller alone, a ▾ ending its bar stood 10 px from the spot
@@ -92,7 +92,7 @@ internal const val ROW_END_TOLERANCE_PX = 2
 internal data class LeveledRow(val rect: IntRect, val depth: Int)
 
 /**
- * `docs/general.md` § *caller*: **the row of the caller** — of the [rows] its [list] shows, the smallest holding the
+ * `docs/general/window_row.md` § *caller*: **the row of the caller** — of the [rows] its [list] shows, the smallest holding the
  * caller's middle, at the list's width (a row is laid wider than the list that shows it, [shownRow]) and never shorter
  * than the caller; the caller's own height across the list where no row is known; the caller itself outside a list.
  */
@@ -111,7 +111,7 @@ private fun ownRowOf(anchor: IntRect, rows: List<LeveledRow>): LeveledRow? {
 }
 
 /**
- * `docs/general.md` § *caller*: **the rows at the caller's level** — the rows of [rows] as deep as the row holding the
+ * `docs/general/window_row.md` § *caller*: **the rows at the caller's level** — the rows of [rows] as deep as the row holding the
  * point ([anchor]'s middle), cut to the [list] that shows them, that row itself apart (rule 1 weighs it); the whole [list] where the caller's row is not known.
  */
 private fun levelRows(anchor: IntRect, list: IntRect?, rows: List<LeveledRow>): List<IntRect> {
@@ -126,7 +126,7 @@ private fun levelRows(anchor: IntRect, list: IntRect?, rows: List<LeveledRow>): 
     }
 }
 
-/** The least a pop-up is made rather than hide more (`docs/general.md` § *caller*): [POPUP_MIN_WIDTH] x [POPUP_MIN_HEIGHT]. */
+/** The least a pop-up is made rather than hide more (`docs/general/window_row.md` § *caller*): [POPUP_MIN_WIDTH] x [POPUP_MIN_HEIGHT]. */
 internal val POPUP_LEAST = IntSize(POPUP_MIN_WIDTH, POPUP_MIN_HEIGHT)
 
 /**
@@ -140,7 +140,7 @@ internal fun popupLeast(unitsPerDp: Float): IntSize =
     IntSize(kotlin.math.round(POPUP_MIN_WIDTH * unitsPerDp).toInt(), kotlin.math.round(POPUP_MIN_HEIGHT * unitsPerDp).toInt())
 
 /**
- * `docs/general.md` § *caller* (user rule 2026-12-18): *"When a caller opens a pop-up window, the pop-up window must be
+ * `docs/general/window_row.md` § *caller* (user rule 2026-12-18): *"When a caller opens a pop-up window, the pop-up window must be
  * sticking to the row of the caller, but, from biggest to lowest priority: hiding as little as possible the row of the
  * caller, as close as possible to the caller, hiding as little as possible the rows at the same level as the caller's row in the same rows
  * list, and if it hides them, it must hide as much as possible on the right, as far away as possible from the bottom
@@ -165,7 +165,7 @@ internal fun popupFit(
 }
 
 /**
- * `docs/general.md` § *caller*, a caller that is **a mathematical point** (a right-click, the pointer a hover bubble is
+ * `docs/general/window_row.md` § *caller*, a caller that is **a mathematical point** (a right-click, the pointer a hover bubble is
  * shown at): an ordinary caller since the doc took its exception back (2026-12-18) — a caller of no size, its row the row
  * under the point, which the pop-up sticks to and hides the least of first, then nearest the point ([popupFit]). Outside
  * any list the point itself is what it sticks to: the pop-up has it on its edge or inside.
@@ -180,7 +180,7 @@ internal fun pointFit(
 ): MenuFit = popupFit(IntRect(point.x, point.y, point.x, point.y), size, area, list, rows, least)
 
 /**
- * What `docs/general.md` § *caller* places a pop-up by: the [area] it must stay in (the app's window), the size it
+ * What `docs/general/window_row.md` § *caller* places a pop-up by: the [area] it must stay in (the app's window), the size it
  * [wanted], the [least] it is made rather than hide more (a sensible value, below which a pop-up shows too little to be
  * used: it is not made smaller than that where any spot holds it so), what it must [stick] to (the row of its caller; a
  * point: a degenerate rectangle it must have on it), the row it hides the least of first ([ownRow]),
@@ -197,7 +197,7 @@ internal data class PlacementProblem(
 )
 
 /**
- * **THE placement of a pop-up by `docs/general.md` § *caller*** — exactly the best rectangle, of every one with whole
+ * **THE placement of a pop-up by `docs/general/window_row.md` § *caller*** — exactly the best rectangle, of every one with whole
  * edges that sticks to [PlacementProblem.stick] (over it, or against one of its sides with the whole of the shorter of
  * the two edges shared — a value of "sticking" set here: a corner or a pixel of contact is not stuck; a point: on it), lies inside
  * the area, is no larger than wanted and no smaller than [PlacementProblem.least] (or what it wants, where less; where no
@@ -334,7 +334,7 @@ internal fun tieBefore(r: IntRect, o: IntRect): Boolean =
     if (r.top != o.top) r.top < o.top else if (r.left != o.left) r.left < o.left else if (r.width != o.width) r.width < o.width else r.height < o.height
 
 /**
- * `docs/general.md` § *caller*: **the rows a list shows**, each with its level, written by the rows as they are laid out
+ * `docs/general/window_row.md` § *caller*: **the rows a list shows**, each with its level, written by the rows as they are laid out
  * ([callerRow]) and read by a pop-up its caller opens ([popupFit]) — in the window's pixels, as [LocalCallerList]. Only
  * the rows laid out are in it (a lazy list's visible ones): what a pop-up can hide.
  */
@@ -357,7 +357,7 @@ class CallerRows(
 val LocalCallerRows = androidx.compose.runtime.compositionLocalOf<CallerRows?> { null }
 
 /**
- * `docs/general.md` § *UI components*: **a row of a list, the one marker of one** (anomaly 2026-12-17). A row is what
+ * `docs/general/window_row.md` § *UI components*: **a row of a list, the one marker of one** (anomaly 2026-12-17). A row is what
  * "everything is in rows" checks ([ListPart.Row], [RowDepthKey]) AND what a pop-up its callers open sticks to and hides
  * the least of ([CallerRows]) — two markers before, set on different rows, so a lateral-menu item and a row with a drop
  * cross were rows to one rule and not to the other. A row drawn in no list ([LocalCallerRows]) is told to [UiContract].
@@ -378,7 +378,7 @@ internal fun androidx.compose.ui.Modifier.callerRow(depth: Int, id: String): and
 val RowDepthKey: androidx.compose.ui.semantics.SemanticsPropertyKey<Int> = androidx.compose.ui.semantics.SemanticsPropertyKey("RowDepth")
 
 /**
- * docs/general.md § *row attributes*: *"A row has an id"* — **the id of a row** ([callerRow], an element's row its key),
+ * docs/general/window_row.md § *row attributes*: *"A row has an id"* — **the id of a row** ([callerRow], an element's row its key),
  * for a check of a scene to read: the same id may stand in several windows at once.
  */
 val RowIdKey: androidx.compose.ui.semantics.SemanticsPropertyKey<String> = androidx.compose.ui.semantics.SemanticsPropertyKey("RowId")
@@ -387,7 +387,7 @@ val RowIdKey: androidx.compose.ui.semantics.SemanticsPropertyKey<String> = andro
 val RowListKey: androidx.compose.ui.semantics.SemanticsPropertyKey<Unit> = androidx.compose.ui.semantics.SemanticsPropertyKey("RowList")
 
 /**
- * `docs/general.md` § *UI components*: **a list of rows** — its shown bounds ([LocalCallerList]) and its rows
+ * `docs/general/window_row.md` § *UI components*: **a list of rows** — its shown bounds ([LocalCallerList]) and its rows
  * ([LocalCallerRows]) — given to what it holds by [ProvideCallerList], its bounds read off the layout [callerList] is set on.
  */
 class CallerList {
@@ -564,7 +564,7 @@ enum class MenuSide {
     Below, Above, Right, Left,
 
     /**
-     * A pop-up's four spots (user rule 2026-11-15, taken back by docs/general.md § caller: only [menuSpot] reads them): named by the pop-up's side stuck to the anchor and where on
+     * A pop-up's four spots (user rule 2026-11-15, taken back by docs/general/window_row.md § caller: only [menuSpot] reads them): named by the pop-up's side stuck to the anchor and where on
      * that side the anchor is. Each holds the pop-up whole where it stands or not at all — no slide before the fallback.
      */
     LeftTop, AboveEnd, BelowEnd, RightTop;
@@ -621,13 +621,13 @@ fun farSideOf(popup: IntRect, anchor: IntRect): FarSide {
 val LocalPopupFarSide = androidx.compose.runtime.compositionLocalOf<FarSide?> { null }
 
 /**
- * `docs/general.md` § *caller*: **whether what is composed here is inside a row of a list** ([callerRow]) — given by the
+ * `docs/general/window_row.md` § *caller*: **whether what is composed here is inside a row of a list** ([callerRow]) — given by the
  * rows themselves (a result row, a task row, a search bar), taken back by what a pop-up draws (its own rows say so again).
  */
 val LocalInCallerRow = androidx.compose.runtime.compositionLocalOf { false }
 
 /**
- * `docs/general.md` § *caller*: a caller's pop-up opening ([shown]) where no row holds its caller is said to [UiContract]
+ * `docs/general/window_row.md` § *caller*: a caller's pop-up opening ([shown]) where no row holds its caller is said to [UiContract]
  * — every scene test fails on it. A right-click's menu is opened at a point, inside a row or on a list's background.
  */
 @androidx.compose.runtime.Composable
@@ -638,12 +638,12 @@ internal fun CallerMustBeInARow(shown: Boolean, what: String) {
 
 /**
  * A row standing alone in its section — the note an empty section shows — drawn as the one row of a list of its own,
- * since every text of a window is in a row of a list (docs/general.md: *"The UI of the app is composed of rows … and
+ * since every text of a window is in a row of a list (docs/general/window_row.md: *"The UI of the app is composed of rows … and
  * windows that display those rows"*). [content] gets the modifier that makes its root that row.
  */
 @androidx.compose.runtime.Composable
 internal fun LoneRow(
-    /** The row's id (docs/general.md: *"A row has an id"*). */
+    /** The row's id (docs/general/window_row.md: *"A row has an id"*). */
     id: String,
     content: @androidx.compose.runtime.Composable (androidx.compose.ui.Modifier) -> Unit) {
     val list = rememberCallerList()

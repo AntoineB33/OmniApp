@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * **`docs/general.md` § *caller*: no code path places a pop-up but the one funnel** (user 2026-12-18: *"Make sure no code
+ * **`docs/general/window_row.md` § *caller*: no code path places a pop-up but the one funnel** (user 2026-12-18: *"Make sure no code
  * path can bypass these rules"*). Every pop-up a caller opens stands where `placeByGeneralMd` says — through `popupFit`
  * (a caller that is a rectangle) or `pointFit` (a point) — and the fuzz (`PopupPlacementFuzzTest`) proves that answer the
  * best by the doc's order. This gate keeps the funnel the only door, read off the sources:

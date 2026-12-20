@@ -128,7 +128,7 @@ internal fun BPopup(label: String, name: String, width: Dp = B_POPUP_WIDTH, rows
                 open = true,
                 onDismiss = { open = false },
                 width = width,
-                // docs/general.md (*"A row can vary in height"*): a row holding a field or a pair is taller than a menu entry.
+                // docs/general/window_row.md (*"A row can vary in height"*): a row holding a field or a pair is taller than a menu entry.
                 extraHeight = B_ROW_EXTRA_HEIGHT * list.count { it.trailing != null || it.problem != null },
                 options = SearchOptions(
                     options = list.map { it.id to it.label },

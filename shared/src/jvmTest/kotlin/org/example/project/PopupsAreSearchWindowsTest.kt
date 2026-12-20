@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * docs/general.md: *"A search window can be called a pop-up"* — every pop-up and menu of the app is a Search window (user
+ * docs/general/window_row.md: *"A search window can be called a pop-up"* — every pop-up and menu of the app is a Search window (user
  * rule 2026-11-12). Anomaly 2026-12-10: *"the right-click menu in the field of the elapsed row of a timer doesn't seem to be
  * a normal window"* — a text field's own menu drew bare items; the md editor's menu, a day field's drop-down and the
  * resilience values' drop-down did too. None may come back:

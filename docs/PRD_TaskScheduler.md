@@ -150,7 +150,7 @@ The Task Scheduler is a heavily interactive, infinitely nestable list of cells. 
 
 A single task can exist in multiple cells across the tree. For example: to "find a job," one must "practice English," and to "socialize abroad," one must also "practice English." Two cells sharing the same `taskId` will perfectly mirror the same sub-tree. 
 * **Constraint 1:** A `taskId` cannot appear multiple times within the exact same list (this would create conflicting priority values for the same parent task).
-* **Constraint 2:** A cell's `taskId` cannot match the `taskId` of any of its ancestor cells (to prevent infinite recursive cycles).
+* ~~**Constraint 2**~~ (removed 2026-12-20, `docs/general/window_row.md`: *"Any element can be associated with any element, as children, parents, or neither one of them"*): a task may sit under its own descendant, or under itself. A task that is one of its own ascendants has a priority of 0 unless pinned (`docs/general/default behaviors.md`); the tree draws a row met again on its own path without walking under it a second time (`TaskTreeCyclesTest`).
 * **Constraint 3:** Multiple unique `taskIds` can share the same title string (e.g., "watch Youtube" under "learn to cook" is a different `taskId` than "watch Youtube" under "learn Spanish").
 
 ## 2. Structural UI & Aesthetics

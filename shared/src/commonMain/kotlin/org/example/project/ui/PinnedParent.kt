@@ -2,7 +2,7 @@ package org.example.project.ui
 
 /**
  * **THE pinned parent row** — the one reading every list of the app makes (the tree's three drawings, the Search window's
- * result list and actions section, the menu's folders). User requirement (`docs/general.md`, 2026-12-07): *"the parent of
+ * result list and actions section, the menu's folders). User requirement (`docs/general/window_row.md`, 2026-12-07): *"the parent of
  * the highest row that has its upper bound at or under the upper bound of the scrolling window is frozen at the top in
  * standard row height."* **One row, never a stack of its ancestors.**
  *

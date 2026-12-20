@@ -68,12 +68,12 @@ class TaskPathsAndCreationTest {
     }
 
     @Test
-    fun the_trees_rules_refuse_a_cycle_and_a_second_place_in_one_list() {
+    fun the_trees_rules_take_a_cycle_and_refuse_a_second_place_in_one_list() {
         val s = tree()
         val apple = taskWithTitle(s, "Apple")
         val pie = taskWithTitle(s, "Pie")
-        assertFalse(TaskPathsDomain.canAddUnder(s, apple, pie), "Apple under its own child")
-        assertEquals(s, r(s, SchedulerIntent.AddTaskPath(apple, pie)))
+        assertTrue(TaskPathsDomain.canAddUnder(s, apple, pie), "Apple under its own child: a cycle, allowed (user 2026-12-20)")
+        assertEquals(2, TaskPathsDomain.occurrences(r(s, SchedulerIntent.AddTaskPath(apple, pie)), apple).size)
         assertFalse(TaskPathsDomain.canAddUnder(s, pie, apple), "Pie is already in Apple's list")
         // The candidates are only the places it may go, the top level first.
         val offered = TaskPathsDomain.candidates(s, pie, "")

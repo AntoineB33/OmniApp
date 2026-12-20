@@ -58,7 +58,7 @@ expect fun AppDropdownMenu(
 val LocalRowMenusAtPointer = androidx.compose.runtime.compositionLocalOf { false }
 
 /**
- * `docs/general.md` § *caller* (anomaly 2026-12-17: three clicks after a deploy found a pop-up over its caller's window,
+ * `docs/general/window_row.md` § *caller* (anomaly 2026-12-17: three clicks after a deploy found a pop-up over its caller's window,
  * and no test could have seen it — every menu drawn in a scene, on a phone or in a browser was material's, placed by
  * material's own rule): **a menu drawn inside its window, placed by the app's one rule** — [popupFit] for a caller's
  * pop-up, stuck to the caller's row and never over it; [pointFit] for a menu opened at a [point] (a right-click). The

@@ -141,7 +141,7 @@ fun AddedElementsConfigurationWindow(
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
         claimsKeyboard = true,
-        // docs/general.md: its content is rows of its Search window — what it searches, then the configurations (a Search
+        // docs/general/window_row.md: its content is rows of its Search window — what it searches, then the configurations (a Search
         // window of rows itself, as tall as the list shows).
         rows = listOf(
             org.example.project.ui.WindowRow("configuration", "Search a configuration") {
@@ -348,7 +348,7 @@ internal fun AddedActionsSection(
         // The filter is set in the configurations window; said here, with its way off, so a quarter showing one
         // action is never a mystery.
         if (config.actionQuery.isNotBlank()) {
-            // A row of the section (docs/general.md: *"The UI of the app is composed of rows … and windows"*).
+            // A row of the section (docs/general/window_row.md: *"The UI of the app is composed of rows … and windows"*).
             LoneRow("action filter") { asRow -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = asRow) {
                 // The way off first: it is the part a narrow section must keep in view.
                 FrameButton("Show all") { onConfigChange(config.copy(actionQuery = "")) }
@@ -2423,7 +2423,7 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.CategoryKind -> {
             val categories = SearchDomain.addedIds(added, SearchDomain.Kind.Category).mapNotNull { state.categoryById(CategoryId(it)) }
             val kinds = categories.map { it.kind }.distinct()
-            // A row of the section (docs/general.md: *"The UI of the app is composed of rows … and windows"*).
+            // A row of the section (docs/general/window_row.md: *"The UI of the app is composed of rows … and windows"*).
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.callerRow(0, SearchDomain.AddedAction.CategoryKind.name)) {
                 androidx.compose.material3.Switch(
                     checked = kinds.singleOrNull() == org.example.project.scheduler.model.CategoryKind.TaskCell,
@@ -2811,7 +2811,7 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.PeriodTellsTimeline -> {
             val periods = SearchDomain.addedPeriodKinds(state, added)
             val values = periods.map { state.periodKindConfig.tellsTimeline(it) }.distinct()
-            // A row of the section (docs/general.md: *"The UI of the app is composed of rows … and windows"*).
+            // A row of the section (docs/general/window_row.md: *"The UI of the app is composed of rows … and windows"*).
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.callerRow(0, SearchDomain.AddedAction.PeriodTellsTimeline.name)) {
                 androidx.compose.material3.Switch(
                     checked = values.singleOrNull() == true,
@@ -4461,7 +4461,7 @@ private fun GoalForm(state: SchedulerState, elements: List<String>, run: (Search
 private fun TimerPartRows(timers: List<TimerEntry>, handlers: AddedActionHandlers, part: RunPart) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         for (timer in timers) key(timer.id) {
-            // A row of the section (docs/general.md: *"The UI of the app is composed of rows … and windows"*).
+            // A row of the section (docs/general/window_row.md: *"The UI of the app is composed of rows … and windows"*).
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.callerRow(0, "timer ${timer.id} $part")) {
                 if (timers.size > 1) Text(timer.label.ifBlank { "Timer" }, style = MaterialTheme.typography.labelLarge)
                 handlers.timerRunPart(setOf(AlarmWindowSubject(timer.id, AlarmWindowSubject.Kind.Timer)), part)

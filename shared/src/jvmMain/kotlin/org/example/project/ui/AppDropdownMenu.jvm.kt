@@ -165,7 +165,7 @@ private fun HangingMenu(
     val site = currentCompositeKeyHash
     // User rule 2026-11-16: the list of rows the menu's caller is in, which a pop-up opened from a row must not hide.
     val callerList = rememberUpdatedState(LocalCallerList.current)
-    // docs/general.md § caller: the rows of that list, each with its level ([CallerRows]).
+    // docs/general/window_row.md § caller: the rows of that list, each with its level ([CallerRows]).
     val callerRows = rememberUpdatedState(LocalCallerRows.current)
     // The control that opens it, whose click a press on it is (anomaly 2026-11-20, [PopupOpener]).
     val opener = rememberUpdatedState(LocalPopupOpener.current)
@@ -277,7 +277,7 @@ private class MenuSession(
      * pop-up of a field or a button stands off the list; a right-click's menu is a question about one row, at the pointer.
      */
     private val avoidsList: Boolean = !openedOnRight
-    // docs/general.md § caller (2026-12-16): a right-click's menu, at its point, weighs the rows of its list as any pop-up does.
+    // docs/general/window_row.md § caller (2026-12-16): a right-click's menu, at its point, weighs the rows of its list as any pop-up does.
     private fun listNow(): Rect? = callerList?.value?.invoke()
     private fun rowsNow(): CallerRows? = callerRows?.value
 
@@ -403,7 +403,7 @@ private class MenuSession(
     /** [shrunkTo] in the window's pixels, read by its content as it lays out ([MenuSurface]): it is laid out within it. */
     private val cap = androidx.compose.runtime.mutableStateOf<IntSize?>(null)
 
-    /** `docs/general.md`: *"Every window is resizable"* — the size the user gave it by an edge, in pixels; null: its content's. */
+    /** `docs/general/window_row.md`: *"Every window is resizable"* — the size the user gave it by an edge, in pixels; null: its content's. */
     private val handSize = androidx.compose.runtime.mutableStateOf<IntSize?>(null)
 
     /** Its far edges dragged ([PopupResizeEdges]): resized where it stands, the opposite edge staying, never re-placed. */
@@ -1040,7 +1040,7 @@ private fun pointerIn(owner: AwtWindow): Offset? =
 private class Placed(val at: Point, val size: Dimension)
 
 /**
- * **Where a menu of [size] (AWT units) opens, on the screen**, by `docs/general.md` § *caller* ([popupFit], [pointFit]).
+ * **Where a menu of [size] (AWT units) opens, on the screen**, by `docs/general/window_row.md` § *caller* ([popupFit], [pointFit]).
  * [anchor], [list] and [offsetPx] are pixels in [owner]'s content; the offset moves the anchor (the window bar's menu: the
  * bar, at the pointer's x). User rule 2026-11-16: *"No window must appear outside the app."* The room it has is the APP's
  * window (its content, as shown on the screen's work area).
@@ -1063,7 +1063,7 @@ private fun menuPlacement(
     /** The rows of [list] ([CallerRows]), in [owner]'s pixels. */
     rows: CallerRows? = null,
 ): Placed {
-    // A right-click's menu: opened at a point, placed by [pointFit] (docs/general.md § caller).
+    // A right-click's menu: opened at a point, placed by [pointFit] (docs/general/window_row.md § caller).
     val atPoint = !fromCaller
     val on = rectOnScreen(owner, anchor, offsetPx)
     val listOn = list?.let { rectOnScreen(owner, it, Offset.Zero) }
@@ -1072,7 +1072,7 @@ private fun menuPlacement(
         ?: return Placed(keeping ?: Point(on.left, on.bottom), shown ?: size)
     // Kept, it keeps the size it is shown at: a shrunk pop-up grows back when it is placed afresh (the app resized or moved).
     val now = shown?.let { Dimension(minOf(it.width, size.width), minOf(it.height, size.height)) } ?: size
-    // docs/general.md § caller: a caller's pop-up is kept and put back against the caller's ROW ([callerRowOf]).
+    // docs/general/window_row.md § caller: a caller's pop-up is kept and put back against the caller's ROW ([callerRowOf]).
     val rowsOn = if (fromCaller || atPoint) rows?.shown { rectOnScreen(owner, it, Offset.Zero) }.orEmpty() else emptyList()
     val held = if (fromCaller) callerRowOf(on, listOn, rowsOn) else on
     if (keeping != null && !settling && keepsSpot(IntOffset(keeping.x, keeping.y), IntSize(now.width, now.height), held, area, if (atPoint) null else listOn, stuck = true)) {
@@ -1082,7 +1082,7 @@ private fun menuPlacement(
     if (keeping != null && shown == null) {
         reStuck(IntOffset(keeping.x, keeping.y), IntSize(size.width, size.height), held, area, if (atPoint) null else listOn)?.let { return Placed(Point(it.x, it.y), size) }
     }
-    // docs/general.md § caller: THE placement of every menu — a caller's by [popupFit], a right-click's at its point by
+    // docs/general/window_row.md § caller: THE placement of every menu — a caller's by [popupFit], a right-click's at its point by
     // [pointFit], both [placeByGeneralMd]. No other answer is reachable from here (`PopupPlacementFunnelTest`).
     // AWT units are dp (AWT applies the screen's scale): the least is [popupLeast] of 1.
     val fit = if (fromCaller) popupFit(on, IntSize(size.width, size.height), area, listOn, rowsOn, least = popupLeast(1f))

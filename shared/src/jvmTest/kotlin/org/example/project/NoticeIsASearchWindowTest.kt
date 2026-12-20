@@ -25,7 +25,7 @@ import org.example.project.ui.raiseOnPress
 import org.example.project.ui.transientMenuDismissRoot
 
 /**
- * `docs/general.md`: *"The UI of the app is composed of rows (or elements), search windows that display those rows, and a
+ * `docs/general/window_row.md`: *"The UI of the app is composed of rows (or elements), search windows that display those rows, and a
  * system tray"*, *"Every window is associated to another search window called its search configuration window"*, *"A row
  * can vary in height, from standard row height to higher."* A notice ([MessagePopup]) is a Search window — its rows what it
  * says and "OK", its bar's ▾ its search configuration window — and a message too long for one line grows its row, never cut.

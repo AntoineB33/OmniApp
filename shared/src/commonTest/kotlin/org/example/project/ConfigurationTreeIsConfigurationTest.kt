@@ -15,7 +15,7 @@ import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * User 2026-12-18 (docs/general.md: *"the state of the search configuration rows defines the search configuration of A"*,
+ * User 2026-12-18 (docs/general/window_row.md: *"the state of the search configuration rows defines the search configuration of A"*,
  * *"The caller defines the search configuration of the window it summons. The user can change it."*, *"the user can get
  * any row they want, displayed the way they want"*):
  *

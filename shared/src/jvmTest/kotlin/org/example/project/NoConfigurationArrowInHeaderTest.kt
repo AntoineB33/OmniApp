@@ -18,7 +18,7 @@ import org.example.project.ui.WindowFrameState
 import org.example.project.ui.WindowRow
 
 /**
- * User 2026-12-16 (`docs/general.md`: *"Every window has a header top"*, not a row; *"the search configuration button […]
+ * User 2026-12-16 (`docs/general/window_row.md`: *"Every window has a header top"*, not a row; *"the search configuration button […]
  * opens the search configuration window associated to the window of its row"*): **a window's header holds no ▾** — its one
  * search configuration button is in its search bar's row.
  */
@@ -52,7 +52,7 @@ class NoConfigurationArrowInHeaderTest {
         }
     }
 
-    /** `docs/general.md`: *"Every window has a header top, shown or hidden"* — a framed window's too, from its background menu. */
+    /** `docs/general/window_row.md`: *"Every window has a header top, shown or hidden"* — a framed window's too, from its background menu. */
     @Test
     fun a_framed_windows_header_is_hidden_and_shown_again_from_its_background_menu() {
         val scene = onEdt {

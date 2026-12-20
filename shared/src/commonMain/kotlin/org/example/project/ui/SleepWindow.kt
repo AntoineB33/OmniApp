@@ -58,7 +58,7 @@ fun SleepWindow(
         modifier = modifier,
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
-        // docs/general.md: its content is rows of its Search window — the schedule's fields, each a row, the one drawing of them.
+        // docs/general/window_row.md: its content is rows of its Search window — the schedule's fields, each a row, the one drawing of them.
         rows = sleepScheduleRows(sleep, onSave),
     )
 }
@@ -81,7 +81,7 @@ internal fun SleepScheduleFields(sleep: SleepSchedule, onSave: (SleepSchedule) -
 }
 
 /**
- * docs/general.md (user 2026-12-10, *"split them"*): **the schedule's fields, each a row** — what the Sleep window lists
+ * docs/general/window_row.md (user 2026-12-10, *"split them"*): **the schedule's fields, each a row** — what the Sleep window lists
  * ([WindowRow]) and [SleepScheduleFields] draws one under the other. The one drawing of them.
  */
 @Composable

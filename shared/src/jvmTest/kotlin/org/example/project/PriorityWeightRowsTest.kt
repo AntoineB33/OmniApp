@@ -157,7 +157,7 @@ class PriorityWeightRowsTest {
         }
         assertTrue(has, "the cell's table is known")
         assertTrue("Cancel" in texts && "default" in texts, "the table drawn: $texts")
-        // User 2026-12-16: no second ▾ of its own over its table — one search configuration window per window (docs/general.md).
+        // User 2026-12-16: no second ▾ of its own over its table — one search configuration window per window (docs/general/window_row.md).
         assertTrue("▾" !in texts, "no ▾ of its own over the table: $texts")
         assertTrue("Priority weights" !in texts, "no header: $texts")
     }

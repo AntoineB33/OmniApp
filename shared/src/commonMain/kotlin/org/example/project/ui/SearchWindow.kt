@@ -649,7 +649,7 @@ fun SearchWindow(
     onGeometryChange: (Offset, Size) -> Unit = { _, _ -> },
     onRaise: () -> Unit = {},
 ) {
-    // User 2026-12-09 (docs/general.md: *"The caller defines the search configuration of the window it summons. The user
+    // User 2026-12-09 (docs/general/window_row.md: *"The caller defines the search configuration of the window it summons. The user
     // can change it."*): **a window's rows are its configuration's answer** — the left-side menu's ("In the left-side menu
     // of"), a field's entries ("Entries of its field"), the added elements ("Added in window"), the actions ("Actions of
     // window"), each a filter its ▾ lists and turns off. A field that picks a task says "Can be picked here" unless the
@@ -720,7 +720,7 @@ fun SearchWindow(
     // A picker given nothing opens as the cell's Edit Mode shows it: its search section alone.
     val shownSplits = splits ?: CellEditPopupHost.PICKER_SPLITS.takeIf { picker != null }
     var headerRemoved by remember { mutableStateOf(shownSplits?.headerRemoved == true) }
-    // docs/general.md (*"a search bar row at the top"*): the bar is a row of the window's configuration, pinned at its top
+    // docs/general/window_row.md (*"a search bar row at the top"*): the bar is a row of the window's configuration, pinned at its top
     // ([SearchDomain.Config.pinned]). [barRemoved] is what an older build kept in the window's parts: it is handed to the
     // configuration once, and hides nothing after that.
     var barRemoved by remember { mutableStateOf(shownSplits?.barRemoved == true) }
@@ -937,7 +937,7 @@ fun SearchWindow(
     // selected rows, and the order they are dragged into is kept — the menu's by the menu, any other list's in
     // [SearchDomain.Config.arranged]. Not for a drop-down's options nor the actions section: their order is their own.
     val arranging = config.menuCustomizing && options == null && actionRows == null && picker == null
-    // User 2026-12-09 (docs/general.md): **the rows pinned at the top** ([SearchDomain.Config.pinned]) — the bar's is drawn
+    // User 2026-12-09 (docs/general/window_row.md): **the rows pinned at the top** ([SearchDomain.Config.pinned]) — the bar's is drawn
     // as the window's bar; the left-side menu's page selector is a row the menu gives. Each filter keeps or drops one only
     // from the row it starts at ("Search text from row 2" finds the page selector), so by default none is taken away.
     val pinnedResults = remember(config.pinned, config.filtersFrom, config.query, config.kinds, filters, menuList?.rows) {
@@ -1789,7 +1789,7 @@ fun SearchWindow(
                     if (!rightShown) Modifier.fillMaxWidth()
                     else Modifier.sectionShare(horizontal = true, reserved = SECTION_SEPARATOR_THICKNESS) { leftShare },
                 )
-                // docs/general.md § caller: the window's list of rows — its bar and its results ([CallerList]).
+                // docs/general/window_row.md § caller: the window's list of rows — its bar and its results ([CallerList]).
                 .callerList(searchList)
                 .fillMaxHeight()
                 // A section squeezed to an edge shows nothing: cut, never spilled over its neighbour.
@@ -1828,7 +1828,7 @@ fun SearchWindow(
             // `SearchBarCross`): no second bar here, so the completion list comes first, under the cell's switch.
             if (picker == null && !barOutside && barShown)
             Row(
-                // docs/general.md: the search bar is an input field in a row — the first of its window's list.
+                // docs/general/window_row.md: the search bar is an input field in a row — the first of its window's list.
                 modifier = Modifier.fillMaxWidth().callerRow(0, org.example.project.scheduler.domain.SearchDomain.PINNED_SEARCH_BAR),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1841,7 +1841,7 @@ fun SearchWindow(
                 // A window drawn inside another names its ▾ after its own id where it has one (user 2026-12-05,
                 // [EmbeddedSearchRequest.id]), else its ▾ window keeps its own state ([ArrowSearches]).
                 // A ▾ pop-up's arrow opens the configurations of the pop-up's own search, one level down, named after it
-                // ([SearchTreeList.arrowDepth]) — at every depth: docs/general.md, *"Every window is associated to another
+                // ([SearchTreeList.arrowDepth]) — at every depth: docs/general/window_row.md, *"Every window is associated to another
                 // search window called its search configuration window"*, a ▾ window included. Nothing deeper is built
                 // until that ▾ is opened.
                 androidx.compose.runtime.CompositionLocalProvider(LocalArrowOwner provides if (embedded && treeList == null) embeddedId else LocalArrowOwner.current) {
@@ -1970,7 +1970,7 @@ fun SearchWindow(
                             },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        // The list's one row while it lists nothing (docs/general.md § *UI components*).
+                        // The list's one row while it lists nothing (docs/general/window_row.md § *UI components*).
                         modifier = Modifier.callerRow(0, "nothing listed"),
                     )
                 } else {
@@ -2003,7 +2003,7 @@ fun SearchWindow(
                                     val id = (results.getOrNull(i) as? SearchDomain.ItemResult)?.id
                                     actionRows?.byKey?.get(id)?.depth ?: menuList?.byKey?.get(id)?.depth
                                 },
-                                // docs/general.md: rows shown beneath an expanded row count as rows; an open action's
+                                // docs/general/window_row.md: rows shown beneath an expanded row count as rows; an open action's
                                 // controls are a row one level under it ([SearchDomain.SubRow.body]), pinned by depth.
                                 holdsRows = { i ->
                                     when (val row = results.getOrNull(i)) {
@@ -2784,7 +2784,7 @@ fun SearchWindow(
                         text = "Right-click selected rows of the results and choose add (Ctrl+A selects them all).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        // A row of the section, as every text of a window is (docs/general.md § *UI components*).
+                        // A row of the section, as every text of a window is (docs/general/window_row.md § *UI components*).
                         modifier = asRow,
                     ) }
                 } else if (!addedCollapsed) {
@@ -3005,14 +3005,14 @@ fun SearchWindow(
             )
         }
     val popupWindow = givenPopupWindow ?: ownPopupHead
-    // docs/general.md (*"Every window is resizable"*): a pop-up's edges, where what hosts it can resize it.
+    // docs/general/window_row.md (*"Every window is resizable"*): a pop-up's edges, where what hosts it can resize it.
     val popupResizer = LocalPopupResizer.current
     val resizeEdges: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? =
         if (frame != null || popupResizer == null || isSearchSection(actionRows, addedList)) null
         else { { PopupResizeEdges(popupResizer, popupControl?.let { c -> { c.pointerMoved() } }) { edge -> popupWindow?.resizeDetach?.invoke(edge) } } }
     // Where it stands, for the window it becomes; hidden while its head's drag carries that window.
     val windowTitle = SearchDomain.windowTitle(config)
-    // docs/general.md: a Search window, said for a check of the drawn scene ([GeneralMdMarks]).
+    // docs/general/window_row.md: a Search window, said for a check of the drawn scene ([GeneralMdMarks]).
     val marked = Modifier.semantics { this[GeneralMdMarks.SearchWindow] = windowTitle }
     val placed = Modifier.recordsPresses().then(marked)
         .onGloballyPositioned { shownBounds[0] = it.boundsInWindow() }
@@ -3118,7 +3118,7 @@ class SearchOptions(
     /** A supplied entry's Search row kind; absent entries remain ordinary options. */
     val rowKinds: Map<String, SearchDomain.Kind> = emptyMap(),
     /**
-     * docs/general.md (*"Everything must be in rows"*, 2026-12-10): what an option's row holds under its name, inside the
+     * docs/general/window_row.md (*"Everything must be in rows"*, 2026-12-10): what an option's row holds under its name, inside the
      * row ([ItemResultRow]'s `under`) — a window's part, its fields and buttons ([WindowRows]). Null: nothing under it.
      */
     val under: ((String) -> (@Composable () -> Unit)?)? = null,
@@ -3409,7 +3409,7 @@ internal fun OptionSearchMenu(
     rightClick: Boolean = false,
     /**
      * Anomaly 2026-12-10 (*"the calendar must be in a row"*): what its rows taller than the standard height add to it (a
-     * month's calendar in its row) — docs/general.md: *"A row can vary in height"*.
+     * month's calendar in its row) — docs/general/window_row.md: *"A row can vary in height"*.
      */
     extraHeight: Dp = 0.dp,
 ) {
@@ -3489,7 +3489,7 @@ internal fun OptionSearchMenu(
 
 /**
  * **The list a drop-down or a window shows: a Search window drawn inside it** (user rule 2026-11-12 for a drop-down,
- * docs/general.md for a window, [WindowRows]) — its rows the [options] given, its configuration its context's
+ * docs/general/window_row.md for a window, [WindowRows]) — its rows the [options] given, its configuration its context's
  * ([contextId]) as the user left it, kept by its [name] under the window it is drawn in. The ONE body of both.
  */
 @Composable
@@ -3543,7 +3543,7 @@ internal fun OptionSearchList(
         // caller is the same — this drop-down of the window it opens over, kept by its id ([rememberKeptParts]); that window
         // closed, they are forgotten with it (`App`'s close of a window, a field's window opened again).
         // Not where it was scrolled: a menu opens on its first entries, whatever it lists this time.
-        // docs/general.md (*"Every window has a header top, shown or hidden"*): the rows of a framed window ([AppWindowFrame])
+        // docs/general/window_row.md (*"Every window has a header top, shown or hidden"*): the rows of a framed window ([AppWindowFrame])
         // are that window: its "Header" shows or hides the frame's header, shown at first. A drop-down has none.
         val frameHead = LocalFrameHeadRemoved.current
         var splits by rememberKeptParts(listId, if (frameHead != null) EMBEDDED_SEARCH_SPLITS.copy(headerRemoved = false) else EMBEDDED_SEARCH_SPLITS) { it.copy(scrolls = emptyList()) }
@@ -3834,7 +3834,7 @@ internal fun rememberTemplateWeightsPopups(
                 val listId = latest.cells[cellId]?.parentListId
                 if (listId != null) {
                     val id = embeddedSearchId("priority weights of:" + cellId.value)
-                    // User 2026-12-16: its one configuration is its search bar's, no second ▾ (docs/general.md).
+                    // User 2026-12-16: its one configuration is its search bar's, no second ▾ (docs/general/window_row.md).
                     CompositionLocalProvider(LocalArrowOwner provides id) {
                         org.example.project.scheduler.ui.PriorityWeightWindow(
                             state = latest,
@@ -4079,7 +4079,7 @@ class PopupWindowHead(
     /** A head button: made the window, then as asked; named as its head's "Rename" said, if it did. */
     val detach: (DetachedAs, String?) -> Unit,
     /**
-     * `docs/general.md` (*"Every window is resizable"*): its edge stuck to its caller dragged ([PopupResizeEdges]) — it is
+     * `docs/general/window_row.md` (*"Every window is resizable"*): its edge stuck to its caller dragged ([PopupResizeEdges]) — it is
      * its window at once, the rest of that drag resizing it ([DetachedDrag.resizeBy]), the pop-up gone as the drag ends.
      * Null: it cannot become one.
      */
@@ -4451,7 +4451,7 @@ internal fun <T> CheckBoxDropDown(name: String,
 @Composable
 internal fun FieldDropdownMenuContext(@Suppress("UNUSED_PARAMETER") rightClick: Boolean = false, content: @Composable () -> Unit) {
     // A field drop-down is anchored to its field, its caller; the list it stands in only says which row is the field's
-    // (docs/general.md § caller, [popupFit]). Nothing of a call site chooses where it opens.
+    // (docs/general/window_row.md § caller, [popupFit]). Nothing of a call site chooses where it opens.
     content()
 }
 
@@ -4630,7 +4630,7 @@ internal fun logEntryColor(kind: SearchDomain.Kind): Color? =
 internal fun resultRowModifier(selected: Boolean, inSelection: Boolean = false): Modifier =
     Modifier
         .fillMaxWidth()
-        // docs/general.md: *"A row can vary in height, from standard row height to higher."* A text too long for its
+        // docs/general/window_row.md: *"A row can vary in height, from standard row height to higher."* A text too long for its
         // room wraps and its row grows (no text is cut, AGENTS.md), as a row carrying a control of several rows does.
         .heightIn(min = RESULT_ROW_HEIGHT)
         // Said to accessibility, and to the tests that read which rows show as selected.
@@ -5471,7 +5471,7 @@ internal fun ItemResultRow(
     showLine: Boolean = true,
     /**
      * Anomaly 2026-12-10 (*"Under the row 'v Open or remove from the list', there is something that is not a row … Everything
-     * must be in rows"*): what the row holds under its line — a window's fields, a body row's controls. Drawn INSIDE the row (docs/general.md:
+     * must be in rows"*): what the row holds under its line — a window's fields, a body row's controls. Drawn INSIDE the row (docs/general/window_row.md:
      * *"A row can vary in height, from standard row height to higher"*), so a press between its controls is the row's.
      */
     under: (@Composable () -> Unit)? = null,
@@ -5808,7 +5808,7 @@ private fun ElementChildren(
         HoverPopupRow(popup = { ChildSearchPopup(parent) }, ask = selection.popupAsks[blankKey] ?: 0, opensOnHover = false) {
         Box(Modifier.outsidePressPart(selection.editor)) {
             Box(
-                // docs/general.md § caller: a row of its parent's children, at their level.
+                // docs/general/window_row.md § caller: a row of its parent's children, at their level.
                 modifier = indent.callerRow(depth, blankKey).then(
                     resultRowModifier(
                         selected = blankKey in selection.selected && isMain,
@@ -6151,7 +6151,7 @@ internal fun NamesOnOneLine(names: List<String>, style: androidx.compose.ui.text
 private const val TRAILING_FILL_WEIGHT: Float = 3f
 
 /**
- * Anomaly 2026-12-10 (*"there is something that is not a row … Everything must be in rows"*, docs/general.md: *"The UI of the
+ * Anomaly 2026-12-10 (*"there is something that is not a row … Everything must be in rows"*, docs/general/window_row.md: *"The UI of the
  * app is composed of rows"*): **what a list's parts are**, said in the semantics so a test can find, in any drawn Search
  * window, a control or a text of a list that is in no row (`EverythingInRowsTest`). An [ListPart.Item] is a place of the
  * list; whatever it draws must be inside a [ListPart.Row].

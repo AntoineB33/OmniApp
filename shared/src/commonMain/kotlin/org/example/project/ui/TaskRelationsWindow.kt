@@ -101,7 +101,7 @@ fun TaskRelationsWindow(
         modifier = modifier,
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
-        // docs/general.md: its content is rows of its Search window — a row per section (what puts a pair there under
+        // docs/general/window_row.md: its content is rows of its Search window — a row per section (what puts a pair there under
         // it), then a row per pair, "task › target" its line and its colours, reason and button under it.
         rows = buildList {
             if (rows.isEmpty()) {

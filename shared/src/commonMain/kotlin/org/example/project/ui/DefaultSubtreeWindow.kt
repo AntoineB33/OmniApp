@@ -102,7 +102,7 @@ fun DefaultSubtreeWindow(
         modifier = modifier,
         onRaise = onRaise,
         onGeometryChange = onGeometryChange,
-        // docs/general.md: its content is rows of its Search window — what the tree is, then the tree, as tall as the list
+        // docs/general/window_row.md: its content is rows of its Search window — what the tree is, then the tree, as tall as the list
         // shows (it scrolls itself; its cells are the task tree's own).
         rows = listOf(
             org.example.project.ui.WindowRow("about", if (enabled) "Currently applied" else "Not applied") {

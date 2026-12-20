@@ -30,7 +30,7 @@ import androidx.compose.ui.layout.positionInWindow
  *  * **A control with no chord passes null**, and then this is a plain [Box]: no hover node, nothing drawn.
  *
  * The bubble is a pop-up window like any other ([HoverBubbleWindow], user 2026-12-18): a Search window whose caller is
- * the pointer, placed by docs/general.md § caller — stuck to the row under the pointer, hiding as little of it as it can,
+ * the pointer, placed by docs/general/window_row.md § caller — stuck to the row under the pointer, hiding as little of it as it can,
  * then as near the pointer as it can. The pointer may cross into it (it stays); a press in it pins it; the element's own
  * press is the element's. It never takes the keyboard as it opens.
  *

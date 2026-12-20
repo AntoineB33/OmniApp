@@ -1608,7 +1608,8 @@ class SchedulerReducerTest {
         val childListId = s.tasks[parentTaskId]!!.childListId!!
         val childCellId = s.lists[childListId]!!.cellIds.first()
 
-        assertFalse(SchedulerDomain.canAssignTaskId(s, childCellId, parentTaskId))
+        // User 2026-12-20 (docs/general/window_row.md): Constraint 2 is gone — a task may sit under its own child.
+        assertTrue(SchedulerDomain.canAssignTaskId(s, childCellId, parentTaskId))
     }
 
     @Test
@@ -1761,7 +1762,8 @@ class SchedulerReducerTest {
 
         val emptySlot = s.lists[childListId]!!.cellIds.last()
         val eligible = SchedulerDomain.eligibleAssignTaskIds(s, emptySlot, "dup")
-        assertFalse(parentTask in eligible)
+        // User 2026-12-20: an ancestor is offered (a cycle is allowed); a sibling is not (Constraint 1).
+        assertTrue(parentTask in eligible)
         assertFalse(firstChildTask in eligible)
     }
 
@@ -1811,9 +1813,9 @@ class SchedulerReducerTest {
         // The drop that builds the same layout is allowed, which is why the menu offering it is right.
         assertTrue(SchedulerDomain.canMoveTaskIntoList(s, aTask, bChildList, emptyUnderB, setOf(aCell)))
 
-        // Constraint 2 still holds, and it is the ancestor PATH that carries it: b itself (an ancestor of
-        // the edited cell) and a candidate whose own sub-tree HOLDS b are both refused.
-        assertFalse(SchedulerDomain.canAssignTaskId(s, emptyUnderB, bTask))
+        // User 2026-12-20: Constraint 2 is gone — b itself (an ancestor of the edited cell) and a candidate whose
+        // own sub-tree HOLDS b are both offered: a cycle is allowed.
+        assertTrue(SchedulerDomain.canAssignTaskId(s, emptyUnderB, bTask))
         val holderCell = s.lists[s.rootListId]!!.cellIds.last()
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(holderCell, "holder"))
         val holderTask = s.cells[holderCell]!!.taskId!!
@@ -1822,9 +1824,9 @@ class SchedulerReducerTest {
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(holderChild, "tmp2"))
         s = SchedulerReducer.reduce(s, SchedulerIntent.AssignTaskId(holderChild, bTask))
         val stillEmptyUnderB = s.lists[bChildList]!!.cellIds.last()
-        assertFalse(
+        assertTrue(
             SchedulerDomain.canAssignTaskId(s, stillEmptyUnderB, holderTask),
-            "holder → b, so putting holder under b would make b its own descendant (Constraint 2)",
+            "holder → b, and holder under b is a cycle, allowed",
         )
     }
 
@@ -3077,7 +3079,8 @@ class SchedulerReducerTest {
             SchedulerIntent.MoveSelectedCells(targetCellId = child, insertBefore = true),
         )
 
-        // PRD constraint 2: a cell cannot move into its own sub-tree (would create a cycle).
+        // The task's only cell into its own sub-tree would leave it nowhere the tree reaches: refused (a cycle through
+        // another of its cells is allowed, user 2026-12-20).
         assertEquals(listsBefore, s.lists)
         assertTrue(parent in s.lists[root]!!.cellIds)
         assertEquals(historyBefore, s.histories.main.units.size)

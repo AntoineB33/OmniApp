@@ -16,9 +16,9 @@ import androidx.compose.ui.window.PopupProperties
 import kotlin.math.roundToInt
 
 /**
- * User 2026-12-18 (*"hover bubbles must be windows like any other"*; docs/general.md § caller, the point exception taken
+ * User 2026-12-18 (*"hover bubbles must be windows like any other"*; docs/general/window_row.md § caller, the point exception taken
  * back the same day): **every hover bubble of the app is a pop-up window** — a Search window listing what the bubble says
- * as its rows ([OptionSearchList]), in a menu window ([AppDropdownMenu]) placed by docs/general.md § caller like every
+ * as its rows ([OptionSearchList]), in a menu window ([AppDropdownMenu]) placed by docs/general/window_row.md § caller like every
  * other pop-up: its caller is the POINTER ([at], a caller of no size, [pointFit] through [popupFit]), so it sticks to
  * the row under the pointer and hides as little of it as possible, then stands as near the pointer as it can. The
  * calendar's bubble and [InfoHint] both draw it; there is no other.

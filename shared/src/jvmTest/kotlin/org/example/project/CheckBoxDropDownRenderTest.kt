@@ -104,7 +104,7 @@ class CheckBoxDropDownRenderTest {
         }
         try {
             repeat(3) { scene.render() }
-            // docs/general.md § caller (2026-12-16): the field is the caller; the list it stands in says which row is the field's
+            // docs/general/window_row.md § caller (2026-12-16): the field is the caller; the list it stands in says which row is the field's
             // (popupFit), so it is kept.
             assertEquals(Rect(10f, 10f, 290f, 190f), callerList?.invoke(), "the list kept: it says which row is the field's")
         } finally {

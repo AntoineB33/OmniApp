@@ -47,7 +47,7 @@ interface PopupWindowControl {
 enum class PopupEdge { Left, Top, Right, Bottom }
 
 /**
- * `docs/general.md`: *"Every window is resizable"* — **a pop-up resized where it stands**, given by what hosts it (the
+ * `docs/general/window_row.md`: *"Every window is resizable"* — **a pop-up resized where it stands**, given by what hosts it (the
  * desktop's menu window, the field pop-ups' layer).
  */
 interface PopupResizer {
@@ -65,7 +65,7 @@ interface PopupResizer {
 val LocalPopupResizer = staticCompositionLocalOf<PopupResizer?> { null }
 
 /**
- * `docs/general.md`: *"Every window is resizable and movable"* — **the four edges of a pop-up**, each a strip a drag resizes
+ * `docs/general/window_row.md`: *"Every window is resizable and movable"* — **the four edges of a pop-up**, each a strip a drag resizes
  * it by: an edge touching its caller ([PopupResizer.stuckEdges]) makes it a window, carried on by that drag
  * ([onStuckEdge] → [DetachedDrag.resizeBy]); any other resizes it where it stands ([PopupResizer.resizeBy]).
  */

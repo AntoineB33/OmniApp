@@ -17,7 +17,7 @@ messages — **a pop-up window** is a window that:
    ROW*; `HoverPopupRow`, `AppDropdownMenu`'s anchor);
 3. **has no tab in the system tray**, the window bar (`WindowBar`): it is drawn inside the window of its caller
    (`RegisterEmbeddedSearch`, "a window drawn inside another has no tab in the window bar").
-   **The system tray is itself a row in a window** (docs/general.md § *types of windows*; `WindowBar`, 2026-12-18): a Search
+   **The system tray is itself a row in a window** (docs/general/window_row.md § *types of windows*; `WindowBar`, 2026-12-18): a Search
    window of its own context (`ContextDomain.WINDOW_BAR`: no search bar row, no header) whose one row, "Windows", holds the
    tabs on its line (`WINDOW_TRAY_HEIGHT`). `GeneralMdOnTheAppTest` fails on any text of the app standing in no window (the
    left-side menu's « / » apart: its own button, at its top right, § *types of windows*) and on any row with no id
@@ -105,7 +105,7 @@ window, a period's, a category's, a notice — is the same thing with the same m
   Gated by `PopupsAreSearchWindowsTest` (no bare `DropdownMenuItem`; every `AppDropdownMenu` a Search window's) and by
   `UiContract`: a right-click menu whose code's "Entries, in order" ([`ContextDomain.MENU_ENTRIES`]) names none of an entry
   its caller gives reports it, and every scene test (`onEdt`) fails on a report.
-- **Every window is a Search window, its content rows** (`docs/general.md`; anomaly 2026-12-10: *"Everything must be in
+- **Every window is a Search window, its content rows** (`docs/general/window_row.md`; anomaly 2026-12-10: *"Everything must be in
   rows"*). `AppWindowFrame` takes `rows` (`WindowRow`: an id, the name its line shows and its bar finds, what it holds
   under that line) and draws them as the rows of a Search window drawn in it (`WindowRows`, over `OptionSearchList`, the
   one body it shares with a drop-down): its bar, its ▾ configuration window, its scrollbar, its configuration the window's
@@ -118,7 +118,7 @@ window, a period's, a category's, a notice — is the same thing with the same m
   title, an element, a field, a Save are each a row; rows a window shares with a Search window's action are built once
   (`sleepScheduleRows`, `onlineRows`, the Alarms window's `parts()`) and drawn there one under the other. One-row
   windows are a single grid, named in `WindowsAreRowsTest.no_window_is_one_row_holding_it_all` (the two weight tables).
-- **A notice is a Search window** (`docs/general.md`; `MessagePopup`, `NoticeIsASearchWindowTest`): in its frame, a
+- **A notice is a Search window** (`docs/general/window_row.md`; `MessagePopup`, `NoticeIsASearchWindowTest`): in its frame, a
   Search window whose rows are what it says and "OK" (a click closes it), with its bar's ▾. A long message grows its row.
 - **The blank row ending a list of children shows a POP-UP, never a window** (user rule 2026-11-25: *"instead of opening a
   new window with a tab in the system tray, open a pop-up window. Add the arrow indicating that a pop-up window will appear
@@ -449,7 +449,7 @@ means.
     column. This REPLACED the port of material's `DropdownMenuPositionProvider` (2026-10-13), whose fallback centred
     the menu on its anchor's top edge and hid the field. The global task picker (`TaskPickerOverlay`) opens by the
     same rule beside the pointer. Phones, the browser and a headless scene draw the menu in the window ([InWindowMenu], anomaly 2026-12-17), placed by
-    the same [popupFit] / [pointFit] — material's own placement there broke docs/general.md and hid it from every test.
+    the same [popupFit] / [pointFit] — material's own placement there broke docs/general/window_row.md and hid it from every test.
   - **No menu or pop-up appears outside the app** (user rule 2026-11-16: *"No window must appear outside the app."*;
     `appArea` in `AppDropdownMenu.jvm.kt`). The room `menuSpot` places in is the APP's window — the content of the
     window at the root of the menus it hangs from, cut to the screen's work area — and the menu window is never sized
@@ -503,7 +503,7 @@ means.
     `menuSpot`'s fallback, pushed back onto the screen off its caller; a right-click's menu was placed by `menuSpot` alone,
     and a field's window was pushed into the room after placing. A right-click's menu keeps its own size wherever a side
     of its caller holds it.
-  - **A CALLER's pop-up: stuck to the caller's row, by the order of `docs/general.md` § *caller*** (user rule 2026-12-18:
+  - **A CALLER's pop-up: stuck to the caller's row, by the order of `docs/general/window_row.md` § *caller*** (user rule 2026-12-18:
     *"the pop-up window must be sticking to the row of the caller, but, from biggest to lowest priority: hiding as little
     as possible the row of the caller, as close as possible to the caller, hiding as little as possible the
     rows at the same level as the caller's row in the same rows list, and if it hides them, it must hide as much as possible on the right, as far
@@ -579,7 +579,7 @@ means.
       section is a row of a list of its own (`LoneRow`).
     - A field's drop-down keeps the list it stands in (`FieldDropdownMenuContext`): the field is still its caller, the
       list only says which row is the field's.
-    - **A right-click's menu and a hover bubble: callers of no size** (user 2026-12-18 took back docs/general.md's
+    - **A right-click's menu and a hover bubble: callers of no size** (user 2026-12-18 took back docs/general/window_row.md's
       exception for a mathematical point; `pointFit` = `popupFit` of the point): EVERY right-click's menu opens from the
       pointer (`openedOnRight` reads it), stuck to the row under it, hiding the least of that row, then as near the point
       as it can — the same order as any caller. Outside any list the point itself is what it sticks to (on its edge). `menuFit` (gone 2026-12-18: `placeByGeneralMd`)'s sides no longer place one.
@@ -800,7 +800,7 @@ means.
     `RightPresses.count`): the same row's again, another row sharing the one menu, a row of the pop-up it hangs from — a
     new session, at the new pointer. It stood where the first right-click had put it. A right-click inside the menu or a
     menu opened from it is the menu's own.
-  - **Every pop-up is resized by its edges** (`docs/general.md`: *"Every window is resizable and movable"*, a pop-up being a
+  - **Every pop-up is resized by its edges** (`docs/general/window_row.md`: *"Every window is resizable and movable"*, a pop-up being a
     window; `PopupResizeEdges`, `PopupResizer`, `PopupWindowHead.resizeDetach`, `PopupResizeEdgesTest`): a far edge
     resizes it where it stands, a pop-up still (the desktop's menu window: `MenuSession.resizer`, laid out at the size the
     hand gave, never re-placed after; a field's pop-up: `FieldSearchPopup`'s `handBounds`). Its edge on its caller
@@ -975,7 +975,7 @@ means.
     window and its Added elements configurations window each had a copy, and the second had lost the calendar element.
   - **Every hover bubble is a pop-up window like any other** (user 2026-12-18: *"hover bubbles must be windows like any
     other"*; `HoverBubbleWindow`, the one drawing of the calendar's bubble and `InfoHint` / `ShortcutHint`): a Search
-    window listing what it says as rows, in a menu window, placed by docs/general.md § caller with the POINTER as its
+    window listing what it says as rows, in a menu window, placed by docs/general/window_row.md § caller with the POINTER as its
     caller — stuck to the row under the pointer, hiding as little of it as possible, then as near the pointer as it can.
     It replaces the 2026-11-20 rule (*"The bubble info must appear only at the position of the mouse, even if it is
     moving"*, `BUBBLE_BELOW_POINTER`, gone): it is placed again as the pointer moves only where it no longer sticks to
