@@ -4,6 +4,18 @@
 - Reach the presence ratio targets as much as possible.
 - Reach the minimum time targets as much as possible.
 
+**example of optimization goals benefitting the ultra-optimization:**
+- A with presence ratio target evolution:
+
+  $$
+  p_a = \begin{cases}
+  0.8 - \frac{t}{4} & \text{if } t < a \\
+  0.1 & \text{otherwise}
+  \end{cases}
+  $$
+- B with presence ratio target evolution $p_b = |\cos(t^2)|$
+...
+
 # constraints
 
 - "sleep" can't be removed
