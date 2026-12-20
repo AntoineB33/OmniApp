@@ -8,6 +8,22 @@ Newest first within each section.
 
 ---
 
+### Moving presence ratio targets: the instant plan at the constant targets' cost, the big scheduler sampling finer — 2026-12-20
+
+`docs/scheduler/default_scheduler_rules_english_draft.md` (user, 2c9d8294): goals like `0.8 − t/4` then `0.1`, and
+`|cos(t²)|`, are an "example of optimization goals benefitting the ultra-optimization"; R86 asks the instantaneous
+scheduler for under 0.1 s. Measured on a fresh account of two tasks, one moving pair coherent (`1 − |cos(x²)|`,
+`|cos(x²)|`): a week's instant plan took ~300 ms at every call against ~10 ms for constant targets. Almost all of it was
+`PresenceEvolutions.adjust` rebuilding the tree index at each edge of the evolution, and `ScheduleFill.run` reading the
+rule state twice per edge. Now `PresenceEvolutions.TreeIndex.of` is built once per tree, `adjust` reads each task's
+ancestors and descendants once per call, and a fill reads `R(x)` once per instant: 17 ms (8 ms on the default
+account's tree; 57–65 ms with sleep, breaks and the default tree seeded). The big scheduler now samples a moving stretch
+in up to 960 steps (the 15-min floor; was 96): the 3-hour windows of a week went from 0.15 to 0.08 off their target on
+average. The instant scheduler keeps 96 (960 made its week 4 times slower). The formula row's help says where `t` is 0
+and lists every function. No deploy of Supabase; the client apps need a rebuild.
+
+---
+
 ### Each device's unlocked times on the timeline: a layer reads every device of its kind — 2026-12-19
 
 `docs/scheduler/scheduler_requirements.md`: *"Each device recorded to have been using this account is associated with a

@@ -274,7 +274,7 @@ internal object ScheduleFill {
     fun run(input: Input): Result {
         if (input.instant) org.example.project.perf.InstantTrace.mark("ScheduleFill.run start")
         observeInput?.invoke(input)
-        val states = input.ruleStates ?: return runSegment(input)
+        val states = input.ruleStates?.let(::readOncePerInstant) ?: return runSegment(input)
         if (input.unrollOnly) return runSegment(input.copy(ruleState = states.at(input.startMillis)))
         // `docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*: the targets are matched in
         // every window, a window's target being the presence ratio target evolution integrated over it. So the rule states
@@ -282,7 +282,7 @@ internal object ScheduleFill {
         // deciding each stretch under the state at its own instant, which no window reads.
         val from = input.startMillis - input.lookbackMillis
         val to = maxOf(input.horizonMillis, input.searchUntilMillis ?: input.horizonMillis)
-        val evolution = evolutionOf(states, from, to)
+        val evolution = evolutionOf(states, from, to, if (input.instant) INSTANT_EVOLUTION_STEPS else EVOLUTION_STEPS)
         val tasks = tasksAlong(states, input.startMillis, evolution.edges)
         val changesAhead = evolution.edges.any { it > input.startMillis && it < to }
         val result = runSegment(
@@ -291,17 +291,41 @@ internal object ScheduleFill {
         return if (changesAhead) Result(result.placements, null, result.report, result.cost, result.idle) else result
     }
 
+    /**
+     * [states] with `R(x)` read once per instant for this fill: the model's tasks ([tasksAlong]) and the evolution
+     * ([evolutionOf]) both read it at every edge, and one read is the whole tree's priorities at that instant.
+     */
+    private fun readOncePerInstant(states: RuleStates): RuleStates = object : RuleStates {
+        private val read = HashMap<Long, List<PlanTask>>()
+
+        override fun at(x: Long): List<PlanTask> = read.getOrPut(x) { states.at(x) }
+
+        override fun nextChange(x: Long): Long? = states.nextChange(x)
+
+        override fun movingAt(x: Long): Boolean = states.movingAt(x)
+    }
+
     /** Wall time a moving stretch of the rule states is sampled at, at least ([evolutionOf]). */
     private const val EVOLUTION_STEP_MILLIS: Long = 15 * 60_000L
 
-    /** At most this many steps sample one moving stretch ([evolutionOf]). */
-    private const val EVOLUTION_STEPS: Long = 96
+    /**
+     * At most this many steps sample one moving stretch for the big scheduler ([evolutionOf]). 2026-12-20, two tasks under
+     * `abs(cos(x^2))` and its complement over a week: 96 steps (one per 1.75 h) left the 3-hour windows 0.15 off their
+     * target on average, 960 (the 15-min floor) 0.08 — the shares follow the target only as finely as it is sampled.
+     */
+    private const val EVOLUTION_STEPS: Long = 960
+
+    /**
+     * The instantaneous scheduler's ([Input.instant]): R86's 0.1 s holds before the shares' precision — 960 steps made a
+     * week's instant plan of those two tasks 4 times slower (17 → 67 ms), 96 keep it at the constant targets' order.
+     */
+    private const val INSTANT_EVOLUTION_STEPS: Long = 96
 
     /**
      * [states] over `[from, to]` as the score's [ScoreModel.Evolution]: every instant they change at, and a moving
      * stretch sampled in steps (the target of a step is the state at its start).
      */
-    fun evolutionOf(states: RuleStates, from: Long, to: Long): ScoreModel.Evolution {
+    fun evolutionOf(states: RuleStates, from: Long, to: Long, steps: Long = EVOLUTION_STEPS): ScoreModel.Evolution {
         val edges = ArrayList<Long>()
         var x = from
         var guard = 0
@@ -309,7 +333,7 @@ internal object ScheduleFill {
             val next = states.nextChange(x)
             val end = minOf(next ?: to, to)
             if (states.movingAt(x) && end > x) {
-                val step = maxOf(EVOLUTION_STEP_MILLIS, (end - x) / EVOLUTION_STEPS)
+                val step = maxOf(EVOLUTION_STEP_MILLIS, (end - x) / steps)
                 var t = x + step
                 while (t < end) {
                     edges += t

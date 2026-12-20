@@ -413,7 +413,10 @@ private fun TypedFormulaRow(
                 EvolutionTarget.Minimum -> "minimum is each task's minimum time, in minutes; "
                 null -> ""
             } +
-                "t is the instant in days; date(2026-12-01), ramp(t0, t1, a, b), step(t0, a, b), min, max, clamp, + - * / ^",
+                // 2026-12-20: "t is the instant in days" alone, a new user typed 0.8 - t/4 for a ratio falling from today,
+                // and read 9155 % on 1969 in red: where t is 0 is said, and how to count from a date.
+                "t is the instant in days since 1970-01-01 (t - date(2026-12-01) counts the days since that date); date(2026-12-01 08:30), " +
+                "ramp(t0, t1, a, b), step(t0, a, b), min, max, clamp, abs, sqrt, exp, ln, sin, cos, floor, + - * / ^",
         )
     }
 }

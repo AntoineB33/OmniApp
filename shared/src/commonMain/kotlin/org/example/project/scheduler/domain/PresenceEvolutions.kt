@@ -260,8 +260,25 @@ object PresenceEvolutions {
 
     // ----- the tree, as the evolutions read it -------------------------------------------------
 
-    /** Parents and children of every task in the tree, off its populated cells. */
+    /** [TreeIndex.of]'s one slot, keyed by the identity of what the tree is read off. */
+    private class TreeIndexMemo(val cells: Any, val lists: Any, val tasks: Any, val index: TreeIndex)
+
+    private var treeIndexMemo: TreeIndexMemo? = null
+
+    /** Parents and children of every task in the tree, off its populated cells. Never changed once built: shared by [of]. */
     class TreeIndex(state: SchedulerState) {
+        companion object {
+            /**
+             * The index of [state]'s tree, built once per tree ([SchedulerState.cells], `lists`, `tasks` by identity): the
+             * schedulers read the targets at every edge of a moving evolution ([adjust]), and building it each time was
+             * most of an instant plan's cost under moving targets (2026-12-20: 2 tasks, a week's window, 300 ms).
+             */
+            fun of(state: SchedulerState): TreeIndex {
+                treeIndexMemo?.let { m -> if (m.cells === state.cells && m.lists === state.lists && m.tasks === state.tasks) return m.index }
+                return TreeIndex(state).also { treeIndexMemo = TreeIndexMemo(state.cells, state.lists, state.tasks, it) }
+            }
+        }
+
         val parents = HashMap<TaskId, MutableSet<TaskId>>()
         val children = HashMap<TaskId, MutableSet<TaskId>>()
 
@@ -423,25 +440,30 @@ object PresenceEvolutions {
         if (stored.presenceEvolutions.none { it.target == EvolutionTarget.Presence }) return absolute
         // User 2026-12-09: an incoherent goal is read at the version kept in its place ([FormulaCoherence.read]).
         val state = FormulaCoherence.read(stored)
-        val index = TreeIndex(state)
+        val index = TreeIndex.of(state)
         val ignored = FormulaCoherence.readIgnored(stored)
         val targets = resolveNested(targetsAt(state, index, atMillis) { absolute }.filter { it.evolutionId !in ignored }, index)
         if (targets.isEmpty()) return absolute
         val out = HashMap(absolute)
         fun share(t: TaskId) = if (t == WellKnownIds.ROOT_TASK) 1.0 else out[t] ?: 0.0
+        // Read once per task in this call: the walks below ask each many times.
+        val descendantsOf = HashMap<TaskId, Set<TaskId>>()
+        val ancestorsOf = HashMap<TaskId, Set<TaskId>>()
+        fun descendants(t: TaskId) = descendantsOf.getOrPut(t) { index.descendants(t) }
+        fun ancestors(t: TaskId) = ancestorsOf.getOrPut(t) { index.ancestors(t) }
         for ((rel, list) in targets.groupBy { it.relative }.entries.sortedBy { index.depth(it.key) }) {
             val total = share(rel)
             if (total <= 0.0) continue
             // One ratio per task (the last evolution's: two at once is incoherent), the outermost tasks only.
             val byTask = list.associate { it.task to it.ratio.coerceIn(0.0, 1.0) }
-            val subOf = byTask.keys.associateWith { index.descendants(it) }
+            val subOf = byTask.keys.associateWith { descendants(it) }
             val maximal = byTask.filterKeys { t -> byTask.keys.none { other -> other != t && t in subOf.getValue(other) } }
             val inside = HashSet<TaskId>()
             for (t in maximal.keys) {
                 inside += t
                 inside += subOf.getValue(t)
             }
-            val below = index.descendants(rel)
+            val below = descendants(rel)
             val freeLeaves = below.filter { it !in inside && index.isLeaf(it) }
             val freeOld = freeLeaves.sumOf { out[it] ?: 0.0 }
             val sum = maximal.values.sum()
@@ -464,7 +486,7 @@ object PresenceEvolutions {
                     for (l in leaves) out[l] = goal / leaves.size
                 }
             }
-            val ancestorsOfTargets = maximal.keys.flatMapTo(HashSet()) { index.ancestors(it) }
+            val ancestorsOfTargets = maximal.keys.flatMapTo(HashSet()) { ancestors(it) }
             for (x in below) {
                 if (x in inside) continue
                 val old = before[x] ?: continue
@@ -472,7 +494,7 @@ object PresenceEvolutions {
                     out[x] = old * kFree
                 } else {
                     // Between R and its targets: what it held of them moved, the rest scaled as the free part is.
-                    val heldTargets = maximal.keys.filter { it in index.descendants(x) }
+                    val heldTargets = maximal.keys.filter { it in descendants(x) }
                     val heldOld = heldTargets.sumOf { before[it] ?: 0.0 }
                     val heldNew = heldTargets.sumOf { out[it] ?: 0.0 }
                     out[x] = heldNew + (old - heldOld).coerceAtLeast(0.0) * kFree
