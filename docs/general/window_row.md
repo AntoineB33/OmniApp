@@ -28,9 +28,7 @@ A button/input field/right-click can summon a window. When a caller opens a pop-
 - hiding as little as possible the rows at the same level as the caller's row in the same rows list, and if it hides them, it must hide as much as possible on the right,
 - as far away as possible from the bottom right,
 - where the pop-up window has to reduce its size as little as possible.
-
-
-The invoking button or field is the pop-up's caller, not the list containing that control; the pop-up remains attached to its caller.
+The caller can a position in the row instead of a UI component, like the right-click position, or the current position of the mouse (e.g. the info bubble).
 When a caller supplies its text as the pop-up's search query, the search bar remains editable and edits to it update that text.
 There is a button called the search configuration button. It is a button that opens the search configuration window associated to the window of its row.
 The caller defines the search configuration of the window it summons. The user can change it.
