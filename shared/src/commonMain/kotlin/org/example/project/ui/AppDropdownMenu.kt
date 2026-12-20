@@ -58,6 +58,15 @@ expect fun AppDropdownMenu(
 val LocalRowMenusAtPointer = androidx.compose.runtime.compositionLocalOf { false }
 
 /**
+ * docs/general/window_row.md § caller (user 2026-12-20: *"The caller can a position in the row instead of a UI component, like the
+ * right-click position, or the current position of the mouse (e.g. the info bubble)"*): **a pop-up whose caller is the
+ * pointer's current position is placed again at every move of its anchor**, for as long as it is open — where every other
+ * pop-up is placed while it opens and then stays (anomaly 2026-11-27). True for the hover bubbles alone
+ * ([HoverBubbleWindow]): their anchor is the pointer, moved by their element's own pointer moves.
+ */
+val LocalFollowsCaller = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/**
  * `docs/general/window_row.md` § *caller* (anomaly 2026-12-17: three clicks after a deploy found a pop-up over its caller's window,
  * and no test could have seen it — every menu drawn in a scene, on a phone or in a browser was material's, placed by
  * material's own rule): **a menu drawn inside its window, placed by the app's one rule** — [popupFit] for a caller's
@@ -87,8 +96,10 @@ internal fun InWindowMenu(
     val offsetPx = with(density) { androidx.compose.ui.unit.IntOffset(offset.x.roundToPx(), offset.y.roundToPx()) }
     // The size it is given where the room makes it smaller than it wants, read by its content's layout.
     var cap by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<androidx.compose.ui.unit.IntSize?>(null) }
-    // Read once, as it opens: a later press is no right-click of this menu.
-    val opened = androidx.compose.runtime.remember { point }
+    // Read once, as it opens: a later press is no right-click of this menu. A pop-up following its caller (a hover
+    // bubble, [LocalFollowsCaller]) is no right-click's, even one opened just after a right press: its anchor is its caller.
+    val follows = LocalFollowsCaller.current
+    val opened = androidx.compose.runtime.remember { point?.takeUnless { follows } }
     val provider = androidx.compose.runtime.remember(list, rows, opened, offsetPx, density) {
         object : androidx.compose.ui.window.PopupPositionProvider {
             override fun calculatePosition(

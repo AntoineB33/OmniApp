@@ -179,7 +179,9 @@ private fun HangingMenu(
     // hangs from the window the right press landed in. A pop-up a hover opened in a menu just after the right-click that
     // opened that menu (the pointer is often on its row already) hangs from the menu's window: it is no right-click's
     // menu, and is stuck to its row like any other pop-up.
-    val openedOnRight = remember(owner) { RightPresses.justPressed() && RightPresses.window === owner }
+    // A pop-up following its caller (a hover bubble) is no right-click's, even one opened just after a right press.
+    val follows = LocalFollowsCaller.current
+    val openedOnRight = remember(owner) { !follows && RightPresses.justPressed() && RightPresses.window === owner }
     val current = remember(owner) { arrayOfNulls<MenuSession>(1) }
     // Anomaly 2026-11-25 (*"right-click on A which opens B > right-click on B > show header > right-click on a row in B, no
     // pop-up opens"*): the right press is looked at once it has been answered — two frames on — and the menu opens afresh
@@ -198,7 +200,7 @@ private fun HangingMenu(
         }
     }
     val session = remember(owner, generation) {
-        MenuSession(owner, focusable, site, dismiss, shownModifier, shownContent, locals, openedOnRight, callerList, opener, callerRows).also { current[0] = it }
+        MenuSession(owner, focusable, site, dismiss, shownModifier, shownContent, locals, openedOnRight, callerList, opener, callerRows, follows).also { current[0] = it }
     }
     DisposableEffect(session) { onDispose { session.close() } }
     // The pointer is read ONCE, as the menu opens — where the right-click was. Read at every layout of the anchor (a
@@ -253,6 +255,8 @@ private class MenuSession(
     private val opener: State<PopupOpener?>? = null,
     /** The rows of [callerList] ([LocalCallerRows]), in [owner]'s pixels. */
     private val callerRows: State<CallerRows?>? = null,
+    /** Its caller is the pointer's current position ([LocalFollowsCaller]): placed again at every move of its anchor. */
+    private val follows: Boolean = false,
 ) {
     /**
      * Anomaly 2026-11-20 (*"when I rapidly click on a down arrow, it appears and disappears in a blink"*): **every way this
@@ -600,7 +604,8 @@ private class MenuSession(
         EventQueue.invokeLater {
             if (closed) return@invokeLater
             // Opened, it stays where it stands: its caller moving no longer moves it ([placing]).
-            if (dialog == null) open() else if (placing()) place()
+            // A pop-up following its caller ([follows]) is placed again at every move of it.
+            if (dialog == null) open() else if (placing() || follows) place()
         }
     }
 
@@ -727,7 +732,7 @@ private class MenuSession(
             // at, never left where its first size put it (anomaly 2026-11-15: *"appear too far to the top"*).
             val shown = window.location.takeIf { window.isShowing && it.x > OFF_SCREEN && it.y > OFF_SCREEN }
             // Opened: it stays where it stands, at the size its content wants from there ([placing], [keptInPlace]).
-            if (shown != null && !placing() && !heldByHand) {
+            if (shown != null && !placing() && !heldByHand && !follows) {
                 val area = appArea(owner)
                 val kept = if (area == null) IntSize(fitted.width, fitted.height)
                 else keptInPlace(IntOffset(shown.x, shown.y), IntSize(fitted.width, fitted.height), area)

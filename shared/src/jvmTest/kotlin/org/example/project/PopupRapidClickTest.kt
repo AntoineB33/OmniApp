@@ -39,6 +39,8 @@ import org.example.project.ui.popupOpener
 import org.example.project.ui.reportsHover
 import org.example.project.ui.DayField
 import org.example.project.ui.InfoHint
+import org.example.project.ui.callerList
+import org.example.project.ui.callerRow
 import org.example.project.ui.LocalTransientMenuHost
 import org.example.project.ui.PopupOpener
 import org.example.project.ui.PopupOpeners
@@ -322,6 +324,7 @@ class PopupRapidClickTest {
             val at = Offset(x, row.center.y)
             h.move(at)
             val bubble = h.boundsOf("What this is")
+            assertTrue(bubble.height >= 10f && bubble.width >= 10f, "its row shown whole, not squeezed out of a window too short: $bubble")
             assertFalse(bubble.contains(at), "the bubble never over its pointer ${at}: $bubble")
             assertTrue(kotlin.math.abs(bubble.center.x - at.x) < 400f && kotlin.math.abs(bubble.center.y - at.y) < 450f, "the bubble by its pointer $at: $bubble")
             lefts += bubble.left
@@ -331,5 +334,42 @@ class PopupRapidClickTest {
         Thread.sleep(200)
         h.frames()
         assertFalse("What this is" in h.texts(), "gone once the pointer left the control and the bubble")
+    }
+
+    /**
+     * docs/general/window_row.md § caller (user 2026-12-20: *"the current position of the mouse (e.g. the info bubble)"*): **the
+     * bubble's caller is where the pointer is now** — every move along its row, however small, either way, takes the bubble
+     * along the same distance, stuck to the row ([org.example.project.ui.LocalFollowsCaller]). And an info bubble has no
+     * search bar at its top ([org.example.project.scheduler.domain.ContextDomain.BUBBLE]).
+     */
+    @Test
+    fun the_info_bubble_moves_with_every_move_of_the_pointer_and_has_no_search_bar() {
+        val h = Harness {
+            val list = org.example.project.ui.rememberCallerList()
+            org.example.project.ui.ProvideCallerList(list) {
+                Box(Modifier.padding(top = 300.dp, start = 40.dp).callerList(list)) {
+                    InfoHint(text = "What this is", modifier = Modifier.width(800.dp).height(34.dp).callerRow(0, "row")) {
+                        Text("A row with an info bubble")
+                    }
+                }
+            }
+        }.also { harness = it }
+        h.frames()
+        val row = h.boundsOf("A row with an info bubble")
+        // Past the bubble's width from the app's left edge, where nothing holds it back.
+        var x = 500f
+        h.move(Offset(x, row.center.y))
+        var was = h.boundsOf("What this is")
+        for ((step, dx) in listOf(13f, 13f, 13f, -7f, -20f, -13f, 2f).withIndex()) {
+            x += dx
+            h.move(Offset(x, row.center.y))
+            val now = h.boundsOf("What this is")
+            assertTrue(now.width >= 10f && now.height >= 10f, "step $step: its row shown whole: $now")
+            assertEquals(was.left + dx, now.left, 1.5f, "step $step: the pointer moved $dx px, the bubble with it: $was → $now")
+            assertEquals(was.top, now.top, 1.5f, "step $step: along the row it stays stuck to it: $was → $now")
+            was = now
+        }
+        val fields = h.nodes().filter { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.SetText) != null }
+        assertTrue(fields.isEmpty(), "no search bar, no field of any kind, in the bubble: ${fields.map { it.boundsInWindow }}")
     }
 }

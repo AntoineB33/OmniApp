@@ -977,9 +977,14 @@ means.
     other"*; `HoverBubbleWindow`, the one drawing of the calendar's bubble and `InfoHint` / `ShortcutHint`): a Search
     window listing what it says as rows, in a menu window, placed by docs/general/window_row.md § caller with the POINTER as its
     caller — stuck to the row under the pointer, hiding as little of it as possible, then as near the pointer as it can.
-    It replaces the 2026-11-20 rule (*"The bubble info must appear only at the position of the mouse, even if it is
-    moving"*, `BUBBLE_BELOW_POINTER`, gone): it is placed again as the pointer moves only where it no longer sticks to
-    it. It is a hover pop-up ([MenuHoverTracker]): the pointer may cross into it and it stays; it goes once the pointer
+    **Its caller is the pointer's CURRENT position** (docs/general/window_row.md § caller, user 2026-12-20: *"the current
+    position of the mouse (e.g. the info bubble)"*): it is placed again at EVERY move of the pointer over its element, on
+    the desktop's menu window too (`LocalFollowsCaller`: `MenuSession.hangFrom` re-places it past the settling time that
+    freezes every other pop-up). Once the pointer has crossed into it, its element reports no move and it stays.
+    **No search bar**: its caller gives it none (`ContextDomain.BUBBLE`, a configuration with no pinned bar; the user
+    may add it back). `PopupRapidClickTest.the_info_bubble_moves_with_every_move_of_the_pointer_and_has_no_search_bar`.
+    (The 2026-12-18 version re-placed it only where it no longer stuck to the pointer and gave it the drop-down's bar.)
+    It is a hover pop-up ([MenuHoverTracker]): the pointer may cross into it and it stays; it goes once the pointer
     has left its element and it; a press in it pins it, a press on its element does not. It never takes the keyboard
     as it opens. Never anchor a bubble to its control. **A bubble whose element moves goes** (anomaly 2026-11-22: a
     list scrolled under a resting pointer carried a bubble up under it, the bubble took the pointer and stayed):

@@ -23,6 +23,11 @@ import kotlin.math.roundToInt
  * the row under the pointer and hides as little of it as possible, then stands as near the pointer as it can. The
  * calendar's bubble and [InfoHint] both draw it; there is no other.
  *
+ * docs/general/window_row.md § caller (user 2026-12-20: *"the current position of the mouse (e.g. the info bubble)"*): its caller
+ * is where the pointer is NOW, so **it is placed again at every move of the pointer over its element** ([LocalFollowsCaller]),
+ * never left where it opened as other pop-ups are. Once the pointer has crossed into it, its element reports no move and
+ * it stays where it is. Its caller gives it **no search bar** ([ContextDomain.BUBBLE]).
+ *
  * Composed where [at] is read from — [at] is in the coordinates of the layout this is composed in, at its top left.
  * [hover] holds it: the caller reports to it with `pinOnPress = false` (its own click is the caller's), the bubble's
  * surface with a press pinning it — as a hover pop-up ([HoverPopupRow]), the pointer may cross from the caller into it
@@ -45,19 +50,20 @@ internal fun HoverBubbleWindow(
     if (rows.isEmpty()) return
     // The caller: a point, of no size, at the pointer.
     Box(Modifier.offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }.size(0.dp)) {
-        CompositionLocalProvider(LocalBareMenu provides true, LocalMenuHover provides hover) {
+        CompositionLocalProvider(LocalBareMenu provides true, LocalMenuHover provides hover, LocalFollowsCaller provides true) {
             AppDropdownMenu(
                 expanded = true,
                 onDismissRequest = onLeft,
                 modifier = Modifier.reportsHover(hover),
                 properties = PopupProperties(focusable = false),
             ) {
-                CompositionLocalProvider(LocalPopupChrome provides PopupChrome()) {
+                // What opens inside it (a row's menu) is placed as any pop-up: only the bubble follows its caller.
+                CompositionLocalProvider(LocalPopupChrome provides PopupChrome(), LocalFollowsCaller provides false) {
                     val lines = rows.sumOf { (_, text) -> 1 + text.length / BUBBLE_CHARS_PER_LINE }
-                    val height = (OPTION_MENU_BAR_HEIGHT + RESULT_ROW_HEIGHT * lines).coerceAtMost(OPTION_MENU_MAX_HEIGHT)
+                    val height = (BUBBLE_FRAME_HEIGHT + RESULT_ROW_HEIGHT * lines).coerceAtMost(OPTION_MENU_MAX_HEIGHT)
                     OptionSearchList(
                         name = "bubble:$name",
-                        contextId = org.example.project.scheduler.domain.ContextDomain.menuContextId("bubble", rightClick = false),
+                        contextId = org.example.project.scheduler.domain.ContextDomain.menuContextId(org.example.project.scheduler.domain.ContextDomain.BUBBLE, rightClick = false),
                         options = SearchOptions(options = rows, checked = null, onClick = {}, leading = leading, listName = name),
                         onDismiss = onLeft,
                         // Shown by a hover: it leaves the keyboard where it is.
@@ -75,3 +81,9 @@ internal val BUBBLE_WIDTH = 360.dp
 
 /** Roughly how many characters a line of a bubble's row holds at [BUBBLE_WIDTH]: what its height is opened for. */
 private const val BUBBLE_CHARS_PER_LINE = 42
+
+/**
+ * What a bubble's window takes above and below its rows: the Search window's own padding around its list (8 + 10 dp each
+ * side, measured in a scene). With no search bar to take it, a height of its rows alone left them 2 px (`PopupRapidClickTest`).
+ */
+private val BUBBLE_FRAME_HEIGHT = 36.dp

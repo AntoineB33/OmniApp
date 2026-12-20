@@ -94,6 +94,13 @@ object ContextDomain {
     /** `calendar_requirements.md` § *drag in the calendar*: the name P, the list of what a press could drag, is drawn under. */
     const val CALENDAR_DRAG_CHOICE: String = "calendar drag choice"
     const val MD_LINKS_MENU: String = "md links"
+
+    /**
+     * The name every hover bubble's list is drawn under (`HoverBubbleWindow`). docs/general/window_row.md § caller: *"The caller
+     * defines the search configuration of the window it summons"*: a bubble's caller, the pointer, gives it no search bar
+     * row (user 2026-12-20: an info bubble has no search bar at its top). The user may add it back.
+     */
+    const val BUBBLE: String = "bubble"
     private const val MD_LINKS_CONTEXT: String = DROP_DOWN_PREFIX + MD_LINKS_MENU
 
     /**
@@ -122,6 +129,7 @@ object ContextDomain {
             "calendar blocks" to "the calendar blocks",
             "dragged blocks" to "the dragged blocks",
             CALENDAR_DRAG_CHOICE to "what a press on the calendar could drag (P)",
+            BUBBLE to "a hover bubble",
             "CalendarElementsWindow" to "the calendar elements window",
             "HistoryDropdownField" to "a history field",
             "RecurrenceUnitDropdown" to "a recurrence's unit",
@@ -312,6 +320,7 @@ object ContextDomain {
                     // calendar_requirements.md § drag in the calendar: "The search configuration of P enables the display mode
                     // “user drag on calendar option”, so each row has a check box and an arrow."
                     CALENDAR_DRAG_CHOICE -> SearchDomain.OPTION_SEARCH.copy(userDragOnCalendarOption = true)
+                    BUBBLE -> SearchDomain.OPTION_SEARCH.copy(pinned = emptyList())
                     else -> SearchDomain.OPTION_SEARCH
                 }
                 SearchContext(DROP_DOWN_PREFIX + name, "default of the drop-down of $what", config)
