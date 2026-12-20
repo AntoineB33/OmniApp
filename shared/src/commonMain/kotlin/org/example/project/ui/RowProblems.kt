@@ -49,3 +49,18 @@ internal fun ProblemRow(problem: RowProblem) {
         Box(Modifier.fillMaxWidth().redRow(problem).padding(horizontal = 8.dp, vertical = 4.dp)) { ProblemText(problem) }
     }
 }
+
+/**
+ * A row drawn by its own code, made red around it while it holds [problem]: the warning under it, its bubble saying why.
+ * The tree's P of a refused change ([EditRefusals]), whose row is the tree's own `TaskRow`.
+ */
+@Composable
+internal fun ProblemFrame(problem: RowProblem?, content: @Composable () -> Unit) {
+    if (problem == null) return content()
+    InfoHint(text = problem.info) {
+        androidx.compose.foundation.layout.Column(Modifier.redRow(problem).semantics { contentDescription = "red row: " + problem.warning }) {
+            content()
+            ProblemText(problem, Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+        }
+    }
+}

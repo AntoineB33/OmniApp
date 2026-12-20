@@ -8,6 +8,24 @@ Newest first within each section.
 
 ---
 
+### User edit errors: one funnel for a refused change — 2026-12-20
+
+`docs/general/window_row.md` § *user edit errors*. Inventory of the edits the reducer refuses: a cross-list move into a
+list holding the task or of a task's last cells into its own sub-tree (`canMoveTaskIntoList`), a task assigned or picked
+twice in one list (`AssignTaskId`, Change Task's `PickTaskFromMenu`, Constraint 1), a path where the task already stands
+(`AddTaskPath`), a task's last place taken out (`RemoveTaskPath`), a category rule contradicted
+(`CategoryRules.settle`), an edit the rules cannot compute in time (R96) and a rules text refused (R71). The tree ones
+returned the state silently; the others raised the `categoryRuleError` notice. All now go through
+`EditRefusal.refused`: the state as it was, plus `SchedulerState.editRefusal` (local-only, not persisted, with the
+warning, why, and the change as it would have been). Several at once (`AddTasksPath`) still skip one already there, as Paste does. `ui/EditRefusals.kt` is the UI half: a row makes its change through `from(A, surface, P)`, a
+refusal coming back turns P red through `RowProblem` (`ProblemFrame` in the tree), the drawing shows the change as made
+(`displayed`), and the notice is taken down. All of it goes when A is hidden or the next change is made. Wired: the
+tree's drag-move. A refusal no row claims stays the app's one notice (`MessagePopup`). Not routed: a menu that offers no
+refused pick (Change Task, Paths, `canLink`) makes no refused change; a text refused while typed stays under its field
+(`RowProblem`'s own rule). `UserEditErrorsTest`.
+
+No deploy of Supabase; the client apps need a rebuild.
+
 ### Cycles in the tree, a task among its ascendants at 0, siblings sharing on arrival — 2026-12-20
 
 User c10b3a15: `docs/general.md` became `docs/general/window_row.md` (every reference follows), and
@@ -31,9 +49,7 @@ User c10b3a15: `docs/general.md` became `docs/general/window_row.md` (every refe
   the main tree's root, constant), 45 min minimum, and the new user's A/B/C example (B, C 50 %; A and the main root
   100 %). The tree's constraints (siblings never overlap, a parent needs one of its children, a child one of its parents)
   are the leaf-only placement: one leaf at a time, counted for each of its ancestors.
-- Not done: `window_row.md` § *user edit errors* (the parent row of the row used goes red, the change displayed but not
-  applied until that row is hidden) holds only where `RowProblem` is already used (selectors, element-value pairs,
-  goals).
+- Not done here: `window_row.md` § *user edit errors*. Done the same day (entry above).
 
 No deploy of Supabase; the client apps need a rebuild.
 

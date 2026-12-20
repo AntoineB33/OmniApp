@@ -490,7 +490,7 @@ object CategoryRules {
             is Outcome.Applied -> outcome.state
             is Outcome.Contradiction ->
                 if (enforce(before) is Outcome.Contradiction) after
-                else before.copy(categoryRuleError = outcome.message)
+                else EditRefusal.refused(before, after, "Refused: it breaks a category rule", outcome.message)
         }
     }
 

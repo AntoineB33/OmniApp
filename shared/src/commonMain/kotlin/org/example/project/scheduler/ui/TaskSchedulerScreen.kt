@@ -718,6 +718,9 @@ internal fun CellListSection(
                 }
             }
 
+        // docs/general/window_row.md § user edit errors: this row red while it is P of a refused change ([org.example.project.ui.EditRefusals]).
+        val refusalProblem = if (pinned) null else org.example.project.ui.LocalEditRefusals.current?.problemOf(cellId.value)
+        org.example.project.ui.ProblemFrame(refusalProblem) {
         TaskRow(
             depth = depth,
             cellId = cellId,
@@ -861,6 +864,7 @@ internal fun CellListSection(
             // The root strip is the arrow alone.
             rowLeading = rowLeading?.takeIf { !isRootRow }?.let { leading -> { leading(cellId) } },
         )
+        }
 
         // A cycle (allowed since 2026-12-20): a row met again on its own path is not drawn under a second time —
         // [SchedulerDomain.visibleRows]' rule, so the drawing and the walk agree.

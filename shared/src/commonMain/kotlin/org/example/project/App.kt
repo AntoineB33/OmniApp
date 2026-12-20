@@ -4890,8 +4890,13 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 if (after != before) vm.dispatch(SchedulerIntent.SetContextDefaults(after))
             }
         }
+        // docs/general/window_row.md § user edit errors: the row a refused change was made from, its parent red ([org.example.project.ui.EditRefusals]).
+        val editRefusals = remember(vm) {
+            org.example.project.ui.EditRefusals(read = { vm.state.value }, dismissNotice = { vm.dispatch(SchedulerIntent.DismissCategoryRuleError) })
+        }
         CompositionLocalProvider(
             // What "Now" beside every time field reads ([org.example.project.ui.InstantButtons]): the app's clock.
+            org.example.project.ui.LocalEditRefusals provides editRefusals,
             org.example.project.ui.LocalAppNowMillis provides appNowMillis,
             org.example.project.ui.LocalWorkplaceRuns provides workplaceRuns,
             LocalTaskIdentityRow provides taskIdentityRow,

@@ -377,6 +377,9 @@ class CategoryRulesTest {
         val after = SchedulerReducer.reduce(s, SchedulerIntent.SetCategoryRule(shallow, ROOT, null, 0.6))
 
         assertNotNull(after.categoryRuleError, "the user must be told")
+        // docs/general/window_row.md § user edit errors: through the one funnel, the rule shown as set.
+        assertEquals(after.categoryRuleError, after.editRefusal?.why)
+        assertTrue(after.editRefusal!!.shown!!.categories != before.categories, "the refusal shows the rule")
         assertEquals(before.cells, after.cells, "no priority may move")
         assertEquals(before.categories, after.categories, "the refused rule must not be written")
         // ...and the first rule is still being held.

@@ -237,7 +237,7 @@ object SchedulerReducer {
         fun usersEdits(s: SchedulerState) = s.panels.filter(SchedulerDomain::isUsersEdit)
         if (usersEdits(next) == usersEdits(state)) return null
         if (SchedulerDomain.userRulesComputeInTime(next, clock.nowMillis(), within = editRulesBudget)) return null
-        return state.copy(categoryRuleError = EDIT_TOO_SLOW_MESSAGE)
+        return org.example.project.scheduler.domain.EditRefusal.refused(state, next, "Refused: the rules take too long", EDIT_TOO_SLOW_MESSAGE)
     }
 
     /** R96: the time an edit's result may take ([SchedulerDomain.EDIT_RULES_BUDGET]); a seam for the tests. */
@@ -310,13 +310,17 @@ object SchedulerReducer {
             is SchedulerIntent.CollapseSubtrees -> reduceCollapseSubtrees(state, intent.cellId, intent.keepLevels)
             is SchedulerIntent.RevealCell -> reduceRevealCell(state, intent.cellId, intent.ancestors)
             is SchedulerIntent.SetCellTitle -> commitDelta(state, setCellTitleDelta(state, intent.cellId, intent.title))
-            is SchedulerIntent.AssignTaskId -> commitDelta(state, assignTaskIdDelta(state, intent.cellId, intent.taskId))
+            is SchedulerIntent.AssignTaskId ->
+                assignRefusal(state, intent.cellId, intent.taskId) ?: commitDelta(state, assignTaskIdDelta(state, intent.cellId, intent.taskId))
             is SchedulerIntent.CreateTask -> createTaskDelta(state, intent.title)?.let { commitDelta(state, it) } ?: state
             is SchedulerIntent.AddTaskPath ->
-                addTaskPathDelta(state, intent.taskId, intent.parentTaskId)?.let { commitDelta(state, it) } ?: state
+                addPathRefusal(state, listOf(intent.taskId), intent.parentTaskId)
+                    ?: addTaskPathDelta(state, intent.taskId, intent.parentTaskId)?.let { commitDelta(state, it) } ?: state
             is SchedulerIntent.AddTasksPath ->
+                // Several at once SKIP one already there: it stands where it was asked to (as Paste's Constraint 1 skips).
                 addTasksPathDelta(state, intent.taskIds, intent.parentTaskId)?.let { commitDelta(state, it) } ?: state
-            is SchedulerIntent.RemoveTaskPath -> removeTaskPathDelta(state, intent.cellId)?.let { commitDelta(state, it) } ?: state
+            is SchedulerIntent.RemoveTaskPath ->
+                removeTaskPathDelta(state, intent.cellId)?.let { commitDelta(state, it) } ?: lastPathRefusal(state, intent.cellId) ?: state
             is SchedulerIntent.SetPriorityWeight ->
                 commitDelta(state, priorityTreeDelta(state, "Priority weight") { applySetPriorityWeight(it, intent.cellId, intent.column, intent.value) })
             is SchedulerIntent.SetPriorityWeightTableRow -> {
@@ -548,7 +552,7 @@ object SchedulerReducer {
             }
             is SchedulerIntent.AddCellCategory -> reduceAddCellCategory(state, intent.cellId, intent.title)
             SchedulerIntent.DismissCategoryRuleError ->
-                if (state.categoryRuleError == null) state else state.copy(categoryRuleError = null)
+                if (state.categoryRuleError == null && state.editRefusal == null) state else state.copy(categoryRuleError = null, editRefusal = null)
             // A break that vanishes with it gives its hole back to the task on both sides: a record change,
             // committed as the advance commits the records it banks.
             is SchedulerIntent.RecordConductedBreak -> commitRecordChanges(state, reduceRecordConductedBreak(state, intent))
@@ -750,7 +754,7 @@ object SchedulerReducer {
                 val text = intent.text.trim().let { if (it.isEmpty()) "" else it + '\n' }
                 val refused = if (text == state.userRules) null else org.example.project.scheduler.domain.UserRules.check(state, text, clock.nowMillis())
                 if (refused != null) {
-                    state.copy(categoryRuleError = refused)
+                    org.example.project.scheduler.domain.EditRefusal.refused(state, state.copy(userRules = text), "Rules not saved", refused)
                 } else {
                     settingsUnit(state, "Rules") { if (it.userRules == text) it else it.copy(userRules = text) }
                 }
@@ -1493,7 +1497,7 @@ object SchedulerReducer {
     private fun reducePickTaskFromMenu(state: SchedulerState, taskId: TaskId): SchedulerState {
         val session = state.editSession ?: return state
         val cellId = session.cellId
-        if (!SchedulerDomain.canAssignTaskId(state, cellId, taskId)) return state
+        assignRefusal(state, cellId, taskId)?.let { return it }
         val title = state.tasks[taskId]?.title.orEmpty()
         val assigned = commitDelta(state, assignTaskIdDelta(state, cellId, taskId), HistoryCategory.Edit)
         val withDraft =
@@ -2550,22 +2554,21 @@ object SchedulerReducer {
         val moving = movingOrdered.toSet()
         val targetListId = state.cells[intent.targetCellId]?.parentListId ?: return state
         val targetList = state.lists[targetListId] ?: return state
-        // A cross-list drop relocates the block into another layer of the tree. Reject it up front
+        // A cross-list drop relocates the block into another layer of the tree. Checked up front
         // when any moved task would break a PRD constraint at the destination (duplicate in the
-        // list, or a cycle with its new ancestors); same-list reorders never can.
-        if (targetListId != sourceListId) {
-            val valid =
-                movingOrdered.all { cellId ->
-                    SchedulerDomain.canMoveTaskIntoList(
-                        state,
-                        state.cells[cellId]?.taskId,
-                        targetListId,
-                        intent.targetCellId,
-                        moving,
-                    )
-                }
-            if (!valid) return state
-        }
+        // list, or its last cells into its own sub-tree); same-list reorders never can. Refused through the one funnel
+        // (docs/general/window_row.md § user edit errors): the move as it would have been is shown, nothing written.
+        val refusedCell =
+            if (targetListId == sourceListId) null
+            else movingOrdered.firstOrNull { cellId ->
+                !SchedulerDomain.canMoveTaskIntoList(state, state.cells[cellId]?.taskId, targetListId, intent.targetCellId, moving)
+            }
+        // A task's last cells under its own sub-tree cannot even be shown: made, the tree has no way back to its root from
+        // them, and every walk of it up to the root would not end. Refused with nothing shown (shown, the row would vanish).
+        movingOrdered.firstOrNull { cellId ->
+            refusedCell != null && !SchedulerDomain.canMoveTaskIntoList(state, state.cells[cellId]?.taskId, targetListId, intent.targetCellId, moving) &&
+                !twiceIn(state, cellId, targetListId, moving)
+        }?.let { return moveRefusal(state, it, targetListId, moving, null) }
 
         val insertIndex =
             SchedulerDomain.moveInsertIndex(
@@ -2591,6 +2594,7 @@ object SchedulerReducer {
         moved = ensureTrailingPlaceholder(moved, sourceListId)
         moved = ensureTrailingPlaceholder(moved, targetListId)
         val after = moved.captureTree()
+        if (refusedCell != null) return moveRefusal(state, refusedCell, targetListId, moving, moved)
         if (before == after) return state
         return commitDelta(moved, TreeMutationDelta(before = before, after = after, label = "Move cells"))
     }
@@ -5656,7 +5660,7 @@ private fun withCelllessSubList(state: SchedulerState, taskId: TaskId): Schedule
 }
 
 /** [taskId] put at the bottom of [parentTaskId]'s list (null = the top level), or null where the rule refuses it. */
-private fun applyAddTaskPath(state: SchedulerState, taskId: TaskId, parentTaskId: TaskId?): SchedulerState? {
+private fun applyAddTaskPath(state: SchedulerState, taskId: TaskId, parentTaskId: TaskId?, force: Boolean = false): SchedulerState? {
     val task = state.tasks[taskId]?.takeIf { it.title.isNotEmpty() } ?: return null
     var working = state
     if (parentTaskId != null) {
@@ -5676,7 +5680,7 @@ private fun applyAddTaskPath(state: SchedulerState, taskId: TaskId, parentTaskId
     val listId =
         if (parentTaskId == null) working.rootListId else working.tasks[parentTaskId]?.childListId ?: return null
     val placeholder = TaskPathsDomain.placeholderOf(working, listId) ?: return null
-    if (!SchedulerDomain.canAssignTaskId(working, placeholder, taskId)) return null
+    if (!force && !SchedulerDomain.canAssignTaskId(working, placeholder, taskId)) return null
     working = applyAssignTaskId(working, placeholder, taskId)
     return applySetCellTitle(working, placeholder, task.title, forceTaskId = taskId)
 }
@@ -5687,13 +5691,13 @@ private fun applyAddTaskPath(state: SchedulerState, taskId: TaskId, parentTaskId
  * names as its parent, is handed to another of the task's cells, so every reading of "this list's parent" still
  * finds the task.
  */
-private fun removeTaskPathDelta(state: SchedulerState, cellId: CellId): Delta? {
+private fun removeTaskPathDelta(state: SchedulerState, cellId: CellId, force: Boolean = false): Delta? {
     if (state.editSession != null) return null
     val cell = state.cells[cellId] ?: return null
     val taskId = cell.taskId ?: return null
     // Every place the task stands — under a task in no tree too (user rule 2026-11-13, [TaskPathsDomain.places]).
     val places = TaskPathsDomain.places(state, taskId).map { it.first }
-    if (places.size < 2 || cellId !in places) return null
+    if (cellId !in places || (places.size < 2 && !force)) return null
     val task = state.tasks.getValue(taskId)
     val cells = state.cells.toMutableMap()
     cells[cellId] = cell.copy(taskId = null)
@@ -5703,7 +5707,8 @@ private fun removeTaskPathDelta(state: SchedulerState, cellId: CellId): Delta? {
     task.childListId?.let { childListId ->
         val childList = lists[childListId]
         if (childList != null && childList.parentCellId == cellId) {
-            val heir = places.first { it != cellId }
+            // None for a last place taken out only to be shown ([lastPathRefusal]): the sub-list then hangs from no cell.
+            val heir = places.firstOrNull { it != cellId }
             lists[childListId] = childList.copy(parentCellId = heir)
         }
     }
@@ -8667,5 +8672,73 @@ internal data class SettingsDelta(
                         org.example.project.scheduler.persistence.SettingEntries.of(after),
                     ),
             )
+    }
+}
+
+/*
+ * docs/general/window_row.md § *user edit errors* (user 2026-12-20): the tree's refusals, each through the one funnel
+ * ([org.example.project.scheduler.domain.EditRefusal.refused]) — the state as it was, the change as it would have been to
+ * show, and what to say. A null: the rule does not refuse this edit.
+ */
+
+private const val ONCE_PER_LIST: String = "a task stands once in a list (PRD §1 Constraint 1)"
+
+/** [taskId] into [cellId] where Constraint 1 refuses it (Change Task's pick, [SchedulerIntent.AssignTaskId]). */
+private fun assignRefusal(state: SchedulerState, cellId: CellId, taskId: TaskId): SchedulerState? {
+    if (state.cells[cellId] == null || state.tasks[taskId] == null) return null
+    if (SchedulerDomain.canAssignTaskId(state, cellId, taskId)) return null
+    return org.example.project.scheduler.domain.EditRefusal.refused(
+        state, applyAssignTaskId(state, cellId, taskId), "Not changed: already in this list",
+        "${org.example.project.scheduler.domain.EditRefusal.quoted(state, taskId)} is already in this list, and $ONCE_PER_LIST",
+    )
+}
+
+/** [taskIds] under [parentTaskId] where Constraint 1 refuses one of them ([SchedulerIntent.AddTaskPath]: one task). */
+private fun addPathRefusal(state: SchedulerState, taskIds: List<TaskId>, parentTaskId: TaskId?): SchedulerState? {
+    if (state.editSession != null) return null
+    var forced = state
+    val refused = mutableListOf<TaskId>()
+    for (taskId in taskIds.distinct()) {
+        val added = applyAddTaskPath(forced, taskId, parentTaskId)
+        if (added != null) forced = added
+        else applyAddTaskPath(forced, taskId, parentTaskId, force = true)?.let { forced = it; refused += taskId }
+    }
+    if (refused.isEmpty()) return null
+    val names = refused.joinToString(", ") { org.example.project.scheduler.domain.EditRefusal.quoted(state, it) }
+    val under = parentTaskId?.let { "under " + org.example.project.scheduler.domain.EditRefusal.quoted(state, it) } ?: "at the top level"
+    return org.example.project.scheduler.domain.EditRefusal.refused(
+        state, forced, "Not added: already in this list",
+        "$names already ${if (refused.size == 1) "stands" else "stand"} $under, and $ONCE_PER_LIST",
+    )
+}
+
+/** [cellId] taken out where it is its task's last place ([SchedulerIntent.RemoveTaskPath]). */
+private fun lastPathRefusal(state: SchedulerState, cellId: CellId): SchedulerState? {
+    if (state.editSession != null) return null
+    val taskId = state.cells[cellId]?.taskId ?: return null
+    val delta = removeTaskPathDelta(state, cellId, force = true) ?: return null
+    return org.example.project.scheduler.domain.EditRefusal.refused(
+        state, delta.commit(state), "Not removed: its last place",
+        "this is the last place of ${org.example.project.scheduler.domain.EditRefusal.quoted(state, taskId)}: without it the task " +
+            "would stand nowhere. Deleting the task is its own gesture (its actions' \"Delete\")",
+    )
+}
+
+/** [cellId]'s task already stands in [targetListId], out of what moves. */
+private fun twiceIn(state: SchedulerState, cellId: CellId, targetListId: CellListId, moving: Set<CellId>): Boolean {
+    val taskId = state.cells[cellId]?.taskId ?: return false
+    return state.lists[targetListId]?.cellIds.orEmpty().any { it !in moving && state.cells[it]?.taskId == taskId }
+}
+
+/** A cross-list move [canMoveTaskIntoList][SchedulerDomain.canMoveTaskIntoList] refuses for [cellId]; [moved] is it made (null: not shown). */
+private fun moveRefusal(state: SchedulerState, cellId: CellId, targetListId: CellListId, moving: Set<CellId>, moved: SchedulerState?): SchedulerState {
+    val name = org.example.project.scheduler.domain.EditRefusal.quoted(state, state.cells[cellId]?.taskId)
+    return if (twiceIn(state, cellId, targetListId, moving)) {
+        org.example.project.scheduler.domain.EditRefusal.refused(state, moved, "Not moved: already in this list", "$name is already in the list it was dropped into, and $ONCE_PER_LIST")
+    } else {
+        org.example.project.scheduler.domain.EditRefusal.refused(
+            state, moved, "Not moved: it would leave the tree",
+            "these are the last places of $name, and moved under its own sub-tree it would stand nowhere the tree reaches",
+        )
     }
 }

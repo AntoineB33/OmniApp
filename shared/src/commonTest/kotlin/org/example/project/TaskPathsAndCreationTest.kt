@@ -62,7 +62,10 @@ class TaskPathsAndCreationTest {
         assertEquals("Pie", s.tasks[pie]?.title, "removing a path never deletes the task")
 
         val last = TaskPathsDomain.occurrences(s, pie).single().cellId
-        assertEquals(s, r(s, SchedulerIntent.RemoveTaskPath(last)), "the last place is kept")
+        // The last place is kept: refused through the one funnel (docs/general/window_row.md § user edit errors).
+        val refused = r(s, SchedulerIntent.RemoveTaskPath(last))
+        assertEquals(s, refused.copy(categoryRuleError = null, editRefusal = null), "the last place is kept")
+        assertEquals("Not removed: its last place", refused.editRefusal?.warning)
         // Undo puts the removed path back.
         assertEquals(2, TaskPathsDomain.occurrences(r(s, SchedulerIntent.Undo), pie).size)
     }

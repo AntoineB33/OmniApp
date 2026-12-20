@@ -1447,6 +1447,12 @@ data class SchedulerState(
      */
     val categoryRuleError: String? = null,
     /**
+     * `docs/general/window_row.md` § *user edit errors*: the last edit the reducer refused — what to say and the change as
+     * it would have been ([org.example.project.scheduler.domain.EditRefusal], the one funnel). Local-only like
+     * [categoryRuleError], set with it and cleared with it ([SchedulerIntent.DismissCategoryRuleError]).
+     */
+    val editRefusal: org.example.project.scheduler.domain.EditRefusal? = null,
+    /**
      * A bounded, local-only diagnostic log of the notification text the app has posted, shown as the
      * History Manager's **Notifications** column. A **rolling tail** capped at [MAX_NOTIFICATION_LOG] — the
      * most recent that many entries are kept and the oldest dropped (see [NotificationLogEntry]).
@@ -1519,6 +1525,7 @@ data class SchedulerState(
             notificationLog = other.notificationLog,
             supabaseUsageLog = other.supabaseUsageLog,
             categoryRuleError = other.categoryRuleError,
+            editRefusal = other.editRefusal,
             recordRewrites = other.recordRewrites,
             histories = histories
                 .withCategory(HistoryCategory.WindowNav, other.histories.forCategory(HistoryCategory.WindowNav))
@@ -1545,6 +1552,7 @@ data class SchedulerState(
             notificationLog = emptyList(),
             supabaseUsageLog = emptyList(),
             categoryRuleError = null,
+            editRefusal = null,
             recordRewrites = 0,
             histories = histories
                 .withCategory(HistoryCategory.WindowNav, SchedulerHistory())

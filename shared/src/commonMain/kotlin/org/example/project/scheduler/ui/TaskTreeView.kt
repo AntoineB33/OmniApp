@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -228,6 +229,13 @@ internal fun TaskTreeView(
     onWalkToHolder: (() -> Unit)? = onWalkPastEdge?.let { walk -> { walk(-1) } },
 ) {
     Perf.count("recompose.TaskTreeView")
+    // docs/general/window_row.md § user edit errors: a change this drawing made and the reducer refused is drawn as made,
+    // over the very tree it was refused on, until its row is hidden ([org.example.project.ui.EditRefusals]).
+    val refusals = org.example.project.ui.LocalEditRefusals.current
+    val refusalSurface = remember { Any() }
+    @Suppress("NAME_SHADOWING")
+    val state = refusals?.displayed(refusalSurface, state) ?: state
+    if (refusals != null) DisposableEffect(refusals) { onDispose { refusals.surfaceGone(refusalSurface) } }
     // The callbacks this tree hands its rows read the state through HERE, never by capturing it — see the
     // same holder in [CellListSection]. A lambda that closes over the whole [SchedulerState] is a new
     // argument on every state change, which reaches every row and makes all of them re-compose for a change
@@ -303,6 +311,13 @@ internal fun TaskTreeView(
     // Read through the holder for the reason the two above are: this lambda is handed to EVERY row, so a
     // new instance of it on each pass is a changed argument for every one of them.
     val currentVisibleRows by rememberUpdatedState(visibleRows)
+    // The row a refused change was made from, hidden (its parent collapsed, the tree's root changed…): the change goes.
+    if (refusals != null) {
+        val refusedFrom = refusals.shown?.takeIf { it.surface === refusalSurface }?.rowA
+        LaunchedEffect(refusedFrom, visibleRows) {
+            if (refusedFrom != null && visibleRows.none { it.occurrence.cellId.value == refusedFrom }) refusals.hidden(refusedFrom, refusalSurface)
+        }
+    }
     val resolveRowAt: (Float) -> Pair<VisibleOccurrence, Boolean>? = resolve@{ windowY ->
         var last: Pair<VisibleOccurrence, Boolean>? = null
         for (row in currentVisibleRows) {
@@ -502,12 +517,13 @@ internal fun TaskTreeView(
     val onMoveDragEnd: () -> Unit = {
         val target = moveDropTarget
         if (moveDragActive && target != null) {
-            onIntent(
-                SchedulerIntent.MoveSelectedCells(
-                    targetCellId = target.cellId,
-                    insertBefore = target.insertBefore,
-                ),
-            )
+            val drop = { onIntent(SchedulerIntent.MoveSelectedCells(targetCellId = target.cellId, insertBefore = target.insertBefore)) }
+            // A = the row dragged; P = the row it hangs under where the move is displayed ([org.example.project.ui.EditRefusals]).
+            val moved = SchedulerDomain.orderedActiveSelectionInList(currentState, currentState.selection)?.second?.firstOrNull()
+            if (refusals == null || moved == null) drop()
+            else refusals.from(moved.value, refusalSurface, parentOf = { shown ->
+                SchedulerDomain.visibleRows(shown).firstOrNull { it.occurrence.cellId == moved }?.parent?.cellId?.value
+            }, change = drop)
         }
         moveDragActive = false
         moveDropTarget = null

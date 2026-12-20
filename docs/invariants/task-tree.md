@@ -17,6 +17,22 @@ path and does not walk under it a second time; a deep copy copies a task met aga
 one of its own ascendants (`SchedulerDomain.tasksAmongTheirAscendants`) has a priority of 0 unless pinned, and so has
 every share taken through it. `TaskTreeCyclesTest` walks, draws, copies, plans and undoes over a cycle.
 
+### A refused change: its row's parent red, the change shown, nothing written (user 2026-12-20)
+
+`docs/general/window_row.md` § *user edit errors*. **Every refusal of the reducer goes through `EditRefusal.refused`**:
+the state as it was (no History Unit, nothing synced) carrying `editRefusal` (warning, why, and the change as it would
+have been, `shown`) and the notice `categoryRuleError`. A new refusal goes through it; never a silent `return state` for
+an edit the rules refuse. Today: a cross-list move (`canMoveTaskIntoList`), an assignment or Change Task pick twice in one
+list, a path where the task already stands (`AddTaskPath`; several at once, `AddTasksPath`, skip one already there, as Paste does), a task's last cells moved into its own sub-tree (not shown:
+made, no walk up to the root ends), a task's last place taken out, a category rule
+contradicted, R96 too slow, an R71 rules text. **The UI half is `ui/EditRefusals.kt`**: a row makes its change through
+`from(A, surface, parentOf)`. A refusal coming back is claimed: P (the row A hangs under where the change is shown) is red
+through `RowProblem` (the tree's `ProblemFrame`), the drawing shows `shown` while the tree under it is the one refused on
+(`displayed`), and the notice is taken down. All of it goes when A is hidden (the tree checks its visible rows; a drawing
+disposed is `surfaceGone`) or the next change is made through `from`. One at a time. Unclaimed, the notice (`MessagePopup`)
+says it. Wired so far: the tree's drag-move. A menu that offers no refused pick makes no refused change. A text refused
+while typed stays under its field. `UserEditErrorsTest`.
+
 ### Every element is in one tree of parents and children
 
 `scheduler/domain/ElementTree.kt`, user rule 2026-11-02. **The one reading of "parent" and "child" between elements**: never a

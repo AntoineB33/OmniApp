@@ -6,7 +6,8 @@ package org.example.project.scheduler.domain
  * shape every check answers with, drawn one way (`ui/RowProblems.kt`: the row red, [warning] on it, [info] its bubble, and
  * a button per [fixes]).
  * A context gives its check and these words, nothing else: a selector's elements ([SearchDomain.selectorProblem]),
- * element-value pairs ([SearchDomain.contextPairsOutcome]), the goals ([FormulaCoherence.rowProblem]).
+ * element-value pairs ([SearchDomain.contextPairsOutcome]), the goals ([FormulaCoherence.rowProblem]), a change the reducer
+ * refused ([EditRefusal.rowProblem], on the parent row of the row it was made from).
  *
  * What is wrong with a text as it is typed in a field (a formula, a date, a name) is the field's, said under it: no row holds it yet.
  */

@@ -118,6 +118,8 @@ class UserRulesTest {
             val after = SchedulerReducer.reduce(base, SchedulerIntent.SetUserRules(bad))
             assertNotNull(after.categoryRuleError, "not refused: $bad")
             assertEquals(base.userRules, after.userRules, "a refused set was stored: $bad")
+            // docs/general/window_row.md § user edit errors: through the one funnel, the set shown as typed.
+            assertEquals(bad.trim() + "\n", after.editRefusal?.shown?.userRules, "the refusal does not show the set: $bad")
         }
     }
 
@@ -248,6 +250,7 @@ class UserRulesTest {
             assertEquals(SchedulerReducer.EDIT_TOO_SLOW_MESSAGE, refused.categoryRuleError)
             assertEquals(ruled.panels, refused.panels, "a refused edit changed the line")
             assertEquals(ruled.histories, refused.histories, "a refused edit left a history unit")
+            assertTrue(refused.editRefusal!!.shown!!.panels.size > ruled.panels.size, "the refusal shows the edit as made")
 
             // Without rules of its own the account takes it, whatever the budget.
             val plain = SchedulerReducer.reduce(account(), edit)
