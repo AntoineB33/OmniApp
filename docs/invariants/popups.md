@@ -980,12 +980,17 @@ means.
     **Its caller is the pointer's CURRENT position** (docs/general/window_row.md § caller, user 2026-12-20: *"the current
     position of the mouse (e.g. the info bubble)"*): it is placed again at EVERY move of the pointer over its element, on
     the desktop's menu window too (`LocalFollowsCaller`: `MenuSession.hangFrom` re-places it past the settling time that
-    freezes every other pop-up). Once the pointer has crossed into it, its element reports no move and it stays.
+    freezes every other pop-up). **A move over the bubble itself is a move of its caller too** (anomaly 2026-12-20,
+    *"the info bubble in the calendar is not following the mouse"*): where its element stands in no row (the calendar's
+    blocks) the pointer is its whole caller, so it stands against the pointer itself and any move toward it lands on it —
+    its element then hears nothing. `HoverBubbleWindow` reads Enter and Move on its own surface, through the screen, into
+    the caller's layout (`onPointerMoved`), and is placed again there: it can never be entered, as an info bubble.
+    `CalendarBubbleFollowsPointerTest` (the real grid, moves up and left).
     **No search bar**: its caller gives it none (`ContextDomain.BUBBLE`, a configuration with no pinned bar; the user
     may add it back). `PopupRapidClickTest.the_info_bubble_moves_with_every_move_of_the_pointer_and_has_no_search_bar`.
     (The 2026-12-18 version re-placed it only where it no longer stuck to the pointer and gave it the drop-down's bar.)
-    It is a hover pop-up ([MenuHoverTracker]): the pointer may cross into it and it stays; it goes once the pointer
-    has left its element and it; a press in it pins it, a press on its element does not. It never takes the keyboard
+    It is a hover pop-up ([MenuHoverTracker]), which moves away from the pointer rather than let it in; it goes once the pointer
+    has left its element and it; a press on its element never pins it. It never takes the keyboard
     as it opens. Never anchor a bubble to its control. **A bubble whose element moves goes** (anomaly 2026-11-22: a
     list scrolled under a resting pointer carried a bubble up under it, the bubble took the pointer and stayed):
     `InfoHint` drops it, unpinned, when its element moves in its window or the wheel turns over it

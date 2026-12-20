@@ -9,6 +9,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -46,15 +48,38 @@ internal fun HoverBubbleWindow(
     /** A mark before a row's text (a task's colour), by its id; null, none. */
     leading: (@Composable (String) -> Unit)? = null,
     width: Dp = BUBBLE_WIDTH,
+    /**
+     * The pointer moved over the bubble itself, at this point of the layout [at] is read in: the caller takes it as its
+     * new [at]. Anomaly 2026-12-20 (*"the info bubble in the calendar is not following the mouse"*): standing against the
+     * pointer, the bubble is under it after any move toward it, and its element then hears no move — it stood still.
+     */
+    onPointerMoved: (Offset) -> Unit,
 ) {
     if (rows.isEmpty()) return
+    // The layout [at] is said in, to read a move over the bubble (another window, on the desktop) in its terms.
+    val callerSpace = androidx.compose.runtime.remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    val bubbleSpace = androidx.compose.runtime.remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    val moved = androidx.compose.runtime.rememberUpdatedState(onPointerMoved)
+    val movedOver = { local: Offset ->
+        val bubble = bubbleSpace[0]?.takeIf { it.isAttached }
+        val caller = callerSpace[0]?.takeIf { it.isAttached }
+        if (bubble != null && caller != null) moved.value(caller.screenToLocal(bubble.localToScreen(local)))
+    }
     // The caller: a point, of no size, at the pointer.
-    Box(Modifier.offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }.size(0.dp)) {
+    Box(
+        Modifier.offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }.size(0.dp)
+            .onGloballyPositioned { callerSpace[0] = it.parentLayoutCoordinates },
+    ) {
         CompositionLocalProvider(LocalBareMenu provides true, LocalMenuHover provides hover, LocalFollowsCaller provides true) {
             AppDropdownMenu(
                 expanded = true,
                 onDismissRequest = onLeft,
-                modifier = Modifier.reportsHover(hover),
+                modifier = Modifier.reportsHover(hover)
+                    .onGloballyPositioned { bubbleSpace[0] = it }
+                    // docs/general/window_row.md § caller: its caller is where the pointer is NOW, over the bubble too.
+                    // Entering it is the first move over it: both are a move of its caller.
+                    .onPointerEventCompat(PointerEventType.Enter) { event -> movedOver(event.changes.first().position) }
+                    .onPointerEventCompat(PointerEventType.Move) { event -> movedOver(event.changes.first().position) },
                 properties = PopupProperties(focusable = false),
             ) {
                 // What opens inside it (a row's menu) is placed as any pop-up: only the bubble follows its caller.

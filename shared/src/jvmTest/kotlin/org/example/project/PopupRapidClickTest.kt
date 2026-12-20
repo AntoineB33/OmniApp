@@ -330,6 +330,20 @@ class PopupRapidClickTest {
             lefts += bubble.left
         }
         assertTrue(lefts[0] != lefts[1], "placed again as the pointer moved away: $lefts")
+        // In no row the pointer is its whole caller: the bubble stands against the pointer itself, and a move toward it
+        // (up and left) lands on the bubble — which then moves its caller (anomaly 2026-12-20, the calendar's bubble).
+        var p = Offset(500f, row.center.y)
+        h.move(p)
+        var was = h.boundsOf("What this is")
+        for ((step, d) in listOf(Offset(-9f, -3f), Offset(-6f, -2f), Offset(-9f, 0f)).withIndex()) {
+            p += d
+            h.move(p)
+            val now = h.boundsOf("What this is")
+            assertEquals(was.left + d.x, now.left, 1.5f, "step $step: the pointer moved by $d, the bubble with it: $was → $now")
+            // Against the scene's top here, it cannot go up: never under the pointer, though.
+            assertFalse(now.contains(p), "step $step: the bubble never under the pointer $p: $now")
+            was = now
+        }
         h.move(Offset(row.center.x, 880f))
         Thread.sleep(200)
         h.frames()

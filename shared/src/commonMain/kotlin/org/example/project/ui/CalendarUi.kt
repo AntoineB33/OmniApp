@@ -6171,7 +6171,13 @@ private fun WeekView(
             )
         }
         // PRD §8 hover title bubble: a pop-up window like any other, its caller the pointer.
-        titleHover?.let { CalendarTitleBubble(it.sections, it.pos, taskColors, bubbleHover) { titleHover = null } }
+        titleHover?.let { shown ->
+            CalendarTitleBubble(
+                shown.sections, shown.pos, taskColors, bubbleHover,
+                // A move over the bubble moves its caller: the same sections, at the pointer now.
+                onPointerMoved = { pos -> titleHover = titleHover?.let { CalendarTitleHover(it.ownerId, it.sections, pos) } },
+            ) { titleHover = null }
+        }
         }
     }
 }
@@ -9256,6 +9262,8 @@ private fun CalendarTitleBubble(
     /** The task hues, as every surface naming a task reads them ([TaskTitleLabel]). */
     taskColors: Map<TaskId, Color>,
     hover: MenuHoverTracker,
+    /** The pointer moved over the bubble itself ([HoverBubbleWindow]): where it is now, in viewport space. */
+    onPointerMoved: (Offset) -> Unit,
     onLeft: () -> Unit,
 ) {
     if (sections.isEmpty()) return
@@ -9268,6 +9276,7 @@ private fun CalendarTitleBubble(
         rows = rows,
         hover = hover,
         onLeft = onLeft,
+        onPointerMoved = onPointerMoved,
         leading = { id ->
             val color = sections.getOrNull(id.toIntOrNull() ?: -1)?.taskId?.let { taskColors[it] }
             if (color != null) Box(Modifier.size(10.dp).background(color, RoundedCornerShape(2.dp)))

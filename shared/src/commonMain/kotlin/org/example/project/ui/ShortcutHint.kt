@@ -93,7 +93,7 @@ fun InfoHint(
         content()
         val at = pointer
         if (text != null && at != null) {
-            HoverBubbleWindow(name = "info", at = at, rows = listOf("info" to text), hover = hover, onLeft = { pointer = null })
+            HoverBubbleWindow(name = "info", at = at, rows = listOf("info" to text), hover = hover, onLeft = { pointer = null }, onPointerMoved = { pointer = it })
         }
     }
 }
