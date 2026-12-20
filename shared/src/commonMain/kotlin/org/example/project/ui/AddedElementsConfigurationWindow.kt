@@ -316,6 +316,8 @@ internal fun AddedActionsSection(
     /** Whether the section is retracted to its head, and its arrow's press ([SectionArrow], user rule 2026-10-04). */
     collapsed: Boolean = false,
     onToggleCollapsed: () -> Unit = {},
+    /** User 2026-12-20: its head — title, count, fold arrow — shown ([SearchSplits.sectionHeadsRemoved]); hidden, its line's drag opens it. */
+    headShown: Boolean = true,
     /**
      * The group to scroll to ([SearchDomain.ActionGroup.id]) and the count of the request, so that asking twice for
      * the same group scrolls twice — the added elements' "show only its actions" (user rule 2026-10-13).
@@ -333,7 +335,7 @@ internal fun AddedActionsSection(
     CompactFields {
     Column(modifier.padding(contentPadding), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // No "All configurations" button (removed 2026-10-04): every action is listed right here.
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().semantics { this[GeneralMdMarks.Head] = Unit }) {
+        if (headShown) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().semantics { this[GeneralMdMarks.Head] = Unit }) {
             SectionArrow(collapsed, onToggleCollapsed)
             Text(
                 text = "Actions on the added elements" + if (added.isEmpty() || listedActions == 0) "" else "  ·  $listedActions",

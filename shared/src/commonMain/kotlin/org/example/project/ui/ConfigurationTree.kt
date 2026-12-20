@@ -74,6 +74,11 @@ internal fun ConfigurationTreeArrow(
     depth: Int = 0,
     /** What the window is about, on or off: first in "Relevant here" ([SearchDomain.configurationTree]). */
     relevant: List<SearchDomain.Setting> = emptyList(),
+    /**
+     * User 2026-12-20: the count of its window's background menu's "Show the search configuration" ([SHOW_SEARCH_CONFIGURATION]):
+     * each new one opens the tree, pinned, as a click on the arrow does.
+     */
+    openAsked: Int = 0,
 ) {
     var open by remember { mutableStateOf(false) }
     // The configuration of the search this pop-up IS (user rule 2026-11-11, [SearchDomain.CONFIGURATION_SEARCH]).
@@ -196,6 +201,12 @@ internal fun ConfigurationTreeArrow(
     // its pop-up's opener ([PopupOpener]) — a press on it is its click's to answer, never the pop-up's window losing the
     // keyboard to the arrow's; a quick run of clicks is one click.
     val opener = rememberPopupOpener()
+    LaunchedEffect(openAsked) {
+        if (openAsked > 0) {
+            if (!open) openFresh()
+            hover.pin()
+        }
+    }
     fun arrowClicked() {
         val wasOpen = open
         // A hover pop-up is pinned by the click; one pinned already is closed by it (the toggle).

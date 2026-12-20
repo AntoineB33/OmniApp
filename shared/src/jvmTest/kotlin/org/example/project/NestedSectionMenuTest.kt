@@ -132,7 +132,8 @@ class NestedSectionMenuTest {
             val menu = nodes().first { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } == "Copy id" }.boundsInRoot.center
             val over = menu + Offset(0f, 100f)
             onEdt { scene.sendPointerEvent(PointerEventType.Move, over, timeMillis = time) }
-            repeat(10) {
+            // Each group two entries longer since 2026-12-20 (the section headers, the search configuration).
+            repeat(20) {
                 onEdt {
                     time += 50L
                     scene.sendPointerEvent(PointerEventType.Scroll, over, scrollDelta = Offset(0f, 1f), timeMillis = time)

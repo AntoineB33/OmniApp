@@ -217,10 +217,30 @@ data class SearchSplits(
      * the rest of the search section staying ([SearchPart.Bar]).
      */
     val barRemoved: Boolean = false,
+    /**
+     * docs/general/window_row.md § caller (user 2026-12-20: *"The caller defines the search configuration of the window it summons
+     * and other attributes"*): **the head of each section hidden** — its title, its count and its fold arrow; a folded
+     * section is then opened by dragging its line. Null: the window's own default ([sectionHeadsRemovedFor]): hidden in a
+     * pop-up window, shown elsewhere as they always were.
+     */
+    val sectionHeadsRemoved: Boolean? = null,
+    /**
+     * User 2026-12-20: **no margins between the rows and the sides of the window** — the room a pop-up's surface and its
+     * sections leave around their rows. Null: the window's own default ([marginsRemovedFor]): none in a pop-up window,
+     * kept elsewhere (the left-side menu's margins are its particularity, docs/general/window_row.md § types of windows).
+     */
+    val marginsRemoved: Boolean? = null,
 ) {
-    /** The flags as [WindowSections.hidden] keeps them: the three retracted, then the four removed, then the bar. */
+    /**
+     * The flags as [WindowSections.hidden] keeps them: the three retracted, then the four removed, then the bar, then the
+     * section heads and the margins, each as two flags — said, and its value — so one an older build did not write is
+     * read back as not said (null): the window's own default.
+     */
     val hiddenFlags: List<Boolean>
-        get() = listOf(searchHidden, actionsHidden, addedHidden, headerRemoved, searchRemoved, actionsRemoved, addedRemoved, barRemoved)
+        get() = listOf(
+            searchHidden, actionsHidden, addedHidden, headerRemoved, searchRemoved, actionsRemoved, addedRemoved, barRemoved,
+            sectionHeadsRemoved != null, sectionHeadsRemoved == true, marginsRemoved != null, marginsRemoved == true,
+        )
 
     companion object {
         /**
@@ -256,7 +276,26 @@ data class SearchSplits(
                 actionsRemoved = hidden.getOrNull(5) ?: false,
                 addedRemoved = hidden.getOrNull(6) ?: false,
                 barRemoved = hidden.getOrNull(7) ?: false,
+                sectionHeadsRemoved = hidden.getOrNull(9)?.takeIf { hidden.getOrNull(8) == true },
+                marginsRemoved = hidden.getOrNull(11)?.takeIf { hidden.getOrNull(10) == true },
             )
+
+        /**
+         * User 2026-12-20 (docs/general/window_row.md § caller: *"By default, they all say that the header of the sections are
+         * hidden"*): whether a window hides its sections' heads — what [splits] says, else hidden in a [popup] window, shown
+         * in any other as they always were.
+         */
+        fun sectionHeadsRemovedFor(splits: SearchSplits?, popup: Boolean): Boolean = splits?.sectionHeadsRemoved ?: popup
+
+        /** User 2026-12-20 (*"there are no margins between the rows and the sides of the pop-up windows"*): as [sectionHeadsRemovedFor], for a [popup]. */
+        fun marginsRemovedFor(splits: SearchSplits?, popup: Boolean): Boolean = splits?.marginsRemoved ?: popup
+
+        /**
+         * User 2026-12-20: **what a pop-up dragged by its head becomes** — a window of the window bar showing exactly what
+         * the pop-up showed ([shown], every attribute resolved, so none falls back to the default of the window it becomes),
+         * its head the one change, which the drag needs: *"the only difference is that it is now associated with a tab"*.
+         */
+        fun detached(shown: SearchSplits): SearchSplits = shown.copy(headerRemoved = false)
     }
 }
 
@@ -720,6 +759,13 @@ fun SearchWindow(
     // A picker given nothing opens as the cell's Edit Mode shows it: its search section alone.
     val shownSplits = splits ?: CellEditPopupHost.PICKER_SPLITS.takeIf { picker != null }
     var headerRemoved by remember { mutableStateOf(shownSplits?.headerRemoved == true) }
+    // docs/general/window_row.md § caller (user 2026-12-20): the attributes its caller gives it — its sections' heads, its
+    // margins — else the window's own default: a pop-up window shows neither ([SearchSplits.sectionHeadsRemovedFor]).
+    val isPopupWindow = frame == null && menuList == null && (popupChrome != null || summoned || picker != null)
+    var sectionHeadsRemoved by remember { mutableStateOf(SearchSplits.sectionHeadsRemovedFor(shownSplits, popup = isPopupWindow)) }
+    var marginsRemoved by remember { mutableStateOf(SearchSplits.marginsRemovedFor(shownSplits, popup = isPopupWindow)) }
+    // User 2026-12-20: the background menu's "Show the search configuration" — its ▾ window, opened at each ask.
+    var configurationAsked by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     // docs/general/window_row.md (*"a search bar row at the top"*): the bar is a row of the window's configuration, pinned at its top
     // ([SearchDomain.Config.pinned]). [barRemoved] is what an older build kept in the window's parts: it is handed to the
     // configuration once, and hides nothing after that.
@@ -1601,6 +1647,8 @@ fun SearchWindow(
     // of a pop-up's surface — its padding, its edges — opens it, as the whole of a framed window's content does.
     var backgroundMenu by remember { mutableStateOf(false) }
     var sectionEntries by remember { mutableStateOf<List<List<MenuAction>>>(emptyList()) }
+    // Everything the window shows ([SearchSplits]), read when its head's drag makes a window of it: set as its body draws.
+    val shownParts = remember { arrayOfNulls<() -> SearchSplits>(1) }
     val windowBody: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
       // Three sections: the search on the left; on the right, the actions on the added elements above the list
       // of the added elements. Both separators are dragged to share the room (Compose-only, like the zoom):
@@ -1640,6 +1688,8 @@ fun SearchWindow(
               searchRemoved = it.searchRemoved
               actionsRemoved = it.actionsRemoved
               addedRemoved = it.addedRemoved
+              it.sectionHeadsRemoved?.let { heads -> sectionHeadsRemoved = heads }
+              it.marginsRemoved?.let { margins -> marginsRemoved = margins }
           }
       }
       // The added elements' scroll, told by their list ([AddedSearchRows]).
@@ -1660,12 +1710,13 @@ fun SearchWindow(
               scrolls = listOf(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, addedScroll.first, addedScroll.second),
               headerRemoved = headerRemoved, searchRemoved = searchRemoved, actionsRemoved = actionsRemoved, addedRemoved = addedRemoved,
               barRemoved = !barShown,
+              sectionHeadsRemoved = sectionHeadsRemoved, marginsRemoved = marginsRemoved,
           )
       // A section retracted or brought back, a row opened or closed, a list come to rest after a scroll, is told as a
       // dragged line is (user rule 2026-11-05: the scrolls are the window's state too). Event-driven: on the scroll's end.
       LaunchedEffect(
           searchCollapsed, actionsCollapsed, addedCollapsed, expandedTasks, expandedAdded, expandedElements, addedScroll,
-          headerRemoved, searchRemoved, actionsRemoved, addedRemoved, barRemoved, ownCells,
+          headerRemoved, searchRemoved, actionsRemoved, addedRemoved, barRemoved, ownCells, sectionHeadsRemoved, marginsRemoved,
       ) { onSplitsChange(splitsNow()) }
       LaunchedEffect(listState) {
           androidx.compose.runtime.snapshotFlow {
@@ -1704,6 +1755,8 @@ fun SearchWindow(
           topRightShare = draggedSplit(topRightShare, delta, room, minPx = 0f)
       }
       val tellSplits = { onSplitsChange(splitsNow()) }
+      // What the window shows now, for the window a drag of its head makes of it (user 2026-12-20).
+      shownParts[0] = { splitsNow() }
       // User rule 2026-10-13: a row's right-click menu opens at the pointer in this window ([LocalRowMenusAtPointer]).
       // User rule 2026-10-18: the right-click this window came from, for every time field of its actions ([RightClickTimeButton]).
       androidx.compose.runtime.CompositionLocalProvider(
@@ -1714,23 +1767,39 @@ fun SearchWindow(
       val searchShown = !searchRemoved
       val rightShown = !(actionsRemoved && addedRemoved)
       // A section's own background options ([SectionBackground]): its parts, as the window's menu offers the window's.
+      // What the background menu says of the window's parts, and a part it toggled applied.
+      fun removedNow() =
+          SearchSplits(
+              headerRemoved = headerRemoved, searchRemoved = searchRemoved, actionsRemoved = actionsRemoved, addedRemoved = addedRemoved,
+              barRemoved = !barShown, sectionHeadsRemoved = sectionHeadsRemoved,
+          )
+      fun applyToggled(part: SearchPart) {
+          val next = part.toggled(splitsNow())
+          headerRemoved = next.headerRemoved
+          if (next.barRemoved == barShown) setBarShown(!next.barRemoved)
+          searchRemoved = next.searchRemoved
+          actionsRemoved = next.actionsRemoved
+          addedRemoved = next.addedRemoved
+          searchCollapsed = next.searchHidden
+          actionsCollapsed = next.actionsHidden
+          addedCollapsed = next.addedHidden
+          next.sectionHeadsRemoved?.let { sectionHeadsRemoved = it }
+      }
+      // User 2026-12-20: *"the option to show the search configuration (useful when there is no search bar row)"* — its ▾
+      // window, whether its bar is shown or not. A window whose bar is a field outside it (a picker's cell, a field's
+      // pop-up) has its ▾ there.
+      val ownsItsBar = picker == null && !barOutside
+      fun configurationEntry(idPrefix: String): List<MenuAction> =
+          if (!ownsItsBar) emptyList()
+          else listOf(MenuAction(SHOW_SEARCH_CONFIGURATION, id = idPrefix + SHOW_SEARCH_CONFIGURATION_ID) { configurationAsked++ })
       fun sectionPartsEntries(): List<MenuAction> =
           partsMenuActions(
-              removed = SearchSplits(headerRemoved = headerRemoved, searchRemoved = searchRemoved, actionsRemoved = actionsRemoved, addedRemoved = addedRemoved, barRemoved = !barShown),
+              removed = removedNow(),
               more = emptyList(),
               parts = SearchPart.entries.let { if (barOutside || picker != null) it - SearchPart.Bar else it },
               idPrefix = SECTION_ENTRY_PREFIX,
-          ) { part ->
-              val next = part.toggled(splitsNow())
-              headerRemoved = next.headerRemoved
-              if (next.barRemoved == barShown) setBarShown(!next.barRemoved)
-              searchRemoved = next.searchRemoved
-              actionsRemoved = next.actionsRemoved
-              addedRemoved = next.addedRemoved
-              searchCollapsed = next.searchHidden
-              actionsCollapsed = next.actionsHidden
-              addedCollapsed = next.addedHidden
-          }
+              after = configurationEntry(SECTION_ENTRY_PREFIX),
+          ) { part -> applyToggled(part) }
       Box(
           Modifier.fillMaxWidth().weight(1f)
               // A right-click no row, field or control answered (they consume theirs): the window's own menu.
@@ -1750,7 +1819,8 @@ fun SearchWindow(
           open = backgroundMenu,
           onDismiss = { backgroundMenu = false },
           after = sectionEntries,
-          removed = SearchSplits(headerRemoved = headerRemoved, searchRemoved = searchRemoved, actionsRemoved = actionsRemoved, addedRemoved = addedRemoved, barRemoved = !barShown),
+          removed = removedNow(),
+          configuration = configurationEntry(""),
           // User rule 2026-11-22: the window's id on the clipboard — what its Search row and "Made in window" name.
           more = menuList?.backgroundActions.orEmpty() +
               listOfNotNull(frame?.id?.let { id -> MenuAction("Copy id") { org.example.project.scheduler.platform.writeSystemClipboardText(id) } }),
@@ -1759,23 +1829,16 @@ fun SearchWindow(
           // right-click menu must remove the 'hide the search bar'"* — a field's pop-up, a cell's picker: the bar is
           // what opened it.
           parts = SearchPart.entries
-              .let { if (menuList != null) it - SearchPart.Header else it }
+              .let { if (menuList != null) it - SearchPart.Header - SearchPart.SectionHeads else it }
               .let { if (barOutside || picker != null) it - SearchPart.Bar else it },
-      ) { part ->
-          val next = part.toggled(splitsNow())
-          headerRemoved = next.headerRemoved
-          if (next.barRemoved == barShown) setBarShown(!next.barRemoved)
-          searchRemoved = next.searchRemoved
-          actionsRemoved = next.actionsRemoved
-          addedRemoved = next.addedRemoved
-          searchCollapsed = next.searchHidden
-          actionsCollapsed = next.actionsHidden
-          addedCollapsed = next.addedHidden
-      }
+      ) { part -> applyToggled(part) }
       val searchList = rememberCallerList()
       Row(Modifier.fillMaxSize().onSizeChanged { rowWidthPx = it.width.toFloat() }) {
         if (!searchShown) {
             // Taken off: nothing of it, not even its arrow.
+        } else if (searchCollapsed && picker == null && sectionHeadsRemoved) {
+            // User 2026-12-20: folded, its head hidden — nothing of it; the drag of its line opens it.
+            androidx.compose.foundation.layout.Spacer(Modifier.fillMaxHeight().width(0.dp).onSizeChanged { leftShownPx = 0f })
         } else if (searchCollapsed && picker == null) {
             // Retracted: a strip as wide as its arrow, the whole height.
             Column(Modifier.fillMaxHeight().onSizeChanged { leftShownPx = it.width.toFloat() }.padding(horizontal = 6.dp, vertical = 10.dp)) {
@@ -1794,10 +1857,10 @@ fun SearchWindow(
                 .fillMaxHeight()
                 // A section squeezed to an edge shows nothing: cut, never spilled over its neighbour.
                 .clipToBounds()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = if (marginsRemoved) 0.dp else 10.dp, vertical = if (marginsRemoved) 0.dp else 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) { ProvideCallerList(searchList) {
-            if (picker == null && !embedded) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { this[GeneralMdMarks.Head] = Unit }) {
+            if (!sectionHeadsRemoved && (frame != null || isPopupWindow)) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { this[GeneralMdMarks.Head] = Unit }) {
                 SectionArrow(collapsed = false, onToggle = { searchCollapsed = true })
                 // One line, never wrapped: a section narrowed to an edge cuts its title, it does not squeeze it.
                 // User rule 2026-11-26: how many elements it lists, as the added elements' title says theirs — its creation
@@ -1826,6 +1889,27 @@ fun SearchWindow(
             val barEditor = rememberFocusOutsidePressEditor(fieldFocused)
             // User rule 2026-11-04: a picker's bar IS the task cell being edited (its cross included, the same
             // `SearchBarCross`): no second bar here, so the completion list comes first, under the cell's switch.
+            // User 2026-12-20 (*"the option to show the search configuration (useful when there is no search bar row)"*): no
+            // bar, the ▾ its background menu asked for stands where the bar's would, unseen — the bar's row, of no height.
+            if (picker == null && !barOutside && !barShown && configurationAsked > 0)
+            Row(
+                modifier = Modifier.fillMaxWidth().height(0.dp).callerRow(0, org.example.project.scheduler.domain.SearchDomain.PINNED_SEARCH_BAR),
+                horizontalArrangement = if (LocalPopupFarSide.current == FarSide.Left) Arrangement.Start else Arrangement.End,
+            ) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalInCallerRow provides true,
+                    LocalArrowOwner provides if (embedded && treeList == null) embeddedId else LocalArrowOwner.current,
+                ) {
+                    Box(Modifier.size(0.dp).clipToBounds()) {
+                        ConfigurationTreeArrow(
+                            state, config, openedConfig, onConfigChange, nowMillis, windows, claudeLogs, onPickOnCalendar,
+                            depth = treeList?.arrowDepth ?: 0,
+                            relevant = relevantSettings,
+                            openAsked = configurationAsked,
+                        )
+                    }
+                }
+            }
             if (picker == null && !barOutside && barShown)
             Row(
                 // docs/general/window_row.md: the search bar is an input field in a row — the first of its window's list.
@@ -1849,6 +1933,7 @@ fun SearchWindow(
                         state, config, openedConfig, onConfigChange, nowMillis, windows, claudeLogs, onPickOnCalendar,
                         depth = treeList?.arrowDepth ?: 0,
                         relevant = relevantSettings,
+                        openAsked = configurationAsked,
                     )
                 }
                 }
@@ -2738,6 +2823,7 @@ fun SearchWindow(
                 },
                 collapsed = actionsCollapsed,
                 onToggleCollapsed = { actionsCollapsed = !actionsCollapsed },
+                headShown = !sectionHeadsRemoved,
                 reveal = actionReveal,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2753,12 +2839,12 @@ fun SearchWindow(
                     // The selected rows are among what it acts on (user rule 2026-11-15): a press in it keeps them selected.
                     .then(if (selectionShowsAdded) Modifier.outsidePressPart(resultRows) else Modifier),
                 // Inside the section, so a scroll over that gap scrolls it too (user rule 2026-11-12).
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                contentPadding = if (marginsRemoved) androidx.compose.foundation.layout.PaddingValues() else androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
             )
             }
             // One of the two taken off: no line between them.
             if (actionsRemoved || addedRemoved) Unit
-            else if (!(actionsCollapsed && addedCollapsed)) SectionSeparator(vertical = false, onDrag = dragTopRightShare, onDragEnd = tellSplits)
+            else if (!(actionsCollapsed && addedCollapsed) || sectionHeadsRemoved) SectionSeparator(vertical = false, onDrag = dragTopRightShare, onDragEnd = tellSplits)
             else HorizontalDivider()
             // --- The added elements (bottom right) ---------------------------------------------------
             if (!addedRemoved) Column(
@@ -2768,10 +2854,10 @@ fun SearchWindow(
                     .clipToBounds()
                     // The selected rows are listed in it (user rule 2026-11-15): a press in it keeps them selected.
                     .then(if (selectionShowsAdded) Modifier.outsidePressPart(resultRows) else Modifier)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = if (marginsRemoved) 0.dp else 14.dp, vertical = if (marginsRemoved) 0.dp else 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { this[GeneralMdMarks.Head] = Unit }) {
+                if (!sectionHeadsRemoved) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { this[GeneralMdMarks.Head] = Unit }) {
                     SectionArrow(addedCollapsed) { addedCollapsed = !addedCollapsed }
                     Text(
                         text = "Added elements" + if (shownAddedRows.isEmpty()) "" else "  ·  ${shownAddedRows.size}",
@@ -2947,16 +3033,23 @@ fun SearchWindow(
             fun becomes(at: androidx.compose.ui.geometry.Rect, how: DetachedAs, name: String?): DetachedDrag {
                 // An actions section: the window it is the section of, that section alone shown, with a head.
                 sectionCopy?.let { copyOf ->
-                    val parts = SearchSplits(headerRemoved = false, barRemoved = !barShown, searchRemoved = true, actionsRemoved = false, addedRemoved = true)
+                    val parts = SearchSplits(
+                        headerRemoved = false, barRemoved = !barShown, searchRemoved = true, actionsRemoved = false, addedRemoved = true,
+                        sectionHeadsRemoved = sectionHeadsRemoved, marginsRemoved = marginsRemoved,
+                    )
                     return detacher.detachSearch(copyOf(), at, how, name, parts)
                 }
                 val given = latestOptions
                 val kept = latestConfig
                 // Anomaly 2026-11-25 (*"the action section and the added elements section are open in B, but I didn't
                 // select to show them"*): the window shows what the pop-up showed — and its head, which a window has.
-                val parts = SearchSplits(
-                    headerRemoved = false, barRemoved = !barShown, searchRemoved = searchRemoved,
-                    actionsRemoved = actionsRemoved, addedRemoved = addedRemoved,
+                // User 2026-12-20 (*"the only difference is that it is now associated with a tab"*): ALL of what it showed,
+                // its sections' heads and its margins included, read as they stand ([SearchSplits.detached]).
+                val parts = SearchSplits.detached(
+                    shownParts[0]?.invoke() ?: SearchSplits(
+                        barRemoved = !barShown, searchRemoved = searchRemoved, actionsRemoved = actionsRemoved, addedRemoved = addedRemoved,
+                        sectionHeadsRemoved = sectionHeadsRemoved, marginsRemoved = marginsRemoved,
+                    ),
                 )
                 // Anomaly 2026-11-25 (*"Left clicking on other rows open the right-click menu"*): its entries as the caller
                 // gave them, never through the menu that held them ([SearchOptions.asGiven]) — that one kept itself open.
@@ -3040,7 +3133,7 @@ fun SearchWindow(
                                 backgroundMenu = true
                             },
                         )
-                        .padding(POPUP_CONTENT_PADDING),
+                        .padding(if (marginsRemoved) 0.dp else POPUP_CONTENT_PADDING),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     popupChrome.top?.invoke()
@@ -3919,6 +4012,8 @@ internal fun SearchPartsMenu(
      * section the press is in, the outermost first, each after its separator.
      */
     after: List<List<MenuAction>> = emptyList(),
+    /** User 2026-12-20: "Show the search configuration", after the parts ([SHOW_SEARCH_CONFIGURATION]); none where the bar is outside. */
+    configuration: List<MenuAction> = emptyList(),
     onToggle: (SearchPart) -> Unit,
 ) {
     // User rule 2026-11-12: the menu is a Search window of its entries. User 2026-12-05: a press in a section opens it in
@@ -3927,7 +4022,7 @@ internal fun SearchPartsMenu(
     ActionMenu("SearchPartsMenu".takeUnless { inSection } ?: org.example.project.scheduler.domain.ContextDomain.SECTION_BACKGROUND_MENU,
         open = open,
         onDismiss = onDismiss,
-        actions = partsMenuActions(removed, more, parts, onToggle = onToggle) +
+        actions = partsMenuActions(removed, more, parts, after = configuration, onToggle = onToggle) +
             sectionGroups(after),
         atPointer = true,
     )
@@ -3980,11 +4075,19 @@ internal fun partsMenuActions(
     parts: List<SearchPart>,
     /** User rule 2026-11-25: what the entries' ids start with — a section's ("section ") are not the window's. */
     idPrefix: String = "",
+    /** What stands after the parts: "Show the search configuration" ([SHOW_SEARCH_CONFIGURATION]). */
+    after: List<MenuAction> = emptyList(),
     onToggle: (SearchPart) -> Unit,
 ): List<MenuAction> =
     more + parts.map { part ->
         MenuAction(part.menuLabel(removed = part.isRemoved(removed)), keepsOpen = true, id = idPrefix + part.entryId) { onToggle(part) }
-    }
+    } + after
+
+/** User 2026-12-20: the background menu's entry opening the window's search configuration window (its ▾'s). */
+internal const val SHOW_SEARCH_CONFIGURATION: String = "Show the search configuration"
+
+/** Its entry's id ([MenuAction.id]), named in the menu's "Entries, in order" ([ContextDomain.MENU_ENTRIES]). */
+internal const val SHOW_SEARCH_CONFIGURATION_ID: String = org.example.project.scheduler.domain.ContextDomain.SEARCH_CONFIGURATION_ENTRY
 
 /**
  * User rule 2026-11-25: *"When right-clicking the background of the Search window S, if it is done in the action section or
@@ -4108,7 +4211,12 @@ internal enum class SearchPart(private val label: String) {
     Bar("the search bar"),
     Search("the search"),
     Actions("the actions"),
-    Added("the added elements");
+    Added("the added elements"),
+    /**
+     * User 2026-12-20: **the head of every section at once** — its title, its count and its fold arrow
+     * ([SearchSplits.sectionHeadsRemoved]). One entry for all of them (user 2026-12-20: *"One entry."*).
+     */
+    SectionHeads("the section headers");
 
     fun isRemoved(splits: SearchSplits): Boolean =
         when (this) {
@@ -4117,6 +4225,7 @@ internal enum class SearchPart(private val label: String) {
             Search -> splits.searchRemoved
             Actions -> splits.actionsRemoved
             Added -> splits.addedRemoved
+            SectionHeads -> splits.sectionHeadsRemoved == true
         }
 
     /** "Hide …" while it is there, "Show …" once taken off. */
@@ -4134,6 +4243,8 @@ internal enum class SearchPart(private val label: String) {
             Search -> if (show) splits.copy(searchRemoved = false, searchHidden = false) else splits.copy(searchRemoved = true)
             Actions -> if (show) splits.copy(actionsRemoved = false, actionsHidden = false) else splits.copy(actionsRemoved = true)
             Added -> if (show) splits.copy(addedRemoved = false, addedHidden = false) else splits.copy(addedRemoved = true)
+            // Hidden, a folded section stays folded: its line's drag opens it (user 2026-12-20).
+            SectionHeads -> splits.copy(sectionHeadsRemoved = !show)
         }
     }
 }

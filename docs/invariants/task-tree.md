@@ -2446,6 +2446,28 @@ suggestions before it was ever entered.
   the window's, then each section's it is in — and opens in `menu:SearchPartsMenu` (the window's entries) where the
   press is the window's, in `menu:SearchPartsMenu section` (`ContextDomain.SECTION_BACKGROUND_MENU`: the window's, then
   the sections') where it is in a section. Its "Entries, in order" decides what shows, never the code. `SectionBackgroundMenuContextTest`.
+- **The section heads and "Show the search configuration" are background entries** (user 2026-12-20: *"In the right-click
+  menu of a window, add the option to hide or show the header of each section, and the option to show the search
+  configuration (useful when there is no search bar row)"*; then *"One entry."* and *"The title of the section with the
+  number of rows and the expansion arrow"*). **One** entry, "Hide / Show the section headers" (`SearchPart.SectionHeads`,
+  `SearchSplits.sectionHeadsRemoved`), takes off or puts back the head of every section at once: its title, its count,
+  its fold arrow. **A head hidden, its arrow is gone: a folded section is opened by dragging its line** (user 2026-12-20)
+  — a folded search section draws nothing beside its line, and the right side's line stays a draggable separator even
+  with both its sections folded. "Show the search configuration" (`SHOW_SEARCH_CONFIGURATION`) opens the ▾ window of
+  the window's search, pinned (`ConfigurationTreeArrow`'s `openAsked`); with no bar row, that ▾ stands unseen where the
+  bar would, a row of no height, so the window placed beside it hangs from the bar's place. A window whose bar is a field
+  outside it (a picker, a field's pop-up) offers no such entry: its ▾ is that field's. The left-side menu offers neither
+  the header nor the section heads. Both entries are named in the menus' "Entries, in order" (`ContextDomain.SEARCH_PARTS`).
+  `SearchPartsMenuTest`.
+- **A window's attributes are its caller's word** (docs/general/window_row.md § caller: *"The caller defines the search
+  configuration of the window it summons and other attributes"*; user 2026-12-20: *"By default, they all say that the
+  header of the sections are hidden, and there are no margins between the rows and the sides of the pop-up windows"*):
+  `SearchSplits.sectionHeadsRemoved` and `SearchSplits.marginsRemoved` are null where nothing was said, and the window
+  resolves them — **a pop-up window** (no frame, not the left-side menu, and a pop-up surface, a summoned window or a
+  picker) hides its section heads and has no margins (no `POPUP_CONTENT_PADDING`, no section padding); every other window
+  keeps both as it always had (`sectionHeadsRemovedFor`, `marginsRemovedFor`). The window tells back the resolved values,
+  so a window's layout stored before 2026-12-20 (eight flags) reads "not said" (`WindowSections.hidden`: each attribute
+  two flags, said and value).
 - **A faulty change is still a change, in the same context** (user 2026-12-05: *"I remove what I said when I said that
   it switches to a new context, the context is the same and a faulty change is still a change."*): a field's change is
   written to the account whether or not it makes an error; what is incoherent is said where it is edited. (A same-day

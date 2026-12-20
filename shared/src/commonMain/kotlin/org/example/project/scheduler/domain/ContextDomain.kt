@@ -195,7 +195,11 @@ object ContextDomain {
     private const val NESTED_SECTION_GROUPS: Int = 3
 
     /** A Search window's background entries ("Show / Hide the header"…), by id, the window's or a section's. */
-    private val SEARCH_PARTS: List<String> = listOf("the header", "the search bar", "the search", "the actions", "the added elements")
+    private val SEARCH_PARTS: List<String> =
+        listOf("the header", "the search bar", "the search", "the actions", "the added elements", "the section headers", SEARCH_CONFIGURATION_ENTRY)
+
+    /** User 2026-12-20: the background entry opening the window's search configuration window (its ▾'s). */
+    const val SEARCH_CONFIGURATION_ENTRY: String = "the search configuration"
 
     /** A Search window's own background entries, in order: what its background menu lists ([MENU_ENTRIES]). */
     private val WINDOW_BACKGROUND_ENTRIES: List<String> = listOf("Reset", "Copy id") + SEARCH_PARTS

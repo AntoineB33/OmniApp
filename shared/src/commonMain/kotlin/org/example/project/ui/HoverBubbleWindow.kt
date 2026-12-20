@@ -9,7 +9,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -31,10 +33,10 @@ import kotlin.math.roundToInt
  * it stays where it is. Its caller gives it **no search bar** ([ContextDomain.BUBBLE]).
  *
  * Composed where [at] is read from — [at] is in the coordinates of the layout this is composed in, at its top left.
- * [hover] holds it: the caller reports to it with `pinOnPress = false` (its own click is the caller's), the bubble's
- * surface with a press pinning it — as a hover pop-up ([HoverPopupRow]), the pointer may cross from the caller into it
- * and it stays; it goes once the pointer has left both ([MenuHoverTracker]), or, pinned, once the keyboard goes to a
- * window not its own. It never takes the keyboard as it opens.
+ * [hover] holds it: the caller reports to it with `pinOnPress = false` (its own click is the caller's), and so does the
+ * bubble's surface — **it cannot be touched** (docs/general/window_row.md, user 2026-12-20: [untouchable]): no press on it pins it,
+ * clicks a row, opens a menu or drags it. It goes once the pointer has left its element and it ([MenuHoverTracker]). It
+ * never takes the keyboard as it opens.
  */
 @Composable
 internal fun HoverBubbleWindow(
@@ -93,7 +95,9 @@ internal fun HoverBubbleWindow(
             AppDropdownMenu(
                 expanded = true,
                 onDismissRequest = onLeft,
-                modifier = Modifier.reportsHover(hover)
+                // docs/general/window_row.md (user 2026-12-20): *"The info bubble is the only window that can't be touched"* — a
+                // press on it pins nothing ([untouchable] below takes the rest).
+                modifier = Modifier.reportsHover(hover, pinOnPress = false)
                     .onGloballyPositioned { bubbleSpace[0] = it }
                     // docs/general/window_row.md § caller: its caller is where the pointer is NOW, over the bubble too.
                     // Entering it is the first move over it: both are a move of its caller.
@@ -112,13 +116,31 @@ internal fun HoverBubbleWindow(
                         onDismiss = onLeft,
                         // Shown by a hover: it leaves the keyboard where it is.
                         summoned = false,
-                        modifier = Modifier.width(width).height(height),
+                        modifier = Modifier.untouchable().width(width).height(height),
                     )
                 }
             }
         }
     }
 }
+
+/**
+ * docs/general/window_row.md (user 2026-12-20): *"The info bubble is the only window that can't be touched (in case it is too slow
+ * to follow the mouse)"* — **no press, release or wheel on a bubble reaches anything in it**: no row's click or menu, no
+ * background menu (so no "Show the header"), no edge's resize or head's drag. Taken on the way down ([PointerEventPass.Initial]),
+ * before any of its rows hears it; the pointer's moves go on, the bubble following them ([HoverBubbleWindow]'s `onPointerMoved`).
+ */
+internal fun Modifier.untouchable(): Modifier =
+    pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type == PointerEventType.Press || event.type == PointerEventType.Release || event.type == PointerEventType.Scroll) {
+                    event.changes.forEach { it.consume() }
+                }
+            }
+        }
+    }
 
 /** How wide a bubble's window opens: room for a sentence a line. */
 internal val BUBBLE_WIDTH = 360.dp

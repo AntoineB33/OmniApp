@@ -12,7 +12,8 @@ hidden, is stuck to the caller and doesn't appear in the system tray."*). In thi
 messages — **a pop-up window** is a window that:
 
 1. **has its header hidden** (no title, no head buttons: `SearchSplits.headerRemoved`; its background menu's "Show
-   header" turns it into a window, below);
+   header" turns it into a window, below) — and, unless its caller says otherwise, its sections' heads hidden and no
+   margins between its rows and its sides (user 2026-12-20, `task-tree.md` § *A window's attributes are its caller's word*);
 2. **is stuck to its caller** — the row, button, field or percentage it was opened from (§ *…and it is STUCK TO ITS
    ROW*; `HoverPopupRow`, `AppDropdownMenu`'s anchor);
 3. **has no tab in the system tray**, the window bar (`WindowBar`): it is drawn inside the window of its caller
@@ -810,6 +811,13 @@ means.
     (user rule 2026-11-15), the rest of that drag resizing that window (`DetachedDrag.resizeBy`), the pop-up gone as it
     ends. Moving it is its head's (shown by its background menu), which makes it a window the same way: an ordinary window,
     a tab in the window bar, its rows still the caller's (`detachGiven`).
+  - **A pop-up dragged into a window shows exactly what it showed** (user 2026-12-20: *"Make sure that when the user shows
+    the header of a pop-up window, then drags it, the window doesn't disappear, or even shows the header of its sections,
+    because the only difference is that it is now associated with a tab."*; `SearchSplits.detached`): the window is given
+    everything the pop-up showed — its sections, folds, splits, open rows, scrolls, section heads and margins, read as they
+    stand (`shownParts`), the attributes resolved — its head the one change. Never rebuild the window's parts field by
+    field: an attribute left out falls back to a window's default (its section heads shown, its margins back).
+    `SearchPartsMenuTest.a_pop_up_dragged_into_a_window_keeps_everything_it_showed_but_gains_its_head`.
   - **A ▾ pop-up dragged by its head becomes its Search window's configurations window** (user rule 2026-11-15: *"I
     click on show the header for a pop-up window, but it doesn't show the usual header with the buttons to save,
     duplicate, resize… When the user does this, they can drag it somewhere. When a pop-up window gets the position of
@@ -993,7 +1001,11 @@ means.
     may add it back). `PopupRapidClickTest.the_info_bubble_moves_with_every_move_of_the_pointer_and_has_no_search_bar`.
     (The 2026-12-18 version re-placed it only where it no longer stuck to the pointer and gave it the drop-down's bar.)
     It is a hover pop-up ([MenuHoverTracker]), which moves away from the pointer rather than let it in; it goes once the pointer
-    has left its element and it; a press on its element never pins it. It never takes the keyboard
+    has left its element and it; a press on its element never pins it. **It is the one window that cannot be touched**
+    (docs/general/window_row.md, user 2026-12-20: *"The info bubble is the only window that can't be touched (in case it is too slow
+    to follow the mouse)"*; `Modifier.untouchable`): a press, release or wheel on it is taken before any of its rows hears
+    it — no pin, no row click, no menu (so no "Show the header"), no resize or drag — while the pointer's moves still
+    reach it and it follows them. It never takes the keyboard
     as it opens. Never anchor a bubble to its control. **A bubble whose element moves goes** (anomaly 2026-11-22: a
     list scrolled under a resting pointer carried a bubble up under it, the bubble took the pointer and stayed):
     `InfoHint` drops it, unpinned, when its element moves in its window or the wheel turns over it

@@ -8,6 +8,22 @@ Newest first within each section.
 
 ---
 
+### Section heads, "Show the search configuration", a caller's window attributes, an untouchable bubble — 2026-12-20
+
+`docs/general/window_row.md` § *window attributes*, § *caller*. A window's background menu gains one entry, "Hide / Show the
+section headers" (`SearchPart.SectionHeads`): the title, count and fold arrow of every section at once. A section
+folded while its head is hidden is opened by dragging its line (the right side's line stays draggable with both
+sections folded). It also gains "Show the search configuration", which opens the window's ▾ window pinned, the ▾
+standing unseen where the bar would be when there is no bar row. `SearchSplits` gains `sectionHeadsRemoved` and
+`marginsRemoved`, null when the caller said nothing: a pop-up window then hides its section heads and has no margins,
+every other window keeps both. They are kept in `WindowSections.hidden` as two flags each (said, value): a layout
+stored before reads "not said", and every flag before them is unchanged. A pop-up dragged by its head becomes a window
+showing exactly what it showed (`SearchSplits.detached`), its head the one change. The hover bubble can no longer be
+touched (`Modifier.untouchable`): a press, release or wheel on it reaches nothing, so it cannot be pinned; it still
+follows the pointer. `SearchPartsMenuTest`; `task-tree.md`, `popups.md`.
+
+No deploy of Supabase; the client apps need a rebuild.
+
 ### Drag in the calendar: a press, or P when it is ambiguous — 2026-12-20
 
 `docs/scheduler/calendar_requirements.md` § *drag in the calendar*. A block and a period box now move with a plain

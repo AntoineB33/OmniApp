@@ -240,7 +240,9 @@ class ParentsActionTest {
                 reveal("Hide the added elements")
                 assertTrue(texts().any { it == "Hide the added elements" }, "the background menu stays open: ${texts()}")
                 closeMenu()
-                assertTrue(texts().any { it.startsWith("Added elements") && it.endsWith("1") }, "the added elements hold the parent: ${texts()}")
+                // User 2026-12-20: a pop-up window shows no section heads by default — the parent is read in its added list:
+                // listed there as in the results.
+                assertEquals(2, texts().count { it == "New task 2" }, "the added elements hold the parent: ${texts()}")
                 if (reopen) {
                     // Anomaly 2026-11-15: *"when I click on list of parents it must open the default window for this
                     // element"* — its parts the default ones; user rule 2026-11-21: *"The 'added elements' list section of
@@ -251,15 +253,13 @@ class ParentsActionTest {
                     listOpenedOver = nodes().mapTo(HashSet()) { it.id }
                     click(find("list of parents"))
                     frames(6)
-                    // The main window's own list ("Clock") is the one "Added elements  ·  1" left on screen.
-                    assertEquals(1, texts().count { it == "Added elements  ·  1" }, "its added elements are not shown by default: ${texts()}")
+                    assertEquals(1, texts().count { it == "New task 2" }, "its added elements are not shown by default: ${texts()}")
                     rightClick(underTheRow())
                     reveal("Show the added elements")
                     click(find("Show the added elements"))
                     closeMenu()
                     frames(6)
-                    assertEquals(2, texts().count { it.startsWith("Added elements") && it.endsWith("1") }, "the same caller: its added parent kept: ${texts()}")
-                    assertTrue(texts().count { it.startsWith("Added elements") } >= 2, "its added elements shown: ${texts()}")
+                    assertEquals(2, texts().count { it == "New task 2" }, "the same caller: its added parent kept: ${texts()}")
                 }
             }
             if (header) {
