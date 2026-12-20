@@ -90,6 +90,9 @@ object ContextDomain {
 
     /** What a named drop-down's context id starts with, before its name ([DROP_DOWNS]). */
     const val DROP_DOWN_PREFIX: String = "drop-down:"
+
+    /** `calendar_requirements.md` § *drag in the calendar*: the name P, the list of what a press could drag, is drawn under. */
+    const val CALENDAR_DRAG_CHOICE: String = "calendar drag choice"
     const val MD_LINKS_MENU: String = "md links"
     private const val MD_LINKS_CONTEXT: String = DROP_DOWN_PREFIX + MD_LINKS_MENU
 
@@ -118,6 +121,7 @@ object ContextDomain {
             "AlertSoundDropdown" to "an alert's sound",
             "calendar blocks" to "the calendar blocks",
             "dragged blocks" to "the dragged blocks",
+            CALENDAR_DRAG_CHOICE to "what a press on the calendar could drag (P)",
             "CalendarElementsWindow" to "the calendar elements window",
             "HistoryDropdownField" to "a history field",
             "RecurrenceUnitDropdown" to "a recurrence's unit",
@@ -165,7 +169,7 @@ object ContextDomain {
     val CHECK_BOX_DROP_DOWNS: List<String> by lazy {
         listOf(
             "PeriodSelectorField", "AddedElementsConfigurationWindow", "picked timers", "picked chronos", "ShortcutWindowEditor",
-            "calendar blocks", "dragged blocks", "PageNavButton", "CalendarElementDisplay", "sort by", "TaskCategoryCell",
+            "calendar blocks", "dragged blocks", CALENDAR_DRAG_CHOICE, "PageNavButton", "CalendarElementDisplay", "sort by", "TaskCategoryCell",
             "AddedIn windows", "categories of the blocks",
         ) + listOf(
             SearchDomain.Setting.Types, SearchDomain.Setting.ExcludedElements, SearchDomain.Setting.IncludedElements,
@@ -303,7 +307,13 @@ object ContextDomain {
                 SearchContext(WINDOW_BAR, "default of the system tray (the window bar)", SearchDomain.OPTION_SEARCH.copy(pinned = emptyList())),
             ) +
             DROP_DOWNS.map { (name, what) ->
-                val config = if (name == MD_LINKS_MENU) SearchDomain.MD_LINK_SEARCH else SearchDomain.OPTION_SEARCH
+                val config = when (name) {
+                    MD_LINKS_MENU -> SearchDomain.MD_LINK_SEARCH
+                    // calendar_requirements.md § drag in the calendar: "The search configuration of P enables the display mode
+                    // “user drag on calendar option”, so each row has a check box and an arrow."
+                    CALENDAR_DRAG_CHOICE -> SearchDomain.OPTION_SEARCH.copy(userDragOnCalendarOption = true)
+                    else -> SearchDomain.OPTION_SEARCH
+                }
                 SearchContext(DROP_DOWN_PREFIX + name, "default of the drop-down of $what", config)
             } +
             SearchDomain.WINDOW_CONTEXTS.map { (id, title, config) -> SearchContext(id, title, config) } +

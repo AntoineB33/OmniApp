@@ -2424,7 +2424,10 @@ fun SearchWindow(
                                 // A picker's creation row makes the cell's new task at one click, as a task row picks.
                                 // User rule 2026-11-21: an option with a pop-up of its own shows it while hovered.
                                 is SearchDomain.ItemResult -> {
-                                val hoverPopup = options?.hoverPopup?.invoke(result.id)
+                                // calendar_requirements.md § drag in the calendar: P's rows wear their check box and their arrow
+                                // while its configuration has the display mode "user drag on calendar option" on.
+                                val dragRowsBare = options?.dragOnCalendar == true && !config.userDragOnCalendarOption
+                                val hoverPopup = options?.hoverPopup?.takeIf { !dragRowsBare }?.invoke(result.id)
                                 // User 2026-12-05: its pop-up has an id — the menu's, then the entry's ([HoverPopupRow.keptId]).
                                 val hoverId = if (hoverPopup == null) null else LocalArrowOwner.current?.let { "$it/" + (options.elementIds[result.id] ?: result.id) }
                                 WithHoverPopup(hoverPopup, hoverId) { Column(
@@ -2474,7 +2477,7 @@ fun SearchWindow(
                                             else if (addedList != null || SearchRowOpeners.doubleClickOpens(result.kind)) openers.open(state, result)
                                             else addKeys(listOf(resultKey(result)))
                                         },
-                                        checkBox = option?.checked?.takeIf { !selectAll && result.id != SearchDomain.CREATE_OPTION }?.let { result.id in it }
+                                        checkBox = option?.checked?.takeIf { !selectAll && !dragRowsBare && result.id != SearchDomain.CREATE_OPTION }?.let { result.id in it }
                                             // User 2026-12-16: "Check boxes" — checked while the row is an added element; pressed, added or taken out.
                                             ?: checkBoxKey(result)?.let { it in config.added },
                                         onCheckBox = if (option != null) null else checkBoxKey(result)?.let { key -> { toggleAdded(key) } },
@@ -3122,6 +3125,12 @@ class SearchOptions(
      * row ([ItemResultRow]'s `under`) — a window's part, its fields and buttons ([WindowRows]). Null: nothing under it.
      */
     val under: ((String) -> (@Composable () -> Unit)?)? = null,
+    /**
+     * `calendar_requirements.md` § *drag in the calendar*: these are the rows of P, what a press on the calendar could drag —
+     * their check boxes and arrows ([checked], [hoverPopup]) are drawn while the list's configuration has the display mode
+     * "user drag on calendar option" on ([SearchDomain.Config.userDragOnCalendarOption]).
+     */
+    val dragOnCalendar: Boolean = false,
 )
 
 internal fun SearchOptions.givenRows(): List<SearchDomain.ItemResult> =
@@ -3445,6 +3454,7 @@ internal fun OptionSearchMenu(
         disabled = options.disabled, onCreate = options.onCreate?.let(::holding), integers = options.integers,
         hoverPopup = options.hoverPopup, listName = name, separators = options.separators, elementIds = options.elementIds,
         asGiven = givenNow, trailing = options.trailing, problem = options.problem, rowKinds = options.rowKinds, under = options.under,
+        dragOnCalendar = options.dragOnCalendar,
     )
     // Anomaly 2026-11-21 (*"The right-click doesn't work..."*): the ONE registration of this menu with the host that closes
     // menus on a press outside them. A caller registering the same menu again was closed by this one opening — the host

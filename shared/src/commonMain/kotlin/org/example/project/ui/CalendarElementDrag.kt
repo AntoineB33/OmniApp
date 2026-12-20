@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import org.example.project.scheduler.state.CalendarEdge
 import org.example.project.scheduler.domain.PeriodKinds
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.SearchDomain
@@ -120,15 +121,40 @@ class CalendarElementDrag {
 
     private var anchorMillis: Long = 0L
 
+    /**
+     * `calendar_requirements.md` § *drag in the calendar*: **the edge each held block is dragged by**, by
+     * [calendarDragKey] — absent: the whole block. Set by the press that began the drag ([begin]).
+     */
+    private var edges: Map<String, CalendarEdge> = emptyMap()
+
+    /** The held blocks whose moved bounds stick to a bound of another block they come near ([DragEditOptions.stick]). */
+    private var sticks: Set<String> = emptySet()
+
+    /** How near a bound that sticks must come to another to land on it. */
+    private var stickMillis: Long = 0L
+
     /** Every block the elements [targets] have on the columns on screen — what the action's field lists. */
     fun blocksOf(targets: SearchDomain.CalendarDragTargets): List<PlacedRecord> =
         calendarDragBlocks(columns.values.flatMap { it.records() }, targets, atMillis = null)
 
-    /** The press: hold [held], chosen at [atMillis] — the instant the pointer stands for. False where there is none. */
-    fun begin(held: List<PlacedRecord>, atMillis: Long): Boolean {
+    /**
+     * The press: hold [held], chosen at [atMillis] — the instant the pointer stands for. False where there is none.
+     * [edges]: the edge a held block is dragged by, by [calendarDragKey] (absent: the whole block); [sticks]: those whose
+     * moved bounds stick to another block's within [stickMillis].
+     */
+    fun begin(
+        held: List<PlacedRecord>,
+        atMillis: Long,
+        edges: Map<String, CalendarEdge> = emptyMap(),
+        sticks: Set<String> = emptySet(),
+        stickMillis: Long = 0L,
+    ): Boolean {
         held.forEach(::forget)
         anchorMillis = atMillis
         deltaMillis = 0L
+        this.edges = edges
+        this.sticks = sticks
+        this.stickMillis = stickMillis
         blocks = held
         return held.isNotEmpty()
     }
@@ -147,11 +173,32 @@ class CalendarElementDrag {
     fun targets(): List<Pair<PlacedRecord, TaskTimeRange>> {
         val delta = deltaMillis
         if (delta == 0L) return emptyList()
-        val breaks = columns.values.flatMap { it.records() }.filter { it.screenBreak }
+        val drawn = columns.values.flatMap { it.records() }
+        val breaks = drawn.filter { it.screenBreak }
+        val heldKeys = blocks.mapTo(HashSet()) { calendarBlockKey(it) }
+        // What a bound that sticks may land on: the bounds of every other block drawn ([stickOffset]).
+        val others: List<Long> by lazy {
+            drawn.filter { calendarBlockKey(it) !in heldKeys && it.layer == null }.flatMap { listOf(it.fullStartMillis, it.fullEndMillis) }
+        }
         return blocks.mapNotNull { block ->
             val kind = calendarPeriodKindOf(block)
-            // A task panel keeps its length across the breaks that refuse it, as under the column's own gesture.
-            val moved = draggedBlockBounds(block, edge = null, delta, armed = false, others = emptyList(), refusingBreaks(block, breaks, refuses))
+            val key = calendarDragKey(block)
+            val edge = edges[key]
+            fun bounds(d: Long): TaskTimeRange =
+                // A task panel keeps its length across the breaks that refuse it, as under the column's own gesture; an
+                // edge is where the hand puts it (Overlap-Mode free: the release is the one to settle what it covers).
+                if (edge == null) draggedBlockBounds(block, edge = null, d, armed = false, others = emptyList(), refusingBreaks(block, breaks, refuses))
+                else draggedBlockBounds(block, edge, d, armed = true, others = emptyList())
+            var moved = bounds(delta)
+            if (key in sticks && stickMillis > 0L) {
+                val ends = when (edge) {
+                    CalendarEdge.Start -> listOf(moved.startEpochMillis)
+                    CalendarEdge.End -> listOf(moved.endEpochMillis)
+                    null -> listOf(moved.startEpochMillis, moved.endEpochMillis)
+                }
+                val off = stickOffset(ends, others, stickMillis)
+                if (off != 0L) moved = bounds(delta + off)
+            }
             val at = if (kind == null) moved else atLine(kind, moved)
             at?.let { block to it }
         }.onEach { (block, at) -> sweep(block, at) }
@@ -168,6 +215,8 @@ class CalendarElementDrag {
             commitBounds(block, at.startEpochMillis, at.endEpochMillis, !isTaskPanelRecord(block))
         }
         held.forEach(::forget)
+        edges = emptyMap()
+        sticks = emptySet()
     }
 
     /** The press ended without a release (the gesture was cancelled): nothing moves. */
@@ -175,6 +224,8 @@ class CalendarElementDrag {
         blocks.forEach(::forget)
         blocks = emptyList()
         deltaMillis = 0L
+        edges = emptyMap()
+        sticks = emptySet()
     }
 }
 

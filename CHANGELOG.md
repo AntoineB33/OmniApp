@@ -8,6 +8,20 @@ Newest first within each section.
 
 ---
 
+### Drag in the calendar: a press, or P when it is ambiguous — 2026-12-20
+
+`docs/scheduler/calendar_requirements.md` § *drag in the calendar*. A block and a period box now move with a plain
+press-and-drag. This replaces the 2026-10-02 double click whose second press was held. The day column's press arbiter
+lists the edits a press could mean (top, bottom, left, right, block) and drags at once when there is one, or one bound
+among blocks. Otherwise it opens P (`CalendarDragChoiceMenu`), a Search window with check boxes and arrows from the new
+display mode "User drag on calendar option" (`Config.userDragOnCalendarOption`, persisted with the configuration,
+absent = off). The two sides of one boundary are checked together. The next press on the calendar drags what is
+checked: through `CalendarElementDrag` (edges, sticking) and through the weights for sides. The arrow can make a block
+drag move only a part of it (`PlacedRecord.movedPart`, laid by `calendarMoveOf` as `DragBlock`), or stick to bounds
+nearby. Screen-break bands, rings and tags are not in the arbiter. `CalendarDragChoiceTest`; `calendar.md`.
+
+No deploy of Supabase; the client apps need a rebuild.
+
 ### User edit errors: one funnel for a refused change — 2026-12-20
 
 `docs/general/window_row.md` § *user edit errors*. Inventory of the edits the reducer refuses: a cross-list move into a

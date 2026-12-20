@@ -6569,6 +6569,35 @@ internal fun calendarMoveOf(
                     ),
                 )
             }
+        // `docs/scheduler/calendar_requirements.md` § drag in the calendar: a PART of an interval moved alone — "x -> no A"
+        // where the part was and on what it swept, and the part laid where it is released, as a block of its own (the rest
+        // of the interval stays where it is: the x laid over the part takes it there, being newer).
+        block.movedPart -> {
+            val part = listOf(org.example.project.scheduler.model.TaskTimeRange(block.fullStartMillis, block.fullEndMillis))
+            val periodKind = org.example.project.ui.calendarPeriodKindOf(block)
+            when {
+                periodKind != null ->
+                    CalendarMove.Dispatch(SchedulerIntent.DragBlock(SchedulerIntent.AddRestrictivePeriod(periodKind, newStart, newEnd), swept.ifEmpty { part }))
+                block.taskId != null ->
+                    CalendarMove.Dispatch(
+                        SchedulerIntent.DragBlock(
+                            SchedulerIntent.PinRecordAsPanel(
+                                recordTaskId = block.taskId,
+                                recordStartEpochMillis = block.fullStartMillis,
+                                recordEndEpochMillis = block.fullEndMillis,
+                                taskId = block.taskId,
+                                title = block.title,
+                                startEpochMillis = newStart,
+                                endEpochMillis = newEnd,
+                                pins = SchedulerDomain.pinsAfterHandPlacement(block.pins),
+                                allowOverlap = allowOverlap,
+                            ),
+                            swept.ifEmpty { part },
+                        ),
+                    )
+                else -> null
+            }
+        }
         // `docs/scheduler/calendar_requirements.md`: a break dragged — behind the line or ahead of it — is removed where
         // it no longer is ("x -> no <break>") and placed where it is released: the user's period of the break's kind,
         // synced as any edit, which the break machine reads as that break (`DynamicPeriods.Spec.placed`).

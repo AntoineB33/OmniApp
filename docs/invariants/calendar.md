@@ -689,12 +689,34 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   `CalendarBlock` and the preview overlay). The overlay had its own copy of the drawing, left behind at the
   30 % wash when task colours became opaque — so a dragged panel turned pale, lost its outline and read as a
   ghost of itself. The dragged block is drawn with the blue outline the release gives it.
-- **A BLOCK OR A PERIOD BOX IS MOVED ONLY BY A DOUBLE CLICK WHOSE SECOND PRESS IS HELD AND DRAGGED**
-  (2026-10-02, the rule a ring already followed): a plain press-and-drag moves nothing, so nothing is moved
-  by a click that slipped. A second press released without a drag still opens the block's editor. The slop
-  only decides *whether* it is a drag — the travel is counted from the first pixel, so there is no radius in
-  which the block lags the pointer. A **resize** starts at the first press: the grab strip and its cursor
-  already make it deliberate. (Phone: unchanged — the menu's "move".)
+- **A BLOCK OR A PERIOD BOX IS MOVED BY A PRESS HELD AND DRAGGED** (`calendar_requirements.md` § *drag in the
+  calendar*, user 2026-12-20: *"they can left-click the block and drag it while keeping the mouse click pressed"*).
+  It replaces the double click whose second press was held (2026-10-02, an agent rule). A second press released
+  without a drag still opens the block's editor. The slop only decides *whether* it is a drag — the travel is
+  counted from the first pixel. A **resize** starts at the first press on a grab strip. Rings and reminder tags keep
+  the double click (they are instants, not intervals). (Phone: unchanged — the menu's "move".)
+- **A PRESS FIRST ASKS WHAT IT COULD TAKE HOLD OF; AN AMBIGUITY OPENS P AND DRAGS NOTHING** (same section). The
+  day column's press arbiter (`CalendarUi`, on the Initial pass, before any block's gesture) lists every edit at the
+  press: the top or bottom of an interval (its grab strip), its left or right side (a `WeightHandle` half), the whole
+  block (`calendarDragTargets`, `dragEditsAt`, pure in `CalendarDragChoice.kt`). The exact ones are put together
+  where one cannot go without another (`withImplied`: the two sides of one boundary, whose weights add up to the
+  pair's). One set means no ambiguity. *"One single bound drag and some block drags"* means the bound, at once.
+  Anything else opens **P** (`CalendarDragChoiceMenu`), a Search window under the drop-down context
+  `ContextDomain.CALENDAR_DRAG_CHOICE`, whose default has **"User drag on calendar option"** on
+  (`Config.userDragOnCalendarOption`). With it on, each row has its check box and its arrow. Its rows are intervals
+  of elements and bounds of intervals (`dragChoiceRows`). A group with several edits expands into them by its own
+  control. Groups and edits are sorted likeliest first (`dragEditOrder`: a bound before a block, then nearer, then
+  the smaller block). Below them is the group *"if the press had been a little elsewhere"*, the edits within
+  `dragNearPx` of the press, in the same tree. The arrow's pop-up says more about the row's edits (`DragEditOptions`):
+  stick to the bounds nearby, or move only a part of the interval. The next press on the calendar closes P and drags
+  what is checked while the button is held. A press outside P closes it too, and the calendar press that closed it
+  still counts (`DRAG_CHOICE_CLOSE_GRACE_MILLIS`). That drag is the Search window's held drag (`CalendarElementDrag`,
+  now with an edge per held block, and sticking). A side is dragged by the weights, as its handle does. A part goes
+  out as `PlacedRecord.movedPart`: `calendarMoveOf` lays "x -> no A" over it and the part as a block of its own
+  (`DragBlock` of `PinRecordAsPanel` / `AddRestrictivePeriod`). When the thing the hit test would give the press is
+  the thing chosen, its own gesture takes it (a task panel's, a side's, the only thing there). Otherwise the arbiter
+  drags it itself: a period's bound under a task panel. Not considered: rings, reminder tags and screen-break bands,
+  whose presses stay their own. `CalendarDragChoiceTest`.
 - **A RIGHT-CLICK DURING A BLOCK DRAG SUSPENDS IT** (`HeldBlockDrag`, hoisted to the column): the block's
   gesture ends without committing and without clearing `dragPreview`, and the column — which sees the same
   event next — opens a menu of two rows. "cancel" drops the preview; "resume drag" hands the block back to

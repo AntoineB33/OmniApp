@@ -450,6 +450,12 @@ data class PlacedRecord(
     val startFollowsLine: Boolean = false,
     /** ADR 0009: [endHour] follows the now-line on this day. See [startFollowsLine]. */
     val endFollowsLine: Boolean = false,
+    /**
+     * `calendar_requirements.md` § *drag in the calendar* (the arrow's *"only move a part of it"*): this record is a PART
+     * of the interval it was cut from ([fullStartMillis]–[fullEndMillis] being the part), held to be moved alone — its
+     * release leaves "x -> no A" where the part was and places the part as a block of its own ([calendarMoveOf]).
+     */
+    val movedPart: Boolean = false,
 )
 
 /**
@@ -6799,6 +6805,11 @@ private fun DayColumn(
         }
     }
     val currentReminderPlacements by rememberUpdatedState(reminderPlacements)
+    // `calendar_requirements.md` § drag in the calendar: what the press arbiter below reads, live like the rest.
+    val currentDrawnPeriods by rememberUpdatedState(drawnPeriods)
+    val currentSleepSegments by rememberUpdatedState(sleepSegments)
+    // P, open on the press that was ambiguous — held until the next press on the calendar drags what it checked.
+    var dragChoice by remember { mutableStateOf<DragChoiceState?>(null) }
 
     // PRD §8: the period box currently held, if any — see [PeriodSegmentGesture]. It is hoisted to the column
     // because the box is drawn in two halves that must move together: the invisible gesture under the panels
@@ -7103,6 +7114,122 @@ private fun DayColumn(
                         } else {
                             heldDrag = carried
                             dragPreview = BlockDragPreview(key, bounds, shareWidth = overlaps)
+                        }
+                    }
+                }
+            }
+            // `docs/scheduler/calendar_requirements.md` § drag in the calendar (user 2026-12-20): **the press arbiter.**
+            // A press asks what it could take hold of here — every bound and block under it ([dragEditsAt]) — before any
+            // block's own gesture does, on the INITIAL pass. One thing (or one bound among blocks): it is dragged, and
+            // where the block that would win the hit test is not that thing (a period's bound under a task panel), it is
+            // dragged from here, consumed. An ambiguity: nothing is dragged, P opens ([CalendarDragChoiceMenu]). With P
+            // open, the next press closes it and drags what it checked, as long as the button is held.
+            .pointerInput(day) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type != PointerEventType.Press) continue
+                        val change = event.changes.firstOrNull() ?: continue
+                        if (change.type == PointerType.Touch || elementDrag.instantPick != null || heldDrag != null) continue
+                        if (elementDrag.blocks.isNotEmpty() || periodDrag != null || dragPreview != null) continue
+                        if (event.buttons.isSecondaryPressed) continue
+                        val pos = change.position
+                        val pending = dragChoice
+                        val nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
+                        val edits: List<DragEdit>
+                        val options: Map<String, DragEditOptions>
+                        if (pending != null && (pending.open || nowMs - pending.closedAtMillis in 0..DRAG_CHOICE_CLOSE_GRACE_MILLIS)) {
+                            // *"When the user clicks on the calendar, P disappears and the selected bounds or element
+                            // intervals are dragged by the mouse if the user keeps pressing on the mouse click."*
+                            dragChoice = null
+                            edits = pending.all.filter { it.id in pending.checked }
+                            options = pending.options
+                            if (edits.isEmpty()) continue
+                        } else {
+                            dragChoice = null
+                            if (change.isConsumed) continue
+                            val hourPx = currentHourHeightPx
+                            val widthPx = currentColumnCoords.value?.size?.width?.toFloat() ?: continue
+                            // A ring or a reminder tag is reached at its own instant: its press is its own.
+                            val onMarker =
+                                currentReminderPlacements.any { (_, y) -> with(density) { y.toPx() }.let { pos.y in it..it + currentReminderHeightPx } } ||
+                                    currentAlarmPlacements.any { (_, y) -> with(density) { y.toPx() }.let { pos.y in it..it + currentRingHeightPx } } ||
+                                    currentBreakMarkers.any { pos.y in it.startHour * hourPx..maxOf(it.endHour * hourPx, it.startHour * hourPx + with(density) { SCREEN_BREAK_MIN_HEIGHT.toPx() }) }
+                            if (onMarker) continue
+                            val (targets, sides) = calendarDragTargets(
+                                currentRecords, currentDrawnPeriods, currentSleepSegments, currentBreakMarkers, currentRefuses,
+                                hourPx, widthPx, with(density) { RESIZE_EDGE_DP.toPx() }, with(density) { WEIGHT_HANDLE_WIDTH.toPx() } / 2f,
+                            )
+                            val found = dragEditsAt(pos.x, pos.y, targets, sides, dragNearPx(density.density))
+                            when (val choice = chooseDrag(found)) {
+                                DragChoice.None -> continue
+                                is DragChoice.Immediate -> {
+                                    // The thing the hit test gives the press anyway takes it by its own gesture (the
+                                    // double-click to its editor included): a task panel's, a side's, or the only thing here.
+                                    val chosen = choice.edits.first().target
+                                    val natural = chosen.taskPanel || choice.edits.any { it.side != null } ||
+                                        found.none { it.exact && it.target.key != chosen.key }
+                                    if (natural) continue
+                                    edits = choice.edits
+                                    options = emptyMap()
+                                }
+                                is DragChoice.Ambiguous -> {
+                                    // *"…a pop-up window P opens … and the drag is not happening."*
+                                    event.changes.forEach { it.consume() }
+                                    dragChoice = DragChoiceState(choice.exact, choice.near, pos)
+                                    do {
+                                        val e = awaitPointerEvent(PointerEventPass.Initial)
+                                        e.changes.forEach { it.consume() }
+                                    } while (e.changes.any { it.pressed })
+                                    continue
+                                }
+                            }
+                        }
+                        event.changes.forEach { it.consume() }
+                        // The held edits follow the pointer: the vertical ones through the one held drag
+                        // ([CalendarElementDrag], drawn by `App` as their release would leave the calendar), a side between
+                        // two panels sharing the width by the weights, as its handle does.
+                        val (held, edges, sticks) = dragHeldOf(edits, options)
+                        val sideHandles = edits.mapNotNull { it.side }.distinctBy { it.key }
+                        val hourPx = currentHourHeightPx
+                        val stickMillis = if (hourPx > 0f) ((with(density) { DRAG_STICK_DP.toPx() } / hourPx) * 3_600_000f).toLong() else 0L
+                        elementDrag.begin(held, exactMillisAt(pos.y), edges, sticks, stickMillis)
+                        val widthPx = currentColumnCoords.value?.size?.width?.toFloat() ?: 0f
+                        onLockScroll(true)
+                        var released = false
+                        try {
+                            while (true) {
+                                val e = awaitPointerEvent(PointerEventPass.Initial)
+                                e.changes.forEach { it.consume() }
+                                val c = e.changes.firstOrNull { it.id == change.id } ?: e.changes.firstOrNull() ?: break
+                                if (e.buttons.isSecondaryPressed) break
+                                currentColumnCoords.value?.takeIf { it.isAttached }?.let { elementDrag.moveTo(it.localToWindow(c.position)) }
+                                if (sideHandles.isNotEmpty() && widthPx > 0f) {
+                                    weightDrag = buildMap {
+                                        sideHandles.forEach { s ->
+                                            val handle = s.handle
+                                            val fraction = handle.boundaryFraction + (c.position.x - pos.x) / widthPx
+                                            val eps = handle.pairWeight * 0.05
+                                            val wLeft = (fraction * handle.totalWeight - handle.leftSumWeight).coerceIn(eps, handle.pairWeight - eps)
+                                            handle.leftIds.forEach { put(it, wLeft) }
+                                            handle.rightIds.forEach { put(it, handle.pairWeight - wLeft) }
+                                        }
+                                    }
+                                }
+                                if (!c.pressed) {
+                                    released = true
+                                    break
+                                }
+                            }
+                        } finally {
+                            onLockScroll(false)
+                            if (released) {
+                                elementDrag.release()
+                                weightDrag?.let(onAdjustWeights)
+                            } else {
+                                elementDrag.cancel()
+                            }
+                            weightDrag = null
                         }
                     }
                 }
@@ -7449,6 +7576,19 @@ private fun DayColumn(
             ),
             offset = heldMenuAt?.let { with(density) { DpOffset(it.x.toDp(), it.y.toDp()) } } ?: DpOffset.Zero,
             atPointer = true,
+        )
+        // `calendar_requirements.md` § drag in the calendar: P, at the press that was ambiguous. Closed by a press outside
+        // it; the press arbiter above still reads what it checked if that press is on the calendar.
+        val choice = dragChoice
+        CalendarDragChoiceMenu(
+            choice, tz,
+            offset = choice?.at?.let { with(density) { DpOffset(it.x.toDp(), it.y.toDp()) } } ?: DpOffset.Zero,
+            onDismiss = {
+                choice?.let {
+                    it.open = false
+                    it.closedAtMillis = kotlin.time.Clock.System.now().toEpochMilliseconds()
+                }
+            },
         )
         // PRD §8: **the period boxes' GESTURE, emitted UNDER the panels** — the other half of the drawing
         // further down, which is emitted OVER them.
@@ -8356,6 +8496,51 @@ private fun NotificationChip(title: String, modifier: Modifier = Modifier) {
  */
 private val SCREEN_BREAK_MIN_HEIGHT = 2.dp
 
+/** How near a bound that sticks ([DragEditOptions.stick]) must come to another to land on it. */
+private val DRAG_STICK_DP = 8.dp
+
+/** P closed by the very press that is on the calendar: that press still drags what P checked, if it comes this soon. */
+private const val DRAG_CHOICE_CLOSE_GRACE_MILLIS = 600L
+
+/**
+ * `calendar_requirements.md` § *drag in the calendar*: **what a day column draws that the hand can hold, in its pixels** —
+ * every task panel by its slices (the break holes included, as drawn), every period box, the Sleep band; and the sides
+ * between panels sharing the width ([weightHandles]). Read at a press only: never on a per-frame path.
+ */
+internal fun calendarDragTargets(
+    blocks: List<PlacedRecord>,
+    periods: List<PeriodSegment>,
+    sleep: List<PeriodSegment>,
+    breaks: List<PlacedRecord>,
+    refuses: (TaskId?, String) -> Boolean,
+    hourPx: Float,
+    widthPx: Float,
+    edgePx: Float,
+    handleHalfPx: Float,
+): Pair<List<DragTarget>, List<DragSide>> {
+    val layout = layoutWithBreakHoles(overlapLayout(blocks), blocks, breaks, refuses)
+    fun cap(heightPx: Float) = minOf(edgePx, heightPx / 3f)
+    val targets = ArrayList<DragTarget>()
+    for (r in blocks) {
+        if (r.entryIds.isEmpty() && r.entryId == null && r.taskId == null) continue
+        val slices = layout[calendarBlockKey(r)] ?: listOf(PanelSlice(r.startHour, r.endHour, 0f, 1f))
+        val rects = slices.map { DragRect(it.xFraction * widthPx, it.topHour * hourPx, (it.xFraction + it.widthFraction) * widthPx, it.bottomHour * hourPx) }
+        if (rects.isEmpty()) continue
+        targets += DragTarget(calendarDragKey(r), listOf(r), rects, cap(rects.first().bottom - rects.first().top).coerceAtMost(cap(rects.last().bottom - rects.last().top)), taskPanel = true)
+    }
+    for (segment in periods + sleep) {
+        val rect = DragRect(0f, segment.startHour * hourPx, widthPx, segment.endHour * hourPx)
+        targets += DragTarget(calendarDragKey(segment.records.first()), segment.records, listOf(rect), cap(rect.bottom - rect.top), taskPanel = false)
+    }
+    val byIds = blocks.associateBy { it.entryIds }
+    val sides = weightHandles(blocks).mapNotNull { h ->
+        val left = byIds[h.leftIds] ?: return@mapNotNull null
+        val right = byIds[h.rightIds] ?: return@mapNotNull null
+        DragSide(h, calendarDragKey(left), calendarDragKey(right), h.boundaryFraction * widthPx, handleHalfPx, h.topHour * hourPx, h.bottomHour * hourPx)
+    }
+    return targets to sides
+}
+
 /**
  * PRD §8 extend/shorten: how deep the grab strip on a panel's true top/bottom edge is — where the pointer
  * takes the vertical-resize shape and a press starts a resize instead of a move.
@@ -8552,7 +8737,7 @@ private fun ScreenBreakBand(
     lineDriftHours: () -> Double = { 0.0 },
     /**
      * User rule 2026-10-07 (*"Any block can be dragged"*): the band is held the way a period box is — [held] is the
-     * box it is to the one gesture ([periodBoxGesture]: a double click whose second press is held and dragged), [drag]
+     * box it is to the one gesture ([periodBoxGesture]: a press held and dragged), [drag]
      * the box the column holds. A break lasts as long as its name implies, so it has no resize strip. [movable] is
      * asked at the press — never read in composition, or every past column would recompose with the line.
      */
@@ -9472,9 +9657,9 @@ internal fun alarmBubbleSection(marker: PlacedRecord, tz: TimeZone): CalendarBub
 /**
  * PRD §8 calendar block — one interactive component for EVERY period (task record, scheduled "to do
  * now", or manual entry), drawn identically (same colour) with the same behaviour:
- *  - DOUBLE click, the second press held and dragged → move; committed once, on release, via
- *    [onCommitBounds]. A plain press-and-drag moves nothing (user rule 2026-10-02), so a block is never moved
- *    by a click that slipped.
+ *  - Press and drag → move (calendar_requirements.md § drag in the calendar, user 2026-12-20); committed once, on
+ *    release, via [onCommitBounds]. Where the press is ambiguous the day column opens P instead ([chooseDrag]).
+ *    A second press released without a drag opens the editor.
  *  - Grab the top/bottom edge and drag → resize that edge, also committed via [onCommitBounds].
  *  - Double-click (no drag) → open its editor via [onEditChoice], the same funnel the menu's chooser uses:
  *    the block is run through [calendarEditChoices] so the double-click and the chooser row can never open
@@ -9698,11 +9883,11 @@ private fun CalendarBlock(
                             onResizingEdge(edge?.let(::panelResizeEdgeOf))
                             down.consume()
 
-                            // User rule 2026-10-02: a block is MOVED only by a double click whose second press
-                            // is kept down and dragged — a plain press-and-drag moves nothing. A resize has its
-                            // own grab strip and its own cursor, so the first press on it is already deliberate.
                             val secondPress = downUptime - lastTapUptime <= doubleTapWindowMs
-                            val mayDrag = edge != null || secondPress
+                            // calendar_requirements.md § drag in the calendar (user 2026-12-20): *"they can left-click the block and drag it while
+                            // keeping the mouse click pressed"* — a plain press-and-drag moves it (the double click it needed is gone); a second
+                            // press released without a drag still opens its editor.
+                            val mayDrag = true
                             var started = false
                             var traveled = 0f
                             // A right-click suspended the drag: the column holds it now ([onHoldDrag]).
@@ -9962,8 +10147,8 @@ private fun PeriodSegmentMarking(
 
 /**
  * PRD §8, user rule 2026-10-07 (*"Any block can be dragged"*): **the ONE gesture that moves or resizes a period-like
- * block** — a period's box, the Sleep band, a screen break's band. A move is a double click whose second press is held
- * and dragged; a resize starts at the first press on a grab strip, where the block is [resizable]. The held block is
+ * block** — a period's box, the Sleep band, a screen break's band. A move is a press held and dragged
+ * (`calendar_requirements.md`, 2026-12-20); a resize starts at the first press on a grab strip, where the block is [resizable]. The held block is
  * reported through [onDragChange] (the column draws it where the hand has it, cut where the line leaves it, the
  * blocks it refuses retracted under it) and the release goes through [onCommitBounds], the blocks' one funnel.
  * Everything it reads is read live — the gesture outlives a zoom — and [enabled] is asked at each press.
@@ -10006,10 +10191,11 @@ private fun Modifier.periodBoxGesture(
             }
             onResizingEdge(edge?.let(::panelResizeEdgeOf))
             down.consume()
-            // User rule 2026-10-02: a box is MOVED only by a double click whose second press is held
-            // and dragged; a resize on its grab strip starts at the first press.
             val secondPress = down.uptimeMillis - lastTapUptime <= doubleTapWindowMs
-            val mayDrag = edge != null || secondPress
+            // calendar_requirements.md § drag in the calendar (user 2026-12-20): *"they can left-click the block and drag it while
+            // keeping the mouse click pressed"* — a plain press-and-drag moves it (the double click it needed is gone); a second
+            // press released without a drag still opens its editor.
+            val mayDrag = true
             var travelled = 0f
             var distance = 0f
             var started = false

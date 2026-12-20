@@ -234,6 +234,8 @@ private fun SettingControl(
             CompactSwitch(checked = config.addedListMode, onCheckedChange = { onChange(config.copy(addedListMode = it)) })
         SearchDomain.Setting.Entries ->
             EntriesEditor(config.entries) { onChange(config.copy(entries = it)) }
+        SearchDomain.Setting.UserDragOnCalendarOption ->
+            CompactSwitch(checked = config.userDragOnCalendarOption, onCheckedChange = { onChange(config.copy(userDragOnCalendarOption = it)) })
         SearchDomain.Setting.RightClickChecksAlone ->
             CompactSwitch(checked = config.rightClickChecksAlone, onCheckedChange = { onChange(config.copy(rightClickChecksAlone = it)) })
         // User rule 2026-11-27: the size a window of the context opens at.
@@ -1130,7 +1132,7 @@ private fun BoxBoundField(millis: Long?, onChange: (Long?) -> Unit, onPick: (() 
  * not parse leaves the position where it was (and shows the error state).
  */
 @Composable
-private fun CalendarInstantField(millis: Long?, onChange: (Long) -> Unit) {
+internal fun CalendarInstantField(millis: Long?, onChange: (Long) -> Unit) {
     val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
     fun format(at: Long): String {
         val t = kotlin.time.Instant.fromEpochMilliseconds(at).toLocalDateTime(tz)

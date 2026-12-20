@@ -1616,6 +1616,13 @@ object SearchDomain {
          */
         val rightClickChecksAlone: Boolean = false,
         /**
+         * `docs/scheduler/calendar_requirements.md` § *drag in the calendar* (user 2026-12-20, [Setting.UserDragOnCalendarOption]):
+         * *"The search configuration of P enables the display mode 'user drag on calendar option', so each row has a check
+         * box and an arrow."* — the display mode of the list of what a press on the calendar could drag: each row wears the
+         * box that checks it and the arrow whose pop-up says more about it. On in P's own context ([ContextDomain]).
+         */
+        val userDragOnCalendarOption: Boolean = false,
+        /**
          * User 2026-12-01 (*"the second row of the list … must have a text on the left side saying 'hello world'"*), a
          * search configuration ([Setting.RowText]): **a text drawn at the left of one row of the list**, by its place.
          * Null: none.
@@ -1865,6 +1872,7 @@ object SearchDomain {
                     buttonFollowsExpansion = buttonFollowsExpansion,
                     separators = separators,
                     rightClickChecksAlone = rightClickChecksAlone,
+                    userDragOnCalendarOption = userDragOnCalendarOption,
                     rowTextAt = rowText?.row,
                     rowText = rowText?.text,
                     sizeWidthDp = size?.widthDp,
@@ -2083,6 +2091,8 @@ object SearchDomain {
                     buttonFollowsExpansion = stored.buttonFollowsExpansion,
                     separators = stored.separators,
                     rightClickChecksAlone = stored.rightClickChecksAlone,
+                    // New 2026-12-20: absent from an older build's = off.
+                    userDragOnCalendarOption = stored.userDragOnCalendarOption,
                     // New 2026-12-01: absent from an older build's = no text; a place under 1 or a blank text is none.
                     rowText = stored.rowText?.takeIf { it.isNotBlank() }?.let { text -> stored.rowTextAt?.takeIf { it >= 1 }?.let { RowText(it, text) } },
                     // New 2026-12-09: absent from an older build's = the bar's row alone; each key once.
@@ -3413,6 +3423,8 @@ object SearchDomain {
         Separators(null, "Separators between groups"),
         /** User rule 2026-11-27: a right-click checks a row alone ([Config.rightClickChecksAlone]). */
         RightClickChecksAlone(null, "Right-click checks it alone"),
+        /** User 2026-12-20: the calendar's drag choice — a check box and an arrow on each row ([Config.userDragOnCalendarOption]). */
+        UserDragOnCalendarOption(null, "User drag on calendar option"),
         /** User rule 2026-11-27: the size a window of the context opens at ([Config.size], [WindowSize]). */
         Size(null, "Size"),
         /** User rule 2026-11-25: the entries a menu lists, in order ([Config.entries]). */
@@ -3540,7 +3552,7 @@ object SearchDomain {
                 setting == Setting.NavigationTree -> SettingRole.Children
             setting == Setting.DropButtons || setting == Setting.CompletionList || setting == Setting.MenuCustomizing ||
                 setting == Setting.ButtonFollowsExpansion || setting == Setting.RowLayout || setting == Setting.Separators || setting == Setting.Entries ||
-                setting == Setting.RightClickChecksAlone || setting == Setting.Size || setting == Setting.AddedListMode || setting == Setting.ClickAdds ||
+                setting == Setting.RightClickChecksAlone || setting == Setting.UserDragOnCalendarOption || setting == Setting.Size || setting == Setting.AddedListMode || setting == Setting.ClickAdds ||
                 setting == Setting.RowText || setting == Setting.PinnedRows || setting == Setting.PinWhen ||
                 setting == Setting.BarInEditMode || setting == Setting.CheckBoxes -> SettingRole.Display
             setting == Setting.ResetSearch -> null
@@ -3634,6 +3646,7 @@ object SearchDomain {
             Setting.ButtonFollowsExpansion.takeIf { config.buttonFollowsExpansion },
             Setting.Separators.takeIf { config.separators },
             Setting.RightClickChecksAlone.takeIf { config.rightClickChecksAlone },
+            Setting.UserDragOnCalendarOption.takeIf { config.userDragOnCalendarOption },
             Setting.Size.takeIf { config.size != null },
             Setting.Entries.takeIf { config.entries.isNotEmpty() },
             Setting.RowLayout.takeIf { config.rowLayout.isNotEmpty() },
@@ -4058,7 +4071,7 @@ object SearchDomain {
                 Setting.GroupByAddedElements, Setting.PinWhen, Setting.BarInEditMode, Setting.CheckBoxes, Setting.Separators,
                 node(
                     "display/interaction", "Interaction & menus", "What a press, a right-click or a drag does on a row, and what a menu lists.",
-                    Setting.ClickAdds, Setting.AddedListMode, Setting.MenuCustomizing, Setting.DropButtons, Setting.RightClickChecksAlone, Setting.ButtonFollowsExpansion, Setting.Entries, Setting.CompletionList,
+                    Setting.ClickAdds, Setting.AddedListMode, Setting.MenuCustomizing, Setting.DropButtons, Setting.RightClickChecksAlone, Setting.UserDragOnCalendarOption, Setting.ButtonFollowsExpansion, Setting.Entries, Setting.CompletionList,
                 ),
             ),
             node(
@@ -4544,6 +4557,10 @@ object SearchDomain {
             Setting.Entries ->
                 "The entries the menu lists, by name, in this order: one the menu has and this does not name is not listed. " +
                     "Empty: every entry the menu has, in its own order."
+            Setting.UserDragOnCalendarOption ->
+                "In the list of what a press on the calendar could drag: each row has a check box, checking what follows the " +
+                    "pointer at the next press on the calendar, and an arrow whose pop-up says more (only a part of the interval, " +
+                    "sticking to the bounds nearby)."
             Setting.RightClickChecksAlone ->
                 "In a list with check boxes, a right-click on a row checks it and unchecks every other one; " +
                     "Shift + right-click opens the row's menu. Off: the right-click opens the menu, whose \"check only this\" does it."
@@ -5007,6 +5024,8 @@ object SearchDomain {
         val separators: Boolean = false,
         /** New 2026-11-27: absent = the right-click opens the row menu ([Config.rightClickChecksAlone]). */
         val rightClickChecksAlone: Boolean = false,
+        /** New 2026-12-20: absent = off ([Config.userDragOnCalendarOption]). */
+        val userDragOnCalendarOption: Boolean = false,
         /** New 2026-12-01: absent from an older build's = no text at the left of a row ([Config.rowText]). */
         val rowTextAt: Int? = null,
         val rowText: String? = null,
