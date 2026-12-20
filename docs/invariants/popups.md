@@ -579,10 +579,12 @@ means.
       section is a row of a list of its own (`LoneRow`).
     - A field's drop-down keeps the list it stands in (`FieldDropdownMenuContext`): the field is still its caller, the
       list only says which row is the field's.
-    - **A right-click's menu and a hover bubble: callers of no size** (user 2026-12-18 took back docs/general/window_row.md's
-      exception for a mathematical point; `pointFit` = `popupFit` of the point): EVERY right-click's menu opens from the
-      pointer (`openedOnRight` reads it), stuck to the row under it, hiding the least of that row, then as near the point
-      as it can — the same order as any caller. Outside any list the point itself is what it sticks to (on its edge). `menuFit` (gone 2026-12-18: `placeByGeneralMd`)'s sides no longer place one.
+    - **A right-click's menu and a hover bubble: stuck to their POINT** (docs/general/window_row.md § caller, user 2026-12-20,
+      18cf5377: *"sticking to the row of the caller (or the right-click position or follows the mouse)"*; `pointFit`):
+      the point on the pop-up's edge or inside, then by the same order — the least of the row under the point hidden (a
+      list's row, or the element a caller gives, `LocalPointRow`: a calendar block), nearest the point, the least of the
+      rows of that level hidden, … The 2026-12-18 reading (stuck to the row under the point) sent the calendar's bubble
+      to the corner of the row holding the whole calendar. EVERY right-click's menu opens from the pointer (`openedOnRight`).
     - **A caller stands in a row** (`LocalInCallerRow`, `CallerMustBeInARow`): a field's window, a menu (not a
       right-click's), a hover pop-up or a ▾'s tree opened where no row encloses the caller is told to `UiContract`, and
       every scene test fails on it. A test drawing a field alone puts it in a row (`InARow`).
@@ -976,7 +978,8 @@ means.
   - **Every hover bubble is a pop-up window like any other** (user 2026-12-18: *"hover bubbles must be windows like any
     other"*; `HoverBubbleWindow`, the one drawing of the calendar's bubble and `InfoHint` / `ShortcutHint`): a Search
     window listing what it says as rows, in a menu window, placed by docs/general/window_row.md § caller with the POINTER as its
-    caller — stuck to the row under the pointer, hiding as little of it as possible, then as near the pointer as it can.
+    caller — stuck to the pointer, hiding as little as possible of the element under it (the calendar gives its block:
+    `LocalPointRow`), then as near the pointer as it can.
     **Its caller is the pointer's CURRENT position** (docs/general/window_row.md § caller, user 2026-12-20: *"the current
     position of the mouse (e.g. the info bubble)"*): it is placed again at EVERY move of the pointer over its element, on
     the desktop's menu window too (`LocalFollowsCaller`: `MenuSession.hangFrom` re-places it past the settling time that

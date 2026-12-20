@@ -165,10 +165,9 @@ internal fun popupFit(
 }
 
 /**
- * `docs/general/window_row.md` § *caller*, a caller that is **a mathematical point** (a right-click, the pointer a hover bubble is
- * shown at): an ordinary caller since the doc took its exception back (2026-12-18) — a caller of no size, its row the row
- * under the point, which the pop-up sticks to and hides the least of first, then nearest the point ([popupFit]). Outside
- * any list the point itself is what it sticks to: the pop-up has it on its edge or inside.
+ * `docs/general/window_row.md` § *caller*, a caller that is **a mathematical point** (a right-click's position, the pointer a hover
+ * bubble follows): the pop-up sticks to the point itself (since 2026-12-20, user 18cf5377), hiding the least of the row
+ * under the point, then nearest it — the rest of the order as for any caller ([popupFit]).
  */
 internal fun pointFit(
     point: IntOffset,
@@ -177,7 +176,21 @@ internal fun pointFit(
     list: IntRect? = null,
     rows: List<LeveledRow> = emptyList(),
     least: IntSize = POPUP_LEAST,
-): MenuFit = popupFit(IntRect(point.x, point.y, point.x, point.y), size, area, list, rows, least)
+    /**
+     * **The row under the point, where its caller knows it** — the element under the pointer that is no row of a list
+     * ([rows]): a calendar's block. The least of it is hidden first (docs/general/window_row.md § caller). Null: read off [rows].
+     */
+    row: IntRect? = null,
+): MenuFit {
+    // docs/general/window_row.md § caller (user 2026-12-20, 18cf5377): *"the pop-up window must be sticking to the row of the caller
+    // (or the right-click position or follows the mouse)"* — **a point's pop-up sticks to the POINT** (it has it on its
+    // edge or inside), then by the same order: the least of the row under the point hidden, nearest the point, the
+    // least of the rows of that level hidden, … The 2026-12-18 reading stuck it to the row under the point instead: the
+    // calendar's bubble went to the corner of the row holding the whole calendar.
+    val at = IntRect(point.x, point.y, point.x, point.y)
+    val own = row ?: callerRowOf(at, list, rows)
+    return placeByGeneralMd(PlacementProblem(area, size, least, stick = at, ownRow = own, reach = at, level = levelRows(at, list, rows)))
+}
 
 /**
  * What `docs/general/window_row.md` § *caller* places a pop-up by: the [area] it must stay in (the app's window), the size it

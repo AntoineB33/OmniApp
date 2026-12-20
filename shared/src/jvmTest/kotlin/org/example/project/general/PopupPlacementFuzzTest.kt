@@ -18,10 +18,10 @@ import org.example.project.ui.popupFit
  * caller anywhere in a row (or a point), a pop-up of any size, a least size of any — an ORACLE written here alone tries
  * EVERY rectangle of whole units the pop-up could take and keeps the best by the doc's order:
  *
- *  0. sticking to the row of the caller (an edge shared or over it; a point outside any list: on it), inside the app, never larger than it
+ *  0. sticking to the row of the caller (an edge shared or over it), or to a point caller itself (on it: user 2026-12-20, 18cf5377), inside the app, never larger than it
  *     wants, never smaller than its least where any rectangle allows it;
- *  1. hiding as little as possible of the row of the caller (a point too: docs/general/window_row.md took its exception back);
- *  2. as close as possible to the caller (the squared gap; a caller ending its row reaches the row's end);
+ *  1. hiding as little as possible of the row of the caller (for a point, the row under it);
+ *  2. as close as possible to the caller (the squared gap; a caller ending its row reaches the row's end; a point is itself);
  *  3. hiding as little as possible of the rows of the caller's level in its list, its own row apart;
  *  4. hiding some, as far right as it goes;
  *  5. its top-left corner as far as possible from the app's bottom right (user 2026-12-18: more left or more up wins);
@@ -58,7 +58,7 @@ class PopupPlacementFuzzTest {
     }
 
     /** The best rectangle by the doc's order, trying every one, for a [caller] (a point: of no size). */
-    private fun oracle(s: Scene, c: IntRect): IntRect {
+    private fun oracle(s: Scene, c: IntRect, point: Boolean = false): IntRect {
         val cx = (c.left + c.right) / 2
         val cy = (c.top + c.bottom) / 2
         val own = ownRow(s, cx, cy)
@@ -68,9 +68,11 @@ class PopupPlacementFuzzTest {
             own == null -> IntRect(list.left, c.top, list.right, c.bottom)
             else -> IntRect(list.left, minOf(own.rect.top, c.top), list.right, maxOf(own.rect.bottom, c.bottom))
         }
-        val stick = rowOfCaller
+        // docs/general/window_row.md § caller (user 2026-12-20, 18cf5377): a point (the right-click position, the mouse a bubble
+        // follows) is what its pop-up sticks to, and what near is measured from; the row under it is still hidden least first.
+        val stick = if (point) c else rowOfCaller
         // A caller ending its own row (within 2 units) is as near what is off that end as the row lets it be.
-        val reach = if (own == null) c else IntRect(
+        val reach = if (own == null || point) c else IntRect(
             if (kotlin.math.abs(c.left - own.rect.left) <= 2) minOf(c.left, rowOfCaller.left) else c.left,
             if (kotlin.math.abs(c.top - own.rect.top) <= 2) minOf(c.top, rowOfCaller.top) else c.top,
             if (kotlin.math.abs(c.right - own.rect.right) <= 2) maxOf(c.right, rowOfCaller.right) else c.right,
@@ -192,7 +194,7 @@ class PopupPlacementFuzzTest {
             val s = scene(random, withList = i % 5 != 0)
             val point = IntOffset(random.nextInt(s.area.left, s.area.right + 1), random.nextInt(s.area.top, s.area.bottom + 1))
             val got = pointFit(point, s.wanted, s.area, s.list, s.rows, s.least).rect()
-            val want = oracle(s, IntRect(point.x, point.y, point.x, point.y))
+            val want = oracle(s, IntRect(point.x, point.y, point.x, point.y), point = true)
             assertEquals(want, got, "scene #$i: area=${s.area} list=${s.list} rows=${s.rows} point=$point wanted=${s.wanted} least=${s.least}")
         }
     }

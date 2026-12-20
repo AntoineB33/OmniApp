@@ -240,21 +240,21 @@ class MenuPlacementTest {
     }
 
     /**
-     * `docs/general/window_row.md` § *caller* (user 2026-12-18): a right-click is a caller like any other — its exception for a
-     * mathematical point is gone. Its menu sticks to the row under the point and hides as little of it as possible, then
-     * stands as near the point as it can.
+     * `docs/general/window_row.md` § *caller* (user 2026-12-20, 18cf5377: *"sticking to the row of the caller (or the right-click
+     * position or follows the mouse)"*): **a right-click's menu sticks to the point** — the point on its edge or inside —
+     * hiding as little as possible of the row under the point, then nearest it, then the rest of the order.
      */
     @Test
-    fun a_right_clicks_menu_sticks_to_the_row_under_its_point_by_the_order_of_general_md() {
+    fun a_right_clicks_menu_sticks_to_its_point_by_the_order_of_general_md() {
         val app = IntRect(0, 0, 1000, 800)
         val list = IntRect(200, 100, 900, 700)
         val pop = IntSize(200, 150)
         // On the line between two rows: the row above it is the point's; below it, touching the point, hiding none of that
         // row; it hides rows of its level below, so on the right — its left on the point.
         assertEquals(MenuFit(IntOffset(500, 400), pop), pointFit(IntOffset(500, 400), pop, app, list, rowsOf(list)), "below the row, on the right")
-        // Inside a row whose rows above are deeper: above and below are as near; above hides none of its level, so above,
-        // as far left as it stays as near (the furthest from the bottom right).
-        assertEquals(MenuFit(IntOffset(300, 250), pop), pointFit(IntOffset(500, 415), pop, app, list, rowsOf(list) { if (it < 390) 1 else 0 }), "above, left")
+        // Inside a row whose rows above are deeper: on the point, above it or below it hides half the row's height either way;
+        // above hides none of its level, so above — its bottom on the point — as far left as it still has the point.
+        assertEquals(MenuFit(IntOffset(300, 265), pop), pointFit(IntOffset(500, 415), pop, app, list, rowsOf(list) { if (it < 390) 1 else 0 }), "above, left")
         // Outside a list, near the bottom right corner: up and left of it.
         assertEquals(MenuFit(IntOffset(790, 640), pop), pointFit(IntOffset(990, 790), pop, app))
         // Too big for a corner at its size: its own size slid along the room with the point on it, at the top left — the

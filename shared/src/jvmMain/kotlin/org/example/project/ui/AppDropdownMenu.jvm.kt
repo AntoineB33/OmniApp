@@ -181,6 +181,8 @@ private fun HangingMenu(
     // menu, and is stuck to its row like any other pop-up.
     // A pop-up following its caller (a hover bubble) is no right-click's, even one opened just after a right press.
     val follows = LocalFollowsCaller.current
+    // The row its point stands in (a hover bubble: the element under the pointer), read as it is placed.
+    val pointRow = rememberUpdatedState(LocalPointRow.current)
     val openedOnRight = remember(owner) { !follows && RightPresses.justPressed() && RightPresses.window === owner }
     val current = remember(owner) { arrayOfNulls<MenuSession>(1) }
     // Anomaly 2026-11-25 (*"right-click on A which opens B > right-click on B > show header > right-click on a row in B, no
@@ -200,7 +202,7 @@ private fun HangingMenu(
         }
     }
     val session = remember(owner, generation) {
-        MenuSession(owner, focusable, site, dismiss, shownModifier, shownContent, locals, openedOnRight, callerList, opener, callerRows, follows).also { current[0] = it }
+        MenuSession(owner, focusable, site, dismiss, shownModifier, shownContent, locals, openedOnRight, callerList, opener, callerRows, follows, pointRow).also { current[0] = it }
     }
     DisposableEffect(session) { onDispose { session.close() } }
     // The pointer is read ONCE, as the menu opens — where the right-click was. Read at every layout of the anchor (a
@@ -257,6 +259,8 @@ private class MenuSession(
     private val callerRows: State<CallerRows?>? = null,
     /** Its caller is the pointer's current position ([LocalFollowsCaller]): placed again at every move of its anchor. */
     private val follows: Boolean = false,
+    /** The row its point stands in, in [owner]'s pixels, where its caller gives it ([LocalPointRow]). */
+    private val pointRow: State<(() -> Rect?)?>? = null,
 ) {
     /**
      * Anomaly 2026-11-20 (*"when I rapidly click on a down arrow, it appears and disappears in a blink"*): **every way this
@@ -284,6 +288,7 @@ private class MenuSession(
     // docs/general/window_row.md § caller (2026-12-16): a right-click's menu, at its point, weighs the rows of its list as any pop-up does.
     private fun listNow(): Rect? = callerList?.value?.invoke()
     private fun rowsNow(): CallerRows? = callerRows?.value
+    private fun pointRowNow(): Rect? = pointRow?.value?.invoke()
 
     /** Whether [window] is this menu's, or a menu opened from it. */
     fun contains(window: AwtWindow?): Boolean = ours(window)
@@ -743,7 +748,8 @@ private class MenuSession(
             if (capped == null && window.size != fitted) window.size = fitted
             // Settling, it is not kept where its first size put it — but a pop-up is put back against its caller by the edge
             // the pointer crossed rather than placed afresh, which moved it from under the pointer (anomaly 2026-11-19).
-            place(keeping = shown, settling = !settled)
+            // A pop-up following its caller is placed afresh at its new size: it keeps no spot of its own.
+            place(keeping = if (follows) null else shown, settling = !settled)
         }
     }
 
@@ -758,16 +764,17 @@ private class MenuSession(
         if ((heldByHand || resizedByHand) && window.isShowing) return
         val placed = menuPlacement(
             owner, anchor ?: Rect.Zero, offsetPx, size ?: Dimension(0, 0), keeping, listNow(), settling = settling,
-            shown = shrunkTo, fromCaller = avoidsList, rows = rowsNow(),
+            shown = shrunkTo, fromCaller = avoidsList, rows = rowsNow(), pointRow = pointRowNow(), followsPoint = follows,
         )
         applyPlacement(window, placed)
     }
 
     private fun location(): Placed =
-        menuPlacement(owner, anchor ?: Rect.Zero, offsetPx, size ?: Dimension(0, 0), list = listNow(), fromCaller = avoidsList, rows = rowsNow())
+        menuPlacement(owner, anchor ?: Rect.Zero, offsetPx, size ?: Dimension(0, 0), list = listNow(), fromCaller = avoidsList, rows = rowsNow(), pointRow = pointRowNow(), followsPoint = follows)
 
     /** The window at [placed]: its place, and its size — the content's, or less where [popupFit] shrank it ([cap]). */
     private fun applyPlacement(window: ComposeDialog, placed: Placed) {
+        if (follows) org.example.project.scheduler.platform.Diagnostics.log("[bubble] TEMP placed at=${placed.at} size=${placed.size} pointer=${java.awt.MouseInfo.getPointerInfo()?.location} anchor=$anchor showing=${window.isShowing}")
         val wanted = size ?: placed.size
         val shrunk = placed.size.takeIf { it.width < wanted.width || it.height < wanted.height }
         shrunkTo = shrunk
@@ -1067,6 +1074,10 @@ private fun menuPlacement(
     fromCaller: Boolean = false,
     /** The rows of [list] ([CallerRows]), in [owner]'s pixels. */
     rows: CallerRows? = null,
+    /** The row its point stands in ([LocalPointRow]), in [owner]'s pixels: placed against it, nearest the point ([pointFit]). */
+    pointRow: Rect? = null,
+    /** Following the mouse ([LocalFollowsCaller], a hover bubble): its anchor is a point it sticks to ([pointFit]). */
+    followsPoint: Boolean = false,
 ): Placed {
     // A right-click's menu: opened at a point, placed by [pointFit] (docs/general/window_row.md § caller).
     val atPoint = !fromCaller
@@ -1079,7 +1090,9 @@ private fun menuPlacement(
     val now = shown?.let { Dimension(minOf(it.width, size.width), minOf(it.height, size.height)) } ?: size
     // docs/general/window_row.md § caller: a caller's pop-up is kept and put back against the caller's ROW ([callerRowOf]).
     val rowsOn = if (fromCaller || atPoint) rows?.shown { rectOnScreen(owner, it, Offset.Zero) }.orEmpty() else emptyList()
-    val held = if (fromCaller) callerRowOf(on, listOn, rowsOn) else on
+    // A point in a row its caller gives (a hover bubble's element under the pointer): that row is the caller's.
+    val pointRowOn = pointRow?.let { rectOnScreen(owner, it, Offset.Zero) }
+    val held = pointRowOn ?: if (fromCaller) callerRowOf(on, listOn, rowsOn) else on
     if (keeping != null && !settling && keepsSpot(IntOffset(keeping.x, keeping.y), IntSize(now.width, now.height), held, area, if (atPoint) null else listOn, stuck = true)) {
         return Placed(keeping, now)
     }
@@ -1090,7 +1103,8 @@ private fun menuPlacement(
     // docs/general/window_row.md § caller: THE placement of every menu — a caller's by [popupFit], a right-click's at its point by
     // [pointFit], both [placeByGeneralMd]. No other answer is reachable from here (`PopupPlacementFunnelTest`).
     // AWT units are dp (AWT applies the screen's scale): the least is [popupLeast] of 1.
-    val fit = if (fromCaller) popupFit(on, IntSize(size.width, size.height), area, listOn, rowsOn, least = popupLeast(1f))
+    val fit = if (followsPoint || pointRowOn != null) pointFit(IntOffset(on.left, on.top), IntSize(size.width, size.height), area, listOn, rowsOn, least = popupLeast(1f), row = pointRowOn)
+    else if (fromCaller) popupFit(on, IntSize(size.width, size.height), area, listOn, rowsOn, least = popupLeast(1f))
     else pointFit(IntOffset(on.left, on.top), IntSize(size.width, size.height), area, listOn, rowsOn, least = popupLeast(1f))
     return Placed(Point(fit.at.x, fit.at.y), Dimension(fit.size.width, fit.size.height))
 }

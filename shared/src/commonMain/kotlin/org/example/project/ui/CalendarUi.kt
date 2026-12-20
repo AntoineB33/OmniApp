@@ -6173,9 +6173,9 @@ private fun WeekView(
         // PRD §8 hover title bubble: a pop-up window like any other, its caller the pointer.
         titleHover?.let { shown ->
             CalendarTitleBubble(
-                shown.sections, shown.pos, taskColors, bubbleHover,
+                shown.sections, shown.pos, taskColors, bubbleHover, row = shown.row,
                 // A move over the bubble moves its caller: the same sections, at the pointer now.
-                onPointerMoved = { pos -> titleHover = titleHover?.let { CalendarTitleHover(it.ownerId, it.sections, pos) } },
+                onPointerMoved = { pos -> titleHover = titleHover?.let { CalendarTitleHover(it.ownerId, it.sections, pos, it.row) } },
             ) { titleHover = null }
         }
         }
@@ -7417,7 +7417,14 @@ private fun DayColumn(
                     .offset(y = hourHeight * zone.top)
                     .fillMaxWidth()
                     .height(hourHeight * (zone.bottom - zone.top))
-                    .calendarTitleHover(zone.sections, hoverScope),
+                    .calendarTitleHover(
+                        zone.sections, hoverScope,
+                        // The element under the cursor: the background element covering this stretch, the narrowest
+                        // where several do; the column is none (docs/general/window_row.md § caller).
+                        rowSpan = contextOverlays.filter { it.top <= zone.top && it.bottom >= zone.bottom }
+                            .minByOrNull { it.bottom - it.top }
+                            ?.let { with(density) { (hourHeight * it.top).toPx() to (hourHeight * it.bottom).toPx() } },
+                    ),
             )
         }
 
@@ -9180,6 +9187,8 @@ private class CalendarTitleHover(
     val ownerId: Any,
     val sections: List<CalendarBubbleSection>,
     val pos: Offset,
+    /** docs/general/window_row.md § caller: the element under the cursor, in viewport space — the row its bubble sticks to. */
+    val row: androidx.compose.ui.geometry.Rect?,
 )
 
 /**
@@ -9207,6 +9216,8 @@ private class CalendarTitleHoverScope(
 private fun Modifier.calendarTitleHover(
     sections: List<CalendarBubbleSection>,
     scope: CalendarTitleHoverScope,
+    /** The element's top and bottom in the tile's parent, in pixels, where the parent is no element of its own (the column). */
+    rowSpan: Pair<Float, Float>? = null,
 ): Modifier = composed {
     val ownerId = remember { Any() }
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -9215,10 +9226,21 @@ private fun Modifier.calendarTitleHover(
     // on the event type alone (a long-lived coroutine that must not restart mid-gesture) and would
     // otherwise keep reporting the sections of the FIRST composition — these change on every plan.
     val current = rememberUpdatedState(orderedBubbleSections(sections))
+    val rowSpan = rememberUpdatedState(rowSpan)
     val report: (Offset) -> Unit = report@{ local ->
         val viewport = scope.viewportCoords()?.takeIf { it.isAttached } ?: return@report
         val self = coords?.takeIf { it.isAttached } ?: return@report
-        scope.onHover(CalendarTitleHover(ownerId, current.value, viewport.localPositionOf(self, local)))
+        val pos = viewport.localPositionOf(self, local)
+        // The element under the cursor: the box the tile is drawn in (a block, a break), or the part of the column a
+        // background element spans ([rowSpan]).
+        val element = self.parentLayoutCoordinates?.takeIf { it.isAttached }
+        val row = element?.let { e ->
+            val span = rowSpan.value
+            val box = if (span == null) androidx.compose.ui.geometry.Rect(Offset.Zero, androidx.compose.ui.geometry.Size(e.size.width.toFloat(), e.size.height.toFloat()))
+            else androidx.compose.ui.geometry.Rect(0f, span.first, e.size.width.toFloat(), span.second)
+            androidx.compose.ui.geometry.Rect(viewport.localPositionOf(e, box.topLeft), viewport.localPositionOf(e, box.bottomRight))
+        }
+        scope.onHover(CalendarTitleHover(ownerId, current.value, pos, row))
     }
     this
         .onGloballyPositioned { coords = it }
@@ -9264,6 +9286,8 @@ private fun CalendarTitleBubble(
     hover: MenuHoverTracker,
     /** The pointer moved over the bubble itself ([HoverBubbleWindow]): where it is now, in viewport space. */
     onPointerMoved: (Offset) -> Unit,
+    /** The element under the cursor, in viewport space: the row the bubble sticks to ([HoverBubbleWindow]). */
+    row: androidx.compose.ui.geometry.Rect?,
     onLeft: () -> Unit,
 ) {
     if (sections.isEmpty()) return
@@ -9277,6 +9301,7 @@ private fun CalendarTitleBubble(
         hover = hover,
         onLeft = onLeft,
         onPointerMoved = onPointerMoved,
+        row = row,
         leading = { id ->
             val color = sections.getOrNull(id.toIntOrNull() ?: -1)?.taskId?.let { taskColors[it] }
             if (color != null) Box(Modifier.size(10.dp).background(color, RoundedCornerShape(2.dp)))

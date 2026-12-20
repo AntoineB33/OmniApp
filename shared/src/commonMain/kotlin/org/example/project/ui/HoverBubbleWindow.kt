@@ -54,23 +54,42 @@ internal fun HoverBubbleWindow(
      * pointer, the bubble is under it after any move toward it, and its element then hears no move — it stood still.
      */
     onPointerMoved: (Offset) -> Unit,
+    /**
+     * docs/general/window_row.md § caller: **the row the pointer is in**, in the coordinates [at] is read in, where it is no row
+     * of a list (a calendar block: the element under the pointer). The bubble sticks to it, hiding the least of it, then
+     * stands nearest the pointer ([pointFit]). Null: the row under the pointer is read off the list it stands in.
+     */
+    row: androidx.compose.ui.geometry.Rect? = null,
 ) {
     if (rows.isEmpty()) return
     // The layout [at] is said in, to read a move over the bubble (another window, on the desktop) in its terms.
     val callerSpace = androidx.compose.runtime.remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val bubbleSpace = androidx.compose.runtime.remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val moved = androidx.compose.runtime.rememberUpdatedState(onPointerMoved)
+    val rowNow = androidx.compose.runtime.rememberUpdatedState(row)
+    // [row] in the pixels of the window the bubble hangs from, read as it is placed ([LocalPointRow]).
+    val rowInWindow: () -> androidx.compose.ui.geometry.Rect? = {
+        val r = rowNow.value
+        val caller = callerSpace[0]?.takeIf { it.isAttached }
+        if (r == null || caller == null) null
+        else androidx.compose.ui.geometry.Rect(caller.localToWindow(r.topLeft), caller.localToWindow(r.bottomRight))
+    }
     val movedOver = { local: Offset ->
         val bubble = bubbleSpace[0]?.takeIf { it.isAttached }
         val caller = callerSpace[0]?.takeIf { it.isAttached }
-        if (bubble != null && caller != null) moved.value(caller.screenToLocal(bubble.localToScreen(local)))
+        val mapped = if (bubble != null && caller != null) runCatching { caller.screenToLocal(bubble.localToScreen(local)) } else null
+        org.example.project.scheduler.platform.Diagnostics.log("[bubble] TEMP over bubble local=$local bubble=${bubble != null} caller=${caller != null} screen=${bubble?.let { b -> runCatching { b.localToScreen(local) }.toString() }} mapped=$mapped")
+        mapped?.getOrNull()?.let { moved.value(it) }
     }
     // The caller: a point, of no size, at the pointer.
     Box(
         Modifier.offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }.size(0.dp)
             .onGloballyPositioned { callerSpace[0] = it.parentLayoutCoordinates },
     ) {
-        CompositionLocalProvider(LocalBareMenu provides true, LocalMenuHover provides hover, LocalFollowsCaller provides true) {
+        CompositionLocalProvider(
+            LocalBareMenu provides true, LocalMenuHover provides hover, LocalFollowsCaller provides true,
+            LocalPointRow provides rowInWindow.takeIf { row != null },
+        ) {
             AppDropdownMenu(
                 expanded = true,
                 onDismissRequest = onLeft,
@@ -83,7 +102,7 @@ internal fun HoverBubbleWindow(
                 properties = PopupProperties(focusable = false),
             ) {
                 // What opens inside it (a row's menu) is placed as any pop-up: only the bubble follows its caller.
-                CompositionLocalProvider(LocalPopupChrome provides PopupChrome(), LocalFollowsCaller provides false) {
+                CompositionLocalProvider(LocalPopupChrome provides PopupChrome(), LocalFollowsCaller provides false, LocalPointRow provides null) {
                     val lines = rows.sumOf { (_, text) -> 1 + text.length / BUBBLE_CHARS_PER_LINE }
                     val height = (BUBBLE_FRAME_HEIGHT + RESULT_ROW_HEIGHT * lines).coerceAtMost(OPTION_MENU_MAX_HEIGHT)
                     OptionSearchList(

@@ -67,6 +67,13 @@ val LocalRowMenusAtPointer = androidx.compose.runtime.compositionLocalOf { false
 val LocalFollowsCaller = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 /**
+ * docs/general/window_row.md § caller: **the row a point caller stands in, where it is no row of a list** — in the pixels of the
+ * window the pop-up hangs from (its content, as `boundsInWindow`): a hover bubble gives the element under the pointer
+ * ([HoverBubbleWindow]), read as it is placed ([pointFit]'s `row`). Null: none given, the rows of the list are read.
+ */
+val LocalPointRow = androidx.compose.runtime.staticCompositionLocalOf<(() -> androidx.compose.ui.geometry.Rect?)?> { null }
+
+/**
  * `docs/general/window_row.md` § *caller* (anomaly 2026-12-17: three clicks after a deploy found a pop-up over its caller's window,
  * and no test could have seen it — every menu drawn in a scene, on a phone or in a browser was material's, placed by
  * material's own rule): **a menu drawn inside its window, placed by the app's one rule** — [popupFit] for a caller's
@@ -100,7 +107,9 @@ internal fun InWindowMenu(
     // bubble, [LocalFollowsCaller]) is no right-click's, even one opened just after a right press: its anchor is its caller.
     val follows = LocalFollowsCaller.current
     val opened = androidx.compose.runtime.remember { point?.takeUnless { follows } }
-    val provider = androidx.compose.runtime.remember(list, rows, opened, offsetPx, density) {
+    // The row the point stands in, where its caller gives it (a hover bubble: the element under the pointer).
+    val pointRow = LocalPointRow.current
+    val provider = androidx.compose.runtime.remember(list, rows, opened, offsetPx, density, pointRow, follows) {
         object : androidx.compose.ui.window.PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: androidx.compose.ui.unit.IntRect,
@@ -113,8 +122,13 @@ internal fun InWindowMenu(
                 val listOn = list?.invoke()?.let(toInt)
                 val rowsOn = rows?.shown(toInt).orEmpty()
                 val wanted = androidx.compose.ui.unit.IntSize(maxOf(1, popupContentSize.width), maxOf(1, popupContentSize.height))
+                val rowOn = pointRow?.invoke()?.let(toInt)
                 val fit = if (opened != null) {
                     pointFit(androidx.compose.ui.unit.IntOffset(opened.x.toInt(), opened.y.toInt()), wanted, area, listOn, rowsOn, least = popupLeast(density.density))
+                } else if (follows || rowOn != null) {
+                    // Following the mouse (a hover bubble): a point caller, stuck to the point ([pointFit]).
+                    val at = anchorBounds.translate(offsetPx)
+                    pointFit(androidx.compose.ui.unit.IntOffset(at.left, at.top), wanted, area, listOn, rowsOn, least = popupLeast(density.density), row = rowOn)
                 } else {
                     popupFit(anchorBounds.translate(offsetPx), wanted, area, listOn, rowsOn, least = popupLeast(density.density))
                 }
