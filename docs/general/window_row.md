@@ -41,3 +41,9 @@ When a window is one of the two other sections of a window, the section defines 
 # user search navigation
 On the app, the user can get any row they want, displayed the way they want, very easily.
 A new user would find out how to do it easily thanks to search configurations that produce a very intuitive navigation.
+
+# user edit errors
+When a user change gives an error, the direct parent row P of the row A the user used to do this change goes red, shows an error message, a more detailed error message in its hover bubble, and the user’s change isn’t really applied but still displayed like it is until A gets hidden again.
+
+# elements
+Any element can be associated with any element, as children, parents, or neither one of them.
