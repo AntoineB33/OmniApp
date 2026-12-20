@@ -1,3 +1,5 @@
+# editions
+
 Any interval of element can be associated with a category.
  
 If the user adds A [0, 10], it is a user edit the generated script can't remove. A [0, 10] is outlined in blue.
@@ -6,3 +8,10 @@ If the user unpins a block outlined in blue, it is not outlined in blue anymore 
 If the user wants to drag A from [0, 10] with the mouse, then each new position of the mouse under the hood actually removes A and place x where A no longer is, and places A in the new position. The real business logic can be different to be more optimized, but the result must be equivalent.
 
 When a user edits an interval of an element, it becomes outlined in blue.
+
+# drag in the calendar
+When the user wants to move an element interval bound, the user can drag the element interval bound. If the user wants to move the whole element interval, they can left-click the block and drag it while keeping the mouse click pressed. But if there is an ambiguity on what to resize or move, a pop-up window P opens showing the list of intervals of elements and bounds of intervals of elements, and the drag is not happening. The search configuration of P enables the display mode “user drag on calendar option”, so each row has a check box and an arrow. The arrow shows a pop-up window to specify things even more (e.g. if moving an interval of element, only move a part of it; enable or not sticking to other bounds nearby when dragging etc…).
+There can be several kinds of editing in P: drag the top, drag the bottom, drag the right, drag the left, drag the block. If there are several kinds, the user expands the row of the right group and checks the right ones. The groups and the edits in a group are sorted from likely to unlikely to be the one the user wanted: bound drag is higher than block drag because the user specifically clicked on a bound, the drag that is closer to the click position is more likely to be the wanted one etc… The edits that could have been there if the click position was a little bit different are in a group below, which shows the same tree structure once expanded.
+If the scheduler constraints induce that if one option is checked, then some other must be checked, then they are checked automatically as well. If it means there is no ambiguity, P doesn’t show up.
+If there is still an ambiguity between one single bound drag and some block drags, then there is no P to show and the drag happens right away.
+When the user clicks on the calendar, P disappears and the selected bounds or element intervals are dragged by the mouse if the user keeps pressing on the mouse click.
