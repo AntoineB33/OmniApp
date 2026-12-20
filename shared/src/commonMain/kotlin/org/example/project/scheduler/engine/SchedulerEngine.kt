@@ -120,6 +120,25 @@ private const val LOOK_AWAY_START_FRESH_MILLIS: Long = 2_000
 // run: the scheduler runs from scratch on this device at every change. Sim time, like every other engine delay.
 private const val RESCHEDULE_DEBOUNCE_MILLIS: Long = 1_000
 
+/**
+ * `docs/scheduler/scheduler_requirements.md` § *anticipating changes*: the `q` from which a device with high resources
+ * anticipates a held block's moves whatever they cost. Above every automatic `q` ([DevicePlanResources.MAX_AUTO]): only a
+ * `q` the user raised is "high".
+ */
+internal const val ANTICIPATION_MIN_Q: Double = 0.5
+
+/**
+ * … *"or when the parameterized schedule is actually easy to get"*: a re-lay at a new position costs no more than this.
+ * The instantaneous scheduler's own bound (R86, 0.1 s): a re-lay costs one fill, where each move without it starts a run
+ * whose first act is that fill and whose search is thrown away at the next move — so under it, anticipating never costs
+ * more than the burst it replaces.
+ */
+internal const val ANTICIPATION_EASY_RELAY_MILLIS: Long = 100
+
+/** Whether a held press anticipates the moves of its block ([SchedulerEngine.planHeld]). */
+internal fun anticipatesHeldMoves(q: Double, resourcesHigh: Boolean, relayMillis: Long): Boolean =
+    (q >= ANTICIPATION_MIN_Q && resourcesHigh) || relayMillis <= ANTICIPATION_EASY_RELAY_MILLIS
+
 // the first stage of a progressive fill
 // ([SchedulerEngine.dispatchProgressivePlan]); every next stage reaches twice as far, up to $t_goal$.
 internal const val PROGRESSIVE_FIRST_STAGE_MILLIS: Long = SchedulerDomain.PROGRESSIVE_FIRST_STAGE_MILLIS
@@ -2545,8 +2564,10 @@ class SchedulerEngine(
     private inner class HeldInput(val source: SchedulerState, generation: Long) : PlanInput(generation) {
         private var planned: SchedulerState = source
         override val state: SchedulerState get() = planned
+        private var first = true
 
         override suspend fun run(intent: SchedulerIntent) {
+            val mark = TimeSource.Monotonic.markNow()
             val next =
                 runCatching {
                     val dispatcher = dispatcherFor(intent)
@@ -2556,22 +2577,151 @@ class SchedulerEngine(
             // Superseded (the input changed again, or the hold ended): this run is nobody's any more.
             if (next == null || generation != heldGeneration) throw kotlinx.coroutines.CancellationException("held input changed")
             planned = next
-            _heldPlan.value = HeldPlan(source, planned)
+            val anticipation = anticipation?.takeIf { it.generation == generation }
+            if (anticipation == null) {
+                _heldPlan.value = HeldPlan(source, planned)
+                return
+            }
+            // The run's first act is the instantaneous scheduler's ten seconds: what a re-lay at another position would
+            // cost is about what it cost, so it decides whether this press anticipates the moves at all.
+            if (first) anticipation.decide(mark.elapsedNow().inWholeMilliseconds)
+            first = false
+            anticipation.found(source, planned)
         }
 
-        override fun stage(horizonEndMillis: Long) = heldStageSink(horizonEndMillis)
+        override fun stage(horizonEndMillis: Long) {
+            anticipation?.takeIf { it.generation == generation }?.reached = horizonEndMillis
+            heldStageSink(horizonEndMillis)
+        }
     }
+
+    /**
+     * `docs/scheduler/scheduler_requirements.md` § *anticipating changes*: *"if the user drags this block, instead of
+     * launching both schedulers in a rafal, reacting to every new position of task A, it already knows what is the best
+     * schedule as the block moves"* — **the generated script parameterized by the position of the held block.**
+     *
+     * The run of the press goes on whatever the hand does: both schedulers on the state the press made. What it finds is
+     * the set of rules it returns ([found]); the answer at another position of the hand is that set laid again on the
+     * state the hand now makes ([SchedulerIntent.AdoptScheduleRules]): its placements stand where the block lets them,
+     * and only where it does not is the stretch planned again — no search, one fill. So a move costs a fill instead of a
+     * run from scratch, and the search is never thrown away and started over at every pixel.
+     *
+     * *"It must not be an excuse to increase the cpu usage for little gain. This is only an option when q is high and the
+     * resources are high too, or when the parameterized schedule is actually easy to get"* — [anticipatesHeldMoves], asked
+     * at the press and again after every re-lay. Where it says no, a move abandons the run and starts one from scratch,
+     * as before.
+     */
+    private inner class Anticipation(val generation: Long) {
+        /** Whether this press anticipates (null until its first stage decides; false: a move starts over). */
+        @Volatile
+        var on: Boolean? = null
+
+        /** The latest state the hand made, which every re-lay answers. */
+        @Volatile
+        var current: SchedulerState? = null
+
+        /** The press's own state, and its plan as far as the run has found it. */
+        @Volatile
+        private var found: HeldPlan? = null
+
+        /** How far the run of the press has planned. */
+        @Volatile
+        var reached: Long = 0L
+
+        private val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        private var relays: Job? = null
+
+        fun decide(firstStageMillis: Long) {
+            on = anticipates(vm.state.value.planQ(), heldResourcesHigh(), firstStageMillis)
+            if (on == true) relays = scope.launch { for (signal in wake) relay() }
+        }
+
+        fun found(source: SchedulerState, planned: SchedulerState) {
+            found = HeldPlan(source, planned)
+            val now = current
+            if (now == null || now === source) _heldPlan.value = HeldPlan(source, planned) else wake.trySend(Unit)
+        }
+
+        /** The hand moved: the answer is the press's rules laid at the new position. */
+        fun moved(held: SchedulerState) {
+            current = held
+            wake.trySend(Unit)
+        }
+
+        fun stop() {
+            relays?.cancel()
+            wake.close()
+        }
+
+        /** Latest-wins: one fill at a time, on the state the hand made last ([wake] is conflated). */
+        private suspend fun relay() {
+            val held = current ?: return
+            val press = found ?: return
+            if (held === press.source) {
+                _heldPlan.value = press
+                return
+            }
+            val now = clock.nowMillis()
+            // As far as the press's run has planned, and no further than the calendar draws: past it nothing is seen.
+            val horizon = minOf(reached, _calendarHorizonEndMillis.value ?: reached)
+            val intent =
+                SchedulerIntent.AdoptScheduleRules(
+                    now, SchedulerDomain.planInForce(press.planned, now), press.planned.scheduleCycle, horizon,
+                    keepHead = false, generation = generation,
+                )
+            val mark = TimeSource.Monotonic.markNow()
+            val relaid =
+                runCatching {
+                    val dispatcher = planDispatcher
+                    if (dispatcher == null) SchedulerReducer.reduce(held, intent)
+                    else withContext(dispatcher) { SchedulerReducer.reduce(held, intent) }
+                }.getOrNull() ?: return
+            if (generation != heldGeneration) return
+            _heldPlan.value = HeldPlan(held, relaid)
+            heldRelaySink(mark.elapsedNow().inWholeMilliseconds)
+            // A re-lay that turned out not to be easy, on a device that is not asked to spend more: the next move starts over.
+            if (!anticipates(vm.state.value.planQ(), heldResourcesHigh(), mark.elapsedNow().inWholeMilliseconds)) on = false
+        }
+    }
+
+    /** The anticipation of the press in progress, or null while nothing is held. */
+    @Volatile
+    private var anticipation: Anticipation? = null
+
+    /** Told the cost of every re-lay of a held press ([Anticipation]) — a test's view of them. */
+    internal var heldRelaySink: (millis: Long) -> Unit = {}
+
+    /** [anticipatesHeldMoves]; a test replaces it, the wall time of a fill being the machine's. */
+    internal var anticipates: (q: Double, resourcesHigh: Boolean, relayMillis: Long) -> Boolean = ::anticipatesHeldMoves
+
+    /** Whether this device's resources are high ([anticipatesHeldMoves]): set by a test; null reads the device. */
+    internal var heldResourcesHighOverride: Boolean? = null
+
+    private val heldResourcesHighOfDevice: Boolean by lazy {
+        DevicePlanResources.of(org.example.project.scheduler.platform.deviceCpuCores(), deviceKind == DeviceKind.Phone) >=
+            DevicePlanResources.MAX_AUTO
+    }
+
+    private fun heldResourcesHigh(): Boolean = heldResourcesHighOverride ?: heldResourcesHighOfDevice
 
     /**
      * **The input changed to [held]** — the state the release of the block now held would leave — or to nothing held
      * (null). As for any change of the input, the run in flight for the previous one is abandoned and the scheduler
-     * runs from scratch on the new one ([runProgressiveStages]: the ten seconds first, then the pace). Called when
-     * that state CHANGES; a hand that moves a block changes it again and again, which is why nothing is found while
-     * it moves fast and something is as soon as it rests — a consequence, not a rule of its own.
+     * runs from scratch on the new one ([runProgressiveStages]: the ten seconds first, then the pace) — unless the press
+     * anticipates the moves ([Anticipation]): then its run goes on, and the new state gets that run's rules laid on it.
+     * Called when that state CHANGES; without the anticipation, a hand that moves a block changes it again and again,
+     * which is why nothing is found while it moves fast and something is as soon as it rests.
      *
      * Local to this device and to the press: it elects nobody, publishes nothing to the peers, and records no run.
      */
     fun planHeld(held: SchedulerState?) {
+        val ongoing = anticipation
+        if (held != null && held.automaticSchedule && ongoing != null && ongoing.generation == heldGeneration && ongoing.on == true) {
+            ongoing.moved(held)
+            return
+        }
+        ongoing?.stop()
+        anticipation = null
         heldGeneration--
         val generation = heldGeneration
         heldPlanJob?.cancel()
@@ -2581,6 +2731,7 @@ class SchedulerEngine(
             return
         }
         if (!held.automaticSchedule) return
+        anticipation = Anticipation(generation)
         heldPlanJob = scope.launch { runProgressiveStages(HeldInput(held, generation), replan = true) }
     }
 

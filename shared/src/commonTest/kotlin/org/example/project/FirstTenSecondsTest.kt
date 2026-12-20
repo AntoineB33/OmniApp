@@ -11,7 +11,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.TimeZone
 import org.example.project.scheduler.domain.PeriodKinds
 import org.example.project.scheduler.domain.SchedulerDomain
+import org.example.project.scheduler.engine.ANTICIPATION_EASY_RELAY_MILLIS
+import org.example.project.scheduler.engine.ANTICIPATION_MIN_Q
 import org.example.project.scheduler.engine.PROGRESSIVE_FIRST_STAGE_MILLIS
+import org.example.project.scheduler.engine.anticipatesHeldMoves
 import org.example.project.scheduler.engine.SchedulerEngine
 import org.example.project.scheduler.model.TaskPanel
 import org.example.project.scheduler.platform.DeviceKind
@@ -233,6 +236,108 @@ class FirstTenSecondsTest {
         // The hold is over.
         engine.planHeld(null)
         assertEquals(null, engine.heldPlan.value)
+    }
+
+    /**
+     * `docs/scheduler/scheduler_requirements.md` § *anticipating changes*: *"if the user drags this block, instead of
+     * launching both schedulers in a rafal, reacting to every new position of task A, it already knows what is the best
+     * schedule as the block moves"* — where the press anticipates ([org.example.project.scheduler.engine.anticipatesHeldMoves]),
+     * the run of the press goes on and a move gets its rules laid at the new position; where it does not, a move starts
+     * a run from scratch, as before.
+     */
+    @Test
+    fun a_press_that_anticipates_lays_its_run_at_every_new_position_instead_of_starting_over() = heldMoves(anticipating = true)
+
+    @Test
+    fun a_press_that_does_not_anticipate_starts_a_run_over_at_every_move() = heldMoves(anticipating = false)
+
+    private fun heldMoves(anticipating: Boolean) = runTest {
+        run {
+            val scheduler = testScheduler
+            val vm = TaskSchedulerViewModel(store = null, saveDispatcher = Dispatchers.Default)
+            val engine =
+                SchedulerEngine(
+                    vm = vm,
+                    clock = object : AppClock {
+                        override fun nowMillis(): Long = T0 + DAY_OFFSET + scheduler.currentTime
+                    },
+                    scope = backgroundScope,
+                    tz = TimeZone.UTC,
+                    deviceKind = DeviceKind.Desktop,
+                    screenActive = { true },
+                    runReachMillis = RUN_REACH_MILLIS,
+                )
+            // (The wall time of a fill is the machine's: the decision is pinned here, the rule is pinned below.)
+            engine.anticipates = { _, _, _ -> anticipating }
+            val stages = mutableListOf<Long>()
+            engine.heldStageSink = { stages += it }
+            var relays = 0
+            engine.heldRelaySink = { relays++ }
+            engine.start()
+            val root = vm.state.value.rootListId
+            vm.dispatch(SchedulerIntent.SetCellTitle(vm.state.value.lists[root]!!.cellIds.last(), "Task A"))
+            advanceTimeBy(16 * 60_000L)
+            runCurrent()
+            val at = T0 + DAY_OFFSET + 16 * 60_000L
+            val stored = vm.state.value
+            val onLine = stored.panels.first { it.auto && it.taskId != null && it.startEpochMillis <= at && at < it.endEpochMillis }
+            fun heldAt(hoursBack: Int): SchedulerState =
+                SchedulerReducer.reduce(
+                    stored.copy(automaticSchedule = false),
+                    SchedulerIntent.UpdateTaskPanel(
+                        onLine.id, onLine.taskId, onLine.title, at - (hoursBack + 1) * 3_600_000L, at - hoursBack * 3_600_000L,
+                        org.example.project.scheduler.model.PanelPins(existence = true),
+                    ),
+                ).copy(automaticSchedule = true)
+            fun onLine(s: SchedulerState, t: Long) = s.panels.any { it.auto && it.taskId != null && it.startEpochMillis <= t && t < it.endEpochMillis }
+
+            // The press: its run finds the ten seconds, then the pace.
+            engine.planHeld(heldAt(2))
+            runCurrent()
+            advanceTimeBy(TEN_S)
+            runCurrent()
+            val beforeMoves = stages.size
+            assertTrue(beforeMoves >= 2, "the press's run found its stages: ${stages.map { it - at }}")
+
+            // The hand moves three times.
+            val moves = (3..5).map(::heldAt)
+            for (moved in moves) {
+                engine.planHeld(moved)
+                runCurrent()
+            }
+            val shown = engine.heldPlan.value
+            if (anticipating) {
+                assertTrue(relays >= 1, "the press's rules are laid at the new position")
+                val nowAfter = T0 + DAY_OFFSET + scheduler.currentTime
+                assertTrue(shown != null && shown.source === moves.last(), "the last position is the one answered")
+                assertTrue(onLine(shown.planned, nowAfter), "the last position has its plan at once: ${shown.planned.panels.filter { it.auto }.map { (it.startEpochMillis - nowAfter) to (it.endEpochMillis - nowAfter) }}")
+                assertFalse(
+                    stages.drop(beforeMoves).any { it == T0 + DAY_OFFSET + scheduler.currentTime + TEN_S },
+                    "no run started over for a move: ${stages.drop(beforeMoves).map { it - at }}",
+                )
+            } else {
+                assertEquals(0, relays, "nothing is laid again: each move starts a run")
+                assertEquals(
+                    T0 + DAY_OFFSET + scheduler.currentTime + TEN_S, stages.drop(beforeMoves).firstOrNull(),
+                    "the last move's run starts with the ten seconds: ${stages.drop(beforeMoves).map { it - at }}",
+                )
+            }
+            // Nothing is saved.
+            assertTrue(vm.state.value.panels.any { it.id == onLine.id })
+            engine.planHeld(null)
+            assertEquals(null, engine.heldPlan.value)
+        }
+    }
+
+    @Test
+    fun a_press_anticipates_only_where_q_and_the_resources_are_high_or_a_relay_is_easy() {
+        val anticipates = ::anticipatesHeldMoves
+        val easy = ANTICIPATION_EASY_RELAY_MILLIS
+        val highQ = ANTICIPATION_MIN_Q
+        assertTrue(anticipates(0.1, false, easy), "an easy re-lay, whatever q and the resources")
+        assertFalse(anticipates(0.35, true, easy + 1), "a costly re-lay at the highest automatic q: no")
+        assertFalse(anticipates(highQ, false, easy + 1), "a high q without the resources: no")
+        assertTrue(anticipates(highQ, true, 10 * easy), "a high q and high resources: whatever it costs")
     }
 
     @Test

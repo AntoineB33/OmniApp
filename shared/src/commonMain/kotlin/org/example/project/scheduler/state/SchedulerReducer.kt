@@ -4105,6 +4105,7 @@ object SchedulerReducer {
      */
     private fun reduceAdoptScheduleRules(state: SchedulerState, intent: SchedulerIntent.AdoptScheduleRules): SchedulerState {
         val nowMillis = intent.nowMillis
+        if (abandoned(intent.generation)) throw PlanAbandoned()
         val advanced = commitRecordChanges(state, advanceSchedule(state, nowMillis))
         if (!advanced.automaticSchedule) return advanced
         val horizon = maxOf(intent.horizonMillis, nowMillis)
@@ -4130,8 +4131,11 @@ object SchedulerReducer {
                 adoptedCycle = intent.cycle,
             )
         val result = withPlan(advanced, filled, cycle, idle, nowMillis)
-        recordRun(SchedulerRunEntry.Kind.Adopted, nowMillis, mode, horizon, result, rules)
-        publishScript(result, nowMillis, mode, horizon, instant = false, frozenScreenBreaks())
+        // A re-lay on a HELD state (a negative generation) is nobody's set of rules yet, as a held run is.
+        if (intent.generation >= 0L) {
+            recordRun(SchedulerRunEntry.Kind.Adopted, nowMillis, mode, horizon, result, rules)
+            publishScript(result, nowMillis, mode, horizon, instant = false, frozenScreenBreaks())
+        }
         return result
     }
 

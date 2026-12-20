@@ -733,6 +733,17 @@ had two classes, at a screen and away, with a policy laid at each flip (ADR 0017
     abandons the held run in flight (a negative `generation`) and starts one from scratch, at once. Its sets of
     rules go to a COPY through the reducer's own plan intents; nothing is saved — the stored state is what
     remembers what the held block removed. Local: no election, nothing published, no run recorded.
+  - **A press that ANTICIPATES keeps its run and lays it at every new position** (requirements § *anticipating
+    changes*, 2026-12-20; `SchedulerEngine.Anticipation`, `anticipatesHeldMoves`). The generated script parameterized
+    by the held block's position is: the rules the press's run has found, laid again on the state the hand now makes
+    (`AdoptScheduleRules` with a negative `generation`: no search, one fill, nothing recorded or published), up to the
+    run's reach and no further than the calendar draws. The press's run is not abandoned by a move; its later stages
+    are laid at the hand's position as they come. Re-lays are latest-wins, one fill at a time. **It is only an option**
+    (*"it must not be an excuse to increase the cpu usage for little gain"*): decided after the press's first stage
+    and again after every re-lay — `q ≥ ANTICIPATION_MIN_Q` (0.5, above every automatic `q`) on a device whose
+    automatic `q` would be the highest, or a re-lay within `ANTICIPATION_EASY_RELAY_MILLIS` (the instantaneous
+    scheduler's 0.1 s, so it never costs more than the burst of runs it replaces). Otherwise a move starts a run from
+    scratch, as above. `FirstTenSecondsTest`. The release is not seeded with the press's rules: it re-plans as any edit.
   - **The limits, and whose they are** (§ *Strict Requirements*, exception 2). They are the SERVER's
     (`server-quota.md`; `ServerQuotaTest` measured each: a run at every change on every device put the month's egress over
     its 512 MB budget; as shipped 507.75, before these changes 496): (1) where the next ten seconds are COVERED nothing is owed "almost instantly" — *"the calendar stays

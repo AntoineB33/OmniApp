@@ -1149,6 +1149,12 @@ sealed interface SchedulerIntent {
          * plan held answers other rules (a rule change): nothing of it is definitive for these.
          */
         val keepHead: Boolean = false,
+        /**
+         * As [RefreshSchedule.generation]. A NEGATIVE one is a re-lay on a HELD state
+         * (`docs/scheduler/scheduler_requirements.md` § *anticipating changes*, `SchedulerEngine.planHeld`): nobody's set
+         * of rules yet, so the run is neither recorded nor published, and the engine may abandon it.
+         */
+        val generation: Long = 0L,
     ) : SchedulerIntent
 
     /**
