@@ -2,7 +2,7 @@
 The UI of the app is composed of rows (also called elements) and windows (also called search windows) that display those rows.
 
 # types of windows
-A window can be called a pop-up, if it isn't associated to a tab in the system tray of the app.
+A window that isn't associated to a tab in the system tray of the app is a pop-up window.
 The left-side menu is a search window, with some particularities (margins for the rows, a button at its top right to hide or show it etc...).
 Other than this, every window is an instance of the same code, with their own attributes. The system tray in the app is actually a row in a window.
 
@@ -12,6 +12,7 @@ Every window has a header top, shown or hidden.
 Every window is associated to another search window called its search configuration window.
 Every window is resizable and movable.
 Every list has a vertical scrollbar when not every row can fit.
+The info bubble is the only window that can't be touched (in case it is too slow to follow the mouse)
 
 # row attributes
 A row has an id and can show buttons of different kinds, check boxes, input fields, texts, images, graphs...
@@ -30,7 +31,7 @@ A button/input field/right-click can summon a window. When a caller opens a pop-
 - where the pop-up window has to reduce its size as little as possible.
 When a caller supplies its text as the pop-up's search query, the search bar remains editable and edits to it update that text.
 There is a button called the search configuration button. It is a button that opens the search configuration window associated to the window of its row.
-The caller defines the search configuration of the window it summons. The user can change it.
+The caller defines the search configuration of the window it summons and other attributes. The user can change it.
 
 # sections
 When a window is one of the two other sections of a window, the section defines its search configuration. For example, in the default search configuration of a window A that is the added elements list section of the window W, we can find the filter for only the rows the user added from W, and a search bar row at the top.
