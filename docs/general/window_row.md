@@ -27,8 +27,9 @@ A button/input field/right-click can summon a window. When a caller opens a pop-
 - hiding as little as possible the row of the caller,
 - as close as possible to the caller,
 - hiding as little as possible the rows at the same level as the caller's row in the same rows list, and if it hides them, it must hide as much as possible on the right,
-- as far away as possible from the bottom right,
-- where the pop-up window has to reduce its size as little as possible.
+- as far away as possible from the bottom right (this one can be activated or not via a swith button by default in the left-side menu of "task scheduler"),
+- where the pop-up window has to reduce its size as little as possible. It must never be hidden by the sides of the app.
+The hover bubble does it but only once when appearing, then it keeps the same position and size relative to the mouse position.
 When a caller supplies its text as the pop-up's search query, the search bar remains editable and edits to it update that text.
 There is a button called the search configuration button. It is a button that opens the search configuration window associated to the window of its row.
 The caller defines the search configuration of the window it summons and other attributes. The user can change it.
