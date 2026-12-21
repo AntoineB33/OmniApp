@@ -1,23 +1,19 @@
 This file compiles answers to questions about the requirements. Those answers don’t bring any more information, as they directly derive from them. It helps AI agents to not hallucinate when reading the requirements.
 
-- Undefined optimization concepts: if the requirements don’t define the optimization concepts, then it doesn’t limit what the program must do about it.
+- Undefined optimization concepts: if the requirements don’t define the optimization concepts, then it doesn’t limit how the program defines it.
 - "Almost instantly" for the instantaneous scheduler means under 0.1s wherever that is possible. Where it isn't possible, the requirements give no other time limit.
-- A 20s break can happen while every device is locked, or as soon as the user unlocks one: locking a device doesn't remove "exhausting the eyes". Satisfying the requirements doesn't prevent the user from changing such rules.
 - In default_scheduler_rules.md, the and clauses must not be read as or clauses.
 - If a user edit forbids "20s break" on [now, +∞), then there is no 20s break in the future.
 - If the user is still on the computer but bed time is in 10 minutes, then with the default set of rules the next 10 minutes are scheduled with "1h before bed" where possible, except at the points where the user does an action on a device.
-- No default rule reads whether a device is locked or unlocked: that is only shown in the timeline. Of what happens on a device, the default rules only read "user action".
 - In default_scheduler_rules.md, a "5min break" whose i + 1h is already left of the "now line" chip isn't placed there: it takes the first position it can from the chip on, unless a "15min break" cancels it.
-- What default_scheduler_rules.md places ("exhausting the eyes", "20s break", "5min break", "15min break" and "1h before bed") is placed at 100%, since no other percentage is written.
 - In default_scheduler_rules.md, i = −∞ places the first "20s break" at the first position it can take from the "now line" chip on.
-- A "5min break" that would start at p isn't placed if a "15min break" is at p, whether the check to roll back moved it or not, except if that "15min break" is at p only because of this "5min break": a rule reads the line without what is there only because of its own right side. A "5min break" the user placed at p stays: a generated script never removes what the user added.
+- A "5min break" the user placed at p stays: a generated script never removes what the user added.
 - The 5min break's now line exclusion can only apply when the break couldn't start at the start of the stretch without "exhausting the eyes", for example because that stretch started left of the chip.
 - Take a 5-minute break whose due time t is inside a stretch without "exhausting the eyes" that started at i + 55 min, lasts less than 15 min and is still ahead of the chip. The check moves the break to the start of that stretch, which is inside (i, i+1h]. That break now "overlaps (i, i+1h]", but a rule reads the line without the break it places itself, so it isn't cancelled for that.
 - Only goal 1 is said to come before the others. The English doesn't say how 2 and 3 compare, so the formal version groups them in parentheses.
 - If the scheduler places a 20s break starting at t, then [t, t+20s] is 20s break.
 - The startup state is not a user edit.
 - A "user action" at a point where a 20s, 5min or 15min break was puts "exhausting the eyes" at that point. If the break wasn't finished, it isn't a continuous stretch of its duration, so it doesn't count as taken. If nothing else meets the rule that placed it, that rule places it again at the first position it can take right of the action: (now, now + 5min] for a 5min break. This happens at each action, so the break is pushed forward as long as the user keeps acting. The "now line" still goes through the break between two actions, so the line keeps the break there, without "exhausting the eyes".
-- A break doesn't defeat the window (i, i+20min], (i, i+1h] or (i, i+2h] of the rule that places it: a rule reads the line without what is there only because of its own right side.
 - If a "5min break" has to move back to a stretch without "exhausting the eyes" that started left of the chip and reaches it, it isn't cancelled for that: it takes the first position it can right of the chip, and the now line is excluded from it.
 - A concept left undefined (where 0 is, how to compare infinite amounts, how changes are counted) doesn't limit the program.
 - Very fast changes can trigger fast re-runs that don't let time for a single run to publish a new generated script.

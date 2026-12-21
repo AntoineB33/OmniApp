@@ -15,3 +15,14 @@ There can be several kinds of editing in P: drag the top, drag the bottom, drag 
 If the scheduler constraints induce that if one option is checked, then some other must be checked, then they are checked automatically as well. If it means there is no ambiguity, P doesn’t show up.
 If there is still an ambiguity between one single bound drag and some block drags, then there is no P to show and the drag happens right away.
 When the user clicks on the calendar, P disappears and the selected bounds or element intervals are dragged by the mouse if the user keeps pressing on the mouse click.
+
+# width sharing
+A task that has task children doesn't have a block on the calendar (even if scheduled).
+When there is task A and task B with $p_b + p_a \le 1$, then they both share the width of the calendar column with their respective presence percentage, without overlapping one another, stacking from the left.
+
+If $p_b + p_a \gt 1$, then they both starts on the left side, and the smaller one S is placed above the other one B in the z axis, starting below the title of the S and ending a bit before the end of the B (or before if S is scheduled to end before).
+For 
+
+If there is A 50%, B 50%, C 50%, a pair must be chosen to share the width by stacking, and one of them is placed on the first one over the z axis.
+
+A block placed below another in the z axis doesn't modify the color of the one above. Every block has opacity 100%.

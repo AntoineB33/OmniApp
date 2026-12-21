@@ -11,26 +11,16 @@ Example of a state of the line:
 
 There are several modes, and only one is applied for one position of the chip on the line. Every bounded stretch of the line contains finitely many mode transitions. The mode transitions are given externally.
 
-There are "percentage rules". Each element has a set of possible percentages with conditions. The conditions describe the specific elements that can be present at the same position on the line, and their percentages.
-
-Examples:
-A is always 100%
-B can be:
-- 100%
-- 20% with other elements that have a total sum of 80%
-C can be:
-- 100%
-- 80% with only B
-
 There are "element rules". In an element rules, there are two sides:
 - The left side is a boolean expression manipulating element types and percentages.
 - The right side is an expression with "and", "or" and intervals of elements with percentages. The position of those intervals are relative to either the position p where the left side is met, or the l left edge (bound or unbound) of the largest continuous interval that meets the left side and includes p.
 
 Examples:
-- A → B 100%
-- A → B 0%
+- A → B (meaning B 100%)
+- A → no B (meaning B 0% as well)
+- A → A or D and B and A and $p_b + p_a = 1$
 - A & B → C 45% 3 units on the left
-- A or B → C 100% 2 units on the right of l or D 100% 3 units on the left
+- A or B → C 2 units on the right of l or D 3 units on the left
 
 Formal syntax of a set of rules (E is an element or a boolean expression of elements):
 - An element type is written between quotation marks, a name given by "N = E" or "given:" without them: `no "exhausting the eyes"` is "exhausting the eyes" 0%.
