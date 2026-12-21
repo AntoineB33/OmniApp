@@ -3,6 +3,7 @@ docs\general\, docs\scheduler\ (except default_scheduler_rules.md and the part o
 What is written by me:
 - don't change anything there unless specifically told.
 - They must be guaranteed to be fully satisfied, or as much as possible for subjective rules.
+For docs\scheduler\consequences.md, make sure it only states what is already implied by the other docs I wrote, while never giving any other information. When it doesn't, tell me.
 ---
 ---
 
