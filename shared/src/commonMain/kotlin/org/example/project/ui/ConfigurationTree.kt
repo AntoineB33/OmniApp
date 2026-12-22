@@ -90,7 +90,7 @@ internal fun ConfigurationTreeArrow(
     // The category revealing its children at each depth, by id.
     var path by remember { mutableStateOf(listOf<String>()) }
     // User rule 2026-11-11: the pop-up IS a Search window, its header and its two right sections hidden as it opens;
-    // its background menu shows them ([SearchPartsMenu]). Kept while the arrow stands, as its path is.
+    // its background menu shows them ([WindowMenu]). Kept while the arrow stands, as its path is.
     var parts by rememberKeptParts(arrowId, CellEditPopupHost.PICKER_SPLITS)
     val popupFocus = LocalPopupFocus.current
     // Anomaly 2026-11-11 (*"three headless search windows deep … ctrl+alt+<- opened the two first, not the third"*,
@@ -878,7 +878,7 @@ private fun TreeSearchWindow(
     parts: SearchSplits,
     onPartsChange: (SearchSplits) -> Unit,
     onClose: () -> Unit,
-    /** What its head does as a window's ([SearchPopupHead]); null: a pop-up that becomes no window. */
+    /** What its head does as a window's ([PopupWindowHeadBar]); null: a pop-up that becomes no window. */
     window: PopupWindowHead?,
     width: androidx.compose.ui.unit.Dp,
     state: SchedulerState,

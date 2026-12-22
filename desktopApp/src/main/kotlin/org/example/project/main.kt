@@ -97,6 +97,8 @@ fun main() {
                 LocalAppKeyFallback provides keyFallback,
                 // The window its menus hang from: never the active window, which may be a menu just hidden.
                 org.example.project.ui.LocalAppWindow provides awtWindow,
+                // A paused calendar drag resumed puts the mouse back where it was ([org.example.project.ui.CalendarElementDrag]).
+                org.example.project.ui.LocalPointerPlace provides org.example.project.ui.ScreenPointerPlace,
                 org.example.project.ui.LocalInputActivity provides org.example.project.scheduler.platform.InputActivityRecorder,
                 // A text field's own right-click menu is a window of its own, as every menu of the app is on the
                 // desktop (`AppDropdownMenu.jvm.kt`): over another application's always-on-top window.

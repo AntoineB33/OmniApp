@@ -41,8 +41,8 @@ import org.example.project.ui.SearchWindow
 import org.example.project.ui.transientMenuDismissRoot
 
 /**
- * Anomaly 2026-11-26: *"Right-clicking in the background of an action section of an action section should at least show 2
- * horizontal separators"* — the window's options, then the outer actions section's, then the inner one's.
+ * docs/general/window_row.md § *Right-click menus*: the tree of a window's menu goes down to an actions section of an actions
+ * section — the outer one's options under it, then the inner one, with its own.
  */
 @OptIn(ExperimentalComposeUiApi::class, androidx.compose.ui.InternalComposeUiApi::class)
 class NestedSectionMenuTest {
@@ -56,7 +56,7 @@ class NestedSectionMenuTest {
     }
 
     @Test
-    fun the_background_of_an_actions_section_of_an_actions_section_has_three_groups() {
+    fun the_tree_of_the_menu_reaches_the_actions_section_of_an_actions_section() {
         val elements = listOf("Chrono/a", "Chrono/b")
         val rows = SearchDomain.resolve(account, elements, { emptyMap() })
         // "Parents" stands in "Categories, parents & notes" (2026-11-28): that row open, as a user opens it.
@@ -125,27 +125,43 @@ class NestedSectionMenuTest {
             }
             press(at, secondary = true)
             frames(8)
-            // The window's options and the outer section's, its actions shown ("Hide the actions").
-            assertEquals(2, texts().count { it == "Hide the actions" }, texts().toString())
-            // The menu holds more than its height shows: the wheel takes it to its end, the inner section's own options —
-            // its actions not shown, the one "Show the actions".
-            val menu = nodes().first { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } == "Copy id" }.boundsInRoot.center
-            val over = menu + Offset(0f, 100f)
+            // The window's options, and its actions section in the tree, closed.
+            val title = "Actions on the added elements"
+            fun rowsOf(text: String) = nodes().filter { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } == text }.map { it.boundsInRoot }
+            assertEquals(1, rowsOf("Hide the actions").size, texts().toString())
+            assertEquals(1, rowsOf(title).size, texts().toString())
+            val outer = rowsOf(title).single()
+            press(outer.center, secondary = false)
+            frames(10)
+            // The menu holds more than its height shows: the wheel takes it to the inner section.
+            val over = rowsOf("Rename").single().center + Offset(0f, 100f)
             onEdt { scene.sendPointerEvent(PointerEventType.Move, over, timeMillis = time) }
-            // Each group two entries longer since 2026-12-20 (the section headers, the search configuration).
             repeat(20) {
+                if (rowsOf(title).size == 2) return@repeat
                 onEdt {
                     time += 50L
                     scene.sendPointerEvent(PointerEventType.Scroll, over, scrollDelta = Offset(0f, 1f), timeMillis = time)
                 }
                 frames(10)
             }
-            assertTrue("Show the actions" in texts(), "the inner section's options, after a separator of their own: ${texts().takeLast(16)}")
+            val inner = rowsOf(title).last()
+            assertTrue(inner.left > outer.left, "under the outer one, shifted: $inner, $outer")
+            press(inner.center, secondary = false)
+            frames(10)
+            repeat(12) {
+                onEdt {
+                    time += 50L
+                    scene.sendPointerEvent(PointerEventType.Scroll, over, scrollDelta = Offset(0f, 1f), timeMillis = time)
+                }
+                frames(10)
+            }
+            // Its own options: its actions not shown.
+            assertTrue("Show the actions" in texts(), "the inner section's options: ${texts().takeLast(16)}")
             // Anomaly 2026-11-26 (*"It works first by scrolling a few pixel, then no right-click menu works anymore"*): a
             // press outside still closes it, and a row's right-click opens the row's own menu.
             press(Offset(1350f, 60f), secondary = false)
             frames(10)
-            assertEquals(0, texts().count { it == "Copy id" }, "closed by a press outside: ${texts().takeLast(16)}")
+            assertEquals(0, texts().count { it == "Show the actions" }, "closed by a press outside: ${texts().takeLast(16)}")
             val parentsRow = nodes().first { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } == "Parents" }.boundsInRoot.center
             press(parentsRow, secondary = true)
             frames(10)

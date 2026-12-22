@@ -10,8 +10,8 @@ import kotlin.math.max
  *
  * *"When the user wants to move an element interval bound, the user can drag the element interval bound. If the user
  * wants to move the whole element interval, they can left-click the block and drag it while keeping the mouse click
- * pressed. But if there is an ambiguity on what to resize or move, a pop-up window P opens … and the drag is not
- * happening."*
+ * pressed. But if there is an ambiguity on what to resize or move, a pop-up window P opens … The drag is not cancelled, as
+ * it is done with the default option checked in P."*
  *
  * Pure: the day column hands it what it draws at the press ([DragTarget], [DragSide]) in its own pixels, and it answers
  * with every edit the press could mean ([dragEditsAt]) and what to do about them ([chooseDrag]). The edits of P are
@@ -52,6 +52,8 @@ data class DragTarget(
     val resizable: Boolean = true,
     /** Where another panel is drawn above it (`calendar_requirements.md` § *width sharing*): a press there is that one's. */
     val covered: List<DragRect> = emptyList(),
+    /** How high it is drawn: above every one with a smaller [z]. */
+    val z: Int = 0,
 ) {
     val record: PlacedRecord get() = records.first()
 
@@ -90,13 +92,17 @@ data class DragEdit(
 ) {
     val id: String get() = target.key + "#" + kind.name
 
-    /** Smaller is likelier: a bound before a block (the user aimed at it), then the closer, then the smaller block. */
-    internal val rank: Triple<Int, Float, Float>
-        get() = Triple(if (kind.bound) 0 else 1, distancePx, target.rects.sumOf { ((it.right - it.left) * (it.bottom - it.top)).toDouble() }.toFloat())
+    internal val areaPx: Float
+        get() = target.rects.sumOf { ((it.right - it.left) * (it.bottom - it.top)).toDouble() }.toFloat()
 }
 
+/**
+ * `calendar_requirements.md` § *Drag in the calendar*, **Sorting** — likeliest first: *"bound drag is higher than block
+ * drag because the user specifically clicked on a bound"*, then *"from highest to lowest in the z axis"*, then *"the drag
+ * that is closer to the click position"*. Where these say nothing: the smaller block.
+ */
 internal val dragEditOrder: Comparator<DragEdit> =
-    compareBy<DragEdit>({ it.rank.first }, { it.rank.second }, { it.rank.third }, { it.target.key }, { it.kind.ordinal })
+    compareBy({ if (it.kind.bound) 0 else 1 }, { -it.target.z }, { it.distancePx }, { it.areaPx }, { it.target.key }, { it.kind.ordinal })
 
 /** How far from an edit a press still counts as "a little bit different", in the column's pixels. */
 internal fun dragNearPx(density: Float): Float = 16f * density
@@ -185,7 +191,7 @@ sealed interface DragChoice {
     /** No ambiguity: these edits, together, follow the pointer at once. */
     data class Immediate(val edits: List<DragEdit>) : DragChoice
 
-    /** P opens with [exact] (what the press is on) and [near] (*"the edits that could have been there…"*), nothing dragged. */
+    /** P opens with [exact] (what the press is on) and [near] (*"the edits that could have been there…"*), the likeliest dragged. */
     data class Ambiguous(val exact: List<DragEdit>, val near: List<DragEdit>) : DragChoice
 }
 
@@ -212,9 +218,8 @@ fun chooseDrag(edits: List<DragEdit>): DragChoice {
 data class DragEditGroup(val target: DragTarget, val edits: List<DragEdit>)
 
 /**
- * *"The groups and the edits in a group are sorted from likely to unlikely to be the one the user wanted: bound drag is
- * higher than block drag because the user specifically clicked on a bound, the drag that is closer to the click position
- * is more likely to be the wanted one"* — **[edits] grouped by the interval they edit**, each group by its likeliest edit.
+ * *"The groups and the edits in a group are sorted from likely to unlikely of being the one the user wanted"*
+ * ([dragEditOrder]) — **[edits] grouped by the interval they edit**, each group by its likeliest edit.
  */
 fun dragEditGroups(edits: List<DragEdit>): List<DragEditGroup> =
     edits.groupBy { it.target.key }.values

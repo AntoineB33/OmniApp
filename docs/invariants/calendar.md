@@ -696,7 +696,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   without a drag still opens the block's editor. The slop only decides *whether* it is a drag — the travel is
   counted from the first pixel. A **resize** starts at the first press on a grab strip. Rings and reminder tags keep
   the double click (they are instants, not intervals). (Phone: unchanged — the menu's "move".)
-- **A PRESS FIRST ASKS WHAT IT COULD TAKE HOLD OF; AN AMBIGUITY OPENS P AND DRAGS NOTHING** (same section). The
+- **A PRESS FIRST ASKS WHAT IT COULD TAKE HOLD OF; AN AMBIGUITY OPENS P AND DRAGS ITS DEFAULT OPTION** (same section). The
   day column's press arbiter (`CalendarUi`, on the Initial pass, before any block's gesture) lists every edit at the
   press: the top or bottom of an interval (its grab strip), its left or right side (a `WeightHandle` half), the whole
   block (`calendarDragTargets`, `dragEditsAt`, pure in `CalendarDragChoice.kt`). The exact ones are put together
@@ -706,18 +706,33 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   `ContextDomain.CALENDAR_DRAG_CHOICE`, whose default has **"User drag on calendar option"** on
   (`Config.userDragOnCalendarOption`). With it on, each row has its check box and its arrow. Its rows are intervals
   of elements and bounds of intervals (`dragChoiceRows`). A group with several edits expands into them by its own
-  control. Groups and edits are sorted likeliest first (`dragEditOrder`: a bound before a block, then nearer, then
-  the smaller block). Below them is the group *"if the press had been a little elsewhere"*, the edits within
+  control. Groups and edits are sorted likeliest first (`dragEditOrder`: a bound before a block, then the higher in
+  the z axis, `DragTarget.z`, then the nearer, then the smaller block); the top one is the default. Below them is the group *"if the press had been a little elsewhere"*, the edits within
   `dragNearPx` of the press, in the same tree. The arrow's pop-up says more about the row's edits (`DragEditOptions`):
-  stick to the bounds nearby, or move only a part of the interval. The next press on the calendar closes P and drags
-  what is checked while the button is held. A press outside P closes it too, and the calendar press that closed it
-  still counts (`DRAG_CHOICE_CLOSE_GRACE_MILLIS`). That drag is the Search window's held drag (`CalendarElementDrag`,
+  stick to the bounds nearby, or move only a part of the interval. *"The drag is not cancelled, as it
+  is done with the default option checked in P"* (user 2026-12-22): the likeliest edit is checked as P opens
+  (`DragChoiceState.checked`) and the same press drags it. P opens once the pointer has moved: a press let go where it
+  was made is no drag and asks nothing. That drag is the Search window's held drag (`CalendarElementDrag`,
   now with an edge per held block, and sticking). A side is dragged by the weights, as its handle does. A part goes
   out as `PlacedRecord.movedPart`: `calendarMoveOf` lays "x -> no A" over it and the part as a block of its own
   (`DragBlock` of `PinRecordAsPanel` / `AddRestrictivePeriod`). When the thing the hit test would give the press is
   the thing chosen, its own gesture takes it (a task panel's, a side's, the only thing there). Otherwise the arbiter
   drags it itself: a period's bound under a task panel. Not considered: rings, reminder tags and screen-break bands,
   whose presses stay their own. `CalendarDragChoiceTest`.
+- **A DRAG OUTLIVES ITS RELEASE, AND HAS ONE HISTORY UNIT** (same section, user 2026-12-22). `CalendarElementDrag.Drag`
+  is one drag: what it holds, how far it went, the unit it made. `SchedulerIntent.RecordDrag` records its moves (every
+  block, a side's widths) in one unit. *"When the user checks or unchecks in P, the drag the user did is rewritten in
+  history (even the history units) to match P"*: `change` takes that unit back and records the new moves IN IT (same
+  number, time and window, so other devices see it change: `mergePeerUnits` takes a known unit's new delta). Nothing
+  checked: the unit is undone. A drag the user has undone themself stays undone. `RecordDragTest`, `AmbiguousDragTest`.
+- **CTRL PAUSES ANY DRAG OF THE CALENDAR** (same section). `CalendarElementDrag.onKey`, told every key by `App`: the press
+  of Ctrl releases what is dragged where it is (`pause`) and draws `PausedDragMessage` over the grid; the last paused
+  drag alone has it. Ctrl struck alone (no key, no click between), or a click on the message, takes the drag up again
+  (`resume`): its unit taken back, the mouse put back where it was (`PointerPlace`, the desktop's only; elsewhere the
+  drag goes on from where the pointer is), then `calendarDragPointer` on the app's root carries it until the button is
+  let go, or, with none down, until the next click. A drag held by a gesture of the column's own (a panel, a period
+  box, a ring, a tag, a side) says what it holds in `CalendarElementDrag.own`; `takenOver` is a key of every such
+  gesture, so it ends there, and `ownTaken` keeps it from committing. A new one must do both.
 - **A RIGHT-CLICK DURING A BLOCK DRAG SUSPENDS IT** (`HeldBlockDrag`, hoisted to the column): the block's
   gesture ends without committing and without clearing `dragPreview`, and the column — which sees the same
   event next — opens a menu of two rows. "cancel" drops the preview; "resume drag" hands the block back to

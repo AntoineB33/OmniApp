@@ -47,14 +47,13 @@ object ContextDomain {
         "TaskPathBox#2" to "a line of a task row's paths",
         "TaskIdentityRow" to "a task row of an Edit Mode menu",
         "EditMenuRow" to "a row of an Edit Mode menu",
-        "SearchPartsMenu" to "the background of a Search window",
-        SECTION_BACKGROUND_MENU to "the background of a section of a Search window",
+
         "calendar grid menu" to "the calendar",
         "calendar held drag menu" to "a block held on the calendar",
         "LateralMenu" to "the background of the left-side menu",
         "lateral menu button menu" to "a button of the left-side menu",
         "MenuAddableBox" to "a box the left-side menu can add",
-        "HeadMenu" to "a window's head",
+        "HeadMenu" to "a window (its header, its background)",
         "window bar menu" to "the window bar",
         "WindowBarMoreButton" to "the window bar's more button",
         "priority column menu" to "the priority percentage",
@@ -191,25 +190,46 @@ object ContextDomain {
     /** The head menu's entry writing the window's size as its context's ([withSize]). */
     const val USE_SIZE_ENTRY: String = "Use this size as the default here"
 
-    /** How many sections deep a background menu names its sections' groups ([MENU_ENTRIES]' "SearchPartsMenu"). */
-    private const val NESTED_SECTION_GROUPS: Int = 3
-
-    /** A Search window's background entries ("Show / Hide the header"…), by id, the window's or a section's. */
+    /** A window's parts in its right-click menu ("Show / Hide the header"…), by id. */
     private val SEARCH_PARTS: List<String> =
         listOf("the header", "the search bar", "the search", "the actions", "the added elements", "the section headers", SEARCH_CONFIGURATION_ENTRY)
 
     /** User 2026-12-20: the background entry opening the window's search configuration window (its ▾'s). */
     const val SEARCH_CONFIGURATION_ENTRY: String = "the search configuration"
 
-    /** A Search window's own background entries, in order: what its background menu lists ([MENU_ENTRIES]). */
-    private val WINDOW_BACKGROUND_ENTRIES: List<String> = listOf("Reset", "Copy id") + SEARCH_PARTS
+    /**
+     * docs/general/window_row.md § *Right-click menus*: **a window's one right-click menu**, its header's and its background's
+     * alike (`WindowMenu`).
+     */
+    const val WINDOW_MENU: String = "HeadMenu"
+
+    /** The left-side menu's: it has no header and no sections, and so no option to show them. */
+    const val LEFT_MENU: String = "LateralMenu"
+
+    /** The tree of the windows of the window's other sections, in [WINDOW_MENU]: one group, its rows in the tree's order. */
+    const val SECTION_WINDOWS_ENTRY: String = "the sections' windows"
+
+    private const val SEPARATOR: String = "separator"
+
+    /** [WINDOW_MENU]'s entries until 2026-12-22, the header's alone: [healedMenuEntries]. */
+    private val HEAD_ENTRIES_BEFORE: List<String> = listOf(
+        "Rename", "Copy id", "Remove from menu", "Copy all", "Add a button for this window to the left menu", "Duplicate",
+        "Fill the width", "Fill the height", "Reduce", "Maximize", USE_SIZE_ENTRY, "Close",
+    )
 
     /**
-     * User 2026-12-05: **the right-click menu of a section's background** (the actions section, the added elements list) —
-     * a context of its own, whose entries are the window's and the section's: `SearchPartsMenu` opens in it when the press
-     * is in a section, in the window's own context otherwise.
+     * A menu's "Entries, in order" kept by an older build ([entries]) as the code gave them then, never touched by the
+     * user: the code's of now — else the entries the menu gained since would be hidden.
      */
-    const val SECTION_BACKGROUND_MENU: String = "SearchPartsMenu section"
+    fun healedMenuEntries(name: String, entries: List<String>): List<String> =
+        if (entries.isNotEmpty() && entries == ENTRIES_BEFORE[name]) MENU_ENTRIES.getValue(name) else entries
+
+    /** The entries the code gave each of these menus before the ones it has gained ([healedMenuEntries]). */
+    private val ENTRIES_BEFORE: Map<String, List<String>> = mapOf(
+        WINDOW_MENU to HEAD_ENTRIES_BEFORE,
+        LEFT_MENU to listOf("Reset"),
+        "calendar grid menu" to listOf("element here", "choices", "edit…", "move", "add…", "day…", "display…", "lock…"),
+    )
 
     /** Anomaly 2026-12-10: **a text field's own right-click menu** (cut, copy, paste, select all) — a Search window as every menu. */
     const val TEXT_FIELD_MENU: String = "text field menu"
@@ -222,24 +242,14 @@ object ContextDomain {
     val MENU_ENTRIES: Map<String, List<String>> by lazy {
         ROW_MENUS.associateWith { ROW_MENU_ENTRIES } + mapOf(
             "TaskPathBox#2" to listOf("paths"),
-            // Anomaly 2026-11-26: a section inside a section is a group of its own, after its separator — "section 2 …", a
-            // third level "section 3 …" (`sectionGroups`); unnamed here, its entries were dropped from the menu.
-            // User 2026-12-05 (*"the actions section A of the window W doesn't have the same background right-click menu (since
-            // it has the bg menu of W plus the one of A), the difference comes from the set associated to the context of the
-            // bg menu of A"*): a window's background lists the window's entries; a section's, its own context, those and
-            // the sections' after them. Both menus are given every entry the press reached: the context says which show.
-            "SearchPartsMenu" to WINDOW_BACKGROUND_ENTRIES,
-            SECTION_BACKGROUND_MENU to WINDOW_BACKGROUND_ENTRIES + "separator" + SEARCH_PARTS.map { "section $it" } +
-                (2..NESTED_SECTION_GROUPS).flatMap { depth -> listOf("separator") + SEARCH_PARTS.map { "section $depth $it" } },
-            "calendar grid menu" to listOf("element here", "choices", "edit…", "move", "add…", "day…", "display…", "lock…"),
+
+            "calendar grid menu" to listOf("element here", "choices", "edit…", "move", "add…", "day…", "display…", "lock…", "remove every past task"),
             "calendar held drag menu" to listOf("cancel", "resume drag"),
-            "LateralMenu" to listOf("Reset"),
+            LEFT_MENU to listOf("Reset", "the search bar", SEARCH_CONFIGURATION_ENTRY),
             "lateral menu button menu" to listOf("Update", "Rename", "all pages", "match the whole state", "Remove", "Reset"),
             "MenuAddableBox" to listOf("add in the left-side menu"),
-            "HeadMenu" to listOf(
-                "Rename", "Copy id", "Remove from menu", "Copy all", "Add a button for this window to the left menu", "Duplicate",
-                "Fill the width", "Fill the height", "Reduce", "Maximize", USE_SIZE_ENTRY, "Close",
-            ),
+            // What names the window, its parts and its sections' windows, then one entry per button of its header.
+            WINDOW_MENU to HEAD_ENTRIES_BEFORE.take(2) + SEPARATOR + SEARCH_PARTS + SEPARATOR + SECTION_WINDOWS_ENTRY + SEPARATOR + HEAD_ENTRIES_BEFORE.drop(2),
             "window bar menu" to listOf("close selection", "minimize selection", "open selection", "global"),
             "WindowBarMoreButton" to listOf("undo", "redo"),
             "priority column menu" to listOf("relative priority", "priority weights"),
@@ -403,6 +413,7 @@ object ContextDomain {
             SearchDomain.Config.decode(d.config)?.let { migrateMdLinkKinds(id, d.config, SearchDomain.healedAddedList(d.config, it, code)) }
                 // Healed (2026-12-18): a ▾ context's default saved before the ▾ listed "Children of" its root.
                 ?.let { SearchDomain.healedTreeParent(it, code) }
+                ?.let { if (id.startsWith(MENU_PREFIX)) it.copy(entries = healedMenuEntries(id.removePrefix(MENU_PREFIX), it.entries)) else it }
         }
             ?: return base
         return if (base === code) stored else withChange(base, code, stored)

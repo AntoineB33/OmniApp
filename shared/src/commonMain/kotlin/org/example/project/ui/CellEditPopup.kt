@@ -569,7 +569,7 @@ internal fun PopupSearchField(
  * locals of its field ([FieldSearchPopupRequest.locals]), a press in one counting as a press in the edits its field
  * stands in ([FieldSearchPopupRequest.enclosing]: the pop-up of the field it was opened from, a cell's Edit Mode).
  *
- * User rule 2026-11-15: its head, shown, is a window's ([LocalSearchPopupWindow], [SearchPopupHead]): dragged, it
+ * User rule 2026-11-15: its head, shown, is a window's ([LocalSearchPopupWindow], [PopupWindowHeadBar]): dragged, it
  * follows the hand, the pop-ups over it closing; let go, or asked by a window button, it becomes a Search window of the
  * app where it stood ([PopupDetacher.detachSearch]). Not a picker's ("Add a parent"): its rows pick for its field.
  */

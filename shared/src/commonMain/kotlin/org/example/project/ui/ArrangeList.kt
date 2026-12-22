@@ -72,6 +72,9 @@ class MenuSearchRows(
     val answers: ((key: String, query: String) -> Boolean)? = null,
 ) {
     val byKey: Map<String, GivenRow> = rows.associateBy { it.key }
+
+    /** The left-side menu's right-click menu, opened by a press on its margin too ([WindowMenu]). */
+    internal var menu: WindowMenu? = null
 }
 
 /** The rows a held press is dragging ([ArrangeState]): their list keys, the one pressed, and how far the hand has gone. */

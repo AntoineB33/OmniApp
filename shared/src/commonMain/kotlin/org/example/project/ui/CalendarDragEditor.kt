@@ -154,6 +154,7 @@ internal fun HeldDragButton(held: List<PlacedRecord>, anchor: Long?, text: Strin
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             coords?.takeIf { it.isAttached }?.let { drag.moveTo(it.localToWindow(change.position)) }
                             change.consume()
+                            drag.pressed = change.pressed
                             if (!change.pressed) {
                                 released = true
                                 break

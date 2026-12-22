@@ -144,7 +144,7 @@ class ContextDefaultsTest {
         assertEquals(emptyList(), ids - ContextDomain.ROW_MENU_ENTRIES.toSet(), "every entry is named")
         assertEquals(ids, ContextDomain.ROW_MENU_ENTRIES.filter { it in ids }, "in the builder's order")
         // User rule 2026-11-25 ("the same everywhere"): every right-click menu sets its own.
-        assertTrue(ContextDomain.configOf(emptyList(), "menu:SearchPartsMenu").entries.isNotEmpty())
+        assertTrue(ContextDomain.configOf(emptyList(), "menu:HeadMenu").entries.isNotEmpty())
         // Kept and read back; an older payload has none.
         val on = SearchDomain.Config(entries = listOf("add", "copy path"))
         assertEquals(on, SearchDomain.Config.decode(on.encode()))
@@ -158,7 +158,7 @@ class ContextDefaultsTest {
             ContextDomain.MENU_ENTRIES.filterValues { "add" in it }.keys.map { "menu:$it" }.toSet(),
             presences.listed.map { it.id }.toSet(),
         )
-        assertTrue(presences.unlisted.any { it.id == "menu:SearchPartsMenu" }, "a menu whose entries leave it out")
+        assertTrue(presences.unlisted.any { it.id == "menu:HeadMenu" }, "a menu whose entries leave it out")
         assertTrue(presences.unset.none { it.id.startsWith("menu:") }, "every menu sets its entries")
         val out = ContextDomain.withEntry(emptyList(), listOf("menu:task cell menu"), "add", on = false)
         assertFalse("add" in ContextDomain.configOf(out, "menu:task cell menu").entries)

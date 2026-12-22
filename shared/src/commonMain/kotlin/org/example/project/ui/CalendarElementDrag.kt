@@ -1,11 +1,29 @@
 package org.example.project.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.dp
 import org.example.project.scheduler.state.CalendarEdge
+import org.example.project.scheduler.state.HistoryUnitId
 import org.example.project.scheduler.domain.PeriodKinds
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.SearchDomain
@@ -42,6 +60,16 @@ class CalendarElementDrag {
     /** The day columns on screen, by their midnight. Written as they are composed and laid out. */
     val columns = mutableMapOf<Long, Column>()
 
+    /**
+     * The instant a window position is on, for each part of a day drawn: in Day display a day is several strips side by
+     * side, each a column of its own, and [columns] holds one of a day.
+     */
+    val strips = mutableMapOf<Any, (Offset) -> Long?>()
+
+    /** The instant [windowPosition] is on; null off every day drawn. */
+    fun timeAt(windowPosition: Offset): Long? =
+        strips.values.firstNotNullOfOrNull { it(windowPosition) } ?: columns.values.firstNotNullOfOrNull { it.timeAt(windowPosition) }
+
     /** The blocks' one release — a day column's `onCommitBounds` (they all hold the same one). */
     var commitBounds: (PlacedRecord, Long, Long, Boolean) -> Unit = { _, _, _, _ -> }
 
@@ -51,9 +79,51 @@ class CalendarElementDrag {
     /** Does a period of this kind refuse this task (`LocalPeriodRefusal`)? Given by `App`. */
     var refuses: (org.example.project.scheduler.model.TaskId?, String) -> Boolean = { _, _ -> true }
 
-    /** The blocks held, as they stood when the press began. Empty while nothing is dragged. */
-    var blocks: List<PlacedRecord> by mutableStateOf(emptyList())
+    /**
+     * A side between two panels sharing the width, held: the widths it gives with the pointer at a window x — asked with
+     * how far it moved — and how its column draws them (null: as they are at rest).
+     */
+    class Side(val widthsFor: (movedPx: Float) -> WidthDrag?, val draw: (WidthDrag?) -> Unit)
+
+    /**
+     * **One drag**, from its press to whatever is later said of it: what it holds, how far it went, and the history unit
+     * it made. It outlives its release, since `calendar_requirements.md` § *Drag in the calendar* comes back to it twice:
+     * P rewrites it ([change]), and Ctrl pauses it and takes it up again ([pause], [resume]).
+     */
+    class Drag internal constructor(
+        blocks: List<PlacedRecord>,
+        internal var anchorMillis: Long,
+        internal var edges: Map<String, CalendarEdge>,
+        internal var sticks: Set<String>,
+        internal val stickMillis: Long,
+        /** Overlap Mode or Shift, in the gesture it was taken from: a task panel put on others shares the width. */
+        internal val shares: Boolean,
+        internal var side: Side?,
+    ) {
+        /** The blocks held, as they stood when the press began. */
+        internal var blocks: List<PlacedRecord> by mutableStateOf(blocks)
+        internal var deltaMillis = 0L
+        /** How far it went either way: what a block it is given later is said to have swept. */
+        internal var leastMillis = 0L
+        internal var mostMillis = 0L
+        /** How far across the pointer went, for [side]. */
+        internal var fromX: Float? = null
+        internal var movedX = 0f
+        /** Where the pointer was in the window when it was paused, and on the screen ([PointerPlace]). */
+        internal var at: Offset? = null
+        internal var place: Any? = null
+        /** The history unit it is recorded in; null while it moved nothing. */
+        internal var unit: HistoryUnitId? = null
+        /** P left it with nothing to move: its unit is undone by that, not by the user. */
+        internal var emptied = false
+    }
+
+    /** The drag held now, by a press or resumed; null while nothing is dragged this way. */
+    var drag: Drag? by mutableStateOf(null)
         private set
+
+    /** The blocks held, as they stood when the press began. Empty while nothing is dragged. */
+    val blocks: List<PlacedRecord> get() = drag?.blocks.orEmpty()
 
     /** How far the pointer has them from where they stood. */
     var deltaMillis: Long by mutableStateOf(0L)
@@ -119,19 +189,21 @@ class CalendarElementDrag {
      */
     var instantPick: ((Long) -> Unit)? by mutableStateOf(null)
 
-    private var anchorMillis: Long = 0L
-
     /**
-     * `calendar_requirements.md` § *drag in the calendar*: **the edge each held block is dragged by**, by
-     * [calendarDragKey] — absent: the whole block. Set by the press that began the drag ([begin]).
+     * What records a drag in ONE history unit ([org.example.project.scheduler.state.SchedulerIntent.RecordDrag]): the
+     * moves of its release and its widths, in the unit it already has where it has one. Answers the unit it is in. Given
+     * by `App`; without one the moves go through the columns' funnel, each as it comes.
      */
-    private var edges: Map<String, CalendarEdge> = emptyMap()
+    var record: ((puts: List<Held>, widths: WidthDrag?, unit: HistoryUnitId?) -> HistoryUnitId?)? = null
 
-    /** The held blocks whose moved bounds stick to a bound of another block they come near ([DragEditOptions.stick]). */
-    private var sticks: Set<String> = emptySet()
+    /** Whether a unit stands: true applied, false undone, null no longer in the history. Given by `App`. */
+    var standing: (HistoryUnitId) -> Boolean? = { true }
 
-    /** How near a bound that sticks must come to another to land on it. */
-    private var stickMillis: Long = 0L
+    /** The mouse pointer's place on the screen, where the platform has one. Given by `App`. */
+    var pointerPlace: PointerPlace? = null
+
+    /** The columns' width release, for the fallback of [record]. */
+    internal var commitWidths: (WidthDrag) -> Unit = {}
 
     /** Every block the elements [targets] have on the columns on screen — what the action's field lists. */
     fun blocksOf(targets: SearchDomain.CalendarDragTargets): List<PlacedRecord> =
@@ -140,7 +212,7 @@ class CalendarElementDrag {
     /**
      * The press: hold [held], chosen at [atMillis] — the instant the pointer stands for. False where there is none.
      * [edges]: the edge a held block is dragged by, by [calendarDragKey] (absent: the whole block); [sticks]: those whose
-     * moved bounds stick to another block's within [stickMillis].
+     * moved bounds stick to another block's within [stickMillis]; [side]: the side between two panels held with them.
      */
     fun begin(
         held: List<PlacedRecord>,
@@ -148,22 +220,40 @@ class CalendarElementDrag {
         edges: Map<String, CalendarEdge> = emptyMap(),
         sticks: Set<String> = emptySet(),
         stickMillis: Long = 0L,
+        shares: Boolean = false,
+        side: Side? = null,
     ): Boolean {
         held.forEach(::forget)
-        anchorMillis = atMillis
         deltaMillis = 0L
-        this.edges = edges
-        this.sticks = sticks
-        this.stickMillis = stickMillis
-        blocks = held
-        return held.isNotEmpty()
+        resumed = false
+        pressed = true
+        drag = Drag(held, atMillis, edges, sticks, stickMillis, shares, side).takeIf { held.isNotEmpty() || side != null }
+        return drag != null
     }
 
     /** The pointer is at [windowPosition]: over a day column, the blocks follow; off every one, they stay. */
     fun moveTo(windowPosition: Offset) {
-        if (blocks.isEmpty()) return
-        val at = columns.values.firstNotNullOfOrNull { it.timeAt(windowPosition) } ?: return
-        deltaMillis = at - anchorMillis
+        pointerAt = windowPosition
+        val d = drag ?: return
+        if (rebase) {
+            // Taken up again where the pointer could not be put back: it goes on from where the pointer is.
+            rebase = false
+            timeAt(windowPosition)?.let { d.anchorMillis = it - d.deltaMillis }
+            d.fromX = windowPosition.x - d.movedX
+        }
+        val fromX = d.fromX ?: windowPosition.x.also { d.fromX = it }
+        d.movedX = windowPosition.x - fromX
+        d.side?.let { it.draw(it.widthsFor(d.movedX)) }
+        moveBy((timeAt(windowPosition) ?: return) - d.anchorMillis)
+    }
+
+    /** The held blocks moved by [delta], as the pointer says it ([moveTo]) or a drag done again. */
+    private fun moveBy(delta: Long) {
+        val d = drag ?: return
+        d.deltaMillis = delta
+        d.leastMillis = minOf(d.leastMillis, delta)
+        d.mostMillis = maxOf(d.mostMillis, delta)
+        deltaMillis = delta
     }
 
     /**
@@ -171,10 +261,12 @@ class CalendarElementDrag {
      * there. A period the line leaves nothing of is not in the list: it stays where it was.
      */
     fun targets(): List<Pair<PlacedRecord, TaskTimeRange>> {
+        val held = drag ?: return emptyList()
         val delta = deltaMillis
         if (delta == 0L) return emptyList()
         val drawn = columns.values.flatMap { it.records() }
         val breaks = drawn.filter { it.screenBreak }
+        val blocks = held.blocks
         val heldKeys = blocks.mapTo(HashSet()) { calendarBlockKey(it) }
         // What a bound that sticks may land on: the bounds of every other block drawn ([stickOffset]).
         val others: List<Long> by lazy {
@@ -183,20 +275,20 @@ class CalendarElementDrag {
         return blocks.mapNotNull { block ->
             val kind = calendarPeriodKindOf(block)
             val key = calendarDragKey(block)
-            val edge = edges[key]
+            val edge = held.edges[key]
             fun bounds(d: Long): TaskTimeRange =
                 // A task panel keeps its length across the breaks that refuse it, as under the column's own gesture; an
                 // edge is where the hand puts it (Overlap-Mode free: the release is the one to settle what it covers).
                 if (edge == null) draggedBlockBounds(block, edge = null, d, armed = false, others = emptyList(), refusingBreaks(block, breaks, refuses))
                 else draggedBlockBounds(block, edge, d, armed = true, others = emptyList())
             var moved = bounds(delta)
-            if (key in sticks && stickMillis > 0L) {
+            if (key in held.sticks && held.stickMillis > 0L) {
                 val ends = when (edge) {
                     CalendarEdge.Start -> listOf(moved.startEpochMillis)
                     CalendarEdge.End -> listOf(moved.endEpochMillis)
                     null -> listOf(moved.startEpochMillis, moved.endEpochMillis)
                 }
-                val off = stickOffset(ends, others, stickMillis)
+                val off = stickOffset(ends, others, held.stickMillis)
                 if (off != 0L) moved = bounds(delta + off)
             }
             val at = if (kind == null) moved else atLine(kind, moved)
@@ -204,30 +296,261 @@ class CalendarElementDrag {
         }.onEach { (block, at) -> sweep(block, at) }
     }
 
-    /** The release: every held block is committed where it is put ([targets]), each through the blocks' one funnel. */
+    /**
+     * The release: every held block is committed where it is put ([targets]) and the side's widths with them, in the
+     * drag's one history unit ([record]) — a drag resumed or rewritten, in the unit it had.
+     */
     fun release() {
-        val puts = targets()
-        val held = blocks
-        blocks = emptyList()
-        deltaMillis = 0L
-        puts.forEach { (block, at) ->
-            // A period is free to overlap anything; a task panel keeps the width it had.
-            commitBounds(block, at.startEpochMillis, at.endEpochMillis, !isTaskPanelRecord(block))
+        val d = drag ?: return
+        // (a period is free to overlap anything; a task panel keeps the width it had)
+        val puts = targets().map { (block, at) -> Held(block, at, d.shares || !isTaskPanelRecord(block)) }
+        val widths = d.side?.takeIf { d.movedX != 0f }?.widthsFor?.invoke(d.movedX)
+        letGo()
+        val into = record
+        if (into == null) {
+            puts.forEach { commitBounds(it.block, it.range.startEpochMillis, it.range.endEpochMillis, it.allowOverlap) }
+            widths?.let(commitWidths)
+        } else if (puts.isNotEmpty() || widths != null || d.unit != null) {
+            d.unit = into(puts, widths, d.unit)
         }
-        held.forEach(::forget)
-        edges = emptyMap()
-        sticks = emptySet()
+        d.emptied = puts.isEmpty() && widths == null
+        d.side?.draw?.invoke(null)
+        d.blocks.forEach(::forget)
     }
 
     /** The press ended without a release (the gesture was cancelled): nothing moves. */
     fun cancel() {
-        blocks.forEach(::forget)
-        blocks = emptyList()
+        val d = drag ?: return
+        letGo()
+        d.side?.draw?.invoke(null)
+        d.blocks.forEach(::forget)
+    }
+
+    private fun letGo() {
+        drag = null
         deltaMillis = 0L
-        edges = emptyMap()
-        sticks = emptySet()
+        resumed = false
+        rebase = false
+    }
+
+    /**
+     * *"When the user checks or unchecks in P, the drag the user did is rewritten in history (even the history units) to
+     * match P"*: [d] holds [held] (by [edges], [sticks]) and [side] from its press on. Held still, it goes on with them;
+     * done, it is done again with them, from where they stood and as far, in the history unit it has. A drag the user has
+     * undone since stays undone.
+     */
+    fun change(d: Drag, held: List<PlacedRecord>, edges: Map<String, CalendarEdge>, sticks: Set<String>, side: Side?) {
+        val done = drag !== d
+        if (done && (drag != null || !d.emptied && d.unit?.let(standing) == false || d.unit != null && standing(d.unit!!) == null)) return
+        d.side?.draw?.invoke(null)
+        d.blocks.forEach(::forget)
+        held.forEach(::forget)
+        d.edges = edges
+        d.sticks = sticks
+        d.side = side
+        d.blocks = held
+        val delta = d.deltaMillis
+        if (!done) {
+            side?.let { it.draw(it.widthsFor(d.movedX)) }
+            return
+        }
+        drag = d
+        // What it swept, these blocks swept: the whole way it went, not only where it ended.
+        for (step in listOf(d.leastMillis, d.mostMillis, delta)) {
+            moveBy(step)
+            targets()
+        }
+        release()
+    }
+
+    // ---- Ctrl: a drag paused and taken up again ------------------------------------------------------------------
+
+    /**
+     * A drag a day column holds by a gesture of its own (a task panel, a period box, a ring, a tag, a side): what [pause]
+     * takes over from it. [stop] lets the column drop what it shows of it.
+     */
+    class Own(
+        val blocks: List<PlacedRecord>,
+        val edge: CalendarEdge?,
+        val shares: Boolean,
+        val deltaMillis: Long,
+        val side: Side?,
+        val movedX: Float,
+        val stop: () -> Unit,
+    )
+
+    var own: Own? = null
+
+    /** Counts the gestures [pause] took over: a key of every one of them, so the gesture under the press ends there. */
+    var takenOver: Int by mutableStateOf(0)
+        private set
+
+    /** The press whose gesture was taken over is still down: what that gesture would commit is not its to commit. */
+    var ownTaken: Boolean = false
+
+    /** *"shows a little message on the calendar … saying that the drag is paused"*: the one drag that has it. */
+    var paused: Drag? by mutableStateOf(null)
+        private set
+
+    /** The drag held was resumed: the pointer has it wherever it goes, with no gesture of its own ([calendarDragPointer]). */
+    var resumed: Boolean by mutableStateOf(false)
+        private set
+
+    /** Where the pointer was last seen in the window, and whether one of its buttons is down. */
+    var pointerAt: Offset? = null
+    var pressed: Boolean = false
+
+    private var rebase = false
+
+    /**
+     * *"When dragging something, the user can hit Ctrl, which stops the drag"*: what is dragged stays where it is — done,
+     * as its release does it — and [paused] is this drag, whatever was paused before. False: nothing is dragged.
+     */
+    fun pause(): Boolean {
+        val taken = own
+        val still = pressed
+        if (drag == null) {
+            if (taken == null) return false
+            val at = pointerAt?.let(::timeAt) ?: taken.blocks.firstOrNull()?.fullStartMillis ?: 0L
+            begin(
+                taken.blocks, at - taken.deltaMillis,
+                edges = taken.edge?.let { e -> taken.blocks.associate { calendarDragKey(it) to e } }.orEmpty(),
+                shares = taken.shares, side = taken.side,
+            )
+            moveBy(taken.deltaMillis)
+            drag?.movedX = taken.movedX
+            drag?.fromX = pointerAt?.let { it.x - taken.movedX }
+            own = null
+            ownTaken = true
+            takenOver++
+            taken.stop()
+        }
+        val d = drag ?: return false
+        d.at = pointerAt
+        d.place = pointerPlace?.here()
+        release()
+        pressed = still
+        paused = d
+        return true
+    }
+
+    /**
+     * *"the mouse teleports to where it was when the drag was paused, and the drag resumes"*: the paused drag is held
+     * again, from where its blocks first stood. A button down, it is let go with it; none, the next click lets it go.
+     */
+    fun resume(): Boolean {
+        val d = paused ?: return false
+        if (drag != null) return false
+        paused = null
+        d.unit?.let { unit ->
+            // Gone from the history: what it does next is a drag of its own.
+            if (standing(unit) == null) d.unit = null else record?.invoke(emptyList(), null, unit)
+        }
+        drag = d
+        deltaMillis = d.deltaMillis
+        resumed = true
+        val back = d.place?.let { pointerPlace?.goTo(it) } == true
+        val at = d.at
+        if (back && at != null) moveTo(at) else rebase = true
+        return true
+    }
+
+    private var ctrlDown = false
+    private var ctrlAlone = false
+
+    /**
+     * A key of the app, wherever the focus is: Ctrl alone. Its press pauses what is dragged; pressed and let go with
+     * nothing between — no chord, no click — it resumes what is paused. Never taken: the key is still everyone's. Told
+     * twice of one stroke, the second says nothing (a held key repeats its press).
+     */
+    fun onKey(isCtrl: Boolean, down: Boolean) {
+        if (!isCtrl) {
+            ctrlAlone = false
+            return
+        }
+        if (down) {
+            if (ctrlDown) return
+            ctrlDown = true
+            ctrlAlone = !pause()
+        } else {
+            val hit = ctrlDown && ctrlAlone
+            ctrlDown = false
+            ctrlAlone = false
+            if (hit) resume()
+        }
+    }
+
+    /** A button went down: a Ctrl held under it is no stroke of its own. */
+    internal fun onPress() {
+        ctrlAlone = false
+        ownTaken = false
     }
 }
+
+/** The mouse pointer's place on the screen: where it is, and there again. A platform that moves no pointer has none. */
+interface PointerPlace {
+    fun here(): Any?
+
+    /** True once the pointer is there. */
+    fun goTo(place: Any): Boolean
+}
+
+val LocalPointerPlace = androidx.compose.runtime.staticCompositionLocalOf<PointerPlace?> { null }
+
+/**
+ * On the root of the window the calendar is in: where the pointer is, told to [drag], and — while it holds a drag that
+ * was resumed — the pointer IS that drag: *"If the drag resumes, but the user isn't clicking on the mouse, then the drag
+ * stops when the user clicks. If the drag resumes while the user is pressing on the mouse click, the drag stops when the
+ * click is released as usual."* On the initial pass and consumed, so nothing under it takes the press.
+ */
+internal fun Modifier.calendarDragPointer(drag: CalendarElementDrag): Modifier = composed {
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    onGloballyPositioned { coords = it }.pointerInput(drag) {
+        awaitPointerEventScope {
+            // The press that let a resumed drag go: taken whole.
+            var taken = false
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull() ?: continue
+                val at = coords?.takeIf { it.isAttached }?.localToWindow(change.position) ?: change.position
+                val down = event.changes.any { it.pressed }
+                if (event.type == PointerEventType.Press) drag.onPress()
+                if (taken) {
+                    event.changes.forEach { it.consume() }
+                    if (!down) taken = false
+                } else if (drag.resumed && event.type != PointerEventType.Scroll) {
+                    event.changes.forEach { it.consume() }
+                    if (event.type != PointerEventType.Exit) drag.moveTo(at)
+                    if (event.type == PointerEventType.Press) {
+                        drag.release()
+                        taken = true
+                    } else if (drag.pressed && !down) {
+                        drag.release()
+                    }
+                }
+                drag.pointerAt = at
+                drag.pressed = down
+            }
+        }
+    }
+}
+
+/** *"a little message on the calendar (not on a new window) saying that the drag is paused"*; a click on it resumes. */
+@Composable
+internal fun PausedDragMessage(drag: CalendarElementDrag, modifier: Modifier = Modifier) {
+    Text(
+        PAUSED_DRAG_TEXT,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.inverseOnSurface,
+        modifier = modifier
+            .widthIn(max = 220.dp)
+            .background(MaterialTheme.colorScheme.inverseSurface, RoundedCornerShape(6.dp))
+            .clickable { drag.resume() }
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+}
+
+internal const val PAUSED_DRAG_TEXT = "Drag paused. Ctrl or a click here resumes it."
 
 /**
  * User rule 2026-10-07: *"The only difference there must be between keeping the mouse click and having released it is

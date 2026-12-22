@@ -8,6 +8,29 @@ Newest first within each section.
 
 ---
 
+### A calendar drag is rewritten from P, and paused with Ctrl — 2026-12-22
+
+`docs/scheduler/calendar_requirements.md` § *Drag in the calendar* of the day. A press that could hold several things
+opened P and dragged nothing: it drags the likeliest, checked in P, and what is checked afterwards rewrites that drag, its
+history unit included (`SchedulerIntent.RecordDrag`; a drag of several blocks is one unit). Ctrl pauses any drag of the
+calendar, with a message on it; Ctrl again or a click on the message puts the mouse back and resumes it.
+`RecordDragTest`, `AmbiguousDragTest`. Two repairs on the way: a held drag followed the pointer over the last of a day's
+strips alone in Day display (`CalendarElementDrag.strips`); "remove every past task" was named by no "Entries, in order" of
+the calendar's menu, and so not listed.
+
+No deploy of Supabase; the client apps need a rebuild.
+
+### One right-click menu per window; the info bubble lets the pointer through — 2026-12-22
+
+`docs/general/window_row.md` of the day. A window's header and its background open the same menu (`WindowMenu`): the
+header's entries, the window's parts, and a tree of the windows of its other sections, hidden ones left out — before, the
+header's had its buttons alone, and a press in a section added that section's options after separators. The info bubble's
+window is one the pointer goes through (Windows), it has no scrollbar and opens as tall as what it says. The left-side
+menu has no section to show any more, and its menu none of their options. The contexts "the background of a Search window"
+and "… of a section" are gone with their menus; "Entries, in order" kept by an older build are healed.
+
+No deploy of Supabase; the client apps need a rebuild.
+
 ### "Remove every past task" in the calendar's right-click menu — 2026-12-22
 
 The user never did the work the app recorded, and nothing removed it but one block at a time. One entry takes every

@@ -567,7 +567,7 @@ the menu's "deep copy") and the bare **task-id reference** `taskIdReferenceText`
   default) or "rename" off, the session's Mode through `cellEditModeOptions`; none on a cell being created. Under it, a
   Search window (`SearchPicker`) with no head, no added elements and no actions, nor what serves them: the kinds,
   the configurations arrow, and no row opens a sub-tree. **They are hidden, not missing** (user rule 2026-11-11): the
-  picker is a Search window whose header and two right sections its background menu shows again (`SearchPartsMenu`,
+  picker is a Search window whose header and two right sections its background menu shows again (`WindowMenu`,
   `CellEditPopupHost.PICKER_SPLITS`, kept by `CellEditPopupHost.splits` for the run); its header, having no frame, is
   `SearchPopupHead` — the title and a ✕ that cancels the Edit Mode — and its rows' "add" is offered while its added
   elements are shown.
@@ -2440,12 +2440,6 @@ suggestions before it was ever entered.
   their rows are made in `ActionsSource` alone (`groups`, `baseRows`); what an open action lists under it is laid in by
   the section that draws it (`decorated`), as an open element's children are. A section stored before reads its
   context's filter; one the user turned off is written "" and stays off. `ActionsSectionIsASearchTest`.
-- **A section's background menu is its own context** (user 2026-12-05: *"the actions section A of the window W doesn't
-  have the same background right-click menu (since it has the bg menu of W plus the one of A), the difference comes from
-  the set associated to the context of the bg menu of A"*): `SearchPartsMenu` is given every entry the press reached —
-  the window's, then each section's it is in — and opens in `menu:SearchPartsMenu` (the window's entries) where the
-  press is the window's, in `menu:SearchPartsMenu section` (`ContextDomain.SECTION_BACKGROUND_MENU`: the window's, then
-  the sections') where it is in a section. Its "Entries, in order" decides what shows, never the code. `SectionBackgroundMenuContextTest`.
 - **The section heads and "Show the search configuration" are background entries** (user 2026-12-20: *"In the right-click
   menu of a window, add the option to hide or show the header of each section, and the option to show the search
   configuration (useful when there is no search bar row)"*; then *"One entry."* and *"The title of the section with the
@@ -2564,7 +2558,7 @@ suggestions before it was ever entered.
   (anomaly 2026-10-21, as the task tree's and the calendar's): a drag of it brings the section back at the size the
   drag gives it, from where the line stands, in the same gesture. Only a line between two retracted sections is a
   plain divider. `SearchSectionsTest`. **The window's background right-click menu hides and shows the header and each
-  of the three sections** (user rule 2026-11-11, `SearchPart`, `SearchPartsMenu`): four entries, "Hide …" / "Show …" —
+  of the three sections** (user rule 2026-11-11, `SearchPart`, `WindowMenu`; the header's menu is the same, `popups.md`): four entries, "Hide …" / "Show …" —
   the window's header (its head: the title and the buttons, `AppWindowFrame(showHead)`), the search, the actions, the added
   elements. Without its head the window is still reached by the window bar, the chords and its edges. A section hidden is not
   retracted: nothing of it is drawn, not even its arrow, and its neighbour takes the room (no line, no joint). **Shown

@@ -870,6 +870,7 @@ object SchedulerReducer {
             is SchedulerIntent.RemoveTaskPanels -> reduceRemoveTaskPanels(state, intent.ids)
             is SchedulerIntent.ReplaceTaskPanels -> reduceReplaceTaskPanels(state, intent)
             is SchedulerIntent.DragBlock -> reduceDragBlock(state, intent)
+            is SchedulerIntent.RecordDrag -> reduceRecordDrag(state, intent)
             is SchedulerIntent.RemoveRecordPeriod -> reduceRemoveRecordPeriod(state, intent)
             is SchedulerIntent.RemovePastTasks -> reduceRemovePastTasks(state, intent.nowMillis)
             is SchedulerIntent.FocusWindow -> reduceFocusWindow(state, intent.window, intent.instance)
@@ -4899,6 +4900,61 @@ object SchedulerReducer {
         return if (category == HistoryCategory.Edit) syncEditDraft(moved) else moved
     }
 
+    /** This device's unit [id] of [state]; null once the history no longer holds it. */
+    fun unitOf(state: SchedulerState, id: HistoryUnitId): HistoryUnit? {
+        val me = deviceId()
+        return state.histories.forCategory(id.category).units.firstOrNull { it.deviceSeq == id.deviceSeq && it.ownedBy(me) }
+    }
+
+    /** The units the user made on this device, by what names them — what tells the ones a dispatch added. */
+    fun userUnits(state: SchedulerState): Map<HistoryUnitId, HistoryUnit> {
+        val me = deviceId()
+        return buildMap {
+            for ((category, h) in state.histories.all()) for (u in h.units) {
+                if (u.ownedBy(me) && !u.delta.authoredByApp) put(HistoryUnitId(category, u.deviceSeq), u)
+            }
+        }
+    }
+
+    /**
+     * [SchedulerIntent.RecordDrag]: the moves of one drag as ONE unit. A drag that has its unit already keeps it — the
+     * same number, time and window, so the account's other devices see that unit change rather than one more.
+     */
+    private fun reduceRecordDrag(state: SchedulerState, intent: SchedulerIntent.RecordDrag): SchedulerState {
+        val me = deviceId()
+        val id = intent.rewrites
+        val old = id?.let { unitOf(state, it) ?: return state }
+        val back =
+            if (id == null || old == null || old.undone) state
+            else walkUnit(state, id.category, state.histories.forCategory(id.category).units.indexOf(old), Pin.changesOf(state))
+        fun without(from: SchedulerState, ids: Set<HistoryUnitId>): SchedulerState =
+            ids.map { it.category }.distinct().fold(from) { s, category ->
+                val units = s.histories.forCategory(category).units.filterNot { it.ownedBy(me) && HistoryUnitId(category, it.deviceSeq) in ids }
+                s.copy(histories = s.histories.withCategory(category, historyOf(units, me)))
+            }
+        val start = if (id == null) back else without(back, setOf(id))
+        val before = userUnits(start).keys
+        val moved = intent.moves.fold(start) { s, move -> reduce(s, move) }
+        val made = userUnits(moved).filterKeys { it !in before }.entries.sortedBy { it.key.deviceSeq }
+        // The drag moves nothing any more: it is undone, and its unit says so.
+        if (made.isEmpty()) return back
+        if (id == null && made.size == 1) return moved
+        val first = made.first()
+        val category = id?.category ?: first.key.category
+        val delta = if (made.size == 1) first.value.delta else CompositeDelta(made.map { it.value.delta }, first.value.delta.label)
+        val unit =
+            if (old == null) first.value.copy(delta = delta)
+            else first.value.copy(
+                timeMillis = old.timeMillis, chronoId = old.chronoId, deviceSeq = old.deviceSeq, delta = delta,
+                window = old.window, instance = old.instance, debugTainted = old.debugTainted || first.value.debugTainted,
+                changedAtMillis = clock.nowMillis(),
+            )
+        val rest = without(moved, made.mapTo(HashSet()) { it.key })
+        val units = (rest.histories.forCategory(category).units + unit)
+            .sortedWith(compareBy({ it.timeMillis }, { it.chronoId }, { it.deviceId }, { it.deviceSeq }))
+        return rest.copy(histories = rest.histories.withCategory(category, historyOf(units, me)))
+    }
+
     private fun reduceMergePeerHistory(state: SchedulerState, intent: SchedulerIntent.MergePeerHistory): SchedulerState {
         val me = deviceId()
         var next = state
@@ -4970,8 +5026,9 @@ object SchedulerReducer {
             if (known == null) {
                 byIdentity[u.deviceId to u.deviceSeq] = u
                 changed = true
-            } else if (known.undone != u.undone) {
-                byIdentity[u.deviceId to u.deviceSeq] = known.copy(undone = u.undone)
+            } else if (known.undone != u.undone || known.delta != u.delta) {
+                // (its device may have rewritten it: [SchedulerIntent.RecordDrag], a keystroke merged into it)
+                byIdentity[u.deviceId to u.deviceSeq] = known.copy(undone = u.undone, delta = u.delta)
                 changed = true
             }
         }

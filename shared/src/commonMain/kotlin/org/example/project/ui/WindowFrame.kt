@@ -1564,20 +1564,20 @@ fun AppWindowFrame(
 ) {
     // docs/general/window_row.md: *"Every window has a header top, shown or hidden"* — hidden by its rows' Search window's own
     // background menu ("Header"), which is this window's: the frame draws the header that Search window takes off.
-    val headRemoved = androidx.compose.runtime.remember(state.id) { androidx.compose.runtime.mutableStateOf(false) }
+    val head = androidx.compose.runtime.remember(state.id) { FrameHead(androidx.compose.runtime.mutableStateOf(false), WindowMenu()) }
     AppWindowFrameContent(
         title = title, state = state, onClose = onClose, sizeContext = sizeContext, modifier = modifier, onRaise = onRaise,
         onGeometryChange = onGeometryChange, claimsKeyboard = claimsKeyboard, keyboardFocus = keyboardFocus, canMinimize = canMinimize,
-        headTrailing = headTrailing, headMenu = headMenu, colorKind = colorKind, showHead = !headRemoved.value,
+        headTrailing = headTrailing, headMenu = headMenu, colorKind = colorKind, showHead = !head.removed.value, menu = head.menu,
     ) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalFrameHeadRemoved provides headRemoved) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalFrameHead provides head) {
             WindowRows(sizeContext, rows, onClose, Modifier.weight(1f).fillMaxWidth().then(contentModifier))
         }
     }
 }
 
-/** The header of the [AppWindowFrame] a Search window draws the rows of — taken off by that Search window's "Header". */
-internal val LocalFrameHeadRemoved = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.MutableState<Boolean>?> { null }
+/** The header of the [AppWindowFrame] a Search window draws the rows of ([FrameHead]). */
+internal val LocalFrameHead = androidx.compose.runtime.compositionLocalOf<FrameHead?> { null }
 
 /**
  * The frame around free [content]: **a Search window's own frame alone** ([SearchWindow], whose content is its sections of
@@ -1620,6 +1620,8 @@ internal fun AppWindowFrameContent(
      * content the whole frame. The window bar, the chords and the edges still reach it.
      */
     showHead: Boolean = true,
+    /** The window's right-click menu ([WindowMenu]): its content's Search window gives it the window's parts. */
+    menu: WindowMenu = remember { WindowMenu() },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val host = LocalWindowFrameHost.current
@@ -1756,6 +1758,24 @@ internal fun AppWindowFrameContent(
     ) {
         // No head: none to keep reachable either ([WindowFrameState.clampVertical] skips a zero height).
         if (!showHead) headHeight[0] = 0f
+        val shownTitle = host?.tabTitles?.get(state.id) ?: title
+        val headActions = frameHeadActions(state, commit) { opensAtPx(state, opensAt, density) }
+        val addToMenu: ((String) -> Unit)? = menuKey?.let { key -> menuButtons?.let { { title: String -> it.add(key, title, state.id) } } }
+        WindowMenuDrawn(menu) {
+            windowHeadEntries(
+                title = shownTitle, menu = menu, headShown = showHead, windowId = state.id,
+                inMenu = menuButtons?.has?.invoke(state.id) == true, onRemoveFromMenu = { menuButtons?.remove?.invoke(state.id) },
+                // User rule 2026-11-27: the window's size, written as its context's ([ContextDomain.withSize]).
+                headMenu = headMenu + listOfNotNull(
+                    sizeWriter?.let { use ->
+                        HeadMenuEntry(ContextDomain.USE_SIZE_ENTRY, enabled = state.size.width > 0f && state.size.height > 0f) {
+                            with(density) { use(sizeContext, state.size.width.toDp().value.roundToInt(), state.size.height.toDp().value.roundToInt()) }
+                        }
+                    },
+                ),
+                actions = headActions, windowButtons = true, canMinimize = canMinimize, onAddToMenu = addToMenu, onDuplicate = instance?.onDuplicate, onClose = onClose,
+            )
+        }
         WindowSurface(
             modifier = Modifier
                 .fillMaxSize()
@@ -1766,27 +1786,16 @@ internal fun AppWindowFrameContent(
             head = if (!showHead) null else { {
                 WindowHead(
                     // The user's name for the window, where it has one: a menu button's, or "Rename"'s.
-                    title = host?.tabTitles?.get(state.id) ?: title,
-                    ownTitle = title,
+                    title = shownTitle,
                     onRename = { name -> host?.rename(state.id, name, title) },
-                    inMenu = menuButtons?.has?.invoke(state.id) == true,
-                    onRemoveFromMenu = { menuButtons?.remove?.invoke(state.id) },
-                    // User rule 2026-11-27: the window's size, written as its context's ([ContextDomain.withSize]).
-                    headMenu = headMenu + listOfNotNull(
-                        sizeWriter?.let { use ->
-                            HeadMenuEntry(ContextDomain.USE_SIZE_ENTRY, enabled = state.size.width > 0f && state.size.height > 0f) {
-                                with(density) { use(sizeContext, state.size.width.toDp().value.roundToInt(), state.size.height.toDp().value.roundToInt()) }
-                            }
-                        },
-                    ),
-                    actions = frameHeadActions(state, commit) { opensAtPx(state, opensAt, density) },
+                    menu = menu,
+                    actions = headActions,
                     // The window's own colour; a frame outside any host (a preview) keeps the theme's.
                     color = host?.colors?.get(state.id)?.let(::windowColor) ?: MaterialTheme.colorScheme.surfaceVariant,
                     obstacle = headObstacle,
                     onClose = onClose,
                     onDuplicate = instance?.onDuplicate,
-                    onAddToMenu = menuKey?.let { key -> menuButtons?.let { { title: String -> it.add(key, title, state.id) } } },
-                    windowId = state.id,
+                    onAddToMenu = addToMenu,
                     canMinimize = canMinimize,
                     onHeadHeight = { headHeight[0] = it },
                     headTrailing = headTrailing,
@@ -1880,13 +1889,9 @@ internal fun AppWindowFrameContent(
 @Composable
 private fun WindowHead(
     title: String,
-    /** The title the window gives itself — what a "Rename" to it, or to nothing, goes back to following. */
-    ownTitle: String,
     onRename: (String) -> Unit,
-    /** A button of the lateral menu is this window's ([MenuButtonHost.has]): "Remove from menu" can take it off. */
-    inMenu: Boolean,
-    onRemoveFromMenu: () -> Unit,
-    headMenu: List<HeadMenuEntry>,
+    /** The window's right-click menu: a right-click here opens it, its "Rename" turns the title into a field. */
+    menu: WindowMenu,
     /** What its drag and its buttons do ([HeadActions]): a window's frame, or a pop-up becoming its window. */
     actions: HeadActions,
     /** The head's background — the window's colour; what is drawn on it takes [TaskPalette.foreground]. */
@@ -1903,11 +1908,6 @@ private fun WindowHead(
     headTrailing: @Composable RowScope.() -> Unit,
     /** False: a pop-up with no window form — the same head, its title and its ✕ alone, no drag. */
     windowButtons: Boolean = true,
-    /**
-     * User rule 2026-11-22: the window's id (its frame id, `Search#3`) — what its menu's "Copy id" puts on the clipboard,
-     * the id its Search row, "Made in window" and its history units name. Null: no window of its own.
-     */
-    windowId: String? = null,
 ) {
     // Where the title must START so none of it is hidden: the head's first point that is both visible (a window
     // dragged past the content area's edge is cut there) and not under the obstacle, plus a small gap. The title
@@ -1941,10 +1941,7 @@ private fun WindowHead(
         if (shift != titleShiftPx) titleShiftPx = shift
     }
     LaunchedEffect(obstacle) { updateShift() }
-    // User rule 2026-10-15: *"The user can modify the title of a window by right-clicking on the header of the window. It
-    // opens a menu with 'rename', 'remove from menu' and one option for each button in the right side of the header."*
-    var menuOpen by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf(false) }
+
     // The title, the head's buttons and whatever a window adds to its head are all drawn in the colour of highest
     // contrast with the window's own, like what is drawn on a task's.
     CompositionLocalProvider(LocalContentColor provides TaskPalette.foreground(color)) {
@@ -1970,16 +1967,16 @@ private fun WindowHead(
             )
             // After the drag in the chain, so it sees a right-click first and consumes it: the head's menu, at the
             // pointer — a long-press for a finger. The head's buttons let a right-click through: still the head.
-            .then(org.example.project.scheduler.ui.contextMenuModifier(enabled = true) { menuOpen = true })
+            .then(org.example.project.scheduler.ui.contextMenuModifier(enabled = true) { menu.open = true })
             // `end` clears the right resize edge and `top` the top one, so neither covers a head button.
             .padding(start = HEAD_TITLE_START, end = RESIZE_EDGE_THICKNESS + 2.dp, top = RESIZE_EDGE_THICKNESS, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         val titleModifier = Modifier.weight(1f).padding(start = with(density) { titleShiftPx.toDp() })
-        if (renaming) {
+        if (menu.renaming) {
             HeadTitleField(title, titleModifier) { name ->
-                renaming = false
+                menu.renaming = false
                 name?.let(onRename)
             }
         } else {
@@ -1989,26 +1986,7 @@ private fun WindowHead(
                 modifier = titleModifier,
             )
         }
-        HeadMenu(
-            open = menuOpen,
-            onDismiss = { menuOpen = false },
-            entries = buildList {
-                add(HeadMenuEntry("Rename") { renaming = true })
-                windowId?.let { id -> add(HeadMenuEntry("Copy id") { org.example.project.scheduler.platform.writeSystemClipboardText(id) }) }
-                add(HeadMenuEntry("Remove from menu", enabled = inMenu, onClick = onRemoveFromMenu))
-                // One per button on the right of the head, in their order.
-                addAll(headMenu)
-                onAddToMenu?.let { add(HeadMenuEntry("Add a button for this window to the left menu") { it(title) }) }
-                onDuplicate?.let { add(HeadMenuEntry("Duplicate", onClick = it)) }
-                if (windowButtons) {
-                    add(HeadMenuEntry(if (actions.fillsWidth) "Stop filling the width" else "Fill the width", id = "Fill the width") { actions.toggleFillWidth() })
-                    add(HeadMenuEntry(if (actions.fillsHeight) "Stop filling the height" else "Fill the height", id = "Fill the height") { actions.toggleFillHeight() })
-                    if (canMinimize) add(HeadMenuEntry("Reduce") { actions.minimize() })
-                    add(HeadMenuEntry(if (actions.maximized) "Restore" else "Maximize", id = "Maximize") { actions.toggleMaximize() })
-                }
-                add(HeadMenuEntry("Close", onClick = onClose))
-            },
-        )
+
         headTrailing()
         onAddToMenu?.let { WindowHeadButton("☆", "Add a button for this window to the left menu") { it(title) } }
         onDuplicate?.let { WindowHeadButton("⧉", "Duplicate", it) }
@@ -2022,6 +2000,49 @@ private fun WindowHead(
     }
     }
 }
+
+/**
+ * User rule 2026-10-15 (*"The user can modify the title of a window by right-clicking on the header of the window. It opens
+ * a menu with 'rename', 'remove from menu' and one option for each button in the right side of the header."*): **what a
+ * window's header gives its right-click menu** ([WindowMenuDrawn]), the header shown or not.
+ */
+internal fun windowHeadEntries(
+    title: String,
+    menu: WindowMenu,
+    /** Hidden, it has no title to type a name in: "Rename" greyed. */
+    headShown: Boolean,
+    /**
+     * User rule 2026-11-22: the window's id (its frame id, `Search#3`) — what its menu's "Copy id" puts on the clipboard,
+     * the id its Search row, "Made in window" and its history units name. Null: no window of its own.
+     */
+    windowId: String?,
+    /** A button of the lateral menu is this window's ([MenuButtonHost.has]): "Remove from menu" can take it off. */
+    inMenu: Boolean,
+    onRemoveFromMenu: () -> Unit,
+    headMenu: List<HeadMenuEntry>,
+    actions: HeadActions,
+    windowButtons: Boolean,
+    canMinimize: Boolean,
+    onAddToMenu: ((String) -> Unit)?,
+    onDuplicate: (() -> Unit)?,
+    onClose: () -> Unit,
+): List<MenuAction> =
+    buildList {
+        add(HeadMenuEntry("Rename", enabled = headShown) { menu.renaming = true })
+        windowId?.let { id -> add(HeadMenuEntry("Copy id") { org.example.project.scheduler.platform.writeSystemClipboardText(id) }) }
+        add(HeadMenuEntry("Remove from menu", enabled = inMenu, onClick = onRemoveFromMenu))
+        // One per button on the right of the head, in their order.
+        addAll(headMenu)
+        onAddToMenu?.let { add(HeadMenuEntry("Add a button for this window to the left menu") { it(title) }) }
+        onDuplicate?.let { add(HeadMenuEntry("Duplicate", onClick = it)) }
+        if (windowButtons) {
+            add(HeadMenuEntry(if (actions.fillsWidth) "Stop filling the width" else "Fill the width", id = "Fill the width") { actions.toggleFillWidth() })
+            add(HeadMenuEntry(if (actions.fillsHeight) "Stop filling the height" else "Fill the height", id = "Fill the height") { actions.toggleFillHeight() })
+            if (canMinimize) add(HeadMenuEntry("Reduce") { actions.minimize() })
+            add(HeadMenuEntry(if (actions.maximized) "Restore" else "Maximize", id = "Maximize") { actions.toggleMaximize() })
+        }
+        add(HeadMenuEntry("Close", onClick = onClose))
+    }.map { entry -> MenuAction(entry.label, enabled = entry.enabled, id = entry.id, onClick = entry.onClick) }
 
 /**
  * **What a window's head does** ([WindowHead], the ONE drawing of a head): its drag and its buttons. A window's frame
@@ -2074,10 +2095,44 @@ private fun frameHeadActions(state: WindowFrameState, onCommit: () -> Unit, defa
  * names the window it becomes.
  */
 @Composable
-internal fun PopupWindowHeadBar(title: String, window: PopupWindowHead?, onClose: () -> Unit) {
+internal fun PopupWindowHeadBar(title: String, head: PopupHeadState, onClose: () -> Unit) {
     val host = LocalWindowFrameHost.current
-    var named by remember { mutableStateOf<String?>(null) }
-    val actions = remember(window) {
+    val window = head.window
+    WindowHead(
+        title = head.named ?: title,
+        onRename = { name -> head.named = name.takeIf { it.isNotBlank() && it != title } },
+        menu = head.menu,
+        actions = head.actions,
+        color = window?.windowId?.let { host?.colors?.get(it) }?.let(::windowColor) ?: MaterialTheme.colorScheme.surfaceVariant,
+        obstacle = null,
+        onClose = onClose,
+        onDuplicate = head.onDuplicate,
+        onAddToMenu = head.onAddToMenu,
+        canMinimize = true,
+        onHeadHeight = {},
+        headTrailing = {},
+        windowButtons = window != null,
+    )
+}
+
+/**
+ * What the header of a Search window drawn in no frame does, shown or hidden: the window's right-click menu offers it either
+ * way ([entries]).
+ */
+internal class PopupHeadState(val window: PopupWindowHead?, val menu: WindowMenu) {
+    /** "Rename"'s name, the window's it becomes. */
+    var named by mutableStateOf<String?>(null)
+    val onDuplicate: (() -> Unit)? = window?.let { w -> { w.detach(DetachedAs.Duplicated, named) } }
+    val onAddToMenu: ((String) -> Unit)? = window?.let { w -> { _: String -> w.detach(DetachedAs.AddedToMenu, named) } }
+
+    fun entries(title: String, headShown: Boolean, onClose: () -> Unit): List<MenuAction> =
+        windowHeadEntries(
+            title = named ?: title, menu = menu, headShown = headShown, windowId = null, inMenu = false, onRemoveFromMenu = {},
+            headMenu = emptyList(), actions = actions, windowButtons = window != null, canMinimize = true,
+            onAddToMenu = onAddToMenu, onDuplicate = onDuplicate, onClose = onClose,
+        )
+
+    val actions: HeadActions =
         if (window == null) NO_HEAD_ACTIONS
         else object : HeadActions {
             // The pointer's move from the press until the drag starts ([windowHeadGestures] reports it before): the window
@@ -2117,25 +2172,6 @@ internal fun PopupWindowHeadBar(title: String, window: PopupWindowHead?, onClose
             override fun minimize() = window.detach(DetachedAs.Reduced, named)
             override fun toggleMaximize() = window.detach(DetachedAs.Maximized, named)
         }
-    }
-    WindowHead(
-        title = named ?: title,
-        ownTitle = title,
-        onRename = { name -> named = name.takeIf { it.isNotBlank() && it != title } },
-        inMenu = false,
-        onRemoveFromMenu = {},
-        headMenu = emptyList(),
-        actions = actions,
-        color = window?.windowId?.let { host?.colors?.get(it) }?.let(::windowColor) ?: MaterialTheme.colorScheme.surfaceVariant,
-        obstacle = null,
-        onClose = onClose,
-        onDuplicate = window?.let { w -> { w.detach(DetachedAs.Duplicated, named) } },
-        onAddToMenu = window?.let { w -> { _: String -> w.detach(DetachedAs.AddedToMenu, named) } },
-        canMinimize = true,
-        onHeadHeight = {},
-        headTrailing = {},
-        windowButtons = window != null,
-    )
 }
 
 /** A head with no window behind it: nothing to move, fill, reduce or maximize ([PopupWindowHeadBar] without a window). */
@@ -2201,17 +2237,6 @@ val LocalBareMenu = compositionLocalOf { false }
 /** One entry of a window head's right-click menu ([AppWindowFrame]'s `headMenu`, and the frame's own). */
 class HeadMenuEntry(val label: String, val enabled: Boolean = true, val id: String = label, val onClick: () -> Unit)
 
-/** The head's right-click menu (user rule 2026-10-15): at the pointer, a menu like the others (`popups.md`). */
-@Composable
-private fun HeadMenu(open: Boolean, onDismiss: () -> Unit, entries: List<HeadMenuEntry>) {
-    // User rule 2026-11-12: the menu is a Search window of its entries.
-    ActionMenu("HeadMenu",
-        open = open,
-        onDismiss = onDismiss,
-        actions = entries.map { entry -> MenuAction(entry.label, enabled = entry.enabled, id = entry.id, onClick = entry.onClick) },
-        atPointer = true,
-    )
-}
 
 /**
  * The head's title while it is renamed: the name typed in place of the title, all of it selected. Enter or leaving

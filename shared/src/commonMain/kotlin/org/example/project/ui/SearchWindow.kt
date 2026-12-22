@@ -629,8 +629,8 @@ fun SearchWindow(
      * no focus on appearing. Which parts it shows is [splits]' word, as for any Search window.
      */
     embedded: Boolean = false,
-    /** The rows of a framed window ([AppWindowFrame]): its header is the frame's, shown or hidden by "Header" ([LocalFrameHeadRemoved]). */
-    headDrawnByFrame: Boolean = false,
+    /** The rows of a framed window ([AppWindowFrame]): its header, and its right-click menu, are the frame's ([FrameHead]). */
+    frameMenu: WindowMenu? = null,
     /**
      * User 2026-12-12: an [embedded] one that a caller made appear (a drop-down, a right-click menu, a ▾), not a section of
      * a window: its bar opens in edit mode too, while its configuration says so ([SearchDomain.Config.barInEditMode]).
@@ -726,7 +726,7 @@ fun SearchWindow(
     }
     // The elements the window this one is a section of shows as added only because they are selected ([LocalNotAdded]).
     val notAddedAbove = LocalNotAdded.current
-    // Drawn as a pop-up that can become a window: its head is a window's ([SearchPopupHead]) — the one its host gives
+    // Drawn as a pop-up that can become a window: its head is a window's ([PopupWindowHeadBar]) — the one its host gives
     // (a field's pop-up, the ▾ tree's), else its own below ([ownPopupHead]).
     val givenPopupWindow = LocalSearchPopupWindow.current
     // Drawn as a pop-up: it wears a window's surface itself ([WindowSurface]).
@@ -1458,10 +1458,11 @@ fun SearchWindow(
         val current = latestConfig
         if (key in current.added) onConfigChange(current.copy(added = current.added - key)) else addKeys(listOf(key))
     }
-    // User rule 2026-11-25: where this window's sections leave their background options ([SectionBackground]) — a section
-    // has none of its own, and leaves its in its window's.
-    val enclosingSectionBackground = LocalSectionBackground.current
-    val ownSectionBackground = if (isSearchSection(actionRows, addedList)) null else remember { SectionBackground() }
+    // The window's right-click menu ([WindowMenu]): the frame's where it draws this one's header, the left-side menu's own.
+    val ownMenu = remember { WindowMenu() }
+    val windowMenu = frameMenu ?: menuList?.menu ?: ownMenu
+    // The window this one is a section of, in whose menu its options stand too ([SectionWindows]).
+    val enclosingSections = LocalSectionWindows.current
     childSelection.addedKeys = addedOutlined
     /**
      * User rule 2026-10-07: the menu of a CHILD cell — one of an expanded row's sub-tree, in the result list or in the
@@ -1643,12 +1644,11 @@ fun SearchWindow(
         }
     }
 
-    // The window's background menu: open, and what a section of it left there ([SectionBackground]). Here, so the whole
-    // of a pop-up's surface — its padding, its edges — opens it, as the whole of a framed window's content does.
-    var backgroundMenu by remember { mutableStateOf(false) }
-    var sectionEntries by remember { mutableStateOf<List<List<MenuAction>>>(emptyList()) }
+
     // Everything the window shows ([SearchSplits]), read when its head's drag makes a window of it: set as its body draws.
     val shownParts = remember { arrayOfNulls<() -> SearchSplits>(1) }
+    // Its header's entries in its right-click menu, where it is drawn in no frame ([PopupHeadState.entries]); set below.
+    val headEntries = remember { arrayOfNulls<() -> List<MenuAction>>(1) }
     val windowBody: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
       // Three sections: the search on the left; on the right, the actions on the added elements above the list
       // of the added elements. Both separators are dragged to share the room (Compose-only, like the zoom):
@@ -1766,8 +1766,7 @@ fun SearchWindow(
       // What is left on screen: the left section, and the right side while one of its two is there.
       val searchShown = !searchRemoved
       val rightShown = !(actionsRemoved && addedRemoved)
-      // A section's own background options ([SectionBackground]): its parts, as the window's menu offers the window's.
-      // What the background menu says of the window's parts, and a part it toggled applied.
+      // What the window's menu says of its parts, and a part it toggled applied.
       fun removedNow() =
           SearchSplits(
               headerRemoved = headerRemoved, searchRemoved = searchRemoved, actionsRemoved = actionsRemoved, addedRemoved = addedRemoved,
@@ -1789,49 +1788,50 @@ fun SearchWindow(
       // window, whether its bar is shown or not. A window whose bar is a field outside it (a picker's cell, a field's
       // pop-up) has its ▾ there.
       val ownsItsBar = picker == null && !barOutside
-      fun configurationEntry(idPrefix: String): List<MenuAction> =
+      fun configurationEntry(): List<MenuAction> =
           if (!ownsItsBar) emptyList()
-          else listOf(MenuAction(SHOW_SEARCH_CONFIGURATION, id = idPrefix + SHOW_SEARCH_CONFIGURATION_ID) { configurationAsked++ })
-      fun sectionPartsEntries(): List<MenuAction> =
+          else listOf(MenuAction(SHOW_SEARCH_CONFIGURATION, id = SHOW_SEARCH_CONFIGURATION_ID) { configurationAsked++ })
+      val partsNow: () -> List<MenuAction> = {
           partsMenuActions(
               removed = removedNow(),
-              more = emptyList(),
-              parts = SearchPart.entries.let { if (barOutside || picker != null) it - SearchPart.Bar else it },
-              idPrefix = SECTION_ENTRY_PREFIX,
-              after = configurationEntry(SECTION_ENTRY_PREFIX),
+              more = menuList?.backgroundActions.orEmpty(),
+              // docs/general/window_row.md: the left-side menu *"has no header, no sections, and its background right-click menu
+              // doesn't have the options to show them"*. User rule 2026-11-15: *"when the search bar is the element (the
+              // caller), then the search configuration of the right-click menu must remove the 'hide the search bar'"* — a
+              // field's pop-up, a cell's picker: the bar is what opened it.
+              parts = (if (menuList != null) listOf(SearchPart.Bar) else SearchPart.entries)
+                  .let { if (barOutside || picker != null) it - SearchPart.Bar else it },
+              after = configurationEntry(),
           ) { part -> applyToggled(part) }
+      }
+      androidx.compose.runtime.SideEffect { windowMenu.parts = partsNow }
+      // A section: its options stand in the tree of the menu of the window it is a section of, while it is drawn.
+      if (enclosingSections != null && isSearchSection(actionRows, addedList)) {
+          androidx.compose.runtime.DisposableEffect(enclosingSections, actionRows != null) {
+              val place = if (actionRows != null) ACTIONS_SECTION_PLACE else ADDED_SECTION_PLACE
+              val section = SectionWindows.Section(
+                  title = if (actionRows != null) "Actions on the added elements" else "Added elements",
+                  entries = { windowMenu.parts() },
+                  sections = windowMenu.sections,
+              )
+              enclosingSections.put(place, section)
+              onDispose { enclosingSections.remove(place, section) }
+          }
+      }
       Box(
           Modifier.fillMaxWidth().weight(1f)
               // A right-click no row, field or control answered (they consume theirs): the window's own menu.
               // User rule 2026-11-21: *"The right-click menu of the background of the three sections of the search window
               // must be only for the whole search window, even if the three sections are search windows themselves."* A
               // section — the actions section, the added elements list — has no background menu of its own: its right-click
-              // goes on to the window it is a section of ([isSearchSection]).
-              .then(contextMenuModifier(enabled = !isSearchSection(actionRows, addedList), key = "search-background") {
-                  // User rule 2026-11-25: a right-click on a section's background gives the window's menu that section's own
-                  // options too, after a separator ([SectionBackground]).
-                  sectionEntries = ownSectionBackground?.take().orEmpty()
-                  backgroundMenu = true
-              })
-              .then(if (isSearchSection(actionRows, addedList)) Modifier.recordsSectionPress(enclosingSectionBackground) { sectionPartsEntries() } else Modifier),
+              // goes on to the window it is a section of ([isSearchSection]), whose menu has its options in its tree.
+              .then(contextMenuModifier(enabled = !isSearchSection(actionRows, addedList), key = "search-background") { windowMenu.open = true }),
       ) {
-      SearchPartsMenu(
-          open = backgroundMenu,
-          onDismiss = { backgroundMenu = false },
-          after = sectionEntries,
-          removed = removedNow(),
-          configuration = configurationEntry(""),
-          // User rule 2026-11-22: the window's id on the clipboard — what its Search row and "Made in window" name.
-          more = menuList?.backgroundActions.orEmpty() +
-              listOfNotNull(frame?.id?.let { id -> MenuAction("Copy id") { org.example.project.scheduler.platform.writeSystemClipboardText(id) } }),
-          // User rule 2026-11-14: the left-side menu is the one Search window whose header cannot be shown. User rule
-          // 2026-11-15: *"when the search bar is the element (the caller), then the search configuration of the
-          // right-click menu must remove the 'hide the search bar'"* — a field's pop-up, a cell's picker: the bar is
-          // what opened it.
-          parts = SearchPart.entries
-              .let { if (menuList != null) it - SearchPart.Header - SearchPart.SectionHeads else it }
-              .let { if (barOutside || picker != null) it - SearchPart.Bar else it },
-      ) { part -> applyToggled(part) }
+      // In a frame, the frame draws it ([AppWindowFrameContent]).
+      if (frame == null && frameMenu == null) {
+          if (menuList != null) WindowMenuDrawn(windowMenu, org.example.project.scheduler.domain.ContextDomain.LEFT_MENU) { emptyList() }
+          else WindowMenuDrawn(windowMenu) { headEntries[0]?.invoke().orEmpty() }
+      }
       val searchList = rememberCallerList()
       Row(Modifier.fillMaxSize().onSizeChanged { rowWidthPx = it.width.toFloat() }) {
         if (!searchShown) {
@@ -2722,7 +2722,7 @@ fun SearchWindow(
                 // User 2026-11-26 (*"The vertical scrollbar on the right of a list must not be hidden when the list is too
                 // wide for its window"*): a list cut by a narrow section ([listCut]) has its bar at the SHOWN right edge,
                 // not at the edge of the width it was laid out at.
-                if (count > 0) ListScrollbar(
+                if (count > 0 && LocalListScrollbarShown.current) ListScrollbar(
                     listState,
                     Modifier.align(Alignment.CenterEnd).offset { androidx.compose.ui.unit.IntOffset(-(listCut.max - listCut.offset), 0) },
                     openEnd = options?.integers?.let { it.highest + 1 },
@@ -3008,8 +3008,7 @@ fun SearchWindow(
     val windowContent: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
         androidx.compose.runtime.CompositionLocalProvider(
             LocalAddedOutlined provides addedOutlined,
-            // A whole window gives its sections where to leave their background options; a section passes its window's on.
-            LocalSectionBackground provides (ownSectionBackground ?: enclosingSectionBackground),
+            LocalSectionWindows provides windowMenu.sections,
         ) { windowBody() }
     }
     // Anomaly 2026-11-25 (*"the header doesn't have the buttons to maximize or save the window … and when I drag it it
@@ -3101,6 +3100,8 @@ fun SearchWindow(
             )
         }
     val popupWindow = givenPopupWindow ?: ownPopupHead
+    val popupHead = remember(popupWindow, windowMenu) { PopupHeadState(popupWindow, windowMenu) }
+    headEntries[0] = { popupHead.entries(SearchDomain.windowTitle(config), headShown = !headerRemoved, onClose = latestClose) }
     // docs/general/window_row.md (*"Every window is resizable"*): a pop-up's edges, where what hosts it can resize it.
     val popupResizer = LocalPopupResizer.current
     val resizeEdges: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? =
@@ -3118,7 +3119,7 @@ fun SearchWindow(
         androidx.compose.runtime.CompositionLocalProvider(LocalSearchPopupWindow provides null, LocalPopupChrome provides null, LocalPopupResizer provides null) {
             WindowSurface(
                 modifier = modifier.then(placed),
-                head = if (headerRemoved) null else { { SearchPopupHead(SearchDomain.windowTitle(config), onClose = picker?.onCancel ?: onDismiss, window = popupWindow) } },
+                head = if (headerRemoved) null else { { PopupWindowHeadBar(SearchDomain.windowTitle(config), popupHead, onClose = picker?.onCancel ?: onDismiss) } },
             ) {
               androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
                 Column(
@@ -3128,10 +3129,7 @@ fun SearchWindow(
                         // Anomaly 2026-11-25 (*"some parts of the background of B doesn't open a window at right-click"*):
                         // the pop-up's padding is its background too.
                         .then(
-                            contextMenuModifier(enabled = !isSearchSection(actionRows, addedList), key = "search-surface") {
-                                sectionEntries = emptyList()
-                                backgroundMenu = true
-                            },
+                            contextMenuModifier(enabled = !isSearchSection(actionRows, addedList), key = "search-surface") { windowMenu.open = true },
                         )
                         .padding(if (marginsRemoved) 0.dp else POPUP_CONTENT_PADDING),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -3146,7 +3144,7 @@ fun SearchWindow(
     } else if (frame == null) {
         Column(modifier.then(placed)) {
             // User rule 2026-11-11: shown by its background menu, the head of a Search window drawn in no frame.
-            if (!headerRemoved && !headDrawnByFrame) SearchPopupHead(SearchDomain.windowTitle(config), onClose = picker?.onCancel ?: onDismiss, window = popupWindow)
+            if (!headerRemoved && frameMenu == null) PopupWindowHeadBar(SearchDomain.windowTitle(config), popupHead, onClose = picker?.onCancel ?: onDismiss)
             // The Search windows inside it (its sections, a field's) are not this pop-up.
             androidx.compose.runtime.CompositionLocalProvider(LocalSearchPopupWindow provides null) { windowContent() }
         }
@@ -3163,6 +3161,7 @@ fun SearchWindow(
             onGeometryChange = onGeometryChange,
             claimsKeyboard = true,
             showHead = !headerRemoved,
+            menu = windowMenu,
             content = windowContent,
         )
     }
@@ -3273,8 +3272,6 @@ class MenuAction(
     }
 }
 
-/** What a section's background entries' ids start with ([partsMenuActions]). */
-const val SECTION_ENTRY_PREFIX: String = "section "
 
 /** A separator's entry id ([SearchDomain.Config.entries]). */
 const val SEPARATOR_ID: String = "separator"
@@ -3624,7 +3621,8 @@ internal fun OptionSearchList(
         var typed by remember(syncedQuery) { mutableStateOf(syncedQuery.orEmpty()) }
         // User 2026-12-09: its entries are its configuration's "Entries of its field" answer — one an older build kept under
         // "Types: option" is read so ([SearchDomain.Config.decode]). A build of 2026-11-21 kept it on no type: healed.
-        val config = kept.let { if (it.kinds.isEmpty()) it.copy(kinds = keptOpened.kinds, filters = it.filters.copy(optionsOf = keptOpened.filters.optionsOf)) else it }.copy(query = typed)
+        // A menu's entries as an older build gave them, kept with it: the ones it gained since are shown ([ContextDomain.healedMenuEntries]).
+        val config = kept.let { it.copy(entries = org.example.project.scheduler.domain.ContextDomain.healedMenuEntries(name, it.entries)) }.let { if (it.kinds.isEmpty()) it.copy(kinds = keptOpened.kinds, filters = it.filters.copy(optionsOf = keptOpened.filters.optionsOf)) else it }.copy(query = typed)
         // Anomaly 2026-12-10 (*"the right-click menu in a field of the countdown of a timer is empty"*): the code's own
         // "Entries, in order" of a menu named none of the entries its caller gave, and hid them all. The user may hide an
         // entry; the code never does it silently — told ([UiContract]) wherever the code's list misses a given entry.
@@ -3648,16 +3646,16 @@ internal fun OptionSearchList(
         // Not where it was scrolled: a menu opens on its first entries, whatever it lists this time.
         // docs/general/window_row.md (*"Every window has a header top, shown or hidden"*): the rows of a framed window ([AppWindowFrame])
         // are that window: its "Header" shows or hides the frame's header, shown at first. A drop-down has none.
-        val frameHead = LocalFrameHeadRemoved.current
+        val frameHead = LocalFrameHead.current
         var splits by rememberKeptParts(listId, if (frameHead != null) EMBEDDED_SEARCH_SPLITS.copy(headerRemoved = false) else EMBEDDED_SEARCH_SPLITS) { it.copy(scrolls = emptyList()) }
         val headRemoved = splits.headerRemoved
-        if (frameHead != null) androidx.compose.runtime.SideEffect { frameHead.value = headRemoved }
+        if (frameHead != null) androidx.compose.runtime.SideEffect { frameHead.removed.value = headRemoved }
         // No account is searched: the options are the rows.
         val nothing = remember { SchedulerState.empty() }
         RegisterEmbeddedSearch(listId, name, config, open = true, saved = false, set = setConfig, parts = splits)
-        // Its rows hold no frame of theirs: a list in a row is no window's rows ([LocalFrameHeadRemoved]).
-        androidx.compose.runtime.CompositionLocalProvider(LocalFrameHeadRemoved provides null) { SearchWindow(
-            headDrawnByFrame = frameHead != null,
+        // Its rows hold no frame of theirs: a list in a row is no window's rows ([LocalFrameHead]).
+        androidx.compose.runtime.CompositionLocalProvider(LocalFrameHead provides null) { SearchWindow(
+            frameMenu = frameHead?.menu,
             state = nothing,
             openers = OPTION_OPENERS,
             onStartTaskNow = {},
@@ -3991,44 +3989,6 @@ internal fun SectionArrow(collapsed: Boolean, onToggle: () -> Unit) {
 }
 
 /**
- * User rule 2026-11-11: **the background menu of every Search window** — the app's, the cell's Edit Mode picker, the
- * configurations pop-up: one entry for the header and one per section ([SearchPart]), each "Hide …" or "Show …" by
- * [removed]. [onToggle] applies [SearchPart.toggled]. At the pointer; a part of the pop-up it is opened in, if any
- * ([LocalMenuHover]), so going to it does not close that pop-up.
- */
-@Composable
-internal fun SearchPartsMenu(
-    open: Boolean,
-    onDismiss: () -> Unit,
-    removed: SearchSplits,
-    /** What the window adds of its own, before the parts: the left-side menu's "Customize" and "Reset". */
-    more: List<MenuAction> = emptyList(),
-    /** The parts the menu offers: all of them, but the header for the left-side menu (user rule 2026-11-14). */
-    parts: List<SearchPart> = SearchPart.entries,
-    /**
-     * User rule 2026-11-25: the options of the section right-clicked (the actions section, the added elements list — Search
-     * windows of their own), after the window's, a separator between. Anomaly 2026-11-26 (*"Right-clicking in the
-     * background of an action section of an action section should at least show 2 horizontal separators"*): one group per
-     * section the press is in, the outermost first, each after its separator.
-     */
-    after: List<List<MenuAction>> = emptyList(),
-    /** User 2026-12-20: "Show the search configuration", after the parts ([SHOW_SEARCH_CONFIGURATION]); none where the bar is outside. */
-    configuration: List<MenuAction> = emptyList(),
-    onToggle: (SearchPart) -> Unit,
-) {
-    // User rule 2026-11-12: the menu is a Search window of its entries. User 2026-12-05: a press in a section opens it in
-    // the section's background context ([ContextDomain.SECTION_BACKGROUND_MENU]), whose entries list the sections' too.
-    val inSection = after.any { it.isNotEmpty() }
-    ActionMenu("SearchPartsMenu".takeUnless { inSection } ?: org.example.project.scheduler.domain.ContextDomain.SECTION_BACKGROUND_MENU,
-        open = open,
-        onDismiss = onDismiss,
-        actions = partsMenuActions(removed, more, parts, after = configuration, onToggle = onToggle) +
-            sectionGroups(after),
-        atPointer = true,
-    )
-}
-
-/**
  * User rule 2026-11-25: **a menu's entries in the order its "Entries, in order" names them** ([entries], by what each entry
  * is: [elementIdOf]) — each entry ONCE. Anomaly 2026-11-26 (*"It works first by scrolling a few pixel, then no right-click
  * menu works anymore"*): "separator" named three times took every separator row each time, the same row twice in the list
@@ -4050,21 +4010,6 @@ internal fun orderedByEntries(
 }
 
 /**
- * Anomaly 2026-11-26: **the options of the sections a background press is in** ([SectionBackground.take]), each group after
- * its separator — a section inside a section is a second group, its entries' ids telling them from the first's.
- */
-internal fun sectionGroups(groups: List<List<MenuAction>>): List<MenuAction> =
-    groups.filter { it.isNotEmpty() }.flatMapIndexed { index, group ->
-        listOf(MenuAction.separator()) + group.map { entry ->
-            if (index == 0) entry
-            else MenuAction(
-                entry.label, entry.enabled, entry.keepsOpen, entry.mark, entry.hoverPopup, entry.separator,
-                id = entry.id.replaceFirst(SECTION_ENTRY_PREFIX, SECTION_ENTRY_PREFIX + (index + 1) + " "), onClick = entry.onClick,
-            )
-        }
-    }
-
-/**
  * A Search window's background options: [more], then one per part — anomaly 2026-11-15 (*"the right-click menu of the
  * background of the search window disappears when selecting an option"*): each shows or hides a part, its label turning to
  * say the other, the menu staying for the next.
@@ -4073,14 +4018,13 @@ internal fun partsMenuActions(
     removed: SearchSplits,
     more: List<MenuAction>,
     parts: List<SearchPart>,
-    /** User rule 2026-11-25: what the entries' ids start with — a section's ("section ") are not the window's. */
-    idPrefix: String = "",
+
     /** What stands after the parts: "Show the search configuration" ([SHOW_SEARCH_CONFIGURATION]). */
     after: List<MenuAction> = emptyList(),
     onToggle: (SearchPart) -> Unit,
 ): List<MenuAction> =
     more + parts.map { part ->
-        MenuAction(part.menuLabel(removed = part.isRemoved(removed)), keepsOpen = true, id = idPrefix + part.entryId) { onToggle(part) }
+        MenuAction(part.menuLabel(removed = part.isRemoved(removed)), keepsOpen = true, id = part.entryId) { onToggle(part) }
     } + after
 
 /** User 2026-12-20: the background menu's entry opening the window's search configuration window (its ▾'s). */
@@ -4088,26 +4032,6 @@ internal const val SHOW_SEARCH_CONFIGURATION: String = "Show the search configur
 
 /** Its entry's id ([MenuAction.id]), named in the menu's "Entries, in order" ([ContextDomain.MENU_ENTRIES]). */
 internal const val SHOW_SEARCH_CONFIGURATION_ID: String = org.example.project.scheduler.domain.ContextDomain.SEARCH_CONFIGURATION_ENTRY
-
-/**
- * User rule 2026-11-25: *"When right-clicking the background of the Search window S, if it is done in the action section or
- * the added elements list section, the options specific for those two search windows (embedded in S) appear after the ones
- * for S, after a horizontal separator."* What a section's background press leaves for the window's menu, which takes it as
- * it opens: the section's press is read first (an inner node's), the window's after.
- */
-internal class SectionBackground {
-    // Anomaly 2026-11-26: a section inside a section leaves its options too — one group per section, the press's own
-    // (its uptime) only: a press no menu took leaves nothing for the next.
-    private val pending = mutableListOf<List<MenuAction>>()
-    private var press = -1L
-    /** The options of a section the press at [uptime] is in — the innermost section's first, as the press reaches them. */
-    fun leave(uptime: Long, entries: List<MenuAction>) {
-        if (uptime != press) { pending.clear(); press = uptime }
-        pending += entries
-    }
-    /** The groups the press left, the outermost section's first; none left after. */
-    fun take(): List<List<MenuAction>> = pending.reversed().also { pending.clear(); press = -1L }
-}
 
 /**
  * Anomaly 2026-11-26 (*"Right-clicking the row Action: Minimum time / Contexts and states opens two windows"*): **a pop-up
@@ -4136,43 +4060,8 @@ internal fun Modifier.deafToTheOpeningClick(): Modifier = composed {
 /** User rule 2026-11-25: the contexts' defaults the user changed, which every menu and drop-down opens with; given by `App`. */
 val LocalContextDefaults = androidx.compose.runtime.compositionLocalOf<List<org.example.project.scheduler.domain.ContextDefault>> { emptyList() }
 
-/** The [SectionBackground] of the window the composition is a section of; null outside one. */
-internal val LocalSectionBackground = androidx.compose.runtime.compositionLocalOf<SectionBackground?> { null }
-
-/** A section's background: a secondary press no row took leaves [entries] for the window's menu ([SectionBackground]). */
-private fun Modifier.recordsSectionPress(holder: SectionBackground?, entries: () -> List<MenuAction>): Modifier {
-    holder ?: return this
-    return this.pointerInput(holder) {
-        awaitPointerEventScope {
-            while (true) {
-                val press = awaitPointerEvent()
-                if (press.type == PointerEventType.Press && press.buttons.isSecondaryPressed && press.changes.none { it.isConsumed }) {
-                    holder.leave(press.changes.first().uptimeMillis, entries())
-                }
-            }
-        }
-    }
-}
-
 /**
- * User rule 2026-11-11: **the head of a Search window that is no window of its own** — the cell's Edit Mode picker, the
- * configurations pop-up — once its background menu shows it ([SearchPart.Header]): the window's title and its ✕, on the
- * windows' head colour.
- *
- * User rule 2026-11-15 (*"it doesn't show the usual header with the buttons to save, duplicate, resize… When the user
- * does this, they can drag it somewhere"*): a pop-up that can become a window ([window], [PopupDetacher]) wears the
- * buttons of a window's head — duplicate, fill the width, fill the height, reduce, maximize — and its head drags it.
- * Each of them makes it the window it is the pop-up form of, then does to that window what it says; the drag carries
- * the pop-up, its child pop-ups closing as it starts, and makes it the window where it is let go.
- */
-@Composable
-internal fun SearchPopupHead(title: String, onClose: () -> Unit, window: PopupWindowHead? = null) {
-    // The one drawing of a head ([WindowHead]), anomaly 2026-11-15: a look-alike of its own was not the window's.
-    PopupWindowHeadBar(title, window, onClose)
-}
-
-/**
- * What a pop-up's head does as a window's ([SearchPopupHead]): [onDragStart] closes the pop-ups it opened (and takes the
+ * What a pop-up's head does as a window's ([PopupWindowHeadBar]): [onDragStart] closes the pop-ups it opened (and takes the
  * pop-up off its anchor), [onDrag] carries it by the pointer's move — its own OS window ([PopupWindowControl]) or its
  * place in the layer it is drawn in — and [detach] makes it a window ([PopupDetacher]) and closes it.
  */

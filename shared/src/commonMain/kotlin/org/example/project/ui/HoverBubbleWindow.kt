@@ -33,10 +33,13 @@ import kotlin.math.roundToInt
  * it stays where it is. Its caller gives it **no search bar** ([ContextDomain.BUBBLE]).
  *
  * Composed where [at] is read from — [at] is in the coordinates of the layout this is composed in, at its top left.
- * [hover] holds it: the caller reports to it with `pinOnPress = false` (its own click is the caller's), and so does the
- * bubble's surface — **it cannot be touched** (docs/general/window_row.md, user 2026-12-20: [untouchable]): no press on it pins it,
- * clicks a row, opens a menu or drags it. It goes once the pointer has left its element and it ([MenuHoverTracker]). It
- * never takes the keyboard as it opens.
+ * [hover] holds it: the caller reports to it with `pinOnPress = false` (its own click is the caller's). **It can be neither
+ * touched nor hovered over** (docs/general/window_row.md, user 2026-12-22: *"If the info bubble is too slow to follow the mouse, and
+ * the mouse reaches it, the clicks and hovering behave like the info bubble doesn't exist"*): on Windows the pointer goes
+ * through its window to what is under it (`AppDropdownMenu.jvm.kt`'s `ClickThrough`). Where it is drawn in the app's own
+ * window (a phone, a browser, a scene), it steps from under the pointer as it is reached ([onPointerMoved]) and no press on
+ * it reaches its rows ([untouchable]). It goes once the pointer has left its element ([MenuHoverTracker]), never takes the
+ * keyboard as it opens, and has **no scrollbar** ([LocalListScrollbarShown]): opened at the height of all it says.
  */
 @Composable
 internal fun HoverBubbleWindow(
@@ -80,7 +83,7 @@ internal fun HoverBubbleWindow(
         val bubble = bubbleSpace[0]?.takeIf { it.isAttached }
         val caller = callerSpace[0]?.takeIf { it.isAttached }
         val mapped = if (bubble != null && caller != null) runCatching { caller.screenToLocal(bubble.localToScreen(local)) } else null
-        org.example.project.scheduler.platform.Diagnostics.log("[bubble] TEMP over bubble local=$local bubble=${bubble != null} caller=${caller != null} screen=${bubble?.let { b -> runCatching { b.localToScreen(local) }.toString() }} mapped=$mapped")
+
         mapped?.getOrNull()?.let { moved.value(it) }
     }
     // The caller: a point, of no size, at the pointer.
@@ -106,9 +109,9 @@ internal fun HoverBubbleWindow(
                 properties = PopupProperties(focusable = false),
             ) {
                 // What opens inside it (a row's menu) is placed as any pop-up: only the bubble follows its caller.
-                CompositionLocalProvider(LocalPopupChrome provides PopupChrome(), LocalFollowsCaller provides false, LocalPointRow provides null) {
+                CompositionLocalProvider(LocalPopupChrome provides PopupChrome(), LocalFollowsCaller provides false, LocalPointRow provides null, LocalListScrollbarShown provides false) {
                     val lines = rows.sumOf { (_, text) -> 1 + text.length / BUBBLE_CHARS_PER_LINE }
-                    val height = (BUBBLE_FRAME_HEIGHT + RESULT_ROW_HEIGHT * lines).coerceAtMost(OPTION_MENU_MAX_HEIGHT)
+                    val height = BUBBLE_FRAME_HEIGHT + RESULT_ROW_HEIGHT * lines
                     OptionSearchList(
                         name = "bubble:$name",
                         contextId = org.example.project.scheduler.domain.ContextDomain.menuContextId(org.example.project.scheduler.domain.ContextDomain.BUBBLE, rightClick = false),
@@ -141,6 +144,9 @@ internal fun Modifier.untouchable(): Modifier =
             }
         }
     }
+
+/** Whether a Search window's list shows its scrollbar: not a bubble's, *"because the window can't be hovered over"*. */
+internal val LocalListScrollbarShown = androidx.compose.runtime.staticCompositionLocalOf { true }
 
 /** How wide a bubble's window opens: room for a sentence a line. */
 internal val BUBBLE_WIDTH = 360.dp

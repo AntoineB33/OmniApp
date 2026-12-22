@@ -158,7 +158,7 @@ class DetachedDrag(
 val LocalPopupDetacher = compositionLocalOf<PopupDetacher?> { null }
 
 /**
- * What the head of the Search pop-up drawn here does as a window's ([SearchPopupHead]), given by what hosts the pop-up
+ * What the head of the Search pop-up drawn here does as a window's ([PopupWindowHeadBar]), given by what hosts the pop-up
  * (a field's pop-up layer); null: a title and its ✕. Read by the Search window drawn in no frame, which gives its own
  * content null back — the Search windows inside it (its sections) are not the pop-up.
  */

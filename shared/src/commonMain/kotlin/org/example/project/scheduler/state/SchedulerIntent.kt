@@ -1686,6 +1686,15 @@ sealed interface SchedulerIntent {
         val swept: List<org.example.project.scheduler.model.TaskTimeRange>,
     ) : SchedulerIntent
 
+    /**
+     * `docs/scheduler/calendar_requirements.md` § *Drag in the calendar*: **one drag, one history unit** — [moves] is what
+     * its release does (a move per block held, the widths of a side). [rewrites] names the unit the drag already has:
+     * *"When the user checks or unchecks in P, the drag the user did is rewritten in history (even the history units)"* —
+     * that unit is taken back and the moves are recorded IN IT, at its own place and time. No [moves]: it is taken back
+     * alone, left undone. A unit the history no longer holds is not rewritten: nothing happens.
+     */
+    data class RecordDrag(val moves: List<SchedulerIntent>, val rewrites: HistoryUnitId? = null) : SchedulerIntent
+
     data class ReplaceTaskPanels(
         val removeIds: List<String>,
         val taskId: TaskId?,

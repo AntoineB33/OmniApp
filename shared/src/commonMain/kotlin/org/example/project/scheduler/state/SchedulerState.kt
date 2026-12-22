@@ -394,6 +394,9 @@ data class SchedulerHistories(
  * next app start reverts and deletes them (see `TaskSchedulerViewModel.loadInitialState`) so debug
  * fast-forwarding never pollutes the real saved data with future-dated changes.
  */
+/** Names one of this device's units: its category, and its number there ([HistoryUnit.deviceSeq]). */
+data class HistoryUnitId(val category: HistoryCategory, val deviceSeq: Long)
+
 data class HistoryUnit(
     val timeMillis: Long,
     val chronoId: Long = 0,

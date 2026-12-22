@@ -16,7 +16,7 @@ class ContextCatalogTest {
         val sources = File("src/commonMain/kotlin").walkTopDown().filter { it.isFile && it.extension == "kt" }
         val named = Regex("""ActionMenu\(\s*"([^"]+)"""")
         val names = sources.flatMap { file -> named.findAll(file.readText()).map { it.groupValues[1] } }.toSet()
-        assertTrue(names.size >= 20, "the menus are found: $names")
+        assertTrue(names.size >= 18, "the menus are found: $names")
         val catalog = ContextDomain.RIGHT_CLICK_MENUS.map { it.first }.toSet()
         assertEquals(emptySet(), names - catalog, "menus missing from the catalog")
         assertEquals(catalog.size, ContextDomain.RIGHT_CLICK_MENUS.size, "no menu twice")

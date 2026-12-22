@@ -100,6 +100,7 @@ import org.example.project.scheduler.platform.scheduleLocalPauseCuePlatform
 import org.example.project.scheduler.sync.RemoteSnapshotClient
 import org.example.project.scheduler.sync.SchedulerSyncEngine
 import org.example.project.scheduler.state.SchedulerIntent
+import org.example.project.ui.calendarDragPointer
 import org.example.project.ui.undoRedoIntentFor
 import org.example.project.ui.CustomMenuButton
 import org.example.project.ui.CustomMenuButtons
@@ -3978,6 +3979,11 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         }
         fun pickBoxBoundOnCalendar(target: String, back: (String) -> Unit): (SearchDomain.BoxBound) -> Unit =
             pickBoxBoundOnCalendarWithConfig({ searchConfigOf(target) }, { setSearchConfig(target, it) }, back)
+        val pointerPlace = org.example.project.ui.LocalPointerPlace.current
+        SideEffect {
+            calendarElementDrag.pointerPlace = pointerPlace
+            calendarElementDrag.standing = { id -> SchedulerReducer.unitOf(vm.state.value, id)?.let { !it.undone } }
+        }
         val heldTargets = if (calendarElementDrag.blocks.isEmpty()) emptyList() else calendarElementDrag.targets()
         val heldInCalendar = calendarElementDrag.heldInCalendar
         fun previewOf(puts: List<org.example.project.ui.CalendarElementDrag.Held>): Pair<SchedulerState, org.example.project.scheduler.domain.FrozenScreenBreaks?> {
@@ -4936,6 +4942,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // Whether anything in the app holds the keyboard: with nothing, a key reaches no modifier here ([AppKeyFallback]).
         var keyboardHeld by remember { mutableStateOf(false) }
         LocalAppKeyFallback.current?.onKey = { event ->
+            calendarElementDrag.onKey(event.key == Key.CtrlLeft || event.key == Key.CtrlRight, event.type == KeyEventType.KeyDown)
             if (keyboardHeld) false
             else undoRedoIntentFor(event)?.let { intent -> walkPositions(intent) || run { vm.dispatch(intent); true } } ?: false
         }
@@ -4947,6 +4954,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 .safeContentPadding()
                 .fillMaxSize()
                 .onFocusChanged { keyboardHeld = it.hasFocus }
+                .calendarDragPointer(calendarElementDrag)
                 // The one observer that closes a right-click MENU. It sits above the lateral menu too — a
                 // menu button opens or focuses a window, which is exactly "the user asked for something
                 // else". Windows are not dismissed by it: nothing takes a window away (`PopupWindows.kt`).
@@ -4968,6 +4976,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 }
                 .onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown) engine.userAction()
+                    calendarElementDrag.onKey(event.key == Key.CtrlLeft || event.key == Key.CtrlRight, event.type == KeyEventType.KeyDown)
                     val chord = undoRedoIntentFor(event)
                     // User rule 2026-11-11: the walk through every window's positions goes through the pop-ups first —
                     // taken here, before a surface walks the history with it.
@@ -5606,6 +5615,31 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                     }
                                     // User rule 2026-11-19: why the calendar is left to nobody while a formula is incoherent.
                                     org.example.project.ui.CalendarGridWithProblems(schedulerState) {
+                                    SideEffect {
+                                        calendarElementDrag.record = { puts, widths, unit ->
+                                        // `calendar_requirements.md` § Drag in the calendar: one drag, one history unit. What it
+                                        // did is taken back first, so its moves are asked of the calendar it began on.
+                                        fun moved(intent: SchedulerIntent) = dispatchFromCalendar(searchId, intent)
+                                        if (unit != null) moved(SchedulerIntent.RecordDrag(emptyList(), unit))
+                                        val from = vm.state.value
+                                        val moves = puts.mapNotNull { put ->
+                                            (calendarMoveOf(
+                                                from, put.block, put.range.startEpochMillis, put.range.endEpochMillis, put.allowOverlap, nowMillis, tz,
+                                                swept = calendarElementDrag.sweptOf(put.block),
+                                            ) as? CalendarMove.Dispatch)?.intent
+                                        } + listOfNotNull(
+                                            widths?.takeIf { it.values.isNotEmpty() }?.let {
+                                                if (it.stated) SchedulerIntent.SetPanelPresence(it.values) else SchedulerIntent.SetPanelWeights(it.values)
+                                            },
+                                        )
+                                        if (moves.isEmpty()) unit
+                                        else {
+                                            val before = SchedulerReducer.userUnits(from).keys
+                                            moved(SchedulerIntent.RecordDrag(moves, unit))
+                                            unit ?: SchedulerReducer.userUnits(vm.state.value).keys.firstOrNull { it !in before }
+                                        }
+                                    }
+                                    }
                                     org.example.project.ui.CalendarElementGrid(
                                         view = view,
                                         selectedDate = selectedDate,

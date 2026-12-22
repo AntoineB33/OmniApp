@@ -82,12 +82,30 @@ class CalendarDragChoiceTest {
     }
 
     @Test
-    fun two_blocks_under_the_press_open_P_and_nothing_is_dragged() {
+    fun two_blocks_under_the_press_open_P_with_the_likeliest_checked() {
         val found = dragEditsAt(100f, 1100f, listOf(panel(work), period(noScreen)), emptyList(), nearPx = 16f)
         val choice = chooseDrag(found)
         assertIs<DragChoice.Ambiguous>(choice)
         // The smaller block first: both are under the press, the panel is the more precise aim.
         assertEquals(listOf("work", "ns"), dragEditGroups(choice.exact).map { it.target.record.entryId })
+        // "The drag is not cancelled, as it is done with the default option checked in P" (user 2026-12-22).
+        assertEquals(listOf("work"), DragChoiceState(choice.exact, choice.near, Offset(100f, 1100f)).checkedEdits.map { it.target.record.entryId })
+    }
+
+    /** *"bound drag is higher than block drag …, from highest to lowest in the z axis, the drag that is closer …"* */
+    @Test
+    fun the_higher_one_comes_before_the_closer_one_and_a_bound_before_both() {
+        val low = period(record("low", 9.98, 13.0, kind = PeriodKinds.NO_SCREEN)).copy(z = 0)
+        val high = period(record("high", 10.0, 14.0, kind = PeriodKinds.INACTIVITY)).copy(z = 1)
+        // 2 px below the lower one's top, on the strip of both once the higher one starts there too.
+        val found = dragEditsAt(100f, 1000.5f, listOf(low, high), emptyList(), nearPx = 16f)
+        val choice = assertIs<DragChoice.Ambiguous>(chooseDrag(found.map { if (it.target === low) it.copy(distancePx = 0f) else it }))
+        assertEquals(
+            listOf("high#Top", "low#Top", "high#Block", "low#Block"),
+            choice.exact.map { it.target.record.entryId + "#" + it.kind.name },
+        )
+        val state = DragChoiceState(choice.exact, choice.near, Offset(100f, 1000.5f))
+        assertEquals("high", state.checkedEdits.single().target.record.entryId, "the top option is the default")
     }
 
     @Test
@@ -125,6 +143,11 @@ class CalendarDragChoiceTest {
         assertIs<DragChoice.Ambiguous>(choice)
         val state = DragChoiceState(choice.exact, choice.near, Offset(100f, 1003f))
         val tz = TimeZone.UTC
+        // The default option: a bound, checked, its group open to show it.
+        assertEquals(listOf(DragEditKind.Top), state.checkedEdits.map { it.kind })
+        assertTrue(dragChoiceRows(state, tz)[1].let { row -> row.depth == 1 && row.edits.all { it.id in state.checked } })
+        state.toggle(state.checkedEdits)
+        state.expanded = emptySet()
         val rows = dragChoiceRows(state, tz)
         assertEquals(listOf(SearchDomain.Kind.Interval, SearchDomain.Kind.Interval), rows.take(2).map { it.kind }, "a group per interval")
         assertEquals(rows.size, rows.map { it.id }.toSet().size, "ids are unique in the list")

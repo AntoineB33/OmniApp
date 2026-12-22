@@ -199,13 +199,14 @@ means.
     selector is an element of the menu** (user rule 2026-11-14: *"The feature page selector must be an element, so it
     must appear below the search bar"*; `pageSelectorAnswers`): the first of the list, under the bar, kept by the bar
     while what it holds names a page — still the one item that is not the user's (never removed, renamed or moved).
-    **Its header cannot be shown**: the one Search window whose background menu has no "Show the header"
-    (`SearchPartsMenu`'s `parts`). **Its id is a row of its own** (found 2026-11-14: it was `LateralMenu`, the row the
+    **It has no header and no sections, and its background menu no option to show them** (docs/general/window_row.md, user
+    2026-12-22; `leftMenuParts`, whatever an older build kept): "Reset", its search bar, its search configuration
+    (`ContextDomain.LEFT_MENU`), on its margin as on its background. **Its id is a row of its own** (found 2026-11-14: it was `LateralMenu`, the row the
     Task Scheduler page's items are kept on, and each wrote over the other). The parts it shows are kept across a
     restart (`SearchPartsStore`, with the windows' sections), as each actions section's are (`<window>/actions`).
     The menu is the very `SearchWindow`, its search section alone, at the menu's width (never a section's least):
     its **bar** keeps the items whose name holds what it holds (`CustomMenuButtons.answering`), its **▾** opens its
-    configurations, its **background menu** holds "Reset" then the window's parts. **Its items are rows of the Search
+    configurations, its **background menu** holds "Reset" and its bar's two entries. **Its items are rows of the Search
     window's own list** (anomaly 2026-11-14: *"I do shift+click to select several rows, but it doesn't work"* — the menu
     drew a list of its own, `CustomMenuSection`, with no selection; `customMenuRows`, `MenuItemRows`, `GivenRow`,
     `MenuFolderDragTest`): the list selects them (Ctrl, Shift — a Ctrl/Shift press selects without pressing the item),
@@ -902,7 +903,7 @@ means.
     Escape, or its anchor leaving the screen. `MenuAction.keepsOpen` says nothing any more. An entry that gives the
     keyboard to something else (a window it opens, a field) closes it as the keyboard leaving any menu does.
   - **The background menu of a Search window stays open as its entries show and hide parts** (anomaly 2026-11-15: *"the
-    right-click menu of the background of the search window disappears when selecting an option"*; `SearchPartsMenu`,
+    right-click menu of the background of the search window disappears when selecting an option"*; `WindowMenu`,
     `MenuAction.keepsOpen`): each entry turns into its other way round, ready for the next part. A press outside it closes
     it, as any menu.
   - **A menu entry acts on the RELEASE, of either button** (anomaly 2026-11-15, 7: *"under Parents, click in 'add a
@@ -915,7 +916,7 @@ means.
     until it has seen the mouse with no button down, its presses are consumed on the Initial pass. A row's menu is a
     pop-up Search window opening under the pointer while the right button is still held; Compose Desktop turned that held
     button into a press in the new window — no press of AWT's (`RightPresses` heard none; a `[popup]` trace showed the
-    pop-up's `SearchPartsMenu` opening 90 ms after the row's menu with no right-click logged) — and the pop-up's
+    pop-up's background menu opening 90 ms after the row's menu with no right-click logged) — and the pop-up's
     background opened "Show the header", … beside the row's menu. Not reproducible headlessly: a scene keeps a held
     pointer with the owner it went down in. A finger has no hover: its first press in a pop-up is its own.
   - **The keyboard settling as a menu opens never closes it** (anomaly 2026-11-15, 8: *"Sometimes, even when there is no
@@ -1001,19 +1002,24 @@ means.
     may add it back). `PopupRapidClickTest.the_info_bubble_moves_with_every_move_of_the_pointer_and_has_no_search_bar`.
     (The 2026-12-18 version re-placed it only where it no longer stuck to the pointer and gave it the drop-down's bar.)
     It is a hover pop-up ([MenuHoverTracker]), which moves away from the pointer rather than let it in; it goes once the pointer
-    has left its element and it; a press on its element never pins it. **It is the one window that cannot be touched**
-    (docs/general/window_row.md, user 2026-12-20: *"The info bubble is the only window that can't be touched (in case it is too slow
-    to follow the mouse)"*; `Modifier.untouchable`): a press, release or wheel on it is taken before any of its rows hears
-    it — no pin, no row click, no menu (so no "Show the header"), no resize or drag — while the pointer's moves still
-    reach it and it follows them. It never takes the keyboard
+    has left its element and it; a press on its element never pins it. **It is the one window that can be neither
+    touched nor hovered over** (docs/general/window_row.md, user 2026-12-22: *"If the info bubble is too slow to follow the
+    mouse, and the mouse reaches it, the clicks and hovering behave like the info bubble doesn't exist"*): on Windows its
+    OS window is one the pointer goes through (`ClickThrough`: layered and transparent to the pointer, a window of its own
+    kept apart from the menus' — `MenuWindows.spareBubble`), so what is under it hears every move, click and wheel. Drawn
+    in the app's own window (a phone, a browser, a scene) it steps from under the pointer as it is reached, and a press,
+    release or wheel on it reaches none of its rows (`Modifier.untouchable`). It has **no scrollbar**
+    (`LocalListScrollbarShown`) and opens at the height of all it says. It never takes the keyboard
     as it opens. Never anchor a bubble to its control. **A bubble whose element moves goes** (anomaly 2026-11-22: a
     list scrolled under a resting pointer carried a bubble up under it, the bubble took the pointer and stayed):
     `InfoHint` drops it, unpinned, when its element moves in its window or the wheel turns over it
     (`PopupRapidClickTest`). `PopupPlacementFunnelTest` keeps any other bubble drawing out of the sources.
 - **A right-click on a window's HEAD opens its menu, at the pointer** (user rule 2026-10-15: *"The user can modify
   the title of a window by right-clicking on the header of the window. It opens a menu with 'rename', 'remove from
-  menu' and one option for each button in the right side of the header of the window."*; `WindowHead`'s `HeadMenu`, a
-  menu like the others — non-focusable, `transientMenuDismissal`). **Rename** turns the title into a field, all of it
+  menu' and one option for each button in the right side of the header of the window."*; `windowHeadEntries`). **It is
+  the window's ONE right-click menu** (docs/general/window_row.md § *Right-click menus*, user 2026-12-22; `WindowMenu`): a
+  right-click on the background opens the same, and beside the header's entries it has the window's parts and the tree of
+  its sections' windows (below). "Rename" is greyed while the header is hidden. **Rename** turns the title into a field, all of it
   selected: Enter or leaving it names the window (`WindowFrameHost.rename` → `tabTitles`, written down by `App` on the
   `TabTitles` row), Escape renames nothing, and a name left empty or equal to the window's own title gives the name back
   — the window follows its title again. **Remove from menu** takes off the lateral menu the button(s) that are this
@@ -1427,16 +1433,15 @@ The account's data is shared, of course — an alarm edited in one copy shows in
 - **The window a pop-up becomes is the pop-up's**: the sections it showed (`PopupDetacher` takes its `SearchSplits`;
   its head and bar shown), and a menu's entries live as their caller gives them (`SearchOptions.asGiven`, a `State`):
   through the menu's own wrapper, a click set that menu's "held" flag and the menu came back.
-- **A section's background options join its window's** (user rule 2026-11-25): the actions section and the added
-  elements list have no background menu of their own; a secondary press on their background leaves their own options
-  (`SectionBackground`, `recordsSectionPress`, read before the window's handler as an inner node's), which the window's
-  menu shows after its own, a separator between (`SearchPartsMenu`'s `after`, `SectionBackgroundMenuTest`). **A section
-  inside a section is a group of its own** (anomaly 2026-11-26, *"Right-clicking in the background of an action section
-  of an action section should at least show 2 horizontal separators"*): one press leaves each section's options in turn
-  (keyed by its uptime), the outermost's shown first, each group after its separator, its entries' ids told apart
-  (`sectionGroups`) — before, the outer section's overwrote the inner one's. The menu's default "Entries, in order"
-  (`ContextDomain.MENU_ENTRIES`' "SearchPartsMenu") names each level's group after its separator ("section 2 …",
-  "section 3 …"): an entry it does not name is not listed, which first hid the inner group (`NestedSectionMenuTest`).
+- **The tree of the sections' windows** (docs/general/window_row.md § *Right-click menus*, user 2026-12-22: *"a tree structure to
+  get those options for the windows of the other sections of the window. The options for the windows that are hidden are
+  not shown."*; `SectionWindows`, `sectionTreeActions`, `SectionBackgroundMenuTest`, `NestedSectionMenuTest`): the
+  actions section and the added elements list, each a window, say they are drawn (`LocalSectionWindows`) in the window
+  they are a section of, and stand in its menu as rows closed at first; opened, a row shows that window's own options and,
+  under them, its own sections' windows, shifted. One hidden or folded is not composed, so not there. The menu is the
+  same wherever the press was: it replaces the groups a press in a section added (2026-11-25, 2026-11-26) and the
+  section's own context (2026-12-05). Its default "Entries, in order" is `ContextDomain.WINDOW_MENU`'s; one kept by an
+  older build as it was given is healed (`healedMenuEntries`).
   **Each row is listed once** (`orderedByEntries`): a name matching several rows (the separators) takes the next one not
   taken — "separator" named three times once put the same row twice in the list, which then barely scrolled and lost
   every later press, no menu of the app opening (anomaly 2026-11-26). The separator

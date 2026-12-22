@@ -616,7 +616,8 @@ private class MenuSession(
 
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     private fun open() {
-        val window = MenuWindows.take(owner)
+        // A hover bubble's ([follows]): a window the pointer goes through.
+        val window = MenuWindows.take(owner, clickThrough = follows)
         dialog = window
         openedAt = System.nanoTime()
         placingSince = openedAt
@@ -774,7 +775,7 @@ private class MenuSession(
 
     /** The window at [placed]: its place, and its size — the content's, or less where [popupFit] shrank it ([cap]). */
     private fun applyPlacement(window: ComposeDialog, placed: Placed) {
-        if (follows) org.example.project.scheduler.platform.Diagnostics.log("[bubble] TEMP placed at=${placed.at} size=${placed.size} pointer=${java.awt.MouseInfo.getPointerInfo()?.location} anchor=$anchor showing=${window.isShowing}")
+
         val wanted = size ?: placed.size
         val shrunk = placed.size.takeIf { it.width < wanted.width || it.height < wanted.height }
         shrunkTo = shrunk
@@ -812,7 +813,7 @@ private class MenuSession(
         // A menu closed while it holds the keyboard (a hover pop-up vanishing, which no press outside ended) gives it back
         // to the nearest window still on screen: hidden with the keyboard, it left none of the app's windows active.
         val hadFocus = focusable && window.isActive
-        MenuWindows.give(owner, window)
+        MenuWindows.give(owner, window, clickThrough = follows)
         if (hadFocus) generateSequence(owner) { it.owner }.firstOrNull { it.isShowing }?.toFront()
     }
 }
@@ -892,6 +893,9 @@ internal object MenuWindows {
     // Weak on the owner: a window that is gone takes its spare with it (AWT disposes of what it owns).
     private val spare = java.util.WeakHashMap<AwtWindow, ComposeDialog>()
 
+    /** The bubbles' own: a window the pointer goes through ([ClickThrough]) is never a menu's. */
+    private val spareBubble = java.util.WeakHashMap<AwtWindow, ComposeDialog>()
+
     /** The size each menu had the last time it was open, by where it is declared — what the next one opens at. */
     val lastSize = HashMap<Int, Dimension>()
 
@@ -905,8 +909,9 @@ internal object MenuWindows {
             type = AwtWindow.Type.POPUP
         }
 
-    fun take(owner: AwtWindow): ComposeDialog =
-        (spare.remove(owner)?.takeIf { it.isDisplayable } ?: make(owner)).also(::hideOwned).also(::shownWhole)
+    fun take(owner: AwtWindow, clickThrough: Boolean = false): ComposeDialog =
+        ((if (clickThrough) spareBubble else spare).remove(owner)?.takeIf { it.isDisplayable } ?: make(owner).also { if (clickThrough) ClickThrough.apply(it) })
+            .also(::hideOwned).also(::shownWhole)
 
     /**
      * Anomaly 2026-11-25 (*"when a pop-up window becomes a window …, the right-click doesn't work anymore anywhere"*): a
@@ -927,7 +932,8 @@ internal object MenuWindows {
     }
 
     /** The menu closed: its content is let go, and the window is kept hidden for the next one — one per owner. */
-    fun give(owner: AwtWindow, dialog: ComposeDialog) {
+    fun give(owner: AwtWindow, dialog: ComposeDialog, clickThrough: Boolean = false) {
+        val spare = if (clickThrough) spareBubble else spare
         // Its own menus first (a menu opened in this menu, the configurations tree's next column): hidden WITH their
         // owner, AWT shows them again when that window is next shown — reused for another menu, it brought back an
         // empty grey window where the closed child had been (seen on screen, 2026-11-04).
