@@ -41,15 +41,13 @@ import org.example.project.ui.verticalScrollWithBar
  * Online window's first line say the same thing through this, the one reading of it. Null [state] = sync is not
  * part of this build (e.g. the web build without a SyncMetaStore).
  *
- * The app is always connected to an account, so an idle status reads "Guest" on the automatically created
- * credential-less account and "Synced" once the account has an email/password. "No account" is the rare startup
- * window in which the guest account could not be created yet (offline first launch).
+ * "This device only" while the device is in no account with credentials, its data sent nowhere; "Synced" once it is.
  */
 fun syncStatusLabel(state: SyncState?, account: AccountInfo?): String =
     when (state) {
         null -> "unavailable"
-        SyncState.SignedOut -> "☁ No account"
-        SyncState.Idle -> if (account?.isGuest != false) "☁ Guest" else "☁ Synced"
+        SyncState.SignedOut -> "☁ This device only"
+        SyncState.Idle -> if (account?.isGuest != false) "☁ This device only" else "☁ Synced"
         SyncState.Syncing -> "☁ Syncing…"
         is SyncState.Error -> "☁ Sync error"
         SyncState.Offline -> "✈ Offline"
@@ -65,11 +63,11 @@ fun syncStatusLabel(state: SyncState?, account: AccountInfo?): String =
  *   nothing sent, nothing received, edits kept for later; switching it off reconnects and pushes what was done
  *   meanwhile.
  * - **Account**: the app is **always** connected to an account, so this never offers "use the app without one".
- *   On a **guest** account (the credential-less one created on first launch / after a sign-out) it offers
+ *   On this device only (the first launch, after a sign-out) it offers
  *   **Create account**, which gives *this* account the typed email + password — same account, same data, now
  *   reachable from the user's other devices — and **Sign in**, which switches this device to an existing account
  *   (the guest is left behind, nothing deleted). On an account with credentials: who is signed in, the manual
- *   **Fetch from server**, and **Sign out**, which lands on a fresh guest account. Working offline, the account
+ *   **Fetch from server**, and **Sign out**, which lands on this device only. Working offline, the account
  *   actions need the server, so the section only says so.
  */
 @Composable
@@ -230,13 +228,9 @@ private fun AccountSection(
     Text(
         when {
             state == SyncState.Syncing -> "Syncing…"
-            guest && account == null ->
-                "Working offline on this device. Your data is kept locally and will be attached to an account as " +
-                    "soon as the app can reach the server."
             guest ->
-                "You are on a guest account: it works exactly like a normal one, but it has no email or password, " +
-                    "so no other device can open it. Give it an email and a password below and it becomes your " +
-                    "account — same data, on all your devices."
+                "Your data is on this device only: if you lose it or uninstall the app, the data is gone. Give an email and a " +
+                    "password below to create your account: same data, on all your devices."
             else -> "Signed in as ${account.email}. Your data syncs across devices automatically."
         },
         style = MaterialTheme.typography.bodyMedium,
@@ -266,7 +260,7 @@ private fun AccountSection(
         if (holds != null) {
             Text(
                 "This device holds data that is in no account yet: $holds. Add it to the account you sign in to? " +
-                    "Left behind, it stays on this device but can no longer be opened from the app.",
+                    (if (account == null) "Left behind, it stays on this device and is shown again when you sign out." else "Left behind, it stays on this device but can no longer be opened from the app."),
                 style = MaterialTheme.typography.bodyMedium,
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

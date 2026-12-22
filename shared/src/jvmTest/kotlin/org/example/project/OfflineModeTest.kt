@@ -61,10 +61,14 @@ class OfflineModeTest {
         }
     }
 
+    /** The account's key, saved once the account is the active one, as a sign-in does. */
+    private fun SqlDelightSchedulerStore.keyed() =
+        saveSyncMeta(loadSyncMeta()!!.copy(contentKey = org.example.project.scheduler.sync.E2ee.ContentKey.random().encoded()))
+
     @Test
     fun an_offline_engine_sends_nothing_and_every_request_is_refused_before_it_leaves() = runTest {
         val server = FakeSupabase({ 0L })
-        val store = store().also { it.saveSyncMeta(SyncMeta(deviceId = "desk", accessToken = server.tokenFor("u"), refreshToken = "r", userId = "u")) }
+        val store = store().also { it.saveSyncMeta(SyncMeta(deviceId = "desk", accessToken = server.tokenFor("u"), refreshToken = "r", userId = "u", email = "me@x.y")); it.keyed() }
         val client = client(server)
         val sync = SchedulerSyncEngine(client, store, networkModeStore = store, startOffline = true)
         sync.bind({ org.example.project.scheduler.persistence.SchedulerStateCodec.encodeSnapshot(SchedulerState.empty()) }, {})
@@ -130,7 +134,7 @@ class OfflineModeTest {
     @Test
     fun a_signed_in_device_keeps_its_offline_edits_and_pushes_them_when_it_goes_online() = runTest {
         val server = FakeSupabase({ 0L })
-        val store = store().also { it.saveSyncMeta(SyncMeta(deviceId = "desk", accessToken = server.tokenFor("u"), refreshToken = "r", userId = "u")) }
+        val store = store().also { it.saveSyncMeta(SyncMeta(deviceId = "desk", accessToken = server.tokenFor("u"), refreshToken = "r", userId = "u", email = "me@x.y")); it.keyed() }
         val realtime = RecordingRealtime()
         val sync = SchedulerSyncEngine(client(server), store, networkModeStore = store, startOffline = true)
         val vm =

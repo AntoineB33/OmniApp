@@ -134,9 +134,9 @@ class DeviceDataTest {
         override fun setAccount(userId: String?) = Unit
     }
 
-    private inner class Device(id: String, server: FakeSupabase, test: TestScope, val store: SqlDelightSchedulerStore = store(id)) {
+    private inner class Device(id: String, server: FakeSupabase, test: TestScope, val store: SqlDelightSchedulerStore = store(id), guestNeedsServer: Boolean = false) {
         val dispatcher = StandardTestDispatcher(test.testScheduler)
-        val sync = SchedulerSyncEngine(RemoteSnapshotClient(SupabaseConfig("https://d.supabase.co", "anon"), HttpClient(server.engine(dispatcher))), store, clock = { t0 })
+        val sync = SchedulerSyncEngine(RemoteSnapshotClient(SupabaseConfig("https://d.supabase.co", "anon"), HttpClient(server.engine(dispatcher))), store, activeSessionStore = store, clock = { t0 }, guestNeedsServer = guestNeedsServer)
         val vm = TaskSchedulerViewModel(store = store, saveDispatcher = dispatcher, syncEngine = sync, startupLogin = { null }, snapshotSubscription = NoSocket())
     }
 
@@ -201,6 +201,105 @@ class DeviceDataTest {
         val titles = again.vm.state.value.titles()
         assertTrue(titles.containsAll(listOf("account task", "guest task")), titles.toString())
         assertNull(again.store.loadDeviceDataCarry())
+    }
+
+    // ----- § This device only: nothing is sent before there is an account --------------------------------------------
+
+    private fun FakeSupabase.dataWrites() =
+        listOf("scheduler_entity", "history_unit", "device_active_session", "claude_log_entry").sumOf { table(it).writes }
+
+    private fun session(device: String) =
+        org.example.project.scheduler.persistence.ActiveSessionRecord(deviceId = device, kind = "desktop", startMillis = t0 - 600_000L, endMillis = t0 - 60_000L, updatedAtMillis = t0)
+
+    @Test
+    fun a_computer_in_no_account_asks_the_server_nothing_then_sends_everything() = runTest {
+        val server = FakeSupabase({ t0 })
+        val desk = Device("desk", server, this)
+        advanceUntilIdle()
+        desk.store.saveActiveSessions(listOf(session("desk")))
+        desk.vm.dispatch(SchedulerIntent.CreateTask("my task"))
+        advanceUntilIdle()
+        desk.vm.syncNow()
+        advanceUntilIdle()
+        assertEquals(0L, server.requests, "nothing at all reached the server: ${server.requestsByCall}")
+        assertEquals(SyncState.Idle, desk.sync.state.value)
+        assertEquals(listOf(""), desk.store.loadDeviceAccountLog().map { it.accountId })
+
+        desk.vm.createAccount("a@b.c", "pw")
+        advanceUntilIdle()
+        val user = desk.sync.account.value!!.userId
+        assertTrue("my task" in desk.vm.state.value.titles(), "the data is the account's")
+        assertEquals(setOf(user), desk.store.loadDeviceAccountLog().map { it.accountId }.toSet(), "and so is the device's past")
+        assertTrue(server.table("history_unit").writes > 0 && server.table("device_active_session").writes > 0, server.requestsByCall.toString())
+
+        val other = Device("other", server, this)
+        advanceUntilIdle()
+        other.vm.signIn("a@b.c", "pw")
+        advanceUntilIdle()
+        assertTrue("my task" in other.vm.state.value.titles(), other.vm.state.value.titles().toString())
+    }
+
+    @Test
+    fun a_phone_in_no_account_reaches_the_server_for_the_pause_cue_only() = runTest {
+        val server = FakeSupabase({ t0 })
+        val phone = Device("phone", server, this, guestNeedsServer = true)
+        advanceUntilIdle()
+        phone.store.saveActiveSessions(listOf(session("phone")))
+        phone.vm.dispatch(SchedulerIntent.CreateTask("my task"))
+        advanceUntilIdle()
+        phone.sync.publishPresence(org.example.project.scheduler.sync.PresenceState("phone"))
+        phone.sync.publishNextBreak(org.example.project.scheduler.sync.NextBreakState(t0 + 1, t0 + 2))
+        assertTrue(phone.sync.isGuest && phone.sync.signedIn, "the cue has its account")
+        assertTrue(server.requestsByCall.keys.any { "publish_presence" in it } && server.requestsByCall.keys.any { "publish_next_break" in it }, server.requestsByCall.toString())
+        assertEquals(0L, server.dataWrites(), server.requestsByCall.toString())
+        assertNull(phone.sync.realtimeAuth(), "no socket")
+        assertNull(phone.vm.syncClaudeLogs(emptyList(), 0L))
+
+        val guest = phone.sync.account.value!!.userId
+        phone.vm.createAccount("a@b.c", "pw")
+        advanceUntilIdle()
+        assertEquals(guest, phone.sync.account.value!!.userId)
+        assertTrue(server.table("history_unit").writes > 0 && server.table("device_active_session").writes > 0, server.requestsByCall.toString())
+        val other = Device("other", server, this)
+        advanceUntilIdle()
+        other.vm.signIn("a@b.c", "pw")
+        advanceUntilIdle()
+        assertTrue("my task" in other.vm.state.value.titles(), other.vm.state.value.titles().toString())
+    }
+
+    @Test
+    fun signing_out_shows_what_was_left_behind_and_not_what_was_added() = runTest {
+        for (add in listOf(true, false)) {
+            val server = FakeSupabase({ t0 })
+            accountWithATask(server)
+            val device = phoneSignsIn(server, add)
+            device.vm.signOut()
+            advanceUntilIdle()
+            assertEquals(if (add) null else "1 task", device.vm.deviceDataSummary(), "added: $add")
+            assertTrue("account task" !in device.vm.state.value.titles())
+        }
+    }
+
+    @Test
+    fun the_other_devices_of_an_account_are_read_again_when_it_is_signed_in_to_again() = runTest {
+        val server = FakeSupabase({ t0 })
+        val desk = Device("desk", server, this)
+        advanceUntilIdle()
+        desk.store.saveActiveSessions(listOf(session("desk")))
+        desk.vm.createAccount("a@b.c", "pw")
+        advanceUntilIdle()
+        val other = Device("other", server, this)
+        advanceUntilIdle()
+        fun peers() = other.store.loadActiveSessions().map { it.deviceId }
+        other.vm.signIn("a@b.c", "pw")
+        advanceUntilIdle()
+        assertEquals(listOf("desk"), peers())
+        other.vm.signOut()
+        advanceUntilIdle()
+        assertEquals(emptyList(), peers(), "no other device is this device's own")
+        other.vm.signIn("a@b.c", "pw")
+        advanceUntilIdle()
+        assertEquals(listOf("desk"), peers())
     }
 
     // ----- the question ---------------------------------------------------------------------------------------------

@@ -9,22 +9,33 @@ Global rules that always apply: `AGENTS.md`.
 
 → ADR 0007.
 
-- **The app is ALWAYS connected to an account. There is no signed-out mode** — do not reintroduce one. "Not
-  connected" in the UI only ever means "on a guest account".
-- A guest account is a real account with no credentials (GoTrue anonymous sign-in). Requires
-  `enable_anonymous_sign_ins` on the project (a manual/`config push` step — `db push` does not apply auth
-  settings).
-- **"Create account" CLAIMS the current guest account** (`PUT /auth/v1/user`) — it must never create a second
-  one.
-- Sign-out and remote force-logout both land on a **fresh guest account**.
+- **The app always has somewhere for the data to be, and never asks for a sign-in.** Without an account the device is on
+  **This device only** (`AccountInfo` null, or a guest: `email == null`), the words the Online window and the Account
+  section use, which also say that losing the device loses the data.
+- **This device only: nothing of the user's data is sent** (user 2026-12-22: *"Stop uploading"*) until "Create account".
+  - **A computer has no server account at all** and makes no request: its data is the unclaimed partition (`''`), which
+    `device_account_log` names as an account like another. `SchedulerSyncEngine.ensureAccount` → `enterDeviceOnly`.
+  - **A phone has a guest account** (GoTrue anonymous sign-in, no credentials), because the server pushes the "pause finished"
+    cue to it (`guestNeedsServer`): presence, breaks, Sleep / Work mode and the push token go, nothing else.
+    Requires `enable_anonymous_sign_ins` on the project (a manual/`config push` step — `db push` does not apply auth settings).
+  - The engine has two gates and every call goes through one: `syncSession()` (rows, history, activity, Claude logs,
+    Realtime: an account with credentials only) and `cueSession()` (the pause cue: also a phone's guest). `reconcile()` stops
+    before its first request on a guest. A guest made by an older build keeps its account and stops sending; what it had sent
+    stays on the server.
+- **"Create account" makes the data here the account's, and sends all of it.** A guest is CLAIMED (`PUT /auth/v1/user`): the
+  same user id, never a second account, and the reconcile is asked for explicitly, no account change following. With no
+  server account it signs up, and the new account adopts the unclaimed partition and its stretch of `device_account_log`.
+- Sign-out and remote force-logout both land on **This device only** (a phone: a fresh guest).
+- `DeviceDataTest` holds all of it: no request from a computer, the cue's only from a phone, everything after "Create account".
 - **Local data is partitioned per account** (schema v9). **Switching accounts deletes nothing**, and no data
   may smear between partitions. Partitions are never merged, but where the user asks for it (next point).
-- **Signing in from a guest account asks** (user 2026-12-22: *"Make sign-in ask."*). A guest is left for good — signing out makes
-  another — so where it holds anything (`DeviceData.summary`), the Account section asks: add it to the account, or leave it
+- **Signing in from a guest account asks** (user 2026-12-22: *"Make sign-in ask."*). A phone's guest is left for good — signing out makes
+  another — so where the device holds anything (`DeviceData.summary`), the Account section asks: add it to the account, or leave it
   behind. Added (`DeviceData.into`): the account's own rows and settings stand, the guest's elements come beside them, every
   id the guest minted renamed by a tag of the guest (ids are unique within ONE account only). Only once the account's
   rows are pulled (`SchedulerSyncEngine.reconciledAccount`); until then it waits in `device_data_carry` (23.sqm), so a
-  restart or a lost connection loses nothing. The guest's partition is kept, its undo history and windows are not carried.
+  restart or a lost connection loses nothing. Its undo history and windows are not carried. A phone's guest partition is kept; the
+  unclaimed partition is emptied once added (`clearUnclaimedAccountData`), as signing out shows it again: left behind, it is there.
   A launcher's credentials ask nothing and add nothing. `DeviceDataTest`.
 - The revision baseline / `dirty` / logout baseline are per account too. `saveSyncMeta` refuses to write
   bookkeeping when the save changes the active account.
@@ -67,7 +78,7 @@ button is a force-now fallback only — do not reintroduce a button-only model.
   device planning for itself — do not treat it as an auth failure.
 - **Every launch reconciles once**, and **every account change reconciles once**.
 - **A device's activity counts for the account it was associated with then** (`docs/scheduler/scheduler_requirements.md`,
-  2026-12-19; `DeviceAssociation`): the account it was logged to at that instant (a guest is an account), the first
+  2026-12-19; `DeviceAssociation`): the account it was logged to at that instant (a guest is an account, and so is no account: `''`), the first
   account also covering the time before it. The device logs its accounts (`device_account_log`, written by
   `saveSyncMeta` itself, migration 22.sqm); a reconcile pushes its own rows only where it was associated with the
   account signed in, cut at a switch, and a first pull for an account drops the peers' rows another account left.
@@ -189,7 +200,7 @@ public key, `server_choice`, 19.sqm, local-only and device-level), else with the
 - **The one built into the app is the one `scripts/accounts.env` names** (`SUPABASE_URL` + `SUPABASE_ANON_KEY`, the
   two lines the scripts read), generated at build time (`:shared:generateBuiltInServer` → `BuiltInServer`); neither
   set, the OmniApp project (`SupabaseConfig.OMNIAPP_PROJECT`); one set alone fails the build. So the desktop and the
-  phone built from one checkout start on its owner's server — its first guest account is made there, nothing typed
+  phone built from one checkout start on its owner's server — its first account is made there, nothing typed
   on either Settings page (user 2026-12-01, `docs/GETTING_STARTED.md`). `BuiltInServerTest`.
 
 - **A choice takes effect at the next start.** An account lives on the server it was made on: choosing another drops
@@ -219,8 +230,7 @@ without overwriting the choice (`account3-deploy-windows-offline.bat` installs a
 - **Edits keep being saved and marked `dirty`**; nothing is lost and nothing is queued beside the dirty flag.
 - **Going online reconnects exactly as a launch does** (`TaskSchedulerViewModel.connect`): a restored session
   reconciles, which pushes the offline edits merged with what the peers did; no session runs the launch's sign-in
-  or creates the guest. Edits made offline *before any account existed* stay in the unclaimed partition, which only
-  a guest adopts — the usual rule, not an exception.
+  or, on a phone, creates the guest, which adopts what was made before it (the unclaimed partition).
 
 ### End-to-end encryption
 

@@ -137,7 +137,7 @@ class SyncPayloadTest {
             // payload provider; the reconcile is then awaited directly so the capture can't race the VM's
             // own async startup reconcile.
             val meta = FakeMetaStore(
-                SyncMeta(deviceId = "d", accessToken = "at", refreshToken = "rt", userId = "user-1", dirty = false),
+                SyncMeta(deviceId = "d", accessToken = "at", refreshToken = "rt", userId = "user-1", email = "me@x.y", contentKey = org.example.project.scheduler.sync.E2ee.ContentKey.random().encoded(), dirty = false),
             )
             val sync = SchedulerSyncEngine(client(server), meta, json)
             val vm = TaskSchedulerViewModel(
@@ -153,7 +153,7 @@ class SyncPayloadTest {
             // User rule 2026-11-21: the server receives no row it can read.
             assertTrue(server.rows.values.all { org.example.project.scheduler.sync.E2ee.isEncrypted(it) }, "every row goes sealed")
             assertTrue(server.rows.values.none { "\"title\"" in it }, "no title on the wire")
-            val key = assertNotNull(sync.contentKey, "a guest makes its own key")
+            val key = assertNotNull(sync.contentKey, "the account's key")
             val opened = server.rows.mapValues { (k, v) -> org.example.project.scheduler.sync.E2ee.decrypt(key, v, org.example.project.scheduler.sync.E2ee.entityPlace(k.kind, k.id)) }
             val snapshot = PersistedSnapshot(EntityRows.join(opened), emptyList(), emptyList())
             val pushed = assertNotNull(SchedulerStateCodec.decodeSnapshot(snapshot), "the wire payload decodes")

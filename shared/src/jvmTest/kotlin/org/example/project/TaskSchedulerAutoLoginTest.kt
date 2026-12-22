@@ -155,7 +155,7 @@ class TaskSchedulerAutoLoginTest {
     fun creates_a_guest_account_when_no_credentials() {
         val server = FakeServer()
         val meta = FakeMetaStore()
-        val sync = SchedulerSyncEngine(client(server), meta, json)
+        val sync = SchedulerSyncEngine(client(server), meta, json, guestNeedsServer = true)
         TaskSchedulerViewModel(
             store = null,
             saveDispatcher = Dispatchers.Default,

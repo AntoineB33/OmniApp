@@ -42,6 +42,8 @@ class OsUnlocksAreActivityTest {
 
     private class Log(val entries: List<DeviceAccountEntry>) : DeviceAccountLogStore {
         override fun loadDeviceAccountLog() = entries
+
+        override fun logDeviceAccount(accountId: String) = Unit
     }
 
     private fun covered(gaps: List<TaskTimeRange>, from: Long, to: Long) =

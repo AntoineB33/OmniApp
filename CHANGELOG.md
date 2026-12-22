@@ -8,6 +8,19 @@ Newest first within each section.
 
 ---
 
+### Without an account, nothing of the user's data is sent — 2026-12-22
+
+**The user:** *"Stop uploading"*, of the account a device starts on. It synced like any other, though no other device could open
+the copy.
+- A computer has no server account until "Create account" and makes no request. A phone keeps its guest account for the "pause
+  finished" cue: presence, breaks, mode and push token, no row of the user's. `SchedulerSyncEngine` (`syncSession`, `cueSession`).
+- "Create account" makes the device's data the account's and sends it at once.
+- The app now says **This device only** where it said "Guest", and that the data is lost with the device.
+- Data added to an account at a sign-in no longer comes back at the sign-out; data left behind does, on a computer.
+- A guest made by an older build stops sending. What it had sent stays on the server.
+
+`DeviceDataTest`. No deploy of Supabase; the client apps need a rebuild.
+
 ### Signing in from a guest account asks what becomes of its data — 2026-12-22
 
 **The user:** *"Make sign-in ask."* Signing in from the account a device starts on left what it held behind: kept on disk, but

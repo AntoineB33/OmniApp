@@ -88,4 +88,10 @@ interface SyncMetaStore {
      * Default no-op for stores that keep no per-account partitions.
      */
     fun adoptUnclaimedAccountData(accountId: String) = Unit
+
+    /**
+     * Empties the unclaimed partition, its data having been added to an account (`sync-and-accounts.md` § *Signing in from
+     * a guest account asks*): signing out must not show it as this device's own again.
+     */
+    fun clearUnclaimedAccountData() = Unit
 }

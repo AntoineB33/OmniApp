@@ -53,7 +53,7 @@ class E2eeSyncTest {
 
     private inner class Device(id: String, server: FakeSupabase, test: TestScope, var state: SchedulerState = SchedulerState.empty(), meta: SyncMeta = SyncMeta(deviceId = id)) {
         val store = Meta(meta)
-        val sync = SchedulerSyncEngine(RemoteSnapshotClient(config, HttpClient(server.engine(StandardTestDispatcher(test.testScheduler)))), store, clock = { t0 })
+        val sync = SchedulerSyncEngine(RemoteSnapshotClient(config, HttpClient(server.engine(StandardTestDispatcher(test.testScheduler)))), store, clock = { t0 }, guestNeedsServer = true)
 
         init {
             sync.bind({ SchedulerStateCodec.encodeSnapshot(state) }, { state = SchedulerStateCodec.decodeSnapshot(it)!!.copy(histories = state.histories) })
@@ -133,9 +133,11 @@ class E2eeSyncTest {
         desk.sync.reconcile()
         val guestKey = assertNotNull(desk.sync.contentKey)
         assertTrue(server.table("account_key").rows.isEmpty(), "a guest's key never leaves its device")
-        server.nothingReadable()
+
+        assertEquals(0, server.table("scheduler_entity").writes, "nor does its data, before it has credentials")
 
         desk.sync.createAccount("me@x.y", "pw")
+        desk.sync.reconcile()
         assertEquals(guestKey.encoded(), desk.sync.contentKey?.encoded(), "claiming keeps the key, so nothing is re-sealed")
         val phone = Device("phone", server, this)
         phone.sync.signIn("me@x.y", "pw")

@@ -8,6 +8,12 @@ PRD §5, ARCHITECTURE.md §8.0. There is **no signed-out mode**, and no code may
 with no account creates a **guest account** and connects to it; "not connected" in the UI only ever means
 "on a guest account".
 
+> **Changed 2026-12-22** (user: *"Stop uploading"*). A device without credentials no longer sends its data: nobody could open
+> the copy (its key never leaves the device), so it cost the server's quota and the user's traffic for nothing. A computer has
+> no server account until "Create account"; only a phone still gets a guest, for the pause cue the server pushes. Where what
+> follows says a guest is created or adopts the `''` partition, read "on a phone"; on a computer the account created adopts it.
+> The rule as it is now: `sync-and-accounts.md` § *Accounts*.
+
 ### A guest account is a real account with no credentials
 
 It is GoTrue's **anonymous sign-in** (`RemoteSnapshotClient.signUpGuest()` → `POST /auth/v1/signup` with an

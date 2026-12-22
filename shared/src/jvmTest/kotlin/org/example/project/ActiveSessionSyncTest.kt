@@ -182,6 +182,8 @@ class ActiveSessionSyncTest {
         }
 
         override fun loadDeviceAccountLog() = log
+
+        override fun logDeviceAccount(accountId: String) = Unit
     }
 
     @Test

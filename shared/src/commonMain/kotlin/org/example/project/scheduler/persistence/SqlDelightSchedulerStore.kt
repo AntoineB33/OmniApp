@@ -268,10 +268,7 @@ class SqlDelightSchedulerStore(
             // The device is now logged to another account: from now on its unlocks count for that one. The first entry
             // also covers everything before it, so a device's first account has its whole past.
             val account = meta.userId
-            if (account != null && queries.selectDeviceAccountLog().executeAsList().lastOrNull()?.account_id != account) {
-                val first = queries.selectDeviceAccountLog().executeAsList().isEmpty()
-                queries.insertDeviceAccountLog(if (first) 0L else wallClockMillis(), account)
-            }
+            if (account != null) logDeviceAccount(account)
             if (meta.userId != null && meta.userId == previousAccount) {
                 queries.upsertAccountSync(
                     account_id = meta.userId,
@@ -284,6 +281,12 @@ class SqlDelightSchedulerStore(
                 )
             }
         }
+    }
+
+    override fun logDeviceAccount(accountId: String) {
+        val log = queries.selectDeviceAccountLog().executeAsList()
+        if (log.lastOrNull()?.account_id == accountId) return
+        queries.insertDeviceAccountLog(if (log.isEmpty()) 0L else wallClockMillis(), accountId)
     }
 
     override fun loadDeviceAccountLog(): List<DeviceAccountEntry> =
@@ -301,11 +304,22 @@ class SqlDelightSchedulerStore(
         database.transaction {
             // Only when the account has no partition of its own — never merge two partitions together.
             if (queries.selectAppState(accountId).executeAsOneOrNull() != null) return@transaction
+            queries.reassignDeviceAccountLog(accountId, UNCLAIMED_ACCOUNT_ID)
             if (queries.selectAppState(UNCLAIMED_ACCOUNT_ID).executeAsOneOrNull() == null) return@transaction
             queries.reassignAppState(accountId, UNCLAIMED_ACCOUNT_ID)
             queries.reassignHistory(accountId, UNCLAIMED_ACCOUNT_ID)
             queries.reassignPointers(accountId, UNCLAIMED_ACCOUNT_ID)
             queries.reassignClaudeLogs(accountId, UNCLAIMED_ACCOUNT_ID)
+        }
+    }
+
+    override fun clearUnclaimedAccountData() {
+        // The partition in use is never emptied under the app.
+        if (activeAccountId() == UNCLAIMED_ACCOUNT_ID) return
+        database.transaction {
+            queries.deleteAppState(UNCLAIMED_ACCOUNT_ID)
+            queries.deleteHistoryOf(UNCLAIMED_ACCOUNT_ID)
+            queries.deleteAllPointers(UNCLAIMED_ACCOUNT_ID)
         }
     }
 

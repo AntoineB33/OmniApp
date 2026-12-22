@@ -151,7 +151,7 @@ line. The first run downloads everything and takes several minutes; the next one
 | An iPhone or the iOS Simulator | Open `iosApp/` in Xcode and press Run | A Mac with Xcode. |
 
 **Your own data is never touched.** `tryDesktop` opens the app on a throwaway account kept in `~/.omniapp-try`, working
-**offline** (add `-Ponline` to sign in as a guest and try sync); delete that folder to start from scratch.
+**offline** (add `-Ponline`, then create an account, to try sync); delete that folder to start from scratch.
 `tryAndroid` installs the test build over the test build already on the phone and never uninstalls anything — if it
 fails with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, the phone holds a release build of OmniApp; uninstalling it from the
 phone (which erases that build's local data) lets the test build in. `tryWeb` keeps its data in the browser.
@@ -171,7 +171,7 @@ The `scripts/` folder holds the maintainer's Windows tools for testing several a
 **New here?** [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md) walks from the git URL to an account, two tasks, the
 calendar planned on the desktop and the phone saying when a break is over — what to think and where to click.
 
-Launch the desktop app. It opens on the **Task Scheduler** page with an empty tree and a guest account already created — there is no sign-up step and no signed-out mode. The button in the **top-left corner** is the page selector (Task Scheduler, Claude Code logs, Settings). The lateral menu starts with **Search**, the sound switches (**Mute all sound**, **Voice**, **Notifications**), **Task trees** (the tree itself), **History units**, **Life context**, **Calendar**, then **Look away now**, **Switch task**, **Sleep / Work** and **Ping this time**; right-click it to customize it. Every action, with real-life examples and the ways back from a mistake: [`docs/USER_ACTIONS.md`](docs/USER_ACTIONS.md).
+Launch the desktop app. It opens on the **Task Scheduler** page with an empty tree, on **This device only** — there is no sign-up step, and nothing you enter is sent until you create an account. The button in the **top-left corner** is the page selector (Task Scheduler, Claude Code logs, Settings). The lateral menu starts with **Search**, the sound switches (**Mute all sound**, **Voice**, **Notifications**), **Task trees** (the tree itself), **History units**, **Life context**, **Calendar**, then **Look away now**, **Switch task**, **Sleep / Work** and **Ping this time**; right-click it to customize it. Every action, with real-life examples and the ways back from a mistake: [`docs/USER_ACTIONS.md`](docs/USER_ACTIONS.md).
 
 ### Build your task tree
 
@@ -239,7 +239,7 @@ Architecture principles worth knowing before changing anything: **MVI** with an 
 
 ### Development scripts (Windows)
 
-> **Accounts:** the app is **always connected to an account**. Started normally it creates a **guest account** — a real account with no email/password, so only the device that created it can use it — and "Create account" turns *that* account into a normal one by giving it credentials, keeping all its data. Signing out lands on a fresh guest account; signing in to another account switches which data is shown and deletes nothing. The scripts below skip guest creation and open the app already signed in.
+> **Accounts:** started normally the app is on **This device only**: your data stays on the device (a phone still contacts the server, for the "pause finished" cue only). "Create account" makes that data the account's and sends it, so your other devices can sign in to it. Signing out goes back to This device only; signing in to another account switches which data is shown and deletes nothing. The scripts below open the app already signed in.
 
 Each account uses its **own isolated state dir** (a separate local SQLite database) so accounts never share data — set by `-Pomniapp.stateDir` / `OMNIAPP_STATE_DIR`; with no override the default is `%USERPROFILE%\.omniapp`:
 

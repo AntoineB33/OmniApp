@@ -117,7 +117,7 @@ class ClaudeLogArchiveTest {
             store("user-logs").also {
                 val token = server.tokenFor("user-logs")
                 // Two devices of one account hold its one encryption key (E2ee): what a sign-in on each gives them.
-                it.saveSyncMeta(SyncMeta(deviceId = id, accessToken = token, refreshToken = token, userId = "user-logs"))
+                it.saveSyncMeta(SyncMeta(deviceId = id, accessToken = token, refreshToken = token, userId = "user-logs", email = "me@x.y"))
                 it.saveSyncMeta(it.loadSyncMeta()!!.copy(contentKey = ACCOUNT_KEY))
             }
         val sync =

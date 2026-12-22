@@ -25,7 +25,7 @@ Create the accounts with `python scripts/internal/account_db_admin.py signup <us
 
 - **email confirmation disabled** — also what lets a guest account be claimed in place, since
   `PUT /auth/v1/user` would otherwise park the address as a pending change;
-- **anonymous sign-ins enabled** — else no guest account can be created and a non-script launch stays
+- **anonymous sign-ins enabled** — else no guest account can be created and a phone without an account stays
   local-only.
 
 Then apply the schema (`deploy-supabase.bat`, or paste the migration into the SQL Editor). Its `for all` RLS

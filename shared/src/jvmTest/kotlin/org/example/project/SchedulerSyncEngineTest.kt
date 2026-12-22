@@ -64,6 +64,9 @@ class SchedulerSyncEngineTest {
     ) {
         var entityWrites = 0
 
+        /** Every request that is not a sign-in: rows, sessions, markers. */
+        var dataCalls = 0
+
         /** Every GoTrue endpoint hit, in order — tells a guest CLAIM (`/user`) from a second signup. */
         val authCalls = mutableListOf<String>()
     }
@@ -73,6 +76,7 @@ class SchedulerSyncEngineTest {
             MockEngine { request ->
                 val path = request.url.encodedPath
                 val body = (request.body as? TextContent)?.text ?: ""
+                if (!path.startsWith("/auth/v1") && !path.endsWith("/account_logout")) server.dataCalls++
                 val jsonHeader = headersOf("Content-Type", "application/json")
                 // Which account a data call is for: the `user_id=eq.` filter, else the inserted row's user_id.
                 val user =
@@ -125,7 +129,7 @@ class SchedulerSyncEngineTest {
         local: () -> PersistedSnapshot,
         applied: (PersistedSnapshot) -> Unit,
     ): SchedulerSyncEngine =
-        SchedulerSyncEngine(client, meta, json).apply { bind(local, applied) }
+        SchedulerSyncEngine(client, meta, json, guestNeedsServer = true).apply { bind(local, applied) }
 
     @Test
     fun remote_logout_after_login_signs_out_to_a_guest_account_and_does_not_reseed() = runTest {
@@ -149,9 +153,9 @@ class SchedulerSyncEngineTest {
     }
 
     @Test
-    fun a_device_with_no_account_creates_a_guest_one_and_syncs_with_it() = runTest {
-        // PRD §5: the app is always connected to an account. A fresh device has none, so reconciling (the
-        // startup one included) creates a credential-less guest account and works with it like any other.
+    fun a_phone_with_no_account_creates_a_guest_one() = runTest {
+        // PRD §5: the app is always connected to an account. A fresh device has none, so a phone, which
+        // the server must be able to reach for the pause cue, gets a credential-less guest account. Its data stays on it.
         val server = FakeServer()
         val meta = FakeMetaStore()
         val sync = engine(harness(server), meta, { snap("LOCAL") }, {})
@@ -163,6 +167,7 @@ class SchedulerSyncEngineTest {
         assertEquals(SyncState.Idle, sync.state.value)
         assertEquals(GUEST_USER, sync.account.value?.userId)
         assertEquals(true, sync.account.value?.isGuest)
+        assertEquals(0, server.dataCalls, "nothing of its data is sent or asked for")
     }
 
     @Test

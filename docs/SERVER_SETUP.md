@@ -43,7 +43,7 @@ In your project, open **Authentication**, then its sign-in settings (**Sign In /
 
 - **Email**: turn **Confirm email** OFF. The app signs you in with a username it turns into an address, and that
   address never receives mail.
-- **Allow anonymous sign-ins**: turn it ON. The app gives every new device a guest account before you sign in.
+- **Allow anonymous sign-ins**: turn it ON. A phone needs one for the "pause finished" cue before you create an account.
 
 Save.
 
@@ -133,7 +133,7 @@ Only an app built elsewhere (without your `accounts.env`) is pointed at your ser
      `service_role` key: that one stays in `accounts.env`.
 3. Press **Use this server**, then **restart the app**.
 
-Until the restart the app sends nothing. After it, the device creates its guest account on your server.
+Until the restart the app sends nothing. After it, create an account (or sign in): it is made on your server.
 
 > Do this first, on a fresh install. A device that already used another server keeps its local data, but its account
 > stays on that other server: on yours it starts a new one.
@@ -179,10 +179,10 @@ Everything else works without them.
 | --- | --- |
 | "not read: the server has no project_usage yet", or "It needs an update" | Run `scripts\deploy-supabase.bat` (step 7). |
 | "not read: the server did not answer" | The project may be paused (open it in the dashboard and restore it), or the device is offline. |
-| "not read: no account is signed in on this device" | Go online (the **Online** window); a guest account is created at the next start. |
+| "not read: no account is signed in on this device" | Create an account or sign in (the **Online** window). |
 | "Restart the app to use the server chosen" | Restart: the server chosen is used from the next start. |
 | A sign-in that never completes | Step 3: **Confirm email** must be OFF. |
-| A new device stays "signed out" | Step 3: **anonymous sign-ins** must be ON. |
+| A phone with no account gets no "pause finished" cue | Step 3: **anonymous sign-ins** must be ON. |
 | `deploy-supabase.bat` says the CLI is not on PATH | Step 5, then open a new terminal. |
 
 `docs/SCRIPTS.md` documents every script and its gotchas.

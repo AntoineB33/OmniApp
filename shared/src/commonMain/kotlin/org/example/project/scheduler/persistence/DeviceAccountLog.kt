@@ -19,4 +19,7 @@ data class DeviceAccountEntry(val sinceMillis: Long, val accountId: String)
 interface DeviceAccountLogStore {
     /** The log, oldest first. Empty before the device had any account. */
     fun loadDeviceAccountLog(): List<DeviceAccountEntry>
+
+    /** This device is on [accountId] from now on, where it was not already: "" is the device's own data, in no server account. */
+    fun logDeviceAccount(accountId: String)
 }

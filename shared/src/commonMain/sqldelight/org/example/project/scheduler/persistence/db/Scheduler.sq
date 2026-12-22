@@ -330,6 +330,12 @@ INSERT INTO history_pointer(account_id, category, pointer) VALUES (?, ?, ?);
 reassignAppState:
 UPDATE app_state SET account_id = ? WHERE account_id = ?;
 
+deleteAppState:
+DELETE FROM app_state WHERE account_id = ?;
+
+deleteHistoryOf:
+DELETE FROM history_unit WHERE account_id = ?;
+
 reassignHistory:
 UPDATE history_unit SET account_id = ? WHERE account_id = ?;
 
@@ -407,6 +413,9 @@ SELECT since_ms, account_id FROM device_account_log ORDER BY since_ms;
 
 insertDeviceAccountLog:
 INSERT OR REPLACE INTO device_account_log(since_ms, account_id) VALUES (?, ?);
+
+reassignDeviceAccountLog:
+UPDATE device_account_log SET account_id = ? WHERE account_id = ?;
 
 selectNetworkMode:
 SELECT offline FROM network_mode WHERE id = 0;

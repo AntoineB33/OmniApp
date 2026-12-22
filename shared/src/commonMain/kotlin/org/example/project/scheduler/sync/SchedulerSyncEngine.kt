@@ -101,6 +101,10 @@ open class SchedulerSyncEngine(
     private val networkModeStore: org.example.project.scheduler.persistence.NetworkModeStore? = null,
     // This launch starts offline whatever was chosen last ([startOfflineRequested]).
     startOffline: Boolean = false,
+    // `sync-and-accounts.md` § *This device only*: whether a device without credentials needs a server account at all. A
+    // phone does, for the "pause finished" cue the server pushes to it; a computer does not, and then has none.
+    private val guestNeedsServer: Boolean =
+        org.example.project.scheduler.platform.currentDeviceKind() == org.example.project.scheduler.platform.DeviceKind.Phone,
 ) : PauseCueGateway {
     private val mutex = Mutex()
     private var session: SupabaseSession? = null
@@ -181,6 +185,12 @@ open class SchedulerSyncEngine(
 
     // The session to use for a request, or null while signed out OR offline (or a new server awaits the restart).
     private fun onlineSession(): SupabaseSession? = session?.takeIf { !_offline.value && !_serverChangePending.value }
+
+    // The session for what is SYNCED: none on a guest account, whose data stays on this device until it gets credentials.
+    private fun syncSession(): SupabaseSession? = onlineSession()?.takeIf { !isGuest }
+
+    // The session for the pause cue: a phone's guest account has it too, and nothing else of the server.
+    private fun cueSession(): SupabaseSession? = onlineSession()?.takeIf { guestNeedsServer || !isGuest }
 
     // Late-bound by the owner (the ViewModel) to break the engine<->ViewModel construction cycle:
     // [localSnapshot] reads the current state to push, [applyRemote] installs a pulled one.
@@ -268,7 +278,10 @@ open class SchedulerSyncEngine(
     val isGuest: Boolean get() = _account.value?.isGuest == true
 
     /**
-     * Makes sure this device is connected to an account (PRD §5: it always is), creating a **guest** account
+     * `sync-and-accounts.md` § *Accounts*: without an account, a computer is on this device only ([enterDeviceOnly]), and a
+     * phone gets a **guest** account for the pause cue. What follows is the phone's.
+     *
+     * Makes sure this device is connected to an account, creating a **guest** one
      * when it is not. Returns true when an account is active afterwards.
      *
      * Called at startup and at the head of every [reconcile], so a first launch that was offline — or a
@@ -281,6 +294,10 @@ open class SchedulerSyncEngine(
      */
     suspend fun ensureAccount(): Boolean {
         if (session != null) return true
+        if (!guestNeedsServer) {
+            enterDeviceOnly()
+            return false
+        }
         if (_offline.value || _serverChangePending.value) return false
         return try {
             authenticate(email = null, call = { client.signUpGuest() })
@@ -289,6 +306,27 @@ open class SchedulerSyncEngine(
             Diagnostics.log("guest-account creation failed (${e.message}); staying local, will retry")
             false
         }
+    }
+
+    /**
+     * `sync-and-accounts.md` § *This device only*: no server account, the data in the unclaimed partition. It counts as an
+     * account for who the device's unlocks belong to, and the peers of the account left are not its devices.
+     */
+    private fun enterDeviceOnly() {
+        forgetPeers("")
+        runCatching { (metaStore as? org.example.project.scheduler.persistence.DeviceAccountLogStore)?.logDeviceAccount("") }
+        if (!_offline.value && !_serverChangePending.value) _state.value = SyncState.Idle
+    }
+
+    // The account the peers' activity rows were last dropped for: once per account entered, not at every reconcile.
+    private var peersForgottenFor: String? = null
+
+    private fun forgetPeers(account: String) {
+        if (peersForgottenFor == account) return
+        peersForgottenFor = account
+        // Back on an account they are peers of, they are read again from the start.
+        pulledSessionsRevision = null
+        runCatching { activeSessionStore?.deleteActiveSessionsExceptDevice(deviceId) }
     }
 
     /**
@@ -358,6 +396,8 @@ open class SchedulerSyncEngine(
             authenticate(
                 email,
                 call = { client.signUp(email, keys.loginSecret) },
+                // A device with no server account: what it holds becomes the new account's.
+                adoptsDevice = current == null,
                 keyFor = { s, stored -> (stored ?: E2ee.ContentKey.random()).also { client.putAccountKey(s, E2ee.wrap(it, keys, s.userId)) } },
             )
             return
@@ -393,6 +433,7 @@ open class SchedulerSyncEngine(
     private suspend fun authenticate(
         email: String?,
         call: suspend () -> SupabaseSession,
+        adoptsDevice: Boolean = email == null,
         /**
          * The account's content key ([E2ee]), given what this device already stored for it. By default: that one, or —
          * for a guest, whose key never leaves the device — a new one.
@@ -409,10 +450,11 @@ open class SchedulerSyncEngine(
             beforeAccountSwitch?.invoke()
             session = s
             reconciledAccount = null
+            peersForgottenFor = null
             client.contentKey = null
             persistSession(s, email)
             if (email != null) onSignedIn?.invoke(s.userId)
-            if (email == null) metaStore.adoptUnclaimedAccountData(s.userId)
+            if (adoptsDevice) metaStore.adoptUnclaimedAccountData(s.userId)
             // Saved once the account is the active one: its bookkeeping row is its own ([SyncMetaStore.saveSyncMeta]).
             val key = keyFor(s, meta().contentKey?.let(E2ee.ContentKey::decoded))
             if (key != null) setMeta(meta().copy(contentKey = key.encoded()))
@@ -451,7 +493,7 @@ open class SchedulerSyncEngine(
         _state.value = if (_offline.value) SyncState.Offline else SyncState.SignedOut
     }
 
-    /** The user-initiated sign-out: drop the account, then land on a fresh guest account (PRD §5). */
+    /** The user-initiated sign-out: drop the account, then land on this device only (a phone: a fresh guest account). */
     suspend fun signOutToGuest() {
         signOut()
         ensureAccount()
@@ -517,13 +559,19 @@ open class SchedulerSyncEngine(
                 _state.value = SyncState.Offline
                 return
             }
-            // PRD §5: the app is always connected to an account. A device that has none yet (first launch
+            // A phone always has an account (a computer may have none). One that has none yet (first launch
             // while offline, or one whose guest creation failed) gets its guest account here, so every sync
             // moment doubles as the retry — and reconciling then proceeds normally against it.
             ensureAccount()
             var forcedOut = false
             mutex.withLock {
-                val current = session ?: run { _state.value = SyncState.SignedOut; return@withLock }
+                val current = session ?: run { if (guestNeedsServer) _state.value = SyncState.SignedOut; return@withLock }
+                if (isGuest) {
+                    // § *This device only*: its data is sent when it gets credentials ([createAccount]), not before.
+                    forgetPeers(current.userId)
+                    _state.value = SyncState.Idle
+                    return@withLock
+                }
                 _state.value = SyncState.Syncing
                 try {
                     runReconcile(current)
@@ -1113,7 +1161,7 @@ open class SchedulerSyncEngine(
     // the Edge push can reach it. (The old presence / sleep-gap / derived-pause / next-cue-instant channels and
     // the Realtime-presence listener are retired; the `tick_pause_cues()` cron reads the device_heartbeat table.)
 
-    override val signedIn: Boolean get() = onlineSession() != null
+    override val signedIn: Boolean get() = cueSession() != null
 
     /**
      * Read once: the id is allocated once and nothing rewrites it while the process runs, and [meta] reads the
@@ -1125,22 +1173,22 @@ open class SchedulerSyncEngine(
     override val realtimeUrl: String get() = client.config.realtimeUrl
     override val realtimeApiKey: String get() = client.config.anonKey
 
-    override fun realtimeAuth(): Pair<String, String>? = onlineSession()?.let { it.userId to it.accessToken }
+    override fun realtimeAuth(): Pair<String, String>? = syncSession()?.let { it.userId to it.accessToken }
 
     override suspend fun refreshRealtimeAuth() {
-        val current = onlineSession() ?: return
+        val current = syncSession() ?: return
         // Uses the same serialized refresh as [withAuth] (adopts a token another caller already rotated), so
         // the single-use refresh token is never double-spent against a concurrent reconcile.
         runCatching { refreshSession(current) }
     }
 
     override suspend fun claimLastPhone() {
-        val current = onlineSession() ?: return
+        val current = cueSession() ?: return
         runCatching { withAuth(current) { client.claimLastPhone(it, meta().deviceId) } }
     }
 
     override suspend fun registerPushToken(kind: String, platform: String, token: String) {
-        val current = onlineSession() ?: run {
+        val current = cueSession() ?: run {
             Diagnostics.log("push token NOT registered ($platform): signed out")
             return
         }
@@ -1150,12 +1198,12 @@ open class SchedulerSyncEngine(
     }
 
     override suspend fun publishAccountState(sleeping: Boolean, wakeAtMillis: Long?) {
-        val current = onlineSession() ?: return
+        val current = cueSession() ?: return
         runCatching { withAuth(current) { client.upsertAccountState(it, sleeping, wakeAtMillis) } }
     }
 
     override suspend fun publishPresence(state: PresenceState): Int? {
-        val current = onlineSession() ?: return null
+        val current = cueSession() ?: return null
         return runCatching {
             withAuth(current) { client.publishPresence(session = it, deviceId = meta().deviceId) }
         }.getOrNull()
@@ -1165,7 +1213,7 @@ open class SchedulerSyncEngine(
     // the publisher's retry loop is what keeps the server's copy from going stale. A signed-out device drops it
     // (there is no account to write for; the next change after sign-in republishes).
     override suspend fun publishNextBreak(state: NextBreakState) {
-        val current = onlineSession() ?: return
+        val current = cueSession() ?: return
         withAuth(current) {
             client.publishNextBreak(
                 session = it,
@@ -1176,7 +1224,7 @@ open class SchedulerSyncEngine(
     }
 
     override suspend fun notifyScreenOff() {
-        val current = onlineSession() ?: return
+        val current = cueSession() ?: return
         runCatching { withAuth(current) { client.notifyScreenOff(it, meta().deviceId) } }
             .onSuccess { Diagnostics.log("screen off reported to pause-cue function") }
             .onFailure { Diagnostics.log("screen-off report FAILED: ${it.message}") }
@@ -1193,7 +1241,7 @@ open class SchedulerSyncEngine(
      * channels above. Null while signed out or offline; a failure keeps what was done before it.
      */
     open suspend fun syncClaudeLogs(batches: List<List<ClaudeLogRow>>, cursor: Long, pull: Boolean = true): ClaudeLogSync? {
-        val current = onlineSession() ?: return null
+        val current = syncSession() ?: return null
         if (!keyReady()) return null
         val me = deviceId
         val pushed = HashSet<String>()

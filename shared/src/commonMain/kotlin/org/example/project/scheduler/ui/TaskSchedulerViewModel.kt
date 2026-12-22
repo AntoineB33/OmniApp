@@ -74,6 +74,7 @@ class TaskSchedulerViewModel(
     /** What the guest account held, on its way to the account signed in to; the store keeps it across a restart. */
     private val carryStore = store as? org.example.project.scheduler.persistence.DeviceDataCarryStore
     private val carry = MutableStateFlow(carryStore?.loadDeviceDataCarry())
+    private val syncMetaStore = store as? org.example.project.scheduler.persistence.SyncMetaStore
 
     // `docs/invariants/persistence.md` § *One history, per-device undo*: every unit this device commits is stamped with
     // its sync device id — set BEFORE the state below is loaded, whose units the load claims for this device.
@@ -266,11 +267,12 @@ class TaskSchedulerViewModel(
     private fun connect(engine: SchedulerSyncEngine) {
         // User rule 2026-11-04 (docs/SERVER_SETUP.md): does this server have what this build needs? Once per connect —
         // a launch online, or going back online — never on a timer.
-        saveScope.launch { engine.checkServerVersion() }
+        // A device in no account asks nothing: [watchAccountChanges] does, once it is in one.
+        if (engine.signedIn) saveScope.launch { engine.checkServerVersion() }
         // Non-interactive launch (per-account `/scripts`): when no session was restored and startup
         // credentials were supplied, sign in to that account — that is how the scripts open the app
-        // already on account 1/2/3 instead of on a guest account. Otherwise PRD §5 applies: the app is
-        // always connected to an account, so a device without one creates its GUEST account here.
+        // already on account 1/2/3 instead of on a guest account. Otherwise the device
+        // is on this device only; a phone creates its GUEST account here, for the pause cue.
         // Both of those land in [watchAccountChanges], which reconciles once against the new account.
         // `docs/invariants/sync-and-accounts.md` § *End-to-end encryption*: a session restored from a build without
         // encryption has no key, and only the password opens it. A launcher that hands the credentials in (the account
@@ -324,6 +326,11 @@ class TaskSchedulerViewModel(
             engine.account.collect { info ->
                 if (info?.userId == loadedAccountId) return@collect
                 loadedAccountId = info?.userId
+                // Signed out before it was added: the device shows that data again, and the next sign-in asks again.
+                if (info == null && carry.value?.guestId?.startsWith(DEVICE_ONLY_CARRY) == true) {
+                    carry.value = null
+                    carryStore?.saveDeviceDataCarry(null)
+                }
                 _stateAccount.value = null
                 // The engine flushed the previous account's pending edits (beforeAccountSwitch) before
                 // repointing the store, so loading now reads the account we just switched to.
@@ -333,10 +340,18 @@ class TaskSchedulerViewModel(
                 shownAccount = info?.userId
                 lastSyncedFingerprint = SchedulerStateCodec.syncFingerprint(loaded).also { engine.baselineLocalRows(it.statePayload) }
                 refreshRealtimeSubscription()
+                checkServerVersionOnce(engine)
                 // Pull whatever that account holds server-side (a fresh guest simply seeds it).
                 engine.reconcile()
                 addDeviceData(engine)
             }
+        }
+    }
+
+    /** A device in no account asked nothing at its launch ([connect]): once it is in one. */
+    private fun checkServerVersionOnce(engine: SchedulerSyncEngine) {
+        if (engine.signedIn && engine.serverVersion.value == org.example.project.scheduler.domain.ServerVersion.Unknown) {
+            saveScope.launch { engine.checkServerVersion() }
         }
     }
 
@@ -352,6 +367,7 @@ class TaskSchedulerViewModel(
         dispatchNow(SchedulerIntent.AddDeviceData(waiting.payload, waiting.guestId, prepareLoadedState(SchedulerState.empty())))
         // Saved, and flagged for the push, before the copy kept for it goes.
         flush()
+        if (waiting.guestId.startsWith(DEVICE_ONLY_CARRY)) syncMetaStore?.clearUnclaimedAccountData()
         carryStore?.saveDeviceDataCarry(null)
     }
 
@@ -644,8 +660,8 @@ class TaskSchedulerViewModel(
             val left = engine.account.value
             val payload = if (addDeviceData && left?.isGuest != false) SchedulerStateCodec.syncFingerprint(_state.value).statePayload else null
             if (payload != null) {
-                // A device that never reached the server has no guest account to name: the moment tells its data apart.
-                val guest = left?.userId ?: ("local-" + SchedulerReducer.clock.nowMillis())
+                // A device with no server account has no guest account to name: the moment tells its data apart.
+                val guest = left?.userId ?: (DEVICE_ONLY_CARRY + SchedulerReducer.clock.nowMillis())
                 engine.onSignedIn = { account ->
                     val waiting = org.example.project.scheduler.persistence.DeviceDataCarry(guest, account, payload)
                     carryStore?.saveDeviceDataCarry(waiting)
@@ -662,10 +678,21 @@ class TaskSchedulerViewModel(
      * Like [signIn], it takes a user name as well as an email: [usernameToEmail], the mapping the scripts use too.
      */
     fun createAccount(email: String, password: String) =
-        saveScope.launch { runCatching { syncEngine?.createAccount(usernameToEmail(email), password) } }
+        saveScope.launch {
+            val engine = syncEngine ?: return@launch
+            val guest = engine.account.value?.userId
+            runCatching { engine.createAccount(usernameToEmail(email), password) }.onSuccess {
+                // The same account, now with credentials: no account change follows, and its data has never been sent.
+                if (guest != null && engine.account.value?.userId == guest) {
+                    refreshRealtimeSubscription()
+                    checkServerVersionOnce(engine)
+                    engine.reconcile()
+                }
+            }
+        }
 
     /**
-     * Signs out and lands on a fresh **guest** account (PRD §5: the app is always connected to one). Any
+     * Signs out and lands on this device only (a phone: a fresh **guest** account). Any
      * change still inside the save debounce is flushed into the account being left first, and that account's
      * local partition and remote data are both left untouched — signing back in restores it verbatim.
      */
@@ -888,6 +915,9 @@ class TaskSchedulerViewModel(
     }
 
     companion object {
+        /** What a carry's guest is named after when the device was in no server account: its data is the unclaimed partition's. */
+        private const val DEVICE_ONLY_CARRY = "local-"
+
         /** The account partition [store] reads and writes now; null where it keeps none. */
         private fun partitionOf(store: SchedulerStore?): String? =
             (store as? org.example.project.scheduler.persistence.ClaudeLogStore)?.let { runCatching { it.activeClaudeLogAccount() }.getOrNull() }

@@ -152,7 +152,9 @@ This is currently realized only by the Task Scheduler's time-simulation panel; i
 
 ## 8. Cross-Device Sync, Live Activity & Push Delivery (pg_cron heartbeat model)
 
-### 8.0 Accounts: the app is always connected to one (PRD §5)
+### 8.0 Accounts (PRD §5)
+**Since 2026-12-22 a device without credentials sends none of its data** (`docs/invariants/sync-and-accounts.md` § *Accounts*, which wins over the rest of this section). A computer has no server account until "Create account"; the guest account described below exists on phones only, for the pause cue.
+
 There is **no signed-out mode**. A device that has no account creates a **guest account** — a real Supabase account created through GoTrue's **anonymous sign-in** (`POST /auth/v1/signup` with an empty body), which therefore has no email and no password, so no other device can ever sign in to it. Everything else about it is ordinary: its own `scheduler_snapshot` row, its own presence/break/push rows, its own RLS scope. `SchedulerSyncEngine.ensureAccount()` creates it at startup and at the head of **every** `reconcile()`, so a first launch that is offline (or a project where anonymous sign-ins are still disabled) just keeps working locally and retries at the next sync moment. This requires **`enable_anonymous_sign_ins`** on the project (`supabase/config.toml`, or the Dashboard toggle) — `supabase db push` does not apply auth settings.
 
 * **"Create an account" CLAIMS the guest account, it does not make a second one.** `createAccount()` on a guest issues `PUT /auth/v1/user` with the email + password — the same call Supabase's own clients use to convert an anonymous user — so the user id, the data, the devices and the remote rows are all unchanged; only the credentials appear. Nothing is copied, so nothing can be lost in the copy. (Needs email confirmation disabled on the project, which the account scripts already require.)
