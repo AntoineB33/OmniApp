@@ -513,23 +513,6 @@ data class SupabaseUsageEntry(
 )
 
 /**
- * `docs/invariants/scheduler.md` § *When the plan is recomputed*: the rules the plan in [SchedulerState.panels] was
- * made for — the [org.example.project.scheduler.domain.SchedulerDomain.schedulingSignature] of the state it was
- * planned from, and the now-line it was planned at ([madeAtMillis], which the task-tree blend reads). See
- * [SchedulerState.planBasis].
- */
-data class PlanBasis(
-    val signature: Int,
-    val madeAtMillis: Long,
-    /**
-     * The plan was LAID (the instant schedule's policy), not found by the big scheduler: a run of it is still owed. A launch never keeps such a plan
-     * ([org.example.project.scheduler.domain.SchedulerDomain.planHoldsAtLaunch]) — the wait the flip armed lived in the
-     * process, and keeping the plan left the big scheduler never running again until the next rule change.
-     */
-    val bigRunOwed: Boolean = false,
-)
-
-/**
  * PRD §6/§9: one run of the **scheduler engine** — the [HistorySource.SchedulerEngine] rows of the History
  * window. A re-plan is not a History Unit (PRD §9: a schedule is derived from the current state, so nothing
  * undoes it), but it IS the app deciding something, and the one thing about it the user cannot otherwise see
@@ -1108,19 +1091,22 @@ data class SchedulerState(
      */
     val calendarDayMode: Boolean = false,
     /**
-     * `docs/invariants/scheduler.md` § *When the plan is recomputed*: the rules the plan in [panels] was made for,
-     * written by every reduction that RE-PLANS ([SchedulerIntent.RefreshSchedule], the in-reducer re-plans, an
-     * adoption of the elected device's rules) and by nothing else — an extension keeps the plan, and so its basis.
-     * Null until one has run, and after a pull (which replaces the derived panels it describes).
+     * **The generated script in force** (`docs/scheduler/scheduler_requirements.md`): who published it and for which
+     * rules, how far it places, and its instructions that wait for their trigger — when to run the generator again
+     * above all, which is what the engine runs it on. What it has placed ahead of the line is the plan's own content of
+     * [panels]; both are written by the same reductions, the ones a run of a generator publishes with
+     * ([SchedulerIntent.RefreshSchedule], [SchedulerIntent.ExtendSchedule], [SchedulerIntent.EndPlanRun], an adoption
+     * of the elected device's rules, the in-reducer re-plans) and by nothing else.
      *
-     * Read once, at launch: a restart is not a rule change, so when the rules loaded are the ones the persisted plan
-     * was made for, the engine keeps that plan and only extends it (a definitive schedule stays definitive). Before this existed every launch re-planned.
+     * [org.example.project.scheduler.domain.GeneratedScript.INITIAL] — *"only an instruction to run the rules
+     * generator once as soon as possible"* — until one has run, and after a pull (which replaces the derived panels a
+     * script placed). A restart is not a rule change: the engine keeps the script it finds where it was found for the
+     * rules in force, and what it placed with it.
      *
-     * Derived bookkeeping about a derived plan: persisted locally, never on the wire (neutralized by
-     * [withLocalViewStateNeutralized]), and NOT carried across a pull — the pulled state has no plan for it to
-     * describe.
+     * Derived: persisted locally, never on the wire (neutralized by [withLocalViewStateNeutralized]), and not carried
+     * across a pull — the pulled state has nothing it placed.
      */
-    val planBasis: PlanBasis? = null,
+    val script: org.example.project.scheduler.domain.GeneratedScript = org.example.project.scheduler.domain.GeneratedScript.INITIAL,
     /**
      * PRD §11/§15: whether the app SPEAKS. Every notification it posts is also said aloud — the task to do
      * now, a screen break's start and end, the wind-down, an alarm, a chord's receipt — because a
@@ -1557,8 +1543,8 @@ data class SchedulerState(
             periodCrossings = emptyMap(),
             showReminders = true,
             calendarDayMode = false,
-            // Not view state, but as local: the derived plan it describes is stripped from the wire too.
-            planBasis = null,
+            // Not view state, but as local: what it placed is stripped from the wire too.
+            script = org.example.project.scheduler.domain.GeneratedScript.INITIAL,
             notificationLog = emptyList(),
             supabaseUsageLog = emptyList(),
             categoryRuleError = null,

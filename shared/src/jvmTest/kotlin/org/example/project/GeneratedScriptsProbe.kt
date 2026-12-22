@@ -15,6 +15,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import org.example.project.scheduler.domain.PeriodKinds
 import org.example.project.scheduler.domain.SchedulerDomain
+import org.example.project.scheduler.domain.ScriptOfPlan
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.engine.SchedulerEngine
 import org.example.project.scheduler.persistence.ActiveSessionStore
@@ -294,7 +295,7 @@ class GeneratedScriptsProbe {
                 val startedAt = java.util.concurrent.atomic.AtomicLong(-1L)
                 var instantPanels: List<org.example.project.scheduler.model.TaskPanel> = emptyList()
                 var instantNow = 0L
-                var instantScript: org.example.project.scheduler.domain.GeneratedScript? = null
+                var instantState: org.example.project.scheduler.state.SchedulerState? = null
                 org.example.project.perf.InstantTrace.sink = { what ->
                     val at = (System.nanoTime() - t0) / 1e6
                     if (instantAt.get() < 0L) runTrace += "%s %.1f".format(what, at)
@@ -302,7 +303,7 @@ class GeneratedScriptsProbe {
                     if (what == org.example.project.perf.InstantTrace.TEN_SECONDS_PUBLISHED && instantAt.get() < 0L) {
                         instantNow = SystemAppClock.nowMillis()
                         instantPanels = vm.state.value.panels
-                        instantScript = vm.generatedScript.value
+                        instantState = vm.state.value
                         instantAt.set((System.nanoTime() - t0) / 1_000L)
                     }
                 }
@@ -330,7 +331,7 @@ class GeneratedScriptsProbe {
                 org.example.project.perf.InstantTrace.sink = null
                 val instantMs = instantAt.get().takeIf { it >= 0L }?.let { it / 1000.0 }
                 if (instantMs != null) {
-                    instantScript?.let { File(out, "$name-1-instant.script").writeText(it.text()) }
+                    instantState?.let { File(out, "$name-1-instant.script").writeText(ScriptOfPlan.textOf(it, instantNow)) }
                     dump("$name-1-instant", instantNow, "$label: the instantaneous scheduler's script, published %.1f ms after the trigger (the next 10 s)".format(instantMs), instantPanels, periodsUntil = instantNow + SchedulerDomain.FIRST_DEFINITIVE_MILLIS)
                 }
                 say("  $label trace (ms after the trigger, to the 10-s script): " + runTrace.toList().takeLast(16).joinToString(" | "))
@@ -339,8 +340,8 @@ class GeneratedScriptsProbe {
                 if (stopAfterInstant) return
                 val now = System.currentTimeMillis()
                 val final = pubs.lastOrNull()
-                val finalScript = vm.generatedScript.value
-                finalScript?.let { File(out, "$name-2-final.script").writeText(it.text()) }
+                val finalScript = ScriptOfPlan.textOf(vm.state.value, now)
+                File(out, "$name-2-final.script").writeText(finalScript)
                 dump("$name-2-final", now, "$label: the big scheduler's last script, published ${final?.atMs} ms after the trigger")
                 // The package a reviewer checks the two scripts with, against docs/scheduler/ alone ([VerificationPackage]).
                 runCatching {
@@ -359,8 +360,8 @@ class GeneratedScriptsProbe {
                         final = VerificationPackage.Script("$label: the big scheduler's last script, published ${final?.atMs} ms after the trigger", now, reachAt, finalState.panels),
                         lockedIntervals = locked,
                     )
-                    instantScript?.let { File(out, "$name-verification/30-instant.script").writeText(it.text()) }
-                    finalScript?.let { File(out, "$name-verification/40-final.script").writeText(it.text()) }
+                    instantState?.let { File(out, "$name-verification/30-instant.script").writeText(ScriptOfPlan.textOf(it, instantNow)) }
+                    File(out, "$name-verification/40-final.script").writeText(finalScript)
                     say("  $label: the rules a script can be judged on by itself, checked row by row:")
                     VerificationPackage.selfCheck(finalState, finalState.panels, now, reachAt).forEach { say("    final: $it") }
                     if (instantNow > 0L) VerificationPackage.selfCheck(finalState, instantPanels, instantNow, instantNow + SchedulerDomain.FIRST_DEFINITIVE_MILLIS).forEach { say("    instant: $it") }

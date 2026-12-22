@@ -92,11 +92,21 @@ data class ChipBefore(val kind: String, val within: Rational, val mode: String? 
 /**
  * True while the chip is in an interval of [kind], or one is less than [within] after it, and (if [mode] is not null)
  * the mode at the chip is [mode]. With [lasted]: [kind] has been on the chip for [lasted]. With [unless]: and the chip
- * is not on [unless].
+ * is not on [unless]. With [also] (OmniApp's addition, 2026-12-22): and the chip is on [also] too, its own point
+ * apart — the user acting while the chip is on a break, which puts "exhausting the eyes" at that very point
+ * (`docs/scheduler/consequences.md`): the break goes on right after it.
  */
-data class ChipOn(val kind: String, val mode: String? = null, val within: Rational? = null, val lasted: Rational? = null, val unless: String? = null) : Trigger {
+data class ChipOn(
+    val kind: String,
+    val mode: String? = null,
+    val within: Rational? = null,
+    val lasted: Rational? = null,
+    val unless: String? = null,
+    val also: String? = null,
+) : Trigger {
     fun holds(state: LineState, chip: Pos, mode: String): Boolean {
         if (this.mode != null && this.mode != mode) return false
+        if (also != null && !state.line.presence(also).contains(chip) && !state.line.presence(also).contains(chip + Pos.EPS)) return false
         if (unless != null && (state.line.presence(unless).contains(chip) || state.line.presence(unless).contains(chip + Pos.EPS))) return false
         val pres = state.line.presence(kind)
         if (lasted != null) return Region.of(Interval.of(chip - lasted, chip, true, false)).isSubsetOf(pres)
@@ -112,6 +122,7 @@ data class ChipOn(val kind: String, val mode: String? = null, val within: Ration
             d.sign == 0 -> "the chip is on $kind"
             else -> "$kind is less than ${fmtNum(d)} after the chip"
         }
+        if (also != null) where += " and is on $also"
         if (unless != null) where += " and is not on $unless"
         return where + (if (mode != null) " and mode is $mode" else "")
     }

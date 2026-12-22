@@ -4,6 +4,8 @@ import org.example.project.scheduler.domain.AlarmDomain
 import org.example.project.scheduler.domain.CalendarElements
 import org.example.project.scheduler.domain.CategoryRules
 import org.example.project.scheduler.domain.DynamicPeriods
+import org.example.project.scheduler.domain.GeneratedScript
+import org.example.project.scheduler.domain.ScriptOfPlan
 import org.example.project.scheduler.domain.TimerDomain
 import org.example.project.scheduler.domain.ChronoDomain
 import org.example.project.scheduler.domain.TaskPathsDomain
@@ -109,12 +111,6 @@ object SchedulerReducer {
      * and to publish the score beside the rules (§ *One device plans*). An output seam, like [recordSchedulerRun].
      */
     var planSearchSink: (SearchReport, Double?) -> Unit = { _, _ -> }
-
-    /**
-     * The generated script of each plan run ([org.example.project.scheduler.domain.GeneratedScript], built lazily):
-     * an OUTPUT seam like [recordSchedulerRun]. Not engine-owned: the ViewModel installs it.
-     */
-    var publishGeneratedScript: (org.example.project.scheduler.domain.GeneratedScript) -> Unit = {}
 
     /**
      * **Whether the plan reduction of this GENERATION has been superseded** — the user's rule: *"if the
@@ -721,6 +717,7 @@ object SchedulerReducer {
                         intent.generation, intent.instant, keepPrevious = intent.keepPrevious, bank = intent.bank,
                     )
                 }
+            is SchedulerIntent.RepairSchedule -> abandonable(state) { reduceRepairSchedule(state, intent) }
             is SchedulerIntent.ExtendSchedule ->
                 abandonable(state) {
                     reduceExtendSchedule(
@@ -729,6 +726,7 @@ object SchedulerReducer {
                     )
                 }
             is SchedulerIntent.PublishPlanStep -> reducePublishPlanStep(state, intent)
+            is SchedulerIntent.EndPlanRun -> reduceEndPlanRun(state, intent)
             is SchedulerIntent.AdoptScheduleRules -> reduceAdoptScheduleRules(state, intent)
             is SchedulerIntent.AdvanceSchedule ->
                 commitRecordChanges(state, advanceSchedule(state, intent.nowMillis))
@@ -4087,48 +4085,75 @@ object SchedulerReducer {
                 },
             )
         if (instant) org.example.project.perf.InstantTrace.mark("fill done")
-        val result = withPlan(advanced, filled, cycle, idle, nowMillis)
+        // A run asked for whole is its series and its last script at once; one asked for up to a cap goes on.
+        val result = withPlan(
+            advanced, filled, cycle, idle, nowMillis, mode, horizon,
+            by = if (instant) GeneratedScript.By.Instantaneous else GeneratedScript.By.Big,
+            runGoesOn = horizonCapMillis != null,
+        )
         if (instant) org.example.project.perf.InstantTrace.mark("withPlan done")
         // A run on a HELD input (a negative generation, `SchedulerEngine.planHeld`) is nobody's set of rules yet.
-        if (generation >= 0L) {
-            recordRun(kind, nowMillis, mode, horizon, result, rules, search, score)
-            publishScript(result, nowMillis, mode, horizon, instant, frozen)
-        }
+        if (generation >= 0L) recordRun(kind, nowMillis, mode, horizon, result, rules, search, score)
         return result
     }
 
     /**
-     * Hands the run's generated script to [publishGeneratedScript], to be built when read: the inputs the break machine
-     * reads are taken now (they change with the line), the rest is the run's result.
+     * The instantaneous scheduler on the whole of what the script in force places ([SchedulerIntent.RepairSchedule]):
+     * what may still stand is laid as it is, the rest is given again. The rules are the same, so the script goes on:
+     * it keeps the run it asks for, and where its plan was made.
      */
-    private fun publishScript(
-        result: SchedulerState,
-        nowMillis: Long,
-        mode: Int,
-        horizonMillis: Long,
-        instant: Boolean,
-        frozen: org.example.project.scheduler.domain.FrozenScreenBreaks?,
-    ) {
-        publishGeneratedScript(
-            org.example.project.scheduler.domain.GeneratedScript(instant, nowMillis, mode) {
-                val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
-                val until = maxOf(
-                    horizonMillis,
-                    result.panels.asSequence().filter { SchedulerDomain.isPlanRun(it) }.maxOfOrNull { it.endEpochMillis } ?: nowMillis,
-                )
-                val origin = org.example.project.scheduler.domain.ScriptOfPlan.originOf(nowMillis, tz)
-                val env = SchedulerDomain.breakEnvironment(result, nowMillis, until, tz, mode, frozen)
-                val breaks = SchedulerDomain.breaksTheLineWillMeet(result.screenBreaks, nowMillis, until, env.periods, mode, env.frozen)
-                org.example.project.scheduler.domain.GeneratedScript.Built(
-                    origin,
-                    org.example.project.scheduler.domain.ScriptOfPlan.header(result, instant, nowMillis, mode, origin, until, tz),
-                    org.example.project.scheduler.domain.ScriptOfPlan.build(
-                        result, nowMillis, mode, until, breaks,
-                        refillDueMillis = SchedulerDomain.horizonRefillDueMillis(result.panels, nowMillis, null, tz),
-                        originMillis = origin,
-                    ),
-                )
-            },
+    private fun reduceRepairSchedule(state: SchedulerState, intent: SchedulerIntent.RepairSchedule): SchedulerState {
+        val now = intent.nowMillis
+        val script = state.script
+        if (abandoned(intent.generation)) throw PlanAbandoned()
+        if (!state.automaticSchedule || script.isInitial || script.untilMillis <= now) return state
+        val mode = tpMode()
+        var rules = SchedulerRunRules.EMPTY
+        var idle: List<TaskTimeRange> = emptyList()
+        val filled =
+            SchedulerDomain.fillSchedule(
+                state,
+                now,
+                frozenBreaks = frozenScreenBreaks(),
+                tpMode = mode,
+                horizonMillis = script.untilMillis,
+                rulesSink = { rules = it },
+                idleSink = { idle = it },
+                instant = true,
+                adoptedPlacements = SchedulerDomain.planInForce(state, now),
+            )
+        if (filled == state.panels && idle == state.plannedIdle) return state
+        // (the rules repeat as they did: the cycle is theirs, not the breaks')
+        val repaired = state.copy(panels = filled, plannedIdle = idle)
+        val result =
+            repaired.copy(
+                script = ScriptOfPlan.published(
+                    repaired, GeneratedScript.By.Instantaneous, now, mode, script.signature, script.plannedFromMillis, script.untilMillis,
+                    nextRunAtMillis = script.nextRunAtMillis(now, mode) ?: now, runGoesOn = script.runGoesOn,
+                ),
+            )
+        recordRun(SchedulerRunEntry.Kind.Replan, now, mode, script.untilMillis, result, rules)
+        return result
+    }
+
+    /**
+     * The last script of a run's series ([SchedulerIntent.EndPlanRun]): what the run placed is on the line, step by
+     * step; what it still had to say is when the generator is to run again ([SchedulerDomain.nextRunAfterMillis]).
+     */
+    private fun reduceEndPlanRun(state: SchedulerState, intent: SchedulerIntent.EndPlanRun): SchedulerState {
+        if (abandoned(intent.generation) || !state.automaticSchedule) return state
+        val now = intent.nowMillis
+        val until = maxOf(intent.reachedMillis, now)
+        val script = state.script
+        return state.copy(
+            script = ScriptOfPlan.published(
+                state, GeneratedScript.By.Big, now, tpMode(),
+                signature = script.signature ?: SchedulerDomain.schedulingSignature(state),
+                plannedFromMillis = if (script.isInitial) now else script.plannedFromMillis,
+                untilMillis = until,
+                nextRunAtMillis = now + SchedulerDomain.nextRunAfterMillis(until - now, state.planQ()),
+                runGoesOn = false,
+            ),
         )
     }
 
@@ -4180,19 +4205,18 @@ object SchedulerReducer {
                 adoptedPlacements = intent.placements,
                 adoptedCycle = intent.cycle,
             )
-        val result = withPlan(advanced, filled, cycle, idle, nowMillis)
+        val result = withPlan(advanced, filled, cycle, idle, nowMillis, mode, horizon, by = GeneratedScript.By.Peer, runGoesOn = false)
         // A re-lay on a HELD state (a negative generation) is nobody's set of rules yet, as a held run is.
-        if (intent.generation >= 0L) {
-            recordRun(SchedulerRunEntry.Kind.Adopted, nowMillis, mode, horizon, result, rules)
-            publishScript(result, nowMillis, mode, horizon, instant = false, frozenScreenBreaks())
-        }
+        if (intent.generation >= 0L) recordRun(SchedulerRunEntry.Kind.Adopted, nowMillis, mode, horizon, result, rules)
         return result
     }
 
     /**
-     * A RE-PLAN's result laid on [state]: the fill's panels, cycle and idle stretches, and the
-     * [SchedulerState.planBasis] they were made for — what the engine reads at launch to keep this plan rather than
-     * re-make it. The same instance when nothing moved, so a re-plan that changes nothing publishes and saves nothing.
+     * A RE-PLAN's result laid on [state]: the fill's panels, cycle and idle stretches, and the generated script that
+     * placed them ([SchedulerState.script]) — published and applied at once. Where the run [runGoesOn], its script asks
+     * for the generator at once: the run itself answers it, and a program that stops here resumes it when it starts
+     * again. The same instance when nothing moved and the script in force asks for the generator as this one would (at
+     * once, or later), so a re-plan that changes nothing publishes and saves nothing.
      */
     private fun withPlan(
         state: SchedulerState,
@@ -4200,18 +4224,27 @@ object SchedulerReducer {
         cycle: ScheduleCycle?,
         idle: List<TaskTimeRange>,
         nowMillis: Long,
-        bigRunOwed: Boolean = false,
+        mode: Int,
+        untilMillis: Long,
+        by: GeneratedScript.By,
+        runGoesOn: Boolean,
+        /** Where the plan it goes on with was made: an extension's. */
+        plannedFromMillis: Long = nowMillis,
+        signature: Int = SchedulerDomain.schedulingSignature(state),
     ): SchedulerState {
-        val signature = SchedulerDomain.schedulingSignature(state)
-        val unchanged =
-            filled == state.panels && cycle == state.scheduleCycle && idle == state.plannedIdle &&
-                state.planBasis?.signature == signature && state.planBasis.bigRunOwed == bigRunOwed
-        return if (unchanged) state
-        else state.copy(
-            panels = filled,
-            scheduleCycle = cycle,
-            plannedIdle = idle,
-            planBasis = PlanBasis(signature, nowMillis, bigRunOwed),
+        val script = state.script
+        val next = script.nextRunAtMillis(nowMillis, mode)
+        val asksAsMuch = next != null && (if (runGoesOn) next <= nowMillis else next > nowMillis && !script.runGoesOn)
+        if (asksAsMuch && filled == state.panels && cycle == state.scheduleCycle && idle == state.plannedIdle && script.signature == signature) return state
+        val laid = state.copy(panels = filled, scheduleCycle = cycle, plannedIdle = idle)
+        // (a peer's rules are taken in where this device is not the one that plans: it asks for a run of its own at `q = 0`)
+        val q = if (by == GeneratedScript.By.Peer) 0.0 else state.planQ()
+        return laid.copy(
+            script = ScriptOfPlan.published(
+                laid, by, nowMillis, mode, signature, plannedFromMillis, untilMillis,
+                nextRunAtMillis = if (runGoesOn) nowMillis else nowMillis + SchedulerDomain.nextRunAfterMillis(untilMillis - nowMillis, q),
+                runGoesOn = runGoesOn,
+            ),
         )
     }
 
@@ -4449,14 +4482,21 @@ object SchedulerReducer {
                     score = cost
                 },
             )
-        val extended =
-            if (filled == advanced.panels && cycle == advanced.scheduleCycle && idle == advanced.plannedIdle) advanced
-            else advanced.copy(panels = filled, scheduleCycle = cycle, plannedIdle = idle)
-        val result = extended
-        if (generation >= 0L) {
-            recordRun(SchedulerRunEntry.Kind.Extension, nowMillis, mode, horizon, result, rules, search, score)
-            publishScript(result, nowMillis, mode, horizon, instant = false, if (line != null) line.frozenBreaks else frozenScreenBreaks())
-        }
+        val script = advanced.script
+        val result =
+            when {
+                filled == advanced.panels && cycle == advanced.scheduleCycle && idle == advanced.plannedIdle -> advanced
+                // A line walked over the repetition of the rules it holds is no generator's run: the script stays.
+                unrollOnly -> advanced.copy(panels = filled, scheduleCycle = cycle, plannedIdle = idle)
+                else -> withPlan(
+                    advanced, filled, cycle, idle, nowMillis, mode, maxOf(horizon, script.untilMillis),
+                    by = GeneratedScript.By.Big, runGoesOn = horizonCapMillis != null,
+                    // The plan it extends is the one made there, for those rules: a change since is another run's.
+                    plannedFromMillis = if (script.isInitial) nowMillis else script.plannedFromMillis,
+                    signature = script.signature ?: SchedulerDomain.schedulingSignature(advanced),
+                )
+            }
+        if (generation >= 0L) recordRun(SchedulerRunEntry.Kind.Extension, nowMillis, mode, horizon, result, rules, search, score)
         return result
     }
 
@@ -4470,6 +4510,9 @@ object SchedulerReducer {
      */
     private fun reducePublishPlanStep(state: SchedulerState, intent: SchedulerIntent.PublishPlanStep): SchedulerState {
         if (abandoned(intent.generation)) return state
+        // The script the step goes on from is no longer in force (a pull of other rules replaced the line): the step
+        // extends a plan that is not there.
+        if (state.script.isInitial && !intent.before.script.isInitial) return state
         val now = intent.nowMillis
         val before = intent.before.panels.filter(SchedulerDomain::isRegeneratedPanel).toHashSet()
         val after = intent.after.panels.filter(SchedulerDomain::isRegeneratedPanel).toHashSet()
@@ -4511,6 +4554,7 @@ object SchedulerReducer {
             panels = (kept + laid).sortedBy { order[it.id] ?: Int.MAX_VALUE },
             scheduleCycle = intent.after.scheduleCycle,
             plannedIdle = intent.after.plannedIdle,
+            script = intent.after.script,
         )
     }
 

@@ -164,7 +164,7 @@ class NotificationsWindowTest {
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds[1], "Walk"))
         assertEquals(null, org.example.project.scheduler.domain.SchedulerDomain.planInForceRun(s, t0, 1), "no plan, no rules")
         val planned = SchedulerReducer.reduce(s, SchedulerIntent.RefreshSchedule(t0))
-        val madeAt = planned.planBasis!!.madeAtMillis
+        val madeAt = planned.script.plannedFromMillis
         // The next launch, ten minutes on: the plan is kept, nothing runs — the rules in force are a row all the same.
         val run = org.example.project.scheduler.domain.SchedulerDomain.planInForceRun(planned, t0 + 10 * minute, 1)!!
         assertEquals(org.example.project.scheduler.state.SchedulerRunEntry.Kind.KeptAtLaunch, run.kind)

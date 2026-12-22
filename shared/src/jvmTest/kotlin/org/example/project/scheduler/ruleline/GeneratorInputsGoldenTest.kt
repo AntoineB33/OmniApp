@@ -210,7 +210,7 @@ class GeneratorInputsGoldenTest {
     /**
      * REMOVED cases (2026-12-12): the reference's parser refused what its own generator writes — an edit "from the
      * chip, …" and a trigger "the chip is on K …" (ADR 0018, layer 5, a bug reported then). The generated script is
-     * now the app's (`ScriptOfPlan`), and its text must read back into the same script (`ScriptOfPlanTest`), so the
+     * now the app's (`ScriptOfPlan`), and its text must read back into the same script (`GeneratedScriptTest`), so the
      * parser reads both: a case whose expected answer is that refusal is wrong now.
      */
     private fun readNow(line: String): Boolean =

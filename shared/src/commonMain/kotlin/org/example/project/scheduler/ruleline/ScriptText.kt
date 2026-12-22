@@ -275,17 +275,18 @@ private const val FROM_CHIP = "from the chip, "
 
 /**
  * [ChipOn] read back from its text ("the chip is on K", "K is less than d after the chip", "the chip has been on K for
- * d", then " and is not on U", then " and mode is m"); null where the text is none of these. The reference wrote these
- * for its pushes and could not read them (ADR 0018, layer 5): OmniApp reads them since 2026-12-12.
+ * d", then " and is on A", then " and is not on U", then " and mode is m"); null where the text is none of these. The
+ * reference wrote these for its pushes and could not read them (ADR 0018, layer 5): OmniApp reads them since 2026-12-12.
  */
 private fun chipOnOf(text: String): ChipOn? {
-    val m = Regex("""(.+?)(?: and is not on (\S+))?(?: and mode is (\w+))?""").matchEntire(text) ?: return null
+    val m = Regex("""(.+?)(?: and is on (\S+))?(?: and is not on (\S+))?(?: and mode is (\w+))?""").matchEntire(text) ?: return null
     val where = m.groupValues[1]
-    val unless = m.groups[2]?.value
-    val mode = m.groups[3]?.value
-    Regex("""the chip has been on (\S+) for (\S+)""").matchEntire(where)?.let { return ChipOn(it.groupValues[1], mode, lasted = number(it.groupValues[2]), unless = unless) }
-    Regex("""the chip is on (\S+)""").matchEntire(where)?.let { return ChipOn(it.groupValues[1], mode, unless = unless) }
-    Regex("""(\S+) is less than (\S+) after the chip""").matchEntire(where)?.let { return ChipOn(it.groupValues[1], mode, within = number(it.groupValues[2]), unless = unless) }
+    val also = m.groups[2]?.value
+    val unless = m.groups[3]?.value
+    val mode = m.groups[4]?.value
+    Regex("""the chip has been on (\S+) for (\S+)""").matchEntire(where)?.let { return ChipOn(it.groupValues[1], mode, lasted = number(it.groupValues[2]), unless = unless, also = also) }
+    Regex("""the chip is on (\S+)""").matchEntire(where)?.let { return ChipOn(it.groupValues[1], mode, unless = unless, also = also) }
+    Regex("""(\S+) is less than (\S+) after the chip""").matchEntire(where)?.let { return ChipOn(it.groupValues[1], mode, within = number(it.groupValues[2]), unless = unless, also = also) }
     return null
 }
 

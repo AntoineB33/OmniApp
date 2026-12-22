@@ -1,10 +1,10 @@
 package org.example.project.scheduler.domain
 
+import kotlin.math.roundToLong
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
-import org.example.project.scheduler.state.SchedulerState
 import org.example.project.scheduler.model.TaskPanel
 import org.example.project.scheduler.ruleline.ChipIn
 import org.example.project.scheduler.ruleline.ChipOn
@@ -18,160 +18,195 @@ import org.example.project.scheduler.ruleline.Pos
 import org.example.project.scheduler.ruleline.Rational
 import org.example.project.scheduler.ruleline.Region
 import org.example.project.scheduler.ruleline.RerunAction
-import org.example.project.scheduler.ruleline.STEP
 import org.example.project.scheduler.ruleline.Script
+import org.example.project.scheduler.ruleline.TransitionCount
+import org.example.project.scheduler.state.SchedulerState
 
 /**
- * **The generated script of one run of the scheduler** (`docs/scheduler/scheduler_requirements.md`: a rules generator
- * *"produces a generated script"*), as the object the line engine runs: a [Script] of `scheduler/ruleline/`, whose
- * text ([text]) reads back into the same script (`parseScript`).
+ * **The instructions of the app's generated scripts** ([GeneratedScript]): what a generator writes when it publishes one
+ * ([published]), and the whole script in force written out ([scriptOf], [textOf]).
  *
- * The script is built lazily, on first read: nothing in the app reads it yet (stage 1 of the plan of 2026-12-12, the
- * script beside the runtime; the engine executing it is stage 2), so a run pays nothing for it.
- */
-class GeneratedScript(
-    /** What the run was: the instantaneous scheduler's or a stage of the big one. */
-    val instant: Boolean,
-    /** The chip's position the run planned from. */
-    val nowMillis: Long,
-    /** The mode the run read at the chip (1 at a screen, 2 every device locked, 3 on a break). */
-    val mode: Int,
-    private val build: () -> Built,
-) {
-    /** [originMillis]: position 0 of the script (positions are exact seconds after it); [header]: what the text opens with. */
-    class Built(val originMillis: Long, val header: List<String>, val script: Script)
-
-    private val built: Built by lazy(build)
-
-    /** Position 0 of the script: positions are exact seconds after this instant. */
-    val originMillis: Long get() = built.originMillis
-
-    val script: Script get() = built.script
-
-    /** The script as text: a header the parser skips (down to the first empty line), then the script itself. */
-    fun text(): String = (built.header + "" + built.script.text()).joinToString("\n") + "\n"
-}
-
-/**
- * The default rules' pre-baked generation (user, 2026-12-12: *"the way the script gets generated can have pre baked
+ * The default rules' generation is pre-baked (user, 2026-12-12: *"the way the script gets generated can have pre baked
  * instructions, so that the most common set of optimization goals and constraints benefit from ultra optimized script
- * generation"*): the fill ([SchedulerDomain.fillSchedule]) and the break machine ([BreakMachine]) decide, this writes
- * what they decided as the script's instructions.
+ * generation"*): the fill ([SchedulerDomain.fillSchedule]) and the break machine ([BreakMachine]) decide, and what they
+ * decided is the script's instructions:
  *
- * - **What an earlier script placed ahead of the chip** of what this one plans — the three breaks and the tasks it may
- *   run — is taken back first (`if the chip is at or after now, then take K off (now, +inf), ….`), the user's blocks kept.
- * - **What the run places**, each an instruction of its own, from the chip on: the plan's own runs
- *   ([SchedulerDomain.isPlanRun]) and the screen breaks on the probable path ([SchedulerDomain.breaksTheLineWillMeet]):
- *   `if the chip is at or after now, then put K 100% on (a, b].`
- * - **When to run the generator again**, as the engine arms it: an edit of what the rules read
- *   ([SchedulerDomain.schedulingSignature]); a "user action" in a break, which moves it and those after it; the chip reaching the point where the plan no longer covers the goal
- *   ([SchedulerDomain.horizonRefillDueMillis]).
+ * - **What an earlier script placed ahead of the chip** of what this one plans — the three breaks, "1h before bed" and
+ *   the tasks it may run — is taken back first (`if the chip is at or after now, then take K off (now, +inf), ….`), the
+ *   user's blocks kept.
+ * - **What it places**, each an instruction of its own, from the chip on: `if the chip is at or after now, then put K
+ *   100% on (a, b].` for each run of a task, each screen break and each "1h before bed" the plan holds
+ *   ([SchedulerDomain.isRegeneratedPanel], the nights aside: no script places "sleep").
+ * - **What it does when the user acts on a break the chip is on**: `if the chip is on UserAction and is on Break5, then
+ *   from the chip, put Break5 100% on (0, 300]; run the generator again.` — the break starts again right of the action
+ *   (`docs/scheduler/consequences.md`), which is why it is a program and not a schedule.
+ * - **When to run the generator again**: an edit of what the rules read ([SchedulerDomain.schedulingSignature]); a change
+ *   of the devices' mode where the user's own rules may read it; and the chip reaching the point where what is placed
+ *   ahead gets short ([SchedulerDomain.nextRunAfterMillis], later the lower `q` is).
  *
- * `ScriptShadowTest` executes these scripts in the line engine ([ScriptShadow], `ruleline.Simulation`) along paths of the
- * devices and holds them to the breaks `BreakMachine` takes on the same paths, the release DB's nights included.
+ * `GeneratedScriptTest` executes the text of [scriptOf] on the line engine and finds the plan the state holds;
+ * `ScriptShadowTest` executes such scripts along paths of the devices and holds them to the breaks [BreakMachine] takes.
  *
- * Kinds are one word each: `task:<id>`, `Break20s`, `Break5`, `Break15`; the header names each task.
+ * Kinds are one word each: `task:<id>`, `Break20s`, `Break5`, `Break15`, `BeforeBed`; the header names each task.
  */
 object ScriptOfPlan {
     const val BREAK_20S = "Break20s"
     const val BREAK_5MIN = "Break5"
     const val BREAK_15MIN = "Break15"
+    const val BEFORE_BED = "BeforeBed"
     const val USER_ACTION = "UserAction"
 
-    private val ALL = Interval.of(Pos.ZERO, Pos.INF, false, false)
+    private const val TASK_PREFIX = "task:"
 
-    fun kindOfTask(id: String): String = "task:" + id.replace(Regex("""[\s,%;"]"""), "_")
+    fun kindOfTask(id: String): String = TASK_PREFIX + id.replace(Regex("""[\s,%;"]"""), "_")
 
-    /** The break kind of a screen-break panel; null for any other. */
-    fun kindOfBreak(panel: TaskPanel): String? =
-        when (SchedulerDomain.breakLabelOfKind(panel.restrictiveKind)) {
+    /** The script's kind of a break's label ([DynamicPeriods]); null for any other. */
+    fun kindOfBreakLabel(label: String?): String? =
+        when (label) {
             DynamicPeriods.LABEL_20S -> BREAK_20S
             DynamicPeriods.LABEL_5MIN -> BREAK_5MIN
             DynamicPeriods.LABEL_15MIN -> BREAK_15MIN
             else -> null
         }
 
-    /** The script's position 0: the start of the local day of [nowMillis]. */
+    /** The script's kind of what [panel] puts on the line; null for what no script places (a night, a reminder's tag, the user's periods). */
+    fun kindOf(panel: TaskPanel): String? =
+        when {
+            panel.taskId != null && !panel.chore && !panel.isRestrictivePeriod -> kindOfTask(panel.taskId.value)
+            panel.restrictiveKind == PeriodKinds.BEFORE_BED -> BEFORE_BED
+            else -> kindOfBreakLabel(SchedulerDomain.breakLabelOfKind(panel.restrictiveKind))
+        }
+
+    /** A script's position 0: the start of the local day of [nowMillis]. */
     fun originOf(nowMillis: Long, timeZone: TimeZone): Long =
         Instant.fromEpochMilliseconds(nowMillis).toLocalDateTime(timeZone).date.atStartOfDayIn(timeZone).toEpochMilliseconds()
 
-    /** Touching or overlapping spans of one kind as one span (the plan stores a run in pieces), in time order. */
-    private fun mergedSpans(spans: List<Triple<Long, Long, String>>): List<Triple<Long, Long, String>> =
-        spans.groupBy { it.third }.flatMap { (_, ofKind) ->
-            val out = ArrayList<Triple<Long, Long, String>>()
-            for (s in ofKind.sortedBy { it.first }) {
-                val last = out.lastOrNull()
-                if (last != null && s.first <= last.second) out[out.size - 1] = last.copy(second = maxOf(last.second, s.second)) else out += s
-            }
-            out
-        }.sortedWith(compareBy({ it.first }, { it.third }))
+    private fun position(millis: Long, originMillis: Long) = Pos(Rational.of(millis - originMillis, 1000))
 
-    /**
-     * The script of a run that planned [state] from [nowMillis] in [mode]: its placements up to [untilMillis], the
-     * screen breaks [breaks] it planned around, its held runs, and its reruns ([refillDueMillis]: where the chip asks
-     * for more of the plan).
-     */
-    fun build(
+    // ----- what waits ------------------------------------------------------------------------------
+
+    private val RERUN = listOf(RerunAction())
+
+    /** `if the chip is at or after [atMillis], then run the generator again.` */
+    fun askingAt(atMillis: Long, originMillis: Long): Event = Event(ChipIn(position(atMillis, originMillis), Pos.INF), RERUN)
+
+    /** What every script of the app waits for, besides the chip's position ([askingAt]). */
+    fun standing(state: SchedulerState): List<Event> {
+        val acted =
+            SchedulerDomain.dynamicPeriodSpecs(state.screenBreaks).mapNotNull { spec ->
+                val kind = kindOfBreakLabel(spec.label) ?: return@mapNotNull null
+                val again = Region.of(Interval.of(Pos.ZERO, Pos(Rational.of(spec.durationMillis, 1000)), false, true))
+                Event(ChipOn(USER_ACTION, also = kind), listOf(EditAction(listOf(Op.put(kind, again)), fromChip = true), RerunAction()))
+            }
+        val modes = if (state.userRules.isBlank()) emptyList() else listOf(Event(TransitionCount(1), RERUN))
+        return acted + modes + Event(Edited(true), RERUN)
+    }
+
+    /** The script a generator publishes with the plan it lays on [state]: see [GeneratedScript]'s fields. */
+    fun published(
         state: SchedulerState,
+        by: GeneratedScript.By,
         nowMillis: Long,
         mode: Int,
+        signature: Int?,
+        plannedFromMillis: Long,
         untilMillis: Long,
-        breaks: List<TaskPanel>,
-        refillDueMillis: Long,
-        originMillis: Long,
-    ): Script {
-        fun pos(ms: Long) = Pos(Rational.of(ms - originMillis, 1000))
+        /** Where the chip asks for the next run. */
+        nextRunAtMillis: Long,
+        runGoesOn: Boolean,
+        timeZone: TimeZone = TimeZone.currentSystemDefault(),
+    ): GeneratedScript {
+        val origin = originOf(nowMillis, timeZone)
+        return GeneratedScript(
+            by = by, chipMillis = nowMillis, mode = mode, signature = signature, plannedFromMillis = plannedFromMillis,
+            untilMillis = untilMillis, originMillis = origin, waiting = listOf(askingAt(nextRunAtMillis, origin)) + standing(state),
+            runGoesOn = runGoesOn,
+        )
+    }
+
+    // ----- the whole script ------------------------------------------------------------------------
+
+    /** One placement of a script: [kind] at [percent] on `(startMillis, endMillis]`. */
+    data class Placement(val kind: String, val startMillis: Long, val endMillis: Long, val percent: Rational = Rational.of(100))
+
+    /** What the plan [panels] hold ahead of [nowMillis] places, in time order, a run stored in pieces as one. */
+    fun placements(panels: List<TaskPanel>, nowMillis: Long): List<Placement> {
+        val all = panels.mapNotNull { p ->
+            if (!SchedulerDomain.isRegeneratedPanel(p) || p.endEpochMillis <= nowMillis || PanelRepeats.isOccurrence(p)) return@mapNotNull null
+            val kind = kindOf(p) ?: return@mapNotNull null
+            val percent = p.presence?.takeIf { it < 1.0 }?.let { Rational.of((it * 100_000).roundToLong(), 1000) } ?: Rational.of(100)
+            Placement(kind, maxOf(p.startEpochMillis, nowMillis), p.endEpochMillis, percent).takeIf { it.endMillis > it.startMillis && percent.sign > 0 }
+        }
+        return all.groupBy { it.kind to it.percent }.values.flatMap { same ->
+            val out = ArrayList<Placement>()
+            for (s in same.sortedBy { it.startMillis }) {
+                val last = out.lastOrNull()
+                if (last != null && s.startMillis <= last.endMillis) out[out.size - 1] = last.copy(endMillis = maxOf(last.endMillis, s.endMillis)) else out += s
+            }
+            out
+        }.sortedWith(compareBy({ it.startMillis }, { it.kind }))
+    }
+
+    /**
+     * **The script in force on [state], written out at [nowMillis]**: what it has placed ahead of the chip, then what it
+     * waits for. An instruction the chip has gone through is not in it any more: what it placed there is the past's.
+     */
+    fun scriptOf(state: SchedulerState, nowMillis: Long): Script {
+        val script = state.script
+        val origin = script.originMillis
+        fun pos(ms: Long) = position(ms, origin)
         fun span(a: Long, b: Long) = Region.of(IntervalSet.of(Interval.of(pos(a), pos(b), false, true)))
         val chip = pos(nowMillis)
         val events = ArrayList<Event>()
-        // A run's script answers for the line from the chip on: first it takes back what an earlier script placed there of
-        // what this one plans (the three breaks, every task it may run), the user's own blocks left as they are.
-        val user = state.panels.filter { !it.auto && it.taskId != null && it.endEpochMillis > nowMillis }
-            .groupBy { kindOfTask(it.taskId!!.value) }
-            .mapValues { (_, ps) -> Region.of(IntervalSet.of(ps.map { Interval.of(pos(maxOf(it.startEpochMillis, nowMillis)), pos(it.endEpochMillis), false, true) })) }
-        val ahead = Region.of(Interval.of(chip, Pos.INF, false, false))
-        val planned = listOf(BREAK_20S, BREAK_5MIN, BREAK_15MIN) +
-            (SchedulerDomain.schedulableLeaves(state).map { kindOfTask(it.value) } + state.panels.filter { SchedulerDomain.isPlanRun(it) }.map { kindOfTask(it.taskId!!.value) })
-                .distinct().sorted()
-        val takes = planned.mapNotNull { k -> Op.take(k, user[k]?.let { ahead - it } ?: ahead).takeIf { it.region.isNotEmpty() } }
-        if (takes.isNotEmpty()) events += Event(ChipIn(chip, Pos.INF), listOf(EditAction(takes)))
-        val placed = ArrayList<Triple<Long, Long, String>>()
-        for (p in state.panels) {
-            if (!SchedulerDomain.isPlanRun(p) || p.endEpochMillis <= nowMillis || p.startEpochMillis >= untilMillis) continue
-            placed += Triple(maxOf(p.startEpochMillis, nowMillis), minOf(p.endEpochMillis, untilMillis), kindOfTask(p.taskId!!.value))
+        val placed = placements(state.panels, nowMillis)
+        if (!script.isInitial) {
+            // First what an earlier script placed there of what this one plans, the user's own left as they are.
+            val users = state.panels.filter { SchedulerDomain.isUsersEdit(it) && it.endEpochMillis > nowMillis }
+                .mapNotNull { p -> kindOf(p)?.let { it to p } }
+                .groupBy({ it.first }, { it.second })
+                .mapValues { (_, ps) -> Region.of(IntervalSet.of(ps.map { Interval.of(pos(maxOf(it.startEpochMillis, nowMillis)), pos(it.endEpochMillis), false, true) })) }
+            val ahead = Region.of(Interval.of(chip, Pos.INF, false, false))
+            val kinds = listOf(BREAK_20S, BREAK_5MIN, BREAK_15MIN, BEFORE_BED) +
+                (SchedulerDomain.schedulableLeaves(state).map { kindOfTask(it.value) } + placed.map { it.kind }.filter { it.startsWith(TASK_PREFIX) }).distinct().sorted()
+            val takes = kinds.mapNotNull { k -> Op.take(k, users[k]?.let { ahead - it } ?: ahead).takeIf { it.region.isNotEmpty() } }
+            events += Event(ChipIn(chip, Pos.INF), listOf(EditAction(takes)))
         }
-        for (b in breaks) {
-            val kind = kindOfBreak(b) ?: continue
-            if (b.endEpochMillis <= nowMillis || b.startEpochMillis >= untilMillis) continue
-            placed += Triple(maxOf(b.startEpochMillis, nowMillis), minOf(b.endEpochMillis, untilMillis), kind)
+        for (p in placed) {
+            events += Event(ChipIn(chip, Pos.INF), listOf(EditAction(listOf(Op.put(p.kind, span(p.startMillis, p.endMillis), p.percent)))))
         }
-        for ((a, b, kind) in mergedSpans(placed)) {
-            if (b > a) events += Event(ChipIn(chip, Pos.INF), listOf(EditAction(listOf(Op.put(kind, span(a, b))))))
-        }
-        val rerun = listOf(RerunAction())
-        // The user acted in a break: it starts again, and every one after it moves.
-        events += Event(ChipOn(USER_ACTION), rerun)
-        // (a refill already due is this run going on — the big scheduler's next stage — not a run asked for)
-        if (refillDueMillis > nowMillis) events += Event(ChipIn(pos(refillDueMillis), Pos.INF), rerun)
-        events += Event(Edited(true), rerun)
-        return Script.of(events)
+        return Script.of(events + script.waiting)
     }
 
-    /** The header of [build]'s script: what its positions and kinds are. The parser skips it. */
-    fun header(state: SchedulerState, instant: Boolean, nowMillis: Long, mode: Int, originMillis: Long, untilMillis: Long, timeZone: TimeZone): List<String> {
+    /** The first line of a script's text, which the parser skips with those after it, down to the first empty one. */
+    const val HEADER_START = "Generated script at time"
+
+    /** [scriptOf] as text: a header saying what its positions and kinds are, then the script. `parseScript` reads it back. */
+    fun textOf(state: SchedulerState, nowMillis: Long, timeZone: TimeZone = TimeZone.currentSystemDefault()): String {
+        val script = state.script
+        val origin = script.originMillis
         fun at(ms: Long) = Instant.fromEpochMilliseconds(ms).toLocalDateTime(timeZone).toString()
-        val tasks = state.panels.asSequence()
-            .filter { SchedulerDomain.isPlanRun(it) && it.taskId != null && it.endEpochMillis > nowMillis && it.startEpochMillis < untilMillis }
-            .map { kindOfTask(it.taskId!!.value) to it.title }
-            .distinct()
-            .sortedBy { it.first }
-            .toList()
-        val chip = Rational.of(nowMillis - originMillis, 1000)
-        return listOf(
-            "Generated script at time $chip (${at(nowMillis)}, $timeZone), by the ${if (instant) "instantaneous scheduler" else "big scheduler"}, mode $mode at the chip",
-            "Positions are seconds after ${at(originMillis)} ($timeZone); the script places up to ${Rational.of(untilMillis - originMillis, 1000)} (${at(untilMillis)}).",
-            "An interval (a, b] holds the positions after a up to b. Modes: 1 at a screen, 2 every device locked, 3 on a break.",
-            "Kinds: Break20s, Break5, Break15 are the three screen breaks;" + if (tasks.isEmpty()) " no task is placed." else " the tasks:",
-        ) + tasks.map { (k, title) -> "  $k = $title" }
+        fun seconds(ms: Long) = Rational.of(ms - origin, 1000)
+        val header = ArrayList<String>()
+        if (script.isInitial) {
+            header += "$HEADER_START ${seconds(nowMillis)}: no rules generator has run yet."
+        } else {
+            val by = when (script.by) {
+                GeneratedScript.By.Instantaneous -> "by the instantaneous scheduler"
+                GeneratedScript.By.Peer -> "by the big scheduler of another device of the account"
+                GeneratedScript.By.User -> "edited by the user"
+                else -> "by the big scheduler"
+            }
+            header += "$HEADER_START ${seconds(nowMillis)} (${at(nowMillis)}, $timeZone), published at ${at(script.chipMillis)} $by" + (if (script.runGoesOn) ", whose run goes on" else "")
+            header += "Positions are seconds after ${at(origin)} ($timeZone); the script places up to ${seconds(script.untilMillis)} (${at(script.untilMillis)})."
+            header += "An interval (a, b] holds the positions after a up to b. Modes: ${DynamicPeriods.MODE_AT_SCREEN} a device is unlocked, ${DynamicPeriods.MODE_AWAY} every device is locked."
+            val tasks = state.panels.asSequence()
+                .filter { SchedulerDomain.isPlanRun(it) && it.endEpochMillis > nowMillis }
+                .map { kindOfTask(it.taskId!!.value) to (state.tasks[it.taskId]?.title ?: it.title) }
+                .distinct().sortedBy { it.first }.toList()
+            header += "Kinds: Break20s, Break5 and Break15 are the three screen breaks, BeforeBed is \"1h before bed\", UserAction is \"user action\";" +
+                if (tasks.isEmpty()) " no task is placed." else " the tasks:"
+            tasks.forEach { (kind, title) -> header += "  $kind = $title" }
+        }
+        return (header + "" + scriptOf(state, nowMillis).text()).joinToString("\n") + "\n"
     }
 }

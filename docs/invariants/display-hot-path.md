@@ -169,9 +169,9 @@ Global rules that always apply: `AGENTS.md`.
   2026-11-30): at `PLAN_RUN_BUDGET` runs ahead of the line, not at a time. It does not follow the scroll or the week:
   the calendar past the definitive front shows the instant schedule (below). From 2026-11-18 it was `now + 168 h`;
   until then the latest of the week's end, the calendar's end and `now + 10 min`.
-- **The reach ROLLS, so a fill never re-fires at once.** `horizonRefillDueMillis` comes due when the plan covers an
-  `HORIZON_REFILL_MARGIN_MILLIS` (1 h) less than the last run reached, so about one extension per hour of the line, never one per
-  tick. A fill aimed at the rolling instant itself is the 2026-07-28 self-retrigger (`HorizonRefillRuleTest`).
+- **The next run is an instant the script in force names, never one read off the panels**
+  (`scheduler.md` § *The script in force asks for the runs*): every 4 h of the line at the default `q`, never one per tick.
+  A fill judged against a goal that rolls with the line is the 2026-07-28 self-retrigger (`NextRunRuleTest`).
 - **A fill cuts the previous plan's auto panels past its own horizon too.** With the ten-minute floor a fill
   that stops short of an older, longer plan is routine; the old panels answer rules the fill may have replaced,
   and one abutting the new tail was read by the next extension as materialized and kept as definitive

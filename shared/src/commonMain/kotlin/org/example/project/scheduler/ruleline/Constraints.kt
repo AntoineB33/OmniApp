@@ -185,6 +185,7 @@ class ChipPush(
 /** The push an event of a script is, if it is one; null otherwise (the event then fires at each instant). */
 fun pushOf(event: Event): ChipPush? {
     val trig = event.trigger as? ChipOn ?: return null
+    if (trig.also != null) return null // (what is on the chip with K, which a push does not read)
     if (event.actions.size != 1) return null
     val a = event.actions[0] as? EditAction ?: return null
     if (!a.fromChip) return null

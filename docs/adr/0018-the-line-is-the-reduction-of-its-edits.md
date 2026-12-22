@@ -343,4 +343,35 @@ accessibility service). Every judge of the drawn calendar is on `EyesRulesOracle
 - **The probability finder** (`scheduler_requirements.md`: it finds *"probability rules in the mode transitions pattern"*)
   served the run asked after a mode change. No default rule reads a mode now, so nothing uses it; a user's mode rule could.
 - **`ruleline/` still knows the former breaks** (`ScreenBreaks`, the script language's break lines); the shadow test that
-  compared them is gone. The script's answer to an action is a rerun, not yet an instruction of its own: stage F.
+  compared them is gone. The script's answer to an action is a rerun, not yet an instruction of its own: stage F (done
+  2026-12-22, below).
+
+## 2026-12-22: the script in force
+
+User: *"Make sure the docs I wrote are satisfied. What is the form of the generated script in the actual code?"*
+
+**What was found.** The script had the right form — a list of `if <trigger>, then <actions>.` — and nothing ran on it.
+`ScriptOfPlan` built one lazily after each run; a probe and tests read it, the app never did. What the line did next was the
+engine's: when to run the generator again was four loops of its own, each with its own reason; there was no script at the
+absolute start; a restart lost it; an action in a break left the plan as it was until the break ended. So *"the generated
+script is changed only when the generator finds a new one or the user edits it"* and *"the current generated script will
+trigger less frequently a new rules generator run"* spoke of an object the app did not have.
+
+**Decision.** `SchedulerState.script` is the generated script in force. It is written in the same reduction as the plan it
+places, saved with it, and is the only thing that asks for a run. The state holds it without holding anything twice: the
+instructions true at the chip when it is published were executed there and then, so what they place is the plan's own
+panels ahead of the chip; the script keeps the instructions that WAIT. Written out, both halves are one `ruleline.Script`.
+
+- Rejected: the script's whole text in the state, the panels being read off it. Two copies of a plan of thousands of runs,
+  to be kept equal by every writer of the panels, and a parse on the way to the calendar.
+- Rejected: `Simulation` running the line. It is exact (rationals) and general; a 48-hour plan takes it seconds, where the
+  instantaneous scheduler has 0.2 s. It stays the judge: `GeneratedScriptTest` executes the published script and finds the
+  plan, `ScriptShadowTest` executes scripts along paths of the devices and the user's actions and finds the breaks taken.
+- A script asks for its next run at `1 h / q` on (at most 12 h, at most half of what is placed). Before, a refill came one
+  hour before the end whatever `q` was, and an account with nothing to place ran the generator for ever.
+- An action in a break makes the instantaneous scheduler repair the whole plan at once (`RepairSchedule`), then once a
+  minute at most while the user goes on.
+
+Where the plan of 2026-12-12 stands: **F done** (user actions, the tasks, "1h before bed", the user's own elements kept);
+**G done for the runs** (the script asks, the engine obeys) — what a break does at an action is still `BreakMachine`'s, which
+the script states and `ScriptShadowTest` holds to it; **H: persisted**; shown and editable below.

@@ -134,4 +134,31 @@ class PulledChangeTest {
             )
         }
     }
+
+    /**
+     * *"The generated script is changed only when the generator finds a new one or the user edits it"*: a pull that
+     * changes no rule is neither, so this device keeps its script and what it placed.
+     */
+    @Test
+    fun a_pulled_change_of_no_rule_leaves_the_script_in_force_and_its_plan() {
+        SchedulerReducer.clock = object : AppClock {
+            override fun nowMillis(): Long = now
+        }
+        val dispatcher = StandardTestDispatcher()
+        runTest(dispatcher) {
+            val engine = Engine()
+            val vm = TaskSchedulerViewModel(store = Store(), saveDispatcher = dispatcher, syncEngine = engine, startupLogin = { null }, snapshotSubscription = Subscription())
+            advanceUntilIdle()
+            val before = planned(vm)
+            val elsewhere = SchedulerReducer.reduce(before, SchedulerIntent.SetSoundVolume(0.25))
+            engine.applyRemote!!(SchedulerStateCodec.syncFingerprint(elsewhere))
+            advanceUntilIdle()
+            val pulled = vm.state.value
+            assertEquals(0.25, pulled.soundVolume, "the change arrived")
+            assertTrue(!before.script.isInitial)
+            assertEquals(before.script, pulled.script, "the script in force is the one that was")
+            assertEquals(SchedulerDomain.planInForce(before, now), SchedulerDomain.planInForce(pulled, now), "with what it placed")
+            assertEquals(before.panels.count { it.screenBreak }, pulled.panels.count { it.screenBreak })
+        }
+    }
 }

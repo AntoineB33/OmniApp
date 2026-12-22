@@ -1062,11 +1062,40 @@ sealed interface SchedulerIntent {
     ) : SchedulerIntent
 
     /**
+     * `docs/scheduler/scheduler_requirements.md`: *"As soon as $i_c$ has a schedule that is obviously wrong or doesn't
+     * satisfy docs\scheduler\, the instantaneous scheduler starts"* — for the same rules on a line whose breaks moved: a
+     * "user action" in one placed it again right of the action, and every one after it
+     * (`docs/scheduler/consequences.md`), so what was planned around them leaves holes where they stood. The whole of
+     * what the script in force places is laid again: what may still stand as it is, the rest given to the tasks that may
+     * run there, nothing searched. The script goes on: it asks for its next run when it did.
+     *
+     * Derived state only: nothing is banked, nothing is synced, no History Unit.
+     */
+    data class RepairSchedule(
+        val nowMillis: Long,
+        /** As [RefreshSchedule.generation]. */
+        val generation: Long = 0L,
+    ) : SchedulerIntent
+
+    /**
+     * `docs/scheduler/scheduler_requirements.md`: *"A run of the big scheduler is progressive: it publishes a series of
+     * generated scripts, each replacing the previous one, and ends after publishing the last one"* — the last one, once
+     * the engine knows the run has ended: what it placed up to [reachedMillis] is on the line, and it says when to run
+     * the generator again ([SchedulerDomain.nextRunAfterMillis]).
+     */
+    data class EndPlanRun(
+        val nowMillis: Long,
+        val reachedMillis: Long,
+        /** As [RefreshSchedule.generation]. */
+        val generation: Long = 0L,
+    ) : SchedulerIntent
+
+    /**
      * PRD §9 rolling horizon: materialize MORE of the existing plan, without re-planning it.
      *
-     * Dispatched when the horizon grows — the user navigates the calendar to a further-out week, or `now`
-     * advances far enough that the materialized tail falls short ([SchedulerDomain.horizonRefillDueMillis]).
-     * Neither is a change to the scheduling *rules*, so the plan the user is already looking at must not be
+     * Dispatched when the script in force asks for a run because `now` came to where what it placed gets short
+     * ([org.example.project.scheduler.domain.GeneratedScript.nextRunAtMillis]).
+     * That is not a change to the scheduling *rules*, so the plan the user is already looking at must not be
      * rewritten: the auto panels ahead of the now-line are kept and only the tail past them is generated
      * ([SchedulerDomain.fillSchedule]'s `keepExistingUntilMillis`). Re-planning from `now` happens only on a
      * [RefreshSchedule], which the engine fires when [SchedulerDomain.schedulingSignature] moves (or when the

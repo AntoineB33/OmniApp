@@ -8,6 +8,23 @@ Newest first within each section.
 
 ---
 
+### The generated script is what the app holds, and what makes the schedulers run — 2026-12-22
+
+**The user:** *"Make sure the docs I wrote are satisfied. What is the form of the generated script in the actual code?"* It had
+the form (`if <trigger>, then <actions>.`) and nothing ran on it: it was built after each run and read by tests alone.
+- `SchedulerState.script` is the generated script in force, saved with the plan it places. At the absolute start it is *"only
+  an instruction to run the rules generator once as soon as possible"*; a restart keeps it.
+- It is the only thing that asks for a run: at a position of the chip, at an edit of what the rules read, at a user action in a
+  break. The lower `q`, the later it asks (`1 h / q`, at most 12 h). It was one hour before the plan's end whatever `q`; an
+  account with no task ran the scheduler without end.
+- A user action in a break moves the plan with the break at once. The plan kept its tasks where they were until the break ended.
+- The published script now says "1h before bed" and "user action".
+- A change from another device that is no rule keeps this device's plan. It dropped it.
+- Persisted shape: `script` in the state's payload; `planBasis` is still read.
+
+`GeneratedScriptTest`, `NextRunRuleTest` (was `HorizonRefillRuleTest`), `RestartKeepsPlanTest`, `UserActionInTheEngineTest`,
+`PulledChangeTest`, `ScriptShadowTest`. No deploy of Supabase; the client apps need a rebuild.
+
 ### Without an account, nothing of the user's data is sent — 2026-12-22
 
 **The user:** *"Stop uploading"*, of the account a device starts on. It synced like any other, though no other device could open

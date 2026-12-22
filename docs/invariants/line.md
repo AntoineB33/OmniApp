@@ -32,25 +32,29 @@ generator's inputs, the generator, the two schedulers and the simulation); the f
   how it stops instead (`ScreenBreaks.around`), or compute exactly another way (`limitDenominatorOf`: the closest
   fraction of a float whose exact denominator no `Long` holds, `LimitDenominatorTest` against CPython).
 
-### The generated script of a run is a `Script` (`domain/ScriptOfPlan.kt`)
+### The generated script in force is a `Script` (`domain/GeneratedScript.kt`, `domain/ScriptOfPlan.kt`)
 
-- Every plan run (the reducer's `RefreshSchedule`, `AdoptScheduleRules`) hands a `GeneratedScript` to
-  `SchedulerReducer.publishGeneratedScript`, built lazily: a run that nobody reads the script of pays nothing for it.
-  Its text (`GeneratedScript.text()`: a header, then `Script.text()`) reads back into the same script (`ScriptOfPlanTest`).
+- `SchedulerState.script` (2026-12-22) holds it, saved with the plan: who wrote it, where the chip was, how far it places,
+  and its instructions that WAIT. Those true at the chip when it is published are executed there and then: what they place
+  is the plan's own content of `state.panels` ahead of the chip, so nothing is held twice. `ScriptOfPlan.scriptOf` writes
+  both halves out as one `ruleline.Script`; its text (`textOf`: a header, then `Script.text()`) reads back into the same
+  script, and executed from an empty line puts on it the plan the state holds (`GeneratedScriptTest`).
 - The default rules' generation is pre-baked (user, 2026-12-12): the fill and `BreakMachine` decide, `ScriptOfPlan`
   writes their decisions as instructions. A script first takes back what an earlier one placed ahead of the chip of
-  what it plans. A run held at the line is `ChipThrough` (true at every position, unlike `ChipIn`, true where the chip
-  gets in); a break held at the line is `ChipBefore` + an edit from the chip, pushing it one step (1/20) ahead while the
-  line has not entered it — a push to `]chip, chip + d]` left the slice the chip crossed behind it, a break the line was
-  never on. `Simulation` reads both at each step only where they can act (`nextInstant`), not every step of a day.
+  what it plans, the user's own left as they are; it places the tasks, the three breaks and "1h before bed", never "sleep".
 - Positions are exact seconds after the local start of the run's day; kinds are one word (`task:<id>`, `Break20s`,
-  `Break5`, `Break15`); modes are the app's numbers (`DynamicPeriods`). A run is asked for at every device mode change,
-  3↔2 included (locked inside a break, unlocked into one): without it a lock begun inside a 20s break held nothing.
-- Stage 2 (`ScriptShadowTest`, `domain/ScriptShadow.kt`): the scripts, executed by `Simulation` along a path of the
-  devices with each rerun answered by the app's generator at that instant, make the breaks `BreakMachine` takes on the
-  same path, to a step — synthetic paths, 8 random ones (25 once), and (`OMNIAPP_SHADOW_DB`, a copy) a release DB's nights. A
-  change to what the engine does at the chip changes `ScriptOfPlan` with it until the script is what runs (stage 3,
-  ADR 0018 step 7); this test says where they part.
+  `Break5`, `Break15`, `BeforeBed`, `UserAction`); modes are the app's numbers (`DynamicPeriods`).
+- **An instruction of the script and what the engine does at the chip are one rule said twice**, until the interpreter is
+  what runs the line: `if the chip is on UserAction and is on Break5, then from the chip, put Break5 100% on (0, 300]; run
+  the generator again.` is `BreakMachine.act` and `answerActionsInBreaks`. Change both together. `ScriptShadowTest`
+  (`domain/ScriptShadow.kt`) says where they part: the scripts, executed by `Simulation` along a path of the devices and
+  of the user's actions, each rerun answered by the app's generator at that instant, make the breaks `BreakMachine` takes
+  on it — synthetic paths, random ones, and (`OMNIAPP_SHADOW_DB`, a copy) a release DB's nights.
+- `ChipOn.also` (*"and is on K"*) reads K at the chip, its own point apart: a user action puts "exhausting the eyes" at
+  that point, so the break goes on right after it. A "the chip is on K" instruction that asks for the generator is
+  answered once at a position (`Simulation.askedOn`): the next script says the same, and the chip has not moved.
+- `ChipThrough` and `ChipBefore` stay in the language for a script that holds something at the line; the default rules
+  hold nothing there since 2026-12-12.
 
 ### Timed rules: the default rules as written (`Timed.kt` = `timed.py`)
 

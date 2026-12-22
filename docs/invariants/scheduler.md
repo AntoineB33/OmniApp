@@ -28,7 +28,7 @@ criteria are one score, defined in `docs/scheduler_score.md`. `SchedulerDomain.f
   back in, and do not raise the cap without bounding what a fill then costs.
 - **No past is caught up** (`docs/scheduler/scheduler_requirements.md` § *expected result from a specific example*): a
   fill plans the result without the past and places its `[x, ∞)` at the line, `x` decided by the past through every
-  window. A re-plan joins at the line; an extension joins where the plan in force was made (`SchedulerState.planBasis`)
+  window. A re-plan joins at the line; an extension joins where the plan in force was made (`GeneratedScript.plannedFromMillis`)
   and carries on everything since — deciding `x` again at every extension reset a task due every day or two before it
   was ever due.
 - **A task's lag depends on its own service and its own target alone.** Both the optimizer's per-decision
@@ -623,9 +623,9 @@ had two classes, at a screen and away, with a policy laid at each flip (ADR 0017
   steps have spent `q`'s work budget (`runWorkBudgetMillis`, `3 min · q/(1−q)` of wall time, counted from a day ahead,
   `PLAN_REACH_FLOOR_MILLIS`) — so cheap rules reach further — or once the plan holds
   `PLAN_RUN_BUDGET` (2 000) of its own runs ahead of the line (`planRunsAhead`) — the memory limit, the same number a
-  set of rules sent to the peers may carry. The engine keeps how far that run reached (`lastRunReachMillis`, in memory)
-  and `horizonRefillDueMillis` extends the plan once the line has eaten `HORIZON_REFILL_MARGIN_MILLIS` (1 h) of it
-  (`HorizonRefillRuleTest`); that extension only restores the reach (`restoreTo`), it spends no budget. The work
+  set of rules sent to the peers may carry. Its last script says how far it placed (`GeneratedScript.reachMillis`) and
+  where the generator runs again (§ *The script in force asks for the runs*); that run only restores the reach
+  (`restoreTo`), it spends no budget. The work
   budget is wall time, so an engine applies it only when told (`planReachByWork`, both hosts and `startupCheck`); a
   test engine keeps the week. The time-granted search pauses after `⌈6q/(1−q)⌉` steps in a row that bought nothing
   and probes at doubling gaps (`BarrenSearchPause`; never at `q = 1`): measured 2026-11-30, at `q = 1` it spent ~6 s
@@ -833,6 +833,36 @@ Only what the fill DECIDES is a returned rule: the picks (`TaskPanel.auto`) and 
 placed (`screenBreak`). Pre-placed blocks, user-drawn periods and sleep windows are the § *Starting timeline*
 — input, already in the rule state or authored by hand.
 
+### The script in force asks for the runs
+
+`docs/scheduler/scheduler_requirements.md`: *"the current generated script will trigger less frequently a new rules
+generator run"*; *"the generated script may react by triggering a new run of both schedulers"*.
+
+- **`SchedulerState.script` is the generated script in force** (`domain/GeneratedScript.kt`, 2026-12-22): written by the
+  reducer in the same reduction as the plan it places, saved with it, one per publication (every step of a run, its last
+  one `EndPlanRun`, a peer's plan taken in, a repair). Never write the plan's panels ahead of the chip without it.
+- **Its waiting instructions are the engine's only clock and only reason to run the generator again.** A new reason is an
+  instruction (`ScriptOfPlan.standing`), not a loop of the engine:
+  | the script says | read by |
+  | --- | --- |
+  | the chip is at or after X | `launchScriptRuns`, from the published script; X is `nextRunAfterMillis(covered, q)` on: `1 h / q`, at most 12 h and half of what is placed, never under ten seconds |
+  | the user edits what the rules read | `launchRuleChangeReschedule` (`runsAgainOnEdit`) |
+  | the chip is on UserAction and is on a break | `answerActionsInBreaks` (`runsAgainOnActionIn`) |
+  | a mode transition happened (only where the user has rules of their own) | `launchTpModeReschedule` |
+- **A script must ask for its next run in the future**, or the run it causes asks for the next at once: the 2026-07-28 hot
+  loop, when the due instant was read off panels a refill could not always move (`NextRunRuleTest`). The one that asks at
+  once is a run's that goes on (`runGoesOn`): the run itself answers it, and a program that stopped there resumes it.
+- **At the absolute start it is `GeneratedScript.INITIAL`**, *"only an instruction to run the rules generator once as soon
+  as possible"*. A payload with none decodes to it; one an older build wrote (`planBasis`) keeps its plan and asks at once.
+- **A script with nothing left to place** (the user took out the line that asks) has the instantaneous scheduler answer
+  ten seconds before its end: *"As soon as $i_c$ has a schedule that is obviously wrong …, the instantaneous scheduler
+  starts"*.
+- **An action in a break repairs the plan at once** (`RepairSchedule`: the instantaneous scheduler over the whole reach,
+  what may still stand kept), at most every `REPAIR_INTERVAL_MILLIS` while the user goes on acting; the big scheduler runs
+  once the break has ended. Until 2026-12-22 nothing answered before the break ended, which never came for a user working
+  through it: the plan kept its runs under breaks that had moved, and holes where they had been.
+- **A pull that changes no rule keeps the script and its plan** (`SchedulerDomain.withScriptOf`, `PulledChangeTest`).
+
 ### When the plan is recomputed
 
 - **`SchedulerDomain.schedulingSignature(state)`** is everything the plan is a function of except `now`.
@@ -852,12 +882,13 @@ placed (`screenBreak`). Pre-placed blocks, user-drawn periods and sleep windows 
   dispatch progressive `ExtendSchedule` stages (keep the head, append the tail). A re-plan of rules that did not
   change can only rewrite a schedule § *Progressive Calculation* has made definitive — which is why the hourly
   "staleness bound" that did exactly that was removed (2026-09-17, `ScheduleStalenessRuleTest` now pins its absence).
-- **A restart is not a rule change** (2026-10-03, `RestartKeepsPlanTest`). Every re-plan reduction records the
-  rules its plan was made for (`SchedulerState.planBasis`: the signature and the line's instant), the store keeps it,
+- **A restart is not a rule change** (2026-10-03, `RestartKeepsPlanTest`). A script says which rules it was found for
+  (`GeneratedScript.signature`), the store keeps it,
   and the rule-change watcher's FIRST value — the rules the app came up with — re-plans only when
-  `SchedulerDomain.planHoldsAtLaunch` says the persisted plan was not made for them (no basis, or the signature
-  moved — a transition crossed while closed is no reason since 2026-10-04). Otherwise the plan is kept and the horizon watcher only
-  extends it. Every launch used to re-plan. This makes `schedulingSignature` a PERSISTED value: it may hash only
+  `SchedulerDomain.planHoldsAtLaunch` says it was not found for them (none, or the signature
+  moved — a transition crossed while closed is no reason since 2026-10-04). Otherwise the script stays in force, its plan
+  with it, and asks for its next run where it said it would.
+  Every launch used to re-plan. This makes `schedulingSignature` a PERSISTED value: it may hash only
   process-stable values — never an enum, whose hash is its identity.
 - **No exception.** The task-tree transition's re-plan at every run start the line reached (`taskTreeBlendDecisionKey`,
   ADR 0008) was removed on 2026-10-04: the fill now decides every run of a transition under the rule state at its own

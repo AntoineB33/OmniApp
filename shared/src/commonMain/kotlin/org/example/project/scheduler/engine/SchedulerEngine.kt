@@ -323,6 +323,9 @@ private const val ADVANCE_TICK_MILLIS_PROD: Long = 30L * 1_000
 // The finer cadence used for the schedule-advance dispatch and the horizon/active-session polls while
 // accelerated (the display now-line moves faster still, every [ADVANCE_DISPLAY_MILLIS_ACCEL]).
 private const val ADVANCE_TICK_MILLIS_ACCEL: Long = 1_000
+
+/** While the user goes on acting through a break: how long after the plan was laid again around it before it is once more. */
+internal const val REPAIR_INTERVAL_MILLIS: Long = 60_000
 // Coarsest sim-time between schedule advances (banking auto records / re-deriving panels). The display
 // now-line moves every display tick; the heavier advance only needs ~1 s-of-sim granularity — banking
 // records at sub-second sim resolution is pointless and just churns the reducer.
@@ -830,33 +833,17 @@ class SchedulerEngine(
      * PRD §9: tell the engine which days the calendar is showing — the EXCLUSIVE end of the displayed day
      * span — so the §9 fill materializes the plan out to the $t_{goal}$ it implies
      * ([SchedulerDomain.scheduleGoalEndMillis]: that end, or `now + 10 min` if further). Pass null when no
-     * calendar is open: the goal then falls back to the ten-minute floor, which is all the headless
-     * notification/cue paths read ahead of the line. Growing it past the plan triggers one extension (see
-     * [launchCalendarHorizonReschedule]); shrinking it triggers none — what is already materialized stays.
+     * calendar is open. Past what the script in force places the window draws the instantaneous scheduler's schedule
+     * ([SchedulerDomain.instantDisplayPlan]), so looking further asks for no run; the end is told to the account's other
+     * devices, for the one that plans ([PeerCapability.displayedEndMillis]).
      */
     fun setCalendarHorizon(endMillis: Long?) {
         _calendarHorizonEndMillis.value = endMillis
     }
 
-    /**
-     * How far ahead of the line the plan is kept ([SchedulerDomain.horizonRefillDueMillis]): how far the last run of
-     * the big scheduler reached when it stopped ([lastRunReachMillis]) — `docs/scheduler_score.md` § *How far a run
-     * goes* — or, before any run ended here, the ceiling, so the first refill runs at once. A test bounds it.
-     */
-    private val runReach: Long
-        get() = runReachMillis ?: lastRunReachMillis ?: defaultReach
-
     /** How far a run goes when nothing else bounds it: the ceiling where the work budget decides, else a week. */
     private val defaultReach: Long
         get() = if (planReachByWork) SchedulerDomain.PLAN_REACH_CEILING_MILLIS else SchedulerDomain.SCHEDULE_HORIZON_MILLIS
-
-    /**
-     * How far past the line the plan stored by the last run that ENDED here reached, measured where it ended — in
-     * memory only: a restart runs again and finds it again. A run stops at [SchedulerDomain.PLAN_RUN_BUDGET] runs
-     * ahead, so the line moving on is what brings the next extension, about an hour of it later.
-     */
-    @Volatile
-    private var lastRunReachMillis: Long? = null
 
     /** What the last run from scratch that ENDED here cost in wall time, and when it ended (read by `GeneratedScriptsProbe`). */
     @Volatile
@@ -1050,8 +1037,7 @@ class SchedulerEngine(
     private fun startRunning() {
         launchAdvanceTick()
         launchRuleChangeReschedule()
-        launchHorizonReschedule()
-        launchCalendarHorizonReschedule()
+        launchScriptRuns()
         launchPendingRescheduleOnSwitch()
         startCoordinator()
         launchTpModeReschedule()
@@ -2505,8 +2491,13 @@ class SchedulerEngine(
      * not one per keystroke.
      *
      * **A launch is not a change.** The flow's first value is the rules the app came up with, not an edit, so it
-     * re-plans only when [SchedulerDomain.planHoldsAtLaunch] says the persisted plan was not made for them. Every
+     * re-plans only when [SchedulerDomain.planHoldsAtLaunch] says the script in force was not found for them. Every
      * launch used to re-plan here, rewriting a schedule had already made definitive, for rules nobody had touched.
+     *
+     * **It is the script in force that asks for the run**: *"if the user edits what the rules, the constraints or the
+     * problems read, then run the generator again"* ([org.example.project.scheduler.domain.GeneratedScript.runsAgainOnEdit]),
+     * which every script the generators publish says; the script at the absolute start asks for a run whatever happens.
+     * Where the script says nothing of it (the user took the line out), only the instantaneous scheduler answers.
      */
     private fun launchRuleChangeReschedule() = scope.launch {
         var launching = true
@@ -2518,8 +2509,8 @@ class SchedulerEngine(
             org.example.project.perf.InstantTrace.mark("collector")
             if (launching) {
                 launching = false
-                // The plan already on screen is kept; the horizon watcher extends it if it falls short.
-                if (SchedulerDomain.planHoldsAtLaunch(vm.state.value, clock.nowMillis())) {
+                // The script loaded stays in force, with what it placed: it asks for its next run itself ([launchScriptRuns]).
+                if (SchedulerDomain.planHoldsAtLaunch(vm.state.value)) {
                     // Nothing runs, so the set of rules in force is recorded as what it is: found before the restart.
                     val now = clock.nowMillis()
                     SchedulerDomain.planInForceRun(vm.state.value, now, tpModeNow(now))?.let(SchedulerReducer.recordSchedulerRun)
@@ -2550,6 +2541,10 @@ class SchedulerEngine(
             // every device at once, each banked the same work and sent it (`ServerQuotaTest`: 524 MB of 512).
             val pulled = vm.remoteApplies != remoteAppliesSeen
             remoteAppliesSeen = vm.remoteApplies
+            if (vm.state.value.script.let { !it.isInitial && !it.runsAgainOnEdit }) {
+                if (vm.state.value.automaticSchedule) instantStageNow()
+                return@collectLatest
+            }
             val owedNow =
                 !pulled && vm.state.value.automaticSchedule &&
                     SchedulerDomain.firstSecondsGapFillable(vm.state.value, clock.nowMillis(), tpModeNow())
@@ -2977,6 +2972,9 @@ class SchedulerEngine(
         /** A stage is found: the elected device tells the others. */
         open fun published(index: Int) {}
 
+        /** The run has ended, having placed up to [reachedMillis]: its last script is published. */
+        open fun ended(reachedMillis: Long) {}
+
         /**
          * The run's snapshot is taken: from here its steps are planned on it ([StoredPlan]). The chip's position in it,
          * which every step is asked at; null while the steps read the live state.
@@ -3047,6 +3045,7 @@ class SchedulerEngine(
         override fun published(index: Int) {
             runLead?.let { coordinator?.publish(rulesMessage(it.election, index)) }
         }
+        override fun ended(reachedMillis: Long) = vm.dispatchNow(SchedulerIntent.EndPlanRun(clock.nowMillis(), reachedMillis, generation))
     }
 
     /**
@@ -3081,11 +3080,14 @@ class SchedulerEngine(
         // [PEER_RULES_INTERVAL_MILLIS] of wall time while it runs, and its last; an extension (the line moving on) its last
         // only. Three or four a run, whatever `q` and the reach are. A follower past what it was sent extends it itself.
         val searchPause = BarrenSearchPause()
-        // `docs/scheduler_score.md` § *How far a run goes*: a run from scratch (or the first since this engine started)
-        // goes as far as `q`'s work budget takes it — what the steps cost in wall time, so a tree whose steps are cheap
-        // reaches further — never short of a day, never past the memory limit. An extension only restores the reach the
-        // last one found: the line has moved on, and an hour of it is an hour of plan to add, not another budget.
-        val restoreTo = if (replan) null else lastRunReachMillis?.takeIf { planReachByWork }
+        // `docs/scheduler_score.md` § *How far a run goes*: a run from scratch, or one that goes on from where it was
+        // stopped, goes as far as `q`'s work budget takes it — what the steps cost in wall time, so a tree whose steps
+        // are cheap reaches further — never short of a day, never past the memory limit. An extension only restores the
+        // reach the script in force was found with: the line has moved on, and what it moved is what there is to add,
+        // not another budget.
+        val restoreTo =
+            if (replan || !planReachByWork) null
+            else target.state.script.takeUnless { it.isInitial || it.runGoesOn }?.reachMillis
         // `docs/scheduler_score.md` § *Automatic q* (user rule 2026-11-30: *"The q-value of a device matters only when the
         // network decides this device must be the one to run the schedulers"*): a device extending a plan ANOTHER device
         // made spends none of its own — `q = 0`, no search and the shortest reach (the last run's, else a day). The
@@ -3203,7 +3205,7 @@ class SchedulerEngine(
             // `docs/invariants/scheduler.md` § *One device plans*: the stages the elected device publishes are sets of
             // rules the others take in — each one containing the last.
             val last = capOrNull == null || !target.state.automaticSchedule || budgetReached || reachDone
-            if (last && target is StoredPlan) lastRunReachMillis = (reached - endedAt).coerceAtLeast(0L)
+            if (last) target.ended(reached)
             if (last && target is StoredPlan && replan) {
                 lastRunWorkMillis = workMillis
                 lastRunEndedAtMillis = endedAt
@@ -3663,9 +3665,9 @@ class SchedulerEngine(
                 Diagnostics.log("screen break: ${breakEventLabel(e)} (mode $mode)")
             }
         }
-        replanAfterCutBreak(step.events)
         if (step.record == previous) return
         _frozenBreaks.value = if (step.record.away == awayStretches) step.record else step.record.copy(away = awayStretches)
+        answerActionsInBreaks(step.events)
         val pruneBefore = now - SchedulerDomain.SCREEN_BREAK_HISTORY_RETENTION_MILLIS
         // A banked or removed break, or a new machine state, is written at once: a restart continues from it.
         if (step.added.isEmpty() && step.removed.isEmpty() && step.record.machine == previous?.machine) {
@@ -3680,18 +3682,59 @@ class SchedulerEngine(
         }.onFailure { Diagnostics.log("screen-break history: could not persist (${it.message})") }
     }
 
-    // The breaks an action cut that have not ended since ([replanAfterCutBreak]).
+    // The breaks an action cut that have not ended since ([answerActionsInBreaks]).
     private val cutBreaks = HashSet<String>()
 
+    // When what the script placed was last laid again around breaks an action moved, and the next time it is owed.
+    private var lastRepairMillis: Long? = null
+    private var repairOwed: Job? = null
+
     /**
-     * The user's actions moved a break, and every one after it: once it has ended the plan laid around where they were is
-     * read again. One run a break however many actions cut it, and from what the user did, not from time passing.
+     * *"if the chip is on UserAction and is on Break5, then from the chip, put Break5 100% on (0, 300]; run the generator
+     * again"* ([org.example.project.scheduler.domain.GeneratedScript.runsAgainOnActionIn]). The break machine has put the
+     * break again right of the action, and with it every break after it; the runs:
+     *  - the instantaneous scheduler's, at once: what the script placed around the breaks where they stood has holes
+     *    there now ([SchedulerIntent.RepairSchedule]). While the user goes on acting through the break its end is pushed
+     *    on by each action, a few seconds each: the next one waits [REPAIR_INTERVAL_MILLIS] after the last, and answers
+     *    them all;
+     *  - the big scheduler's, once the break has ended: one run a break however many actions cut it, and from what the
+     *    user did, not from time passing.
      */
-    private fun replanAfterCutBreak(events: List<org.example.project.scheduler.domain.BreakMachine.Event>) {
+    private fun answerActionsInBreaks(events: List<org.example.project.scheduler.domain.BreakMachine.Event>) {
+        var ended = false
+        var cut = false
         for (e in events) {
-            if (e is org.example.project.scheduler.domain.BreakMachine.Event.Cut) cutBreaks += e.label
-            else if (e is org.example.project.scheduler.domain.BreakMachine.Event.Ended && cutBreaks.remove(e.label) && !walking) requestReschedule()
+            if (e is org.example.project.scheduler.domain.BreakMachine.Event.Cut) {
+                val kind = org.example.project.scheduler.domain.ScriptOfPlan.kindOfBreakLabel(e.label) ?: continue
+                if (!vm.state.value.script.runsAgainOnActionIn(kind)) continue
+                cutBreaks += e.label
+                cut = true
+            } else if (e is org.example.project.scheduler.domain.BreakMachine.Event.Ended && cutBreaks.remove(e.label)) {
+                ended = true
+            }
         }
+        // (a line walked through a sleep plans nothing: the landing does)
+        if (walking) return
+        if (ended) {
+            repairOwed?.cancel()
+            requestReschedule()
+        } else if (cut && repairOwed?.isActive != true) {
+            repairOwed = scope.launch {
+                lastRepairMillis?.let { last ->
+                    while (clock.nowMillis() < last + REPAIR_INTERVAL_MILLIS) sleepUntil(last + REPAIR_INTERVAL_MILLIS)
+                }
+                lastRepairMillis = clock.nowMillis()
+                repairNow()
+            }
+        }
+    }
+
+    /** The instantaneous scheduler on what the script in force placed; the run it cuts goes on from there ([launchScriptRuns]). */
+    private fun repairNow() {
+        if (!vm.state.value.automaticSchedule) return
+        abandonRunningPlan()
+        val generation = planGeneration
+        progressivePlan = scope.launch { runPlan(SchedulerIntent.RepairSchedule(clock.nowMillis(), generation)) }
     }
 
     private fun breakEventLabel(e: org.example.project.scheduler.domain.BreakMachine.Event): String =
@@ -3857,7 +3900,9 @@ class SchedulerEngine(
     private fun launchTpModeReschedule() = scope.launch {
         devicesTpMode.distinctUntilChanged().drop(1).collect { mode ->
             Diagnostics.log("the devices' mode is now $mode (${DynamicPeriods.modeLabel(mode)})")
-            if (vm.state.value.userRules.isNotBlank()) requestReschedule()
+            // *"if 1 mode transition happened, then run the generator again"*: what the script in force says where the
+            // user has rules of their own.
+            if (vm.state.value.script.runsAgainOnModeChange) requestReschedule()
         }
     }
 
@@ -3882,32 +3927,39 @@ class SchedulerEngine(
 
 
 
-    // PRD §9 calculation event #1 (the line moving on / the calendar showing further): extend the plan as
-    // `now` reaches [SchedulerDomain.horizonRefillDueMillis] — the instant the materialized schedule falls more than
-    // an hour short of $t_goal$ (`now + 168 h`). A fill reaches the goal, so this fires about once per hour of the
-    // line. The margin (and the rate floor below) exist because this loop feeds itself: the refill rewrites the
-    // very `panels` it watches.
-    //
-    // § *Rule Structure*: **it sleeps until the instant it is armed for.** It used to wake every 30 s to ask
-    // whether the due instant had come — but the due instant is a number the plan already holds, and so is the one
-    // other thing that can move it, the fill in flight finishing.
-    private fun launchHorizonReschedule() = scope.launch {
-        // Last instant a refill was dispatched, kept OUTSIDE `collectLatest` so it survives the restart the
-        // refill itself causes — it is what floors the refill rate (below).
+    /**
+     * **The runs the script in force asks for at the chip's position** (`docs/scheduler/scheduler_requirements.md`): *"if
+     * the chip is at or after X, then run the generator again"* — where what it placed gets short, later the lower `q`
+     * is ([SchedulerDomain.nextRunAfterMillis]), or at once where the run that published it goes on (a program that
+     * stopped in the middle of one resumes it here); and the script at the absolute start, *"only an instruction to run
+     * the rules generator once as soon as possible"*, which is also what stands after a pull of other rules.
+     *
+     * A script the user edited may ask for none before the line reaches the end of what it placed. *"As soon as $i_c$ has
+     * a schedule that is obviously wrong or doesn't satisfy docs\scheduler\, the instantaneous scheduler starts"*: with
+     * less than its ten seconds left, it does, whatever the script says; what it publishes asks for the big scheduler.
+     *
+     * § *Rule Structure*: it sleeps until the instant it is armed for, and is armed again by the next script and nothing
+     * else: no poll, and no reading of the timeline.
+     */
+    private fun launchScriptRuns() = scope.launch {
+        // Last instant a run was dispatched, kept OUTSIDE `collectLatest` so it survives the restart the
+        // run's own script causes — it is what floors the rate (below).
         var lastRefillMillis: Long? = null
-        // The refill rate's floor; finer while accelerated (re-checked each pass — the speed changes at runtime).
+        // The rate's floor; finer while accelerated (re-checked each pass — the speed changes at runtime).
         fun pollInterval(): Long = if (timeAccelerated()) ADVANCE_TICK_MILLIS_ACCEL else ADVANCE_TICK_MILLIS_PROD
-        vm.state.map { it.panels }.distinctUntilChanged().collectLatest { panels ->
+        vm.state.map { it.script }.distinctUntilChanged().collectLatest { script ->
+            var usedUp = false
             while (true) {
                 val now = clock.nowMillis()
-                // Read at every arming rather than pinned once: the calendar end moves with the scroll.
-                val due = SchedulerDomain.horizonRefillDueMillis(panels, now, _calendarHorizonEndMillis.value, tz, runReach)
+                val asked = if (script.isInitial) now else script.nextRunAtMillis(now, SchedulerReducer.tpMode())
+                val end = script.untilMillis - SchedulerDomain.FIRST_DEFINITIVE_MILLIS
+                usedUp = asked == null || (asked > now && asked > end)
+                val due = if (asked == null || usedUp) maxOf(end, now) else asked
                 if (due > now) {
                     sleepUntil(due)
                     continue
                 }
-                // A progressive fill still in flight is already extending to the goal; its own stages are not a
-                // gap. Wait for IT, not for a poll.
+                // A run still in flight is what answers it. Wait for IT, not for a poll.
                 val running = progressivePlan
                 if (running?.isActive == true) {
                     running.join()
@@ -3915,38 +3967,22 @@ class SchedulerEngine(
                 }
                 break
             }
-            // Floor the refill RATE as well as its due instant. The due instant alone is not enough: when a
-            // refill cannot close the gap it was triggered by (a no-screen span no off-screen task can fill,
-            // an exhausted task list), the recomputed target stays in the past, the refill rewrites `panels`,
-            // this collector restarts on that very change — and the cycle repeats with no delay at all. That
-            // ran the fill hundreds of times a second on the UI thread, and since a `Window` is only shown
-            // once it presents a frame, the app came up as a tray icon with no window at all (2026-07-28).
+            // (its own script asks for the big scheduler at once, and no floor stands between the two: ten seconds are short)
+            if (usedUp && vm.state.value.automaticSchedule) {
+                instantStageNow()
+                return@collectLatest
+            }
+            // Floor the RATE as well as the due instant: a run stopped before its end leaves a script that asks for the
+            // generator at once, and this collector restarts on that very script. With no floor (and a due instant read
+            // off the panels, which a refill could not always move past the line), the fill ran hundreds of times a
+            // second on the UI thread, and since a `Window` is only shown once it presents a frame, the app came up as
+            // a tray icon with no window at all (2026-07-28).
             while (lastRefillMillis?.let { clock.nowMillis() - it < pollInterval() } == true) {
                 tickDelay(pollInterval())
             }
             lastRefillMillis = clock.nowMillis()
-            // An EXTENSION, not a re-plan: the horizon rolling forward is not a rule change, so the plan
-            // already on screen is kept and only its tail is materialized.
-            if (vm.state.value.automaticSchedule) dispatchProgressivePlan(replan = false)
-            else pendingReschedule = true
-        }
-    }
-
-    // PRD §9 "schedule the whole span displayed": the user scrolling the calendar further out GROWS $t_goal$,
-    // so the plan must extend to cover it — and promptly, not at the next poll of [launchHorizonReschedule].
-    // Scrolling back dispatches nothing: what is already materialized is simply left in `panels` until the next
-    // fill.
-    //
-    // This cannot self-retrigger the way the rolling-horizon loop can: a refill never writes the calendar
-    // horizon, so the flow only emits on a user navigation.
-    private fun launchCalendarHorizonReschedule() = scope.launch {
-        // StateFlow already conflates and de-duplicates, so re-publishing the same span emits nothing.
-        _calendarHorizonEndMillis.collect { end ->
-            val now = clock.nowMillis()
-            if (SchedulerDomain.horizonRefillDueMillis(vm.state.value.panels, now, end, tz, runReach) > now) return@collect
-            // Navigating the calendar shows more days; it does not change any scheduling rule, so this too
-            // extends the plan's tail rather than re-planning it.
-            if (progressivePlan?.isActive == true) return@collect
+            // An EXTENSION, not a re-plan: the line moving on is not a rule change, so the run goes on from the script
+            // in force — what it placed is kept, and only what lies past it is given.
             if (vm.state.value.automaticSchedule) dispatchProgressivePlan(replan = false)
             else pendingReschedule = true
         }

@@ -66,11 +66,16 @@ import org.example.project.scheduler.model.PriorityWeightPin
 import org.example.project.scheduler.model.RelativePriorityPinKey
 import org.example.project.scheduler.model.ScheduleUnitEntry
 import org.example.project.scheduler.model.SleepSchedule
+import org.example.project.scheduler.domain.DynamicPeriods
+import org.example.project.scheduler.domain.GeneratedScript
 import org.example.project.scheduler.domain.PeriodDrawing
 import org.example.project.scheduler.domain.PeriodFormula
 import org.example.project.scheduler.domain.PeriodFormulaToken
 import org.example.project.scheduler.domain.PeriodKindStyle
 import org.example.project.scheduler.domain.PeriodKinds
+import org.example.project.scheduler.domain.ScriptOfPlan
+import org.example.project.scheduler.ruleline.Script
+import org.example.project.scheduler.ruleline.parseScript
 import org.example.project.scheduler.model.Task
 import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.model.TaskPanel
@@ -92,7 +97,6 @@ import org.example.project.scheduler.state.HistoryWindow
 import org.example.project.scheduler.state.NoOpDelta
 import org.example.project.scheduler.state.NotificationLogEntry
 import org.example.project.scheduler.state.SupabaseUsageEntry
-import org.example.project.scheduler.state.PlanBasis
 import org.example.project.scheduler.state.PanelDelta
 import org.example.project.scheduler.state.RecordChanges
 import org.example.project.scheduler.state.RecordDelta
@@ -252,6 +256,35 @@ object SchedulerStateCodec {
             // wrote on the task is lifted.
             org.example.project.scheduler.domain.PresenceEvolutions.liftTaskMinimumFormulas(it)
         }.let(SchedulerReducer::settleDefaultSubtree)
+            .let { it.copy(script = generatedScript(it)) }
+
+    /**
+     * The generated script the payload holds for [state], the one it decodes to. One this build cannot read (written by
+     * another, in a language that has grown since) is no script: the generator runs, as at the absolute start.
+     *
+     * A payload written before the script was kept (2026-12-22) says only which rules its plan was made for, and when:
+     * it is the script of a run that goes on from where the plan ends, asking for that at once — what every launch of
+     * those builds did. A plan it says was laid and still owed a run of the big scheduler was found for no rules.
+     */
+    private fun PersistedState.generatedScript(state: SchedulerState): GeneratedScript {
+        script?.let { stored ->
+            val by = GeneratedScript.By.entries.firstOrNull { it.name == stored.by } ?: return GeneratedScript.INITIAL
+            val waiting = runCatching { parseScript(stored.waiting, Script.of()).events }.getOrNull() ?: return GeneratedScript.INITIAL
+            return GeneratedScript(
+                by = by, chipMillis = stored.chip, mode = stored.mode, signature = stored.signature, plannedFromMillis = stored.plannedFrom,
+                untilMillis = stored.until, originMillis = stored.origin, waiting = waiting, runGoesOn = stored.runGoesOn,
+            )
+        }
+        val basis = planBasis ?: return GeneratedScript.INITIAL
+        // (the breaks are the app's, seeded after the load: a payload holds none)
+        val seeded = if (state.screenBreaks.isEmpty()) state.copy(screenBreaks = SchedulerDomain.effectiveDefaultScreenBreaks()) else state
+        val until = state.panels.asSequence().filter(SchedulerDomain::isPlanRun).maxOfOrNull { it.endEpochMillis } ?: basis.madeAtMillis
+        return ScriptOfPlan.published(
+            seeded, GeneratedScript.By.Big, basis.madeAtMillis, DynamicPeriods.MODE_AT_SCREEN,
+            signature = basis.signature.takeUnless { basis.bigRunOwed }, plannedFromMillis = basis.madeAtMillis,
+            untilMillis = maxOf(until, basis.madeAtMillis), nextRunAtMillis = basis.madeAtMillis, runGoesOn = true,
+        )
+    }
 
     private fun migrateLegacyRoot(element: JsonElement): JsonElement =
         when (element) {
@@ -697,7 +730,12 @@ object SchedulerStateCodec {
             },
             showReminders = showReminders,
             calendarDayMode = calendarDayMode,
-            planBasis = planBasis?.let { PersistedPlanBasis(it.signature, it.madeAtMillis, it.bigRunOwed) },
+            script = script.takeUnless { it.isInitial }?.let {
+                PersistedScript(
+                    by = it.by.name, chip = it.chipMillis, mode = it.mode, signature = it.signature, plannedFrom = it.plannedFromMillis,
+                    until = it.untilMillis, origin = it.originMillis, waiting = Script.of(it.waiting).text(), runGoesOn = it.runGoesOn,
+                )
+            },
             // The persisted key keeps the name it was written under when the voice was the look-away cue's
             // alone; the field it decodes into now governs every notification's spoken half. Renaming the key
             // would make an older build on the same account read the payload as "voice on" and an older
@@ -1491,7 +1529,6 @@ object SchedulerStateCodec {
                 },
             showReminders = showReminders,
             calendarDayMode = calendarDayMode,
-            planBasis = planBasis?.let { PlanBasis(it.signature, it.madeAtMillis, it.bigRunOwed) },
             notificationVoiceEnabled = lookAwayVoiceEnabled,
             notificationsEnabled = notificationsEnabled,
             // PRD §4: three generations, all readable. A payload written before the "Default sub-tree"
@@ -2008,9 +2045,11 @@ private data class PersistedState(
     // PRD §8: the calendar's Day/Week display mode; default Week, which is what every payload written before
     // the mode was persisted (2026-10-02) decodes to.
     val calendarDayMode: Boolean = false,
-    // The rules the persisted plan was made for (SchedulerState.planBasis). Absent on every payload written before
-    // it existed (2026-10-03), which decodes to "unknown" — so the first launch of this build re-plans once, as every
-    // launch used to.
+    // The generated script in force (SchedulerState.script), 2026-12-22. Absent: the script at the absolute start.
+    val script: PersistedScript? = null,
+    // What stood in its place until then: the rules the persisted plan was made for. Read, never written — a payload
+    // that has it and no script is the script of a finished run which asks for the next one at once ([scriptOf]), as
+    // every launch of the builds that wrote it did. Absent before 2026-10-03 too: no plan to keep.
     val planBasis: PersistedPlanBasis? = null,
     // PRD §11/§15: whether the app speaks its notifications aloud; default on (payloads written before the
     // toggle existed get the voice). The KEY keeps the name it has always been written under — when the
@@ -2153,6 +2192,20 @@ private data class PersistedNotificationEntry(
     // Its own spoken sentence ([NotificationLogEntry.spoken]); absent on entries written before 2026-09-26, which
     // replay their text read out, as they were spoken.
     val spoken: String? = null,
+)
+
+@Serializable
+private data class PersistedScript(
+    val by: String,
+    val chip: Long,
+    val mode: Int = 1,
+    val signature: Int? = null,
+    val plannedFrom: Long,
+    val until: Long,
+    val origin: Long,
+    // The instructions that wait, in the script language (`parseScript`).
+    val waiting: String,
+    val runGoesOn: Boolean = false,
 )
 
 @Serializable

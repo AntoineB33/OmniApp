@@ -260,6 +260,9 @@ question and stays bounded by the visible window (above): `App.kt`'s display sle
 
 ### The two engine loops that keep it honest
 
+*Superseded 2026-12-22 (ADR 0018 § *the script in force*): the generated script names the instant of the next run
+(`nextRunAfterMillis`), one loop waits for it (`launchScriptRuns`), and both loops below are gone. Kept for the reasons.*
+
 **`launchHorizonReschedule`** evaluates `horizonRefillDueMillis(panels, now, displayedEnd)` when it is armed and
 sleeps until that instant (`sleepUntil`; until 2026-10-02 it woke at least every 30 s to ask again). What can move
 the instant re-arms it instead: a new plan, the week's rollover, the fill in flight finishing, a clock-speed change;
@@ -277,7 +280,7 @@ so the plan already on screen is kept and only its tail is materialized.
 > the state unchanged, so this collector *parks* until something else moves `panels` (the next rule change) instead
 > of spinning — the opposite failure from the 2026-07-28 hot loop, and the safe one.
 
-Tests: `ScheduleHorizonTest`, `HorizonRefillRuleTest`, `ScheduleCycleTest`,
+Tests: `ScheduleHorizonTest`, `NextRunRuleTest` (was `HorizonRefillRuleTest`), `ScheduleCycleTest`,
 `SchedulerFillTest.a_re_plan_shorter_than_the_old_plan_drops_the_old_plan_beyond_it`.
 
 ### Beyond the 168 h ceiling: unroll for display, never store

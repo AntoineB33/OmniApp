@@ -4,6 +4,7 @@ import org.example.project.scheduler.ruleline.Chip
 import org.example.project.scheduler.ruleline.Constraint
 import org.example.project.scheduler.ruleline.Event
 import org.example.project.scheduler.ruleline.Generating
+import org.example.project.scheduler.ruleline.Interval
 import org.example.project.scheduler.ruleline.LineState
 import org.example.project.scheduler.ruleline.ModeKnowledge
 import org.example.project.scheduler.ruleline.ModeTimeline
@@ -11,10 +12,13 @@ import org.example.project.scheduler.ruleline.Op
 import org.example.project.scheduler.ruleline.OptProblem
 import org.example.project.scheduler.ruleline.Pos
 import org.example.project.scheduler.ruleline.Rational
+import org.example.project.scheduler.ruleline.Region
 import org.example.project.scheduler.ruleline.RuleSet
 import org.example.project.scheduler.ruleline.RunStats
 import org.example.project.scheduler.ruleline.Script
 import org.example.project.scheduler.ruleline.Simulation
+import org.example.project.scheduler.ruleline.UserEdit
+import org.example.project.scheduler.ruleline.ruleSetOf
 
 /**
  * **The generated scripts executed, in shadow** (stage 2 of the plan of 2026-12-12, ADR 0018 § *the generated script*):
@@ -28,6 +32,8 @@ import org.example.project.scheduler.ruleline.Simulation
  * loop the requirements describe: script, rerun, next script.
  */
 object ScriptShadow {
+    private val BREAKS = setOf(ScriptOfPlan.BREAK_20S, ScriptOfPlan.BREAK_5MIN, ScriptOfPlan.BREAK_15MIN)
+
     /** Per kind, the spans the scripts put it on, in `(from, to]` of the path, merged; [runs]: the generator's runs. */
     class Result(val spans: Map<String, List<Pair<Long, Long>>>, val runs: List<Pair<Long, Int>>, val refused: List<String>)
 
@@ -35,8 +41,10 @@ object ScriptShadow {
         originMillis: Long,
         fromMillis: Long,
         toMillis: Long,
-        /** (instant, mode) — the first at [fromMillis]; the modes at the chip as the app reveals them (1, 2 or 3). */
+        /** (instant, mode) — the first at [fromMillis]; the modes at the chip as the app reveals them (1 or 2). */
         modes: List<Pair<Long, Int>>,
+        /** The instants of the user's actions on a device: "user action" put at the chip, each at its instant. */
+        actions: List<Long> = emptyList(),
         generate: (chipMillis: Long, mode: Int) -> Script,
     ): Result {
         require(modes.isNotEmpty() && modes[0].first == fromMillis) { "the modes start where the path does" }
@@ -53,13 +61,15 @@ object ScriptShadow {
         }
         val runs = ArrayList<Pair<Long, Int>>()
         val gen = object : Generating {
-            override val rules = RuleSet(emptyList())
+            // "user action" → "exhausting the eyes", which no break has: the break is not at the action's own point.
+            override val rules = if (actions.isEmpty()) RuleSet(emptyList()) else ruleSetOf(BREAKS.map { "${ScriptOfPlan.USER_ACTION} -> no $it" })
             override val problems: List<Pair<OptProblem, Rational>> = emptyList()
             override val constraints: List<Constraint> = emptyList()
             override val window: Rational = Rational.of(3600)
             override val q: Double = 1.0
             override fun margin(): Rational? = null
-            override fun kindsRead(): Set<String>? = null
+            // "user action" is what the breaks' own instruction reads, not an edit of what the generator plans on.
+            override fun kindsRead(): Set<String> = BREAKS + ScriptOfPlan.BEFORE_BED
             override fun constraintEvents(state: LineState, c: Rational, until: Pos?): List<Event> = emptyList()
             override fun firstEdits(state: LineState, c: Rational): List<List<Op>> = emptyList()
             override fun run(state: LineState, chip: Rational, known: ModeKnowledge): Pair<Script, RunStats> {
@@ -71,7 +81,10 @@ object ScriptShadow {
             override fun stages(state: LineState, chip: Rational, known: ModeKnowledge, previous: Script?): Sequence<Pair<Script, RunStats>> =
                 sequenceOf(run(state, chip, known))
         }
-        val sim = Simulation(LineState.empty(), gen, Chip(listOf(Rational.ZERO to x0, (x1 - x0) to x1)), ModeTimeline(x0, modes[0].second.toString(), transitions))
+        val acted = actions.filter { it in (fromMillis + 1) until toMillis }.map { at ->
+            UserEdit(x(at) - x0, listOf(Op.put(ScriptOfPlan.USER_ACTION, Region.of(Interval.of(Pos(x(at)), Pos(x(at)), true, true)))))
+        }
+        val sim = Simulation(LineState.empty(), gen, Chip(listOf(Rational.ZERO to x0, (x1 - x0) to x1)), ModeTimeline(x0, modes[0].second.toString(), transitions), acted)
         sim.run(x1 - x0)
         val spans = LinkedHashMap<String, List<Pair<Long, Long>>>()
         for (kind in sim.state.line.kinds()) {

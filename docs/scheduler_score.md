@@ -159,7 +159,7 @@ from the past tasks and place it at the now line."* (`ScheduleFill.join`)
   only what is not a matter of windows: the run in progress (criterion 2) and what the quantities served. The result's
   own continuation from x competes as a seed.
 * **Once per plan.** A re-plan joins at the line. An extension joins where the plan in force was made
-  (`SchedulerState.planBasis`) and carries on everything since, what the line ran and the kept head
+  (`GeneratedScript.plannedFromMillis`) and carries on everything since, what the line ran and the kept head
   (`ScheduleFill.carryOn`). Re-deciding x at every extension restarted a task due every day or two before it was ever
   due (`ScheduleSimulationTest`).
 
@@ -407,7 +407,7 @@ at every rule change. So `q` prices the run's WORK, and the reach is whatever th
   cost a 12-task tree until now; 3 min at 0.5; 27 at 0.9; no limit at 1. A tree whose steps are cheap goes further on
   the same budget: this is how simple rules reach months at a low `q`. Every run reaches at least a day.
 * **An extension restores the reach, it does not spend a budget**: the line moving on by an hour adds an hour at the
-  far end, up to how far the last run reached (`lastRunReachMillis`).
+  far end, up to how far the script in force was found to reach (`GeneratedScript.reachMillis`).
 * **On the real account** (account 3, 141 tasks, $q = 0.25$, 2026-11-30, the steps replayed on a copy): the old run to
   `now + 168 h` had spent 685 s of CPU by 66 h ahead and slowed to ~2.8 s a step, and had not reached 168 h after 30
   min; the new one stops at 60 s with 28 h stored (92 runs), its search having run at 8 of 169 steps. Past those 28 h
@@ -415,8 +415,10 @@ at every rule change. So `q` prices the run's WORK, and the reach is whatever th
 * **It stops at the memory limit** (requirements: *"the most useless information gets deteriorated or removed"*):
   once the plan holds `PLAN_RUN_BUDGET` = 2 000 of its own runs ahead of the line — what one set of rules sent to the
   other devices may carry, about four weeks of 15-minute runs. Past it the calendar shows the instant schedule, and
-  where the rules repeat, the cycle stands for the rest (§ *The rules repeat*). The plan is extended again when the
-  line has eaten into it (`horizonRefillDueMillis`, read against how far the last run reached), about an hour later.
+  where the rules repeat, the cycle stands for the rest (§ *The rules repeat*). The run's last script says when the
+  generator runs again (`nextRunAfterMillis`, requirements: *"When q is lower, … the current generated script will trigger
+  less frequently a new rules generator run"*): `1 h / q` later — 4 h at the default 0.25, 1 h at 1 — at most 12 h, and
+  never past half of what it placed.
 * **Pass 4 pauses when it buys nothing** (`BarrenSearchPause`). After $\lceil 6q/(1-q) \rceil$ steps in a row (at
   least 1: 2 at the default 0.25, 6 at 0.5, 54 at 0.9) whose pass 4 left the score where passes 1–3 put it, the run
   stops granting it time; it probes again after a gap of that many steps, doubling while each probe finds nothing,

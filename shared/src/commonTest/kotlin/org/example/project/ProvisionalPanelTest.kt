@@ -59,11 +59,6 @@ class ProvisionalPanelTest {
         // The front is the end of the contiguous chain of panels covering the line — what the fill materialized.
         val panels = listOf(panel("a", now - hour, now + 2 * hour), panel("b", now + 2 * hour, now + 5 * hour))
         assertEquals(now + 5 * hour, SchedulerDomain.firstFreeMoment(panels, now))
-        // The refill is due once that front falls an hour short of the reach (a week by default).
-        assertEquals(
-            now + 5 * hour - (168 - 1) * hour,
-            SchedulerDomain.horizonRefillDueMillis(panels, now, null, tz),
-        )
     }
 
     @Test

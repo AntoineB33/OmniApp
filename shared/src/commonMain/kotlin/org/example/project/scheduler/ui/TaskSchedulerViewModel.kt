@@ -113,10 +113,6 @@ class TaskSchedulerViewModel(
     private val _schedulerRuns = MutableStateFlow<List<SchedulerRunEntry>>(emptyList())
     val schedulerRuns: StateFlow<List<SchedulerRunEntry>> = _schedulerRuns.asStateFlow()
 
-    /** The generated script of the last plan run (`docs/scheduler/`: what a rules generator produces); null before the first. */
-    private val _generatedScript = MutableStateFlow<org.example.project.scheduler.domain.GeneratedScript?>(null)
-    val generatedScript: StateFlow<org.example.project.scheduler.domain.GeneratedScript?> = _generatedScript.asStateFlow()
-
     /** PRD §5 sync status for an indicator; null when sync is disabled. */
     val syncState: StateFlow<SyncState>? = syncEngine?.state
 
@@ -197,7 +193,6 @@ class TaskSchedulerViewModel(
         // PRD §6/§9: collect the scheduler's own runs. The reducer reduces plan intents on the plan
         // dispatcher as well as on the caller's thread ([dispatch] publishes by compare-and-set), so the
         // sink has to be safe off the main thread — `update` is.
-        SchedulerReducer.publishGeneratedScript = { _generatedScript.value = it }
         SchedulerReducer.recordSchedulerRun = { entry ->
             _schedulerRuns.update { runs -> (runs + entry).takeLast(SchedulerRunEntry.MAX_ENTRIES) }
         }
@@ -545,6 +540,9 @@ class TaskSchedulerViewModel(
             is SchedulerIntent.ExtendSchedule,
             // A step a run found on its snapshot, laid on the live state — derived panels, like the extension it is.
             is SchedulerIntent.PublishPlanStep,
+            // What the script placed laid again around breaks an action moved, and the last script of a run: derived too.
+            is SchedulerIntent.RepairSchedule,
+            is SchedulerIntent.EndPlanRun,
             // Another device's answer to the same rules — derived panels, exactly like a local re-plan.
             is SchedulerIntent.AdoptScheduleRules,
             // Another device's History Units, taken in: they arrived from the server, and never go back to it as an edit.
@@ -875,18 +873,19 @@ class TaskSchedulerViewModel(
         return state.editSession?.takeIf { it.cellId in prepared.cells }?.let { prepared.copy(editSession = it) } ?: prepared
     }
 
-    /** Decodes a pulled remote snapshot, prepares it like a fresh load, swaps it in, and mirrors it locally. */
     /**
-     * How many snapshots pulled from another device have been applied ([applyRemoteSnapshot]) — what lets the engine
-     * tell a change of the rules MADE HERE from one that arrived: the first is answered on this device at once, the
-     * second by the one device the account elects (`docs/invariants/scheduler.md` § *One device plans*).
+     * How many snapshots pulled from another device CHANGED THE RULES here ([applyRemoteSnapshot]) — what lets the
+     * engine tell a change of the rules MADE HERE from one that arrived: the first is answered on this device at once,
+     * the second by the one device the account elects (`docs/invariants/scheduler.md` § *One device plans*). A pull that
+     * changes none is not counted: counted, it made the engine take this device's own next change for an arrived one
+     * (2026-12-22).
      */
     @kotlin.concurrent.Volatile
     var remoteApplies: Long = 0L
         private set
 
+    /** Decodes a pulled remote snapshot, prepares it like a fresh load, swaps it in, and mirrors it locally. */
     private fun applyRemoteSnapshot(snapshot: PersistedSnapshot) {
-        remoteApplies++
         val decoded =
             (SchedulerStateCodec.decodeSnapshot(snapshot) ?: return)
                 // The account's rows carry no history: it syncs unit by unit, so this device's own stays as it is.
@@ -899,8 +898,12 @@ class TaskSchedulerViewModel(
         val pulled = prepareLoadedState(decoded.withLocalViewStateFrom(local))
         // A reconcile already on its way when the user began typing: the edit session is this device's, and it goes on.
         val prepared =
-            local.editSession?.takeIf { it.cellId in pulled.cells }?.let { pulled.copy(editSession = it) }
-                ?: pulled.copy(editSession = null)
+            (local.editSession?.takeIf { it.cellId in pulled.cells }?.let { pulled.copy(editSession = it) }
+                ?: pulled.copy(editSession = null))
+                // The wire carries no generated script and nothing one placed: this device's own stays with the rules it
+                // was found for.
+                .let { SchedulerDomain.withScriptOf(it, local) }
+        if (SchedulerDomain.schedulingSignature(prepared) != SchedulerDomain.schedulingSignature(local)) remoteApplies++
         _state.value = prepared
         store?.save(SchedulerStateCodec.encodeSnapshot(prepared))
         // Local state now equals the remote we just pulled — reset the sync baseline so the next tick-only

@@ -226,6 +226,13 @@ class Simulation(
     var generatorOff = false
     private var requests = 0
 
+    /**
+     * The "the chip is on K" instructions that asked for a run at [askedAt]: answered there and then. Where the run's
+     * script is there at once, it says the same, and the chip has not moved: it would ask again for ever.
+     */
+    private val askedOn = HashSet<String>()
+    private var askedAt: Rational? = null
+
     init {
         require(Pos(modes.start) == Pos(chip.position(Rational.ZERO))) { "modes start where the chip starts" }
     }
@@ -683,6 +690,7 @@ class Simulation(
                 var rising = now && key !in sc.trueEvents
                 if (now) sc.trueEvents.add(key) else sc.trueEvents.remove(key)
                 if (ev.trigger is TransitionCount) rising = now && key !in sc.fired else if (ev.trigger is Edited || ev.trigger is ChipOn || ev.trigger is ChipThrough || ev.trigger is ChipBefore) rising = now
+                if (rising && ev.trigger is ChipOn && askedAt == t && key in askedOn) rising = false
                 if (!rising) continue
                 sc.fired.add(key)
                 if (ev.trigger is Edited) edited = false // this edit is answered
@@ -701,11 +709,18 @@ class Simulation(
                             val hidden = sc.constraints.filter { !it.explicit }
                             edit(t, constraintOps(rules, state, Pos(c), hidden), Owner.GEN, "script")
                         }
-                        is RerunAction -> rerun = when {
-                            a.first -> "start"
-                            ev.trigger is Edited -> "user edit"
-                            ev.trigger is Uncovered -> "uncovered"
-                            else -> "script"
+                        is RerunAction -> {
+                            if (ev.trigger is ChipOn) {
+                                if (askedAt != t) askedOn.clear()
+                                askedAt = t
+                                askedOn.add(key)
+                            }
+                            rerun = when {
+                                a.first -> "start"
+                                ev.trigger is Edited -> "user edit"
+                                ev.trigger is Uncovered -> "uncovered"
+                                else -> "script"
+                            }
                         }
                         is ShowLine -> shown++
                         is ChangeAction -> {

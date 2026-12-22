@@ -8,7 +8,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.TimeZone
@@ -16,12 +21,15 @@ import org.example.project.scheduler.domain.BankedBreak
 import org.example.project.scheduler.domain.BreakMachine
 import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.FrozenScreenBreaks
+import org.example.project.scheduler.domain.GeneratedScript
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.engine.SchedulerEngine
 import org.example.project.scheduler.platform.DeviceKind
 import org.example.project.scheduler.model.SleepSchedule
 import org.example.project.scheduler.persistence.FrozenScreenBreakStore
 import org.example.project.scheduler.state.NotificationTitles
+import org.example.project.scheduler.state.SchedulerIntent
+import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 import org.example.project.scheduler.sync.NextBreakState
 import org.example.project.scheduler.sync.PauseCueGateway
@@ -64,11 +72,12 @@ class UserActionInTheEngineTest {
     }
 
     /** An engine started at [T0], the three breaks all ended [agoMillis] before. */
-    private fun TestScope.harness(agoMillis: Long, lastActionBetween: ((Long, Long) -> Long?)? = null): Harness {
+    private fun TestScope.harness(agoMillis: Long, taskTitle: String? = null, lastActionBetween: ((Long, Long) -> Long?)? = null): Harness {
         val scheduler = testScheduler
+        val empty = SchedulerState.empty().copy(sleep = SleepSchedule(sleepDurationMinutes = 0), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
         val vm =
             TaskSchedulerViewModel(
-                initial = SchedulerState.empty().copy(sleep = SleepSchedule(sleepDurationMinutes = 0), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS),
+                initial = if (taskTitle == null) empty else SchedulerReducer.reduce(empty, SchedulerIntent.SetCellTitle(empty.lists[empty.rootListId]!!.cellIds[0], taskTitle)),
                 store = null, saveDispatcher = Dispatchers.Default,
             )
         val gateway = Gateway()
@@ -131,6 +140,37 @@ class UserActionInTheEngineTest {
         assertEquals(emptyList(), h.said(NotificationTitles.SCREEN_BREAK_OVER), "cut at 10 s, it is not over at 20 s")
         goTo(35 * SEC)
         assertEquals(listOf(T0 + 30 * SEC), h.said(NotificationTitles.SCREEN_BREAK_OVER).map { it.timeMillis - it.timeMillis % SEC })
+    }
+
+    /**
+     * *"As soon as $i_c$ has a schedule that … doesn't satisfy docs\scheduler\, the instantaneous scheduler starts"*: the
+     * break the action moved right is where the plan had its tasks. So it repairs the plan at the action, and at most once a
+     * minute while the user goes on.
+     */
+    @Test
+    fun an_action_in_a_break_has_the_plan_repaired_at_once_and_once_a_minute_at_most() = runTest {
+        val h = harness(agoMillis = 58 * MIN, taskTitle = "A")
+        goTo(3 * MIN - 1)
+        fun runs() = SchedulerDomain.planInForce(h.vm.state.value, T0 + testScheduler.currentTime).map { it.startMillis - T0 to it.endMillis - T0 }
+        assertEquals(7 * MIN, runs().first().first, "the plan has its hole where the break falls, 2 to 7 min: ${runs().take(3)}")
+        val scripts = ArrayList<GeneratedScript>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { h.vm.state.map { it.script }.distinctUntilChanged().drop(1).collect { scripts += it } }
+        goTo(3 * MIN)
+        h.engine.userAction()
+        testScheduler.advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(8 * MIN, runs().first().first.let { it - it % SEC }, "the hole is where the break is now, 3 to 8 min: ${runs().take(3)}")
+        assertTrue(scripts.any { it.by == GeneratedScript.By.Instantaneous }, "by the instantaneous scheduler's script: ${scripts.map { it.by }}")
+        // Two minutes more of it, an action every ten seconds.
+        for (k in 1..12) {
+            goTo(3 * MIN + k * 10 * SEC)
+            h.engine.userAction()
+            runCurrent()
+        }
+        goTo(7 * MIN)
+        val repairs = scripts.count { it.by == GeneratedScript.By.Instantaneous }
+        assertTrue(repairs in 2..4, "$repairs repairs for thirteen actions in two minutes")
+        assertEquals(10 * MIN, runs().first().first.let { it - it % SEC }, "the last one answered the last action: ${runs().take(3)}")
     }
 
     @Test

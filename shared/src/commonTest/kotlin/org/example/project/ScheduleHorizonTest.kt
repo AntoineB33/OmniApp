@@ -132,24 +132,6 @@ class ScheduleHorizonTest {
         assertTrue(SchedulerDomain.firstFreeMoment(filled, NOW) >= NOW + 10 * MINUTE, "ten minutes are covered")
     }
 
-    // ----- the rolling refill agrees with it -------------------------------------------------------
-
-    @Test
-    fun a_fill_to_the_goal_is_extended_once_an_hour_not_every_tick() {
-        // The anti-spin obligation of HorizonRefillRuleTest: a schedule reaching $t_goal$ is complete for an hour of
-        // the line — otherwise the engine would refill forever. The calendar's scroll asks for nothing either way.
-        val (s, _) = stateWithOneTask()
-        val margin = SchedulerDomain.HORIZON_REFILL_MARGIN_MILLIS
-        val filled = SchedulerDomain.fillSchedule(s, NOW, horizonMillis = SchedulerDomain.scheduleHorizonEndMillis(NOW, null, UTC), frozenBreaks = anchoredRecord(NOW))
-        val coverage = SchedulerDomain.firstFreeMoment(filled, NOW)
-        assertTrue(coverage >= NOW + WEEK, "the fill reaches the goal")
-        for (displayed in listOf(null, NOW + DAY, NOW + 40 * DAY)) {
-            val due = SchedulerDomain.horizonRefillDueMillis(filled, NOW, displayed, UTC)
-            assertEquals(coverage - WEEK + margin, due)
-            assertTrue(due > NOW, "not due right after")
-        }
-    }
-
     @Test
     fun the_look_away_grid_is_unchanged_by_the_shorter_horizon() {
         // Bounding the projection must not move any occurrence — the same breaks land at the same instants,

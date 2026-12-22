@@ -2291,28 +2291,25 @@ object SchedulerDomain {
         panel.auto && panel.endEpochMillis > definitiveFrontMillis
 
     /**
-     * PRD §9 calculation event #1 (the line moving on): how far the plan may fall short of `now + 168 h` before it is
-     * extended (1 hour) — so the rolling goal is met by one extension per hour of the line, not one per tick. Without
-     * the slack the plan would be short again the instant its fill finished and re-fire forever — the self-retriggering
-     * shape that kept the release app's window from ever presenting (2026-07-28).
+     * `docs/scheduler/scheduler_requirements.md`: *"When q is lower, then … the current generated script will trigger less
+     * frequently a new rules generator run"* — **how long after a script was published it asks for the next run**, where
+     * nothing else asks for one before: `1 h / q` (1 h at 1, 4 h at the default 0.25), at most
+     * [RUN_AGAIN_AT_MOST_MILLIS] and never past the middle of the [coveredMillis] the script places, so what it placed
+     * is not used up when the next one comes. Never 0: a script that placed nothing asks again later, not at once — a
+     * trigger already true when its own run ends re-fires forever, which once kept the app's window from ever showing
+     * (2026-07-28).
      */
-    const val HORIZON_REFILL_MARGIN_MILLIS: Long = 60L * 60 * 1000
+    fun nextRunAfterMillis(coveredMillis: Long, q: Double): Long {
+        val share = if (q.isNaN()) 0.0 else q.coerceIn(0.0, 1.0)
+        val asked = minOf((RUN_AGAIN_SCALE_MILLIS / maxOf(share, 1e-9)).toLong(), RUN_AGAIN_AT_MOST_MILLIS)
+        return minOf(asked, coveredMillis / 2).coerceAtLeast(FIRST_DEFINITIVE_MILLIS)
+    }
 
-    /**
-     * PRD §9 calculation event #1 (rolling horizon): the instant the plan materialized in [panels] stops covering
-     * $t_{goal}$ ([scheduleGoalEndMillis], `now + 168 h`) by more than [HORIZON_REFILL_MARGIN_MILLIS] — the engine
-     * extends it once `now` reaches this instant. A value at or before [nowMillis] means "due now". Coverage is
-     * [firstFreeMoment], the end of the contiguous chain of panels covering `now`. [reachMillis] is how far a run goes
-     * past the line (a test's engine bounds it). [displayedEndMillis] and [timeZone] are kept for the callers' shape.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    fun horizonRefillDueMillis(
-        panels: List<TaskPanel>,
-        nowMillis: Long,
-        displayedEndMillis: Long?,
-        timeZone: TimeZone = TimeZone.currentSystemDefault(),
-        reachMillis: Long = SCHEDULE_HORIZON_MILLIS,
-    ): Long = firstFreeMoment(panels, nowMillis) - (reachMillis - minOf(HORIZON_REFILL_MARGIN_MILLIS, reachMillis / 2))
+    /** [nextRunAfterMillis] at `q = 1`. */
+    const val RUN_AGAIN_SCALE_MILLIS: Long = 60L * 60 * 1000
+
+    /** The longest a script waits before asking for the next run, whatever `q` is: half of the day every run places. */
+    const val RUN_AGAIN_AT_MOST_MILLIS: Long = 12L * 60 * 60 * 1000
 
     /**
      * PRD §15: shortest account-wide pause worth drawing as an "Inactivity" band (90 s). Below this a
@@ -5957,15 +5954,15 @@ object SchedulerDomain {
      * **The set of rules [state] holds, as a run of the scheduler engine** — for a launch that keeps the persisted plan
      * ([planHoldsAtLaunch]) and so runs nothing: the rules in force were found before the restart, and the runs are
      * kept in memory, so the session would otherwise list none of them until the next extension. Dated when the plan
-     * was made ([SchedulerState.planBasis]); the rules are read at [nowMillis] in [tpMode], as any run's are. Null when
+     * was made ([SchedulerState.script]); the rules are read at [nowMillis] in [tpMode], as any run's are. Null when
      * the state holds no plan.
      */
     fun planInForceRun(state: SchedulerState, nowMillis: Long, tpMode: Int): org.example.project.scheduler.state.SchedulerRunEntry? {
-        val basis = state.planBasis ?: return null
+        val script = state.script.takeUnless { it.isInitial } ?: return null
         val planned = state.panels.filter { it.auto && !it.chore }
         if (planned.isEmpty()) return null
         return org.example.project.scheduler.state.SchedulerRunEntry(
-            timeMillis = basis.madeAtMillis,
+            timeMillis = script.plannedFromMillis,
             kind = org.example.project.scheduler.state.SchedulerRunEntry.Kind.KeptAtLaunch,
             horizonMillis = planned.maxOf { it.endEpochMillis },
             panelCount = state.panels.size,
@@ -6579,11 +6576,11 @@ object SchedulerDomain {
                     ruleStates = timeline,
                     unrollOnly = unrollOnly,
                     // The result without the past is joined at the line when the plan is MADE; an extension (a kept head)
-                    // joins where the plan in force was made ([SchedulerState.planBasis]) and carries on everything since —
+                    // joins where the plan in force was made ([GeneratedScript.plannedFromMillis]) and carries on everything since —
                     // what the line ran and the head — so x is decided once per plan, not again at every extension (which
                     // reset a task due every day or two before it was ever due, `ScheduleSimulationTest` 2026-12-19).
                     nowMillis = if (keepExistingUntilMillis == null) nowMillis
-                    else state.planBasis?.madeAtMillis?.takeIf { it in scoreFrom..nowMillis } ?: nowMillis,
+                    else state.script.plannedFromMillis.takeIf { !state.script.isInitial && it in scoreFrom..nowMillis } ?: nowMillis,
                     minimumWeight = state.minimumTimeWeight,
                     // `goals: MinimumTimes ≫ PresenceRatios` and its like: criterion 2's tier.
                     minimumTierOffset = UserGoals.minimumTierOffset(state),
@@ -6726,7 +6723,7 @@ object SchedulerDomain {
      * of `now` through them, every stretch being placed under the rule state in force there (`ScheduleFill.run`), so
      * time passing never re-plans.
      *
-     * **It is PERSISTED** ([SchedulerState.planBasis]) and compared across launches ([planHoldsAtLaunch]), so it
+     * **It is PERSISTED** ([GeneratedScript.signature]) and compared across launches ([planHoldsAtLaunch]), so it
      * must hash only values whose hash is the same in every process: strings, numbers, booleans and collections
      * or data classes of them. An enum's hash is its identity and differs per run — hashing one here would make
      * every launch read as a rule change, which is the re-plan of unchanged rules this exists to prevent.
@@ -6774,18 +6771,31 @@ object SchedulerDomain {
 
     /**
      * `docs/invariants/scheduler.md` § *When the plan is recomputed*: **a restart is not a rule change.** True when
-     * the plan [state] was loaded with was made for the rules [state] holds now ([SchedulerState.planBasis]), so the
-     * launch keeps it and only extends it; false when no plan was made, when the rules moved after the last re-plan
-     * (an edit the app closed inside the debounce of, a rule an older build or a pull changed). A task-tree
-     * transition the line crossed while the app was closed is no reason: the plan was made under the rule state in
-     * force at every instant of it (`ScheduleFill.run`), so it holds. A plan a flip LAID ([org.example.project.scheduler.state.PlanBasis.bigRunOwed]) is
-     * not kept either: the big scheduler still owes it a run, and the wait the flip armed did not outlive the process.
+     * the generated script [state] was loaded with was found for the rules [state] holds now
+     * ([GeneratedScript.signature]), so the launch keeps it, and what it placed, and runs the generator again when it
+     * asks for it; false when none was published, when the rules moved after the last one (an edit the app closed
+     * inside the debounce of, a rule an older build or a pull changed). A task-tree transition the line crossed while
+     * the app was closed is no reason: the plan was made under the rule state in force at every instant of it
+     * (`ScheduleFill.run`), so it holds.
      */
-    @Suppress("UNUSED_PARAMETER")
-    fun planHoldsAtLaunch(state: SchedulerState, nowMillis: Long): Boolean {
-        val basis = state.planBasis ?: return false
-        if (basis.bigRunOwed) return false
-        return basis.signature == schedulingSignature(state)
+    fun planHoldsAtLaunch(state: SchedulerState): Boolean =
+        state.script.signature?.let { it == schedulingSignature(state) } ?: false
+
+    /**
+     * [state] — another device's, received — with [local]'s generated script and what it placed, where the rules are the
+     * ones it was found for (`docs/scheduler/scheduler_requirements.md`: *"The generated script is changed only when the
+     * generator finds a new one or the user edits it"*). Where they are not, [state] as it is: nothing of a plan made for
+     * other rules is kept ahead of the line, and its script asks for a run at once.
+     */
+    fun withScriptOf(state: SchedulerState, local: SchedulerState): SchedulerState {
+        if (local.script.isInitial || local.script.signature != schedulingSignature(state)) return state
+        val received = state.panels.mapTo(HashSet()) { it.id }
+        return state.copy(
+            panels = state.panels + local.panels.filter { isRegeneratedPanel(it) && it.id !in received },
+            scheduleCycle = local.scheduleCycle,
+            plannedIdle = local.plannedIdle,
+            script = local.script,
+        )
     }
 
     /**
