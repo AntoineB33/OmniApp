@@ -1072,6 +1072,10 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
 
 ### The right-click menu
 
+- **"remove every past task"** (user 2026-12-22; `SchedulerIntent.RemovePastTasks`, `RemovePastTasksTest`): every record of
+  work and every task block behind the line, the work hidden under a period included, in one calendar unit (one Ctrl+Z).
+  Nights, periods, breaks and reminders stay; a repeating block keeps its occurrences ahead. A merge keeps the removal
+  (`SnapshotMerge.mergeRecords`).
 - **"add…" AND "edit…" SHOW THEIR SEARCH WINDOW WHEN HOVERED** (user rule 2026-11-21: *"Right-clicking in the calendar
   must open a search window with options such like 'add' or 'edit'. Those two options open when hovered over windows to
   precise what to add or edit."*; `CalendarMenuSearch`, `HoverPopupRow`, `MenuHoverPopupTest`). The menu is a Search

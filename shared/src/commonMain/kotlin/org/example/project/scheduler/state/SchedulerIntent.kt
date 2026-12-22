@@ -1742,6 +1742,12 @@ sealed interface SchedulerIntent {
     ) : SchedulerIntent
 
     /**
+     * User 2026-12-22 (*"Remove every task in the past"*): all the work recorded before [nowMillis] and every task's block
+     * that ended by then leave, in one unit. The nights, periods, breaks and reminders stay.
+     */
+    data class RemovePastTasks(val nowMillis: Long) : SchedulerIntent
+
+    /**
      * PRD §8 (uniform blocks): convert an auto task-record period into a user-authored panel. Removes
      * the `[recordStartEpochMillis, recordEndEpochMillis]` range from [recordTaskId]'s record and adds
      * a panel with the given task/title/bounds and [pinned] state.

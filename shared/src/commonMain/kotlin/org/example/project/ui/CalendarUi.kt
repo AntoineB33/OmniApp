@@ -7700,6 +7700,7 @@ private fun DayColumn(
         // selector, the display and the locks, each shown hovered as the actions section drew it ([CalendarMenuPart]).
         // Only where `App` draws this calendar as a Search window's element: elsewhere there is no view to set.
         val calendarElement = LocalCalendarElement.current
+        val removePastTasks = LocalRemovePastTasks.current
         fun viewEntries(): List<MenuAction> =
             if (calendarElement == null) emptyList()
             else CALENDAR_MENU_VIEW_PARTS.map { (label, part) -> MenuAction(label, hoverPopup = { CalendarMenuPart(calendarElement, part) }) {} }
@@ -7738,6 +7739,8 @@ private fun DayColumn(
                     add(addEntry(millisAt(anchor.y)))
                     // The calendar's own view, after what acts on what is drawn — never inside a "restrictive period" chooser.
                     if (branch.isEmpty()) addAll(viewEntries())
+                    // User 2026-12-22: "Remove every task in the past" — one unit, one Ctrl+Z.
+                    if (branch.isEmpty() && removePastTasks != null) add(MenuAction("remove every past task") { removePastTasks() })
                 }
             }
         val restored = anchor != null && anchor == restoredAnchor

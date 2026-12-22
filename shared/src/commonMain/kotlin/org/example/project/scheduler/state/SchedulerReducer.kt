@@ -871,6 +871,7 @@ object SchedulerReducer {
             is SchedulerIntent.ReplaceTaskPanels -> reduceReplaceTaskPanels(state, intent)
             is SchedulerIntent.DragBlock -> reduceDragBlock(state, intent)
             is SchedulerIntent.RemoveRecordPeriod -> reduceRemoveRecordPeriod(state, intent)
+            is SchedulerIntent.RemovePastTasks -> reduceRemovePastTasks(state, intent.nowMillis)
             is SchedulerIntent.FocusWindow -> reduceFocusWindow(state, intent.window, intent.instance)
             is SchedulerIntent.MadeIn -> reduceMadeIn(state, intent)
             is SchedulerIntent.SetCalendarFocus ->
@@ -4720,6 +4721,47 @@ object SchedulerReducer {
                 committed = updated,
             ),
         )
+    }
+
+    /** [SchedulerIntent.RemovePastTasks]. The work hidden under a period goes too, or it would come back with the period's removal. */
+    private fun reduceRemovePastTasks(state: SchedulerState, nowMillis: Long): SchedulerState {
+        fun past(panel: TaskPanel) =
+            panel.taskId != null && !panel.chore && !panel.isRestrictivePeriod && !panel.conductedBreak && panel.endEpochMillis <= nowMillis
+        val before = HashMap<TaskId, List<TaskTimeRange>>()
+        val after = HashMap<TaskId, List<TaskTimeRange>>()
+        for (task in state.tasks.values) {
+            if (task.record.none { it.startEpochMillis < nowMillis }) continue
+            before[task.id] = task.record
+            after[task.id] = task.record.mapNotNull { if (it.endEpochMillis <= nowMillis) null else TaskTimeRange(maxOf(it.startEpochMillis, nowMillis), it.endEpochMillis) }
+        }
+        // A repeating block keeps its pattern ahead: its occurrences behind the line leave it, the first by moving to the next one.
+        val panels =
+            state.panels.mapNotNull { panel ->
+                val rule = panel.repeat
+                when {
+                    !past(panel) -> panel
+                    rule == null -> null
+                    else -> {
+                        val tz = TimeZone.currentSystemDefault()
+                        val stepMillis = rule.everyDays * 24L * 60 * 60_000
+                        val next = PanelRepeats.occurrences(panel, nowMillis, nowMillis + 2 * stepMillis + 24L * 60 * 60_000, tz).firstOrNull()
+                        val k = next?.let { PanelRepeats.indexOf(it.id) }
+                        if (next == null || k == null) null
+                        else panel.copy(
+                            startEpochMillis = next.startEpochMillis, endEpochMillis = next.endEpochMillis,
+                            repeat = rule.copy(skipped = rule.skipped.filter { it > k }.map { it - k }.toSet()),
+                        )
+                    }
+                }
+            }
+        val hidden = state.hiddenPanels.filterNot { past(it.panel) }
+        if (before.isEmpty() && panels == state.panels && hidden.size == state.hiddenPanels.size) return state
+        val delta =
+            PanelDelta(
+                state.panels, panels, "Remove every past task", RecordChanges.of(before, after),
+                EntryChanges.ofList(state.hiddenPanels, hidden) { it.id },
+            )
+        return refilledAfterRecordChange(commitDelta(state, delta, HistoryCategory.Calendar))
     }
 
     /**

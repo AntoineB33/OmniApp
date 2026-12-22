@@ -8,6 +8,14 @@ Newest first within each section.
 
 ---
 
+### "Remove every past task" in the calendar's right-click menu — 2026-12-22
+
+The user never did the work the app recorded, and nothing removed it but one block at a time. One entry takes every
+record of work and past task block out of the account, in one undoable unit (`SchedulerIntent.RemovePastTasks`).
+`RemovePastTasksTest`.
+
+No deploy of Supabase; the client apps need a rebuild.
+
 ### Blocks share the width by percentage; user actions are the account's — 2026-12-22
 
 `docs/scheduler/calendar_requirements.md` § *width sharing* and § *User actions on devices*, and the percentages of

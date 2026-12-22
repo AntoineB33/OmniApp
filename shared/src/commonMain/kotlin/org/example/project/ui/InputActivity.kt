@@ -57,6 +57,9 @@ class ShownActions(
 /** The user actions the calendar draws; null in a preview. */
 val LocalAccountActions = staticCompositionLocalOf<ShownActions?> { null }
 
+/** The calendar menu's "remove every past task"; null where nothing can be written (a preview). */
+val LocalRemovePastTasks = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 /**
  * **The seconds with an action, one bit each, by UTC day** — what [InputActivity] is stored as: a day is
  * [SECONDS_PER_DAY] bits, 10 800 bytes, whatever was done in it, so a year of use is a few megabytes and a second is

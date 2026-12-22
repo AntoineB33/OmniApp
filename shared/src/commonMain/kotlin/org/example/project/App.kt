@@ -5594,6 +5594,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         CompositionLocalProvider(
                             org.example.project.ui.LocalCalendarNotifications provides notificationsView,
                             org.example.project.ui.LocalAccountActions provides shownActions,
+                            org.example.project.ui.LocalRemovePastTasks provides { vm.dispatch(SchedulerIntent.RemovePastTasks(clock.nowMillis())) },
                         ) {
                             when (part) {
                                 org.example.project.ui.CalendarPart.Grid -> {
