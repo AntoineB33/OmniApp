@@ -8,6 +8,15 @@ Newest first within each section.
 
 ---
 
+### The left-side menu and the system tray: not resized by their sides, rows alone — 2026-12-22
+
+*window_row.md* § *Characteristics of some windows*, rewritten by the user the same day: the left-side menu and the system
+tray have no header, no sections, no option to show them, and are *"not resizable from draging the sides"*. The menu's right edge,
+draggable since the entry below (never deployed), no longer is. The tray's background right-click menu offered to show a
+header and the sections, and brought back what had been shown: no longer. `GeneralMdOnTheAppTest`.
+
+No deploy of Supabase; the client apps need a rebuild.
+
 ### docs/general checked again: priorities shared on arrival, refused edits on their row, the left-side menu's width — 2026-12-22
 
 **The user:** *"Make sure docs\general is satisfied."* Three gaps found and closed.

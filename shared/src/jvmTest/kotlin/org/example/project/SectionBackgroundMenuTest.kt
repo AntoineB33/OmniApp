@@ -171,7 +171,7 @@ class SectionBackgroundMenuTest {
     /** docs/general/window_row.md: the left-side menu *"has no header, no sections"*, whatever an older build kept. */
     @Test
     fun the_left_side_menu_never_shows_a_header_or_a_section() {
-        val kept = org.example.project.ui.leftMenuParts(SearchSplits(searchRemoved = true, barRemoved = true))
+        val kept = org.example.project.ui.rowsAloneParts(SearchSplits(searchRemoved = true, barRemoved = true))
         assertTrue(kept.headerRemoved && kept.actionsRemoved && kept.addedRemoved && kept.sectionHeadsRemoved == true)
         assertTrue(!kept.searchRemoved && kept.barRemoved, "its rows stay; its bar is the user's")
     }

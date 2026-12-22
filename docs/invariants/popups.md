@@ -200,7 +200,7 @@ means.
     must appear below the search bar"*; `pageSelectorAnswers`): the first of the list, under the bar, kept by the bar
     while what it holds names a page — still the one item that is not the user's (never removed, renamed or moved).
     **It has no header and no sections, and its background menu no option to show them** (docs/general/window_row.md, user
-    2026-12-22; `leftMenuParts`, whatever an older build kept): "Reset", its search bar, its search configuration
+    2026-12-22; `rowsAloneParts`, whatever an older build kept): "Reset", its search bar, its search configuration
     (`ContextDomain.LEFT_MENU`), on its margin as on its background. **Its id is a row of its own** (found 2026-11-14: it was `LateralMenu`, the row the
     Task Scheduler page's items are kept on, and each wrote over the other). The parts it shows are kept across a
     restart (`SearchPartsStore`, with the windows' sections), as each actions section's are (`<window>/actions`).
@@ -294,10 +294,9 @@ means.
 
 ### The lateral menu
 
-- **It is resizable by its right edge** (`docs/general/window_row.md`: *"Every window is resizable and movable"*; `LeftMenuWidth`,
-  `LeftMenuResizeEdge`): 188 dp until dragged, never under 120 dp nor over half of the app, kept on this device in its
-  placement row (`LATERAL_MENU_ID`, `width`; 0 = never dragged). Read at layout, so a drag recomposes nothing.
-  `GeneralMdOnTheAppTest`.
+- **Neither it nor the system tray is resized by dragging a side** (`docs/general/window_row.md` § *Characteristics of some
+  windows*, 2026-12-22; `LEFT_MENU_WIDTH`, `WINDOW_TRAY_HEIGHT`), and both are rows alone: no header, no sections, no option
+  to show them (`rowsAloneParts`; the tray by `SearchOptions.rowsAlone`). `GeneralMdOnTheAppTest`.
 - **The whole lateral menu is the user's, except the page button** (user rule 2026-10-08; `ui/CustomMenuButtons.kt`,
   `LateralMenu`, `CustomMenuButtonsTest`). Under the page button there is ONE list of items (`CustomMenuButton`), and
   an item is a **window's button** (☆, as before) or a **control of the app** (`CustomMenuButton.control`, a

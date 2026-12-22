@@ -260,6 +260,15 @@ class GeneralMdOnTheAppTest {
         val distinct = problems.distinct()
         assertTrue(distinct.isEmpty(), "${distinct.size} breaks of docs/general/window_row.md:\n" + distinct.joinToString("\n"))
     }
+    private fun ImageComposeScene.secondaryPress(at: Offset) {
+        val t = clock / 1_000_000L
+        onEdt {
+            sendPointerEvent(PointerEventType.Move, at, timeMillis = t)
+            sendPointerEvent(PointerEventType.Press, at, timeMillis = t + 1, buttons = PointerButtons(isSecondaryPressed = true), button = PointerButton.Secondary)
+            sendPointerEvent(PointerEventType.Release, at, timeMillis = t + 40, button = PointerButton.Secondary)
+        }
+    }
+
     private fun ImageComposeScene.drag(from: Offset, by: Offset) {
         var t = clock / 1_000_000L
         onEdt {
@@ -305,18 +314,6 @@ class GeneralMdOnTheAppTest {
             val show = assertNotNull(textAt("»"), "the button stays to show it again")
             scene.press(show.center); scene.settle()
             assertNotNull(menu(), "shown again by its button")
-            // "Every window is resizable": its right edge dragged, its button going with it.
-            val edge = assertNotNull(
-                scene.nodes().firstOrNull { it.second.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("resize the left-side menu") == true },
-                "its right edge",
-            ).second.boundsInWindow
-            scene.drag(Offset(edge.center.x, 700f), Offset(120f, 0f)); scene.settle()
-            val wider = assertNotNull(menu(), "still there")
-            assertTrue(wider.right - shown.right in 80f..121f, "resized by its right edge: $shown then $wider")
-            val edgeMoved = assertNotNull(textAt("«"), "its button").left - hide.left
-            assertTrue(kotlin.math.abs(edgeMoved - (wider.right - shown.right)) < 2f, "its button on its edge")
-            scene.drag(Offset(edge.center.x + edgeMoved, 700f), Offset(-600f, 0f)); scene.settle()
-            assertTrue(assertNotNull(menu(), "never dragged away").width > 80f)
 
             // The same row id in two windows at once: a menu entry opening a window, clicked twice (a NEW window each).
             val entries = scene.nodes().filter { (l, n) -> l == 0 && n.boundsInWindow.left < 60f && n.text() != null && n.boundsInWindow.top > 40f }
@@ -347,7 +344,27 @@ class GeneralMdOnTheAppTest {
                     "the tray's \"${t.text()}\" in a row of a window")
             }
 
-            // Every window is movable (by its head) and resizable (by its edge).
+            // The left-side menu and the tray: not resized by their sides, no option to show a header or sections.
+            val menuAt = assertNotNull(menu(), "the menu")
+            scene.drag(Offset(188f, 700f), Offset(120f, 0f)); scene.settle()
+            assertTrue(menu() == menuAt, "the menu is not resized by its side: $menuAt then ${menu()}")
+            fun trayWindow() = assertNotNull(
+                scene.nodes().map { it.second }.filter { n -> n.config.contains(GeneralMdMarks.SearchWindow) && n.boundsInWindow.top > height - 70f }.maxByOrNull { it.boundsInWindow.width },
+                "the tray's window",
+            ).boundsInWindow
+            val trayAt = trayWindow()
+            scene.drag(Offset(700f, trayAt.top), Offset(0f, -100f)); scene.settle()
+            assertTrue(trayWindow() == trayAt, "the tray is not resized by its side")
+            for ((what, at) in listOf("menu" to Offset(1f, 700f), "tray" to Offset(trayAt.left + 2f, trayAt.bottom - 2f))) {
+                scene.secondaryPress(at); scene.settle()
+                val entries = scene.nodes().filter { it.first > 0 }.mapNotNull { it.second.text() }
+                assertTrue(entries.any { it.endsWith("the search bar") }, "the background menu of the $what: $entries")
+                assertTrue(entries.none { e -> listOf("the header", "the search", "the actions", "the added elements", "the section headers").any { e == "Show $it" || e == "Hide $it" } },
+                    "the $what shows no header nor sections: $entries")
+                scene.closeTo(1)
+            }
+
+            // Every other window is movable (by its head) and resizable (by its edge).
             val frame = scene.frames().last()
             val was = frame.boundsInWindow
             val head = assertNotNull(scene.nodes().map { it.second }.firstOrNull { n -> n.config.contains(GeneralMdMarks.Head) && ancestorsOf(n).any { it.id == frame.id } }, "the window's head")

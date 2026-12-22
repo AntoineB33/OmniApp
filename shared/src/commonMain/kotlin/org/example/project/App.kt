@@ -693,7 +693,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // Lateral-menu collapse: when true the whole menu (the page-nav dropdown and all) is not rendered — it
         // has slid fully off to the left; only the bookmark toggle remains, at the far-left edge, to pull it back.
         var menuCollapsed by remember { mutableStateOf(leftView.menuCollapsed) }
-        val leftMenuWidth = remember { org.example.project.ui.LeftMenuWidth(placements[org.example.project.ui.LATERAL_MENU_ID]?.width ?: 0f) }
         // User rule 2026-10-18: **the windows set global** — drawn on every feature page, their tabs in the window bar of
         // every page — by frame id, in the order they were set so. Local-only, on a row of its own; one that came back
         // closed after a restart is none. A global window stays composed across a change of page, so its tab keeps its
@@ -5117,7 +5116,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     org.example.project.ui.LocalArrowRoot provides org.example.project.ui.LATERAL_MENU_ID,
                 ) {
                 LateralMenu(
-                    widthPx = { leftMenuWidth.of(this) },
                     // Read inside the menu's scope: a new builder recomposes the menu alone.
                     search = { request, searchModifier -> menuSearch.value?.invoke(request, searchModifier) },
                     config = menuSearchConfig,
@@ -6534,21 +6532,12 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             // at the far-left edge, now pointing » to pull it back.
             // At the CEILING and shorter than a window head: all it can stand over is a head at the top of the
             // content area, whose title moves out from under it (LocalHeadObstacle, published here).
-            if (!menuCollapsed) {
-                val container = androidx.compose.ui.platform.LocalWindowInfo.current
-                org.example.project.ui.LeftMenuResizeEdge(
-                    width = leftMenuWidth,
-                    appWidthPx = { container.containerSize.width.toFloat() },
-                    onSettled = { updatePlacementById(org.example.project.ui.LATERAL_MENU_ID) { it.copy(width = leftMenuWidth.draggedPx) } },
-                    modifier = Modifier.align(Alignment.TopStart).zIndex(129f),
-                )
-            }
             IconMenuButton(
                 label = if (menuCollapsed) "»" else "«",
                 onClick = { menuCollapsed = !menuCollapsed },
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .offset { androidx.compose.ui.unit.IntOffset(if (menuCollapsed) 0 else leftMenuWidth.of(this), 0) }
+                    .offset(x = if (menuCollapsed) 0.dp else org.example.project.ui.LEFT_MENU_WIDTH, y = 0.dp)
                     .zIndex(130f)
                     .onGloballyPositioned { menuToggleBounds.value = it.boundsInRoot() },
             )

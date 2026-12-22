@@ -128,8 +128,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -1968,8 +1966,6 @@ fun LateralMenu(
      * committed. Null where the app gives none (a test): a Search window over nothing.
      */
     search: (@Composable (EmbeddedSearchRequest, Modifier) -> Unit)? = null,
-    /** How wide it is, in pixels: the user's, dragged by its right edge ([LeftMenuWidth]). Read as it is laid out. */
-    widthPx: androidx.compose.ui.unit.Density.() -> Int = { LEFT_MENU_WIDTH.roundToPx() },
 ) {
     // docs/general/window_row.md § *Right-click menus*: one menu, on its margin as on its background ([WindowMenu]).
     val menu = remember { WindowMenu() }
@@ -1977,11 +1973,7 @@ fun LateralMenu(
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .layout { measurable, constraints ->
-                val width = widthPx().coerceIn(0, constraints.maxWidth)
-                val placed = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-                layout(placed.width, placed.height) { placed.place(0, 0) }
-            }
+            .width(LEFT_MENU_WIDTH)
             // User rule 2026-11-13: *"with a specific background color"* — the menu's own, not the windows'.
             .background(CalColors.menuBackground)
             .border(1.dp, CalColors.grid)
@@ -2000,7 +1992,7 @@ fun LateralMenu(
         var held by remember { mutableStateOf(LATERAL_MENU_SEARCH) }
         // Anomaly 2026-11-14: the parts its background menu shows or hides are kept across a restart ([rememberKeptParts]).
         // docs/general/window_row.md (*"has no header, no sections"*): never shown, whatever was kept.
-        var splits by rememberKeptParts(LATERAL_MENU_ID, EMBEDDED_SEARCH_SPLITS, fixed = ::leftMenuParts)
+        var splits by rememberKeptParts(LATERAL_MENU_ID, EMBEDDED_SEARCH_SPLITS, fixed = ::rowsAloneParts)
         val shownConfig = config ?: held
         val setConfig: (org.example.project.scheduler.domain.SearchDomain.Config) -> Unit = { if (config == null) held = it else onConfigChange(it) }
         val query = shownConfig.query
@@ -2075,48 +2067,14 @@ fun LateralMenu(
     }
 }
 
-/** The left-side menu's width until the user drags its edge, and the least it is dragged to. */
+/** The left-side menu's width: *"not resizable"* by its sides (docs/general/window_row.md § *Characteristics of some windows*). */
 internal val LEFT_MENU_WIDTH = 188.dp
-internal val LEFT_MENU_MIN_WIDTH = 120.dp
 
 /**
- * docs/general/window_row.md § *window attributes*: *"Every window is resizable and movable"* — **the left-side menu's width**, dragged
- * by its right edge ([LeftMenuResizeEdge]) and kept on this device in its placement row ([LATERAL_MENU_ID]). Read as the menu
- * and what stands on its edge are laid out, never in a composition: a drag moves the app without recomposing it.
- */
-class LeftMenuWidth(storedPx: Float) {
-    /** 0: never dragged, [LEFT_MENU_WIDTH]. */
-    var draggedPx by mutableStateOf(storedPx)
-        private set
-
-    fun of(density: androidx.compose.ui.unit.Density): Int =
-        if (draggedPx > 0f) draggedPx.roundToInt() else with(density) { LEFT_MENU_WIDTH.roundToPx() }
-
-    /** Its edge dragged by [dx], in an app [appWidthPx] wide: never under the least, never over half of the app. */
-    fun dragBy(dx: Float, density: androidx.compose.ui.unit.Density, appWidthPx: Float) {
-        val least = with(density) { LEFT_MENU_MIN_WIDTH.toPx() }
-        draggedPx = (of(density) + dx).coerceIn(least, maxOf(least, appWidthPx / 2f))
-    }
-}
-
-/** The left-side menu's right edge, the one a drag resizes it by; [onSettled] once the hand lets go. */
-@Composable
-fun LeftMenuResizeEdge(width: LeftMenuWidth, appWidthPx: () -> Float, onSettled: () -> Unit, modifier: Modifier = Modifier) {
-    val density = LocalDensity.current
-    ResizeEdge(
-        modifier = modifier.offset { IntOffset(width.of(this) - 3.dp.roundToPx(), 0) }.fillMaxHeight().width(6.dp)
-            .semantics { contentDescription = "resize the left-side menu" },
-        icon = horizontalResizePointerIcon(),
-        onCommit = onSettled,
-        onDrag = { width.dragBy(it.x, density, appWidthPx()) },
-    )
-}
-
-/**
- * docs/general/window_row.md § *Characteristics of some windows*: the left-side menu *"has no header, no sections"* — its rows
+ * docs/general/window_row.md § *Characteristics of some windows*: the left-side menu and the system tray *"has no header, no sections"* — their rows
  * alone, whatever an older build kept of its parts.
  */
-internal fun leftMenuParts(kept: SearchSplits): SearchSplits =
+internal fun rowsAloneParts(kept: SearchSplits): SearchSplits =
     kept.copy(headerRemoved = true, searchRemoved = false, searchHidden = false, actionsRemoved = true, addedRemoved = true, sectionHeadsRemoved = true)
 
 /**

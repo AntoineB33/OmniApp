@@ -1795,11 +1795,11 @@ fun SearchWindow(
           partsMenuActions(
               removed = removedNow(),
               more = menuList?.backgroundActions.orEmpty(),
-              // docs/general/window_row.md: the left-side menu *"has no header, no sections, and its background right-click menu
+              // docs/general/window_row.md: the left-side menu and the system tray *"has no header, no sections, and its background right-click menu
               // doesn't have the options to show them"*. User rule 2026-11-15: *"when the search bar is the element (the
               // caller), then the search configuration of the right-click menu must remove the 'hide the search bar'"* — a
               // field's pop-up, a cell's picker: the bar is what opened it.
-              parts = (if (menuList != null) listOf(SearchPart.Bar) else SearchPart.entries)
+              parts = (if (menuList != null || options?.rowsAlone == true) listOf(SearchPart.Bar) else SearchPart.entries)
                   .let { if (barOutside || picker != null) it - SearchPart.Bar else it },
               after = configurationEntry(),
           ) { part -> applyToggled(part) }
@@ -3210,6 +3210,8 @@ class SearchOptions(
     val trailing: ((String) -> (@Composable () -> Unit)?)? = null,
     /** User 2026-12-12: what is wrong with an option's row, red then ([RowProblem]); null, nothing. */
     val problem: ((String) -> RowProblem?)? = null,
+    /** The system tray (docs/general/window_row.md): *"has no header, no sections, and its background right-click menu doesn't have the options to show them"*. */
+    val rowsAlone: Boolean = false,
     /** A supplied entry's Search row kind; absent entries remain ordinary options. */
     val rowKinds: Map<String, SearchDomain.Kind> = emptyMap(),
     /**
@@ -3647,7 +3649,7 @@ internal fun OptionSearchList(
         // docs/general/window_row.md (*"Every window has a header top, shown or hidden"*): the rows of a framed window ([AppWindowFrame])
         // are that window: its "Header" shows or hides the frame's header, shown at first. A drop-down has none.
         val frameHead = LocalFrameHead.current
-        var splits by rememberKeptParts(listId, if (frameHead != null) EMBEDDED_SEARCH_SPLITS.copy(headerRemoved = false) else EMBEDDED_SEARCH_SPLITS) { it.copy(scrolls = emptyList()) }
+        var splits by rememberKeptParts(listId, if (frameHead != null) EMBEDDED_SEARCH_SPLITS.copy(headerRemoved = false) else EMBEDDED_SEARCH_SPLITS) { it.copy(scrolls = emptyList()).let { s -> if (options.rowsAlone) rowsAloneParts(s) else s } }
         val headRemoved = splits.headerRemoved
         if (frameHead != null) androidx.compose.runtime.SideEffect { frameHead.removed.value = headRemoved }
         // No account is searched: the options are the rows.
