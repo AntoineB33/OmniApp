@@ -3,6 +3,7 @@ package org.example.project
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.example.project.scheduler.domain.DeviceAssociation
+import org.example.project.scheduler.domain.PeriodKinds
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.engine.SchedulerEngine
 import org.example.project.scheduler.model.TaskTimeRange
@@ -11,6 +12,8 @@ import org.example.project.scheduler.persistence.ActiveSessionStore
 import org.example.project.scheduler.persistence.DeviceAccountEntry
 import org.example.project.scheduler.persistence.DeviceAccountLogStore
 import org.example.project.scheduler.platform.DeviceSleepGap
+import org.example.project.scheduler.state.SchedulerIntent
+import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
@@ -77,6 +80,51 @@ class OsUnlocksAreActivityTest {
         )
         assertTrue(covered(gaps, now - 6 * hour + 1, now - 5 * hour), "unlocked while in B: still a pause of A ($gaps)")
         assertTrue(covered(gaps, now - 3 * hour + 1, now - 1), "locked: a pause ($gaps)")
+    }
+
+    /**
+     * Anomaly 2026-12-22: *"tasks needing screens are recorded from 5AM today even though the computer was locked"*. The
+     * app starts in the morning, the line having walked its plan over the night's lock; the OS says the device was locked
+     * until an hour ago, and unlocked — the app closed — three to two hours before that lock.
+     */
+    @Test
+    fun work_that_needs_a_screen_is_not_recorded_where_no_device_was_unlocked() = kotlinx.coroutines.runBlocking {
+        fun titled(s: SchedulerState, i: Int, title: String): SchedulerState =
+            SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds.let { it.getOrNull(i) ?: it.last() }, title))
+        val s = titled(titled(SchedulerState.empty(), 0, "Screen"), 1, "Walk")
+        val screen = s.tasks.values.single { it.title == "Screen" }
+        val walk = s.tasks.values.single { it.title == "Walk" }
+        val worked = listOf(TaskTimeRange(now - 9 * hour, now))
+        var locks: List<DeviceSleepGap>? = null
+        val vm = TaskSchedulerViewModel(
+            initial = s.copy(tasks = s.tasks + mapOf(
+                screen.id to screen.copy(record = worked),
+                walk.id to walk.copy(record = worked).withResilience(PeriodKinds.NO_SCREEN, 1.0),
+            )),
+            store = null, saveDispatcher = Dispatchers.Default,
+        )
+        val engine =
+            SchedulerEngine(
+                vm = vm,
+                clock = object : AppClock { override fun nowMillis(): Long = now },
+                scope = CoroutineScope(Dispatchers.Unconfined),
+                screenActive = { false },
+                speak = {},
+                // (a session of the app before all of it: what is before the first row is not known)
+                activeSessionStore = MemorySessions().apply { saveActiveSessions(listOf(ActiveSessionRecord("local", now - 200 * hour, now - 199 * hour, now, "desktop"))) },
+                lockedIntervalsQuery = { _, _ -> locks },
+                recordOsUnlocks = true,
+            )
+        fun recordOf(id: org.example.project.scheduler.model.TaskId) = vm.state.value.tasks.getValue(id).record
+
+        engine.refreshDerivedPausesAndWait()
+        engine.recordOsUnlocksForTest()
+        assertEquals(worked, recordOf(screen.id), "the locks could not be read: nothing says the device was locked")
+
+        locks = listOf(DeviceSleepGap(now - 160 * hour, now - 7 * hour), DeviceSleepGap(now - 6 * hour, now - hour))
+        engine.recordOsUnlocksForTest()
+        assertEquals(listOf(TaskTimeRange(now - 7 * hour, now - 6 * hour), TaskTimeRange(now - hour, now)), recordOf(screen.id))
+        assertEquals(worked, recordOf(walk.id), "a task that needs no screen is where it was")
     }
 
     @Test

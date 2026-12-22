@@ -214,16 +214,17 @@ fun chooseDrag(edits: List<DragEdit>): DragChoice {
     }
 }
 
-/** One group of P: the edits of one interval of an element ([target]), likeliest first. */
-data class DragEditGroup(val target: DragTarget, val edits: List<DragEdit>)
+/** One group of P: the edits of one kind, likeliest first. */
+data class DragEditGroup(val kind: DragEditKind, val edits: List<DragEdit>)
 
 /**
  * *"The groups and the edits in a group are sorted from likely to unlikely of being the one the user wanted"*
- * ([dragEditOrder]) — **[edits] grouped by the interval they edit**, each group by its likeliest edit.
+ * ([dragEditOrder]) — **[edits] grouped by their kind** (*"There can be several kinds of editing in P: drag the top, drag
+ * the bottom, … If there are several kinds, the user expands the row of the right group"*), each group by its likeliest edit.
  */
 fun dragEditGroups(edits: List<DragEdit>): List<DragEditGroup> =
-    edits.groupBy { it.target.key }.values
-        .map { DragEditGroup(it.first().target, it.sortedWith(dragEditOrder)) }
+    edits.groupBy { it.kind }
+        .map { (kind, ofKind) -> DragEditGroup(kind, ofKind.sortedWith(dragEditOrder)) }
         .sortedWith(compareBy(dragEditOrder) { it.edits.first() })
 
 /**

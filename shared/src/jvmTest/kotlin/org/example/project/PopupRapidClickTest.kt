@@ -306,7 +306,8 @@ class PopupRapidClickTest {
     /**
      * User 2026-12-18: the info bubble is a pop-up window like any other, its caller the POINTER (docs/general/window_row.md § caller,
      * [org.example.project.ui.HoverBubbleWindow]): it stands against the pointer, never over it, wherever on the control
-     * the pointer is, and is placed again as the pointer leaves where it stands — never hung from the control's corner.
+     * the pointer is — placed once, as it appears, then moving with the pointer (user 2026-12-21) — never hung from the
+     * control's corner.
      */
     @Test
     fun the_info_bubble_follows_the_pointer() {
@@ -329,7 +330,7 @@ class PopupRapidClickTest {
             assertTrue(kotlin.math.abs(bubble.center.x - at.x) < 400f && kotlin.math.abs(bubble.center.y - at.y) < 450f, "the bubble by its pointer $at: $bubble")
             lefts += bubble.left
         }
-        assertTrue(lefts[0] != lefts[1], "placed again as the pointer moved away: $lefts")
+        assertTrue(lefts[0] != lefts[1], "it moved with the pointer: $lefts")
         // In no row the pointer is its whole caller: the bubble stands against the pointer itself, and a move toward it
         // (up and left) lands on the bubble — which then moves its caller (anomaly 2026-12-20, the calendar's bubble).
         var p = Offset(500f, row.center.y)
@@ -340,7 +341,8 @@ class PopupRapidClickTest {
             h.move(p)
             val now = h.boundsOf("What this is")
             assertEquals(was.left + d.x, now.left, 1.5f, "step $step: the pointer moved by $d, the bubble with it: $was → $now")
-            // Against the scene's top here, it cannot go up: never under the pointer, though.
+            // Against the scene's top here, it cannot go up: it is never hidden by the app's sides.
+            assertEquals(was.size, now.size, "step $step: the same size")
             assertFalse(now.contains(p), "step $step: the bubble never under the pointer $p: $now")
             was = now
         }

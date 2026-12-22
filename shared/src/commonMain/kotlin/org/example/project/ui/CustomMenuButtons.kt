@@ -210,6 +210,9 @@ enum class MenuControl(val title: String) {
     /** User rule 2026-10-18: every sound of the app off on this device — in every page's menu by default. */
     MuteAll("Mute all sound"),
 
+    /** docs/general/window_row.md § *caller*: whether pop-ups keep away from the bottom right — the scheduler's menu has it. */
+    PopupsFarFromBottomRight("Pop-ups far from the bottom right"),
+
     /** User rule 2026-11-03: the Supabase free tier's usage, with a refresh button — the settings page's menu has it. */
     SupabaseUsage("Supabase free tier"),
 
@@ -407,6 +410,8 @@ object CustomMenuButtons {
         val historyMdSeeded: Boolean = false,
         /** Whether a list of the scheduler's menu was already given the New task and Token limits buttons, ONCE (2026-12-01). */
         val newTaskTokenSeeded: Boolean = false,
+        /** Whether a list of the scheduler's menu was already given the pop-ups' switch ([POPUPS_SWITCH]), ONCE (2026-12-22). */
+        val popupsSwitchSeeded: Boolean = false,
     )
 
     /**
@@ -469,6 +474,10 @@ object CustomMenuButtons {
     /** User rule 2026-10-18: *"add by default the switch button to remove all sound"* — in every page's menu. */
     val GLOBAL_MUTE: CustomMenuButton = CustomMenuButton("g-mute", "", "", control = MenuControl.MuteAll.name, global = true)
 
+    /** docs/general/window_row.md § *caller*: *"a switch button by default in the left-side menu of "task scheduler""*. */
+    val POPUPS_SWITCH: CustomMenuButton =
+        CustomMenuButton("d-" + MenuControl.PopupsFarFromBottomRight.name, "", "", control = MenuControl.PopupsFarFromBottomRight.name)
+
     /** The slider of Claude Code's sounds, in the logs page's menu. */
     val CLAUDE_SOUNDS: CustomMenuButton =
         CustomMenuButton("d-" + MenuControl.ClaudeSoundsVolume.name, "", "", control = MenuControl.ClaudeSoundsVolume.name)
@@ -501,7 +510,7 @@ object CustomMenuButtons {
         ) + listOf(
             // The online button moved to the settings page's menu (user rule 2026-11-04, [SETTINGS_ONLINE]).
             MenuControl.LookAwayNow, MenuControl.SwitchTask, MenuControl.SleepWork, MenuControl.Away,
-        ).map { CustomMenuButton("d-" + it.name, "", "", control = it.name) }
+        ).map { CustomMenuButton("d-" + it.name, "", "", control = it.name) } + POPUPS_SWITCH
 
     /**
      * User rule 2026-10-18: **each feature page has its own menu**, the user's like the scheduler's. The Claude Code logs
@@ -580,7 +589,7 @@ object CustomMenuButtons {
     private val json = Json { ignoreUnknownKeys = true }
 
     fun encode(buttons: List<CustomMenuButton>): String =
-        json.encodeToString(Stored.serializer(), Stored(buttons, seeded = true, globalSeeded = true, muteSeeded = true, claudeSoundsSeeded = true, soundsTogether = true, usageSeeded = true, onlineSeeded = true, serverSeeded = true, rootSeeded = true, historyMdSeeded = true, newTaskTokenSeeded = true))
+        json.encodeToString(Stored.serializer(), Stored(buttons, seeded = true, globalSeeded = true, muteSeeded = true, claudeSoundsSeeded = true, soundsTogether = true, usageSeeded = true, onlineSeeded = true, serverSeeded = true, rootSeeded = true, historyMdSeeded = true, newTaskTokenSeeded = true, popupsSwitchSeeded = true))
 
     /**
      * User rule 2026-10-18: **every page's menu once the menu of [page] became [list]** — its global items written to
@@ -753,7 +762,10 @@ object CustomMenuButtons {
         val together5 = aboveCalendar(together4, if (stored.historyMdSeeded) emptyList() else historyMd)
         // ...and, on the scheduler's page, the New task and Token limits buttons, ONCE, the same way (2026-12-01).
         val newTaskToken = listOf(NEW_TASK, TOKEN_LIMITS_SEARCH).filter { it in defaults }
-        return aboveCalendar(together5, if (stored.newTaskTokenSeeded) emptyList() else newTaskToken)
+        val together6 = aboveCalendar(together5, if (stored.newTaskTokenSeeded) emptyList() else newTaskToken)
+        // ...and, on the scheduler's page, the pop-ups' switch, ONCE, at the bottom (2026-12-22).
+        return if (stored.popupsSwitchSeeded || POPUPS_SWITCH !in defaults || together6.any { it.control == POPUPS_SWITCH.control }) together6
+        else together6 + POPUPS_SWITCH
     }
 
     /** [buttons] with those of [given] it lacks just above the calendar's button where it stands, else at the bottom. */

@@ -8,6 +8,21 @@ Newest first within each section.
 
 ---
 
+### No work at a screen recorded over a lock; pop-ups' bottom-right switch; bubble placed once; P by kind — 2026-12-22
+
+**Anomaly:** *"tasks needing screens are recorded from 5AM today even though the computer was locked"*. The app was started at
+07:34; its line walked the plan from the end of the night and banked the tasks it crossed, and since 2026-12-12 a lock took
+nothing out of a record. It does again where NO device of the account was unlocked (`RemoveWorkWhereNoDeviceUnlocked`, at each
+derive, the last 7 days); tasks that need no screen keep theirs. `RecordedWorkTest`, `OsUnlocksAreActivityTest`.
+
+Three sentences of the user's documents that the code did not follow. *"As far away as possible from the bottom right (this one
+can be activated or not via a switch button …)"*: "Pop-ups far from the bottom right" in the scheduler's menu, on by default, this
+device's own, given once to a menu made before. *"The hover bubble does it but only once when appearing"*: it was placed again at
+each move. P's groups are the kinds of edit, no longer the intervals, and one kind alone is a plain list.
+`PopupsFarFromBottomRightTest`, `CalendarDragChoiceTest`.
+
+No deploy of Supabase; the client apps need a rebuild.
+
 ### A calendar drag is rewritten from P, and paused with Ctrl — 2026-12-22
 
 `docs/scheduler/calendar_requirements.md` § *Drag in the calendar* of the day. A press that could hold several things

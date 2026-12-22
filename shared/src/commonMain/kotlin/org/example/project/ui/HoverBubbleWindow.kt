@@ -27,10 +27,9 @@ import kotlin.math.roundToInt
  * the row under the pointer and hides as little of it as possible, then stands as near the pointer as it can. The
  * calendar's bubble and [InfoHint] both draw it; there is no other.
  *
- * docs/general/window_row.md § caller (user 2026-12-20: *"the current position of the mouse (e.g. the info bubble)"*): its caller
- * is where the pointer is NOW, so **it is placed again at every move of the pointer over its element** ([LocalFollowsCaller]),
- * never left where it opened as other pop-ups are. Once the pointer has crossed into it, its element reports no move and
- * it stays where it is. Its caller gives it **no search bar** ([ContextDomain.BUBBLE]).
+ * docs/general/window_row.md § caller (user 2026-12-21: *"The hover bubble does it but only once when appearing, then it keeps the
+ * same position and size relative to the mouse position"*): **it is placed as it appears, then moves with the pointer over its
+ * element** ([LocalFollowsCaller]). Its caller gives it **no search bar** ([ContextDomain.BUBBLE]).
  *
  * Composed where [at] is read from — [at] is in the coordinates of the layout this is composed in, at its top left.
  * [hover] holds it: the caller reports to it with `pinOnPress = false` (its own click is the caller's). **It can be neither

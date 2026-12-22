@@ -2425,6 +2425,12 @@ class SchedulerEngine(
             ).minOrNull()
         // (with no store of sessions there is nothing the account shares: no pause known is not a week at a screen)
         if (activeSessionStore != null && changedAt != null) replayPastBreaks(maxOf(changedAt, known), until, before)
+        // The line walked its plan over a lock before the lock was known: the work of a task that needs a screen goes from
+        // there. Not before the OS record was read once: until then a stretch the app did not run in, the device unlocked,
+        // reads as a lock too ([recordOsUnlocksNow] derives again when it has it).
+        if (derived.away.isNotEmpty() && (!recordOsUnlocks || osUnlocksReadThrough != null)) {
+            vm.dispatchNow(SchedulerIntent.RemoveWorkWhereNoDeviceUnlocked(derived.away))
+        }
         // The freshly-derived pauses now cover any pause this device observed locally: retire the live
         // "Inactivity" tail once a session is open again. While still inactive the tail stays, so the band
         // keeps growing between derives.
@@ -4577,9 +4583,10 @@ class SchedulerEngine(
                 if (since >= now) return@withLock false
                 val query = scope.async(Dispatchers.Default) { runCatching { lockedIntervalsQuery(since, now) }.getOrNull() }
                 val locked = withTimeoutOrNull(CATCH_UP_LOCK_QUERY_MILLIS) { query.await() } ?: return@withLock false
+                val first = osUnlocksReadThrough == null
                 osUnlocksReadThrough = now
                 val stretches = org.example.project.scheduler.domain.DeviceAssociation.unlockedStretches(locked, since, now)
-                if (stretches.isEmpty()) return@withLock false
+                if (stretches.isEmpty()) return@withLock first
                 // A stretch that goes on from the last one read lengthens that row (the same key) rather than adding one.
                 val rows = stretches.map { r ->
                     val before = existing.firstOrNull { it.startMillis <= r.startEpochMillis && r.startEpochMillis <= it.endMillis }

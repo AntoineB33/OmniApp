@@ -652,6 +652,8 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         val vm: TaskSchedulerViewModel =
             host?.vm ?: viewModel { TaskSchedulerViewModel(store = store, syncEngine = syncEngine) }
         val liveSchedulerState by vm.state.collectAsState()
+        // Read as a pop-up is placed, outside any composition too.
+        androidx.compose.runtime.SideEffect { org.example.project.ui.PopupPlacementSwitch.farFromBottomRight = liveSchedulerState.popupsFarFromBottomRight }
         // `docs/scheduler/scheduler_requirements.md` l. 114: while a calculation runs behind the display (the launch's walk
         // through the stretch the app was closed, [TaskSchedulerViewModel.holdDisplay]), the window shows the line as it
         // was when it began, going on with the clock, and then its result at once.
@@ -5031,6 +5033,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         // [SchedulerEngine.setNotificationsEnabled].
                         onSetNotifications = { engine.setNotificationsEnabled(it, madeIn = org.example.project.scheduler.state.HistoryWindow.Menu) },
                         onSetSoundMuted = { vm.dispatch(inMenu(SchedulerIntent.SetSoundMuted(it))) },
+                        onSetPopupsFarFromBottomRight = { vm.dispatch(inMenu(SchedulerIntent.SetPopupsFarFromBottomRight(it))) },
                         onLookAwayNow = { engine.restartLookAway() },
                         onSwitchTask = { engine.forceTaskSwitch() },
                         onToggleSleepWork = {

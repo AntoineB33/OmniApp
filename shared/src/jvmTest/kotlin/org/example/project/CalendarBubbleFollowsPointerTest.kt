@@ -166,9 +166,6 @@ class CalendarBubbleFollowsPointerTest {
                 .first { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "Work" } == true && n.boundsInWindow.width > 0f }
                 .parent!!.boundsInWindow
         }
-        // Which corner of the bubble the pointer is at: it changes as the pointer crosses the block's middle, the bubble
-        // going to the side hiding less of the block (the doc's first term) — the same corner, it moved with the pointer.
-        fun corner(r: Rect, p: Offset) = (kotlin.math.abs(p.x - r.left) < kotlin.math.abs(p.x - r.right)) to (kotlin.math.abs(p.y - r.top) < kotlin.math.abs(p.y - r.bottom))
         fun onEdge(r: Rect, p: Offset): Boolean {
             val near = { a: Float, b: Float -> kotlin.math.abs(a - b) <= 1.5f }
             val inX = p.x >= r.left - 1.5f && p.x <= r.right + 1.5f
@@ -179,25 +176,23 @@ class CalendarBubbleFollowsPointerTest {
             frames(20)
             val box = blockBox()
             assertTrue(box.width in 100f..300f && box.height in 40f..200f, "the block found: $box")
-            var p = box.center
+            // On a whole pixel: half a one from the bubble, a scene gives the move to neither.
+            var p = Offset(kotlin.math.floor(box.center.x), kotlin.math.floor(box.center.y))
             move(p)
             var was = assertNotNull(bubbleWindow(), "hovered, the block shows its bubble")
             // Not at the corner of the row holding the calendar (the screenshot's anomaly): against the pointer itself.
             assertTrue(onEdge(was, p), "the bubble stuck to the pointer $p (on its edge, not over it): $was")
-            var followed = 0
             for ((i, d) in listOf(Offset(-9f, 0f), Offset(-9f, -6f), Offset(0f, -9f), Offset(5f, 4f), Offset(11f, 0f), Offset(7f, 8f)).withIndex()) {
                 p += d
                 move(p)
                 val now = assertNotNull(bubbleWindow(), "step $i: the bubble still shown at $p")
                 assertTrue(onEdge(now, p), "step $i: the bubble stuck to the pointer $p: $now")
-                if (corner(now, p) == corner(was, p - d)) {
-                    followed++
-                    assertEquals(was.left + d.x, now.left, 1.5f, "step $i: the pointer moved by $d, the bubble with it: $was → $now")
-                    assertEquals(was.top + d.y, now.top, 1.5f, "step $i: the pointer moved by $d, the bubble with it: $was → $now")
-                }
+                // User 2026-12-21: placed "only once when appearing, then it keeps the same position and size relative to the mouse".
+                assertEquals(was.left + d.x, now.left, 1.5f, "step $i: the pointer moved by $d to $p over $box, the bubble with it: $was → $now")
+                assertEquals(was.top + d.y, now.top, 1.5f, "step $i: the pointer moved by $d, the bubble with it: $was → $now")
+                assertEquals(was.size, now.size, "step $i: the same size")
                 was = now
             }
-            assertTrue(followed >= 3, "most steps keep the bubble's corner and check it moved with the pointer: $followed")
         } finally {
             onEdt { scene.close() }
         }

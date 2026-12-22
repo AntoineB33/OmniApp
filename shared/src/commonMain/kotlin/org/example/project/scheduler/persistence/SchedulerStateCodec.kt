@@ -688,6 +688,7 @@ object SchedulerStateCodec {
             showScreenBreaks = showScreenBreaks,
             planResources = planResources,
             soundMuted = soundMuted,
+            popupsFarFromBottomRight = popupsFarFromBottomRight,
             periodCrossings = periodCrossings.entries.sortedBy { it.key }.map { (id, crossing) ->
                 PersistedPeriodCrossing(
                     id, crossing.sinceMillis.takeIf { it != Long.MIN_VALUE },
@@ -1478,6 +1479,7 @@ object SchedulerStateCodec {
             // default (written as no field) now follows the device.
             planResources = planResources?.takeIf { !it.isNaN() }?.coerceIn(0.0, 1.0),
             soundMuted = soundMuted,
+            popupsFarFromBottomRight = popupsFarFromBottomRight,
             // Healed on the way in: a crossing of a panel the state no longer holds is dropped, and an empty stretch too.
             periodCrossings = periodCrossings
                 .filter { stored -> panels.any { it.id == stored.panelId } }
@@ -1997,6 +1999,8 @@ private data class PersistedState(
     val planResources: Double? = null,
     /** New 2026-10-18: every sound of the app off on this device; missing = sound on. Local-only (neutralized for the wire). */
     val soundMuted: Boolean = false,
+    // Absent (written before 2026-12-22): on, which is how every pop-up was placed.
+    val popupsFarFromBottomRight: Boolean = true,
     // New 2026-10-06: what a mode-1 line crossed of the user's "no screen" periods; absent = nothing crossed.
     val periodCrossings: List<PersistedPeriodCrossing> = emptyList(),
     // PRD §14: default on keeps reminders visible for payloads written before the display toggle existed.
@@ -3789,7 +3793,7 @@ internal object SettingEntries {
 
     /** The entries that are local-only view state: the fields [SchedulerState.withLocalViewStateNeutralized] resets. */
     val LOCAL_ONLY: Set<String> =
-        setOf("showScreenBreaks", "showReminders", "calendarDayMode", "planResources", "soundMuted", "deviceDatabaseLimitBytes")
+        setOf("showScreenBreaks", "showReminders", "calendarDayMode", "planResources", "soundMuted", "popupsFarFromBottomRight", "deviceDatabaseLimitBytes")
 
     private fun pair(prefix: String, a: String, b: String): String = "$prefix|$a|$b"
 
@@ -3802,6 +3806,7 @@ internal object SettingEntries {
             put("serverDatabaseLimitBytes", s.serverDatabaseLimitBytes.toString())
             put("deviceDatabaseLimitBytes", s.deviceDatabaseLimitBytes.toString())
             put("soundMuted", s.soundMuted.toString())
+            put("popupsFarFromBottomRight", s.popupsFarFromBottomRight.toString())
             put("planResources", s.planResources?.toString() ?: "auto")
             put("showScreenBreaks", s.showScreenBreaks.toString())
             put("showReminders", s.showReminders.toString())
@@ -3887,6 +3892,7 @@ internal object SettingEntries {
             "deviceDatabaseLimitBytes" ->
                 s.copy(deviceDatabaseLimitBytes = org.example.project.scheduler.domain.ServerBudget.deviceLimitOf(value.toLong()))
             "soundMuted" -> s.copy(soundMuted = value.toBoolean())
+            "popupsFarFromBottomRight" -> s.copy(popupsFarFromBottomRight = value.toBoolean())
             "planResources" -> s.copy(planResources = value?.toDoubleOrNull()?.takeIf { !it.isNaN() }?.coerceIn(0.0, 1.0))
             "showScreenBreaks" -> s.copy(showScreenBreaks = value.toBoolean())
             "showReminders" -> s.copy(showReminders = value.toBoolean())

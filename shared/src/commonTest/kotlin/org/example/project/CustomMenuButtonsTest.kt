@@ -32,8 +32,8 @@ class CustomMenuButtonsTest {
         assertEquals(listOf("Search", "Search", "Search", "Search", "Search", "Search", "Calendar"), defaults.filter { it.control == null }.map { it.windowId })
         assertEquals(
             // The mute switch, global (user rule 2026-10-18), then the controls the fixed part held — but the online button,
-            // moved to the settings page's menu (user rule 2026-11-04).
-            listOf("MuteAll", "Voice", "Notifications", "LookAwayNow", "SwitchTask", "SleepWork", "Away"),
+            // moved to the settings page's menu (user rule 2026-11-04) — and the pop-ups' switch (user 2026-12-21).
+            listOf("MuteAll", "Voice", "Notifications", "LookAwayNow", "SwitchTask", "SleepWork", "Away", "PopupsFarFromBottomRight"),
             defaults.mapNotNull { it.control },
             "the controls the fixed part held, in its order",
         )

@@ -1084,6 +1084,11 @@ data class SchedulerState(
      */
     val soundMuted: Boolean = false,
     /**
+     * docs/general/window_row.md § *caller*: whether a pop-up is placed *"as far away as possible from the bottom right"* —
+     * a switch of the left-side menu. Of this device's screen: local-only, one History Unit like the other switches.
+     */
+    val popupsFarFromBottomRight: Boolean = true,
+    /**
      * What a mode-1 line has crossed of each period the user stated that is or carries "no screen", by panel id
      * ([PeriodCrossing]). The line's own history on THIS device, like the screen breaks it banked: persisted locally,
      * never synced, and outside `schedulingSignature` — the line crossing a period is not a change of the rules.
@@ -1522,6 +1527,7 @@ data class SchedulerState(
             planResources = other.planResources,
             deviceDatabaseLimitBytes = other.deviceDatabaseLimitBytes,
             soundMuted = other.soundMuted,
+            popupsFarFromBottomRight = other.popupsFarFromBottomRight,
             periodCrossings = other.periodCrossings,
             showReminders = other.showReminders,
             calendarDayMode = other.calendarDayMode,
@@ -1547,6 +1553,7 @@ data class SchedulerState(
             planResources = null,
             deviceDatabaseLimitBytes = org.example.project.scheduler.domain.ServerBudget.DEFAULT_DEVICE_LIMIT_BYTES,
             soundMuted = false,
+            popupsFarFromBottomRight = true,
             periodCrossings = emptyMap(),
             showReminders = true,
             calendarDayMode = false,

@@ -2115,6 +2115,8 @@ class MenuControlHost(
     val onSetSoundVolume: (Double) -> Unit,
     /** User rule 2026-10-18: every sound of the app off on this device, or back on. */
     val onSetSoundMuted: (Boolean) -> Unit = {},
+    /** Whether pop-ups keep away from the bottom right ([MenuControl.PopupsFarFromBottomRight]). */
+    val onSetPopupsFarFromBottomRight: (Boolean) -> Unit = {},
     /** The Claude Code logs as last read, the directory they are read from set, and read again. */
     val claudeLogs: org.example.project.claudelogs.ClaudeLogCatalog = org.example.project.claudelogs.ClaudeLogCatalog.EMPTY,
     val onSetClaudeLogsDirectory: (String) -> Unit = {},
@@ -2168,6 +2170,8 @@ internal fun MenuControlItem(control: MenuControl, title: String?, host: MenuCon
         // It duplicates a system-wide chord, so it names it on hover, read live off the account's own bindings.
         // User rule 2026-10-18: no voice, no notification sound, no ringing — on this device.
         MenuControl.MuteAll -> switchRow(title ?: control.title, host.state.soundMuted, onChange = host.onSetSoundMuted)
+        MenuControl.PopupsFarFromBottomRight ->
+            switchRow(title ?: control.title, host.state.popupsFarFromBottomRight, onChange = host.onSetPopupsFarFromBottomRight)
         MenuControl.Notifications ->
             switchRow(
                 title ?: control.title, host.state.notificationsEnabled,

@@ -1,5 +1,6 @@
 package org.example.project
 
+import org.example.project.scheduler.domain.FrozenScreenBreaks
 import org.example.project.scheduler.domain.PeriodKinds
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,7 +12,7 @@ import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
-/** PRD §9: a run the line has passed is recorded whole — what the devices did (locked or not) takes nothing out of it. */
+/** PRD §9: what of a run the line has passed is recorded. */
 class RecordedWorkTest {
 
     private val HOUR = 3_600_000L
@@ -52,6 +53,23 @@ class RecordedWorkTest {
         assertEquals(1, record.size)
         assertEquals(NOW - 3 * HOUR to NOW, record[0].startEpochMillis to record[0].endEpochMillis)
         assertTrue(advanced.panels.none { it.inactivity }, "nothing is materialized")
+    }
+
+    /** Anomaly 2026-12-22: a lock known when the run ends is not worked over by a task that needs a screen. */
+    @Test
+    fun nothing_that_needs_a_screen_is_recorded_where_no_device_was_unlocked() {
+        val (s0, solo) = oneTask()
+        val away = listOf(TaskTimeRange(NOW - 2 * HOUR, NOW - HOUR))
+        SchedulerReducer.frozenScreenBreaks = { FrozenScreenBreaks(emptyList(), NOW, away = away) }
+        try {
+            fun banked(s: SchedulerState) =
+                sortedRecord(SchedulerReducer.reduce(elapsedPanel(s, solo), SchedulerIntent.AdvanceSchedule(NOW)), solo)
+            assertEquals(listOf(TaskTimeRange(NOW - 3 * HOUR, NOW - 2 * HOUR), TaskTimeRange(NOW - HOUR, NOW)), banked(s0))
+            val offScreen = s0.copy(tasks = s0.tasks + (solo to s0.tasks.getValue(solo).withResilience(PeriodKinds.NO_SCREEN, 1.0)))
+            assertEquals(listOf(TaskTimeRange(NOW - 3 * HOUR, NOW)), banked(offScreen))
+        } finally {
+            SchedulerReducer.frozenScreenBreaks = { null }
+        }
     }
 
     /** No task is in a "sleep": a stored run over one is recorded outside it alone. */

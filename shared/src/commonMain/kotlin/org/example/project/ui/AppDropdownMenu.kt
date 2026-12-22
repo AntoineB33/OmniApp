@@ -58,13 +58,50 @@ expect fun AppDropdownMenu(
 val LocalRowMenusAtPointer = androidx.compose.runtime.compositionLocalOf { false }
 
 /**
- * docs/general/window_row.md § caller (user 2026-12-20: *"The caller can a position in the row instead of a UI component, like the
- * right-click position, or the current position of the mouse (e.g. the info bubble)"*): **a pop-up whose caller is the
- * pointer's current position is placed again at every move of its anchor**, for as long as it is open — where every other
- * pop-up is placed while it opens and then stays (anomaly 2026-11-27). True for the hover bubbles alone
- * ([HoverBubbleWindow]): their anchor is the pointer, moved by their element's own pointer moves.
+ * docs/general/window_row.md § caller (user 2026-12-21: *"The hover bubble does it but only once when appearing, then it keeps the
+ * same position and size relative to the mouse position"*): **a pop-up whose caller is the pointer is placed once and then
+ * moves with its anchor** ([FollowedPlace]), for as long as it is open — where every other pop-up is placed while it opens
+ * and then stays (anomaly 2026-11-27). True for the hover bubbles alone ([HoverBubbleWindow]): their anchor is the pointer,
+ * moved by their element's own pointer moves.
  */
 val LocalFollowsCaller = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/**
+ * Where a pop-up that follows the pointer ([LocalFollowsCaller]) was placed as it appeared: how far from the pointer, and
+ * the size it was given for the size it [wanted]. It stands there from the pointer until it wants another size — other
+ * text, which its size no longer holds — and is then placed again. At a side of the app it stops there: *"It must never be
+ * hidden by the sides of the app"*.
+ */
+internal class FollowedPlace {
+    private var offset = androidx.compose.ui.unit.IntOffset.Zero
+    private var given = androidx.compose.ui.unit.IntSize.Zero
+    private var wanted: androidx.compose.ui.unit.IntSize? = null
+
+    fun at(
+        pointer: androidx.compose.ui.unit.IntOffset,
+        wants: androidx.compose.ui.unit.IntSize,
+        /** The app's: null where it cannot be read. */
+        area: androidx.compose.ui.unit.IntRect?,
+        place: () -> MenuFit,
+    ): MenuFit {
+        if (wanted == wants) {
+            val at = pointer + offset
+            if (area == null) return MenuFit(at, given)
+            return MenuFit(
+                androidx.compose.ui.unit.IntOffset(
+                    at.x.coerceAtMost(area.right - given.width).coerceAtLeast(area.left),
+                    at.y.coerceAtMost(area.bottom - given.height).coerceAtLeast(area.top),
+                ),
+                given,
+            )
+        }
+        return place().also {
+            offset = it.at - pointer
+            given = it.size
+            wanted = wants
+        }
+    }
+}
 
 /**
  * docs/general/window_row.md § caller: **the row a point caller stands in, where it is no row of a list** — in the pixels of the
@@ -109,6 +146,7 @@ internal fun InWindowMenu(
     val opened = androidx.compose.runtime.remember { point?.takeUnless { follows } }
     // The row the point stands in, where its caller gives it (a hover bubble: the element under the pointer).
     val pointRow = LocalPointRow.current
+    val followed = androidx.compose.runtime.remember { FollowedPlace() }
     val provider = androidx.compose.runtime.remember(list, rows, opened, offsetPx, density, pointRow, follows) {
         object : androidx.compose.ui.window.PopupPositionProvider {
             override fun calculatePosition(
@@ -126,9 +164,10 @@ internal fun InWindowMenu(
                 val fit = if (opened != null) {
                     pointFit(androidx.compose.ui.unit.IntOffset(opened.x.toInt(), opened.y.toInt()), wanted, area, listOn, rowsOn, least = popupLeast(density.density))
                 } else if (follows || rowOn != null) {
-                    // Following the mouse (a hover bubble): a point caller, stuck to the point ([pointFit]).
-                    val at = anchorBounds.translate(offsetPx)
-                    pointFit(androidx.compose.ui.unit.IntOffset(at.left, at.top), wanted, area, listOn, rowsOn, least = popupLeast(density.density), row = rowOn)
+                    // Following the mouse (a hover bubble): a point caller, stuck to the point ([pointFit]) as it appears.
+                    val at = anchorBounds.translate(offsetPx).let { androidx.compose.ui.unit.IntOffset(it.left, it.top) }
+                    val place = { pointFit(at, wanted, area, listOn, rowsOn, least = popupLeast(density.density), row = rowOn) }
+                    if (follows) followed.at(at, wanted, area, place) else place()
                 } else {
                     popupFit(anchorBounds.translate(offsetPx), wanted, area, listOn, rowsOn, least = popupLeast(density.density))
                 }

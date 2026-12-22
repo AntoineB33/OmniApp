@@ -772,6 +772,10 @@ object SchedulerReducer {
                 settingsUnit(state, if (intent.muted) "Sound off" else "Sound on") {
                     if (it.soundMuted == intent.muted) it else it.copy(soundMuted = intent.muted)
                 }
+            is SchedulerIntent.SetPopupsFarFromBottomRight ->
+                settingsUnit(state, if (intent.on) "Pop-ups far from the bottom right" else "Pop-ups anywhere") {
+                    if (it.popupsFarFromBottomRight == intent.on) it else it.copy(popupsFarFromBottomRight = intent.on)
+                }
             is SchedulerIntent.SetPlanResources ->
                 (intent.q?.takeIf { !it.isNaN() }?.coerceIn(0.0, 1.0)).let { q ->
                     settingsUnit(state, "Allocated resources", coalesceKey = "setting/plan-resources") {
@@ -858,6 +862,8 @@ object SchedulerReducer {
                     reduceSetSleepMode(it, intent.sleepingUntilMillis)
                 }
             is SchedulerIntent.MaterializePastSleep -> materializePastSleep(state, intent.ranges)
+            is SchedulerIntent.RemoveWorkWhereNoDeviceUnlocked ->
+                commitRecordChanges(state, stripRecords(state, intent.ranges, affects = { it.onScreen }))
             is SchedulerIntent.AddTaskPanel -> reduceAddTaskPanel(state, intent)
             is SchedulerIntent.AddCalendarElements -> reduceAddCalendarElements(state, intent.drafts)
             is SchedulerIntent.AddRestrictivePeriod -> reduceAddRestrictivePeriod(state, intent)
@@ -5921,12 +5927,17 @@ private fun conductedBreaksOf(state: SchedulerState): List<TaskPanel> = state.pa
 /**
  * PRD §9/§12: every stretch an on-screen task must NOT bank a record over: what the user DREW
  * ([SchedulerDomain.assertedNoScreenRanges]: a period that is or carries "No screen", or a computer-layer period
- * overlapping a phone-layer one). A device locked takes nothing out of a record: it is only shown (2026-12-12).
+ * overlapping a phone-layer one), and where no device of the account is known to have been unlocked
+ * ([org.example.project.scheduler.domain.FrozenScreenBreaks.away]). A lock not known yet when the work is banked takes
+ * it out afterwards ([SchedulerIntent.RemoveWorkWhereNoDeviceUnlocked]).
  */
 private fun noScreenRangesFor(
     state: SchedulerState,
 ): List<TaskTimeRange> {
-    return SchedulerDomain.mergeOccupied(SchedulerDomain.assertedNoScreenRanges(state.panels, state.periodKindConfig))
+    return SchedulerDomain.mergeOccupied(
+        SchedulerDomain.assertedNoScreenRanges(state.panels, state.periodKindConfig) +
+            SchedulerReducer.frozenScreenBreaks()?.away.orEmpty(),
+    )
 }
 
 /**

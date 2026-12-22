@@ -1602,6 +1602,7 @@ internal val ACTION_MENU_CONTROLS: Map<SearchDomain.AddedAction, MenuControl> =
         SearchDomain.AddedAction.SupabaseUsageControl to MenuControl.SupabaseUsage,
         SearchDomain.AddedAction.MemoryLimitsControl to MenuControl.MemoryLimits,
         SearchDomain.AddedAction.ServerControl to MenuControl.Server,
+        SearchDomain.AddedAction.PopupsFarFromBottomRightControl to MenuControl.PopupsFarFromBottomRight,
     )
 
 /**
@@ -1769,6 +1770,7 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.UserRulesControl,
         SearchDomain.AddedAction.SupabaseUsageControl, SearchDomain.AddedAction.MemoryLimitsControl,
         SearchDomain.AddedAction.ServerControl,
+        SearchDomain.AddedAction.PopupsFarFromBottomRightControl,
         ->
             ACTION_MENU_CONTROLS[action]?.let { control ->
                 LocalMenuControlHost.current?.let { host -> MenuControlItem(control, null, host) }

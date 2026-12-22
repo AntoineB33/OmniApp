@@ -705,8 +705,9 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   Anything else opens **P** (`CalendarDragChoiceMenu`), a Search window under the drop-down context
   `ContextDomain.CALENDAR_DRAG_CHOICE`, whose default has **"User drag on calendar option"** on
   (`Config.userDragOnCalendarOption`). With it on, each row has its check box and its arrow. Its rows are intervals
-  of elements and bounds of intervals (`dragChoiceRows`). A group with several edits expands into them by its own
-  control. Groups and edits are sorted likeliest first (`dragEditOrder`: a bound before a block, then the higher in
+  of elements and bounds of intervals (`dragChoiceRows`). *"If there are several kinds, the user expands the row of the
+  right group"*: a group per KIND of edit (`dragEditGroups`: the top, the bottom, the left, the right, the block), the default
+  option's open; with one kind, the list has no group. Groups and edits are sorted likeliest first (`dragEditOrder`: a bound before a block, then the higher in
   the z axis, `DragTarget.z`, then the nearer, then the smaller block); the top one is the default. Below them is the group *"if the press had been a little elsewhere"*, the edits within
   `dragNearPx` of the press, in the same tree. The arrow's pop-up says more about the row's edits (`DragEditOptions`):
   stick to the bounds nearby, or move only a part of the interval. *"The drag is not cancelled, as it
@@ -1536,10 +1537,15 @@ User spec 2026-09-26. `scheduler/domain/CalendarLockDomain.kt`; the task cell me
 (`SchedulerDomain.assertedNoScreenRanges`: a period that is or carries "No screen", companions included, or a
 computer-layer period overlapping a phone-layer one), over a night and its hour, and over every banked break.
 
-**A lock takes nothing out of a record** (2026-12-12: a device locked is only shown, so the line goes on over the plan and
-records it). Until then the devices' observed locks were a second source (`noScreenEvidence`); the user accepted the
-consequence with the new rules. `RecordedWorkTest`. (Since 2026-12-19 the requirements say such a stretch has no
-"exhausting the eyes"; whether the work recorded over one goes is the user's to say, since a deleted record is lost.)
+**Nor where no device of the account was unlocked** (user anomaly 2026-12-22: *"tasks needing screens are recorded from 5AM
+today even though the computer was locked"*): nothing is "exhausting the eyes" there, which such a task requires. The line
+itself never waits for a lock (time passing never re-plans), so it banks what it crossed, and the record is corrected once
+the devices' stretches are known: each derive (`refreshDerivedPausesNow`) dispatches `RemoveWorkWhereNoDeviceUnlocked` over
+the account's away stretches (`FrozenScreenBreaks.away`), which are also in `noScreenRangesFor`.
+- **Not before this device's own lock log was read through** (`osUnlocksReadThrough`): until then a stretch at an unlocked
+  screen looks like one away, and the removal syncs. A platform whose log cannot be read removes nothing.
+- It reaches as far back as a derive does (7 days), and re-plans only where something was removed. `RecordedWorkTest`,
+  `OsUnlocksAreActivityTest`. (2026-12-12 to 12-22: a lock took nothing out of a record.)
 
 - **An off-screen task is exempt**: §9 lets it run in a no-screen period, so its record over one is true.
 - `StripNoScreenRecords` applies the same rule retroactively, once at engine start. Idempotent, and unlike the

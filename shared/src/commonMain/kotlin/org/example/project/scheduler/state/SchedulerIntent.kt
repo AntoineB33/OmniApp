@@ -1257,6 +1257,9 @@ sealed interface SchedulerIntent {
     /** User rule 2026-10-18: every sound of the app off on this device ([SchedulerState.soundMuted]) — never synced, one History Unit. */
     data class SetSoundMuted(val muted: Boolean) : SchedulerIntent
 
+    /** [SchedulerState.popupsFarFromBottomRight] — never synced, one History Unit. */
+    data class SetPopupsFarFromBottomRight(val on: Boolean) : SchedulerIntent
+
     /**
      * PRD §15 Screen breaks: show/hide the screen breaks on the calendar (a cosmetic display preference). Hiding
      * does not touch the schedule or notifications. Persisted; one History Unit.
@@ -1423,6 +1426,16 @@ sealed interface SchedulerIntent {
      * slivers. Not undoable and, like the record bank, not a syncable change on its own.
      */
     data class MaterializePastSleep(
+        val ranges: List<org.example.project.scheduler.model.TaskTimeRange>,
+    ) : SchedulerIntent
+
+    /**
+     * `docs/scheduler/`: where no device of the account was unlocked there is no "exhausting the eyes", and a task that
+     * needs a screen is only where there is. The work recorded over [ranges] for such a task goes: the line walked its
+     * plan there before the lock was known (the engine dispatches this with what it derived). Not undoable, like the
+     * record bank; it asks for a new plan where it removed something.
+     */
+    data class RemoveWorkWhereNoDeviceUnlocked(
         val ranges: List<org.example.project.scheduler.model.TaskTimeRange>,
     ) : SchedulerIntent
 

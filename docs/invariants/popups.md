@@ -529,7 +529,10 @@ means.
       between the two rectangles, from the caller stretched to its row's end where it ends its row (`reachOf`). **On the
       right** — its left edge as far right as it goes. **Far from the bottom right** — its TOP-LEFT corner's distance from
       the app's bottom-right corner: more left or more up is further (user 2026-12-18: *"if it has a
-      choice between a position and one more on the left or more to the top, it will choose the second one"*; measured by
+      choice between a position and one more on the left or more to the top, it will choose the second one"*). **This one term is
+      a switch** (user 2026-12-21, "Pop-ups far from the bottom right", by default in the task scheduler's left-side menu:
+      `MenuControl.PopupsFarFromBottomRight`, `SchedulerState.popupsFarFromBottomRight`, on, this device's own), read by the one
+      placement through `PopupPlacementSwitch`; off, a tie goes under the caller from its start (`PopupsFarFromBottomRightTest`). (Measured by
       its bottom-right corner, a smaller pop-up stood further away and rule 4 shrank every pop-up to its least). **Reduced** — the area lost. **The least it is
       reduced to rather than hide more**: `POPUP_MIN_WIDTH` x `POPUP_MIN_HEIGHT` (240 x 160 DP on every device, `popupLeast`: 1 unit a dp in the desktop's AWT
       units, the density in the in-window pixels of a phone or a browser — every placing names it, `PopupPlacementFunnelTest`;
@@ -990,13 +993,14 @@ means.
     caller — stuck to the pointer, hiding as little as possible of the element under it (the calendar gives its block:
     `LocalPointRow`), then as near the pointer as it can.
     **Its caller is the pointer's CURRENT position** (docs/general/window_row.md § caller, user 2026-12-20: *"the current
-    position of the mouse (e.g. the info bubble)"*): it is placed again at EVERY move of the pointer over its element, on
-    the desktop's menu window too (`LocalFollowsCaller`: `MenuSession.hangFrom` re-places it past the settling time that
-    freezes every other pop-up). **A move over the bubble itself is a move of its caller too** (anomaly 2026-12-20,
+    position of the mouse (e.g. the info bubble)"*), and it is placed *"only once when appearing, then it keeps the same
+    position and size relative to the mouse position"* (user 2026-12-21): `FollowedPlace`, asked by the in-window menu and
+    the desktop's (`LocalFollowsCaller`). At a side of the app it stops there (*"It must never be hidden by the sides
+    of the app"*). Only another size wanted (another element's text) places it afresh. **A move over the bubble itself is a move of its caller too** (anomaly 2026-12-20,
     *"the info bubble in the calendar is not following the mouse"*): where its element stands in no row (the calendar's
     blocks) the pointer is its whole caller, so it stands against the pointer itself and any move toward it lands on it —
     its element then hears nothing. `HoverBubbleWindow` reads Enter and Move on its own surface, through the screen, into
-    the caller's layout (`onPointerMoved`), and is placed again there: it can never be entered, as an info bubble.
+    the caller's layout (`onPointerMoved`), and moves there: it can never be entered, as an info bubble.
     `CalendarBubbleFollowsPointerTest` (the real grid, moves up and left).
     **No search bar**: its caller gives it none (`ContextDomain.BUBBLE`, a configuration with no pinned bar; the user
     may add it back). `PopupRapidClickTest.the_info_bubble_moves_with_every_move_of_the_pointer_and_has_no_search_bar`.

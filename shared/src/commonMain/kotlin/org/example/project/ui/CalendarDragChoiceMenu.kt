@@ -39,7 +39,7 @@ internal class DragChoiceState(val exact: List<DragEdit>, val near: List<DragEdi
     /** The default option: the likeliest edit ([dragEditOrder], as P lists them), with what it cannot go without. */
     var checked: Set<String> by mutableStateOf(exact.minWithOrNull(dragEditOrder)?.let { withImplied(setOf(it.id), all) }.orEmpty())
     /** The groups open: at first the default option's own, so it is seen checked. */
-    var expanded: Set<String> by mutableStateOf(dragEditGroups(exact).firstOrNull()?.takeIf { it.edits.size > 1 }?.let { setOf(intervalId(it.target)) }.orEmpty())
+    var expanded: Set<String> by mutableStateOf(dragEditGroups(exact).takeIf { it.size > 1 }?.let { setOf(it.first().kind.label) }.orEmpty())
     var options: Map<String, DragEditOptions> by mutableStateOf(emptyMap())
 
     /** The drag P is about. */
@@ -76,14 +76,14 @@ internal fun dragOwnerKey(r: PlacedRecord): String =
         ?: r.taskId?.let(SearchDomain::taskKey)
         ?: ("block/" + calendarBlockKey(r))
 
-/** The interval of [t], as an element: its row's id, and the group its edits stand in. */
+/** The interval of [t], as an element: its row's id. */
 private fun intervalId(t: DragTarget) = dragOwnerKey(t.record) + "@" + t.record.fullStartMillis + "-" + t.record.fullEndMillis
 
 /**
- * **The rows of P**, top to bottom: *"the list of intervals of elements and bounds of intervals of elements"* — a group per
- * interval, its row an interval of an element; where it has several kinds of edit, its row expands into them (a bound of
- * an interval for a top or a bottom). Then, *"in a group below"*, the edits a press a little elsewhere would have been on,
- * in the same tree. Ids are unique in the list: a row that would repeat one is an option of its own name.
+ * **The rows of P**, top to bottom: *"the list of intervals of elements and bounds of intervals of elements"* — the
+ * interval for a block, a bound of it for a top or a bottom. *"If there are several kinds, the user expands the row of the
+ * right group"*: a group per kind of edit ([dragEditGroups]); one kind alone is the list, with no group. Then, *"in a group
+ * below"*, the edits a press a little elsewhere would have been on, in the same tree. Ids are unique in the list: a row that would repeat one is an option of its own name.
  */
 internal fun dragChoiceRows(state: DragChoiceState, tz: TimeZone): List<DragChoiceRow> {
     val used = HashSet<String>()
@@ -102,14 +102,14 @@ internal fun dragChoiceRows(state: DragChoiceState, tz: TimeZone): List<DragChoi
     }
     fun intervalName(t: DragTarget) = t.record.title.ifBlank { "(untitled)" } + "  " + hm(t.record.fullStartMillis, tz) + "–" + hm(t.record.fullEndMillis, tz)
 
-    fun editRow(e: DragEdit, depth: Int, suffix: String, alone: Boolean): DragChoiceRow {
+    fun editRow(e: DragEdit, depth: Int, suffix: String): DragChoiceRow {
         val t = e.target
         val title = t.record.title.ifBlank { "(untitled)" }
         val owner = dragOwnerKey(t.record)
         val near = suffix.isNotEmpty()
         return when (e.kind) {
             DragEditKind.Block ->
-                if (alone && !near) DragChoiceRow(intervalId(t), intervalName(t), SearchDomain.Kind.Interval, listOf(e), depth)
+                if (!near) DragChoiceRow(intervalId(t), intervalName(t), SearchDomain.Kind.Interval, listOf(e), depth)
                 else DragChoiceRow("", "the whole block · " + intervalName(t) + suffix, SearchDomain.Kind.Option, listOf(e), depth)
             DragEditKind.Top ->
                 if (near) DragChoiceRow("", "top of $title (" + hm(t.record.fullStartMillis, tz) + ")" + suffix, SearchDomain.Kind.Option, listOf(e), depth)
@@ -122,22 +122,15 @@ internal fun dragChoiceRows(state: DragChoiceState, tz: TimeZone): List<DragChoi
         }
     }
     fun tree(edits: List<DragEdit>, depth: Int, suffix: String) {
-        for (g in dragEditGroups(edits)) {
-            if (g.edits.size == 1) {
-                add(editRow(g.edits.single(), depth, suffix, alone = true))
-                continue
-            }
-            val header = intervalId(g.target) + suffix
-            val near = suffix.isNotEmpty()
-            add(
-                DragChoiceRow(
-                    if (near) "" else intervalId(g.target),
-                    intervalName(g.target) + suffix,
-                    if (near) SearchDomain.Kind.Option else SearchDomain.Kind.Interval,
-                    g.edits, depth, expands = header,
-                ),
-            )
-            if (header in state.expanded) g.edits.forEach { add(editRow(it, depth + 1, suffix, alone = false)) }
+        val groups = dragEditGroups(edits)
+        if (groups.size == 1) {
+            groups.single().edits.forEach { add(editRow(it, depth, suffix)) }
+            return
+        }
+        for (g in groups) {
+            val header = g.kind.label + suffix
+            add(DragChoiceRow("", header, SearchDomain.Kind.Option, g.edits, depth, expands = header))
+            if (header in state.expanded) g.edits.forEach { add(editRow(it, depth + 1, suffix)) }
         }
     }
     tree(state.exact, 0, "")

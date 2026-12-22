@@ -87,7 +87,7 @@ class CalendarDragChoiceTest {
         val choice = chooseDrag(found)
         assertIs<DragChoice.Ambiguous>(choice)
         // The smaller block first: both are under the press, the panel is the more precise aim.
-        assertEquals(listOf("work", "ns"), dragEditGroups(choice.exact).map { it.target.record.entryId })
+        assertEquals(listOf("work", "ns"), dragEditGroups(choice.exact).single().edits.map { it.target.record.entryId })
         // "The drag is not cancelled, as it is done with the default option checked in P" (user 2026-12-22).
         assertEquals(listOf("work"), DragChoiceState(choice.exact, choice.near, Offset(100f, 1100f)).checkedEdits.map { it.target.record.entryId })
     }
@@ -114,8 +114,9 @@ class CalendarDragChoiceTest {
         val found = dragEditsAt(100f, 1003f, listOf(panel(work), period(sameStart)), emptyList(), nearPx = 16f)
         val choice = chooseDrag(found)
         assertIs<DragChoice.Ambiguous>(choice)
-        val groups = dragEditGroups(choice.exact)
-        groups.forEach { g -> assertEquals(DragEditKind.Top, g.edits.first().kind, "a bound before its block in each group") }
+        // docs/scheduler/calendar_requirements.md: "There can be several kinds of editing in P" — a group per kind.
+        assertEquals(listOf(DragEditKind.Top, DragEditKind.Block), dragEditGroups(choice.exact).map { it.kind }, "the bounds before the blocks")
+        dragEditGroups(choice.exact).forEach { g -> assertTrue(g.edits.size == 2 && g.edits.all { it.kind == g.kind }) }
         // Near: the period's top a little above the press; the panel's bottom is too far to be listed.
         assertTrue(choice.near.none { it.kind == DragEditKind.Bottom })
     }
@@ -149,17 +150,28 @@ class CalendarDragChoiceTest {
         state.toggle(state.checkedEdits)
         state.expanded = emptySet()
         val rows = dragChoiceRows(state, tz)
-        assertEquals(listOf(SearchDomain.Kind.Interval, SearchDomain.Kind.Interval), rows.take(2).map { it.kind }, "a group per interval")
+        assertEquals(listOf(DragEditKind.Top.label, DragEditKind.Block.label), rows.take(2).map { it.name }, "a group per kind of edit")
         assertEquals(rows.size, rows.map { it.id }.toSet().size, "ids are unique in the list")
         state.expanded = setOf(rows.first().expands!!)
         val opened = dragChoiceRows(state, tz)
         assertEquals(SearchDomain.Kind.IntervalBound, opened[1].kind, "its top: a bound of an interval")
         if (choice.near.isNotEmpty()) assertEquals(NEAR_GROUP, opened.last().name)
+        state.expanded = setOf(rows[1].expands!!)
+        assertEquals(listOf(SearchDomain.Kind.Interval, SearchDomain.Kind.Interval), dragChoiceRows(state, tz).filter { it.depth == 1 }.map { it.kind }, "the blocks: intervals")
         // Checking a row checks its edits; checking it again unchecks them.
         state.toggle(opened[1].edits)
         assertEquals(setOf(opened[1].edits.single().id), state.checked)
         state.toggle(opened[1].edits)
         assertTrue(state.checked.isEmpty())
+    }
+
+    /** *"If there are several kinds, the user expands the row of the right group"*: with one kind, the list itself. */
+    @Test
+    fun one_kind_of_edit_alone_is_the_list_with_no_group() {
+        val choice = assertIs<DragChoice.Ambiguous>(chooseDrag(dragEditsAt(100f, 1100f, listOf(panel(work), period(noScreen)), emptyList(), nearPx = 16f)))
+        val rows = dragChoiceRows(DragChoiceState(choice.exact, emptyList(), Offset(100f, 1100f)), TimeZone.UTC)
+        assertEquals(listOf(SearchDomain.Kind.Interval, SearchDomain.Kind.Interval), rows.map { it.kind })
+        assertTrue(rows.all { it.expands == null && it.depth == 0 })
     }
 
     @Test

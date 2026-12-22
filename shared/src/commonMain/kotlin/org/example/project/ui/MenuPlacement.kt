@@ -193,6 +193,17 @@ internal fun pointFit(
 }
 
 /**
+ * docs/general/window_row.md § *caller*: *"as far away as possible from the bottom right (this one can be activated or not
+ * via a switch button by default in the left-side menu of "task scheduler")"* — on or off on this device
+ * ([org.example.project.scheduler.state.SchedulerState.popupsFarFromBottomRight]), written by `App`; read as a pop-up is
+ * placed, by the platforms' menu windows too, which are placed outside any composition.
+ */
+internal object PopupPlacementSwitch {
+    @kotlin.concurrent.Volatile
+    var farFromBottomRight: Boolean = true
+}
+
+/**
  * What `docs/general/window_row.md` § *caller* places a pop-up by: the [area] it must stay in (the app's window), the size it
  * [wanted], the [least] it is made rather than hide more (a sensible value, below which a pop-up shows too little to be
  * used: it is not made smaller than that where any spot holds it so), what it must [stick] to (the row of its caller; a
@@ -207,6 +218,8 @@ internal data class PlacementProblem(
     val ownRow: IntRect,
     val reach: IntRect,
     val level: List<IntRect>,
+    /** Whether the fifth term is weighed ([PopupPlacementSwitch]). */
+    val farFromBottomRight: Boolean = PopupPlacementSwitch.farFromBottomRight,
 )
 
 /**
@@ -219,9 +232,10 @@ internal data class PlacementProblem(
  *  2. the squared gap between it and [PlacementProblem.reach];
  *  3. the area of the [PlacementProblem.level] rows it hides;
  *  4. hiding some, its left edge negated (as far right as it goes); else nothing;
- *  5. the squared distance of its top-left corner from the area's bottom-right corner, negated;
+ *  5. the squared distance of its top-left corner from the area's bottom-right corner, negated (where switched off, nothing);
  *  6. the area it lost from what it wanted;
- * then topmost, leftmost, narrowest, shortest.
+ * then topmost, leftmost, narrowest, shortest — itself away from the bottom right, so with that term switched off:
+ * its start nearest its caller's, lowest (under it, as a menu usually opens), widest, tallest ([usualTieBefore]).
  *
  * Exact without trying every rectangle: each term, on one axis with the other held, is linear between the edges of the
  * area, the row, the reach and the rows of its level, or a convex function of a linear one — so the best left and right
@@ -303,6 +317,7 @@ private fun solve(p: PlacementProblem, minW: Int, minH: Int): MenuFit? {
     var found = false
     val best = LongArray(6)
     var bi = -1; var bj = -1
+    val before = if (p.farFromBottomRight) ::tieBefore else { r: IntRect, o: IntRect -> usualTieBefore(r, o, p.reach.left) }
     for (j in 0 until ny) {
         val t = yT[j]; val b = yB[j]
         val cy = (a.bottom - t).toLong()
@@ -319,10 +334,10 @@ private fun solve(p: PlacementProblem, minW: Int, minH: Int): MenuFit? {
             val cx = (a.right - l).toLong()
             val key0 = k0; val key1 = k1; val key2 = k2
             val key3 = if (k2 > 0) -l.toLong() else 0L
-            val key4 = -(cx * cx + cy * cy)
+            val key4 = if (p.farFromBottomRight) -(cx * cx + cy * cy) else 0L
             val key5 = wantedArea - (r - l).toLong() * (b - t)
             val c = if (!found) -1 else cmp6(key0, key1, key2, key3, key4, key5, best)
-            if (c < 0 || c == 0 && tieBefore(IntRect(l, t, r, b), IntRect(xL[bi], yT[bj], xR[bi], yB[bj]))) {
+            if (c < 0 || c == 0 && before(IntRect(l, t, r, b), IntRect(xL[bi], yT[bj], xR[bi], yB[bj]))) {
                 found = true
                 best[0] = key0; best[1] = key1; best[2] = key2; best[3] = key3; best[4] = key4; best[5] = key5
                 bi = i; bj = j
@@ -345,6 +360,13 @@ private fun cmp6(a0: Long, a1: Long, a2: Long, a3: Long, a4: Long, a5: Long, b: 
 /** The tie-break of [placeByGeneralMd]: topmost, leftmost, narrowest, shortest. */
 internal fun tieBefore(r: IntRect, o: IntRect): Boolean =
     if (r.top != o.top) r.top < o.top else if (r.left != o.left) r.left < o.left else if (r.width != o.width) r.width < o.width else r.height < o.height
+
+/** The tie-break where nothing keeps a pop-up from the bottom right: its start nearest [start], lowest, widest, tallest. */
+private fun usualTieBefore(r: IntRect, o: IntRect, start: Int): Boolean {
+    val a = kotlin.math.abs(r.left - start)
+    val b = kotlin.math.abs(o.left - start)
+    return if (a != b) a < b else if (r.top != o.top) r.top > o.top else if (r.width != o.width) r.width > o.width else r.height > o.height
+}
 
 /**
  * `docs/general/window_row.md` § *caller*: **the rows a list shows**, each with its level, written by the rows as they are laid out

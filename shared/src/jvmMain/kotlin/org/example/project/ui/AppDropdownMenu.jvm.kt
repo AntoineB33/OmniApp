@@ -609,7 +609,7 @@ private class MenuSession(
         EventQueue.invokeLater {
             if (closed) return@invokeLater
             // Opened, it stays where it stands: its caller moving no longer moves it ([placing]).
-            // A pop-up following its caller ([follows]) is placed again at every move of it.
+            // A pop-up following its caller ([follows]) moves with it ([followed]).
             if (dialog == null) open() else if (placing() || follows) place()
         }
     }
@@ -749,7 +749,7 @@ private class MenuSession(
             if (capped == null && window.size != fitted) window.size = fitted
             // Settling, it is not kept where its first size put it — but a pop-up is put back against its caller by the edge
             // the pointer crossed rather than placed afresh, which moved it from under the pointer (anomaly 2026-11-19).
-            // A pop-up following its caller is placed afresh at its new size: it keeps no spot of its own.
+            // A pop-up following its caller stands where it was from it, or is placed afresh for a new size ([followed]).
             place(keeping = if (follows) null else shown, settling = !settled)
         }
     }
@@ -763,15 +763,28 @@ private class MenuSession(
         if (size == null) return
         // Dragged by its head: where the hand left it ([control]).
         if ((heldByHand || resizedByHand) && window.isShowing) return
-        val placed = menuPlacement(
-            owner, anchor ?: Rect.Zero, offsetPx, size ?: Dimension(0, 0), keeping, listNow(), settling = settling,
-            shown = shrunkTo, fromCaller = avoidsList, rows = rowsNow(), pointRow = pointRowNow(), followsPoint = follows,
-        )
-        applyPlacement(window, placed)
+        applyPlacement(window, placement(keeping, settling, shrunkTo))
     }
 
-    private fun location(): Placed =
-        menuPlacement(owner, anchor ?: Rect.Zero, offsetPx, size ?: Dimension(0, 0), list = listNow(), fromCaller = avoidsList, rows = rowsNow(), pointRow = pointRowNow(), followsPoint = follows)
+    private fun location(): Placed = placement()
+
+    private fun placement(keeping: Point? = null, settling: Boolean = false, shown: Dimension? = null): Placed {
+        val wants = size ?: Dimension(0, 0)
+        fun afresh() =
+            menuPlacement(
+                owner, anchor ?: Rect.Zero, offsetPx, wants, keeping, listNow(), settling = settling,
+                shown = shown, fromCaller = avoidsList, rows = rowsNow(), pointRow = pointRowNow(), followsPoint = follows,
+            )
+        if (!follows) return afresh()
+        val pointer = rectOnScreen(owner, anchor ?: Rect.Zero, offsetPx).let { IntOffset(it.left, it.top) }
+        val fit = followed.at(pointer, IntSize(wants.width, wants.height), appArea(owner)) {
+            afresh().let { MenuFit(IntOffset(it.at.x, it.at.y), IntSize(it.size.width, it.size.height)) }
+        }
+        return Placed(Point(fit.at.x, fit.at.y), Dimension(fit.size.width, fit.size.height))
+    }
+
+    /** Where a pop-up that [follows] the pointer stands from it (docs/general/window_row.md § caller: placed once, as it appears). */
+    private val followed = FollowedPlace()
 
     /** The window at [placed]: its place, and its size — the content's, or less where [popupFit] shrank it ([cap]). */
     private fun applyPlacement(window: ComposeDialog, placed: Placed) {

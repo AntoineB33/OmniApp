@@ -6531,6 +6531,8 @@ object SearchDomain {
         SupabaseUsage("Supabase free tier"),
         MemoryLimits("Memory limits"),
         Server("Server"),
+        /** docs/general/window_row.md § *caller*: whether pop-ups keep away from the bottom right, on this device. */
+        PopupsFarFromBottomRight("Pop-ups far from the bottom right"),
         /**
          * User rule 2026-11-25 (*"the search window is the only window of the app"*): the default sub-tree — the
          * template every new task is given ([SchedulerState.defaultSubtree]) — whose window is its two actions now:
@@ -6561,6 +6563,7 @@ object SearchDomain {
             AddedAction.SupabaseUsageControl to AppSettingEntry.SupabaseUsage,
             AddedAction.MemoryLimitsControl to AppSettingEntry.MemoryLimits,
             AddedAction.ServerControl to AppSettingEntry.Server,
+            AddedAction.PopupsFarFromBottomRightControl to AppSettingEntry.PopupsFarFromBottomRight,
             AddedAction.DefaultSubtreeApplied to AppSettingEntry.DefaultSubtree,
             AddedAction.DefaultSubtreeTree to AppSettingEntry.DefaultSubtree,
         )
@@ -6584,6 +6587,7 @@ object SearchDomain {
             AppSettingEntry.SupabaseUsage -> "the server's usage, read on Refresh"
             AppSettingEntry.MemoryLimits -> "the project database's and this device's"
             AppSettingEntry.Server -> "the Supabase project this device syncs with"
+            AppSettingEntry.PopupsFarFromBottomRight -> if (state.popupsFarFromBottomRight) "on" else "off"
             AppSettingEntry.DefaultSubtree -> if (state.defaultSubtreeEnabled) "applied to every new task" else "not applied"
             AppSettingEntry.ClaudeLogs -> claudeLogs.directory.ifBlank { "no directory" }
             AppSettingEntry.Mute -> if (state.soundMuted) "muted on this device" else "sound on"
@@ -8156,6 +8160,7 @@ object SearchDomain {
         SupabaseUsageControl(Kind.AppSetting, "Supabase free tier"),
         MemoryLimitsControl(Kind.AppSetting, "Memory limits"),
         ServerControl(Kind.AppSetting, "Server"),
+        PopupsFarFromBottomRightControl(Kind.AppSetting, "Pop-ups far from the bottom right"),
         /** User rule 2026-11-25: the default sub-tree's switch — applied to every new task or not. */
         DefaultSubtreeApplied(Kind.AppSetting, "Applied to new tasks"),
         /** User rule 2026-11-25: the default sub-tree's template, drawn as the task tree is (its window until that day). */
