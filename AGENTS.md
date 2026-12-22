@@ -1,5 +1,5 @@
 The aim of this app is to do anything and know anything very rapidly, easily and intuitively.
-docs\general\, docs\scheduler\ (except default_scheduler_rules.md and the part of scheduler_requirements.md to formalize default_scheduler_rules_english_draft.md) and the first paragraph of AGENTS.md is written by me. The rest is written by AI agents, so be careful not to blindly trust them.
+docs\general\, docs\scheduler\ (except default_scheduler_rules.md and the part of scheduler_requirements.md to formalize default_scheduler_rules_english.md) and the first paragraph of AGENTS.md is written by me. The rest is written by AI agents, so be careful not to blindly trust them.
 What is written by me:
 - don't change anything there unless specifically told.
 - They must be guaranteed to be fully satisfied, or as much as possible for subjective rules.

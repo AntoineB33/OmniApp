@@ -1,7 +1,6 @@
 This file compiles answers to questions about the requirements. Those answers don’t bring any more information, as they directly derive from them. It helps AI agents to not hallucinate when reading the requirements.
 
 - Undefined optimization concepts: if the requirements don’t define the optimization concepts, then it doesn’t limit how the program defines it.
-- "Almost instantly" for the instantaneous scheduler means under 0.1s wherever that is possible. Where it isn't possible, the requirements give no other time limit.
 - In default_scheduler_rules.md, the and clauses must not be read as or clauses.
 - If a user edit forbids "20s break" on [now, +∞), then there is no 20s break in the future.
 - If the user is still on the computer but bed time is in 10 minutes, then with the default set of rules the next 10 minutes are scheduled with "1h before bed" where possible, except at the points where the user does an action on a device.
@@ -24,7 +23,6 @@ This file compiles answers to questions about the requirements. Those answers do
 - The two schedulers are two rules generators.
 - The requirements don't forbid an optimizer that sees a timeline scattered in discrete points and then wraps it in a real numbers timeline.
 - Strictly satisfying docs\scheduler\ doesn't prevent the user from adding context-switching costs, transition buffers, or one-off deadlines in the optimization goals.
-- The requirements allow an ultra-fast engine for the default rules and a slower one for the rules customized by the user: the two paces are only imposed as they are on the default rules.
 - The pace of the big scheduler (10 minutes of schedule per 10 seconds) is a minimum, and the default rules have to keep it while the app stays lightweight most of the time.
 - If the syncing mechanism sees there was actually a "5min break", it doesn't need to see anything else to know that "exhausting the eyes" was absent there. If it sees there was a "user action", it knows "exhausting the eyes" was present at that point.
 - After the startup, the two schedulers never place "sleep": it is reserved, and no default rule requires it. So a change of the sleep frequency configuration changes the nights only as a user edit.
