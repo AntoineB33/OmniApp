@@ -14,7 +14,8 @@ Every list has a vertical scrollbar when not every row can fit.
 **Characteristics of some windows:**
 - The info bubble:
     - it is the only window that can't be touched or hovered over. If the info bubble is too slow to follow the mouse, and the mouse reaches it, the clicks and hovering behave like the info bubble doesn't exist.
-    - no scrollbar, because the window can't be hovered over
+    - no scrollbar, because the window can't be hovered over,
+    - a style very space-optimized.
 - The left-side menu and system tray:
     - different styles,
     - has no header, no sections, and its background right-click menu doesn't have the options to show them.
@@ -27,7 +28,7 @@ Every list has a vertical scrollbar when not every row can fit.
 From the right-click menu of the header of the window, the user can find the options to show or hide the sections, the section headers or the window header, and a tree structure to get those options for the windows of the other sections of the window. The options for the windows that are hidden are not shown.
 If the window has margins between the rows and the window sides or between the rows, a right-click on the background gives the same right click menu.
 
-# row attributes
+# Row attributes
 A row has an id and can show buttons of different kinds, check boxes, input fields, texts, images, graphs...
 A row can vary in height, from standard row height to higher.
 The same row id can be displayed in several search windows at the same time.
@@ -35,7 +36,7 @@ Some rows are search configuration elements. If the window of the row is the sea
 Example of a search configuration: every element that have an ordered list of row children with an expansion button set to expanded will have them showing beneath them, each shifted to the right more than the expanded row, and the parent of the highest row that has its upper bound at or under the upper bound of the scrolling window is frozen at the top in standard row height.
 Whether expanded result rows show their task sub-trees or linked element children is itself a setting in that window's search configuration, shared by every caller and sections (contexts of window apparition).
 
-# caller
+# Caller
 A button/input field/right-click can summon a window. When a caller opens a pop-up window, the pop-up window must be sticking to the row of the caller (or the right-click position or follows the mouse), but, from biggest to lowest priority:
 - hiding as little as possible the row of the caller,
 - as close as possible to the caller,
@@ -47,15 +48,19 @@ When a caller supplies its text as the pop-up's search query, the search bar rem
 There is a button called the search configuration button. It is a button that opens the search configuration window associated to the window of its row.
 The caller defines the search configuration of the window it summons and other attributes. The user can change it.
 
-# sections
+# Sections
 When a window is one of the two other sections of a window, the section defines its search configuration. For example, in the default search configuration of a window A that is the added elements list section of the window W, we can find the filter for only the rows the user added from W, and a search bar row at the top.
 
-# user search navigation
+# User search navigation
 On the app, the user can get any row they want, displayed the way they want, very easily.
 A new user would find out how to do it easily thanks to search configurations that produce a very intuitive navigation.
 
-# user edit errors
+# User edit errors
 When a user change gives an error, the direct parent row P of the row A the user used to do this change goes red, shows an error message, a more detailed error message in its hover bubble, and the user’s change isn’t really applied but still displayed like it is until A gets hidden again.
 
-# elements
+# Elements
 Any element can be associated with any element, as children, parents, or neither one of them.
+
+# Pop-up windows
+The pop-up window must never be bigger than its list.
+If the number of rows in the pop-up changes, the size is adjusted, but doesn't move, except if it is impossible otherwise (e.g. the pop-up is sticking to the caller by its bottom).
