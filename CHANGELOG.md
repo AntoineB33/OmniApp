@@ -8,6 +8,19 @@ Newest first within each section.
 
 ---
 
+### The 20s break: "sleep" stands for one, and it no longer waits for the eyes; md files end with their lists — 2026-12-22
+
+*default_scheduler_rules_english.md* and *md files.md*, both of the user the same day.
+- **The 20s rule.** Its anchor and what answers it are a stretch of "20s break" or "sleep", and the break falls at its due
+  even where the eyes rest. `default_scheduler_rules.md` is corrected; the syntax in `scheduler_requirements.md` already said
+  all of it. `Spec.sameAs`, `EyeBreaks`; the judge `EyesRulesOracle` reads the new rule by itself. A 20s break wholly
+  inside a 5min or 15min one is drawn, not announced (`Event.Started.inLonger`).
+- **The md files.** Each ends with up to eight lists: its categories from the root, the files linking to it, its siblings,
+  children and parents in the app, and the same three by category (`MdDomain.relations`, `withLists`). They replace the
+  header of parents and children; a file an older build wrote is still read. Android and iOS keep the files too.
+
+`EyesRulesOracleTest`, `EyeBreaksTest`, `MdLinkTest`. No deploy of Supabase; the client apps need a rebuild.
+
 ### The left-side menu and the system tray: not resized by their sides, rows alone — 2026-12-22
 
 *window_row.md* § *Characteristics of some windows*, rewritten by the user the same day: the left-side menu and the system

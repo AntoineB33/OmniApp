@@ -19,6 +19,7 @@ class EyeBreaksTest {
     private val kinds = mapOf(DynamicPeriods.LABEL_20S to Kind.B20, DynamicPeriods.LABEL_5MIN to Kind.B5, DynamicPeriods.LABEL_15MIN to Kind.B15)
     private val sleeps = List(4) { Span((it * 24 - 2) * hour, (it * 24 + 7) * hour) }
     private val beds = sleeps.map { Span(it.start - hour, it.start) }
+    private val specs = EyeBreaks.DEFAULT.map { if (it.label == DynamicPeriods.LABEL_20S) it.copy(sameAs = sleeps.map(::span)) else it }
 
     private fun judged(b: EyeBreaks.Behind, now: Long, until: Long, resting: List<Span>): List<EyesRulesOracle.Violation> {
         val all = b.breaks + EyeBreaks.ahead(b, now, until)
@@ -40,7 +41,7 @@ class EyeBreaksTest {
             val end = 8 * hour + r.nextLong(30 * hour)
             val resting = spans(4, 7 * hour, end + 5 * hour, 40)
             val refused = if (r.nextInt(3) == 0) spans(2, 8 * hour, end + 5 * hour, 40).groupBy({ kinds.keys.toList()[r.nextInt(3)] }, ::span) else emptyMap()
-            var behind = EyeBreaks.Behind(rests = (sleeps + beds + resting).map(::span), refused = refused)
+            var behind = EyeBreaks.Behind(rests = (sleeps + beds + resting).map(::span), refused = refused, specs = specs)
             val busy = r.nextInt(4) // how often the user goes on acting through a break
             var now = 7 * hour
             var rounds = 0
@@ -77,7 +78,7 @@ class EyeBreaksTest {
     /** Working on through a due 5min break: it starts again after each action, and is taken once left alone. */
     @Test
     fun a_break_is_pushed_on_while_the_user_acts() {
-        var b = EyeBreaks.Behind(rests = (sleeps + beds).map(::span))
+        var b = EyeBreaks.Behind(rests = (sleeps + beds).map(::span), specs = specs)
         val five = EyeBreaks.ahead(b, 7 * hour + 30 * min, 9 * hour).first { it.label == DynamicPeriods.LABEL_5MIN }
         assertEquals("8:00:00", clock(five.startMillis))
         b = b.copy(breaks = listOf(EyeBreaks.Break(DynamicPeriods.LABEL_20S, 7 * hour + 50 * min, 7 * hour + 50 * min + 20_000), five))

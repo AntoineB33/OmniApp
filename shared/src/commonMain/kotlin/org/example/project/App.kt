@@ -959,7 +959,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     }
                     launch {
                         vm.state.map { s ->
-                            listOf(s.mdElements, s.elementLinks, s.tasks, s.lists, s.cells, s.alarms, s.timers, s.chronos, s.quotas, s.chores, s.workplaceSetups)
+                            listOf(s.mdElements, s.elementLinks, s.categories, s.tasks, s.lists, s.cells, s.alarms, s.timers, s.chronos, s.quotas, s.chores, s.workplaceSetups)
                         }.distinctUntilChanged { a, b -> a.indices.all { a[it] === b[it] } }.collect { wanted.trySend(Unit) }
                     }
                     for (w in wanted) {

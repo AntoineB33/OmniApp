@@ -128,8 +128,9 @@ class DynamicPeriodsTest {
         val nap = RestrictivePeriod(NOW + 10 * MIN, NOW + 40 * MIN, PeriodKinds.SLEEP, "Sleep")
         val panels = place(periods = listOf(nap))
         assertTrue(starts(panels, lookAway).none { it in 10 * MIN until 40 * MIN })
-        // (the 20s break owed at its end goes on with the rest)
-        val restEnd = 40 * MIN + 20_000L
+        // The sleep stands for a 20s break: the next is 20 minutes after its end.
+        val restEnd = 40 * MIN
+        assertEquals(restEnd + 20 * MIN, starts(panels, lookAway).minOrNull())
         assertEquals(restEnd + HOUR, starts(panels, pose5).minOrNull())
         assertEquals(restEnd + DynamicPeriods.BAR_15MIN_AFTER_LONG_MILLIS, starts(panels, pose15).minOrNull())
     }
@@ -235,9 +236,11 @@ class DynamicPeriodsTest {
             "the 5 min pose falls due at the hour",
         )
         assertEquals(
-            record!!.breaks.filter { it.label == DynamicPeriods.LABEL_20S && it.startMillis >= NOW }.map { it.startMillis },
+            record!!.breaks.filter { it.label == DynamicPeriods.LABEL_20S && it.startMillis >= NOW }
+                .filter { b -> record.breaks.none { it.label == DynamicPeriods.LABEL_5MIN && it.startMillis <= b.startMillis && it.endMillis > b.endMillis } }
+                .map { it.startMillis },
             crossings.filter { it.kind == SchedulerDomain.CueKind.LookAwayStart }.map { it.instant },
-            "every look-away the line entered — and banked — is announced, and nothing else is",
+            "every look-away the line entered — and banked — is announced, but one inside the pose, and nothing else is",
         )
     }
 

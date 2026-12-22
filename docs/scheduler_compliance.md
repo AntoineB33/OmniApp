@@ -133,5 +133,6 @@ rest on them are marked †: R35–R49 (the formal syntax), R91, R123, R124, D3,
 | width sharing: opaque blocks | ✅ read | `CalendarBlockBody` |
 | user actions of the account's devices, little lines on the left border | ✅ test for what reaches each device (`UserActionsSyncTest`, `UserActionsTest`) · ✅ read for the drawing | `calendar.md` § "USER ACTIONS"; what each platform can see: `PLATFORMS.md` |
 | `scheduler_requirements.md`: no device of the account unlocked = no "exhausting the eyes" | ✅ test for the breaks, and for the record of a task that needs the eyes (user 2026-12-22) | `NoDeviceUnlockedIsARestTest`, `RecordedWorkTest`, `OsUnlocksAreActivityTest`; `calendar.md` § "What may be banked" |
+| `default_scheduler_rules.md`, the 20s rule of `b8045d29`: "sleep" anchors and answers it, the break no longer waits for "exhausting the eyes" | ✅ test | `EyesRulesOracleTest`, `EyeBreaksTest`, `BreakMachineFuzzTest`, `StartStateTest`, `specCheck` |
 | "Inactivity" is where there is no task, and nothing else | ✅ read | `PeriodKinds.coversNoScreen` |
 | `scheduler_requirements.md`: a right side with percentages adding up (`p_b + p_a = 1`) | ✅ test | `FormalRulesTest.percentages_adding_up_to_one`, `UserRulesTest`; written `p("A") + p("B") = 1` |

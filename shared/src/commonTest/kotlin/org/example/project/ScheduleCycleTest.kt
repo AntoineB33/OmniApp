@@ -153,8 +153,16 @@ class ScheduleCycleTest {
         val extended =
             fill(changed.copy(panels = first.panels, scheduleCycle = assertNotNull(first.cycle)), NOW + 4 * DAY, keep = true)
         extended.cycle?.let { assertNotEquals(first.cycle.ruleStateHash, it.ruleStateHash) }
-        val tail = autoRuns(extended.panels, NOW + 4 * DAY - HOUR).filter { it.second > NOW + 3 * DAY && it.first == ids[1] }
-        assertTrue(tail.none { it.third - it.second == 15 * MIN }, "B's runs follow its new minimum, not the old cycle: $tail")
+        // A run cut by a break and gone on with after it is one run: what counts is the work in it. (A break in the middle
+        // of a 30-minute run leaves two pieces of 15.)
+        val runs = ArrayList<Pair<TaskId?, Long>>()
+        for ((id, start, end) in autoRuns(extended.panels, NOW + 4 * DAY - HOUR).filter { it.second > NOW + 3 * DAY }) {
+            val last = runs.lastOrNull()
+            if (last != null && last.first == id) runs[runs.size - 1] = id to last.second + end - start else runs += id to end - start
+        }
+        // (the first and the last may be cut by the window)
+        val tail = runs.drop(1).dropLast(1).filter { it.first == ids[1] }.map { it.second }
+        assertTrue(tail.isNotEmpty() && tail.all { it >= 20 * MIN }, "B's runs follow its new minimum, not the old cycle: ${tail.map { it / 1000 }} s")
     }
 
     @Test

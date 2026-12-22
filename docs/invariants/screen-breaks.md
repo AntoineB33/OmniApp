@@ -63,6 +63,11 @@ persisted keys.
 - **`BreakMachine` moves the line over it**: the breaks the line is in, the ones lived as far back as a rule can read, the
   actions that can still change an answer. Nothing deduced (a due, a bar, a drag) is carried, so nothing is re-derived
   when history is rewritten. Do not add a deduced field beside `lived` and `actions`.
+- **A 20s break falls where it is due, the eyes at rest there or not, and "sleep" stands for one** (the user 2026-12-22,
+  *default_scheduler_rules_english.md*; `Spec.sameAs`, given by `dynamicPeriodSpecs` from the "sleep" periods, so every
+  caller must hand it the environment's). So there are 20s breaks in the hour before bed and inside the 5min and 15min
+  breaks, and the first one of the day is 20 minutes after the night. One wholly inside a longer break is banked and drawn
+  but not announced (`Event.Started.inLonger`): "resume work" 20 s into a pose would be wrong.
 - **A "user action" is a point** (`BreakMachine.act`): inside a rest it puts "exhausting the eyes" there, so it cuts the
   break it falls in (`Event.Cut`), and the rule places the break again right of it. Elsewhere it changes nothing. The
   user accepted (2026-12-12) that, working through a due break, the line reads "break" between two keystrokes.

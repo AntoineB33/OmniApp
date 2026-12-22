@@ -170,27 +170,87 @@ class MdLinkTest {
         assertEquals(ElementTree.childrenOf(state, key(projects)), ElementTree.childrenOf(loaded, key(projects)))
     }
 
-    /** User rule 2026-12-09: each file holds its nearest md parents and children, a path through other elements included. */
+    /** `docs/general/md files.md`: the lists at the end of each file, an empty one left out. */
     @Test
-    fun each_file_has_a_header_of_its_md_parents_and_children_through_other_elements() {
+    fun each_file_ends_with_the_lists_of_what_it_is_related_to() {
         val task = SearchDomain.taskKey(org.example.project.scheduler.model.TaskId("t1"))
         val a = MdElement("md-1", "# A\n[>B](b.md) and [C](c.md)")
         val b = MdElement("md-2", "# B")
         val c = MdElement("md-3", "# C")
         val d = MdElement("md-4", "# D\n[>A](a.md)")
-        // A → task → C: a path through an element that is no md element. B → C is no path (only a plain link would be).
-        val links = listOf(ElementLink("l1", key(a), task), ElementLink("l2", task, key(c)))
-        val s = SchedulerState.empty().copy(mdElements = listOf(a, b, c, d), elementLinks = links)
+        val e = MdElement("md-5", "# E")
+        val f = MdElement("md-6", "# F")
+        // A → task → C: a path through an element that is no md element.
+        // Health → Sport → {C, E}, Health → E: Health once, before Sport. D → Health: D is their parent by category.
+        fun category(id: String) = ElementTree.categoryKey(org.example.project.scheduler.model.CategoryId(id))
+        val links = listOf(
+            ElementLink("l1", key(a), task), ElementLink("l2", task, key(c)),
+            ElementLink("l3", category("health"), category("sport")), ElementLink("l4", category("sport"), key(c)),
+            ElementLink("l5", category("sport"), key(e)), ElementLink("l6", category("health"), key(e)),
+            ElementLink("l7", key(d), category("health")), ElementLink("l8", category("gone"), key(f)), ElementLink("l9", category("gone"), key(b)),
+        )
+        val categories = listOf("sport" to "Sport", "health" to "Health").map { (id, title) ->
+            org.example.project.scheduler.model.Category(org.example.project.scheduler.model.CategoryId(id), title)
+        }
+        val s = SchedulerState.empty().copy(mdElements = listOf(a, b, c, d, e, f), elementLinks = links, categories = categories)
         val related = MdDomain.relations(s)
-        assertEquals(listOf("md-4") to listOf("md-2", "md-3"), related["md-1"])
-        assertEquals(listOf("md-1") to emptyList(), related["md-3"])
-        assertEquals(emptyList<String>() to listOf("md-1"), related["md-4"], "D's grandchildren through A are A's")
+        assertEquals(MdDomain.Related(linkedFrom = listOf("md-4"), children = listOf("md-2", "md-3"), parents = listOf("md-4")), related["md-1"])
+        assertEquals(
+            MdDomain.Related(
+                categories = listOf("Health", "Sport (in Health)"), linkedFrom = listOf("md-1"), parents = listOf("md-1"),
+                categorySiblings = listOf("md-5"), categoryParents = listOf("md-4"),
+            ),
+            related["md-3"],
+        )
+        assertEquals(MdDomain.Related(children = listOf("md-1"), categoryChildren = listOf("md-3", "md-5")), related["md-4"], "D's grandchildren through A are A's")
+        assertEquals(MdDomain.Related(), related["md-6"], "a category the account no longer holds is none")
         val files = MdDomain.folderFiles(s)
-        assertEquals("---\nparents:\n  - d.md\nchildren:\n  - b.md\n  - c.md\n---\n" + a.text, files["a.md"])
-        assertEquals("---\nparents: []\nchildren:\n  - a.md\n---\n" + d.text, files["d.md"])
-        assertEquals(a.text, MdDomain.bodyOf(files.getValue("a.md")))
+        assertEquals(f.text, files["f.md"], "no list: the text alone")
+        val content = files.getValue("c.md")
+        assertTrue(content.startsWith(c.text + "\n\n<!-- omniapp:lists"), content)
+        assertEquals(
+            listOf(
+                "## Categories, from the root", "- Health", "- Sport (in Health)", "## Files with a link to this one", "- a.md",
+                "## Parents in the app", "- a.md", "## Siblings by category", "- e.md", "## Parents by category", "- d.md",
+            ),
+            content.lines().filter { it.startsWith("## ") || it.startsWith("- ") },
+        )
+        for (md in s.mdElements) assertEquals(md.text, MdDomain.bodyOf(files.getValue(MdDomain.fileNames(s.mdElements).getValue(md.id))))
         assertTrue("[>Shown](name.md)" in files.getValue(MdDomain.CLAUDE_GUIDE_FILE))
         assertEquals(s.mdElements.size + 1, files.size)
+    }
+
+    /** Two children of one task, or of one md element, are siblings in the app; categories in a circle end. */
+    @Test
+    fun siblings_have_a_direct_parent_in_common_and_a_circle_of_categories_ends() {
+        val task = SearchDomain.taskKey(org.example.project.scheduler.model.TaskId("t1"))
+        val a = MdElement("md-1", "# A")
+        val b = MdElement("md-2", "# B")
+        val x = ElementTree.categoryKey(org.example.project.scheduler.model.CategoryId("x"))
+        val y = ElementTree.categoryKey(org.example.project.scheduler.model.CategoryId("y"))
+        val links = listOf(ElementLink("1", task, key(a)), ElementLink("2", task, key(b)), ElementLink("3", x, y), ElementLink("4", y, x), ElementLink("5", x, key(a)))
+        val categories = listOf("x", "y").map { org.example.project.scheduler.model.Category(org.example.project.scheduler.model.CategoryId(it), it.uppercase()) }
+        val related = MdDomain.relations(SchedulerState.empty().copy(mdElements = listOf(a, b), elementLinks = links, categories = categories))
+        assertEquals(listOf("md-2"), related.getValue("md-1").siblings)
+        assertEquals(listOf("md-1"), related.getValue("md-2").siblings)
+        assertEquals(listOf("X (in Y)", "Y (in X)"), related.getValue("md-1").categories)
+    }
+
+    /** What is read back is the text: its own blank lines and front matter kept, what was added after the lists too. */
+    @Test
+    fun the_lists_are_taken_off_what_is_read_back_and_nothing_else() {
+        val names = mapOf("md-1" to "a.md")
+        val related = MdDomain.Related(parents = listOf("md-1"))
+        for (text in listOf("", "# A", "# A\n", "# A\n\n\n", "---\ntags: x\n---\n# A", "\n")) {
+            assertEquals(text, MdDomain.bodyOf(MdDomain.withLists(text, related, names)))
+            assertEquals(text, MdDomain.bodyOf(MdDomain.withLists(text, MdDomain.Related(), names)))
+        }
+        val file = MdDomain.withLists("# A", related, names)
+        assertEquals("# A\n\nadded", MdDomain.bodyOf(file + "\nadded\n"))
+        assertEquals("# A", MdDomain.bodyOf(file.replace("\n", "\r\n")))
+        assertEquals(file, MdDomain.bodyOf(MdDomain.withLists(file, MdDomain.Related(), names)), "a text that holds the lists of a file pasted in it")
+        // The header a build before 2026-12-22 wrote.
+        assertEquals("# A", MdDomain.bodyOf("---\nparents:\n  - d.md\nchildren: []\n---\n# A"))
     }
 
     /** User 2026-12-09: what is changed in the folder outside the app reaches it. */

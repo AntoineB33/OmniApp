@@ -13,8 +13,8 @@ chip // the position of the "now line" chip when the rule is read
 - "20s break" → "20s break" on [l, l + 20s] and end of "20s break" at l + 20s
 - "5min break" → "5min break" on [l, l + 5min] and end of "5min break" at l + 5min
 - "15min break" → "15min break" on [l, l + 15min] and end of "15min break" at l + 15min
-- (−∞ or end of ("20s break" for ≥ 20s)) and no ("20s break" for ≥ 20s) on (p, p + 20min] →
-  let t = first x ≥ p + 20min for "20s break" from x where "exhausting the eyes" at x;
+- (−∞ or end of (("20s break" or "sleep") for ≥ 20s)) and no (("20s break" or "sleep") for ≥ 20s) on (p, p + 20min] →
+  let t = first x ≥ p + 20min for "20s break" from x;
   "20s break" from t
 - (end of ("5min break" for ≥ 5min) or end of (Resting for ≥ 15min)) and no ("5min break" for ≥ 5min or Resting for ≥ 15min) on (p, p + 1h] →
   let t = first x ≥ p + 1h for "5min break" from x;

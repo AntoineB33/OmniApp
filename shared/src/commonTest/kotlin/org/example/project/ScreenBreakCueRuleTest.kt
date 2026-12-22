@@ -69,10 +69,14 @@ class ScreenBreakCueRuleTest {
             record = SchedulerDomain.stepScreenBreaks(breaks, record, t, emptyList(), DynamicPeriods.MODE_AT_SCREEN).record
             t += 7 * SEC
         }
-        val banked = record!!.breaks.filter { it.label == DynamicPeriods.LABEL_20S && it.startMillis >= NOW }.map { it.startMillis }
+        val longer = record!!.breaks.filter { it.label != DynamicPeriods.LABEL_20S }
+        val (inside, alone) = record.breaks.filter { it.label == DynamicPeriods.LABEL_20S && it.startMillis >= NOW }
+            .partition { b -> longer.any { it.startMillis <= b.startMillis && it.endMillis > b.endMillis } }
+        assertTrue(inside.isNotEmpty(), "the case needs a look-away due during a longer break")
+        val banked = alone.map { it.startMillis }
         val fired = crossings(NOW, to).filter { it.kind == SchedulerDomain.CueKind.LookAwayStart }.map { it.instant }
         assertTrue(banked.isNotEmpty(), "the case needs look-aways to be about")
-        assertEquals(banked, fired, "every look-away the line entered is announced, and every one announced was entered")
+        assertEquals(banked, fired, "every look-away the line entered is announced but those inside a longer break, and every one announced was entered")
     }
 
     @Test

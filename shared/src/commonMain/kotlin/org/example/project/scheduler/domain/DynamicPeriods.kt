@@ -97,6 +97,11 @@ object DynamicPeriods {
         val placed: List<Span> = emptyList(),
         /** Where the user removed this label's break ([PeriodKinds.breakRemovedKind]), merged and sorted. */
         val removed: List<Span> = emptyList(),
+        /**
+         * What anchors and answers this break's rule as the break itself does, merged and sorted: "sleep" for the 20s one
+         * (`default_scheduler_rules.md`: *("20s break" or "sleep") for ≥ 20s*), nothing for the two others.
+         */
+        val sameAs: List<Span> = emptyList(),
     )
 
     /** A half-open `[startMillis, endMillis)` span of the timeline. */

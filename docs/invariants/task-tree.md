@@ -157,14 +157,17 @@ child of the other."* (`MdDomain`, `MdElementTest`).
   the chosen link or creates the typed child. Sent away (Escape, a press outside), it stays away until another link is
   begun.
 - **An account's md elements are ONE folder on the device, in step with the app both ways** (user rule 2026-12-09;
-  `<state dir>/md/<account partition>`, desktop only, `docs/PLATFORMS.md`; `MdFolderHandle`, `openMdFolder`). Each md
-  element is its file (`MdDomain.folderFiles`): a header the app writes — `parents:` and `children:`, the file names of its
-  nearest md parents and children, a path between them running through elements that are no md elements (a task, a
-  link of the tree…), never a plain link nor an association (`MdDomain.relations`, derived, never stored nor synced) —
-  then its text, links written as file links; and a `CLAUDE.md` guide. The folder is written again whenever what its
+  `<state dir>/md/<account partition>`; a phone writes its own and reads nothing back, the web has none,
+  `docs/PLATFORMS.md`; `MdFolderHandle`, `openMdFolder`). Each md element is its file (`MdDomain.folderFiles`): its text,
+  links written as file links, then the eight lists of `docs/general/md files.md` between two `omniapp:lists` comments, an
+  empty one left out (`MdDomain.withLists`, `relations`: derived, never stored nor synced; they replaced the `parents:` /
+  `children:` header on 2026-12-22); and a `CLAUDE.md` guide. **How that document is read** (it defines none of these):
+  "in an app" is a path with no category on it, "in a category DAG" one through a category; a parent or child is the nearest
+  md element along it, siblings have a direct parent in common; the "minimum-node DAG" holds each category above the file
+  once, the root first. The folder is written again whenever what its
   files say may have changed (App.kt, conflated, off the frame thread), and **what is changed there outside the app is
   read back on the system's event** (a `WatchService`, as the Claude Code logs; no timer): a file edited is its md
-  element's new text, the header ignored (`MdDomain.bodyOf`); a new `.md` file a new md element; a file deleted deletes
+  element's new text, the lists ignored (`MdDomain.bodyOf`); a new `.md` file a new md element; a file deleted deletes
   its md element; a file renamed is renamed back (`MdDomain.fromFolder`, intent `ApplyMdFolderChanges`, ONE History
   Unit, reduced against the state it reaches). One worker thread reads and writes, and reads back first: the app never
   writes over a change it has not read, and takes out only a file it wrote or read (`.omniapp-md-state` keeps what it

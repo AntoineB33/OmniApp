@@ -393,85 +393,177 @@ object MdDomain {
     }
 
     /**
-     * User rule 2026-12-09: **each md element's nearest md parents and children** (`id → (parents, children)`): the md
-     * elements with a path to it, and those it has a path to, through the one tree of elements ([ElementTree.parentIndex]:
-     * a child link of a text, a link of the tree, a task's sub-tasks…) where every element between them is no md element.
-     * A plain link and an association are no path. Derived, never stored: written in each file's header ([folderFiles]).
+     * What the end of an md element's file lists (`docs/general/md files.md`, user 2026-12-22): [categories] by title, the
+     * rest md element ids in the account's order.
      */
-    fun relations(state: SchedulerState): Map<String, Pair<List<String>, List<String>>> {
+    data class Related(
+        val categories: List<String> = emptyList(),
+        val linkedFrom: List<String> = emptyList(),
+        val siblings: List<String> = emptyList(),
+        val children: List<String> = emptyList(),
+        val parents: List<String> = emptyList(),
+        val categorySiblings: List<String> = emptyList(),
+        val categoryChildren: List<String> = emptyList(),
+        val categoryParents: List<String> = emptyList(),
+    )
+
+    /**
+     * **What each md element's file lists** ([Related]), through the one tree of elements ([ElementTree.parentIndex]: a
+     * child link of a text, a link of the tree, a task's sub-tasks…). A plain link and an association are no path.
+     *
+     * Readings of `docs/general/md files.md`, which defines none of these words, so the user can overrule them:
+     *  - **"in an app"** is a path with no category on it, **"in a category DAG"** one through a category at least;
+     *  - **a child** is the nearest md element down such a path (every element between them is no md element), a parent the
+     *    nearest one up; **siblings** have a direct parent in common, a category or not;
+     *  - **"the minimum-node DAG"** holds each category above the file once, however many ways lead to it.
+     *
+     * Derived, never stored.
+     */
+    fun relations(state: SchedulerState, resolver: Resolver = Resolver(state.mdElements)): Map<String, Related> {
         val mdKind = SearchDomain.Kind.Md.name
         fun isMd(key: String) = key.substringBefore('/') == mdKind
+        val categories = state.categories.associateBy { ElementTree.categoryKey(it.id) }
+        fun isCategory(key: String) = key.substringBefore('/') == SearchDomain.Kind.Category.name
+        // (a link to a category the account no longer holds is ignored)
         val parents = ElementTree.parentIndex(state)
+            .filterKeys { !isCategory(it) || it in categories }
+            .mapValues { (_, ps) -> ps.filter { !isCategory(it) || it in categories } }
         // The other elements an md element is reached from: only through them does a path from one md element to another run.
         val via = HashSet<String>()
         val queue = ArrayDeque(state.mdElements.map { keyOf(it.id) })
         while (queue.isNotEmpty()) for (p in parents[queue.removeFirst()].orEmpty()) if (!isMd(p) && via.add(p)) queue.addLast(p)
-        val children = HashMap<String, MutableList<String>>()
+        val below = HashMap<String, MutableList<String>>()
         for ((child, ps) in parents) {
             if (!isMd(child) && child !in via) continue
-            for (p in ps) if (isMd(p) || p in via) children.getOrPut(p, ::ArrayList).add(child)
+            for (p in ps) if (isMd(p) || p in via) below.getOrPut(p, ::ArrayList).add(child)
         }
         val order = state.mdElements.withIndex().associate { it.value.id to it.index }
-        val down = LinkedHashMap<String, List<String>>()
+        fun idOf(key: String): String? = if (isMd(key)) key.substringAfter('/').takeIf { it in order } else null
+        fun Collection<String>.inOrder(): List<String> = distinct().sortedBy { order.getValue(it) }
+
+        // Down from each: the nearest md elements, by whether the path meets a category.
+        val children = Array(2) { LinkedHashMap<String, List<String>>() }
         for (md in state.mdElements) {
             val start = keyOf(md.id)
-            val seen = hashSetOf(start)
-            val found = HashSet<String>()
-            val walk = ArrayDeque(children[start].orEmpty())
+            val found = Array(2) { HashSet<String>() }
+            val seen = HashSet<Pair<String, Int>>()
+            val walk = ArrayDeque(below[start].orEmpty().map { it to 0 })
             while (walk.isNotEmpty()) {
-                val key = walk.removeFirst()
-                if (!seen.add(key)) continue
-                if (isMd(key)) key.substringAfter('/').takeIf { it in order }?.let(found::add) else walk.addAll(children[key].orEmpty())
+                val (key, met) = walk.removeFirst()
+                val now = if (isCategory(key)) 1 else met
+                if (key == start || !seen.add(key to now)) continue
+                if (isMd(key)) idOf(key)?.let(found[now]::add) else below[key]?.forEach { walk.addLast(it to now) }
             }
-            down[md.id] = found.sortedBy { order.getValue(it) }
+            for (k in 0..1) children[k][md.id] = found[k].inOrder()
         }
-        val up = HashMap<String, MutableList<String>>()
-        for ((p, cs) in down) for (c in cs) up.getOrPut(c, ::ArrayList).add(p)
+        val up = Array(2) { k -> HashMap<String, MutableList<String>>().also { m -> for ((p, cs) in children[k]) for (c in cs) m.getOrPut(c, ::ArrayList).add(p) } }
+        val linkedFrom = HashMap<String, MutableList<String>>()
+        for (md in state.mdElements) for (to in links(md.text).mapNotNull(resolver::idOf).distinct()) linkedFrom.getOrPut(to, ::ArrayList).add(md.id)
+
+        val categoriesAbove = parents.filterKeys(::isCategory).mapValues { (_, ps) -> ps.filter(::isCategory) }
+        val titles = categories.mapValues { it.value.title }
         return state.mdElements.associate { md ->
-            md.id to (up[md.id].orEmpty().sortedBy { order.getValue(it) } to down.getValue(md.id))
+            val own = parents[keyOf(md.id)].orEmpty()
+            fun siblings(of: List<String>) = of.flatMap { below[it].orEmpty() }.mapNotNull(::idOf).filter { it != md.id }.inOrder()
+            md.id to Related(
+                categories = categoriesFromTheRoot(own.filter(::isCategory), categoriesAbove, titles),
+                linkedFrom = linkedFrom[md.id].orEmpty(),
+                siblings = siblings(own.filterNot(::isCategory)),
+                children = children[0].getValue(md.id),
+                parents = up[0][md.id].orEmpty().inOrder(),
+                categorySiblings = siblings(own.filter(::isCategory)),
+                categoryChildren = children[1].getValue(md.id),
+                categoryParents = up[1][md.id].orEmpty().inOrder(),
+            )
         }
-    }
-
-    /** The header the app writes at the top of each file ([folderFiles]); [bodyOf] takes it off what is read back. */
-    fun header(parents: List<String>, children: List<String>): String = buildString {
-        appendLine("---")
-        for ((key, files) in listOf("parents" to parents, "children" to children)) {
-            if (files.isEmpty()) appendLine("$key: []")
-            else {
-                appendLine("$key:")
-                files.forEach { appendLine("  - $it") }
-            }
-        }
-        appendLine("---")
-    }
-
-    /** What a file of the folder says as an md element's text: without the header ([header]) at its top, if it has one. */
-    fun bodyOf(content: String): String {
-        val text = content.removePrefix("﻿").replace("\r\n", "\n")
-        if (!text.startsWith("---\n")) return text
-        val end = text.indexOf("\n---\n", 3)
-        if (end >= 0) return text.substring(end + 5)
-        return if (text.endsWith("\n---")) "" else text
     }
 
     /**
-     * User rule 2026-12-09: *"All md texts of an account must be stored in one single folder on the device. Each md file M
-     * saved locally has the text, but also two sets"* — **the account's folder, as files: `name → content`.** Every md
-     * element one file ([fileNames]): the header of its parents and children ([relations], file names relative to the
-     * folder), then its text, its links written as file links ([withFileLinks]); and [CLAUDE_GUIDE_FILE], which Claude Code
-     * reads first. Pure: the platform keeps the folder in step with it both ways
-     * ([org.example.project.scheduler.platform.openMdFolder]).
+     * The categories [own] and every category above them, each once, a category after those above it — the root first, the
+     * file's own last — and what it is in said beside it: "Sport (in Health)". Where categories stand in each other in a
+     * circle, the first by title goes first.
+     */
+    private fun categoriesFromTheRoot(own: List<String>, above: Map<String, List<String>>, titles: Map<String, String>): List<String> {
+        if (own.isEmpty()) return emptyList()
+        val all = LinkedHashSet(own)
+        val queue = ArrayDeque(own)
+        while (queue.isNotEmpty()) for (p in above[queue.removeFirst()].orEmpty()) if (all.add(p)) queue.addLast(p)
+        val left = all.sortedWith(compareBy({ titles.getValue(it).lowercase() }, { it })).toMutableList()
+        val out = ArrayList<String>()
+        while (left.isNotEmpty()) {
+            val next = left.firstOrNull { c -> above[c].orEmpty().none { it != c && it in left } } ?: left.first()
+            left -= next
+            val within = above[next].orEmpty().filter { it != next }.map(titles::getValue).sortedBy { it.lowercase() }
+            out += titles.getValue(next) + if (within.isEmpty()) "" else within.joinToString(prefix = " (in ", postfix = ")")
+        }
+        return out
+    }
+
+    private const val LISTS_START: String = "<!-- omniapp:lists: written by the app, an edit made here is ignored -->"
+    private const val LISTS_END: String = "<!-- /omniapp:lists -->"
+
+    /** The header builds before 2026-12-22 wrote at the top of each file, in place of the lists at its end. */
+    private val FORMER_HEADER =
+        Regex("""^---\nparents:(?: \[]|(?:\n  - [^\n]+)+)\nchildren:(?: \[]|(?:\n  - [^\n]+)+)\n---(?:\n|$)""")
+
+    /**
+     * [text] with [related]'s lists at its end, an empty one left out (`docs/general/md files.md`): [names] is
+     * [fileNames]. No list at all: the text alone. [bodyOf] takes them off what is read back.
+     */
+    fun withLists(text: String, related: Related, names: Map<String, String>): String {
+        fun files(ids: List<String>) = ids.map(names::getValue)
+        val lists = listOf(
+            "Categories, from the root" to related.categories,
+            "Files with a link to this one" to files(related.linkedFrom),
+            "Siblings in the app" to files(related.siblings),
+            "Children in the app" to files(related.children),
+            "Parents in the app" to files(related.parents),
+            "Siblings by category" to files(related.categorySiblings),
+            "Children by category" to files(related.categoryChildren),
+            "Parents by category" to files(related.categoryParents),
+        ).filter { it.second.isNotEmpty() }
+        // (a text that holds the marker itself is given its own after it, so what is read back is the text)
+        if (lists.isEmpty() && LISTS_START !in text) return text
+        return buildString {
+            append(text).append("\n\n").append(LISTS_START).append('\n')
+            for ((name, rows) in lists) {
+                append("\n## ").append(name).append("\n\n")
+                rows.forEach { append("- ").append(it).append('\n') }
+            }
+            append('\n').append(LISTS_END).append('\n')
+        }
+    }
+
+    /**
+     * What a file of the folder says as an md element's text: without the lists at its end ([withLists]), nor the header a
+     * build before them wrote. What was written after the lists is kept, at the end of the text.
+     */
+    fun bodyOf(content: String): String {
+        val text = content.removePrefix("\uFEFF").replace("\r\n", "\n").replaceFirst(FORMER_HEADER, "")
+        val start = text.lastIndexOf(LISTS_START)
+        if (start < 0) return text
+        var end = start
+        repeat(2) { if (end > 0 && text[end - 1] == '\n') end-- }
+        val body = text.substring(0, end)
+        val close = text.indexOf(LISTS_END, start)
+        val after = if (close < 0) "" else text.substring(close + LISTS_END.length).trim('\n')
+        return if (after.isBlank()) body else if (body.isBlank()) after else body.trimEnd('\n') + "\n\n" + after
+    }
+
+    /**
+     * User rule 2026-12-09: *"All md texts of an account must be stored in one single folder on the device"*, and
+     * `docs/general/md files.md` — **the account's folder, as files: `name → content`.** Every md element one file
+     * ([fileNames]): its text, its links written as file links ([withFileLinks]), then its lists ([relations],
+     * [withLists]); and [CLAUDE_GUIDE_FILE], which Claude Code reads first. Pure: the platform keeps the folder in step
+     * with it ([org.example.project.scheduler.platform.openMdFolder]).
      */
     fun folderFiles(state: SchedulerState): Map<String, String> {
         val elements = state.mdElements
         val resolver = Resolver(elements)
         val names = resolver.names
-        val related = relations(state)
+        val related = relations(state, resolver)
         val files = LinkedHashMap<String, String>()
-        for (md in elements) {
-            val (up, down) = related.getValue(md.id)
-            files[names.getValue(md.id)] = header(up.map(names::getValue), down.map(names::getValue)) + withFileLinks(md.text, resolver)
-        }
+        for (md in elements) files[names.getValue(md.id)] = withLists(withFileLinks(md.text, resolver), related.getValue(md.id), names)
         files[CLAUDE_GUIDE_FILE] = guide(state, names)
         return files
     }
@@ -493,13 +585,16 @@ object MdDomain {
         guide.appendLine("  to it. A file renamed here is renamed back.")
         guide.appendLine("- To make a note, write a new `.md` file here, its title (`# Title`) on its first line.")
         guide.appendLine()
-        guide.appendLine("## The header of each file")
+        guide.appendLine("## The lists at the end of each file")
         guide.appendLine()
-        guide.appendLine("The app writes it and keeps it up to date; an edit made to it is ignored.")
+        guide.appendLine("Between two `omniapp:lists` comments. The app writes them and keeps them up to date; an edit made to them is")
+        guide.appendLine("ignored. An empty list is left out. Write a note's text above them.")
         guide.appendLine()
-        guide.appendLine("- `parents`: the notes with a path to this one: a child link, or a path through other elements of the")
-        guide.appendLine("  app (tasks…) that are no notes.")
-        guide.appendLine("- `children`: the notes this one has such a path to.")
+        guide.appendLine("- Categories: every category the note is in, from the root down, each once.")
+        guide.appendLine("- Files with a link to this one: plain links and child links.")
+        guide.appendLine("- Children and parents in the app: the nearest notes down and up a child link, or a path through other elements")
+        guide.appendLine("  of the app (tasks…) that are no notes. Siblings have a direct parent in common.")
+        guide.appendLine("- Children, parents and siblings by category: the same, where the path goes through a category.")
         guide.appendLine()
         val associated = state.mdElements.filter { it.of.isNotEmpty() }
         if (associated.isNotEmpty()) {
@@ -523,7 +618,7 @@ object MdDomain {
     /**
      * User 2026-12-09 (*"why not using the same system that makes the Claude Code logs to update when the local logs
      * update?"*): **[elements] with what was changed in the folder outside the app.** A file of an md element edited is
-     * its new text (the header taken off, [bodyOf]); deleted, the md element is deleted; a new `.md` file is a new md
+     * its new text (the lists taken off, [bodyOf]); deleted, the md element is deleted; a new `.md` file is a new md
      * element, its file name as its title when its text names it otherwise. A file renamed — one deleted and one new of
      * the same text — is the same md element, whose file the app names again. [CLAUDE_GUIDE_FILE] is the app's.
      */

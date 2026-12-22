@@ -51,7 +51,8 @@ class CueSweepOrderingTest {
         val transitions =
             events(sides, 4 * HOUR).mapNotNull {
                 when (it) {
-                    is BreakMachine.Event.Started -> it.startMillis
+                    // (a look-away due inside a pose is not said: "resume work" 20 s later would be wrong)
+                    is BreakMachine.Event.Started -> it.startMillis.takeIf { _ -> !it.inLonger }
                     else -> null
                 }
             }

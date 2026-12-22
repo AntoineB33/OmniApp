@@ -315,7 +315,8 @@ edit still moves or removes a night). The startup state is no rule any more: it 
 judges the app until C. 10,000 random pasts (actions, rests, edits refusing a break) each have a line it accepts. Found on
 the way: a 5min or 15min break falling due inside a 20s break rolls back to its start, taking away the "exhausting the
 eyes" that 20s break needed. No line satisfies both rules unless each is read without what is there only through it,
-*"directly or through other rules"*: then both start together. `BreakMachine` (C) must do the same.
+*"directly or through other rules"*: then both start together. `BreakMachine` (C) must do the same. (Since 2026-12-22 a
+20s break no longer needs "exhausting the eyes"; the two still start together.)
 It does not judge the goals. **Left of A:** the rule engine letting an element of the startup state give way
 (`Timed.kt`, `freeFromSet`); needed for customized rule sets (H), not for the default rules' own path. The fuzz of the app's
 own drawing moves to this judge with C, since the app draws the former rules until then.

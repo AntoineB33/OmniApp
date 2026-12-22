@@ -32,16 +32,17 @@ class EyesRulesOracleTest {
     private fun Line.starts(kind: Kind) = breaks.filter { it.kind == kind && it.span.start > now }.map { clock(it.span.start) }.sorted()
 
     /**
-     * Up at 7:00: 5 min after 1 h, 15 min after 2 h, which stands for the 5 min due at 9:05. The 20s break due during the
-     * 15 min waits for the eyes, at 9:15:00, and so lengthens that rest to 9:15:20, the next dues counting from there.
+     * Up at 7:00: 20 s after 20 min, the night standing for a 20s break; 5 min after 1 h, 15 min after 2 h, which stands
+     * for the 5 min due at 9:05. The 20s break due during the 15 min is taken in it, at 9:01:40, and moves nothing.
      */
     @Test
     fun a_morning() {
         val l = complete(day(at(7), at(12)))
         assertEquals(emptyList(), EyesRulesOracle.check(l))
-        assertEquals(listOf("10:15:20", "8:00:00"), l.starts(Kind.B5))
-        assertEquals(listOf("11:15:20", "9:00:00"), l.starts(Kind.B15))
-        assertEquals("7:00:00", clock(l.breaks.first { it.kind == Kind.B20 }.span.start))
+        assertEquals(listOf("10:15:00", "8:00:00"), l.starts(Kind.B5))
+        assertEquals(listOf("11:15:00", "9:00:00"), l.starts(Kind.B15))
+        assertEquals(listOf("7:20:00", "7:40:20", "8:00:40"), l.breaks.filter { it.kind == Kind.B20 }.map { it.span.start }.sorted().take(3).map(::clock))
+        assertTrue(l.breaks.any { it.kind == Kind.B20 && clock(it.span.start) == "9:01:40" })
     }
 
     /** An action two minutes into a 5min break: it is cut, and wanted again right after the action. */
@@ -88,11 +89,18 @@ class EyesRulesOracleTest {
         assertEquals(listOf("7:59:50"), l.starts(Kind.B5))
     }
 
-    /** A 20s break is never placed where the eyes already rest. */
+    /** A 20s break falls where it is due, the eyes at rest there or not (2026-12-22). */
     @Test
-    fun a_20s_break_waits_for_the_eyes() {
-        val l = complete(day(at(7, 30), at(7, 50)).copy(resting = listOf(Span(at(7, 30), at(7, 40)))))
-        assertEquals("7:40:00", l.starts(Kind.B20).first())
+    fun a_20s_break_falls_inside_a_rest() {
+        val l = complete(day(at(7, 10), at(7, 50)).copy(resting = listOf(Span(at(7, 15), at(7, 25)))))
+        assertEquals(listOf("7:20:00", "7:40:20"), l.starts(Kind.B20))
+    }
+
+    /** "sleep" starting within 20 minutes of the last 20s break answers it, and its end is the next anchor (2026-12-22). */
+    @Test
+    fun a_night_stands_for_a_20s_break() {
+        val l = complete(day(at(21, 45), at(31, 50)).copy(breaks = listOf(Break(Kind.B20, Span(at(21, 44, 40), at(21, 45))))))
+        assertEquals(listOf("31:20:00", "31:40:20"), l.starts(Kind.B20))
     }
 
     /** What the user's edit refuses moves a break past it. */

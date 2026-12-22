@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import org.example.project.scheduler.domain.BreakMachine
 import org.example.project.scheduler.domain.BreakMachine.Event
+import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.DynamicPeriods.Span
 import org.example.project.scheduler.domain.EyeBreaks
 
@@ -16,8 +17,10 @@ import org.example.project.scheduler.domain.EyeBreaks
 class BreakMachineFuzzTest {
     private val min = 60_000L
     private val hour = 60 * min
-    private val specs = EyeBreaks.DEFAULT
     private val rests = List(6) { Span((it * 24 - 3) * hour, (it * 24 + 7) * hour) }
+    private val specs = EyeBreaks.DEFAULT.map { s ->
+        if (s.label == DynamicPeriods.LABEL_20S) s.copy(sameAs = List(6) { Span((it * 24 - 2) * hour, (it * 24 + 7) * hour) }) else s
+    }
 
     private fun live(seed: Int) {
         val r = Random(seed)

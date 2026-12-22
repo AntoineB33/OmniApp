@@ -4258,6 +4258,9 @@ object SchedulerDomain {
                 removed = PeriodKinds.breakRemovedKind(label).let { removedKind ->
                     BreakMachine.chainsOfSpans(periods.filter { it.kind == removedKind }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) })
                 },
+                sameAs =
+                    if (label != DynamicPeriods.LABEL_20S) emptyList()
+                    else BreakMachine.chainsOfSpans(periods.filter { it.kind == PeriodKinds.SLEEP }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) }),
             )
         }
     }
@@ -4505,7 +4508,8 @@ object SchedulerDomain {
                     is BreakMachine.Event.Started ->
                         if (e.label == DynamicPeriods.LABEL_20S) {
                             val title = titleOfLabel[e.label]
-                            if (!e.conducted && !e.again && title != null) {
+                            // Inside a 5min or 15min break that is announced itself, "resume work" 20 s later would be wrong.
+                            if (!e.conducted && !e.again && title != null && !(e.inLonger && automaticSchedule)) {
                                 out += CueCrossing(e.startMillis, CueKind.LookAwayStart, title, e.endMillis)
                             }
                         } else if (!e.again) {

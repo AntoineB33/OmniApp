@@ -74,6 +74,8 @@ object BreakMachine {
             val again: Boolean = false,
             /** The user placed it ([Spec.placed]): their period, never banked nor drawn as the machine's. */
             val byUser: Boolean = false,
+            /** Another break the line is in holds the whole of it: a 20s break due during a 5min or 15min one. */
+            val inLonger: Boolean = false,
         ) : Event {
             override val atMillis: Long get() = startMillis
         }
@@ -153,7 +155,8 @@ object BreakMachine {
             val out = ArrayList<Event>()
             for (b in entered) {
                 val again = !b.byUser && cutAt != null && b.startMillis == cutAt + 1 && state.lived.orEmpty().any { it.label == b.label && it.endMillis == cutAt }
-                out += Event.Started(b.label, b.startMillis, b.endMillis, again = again, byUser = b.byUser)
+                val inLonger = inside.any { it.label != b.label && it.startMillis <= b.startMillis && it.endMillis > b.endMillis }
+                out += Event.Started(b.label, b.startMillis, b.endMillis, again = again, byUser = b.byUser, inLonger = inLonger)
             }
             for (a in inside) if (a.endMillis <= toMillis) out += Event.Ended(a.label, a.startMillis, a.endMillis, a.conducted)
             events += out.sortedWith(compareBy({ it.atMillis }, { if (it is Event.Ended) 0 else 1 }))

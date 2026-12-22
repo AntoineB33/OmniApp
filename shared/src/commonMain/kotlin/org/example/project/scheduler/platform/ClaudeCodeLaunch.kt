@@ -34,7 +34,8 @@ interface MdFolderHandle : AutoCloseable {
 
 /**
  * Opens [account]'s md folder (the device's state directory's `md/<account>`), or null where the device keeps none
- * (`docs/PLATFORMS.md`). [onExternal] is told, off the caller's thread, every batch of changes made there outside the app.
+ * (`docs/PLATFORMS.md`: the web alone; a phone's is the app's own, which nothing else can write in, so it is only
+ * written). [onExternal] is told, off the caller's thread, every batch of changes made there outside the app.
  * The last one opened is the one "Ask Claude Code" opens in ([openClaudeCodeOn]).
  */
 expect fun openMdFolder(account: String, onExternal: (List<MdDomain.FolderChange>) -> Unit): MdFolderHandle?

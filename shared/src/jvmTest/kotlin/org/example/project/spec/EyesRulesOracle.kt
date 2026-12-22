@@ -16,6 +16,8 @@ package org.example.project.spec
  *  - **A due behind the chip** is met if a whole break of its kind (or 15 min of rest, for the two long ones)
  *    started behind the chip since the due; otherwise the break is wanted right of the chip.
  *  - **"can be chosen"**: a break is not placed over what the user's edits refuse ([Line.refused]).
+ *  - **"sleep" and the 20s break are one element to the 20s rule** (2026-12-22): a stretch of the two together anchors and
+ *    answers it. The break is wanted at its due, the eyes at rest there or not.
  *  - The goals (least "inactivity" first) are not judged here: only the constraints are.
  */
 internal object EyesRulesOracle {
@@ -88,7 +90,7 @@ internal object EyesRulesOracle {
 
     /** The stretches that answer an anchor of [kind]: what its window must not hold. */
     private fun Line.answers(kind: Kind): List<Span> = when (kind) {
-        Kind.B20 -> whole(Kind.B20)
+        Kind.B20 -> cut(breaks.filter { it.kind == Kind.B20 }.map { it.span } + sleeps).filter { it.length >= S20 }
         Kind.B5 -> whole(Kind.B5) + restingStretches().filter { it.length >= 15 * MIN }
         Kind.B15 -> restingStretches().filter { it.length >= 15 * MIN }
     }
@@ -101,17 +103,9 @@ internal object EyesRulesOracle {
         val due = p + every(kind)
         if (p != FAR && answers.any { it.end > p && it.start <= due && it.start != it.end }) return null
         if (due <= now && (answers + if (kind == Kind.B5) whole(Kind.B15) else emptyList()).any { it.start >= due && it.start <= now && it.end > p }) return null
-        val rest = restingStretches()
-        if (kind == Kind.B20) {
-            var x = chosenFrom(kind, due)
-            while (true) {
-                val y = chosenFrom(kind, rest.firstOrNull { x >= it.start && x < it.end }?.end ?: x)
-                if (y == x) return x
-                x = y
-            }
-        }
         val t = chosenFrom(kind, due)
-        val before = rest.firstOrNull { it.start < t && t <= it.end }
+        if (kind == Kind.B20) return t
+        val before = restingStretches().firstOrNull { it.start < t && t <= it.end }
         val u = if (before != null) chosenFrom(kind, before.start) else t
         if (kind == Kind.B5 && breaks.any { it.kind == Kind.B15 && near(it.span.start, u) }) return null
         return u

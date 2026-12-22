@@ -14,6 +14,8 @@ import org.example.project.scheduler.domain.DynamicPeriods.Spec
  *
  * - **Resting** (no "exhausting the eyes") is where a break, "sleep" or "1h before bed" is, less the points of the
  *   user's actions: an action cuts the stretch it is in, and a break cut before its end is not a whole one.
+ * - **"sleep" is as good as a 20s break** to the 20s rule ([Spec.sameAs]), and a 20s break falls where it is due, the eyes at
+ *   rest there or not (2026-12-22; until then it waited for "exhausting the eyes").
  * - **One anchor a rule**: the latest. An older one has the latest in its window, or was answered by it.
  * - **In the order the breaks fall**, so each rule reads what the others have placed before it; what it would change of
  *   its own reason to be there is not read again (*"without what is there only because of its own right side … directly
@@ -64,9 +66,6 @@ object EyeBreaks {
             while (i < list.size && list[i].startMillis <= end) { a = minOf(a, list[i].startMillis); b = maxOf(b, list[i].endMillis); list.removeAt(i) }
             list.add(i, Span(a, b))
         }
-
-        /** The stretch [x] is in. */
-        fun at(x: Long): Span? = list.getOrNull(firstEndingFrom(x + 1))?.takeIf { it.startMillis <= x }
 
         /** The stretch that holds just before [x], and may go on. */
         fun before(x: Long): Span? = list.getOrNull(firstEndingFrom(x))?.takeIf { it.startMillis < x }
@@ -126,9 +125,9 @@ object EyeBreaks {
         private val rest = minOf(DynamicPeriods.STRETCH_LONG_MILLIS, spec[LABEL_15MIN]?.durationMillis ?: Long.MAX_VALUE)
 
         private fun wholes(label: String): Stretches {
-            val d = spec[label]?.durationMillis ?: return Stretches()
-            val all = stretches(behind.breaks.filter { it.label == label }.map { Span(it.startMillis, it.endMillis) }, actions)
-            all.list.removeAll { it.durationMillis < d }
+            val s = spec[label] ?: return Stretches()
+            val all = stretches(behind.breaks.filter { it.label == label }.map { Span(it.startMillis, it.endMillis) } + s.sameAs, actions)
+            all.list.removeAll { it.durationMillis < s.durationMillis }
             return all
         }
 
@@ -151,15 +150,10 @@ object EyeBreaks {
 
         private fun twenty(): Next? {
             val s = spec[LABEL_20S] ?: return null
-            // (one the user placed ahead, in the window, answers the anchor)
+            // (one the user placed ahead, or a night, in the window, answers the anchor)
             while (true) { val p = last20 ?: break; val q = twenties.lastUpTo(p + s.cadenceMillis, 0L)?.endMillis ?: break; if (q <= p) break; last20 = q }
-            var x = chosenFrom(LABEL_20S, last20?.let { it + s.cadenceMillis } ?: Long.MIN_VALUE)
-            while (true) {
-                val y = chosenFrom(LABEL_20S, resting.at(x)?.endMillis ?: x)
-                if (y == x) return Next(LABEL_20S, x, x)
-                if (y >= until) return null
-                x = y
-            }
+            val x = chosenFrom(LABEL_20S, last20?.let { it + s.cadenceMillis } ?: Long.MIN_VALUE)
+            return if (x >= until) null else Next(LABEL_20S, x, x)
         }
 
         /** The 5min or the 15min rule: its latest anchor is the one whose window nothing answers. */
