@@ -3,7 +3,6 @@ The UI of the app is composed of rows (also called elements) and windows (also c
 
 # types of windows
 A window that isn't associated to a tab in the system tray of the app is a pop-up window.
-The left-side menu is a search window, with some particularities (margins for the rows, a button at its top right to hide or show it etc...).
 Other than this, every window is an instance of the same code, with their own attributes. The system tray in the app is actually a row in a window.
 
 # window attributes
@@ -12,7 +11,15 @@ Every window has a header top, shown or hidden.
 Every window is associated to another search window called its search configuration window.
 Every window is resizable and movable.
 Every list has a vertical scrollbar when not every row can fit.
-The info bubble is the only window that can't be touched (in case it is too slow to follow the mouse)
+**Characteristics of some windows:**
+- The info bubble:
+    - it is the only window that can't be touched or hovered hover. If the info bubble is too slow to follow the mouse, and the mouse reaches it, the clicks and hovering behave like the info bubble doesn't exist.
+    - no scrollbar, because the window can't be hovered over
+- The left-side menu:
+    - different style,
+    - button on its top right outside of the window to hide the window.
+    - has no header, no sections, and its background right-click menu doesn't have the options to show them.
+    - doesn't have a tab in the system tray, but is not a pop-up window.
 
 # row attributes
 A row has an id and can show buttons of different kinds, check boxes, input fields, texts, images, graphs...
