@@ -13,13 +13,17 @@ Every window is resizable and movable.
 Every list has a vertical scrollbar when not every row can fit.
 **Characteristics of some windows:**
 - The info bubble:
-    - it is the only window that can't be touched or hovered hover. If the info bubble is too slow to follow the mouse, and the mouse reaches it, the clicks and hovering behave like the info bubble doesn't exist.
+    - it is the only window that can't be touched or hovered over. If the info bubble is too slow to follow the mouse, and the mouse reaches it, the clicks and hovering behave like the info bubble doesn't exist.
     - no scrollbar, because the window can't be hovered over
 - The left-side menu:
     - different style,
     - button on its top right outside of the window to hide the window.
     - has no header, no sections, and its background right-click menu doesn't have the options to show them.
     - doesn't have a tab in the system tray, but is not a pop-up window.
+
+# Right-click menus
+From the right-click menu of the header of the window, the user can find the options to show or hide the sections, the section headers or the window header, and a tree structure to get those options for the windows of the other sections of the window. The options for the windows that are hidden are not shown.
+If the window has margins between the rows and the window sides or between the rows, a right-click on the background gives the same right click menu.
 
 # row attributes
 A row has an id and can show buttons of different kinds, check boxes, input fields, texts, images, graphs...

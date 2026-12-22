@@ -21,8 +21,11 @@ A task that has task children doesn't have a block on the calendar (even if sche
 When there is task A and task B with $p_b + p_a \le 1$, then they both share the width of the calendar column with their respective presence percentage, without overlapping one another, stacking from the left.
 
 If $p_b + p_a \gt 1$, then they both starts on the left side, and the smaller one S is placed above the other one B in the z axis, starting below the title of the S and ending a bit before the end of the B (or before if S is scheduled to end before).
-For 
+For example, A 60% at [0, 30] and B 50% at [10, 20]. At [10, 20], A is visually cut by the start and end of the B block.
 
 If there is A 50%, B 50%, C 50%, a pair must be chosen to share the width by stacking, and one of them is placed on the first one over the z axis.
 
 A block placed below another in the z axis doesn't modify the color of the one above. Every block has opacity 100%.
+
+# User actions on devices
+User actions on devices of the account are shown as little horizontal lines on the left border of the calendar column inside of it.
