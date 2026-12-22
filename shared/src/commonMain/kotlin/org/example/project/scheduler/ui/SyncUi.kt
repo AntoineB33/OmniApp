@@ -1,6 +1,7 @@
 package org.example.project.scheduler.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import org.example.project.ui.rememberWindowFrameState
 import org.example.project.ui.AppWindowFrame
 import androidx.compose.ui.geometry.Size
@@ -78,7 +79,7 @@ fun OnlineWindow(
     /** Null when this build has no offline switch. */
     offline: Boolean?,
     onSetOffline: (Boolean) -> Unit,
-    onSignIn: (email: String, password: String) -> Unit,
+    onSignIn: (email: String, password: String, addDeviceData: Boolean) -> Unit,
     onCreateAccount: (email: String, password: String) -> Unit,
     onSignOut: () -> Unit,
     /** PRD §15: manual "fetch from server" (pulls the snapshot + every device's exact pause gaps). */
@@ -89,6 +90,7 @@ fun OnlineWindow(
     initialSize: Size = Size.Zero,
     onGeometryChange: (Offset, Size) -> Unit = { _, _ -> },
     onRaise: () -> Unit = {},
+    deviceData: () -> String? = { null },
 ) {
     val frame = rememberWindowFrameState("Online", initialOffset, initialSize)
     AppWindowFrame(
@@ -101,7 +103,7 @@ fun OnlineWindow(
         onGeometryChange = onGeometryChange,
         claimsKeyboard = true,
         // docs/general/window_row.md: its content is rows of its Search window — status, work offline, account.
-        rows = onlineRows(state, account, offline, onSetOffline, onSignIn, onCreateAccount, onSignOut, onFetch),
+        rows = onlineRows(state, account, offline, onSetOffline, onSignIn, onCreateAccount, onSignOut, onFetch, deviceData),
     )
 }
 
@@ -115,13 +117,15 @@ fun OnlineContent(
     account: AccountInfo?,
     offline: Boolean?,
     onSetOffline: (Boolean) -> Unit,
-    onSignIn: (email: String, password: String) -> Unit,
+    onSignIn: (email: String, password: String, addDeviceData: Boolean) -> Unit,
     onCreateAccount: (email: String, password: String) -> Unit,
     onSignOut: () -> Unit,
     onFetch: () -> Unit,
+    /** What the guest account holds ("3 tasks, 1 alarm"), or null: a sign-in asks what becomes of it. */
+    deviceData: () -> String?,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        onlineRows(state, account, offline, onSetOffline, onSignIn, onCreateAccount, onSignOut, onFetch)
+        onlineRows(state, account, offline, onSetOffline, onSignIn, onCreateAccount, onSignOut, onFetch, deviceData)
             .forEach { row -> Column { row.content?.invoke(this) } }
     }
 }
@@ -135,10 +139,11 @@ internal fun onlineRows(
     account: AccountInfo?,
     offline: Boolean?,
     onSetOffline: (Boolean) -> Unit,
-    onSignIn: (email: String, password: String) -> Unit,
+    onSignIn: (email: String, password: String, addDeviceData: Boolean) -> Unit,
     onCreateAccount: (email: String, password: String) -> Unit,
     onSignOut: () -> Unit,
     onFetch: () -> Unit,
+    deviceData: () -> String?,
 ): List<org.example.project.ui.WindowRow> = buildList {
     if (state == null) {
         add(org.example.project.ui.WindowRow("local only", "Kept on this device") {
@@ -191,6 +196,7 @@ internal fun onlineRows(
             onCreateAccount = onCreateAccount,
             onSignOut = onSignOut,
             onFetch = onFetch,
+            deviceData = deviceData,
         )
     })
 }
@@ -200,7 +206,8 @@ private fun AccountSection(
     state: SyncState,
     account: AccountInfo?,
     offline: Boolean,
-    onSignIn: (String, String) -> Unit,
+    onSignIn: (String, String, Boolean) -> Unit,
+    deviceData: () -> String?,
     onCreateAccount: (String, String) -> Unit,
     onSignOut: () -> Unit,
     onFetch: () -> Unit,
@@ -219,6 +226,7 @@ private fun AccountSection(
     val guest = account?.isGuest != false
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var asking by remember { mutableStateOf<String?>(null) }
     Text(
         when {
             state == SyncState.Syncing -> "Syncing…"
@@ -253,11 +261,33 @@ private fun AccountSection(
             modifier = Modifier.fillMaxWidth(),
         )
         val enabled = email.isNotBlank() && password.isNotBlank()
+        // User 2026-12-22: a guest account with something in it is not left without asking.
+        val holds = asking
+        if (holds != null) {
+            Text(
+                "This device holds data that is in no account yet: $holds. Add it to the account you sign in to? " +
+                    "Left behind, it stays on this device but can no longer be opened from the app.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = enabled, onClick = { onSignIn(email.trim(), password, true); password = ""; asking = null }) {
+                    Text("Add it and sign in")
+                }
+                TextButton(enabled = enabled, onClick = { onSignIn(email.trim(), password, false); password = ""; asking = null }) {
+                    Text("Leave it behind and sign in")
+                }
+                TextButton(onClick = { asking = null }) { Text("Cancel") }
+            }
+            return
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(enabled = enabled, onClick = { onCreateAccount(email.trim(), password); password = "" }) {
                 Text("Create account")
             }
-            TextButton(enabled = enabled, onClick = { onSignIn(email.trim(), password); password = "" }) {
+            TextButton(enabled = enabled, onClick = {
+                val held = deviceData()
+                if (held != null) asking = held else { onSignIn(email.trim(), password, false); password = "" }
+            }) {
                 Text("Already have an account? Sign in")
             }
         }

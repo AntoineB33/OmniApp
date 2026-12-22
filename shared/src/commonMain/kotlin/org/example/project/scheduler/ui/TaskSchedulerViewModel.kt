@@ -67,6 +67,14 @@ class TaskSchedulerViewModel(
     /** The intents [dispatch] was given while [held]; null outside a hold. */
     private val _queued = MutableStateFlow<List<SchedulerIntent>?>(null)
 
+    /** The account whose data [state] is, as [watchAccountChanges] last loaded it. */
+    @kotlin.concurrent.Volatile
+    private var shownAccount: String? = syncEngine?.account?.value?.userId
+
+    /** What the guest account held, on its way to the account signed in to; the store keeps it across a restart. */
+    private val carryStore = store as? org.example.project.scheduler.persistence.DeviceDataCarryStore
+    private val carry = MutableStateFlow(carryStore?.loadDeviceDataCarry())
+
     // `docs/invariants/persistence.md` § *One history, per-device undo*: every unit this device commits is stamped with
     // its sync device id — set BEFORE the state below is loaded, whose units the load claims for this device.
     init {
@@ -244,6 +252,7 @@ class TaskSchedulerViewModel(
             // so it is not a switch and the data simply stays.
             watchAccountChanges(engine)
             engine.restoreSession()
+            saveScope.launch { engine.syncMoments.collect { addDeviceData(engine) } }
             // Working offline (`sync-and-accounts.md` § *Working offline*): no startup reconcile, no startup sign-in, no guest
             // account and no Realtime socket until the user goes online ([setOffline]).
             if (engine.offline.value) refreshRealtimeSubscription() else connect(engine)
@@ -321,12 +330,36 @@ class TaskSchedulerViewModel(
                 val loaded = prepareLoadedState(store?.load()?.let(SchedulerStateCodec::decodeSnapshot) ?: SchedulerState.empty())
                 _state.value = loaded
                 _stateAccount.value = partitionOf(store)
+                shownAccount = info?.userId
                 lastSyncedFingerprint = SchedulerStateCodec.syncFingerprint(loaded).also { engine.baselineLocalRows(it.statePayload) }
                 refreshRealtimeSubscription()
                 // Pull whatever that account holds server-side (a fresh guest simply seeds it).
                 engine.reconcile()
+                addDeviceData(engine)
             }
         }
+    }
+
+    /**
+     * `sync-and-accounts.md` § *Signing in from a guest account asks*: adds the guest's data to the account it is for, once
+     * that account is the one shown and its own rows are pulled — before, a row the account has could be taken for
+     * one it lacks. Asked again at every sync moment until then.
+     */
+    private fun addDeviceData(engine: SchedulerSyncEngine) {
+        val waiting = carry.value ?: return
+        if (shownAccount != waiting.accountId || engine.reconciledAccount != waiting.accountId) return
+        if (engine.account.value?.userId != waiting.accountId || !carry.compareAndSet(waiting, null)) return
+        dispatchNow(SchedulerIntent.AddDeviceData(waiting.payload, waiting.guestId, prepareLoadedState(SchedulerState.empty())))
+        // Saved, and flagged for the push, before the copy kept for it goes.
+        flush()
+        carryStore?.saveDeviceDataCarry(null)
+    }
+
+    /** What this device's guest account holds of its own ("3 tasks, 1 alarm"), or null: what a sign-in asks about. */
+    fun deviceDataSummary(): String? {
+        val engine = syncEngine ?: return null
+        if (engine.account.value?.isGuest == false) return null
+        return org.example.project.scheduler.sync.DeviceData.summary(_state.value, prepareLoadedState(SchedulerState.empty()))
     }
 
     /**
@@ -603,9 +636,25 @@ class TaskSchedulerViewModel(
      * Signs in to an existing account, switching this device to it (its data is then loaded/pulled by
      * [watchAccountChanges]). The account being left — including a guest one — keeps its local partition and
      * its remote data; nothing is deleted. Errors surface via [syncState].
+     * [addDeviceData]: what the guest account being left holds is added to the account ([addDeviceData]).
      */
-    fun signIn(email: String, password: String) =
-        saveScope.launch { runCatching { syncEngine?.signIn(usernameToEmail(email), password) } }
+    fun signIn(email: String, password: String, addDeviceData: Boolean = false) =
+        saveScope.launch {
+            val engine = syncEngine ?: return@launch
+            val left = engine.account.value
+            val payload = if (addDeviceData && left?.isGuest != false) SchedulerStateCodec.syncFingerprint(_state.value).statePayload else null
+            if (payload != null) {
+                // A device that never reached the server has no guest account to name: the moment tells its data apart.
+                val guest = left?.userId ?: ("local-" + SchedulerReducer.clock.nowMillis())
+                engine.onSignedIn = { account ->
+                    val waiting = org.example.project.scheduler.persistence.DeviceDataCarry(guest, account, payload)
+                    carryStore?.saveDeviceDataCarry(waiting)
+                    carry.value = waiting
+                }
+            }
+            runCatching { engine.signIn(usernameToEmail(email), password) }
+            engine.onSignedIn = null
+        }
 
     /**
      * "Create an account" (PRD §5). On the guest account this device is normally on, this gives THAT account

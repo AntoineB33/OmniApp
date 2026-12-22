@@ -93,7 +93,7 @@ class WindowsAreRowsTest {
     @Test
     fun the_online_window_is_a_row_per_part() = assertSplit("Online", 3, listOf("Status", "Work offline", "Account")) {
         org.example.project.scheduler.ui.OnlineWindow(
-            org.example.project.scheduler.sync.SyncState.Idle, null, false, {}, { _, _ -> }, { _, _ -> }, {}, {}, onDismiss = {},
+            org.example.project.scheduler.sync.SyncState.Idle, null, false, {}, { _, _, _ -> }, { _, _ -> }, {}, {}, onDismiss = {},
         )
     }
 

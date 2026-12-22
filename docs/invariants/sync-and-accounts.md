@@ -18,7 +18,14 @@ Global rules that always apply: `AGENTS.md`.
   one.
 - Sign-out and remote force-logout both land on a **fresh guest account**.
 - **Local data is partitioned per account** (schema v9). **Switching accounts deletes nothing**, and no data
-  may smear between partitions. Partitions are never merged.
+  may smear between partitions. Partitions are never merged, but where the user asks for it (next point).
+- **Signing in from a guest account asks** (user 2026-12-22: *"Make sign-in ask."*). A guest is left for good — signing out makes
+  another — so where it holds anything (`DeviceData.summary`), the Account section asks: add it to the account, or leave it
+  behind. Added (`DeviceData.into`): the account's own rows and settings stand, the guest's elements come beside them, every
+  id the guest minted renamed by a tag of the guest (ids are unique within ONE account only). Only once the account's
+  rows are pulled (`SchedulerSyncEngine.reconciledAccount`); until then it waits in `device_data_carry` (23.sqm), so a
+  restart or a lost connection loses nothing. The guest's partition is kept, its undo history and windows are not carried.
+  A launcher's credentials ask nothing and add nothing. `DeviceDataTest`.
 - The revision baseline / `dirty` / logout baseline are per account too. `saveSyncMeta` refuses to write
   bookkeeping when the save changes the active account.
 - Device-level facts (device id, sleep-scan checkpoint, window placement, recorded active sessions, the account log) are

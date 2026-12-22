@@ -60,7 +60,9 @@ Schema v9, `8.sqm`. `app_state` / `history_unit` / `history_pointer` are keyed b
 it back verbatim when it signs in again, and no data can smear into the account being entered.
 
 Data written before any account existed lives in the `''` partition and is **adopted** by the first guest
-account (`adoptUnclaimedAccountData`). Partitions are never merged.
+account (`adoptUnclaimedAccountData`). Partitions are never merged — except a guest's into the account signed in to, when the
+user says so (2026-12-22, `sync-and-accounts.md` § *Accounts*): the guest is unreachable afterwards, so keeping its data
+apart kept it from the user too.
 
 ### The revision baseline / `dirty` / logout baseline are per account too
 

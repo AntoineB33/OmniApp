@@ -212,6 +212,9 @@ open class SchedulerSyncEngine(
      */
     var beforeAccountSwitch: (() -> Unit)? = null
 
+    /** Told the account a sign-in has just made active, before anyone hears of the change ([account]). */
+    var onSignedIn: ((accountId: String) -> Unit)? = null
+
     private fun loadAccountInfo(): AccountInfo? =
         metaStore.loadSyncMeta()?.let { m -> m.userId?.let { AccountInfo(it, m.email) } }
 
@@ -405,8 +408,10 @@ open class SchedulerSyncEngine(
             val s = call()
             beforeAccountSwitch?.invoke()
             session = s
+            reconciledAccount = null
             client.contentKey = null
             persistSession(s, email)
+            if (email != null) onSignedIn?.invoke(s.userId)
             if (email == null) metaStore.adoptUnclaimedAccountData(s.userId)
             // Saved once the account is the active one: its bookkeeping row is its own ([SyncMetaStore.saveSyncMeta]).
             val key = keyFor(s, meta().contentKey?.let(E2ee.ContentKey::decoded))
@@ -548,6 +553,11 @@ open class SchedulerSyncEngine(
         }
     }
 
+    /** The account whose rows this process last pulled in full: until it is the active one, what is shown may lack some. */
+    @kotlin.concurrent.Volatile
+    var reconciledAccount: String? = null
+        private set
+
     private suspend fun runReconcile(session: SupabaseSession) {
         // `docs/invariants/sync-and-accounts.md` § *End-to-end encryption*: a device with no key sends no content, so the
         // force-logout marker (raised when another device moved the account to encryption, against builds WITHOUT it)
@@ -565,6 +575,7 @@ open class SchedulerSyncEngine(
             return
         }
         rowReconcile(session)
+        reconciledAccount = session.userId
 
         syncActiveSessions(session)
     }

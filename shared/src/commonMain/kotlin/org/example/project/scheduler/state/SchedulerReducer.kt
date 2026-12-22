@@ -994,6 +994,8 @@ object SchedulerReducer {
             is SchedulerIntent.RecordNotification -> reduceRecordNotification(state, intent)
             is SchedulerIntent.RecordSupabaseUsage -> reduceRecordSupabaseUsage(state, intent)
             is SchedulerIntent.MergePeerHistory -> reduceMergePeerHistory(state, intent)
+            is SchedulerIntent.AddDeviceData ->
+                org.example.project.scheduler.sync.DeviceData.into(state, intent.guestPayload, intent.guestId, intent.fresh)
             // An Edit Mode session's keystrokes are the one history open while it is: every change walk is its walk then.
             SchedulerIntent.Undo ->
                 if (state.editSession != null) undoIn(state, Pin.Edit) else undoIn(state, Pin.changesOf(state))

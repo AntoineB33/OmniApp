@@ -2059,6 +2059,7 @@ class SchedulerStoreTest {
             val current = JdbcSqliteDriver(url, Properties(), SchedulerDatabase.Schema)
             current.execute(null, "INSERT INTO sync_meta(id, device_id, user_id) VALUES (0, 'dev-1', 'user-1')", 0)
             current.execute(null, "DROP TABLE device_account_log", 0)
+            current.execute(null, "DROP TABLE device_data_carry", 0)
             current.execute(null, "PRAGMA user_version = 22", 0)
             current.close()
 
@@ -2078,6 +2079,33 @@ class SchedulerStoreTest {
                 store.loadDeviceAccountLog().last(),
                 "a switch is logged when it happens",
             )
+            driver.close()
+        } finally {
+            dbFile.delete()
+        }
+    }
+
+    /** A DB written by v23 (no `device_data_carry`) still loads, with 23.sqm adding it empty; what it is given comes back. */
+    @Test
+    fun upgrades_pre_device_data_carry_v23_db_and_keeps_its_data() {
+        val dbFile = File.createTempFile("scheduler-v23", ".db").also { it.delete() }
+        try {
+            val url = "jdbc:sqlite:${dbFile.absolutePath}"
+            val current = JdbcSqliteDriver(url, Properties(), SchedulerDatabase.Schema)
+            SqlDelightSchedulerStore(SchedulerDatabase(current)).save(SchedulerStateCodec.encodeSnapshot(stateWithHistory()))
+            current.execute(null, "DROP TABLE device_data_carry", 0)
+            current.execute(null, "PRAGMA user_version = 23", 0)
+            current.close()
+
+            val driver = JdbcSqliteDriver(url, Properties(), SchedulerDatabase.Schema)
+            val store = SqlDelightSchedulerStore(SchedulerDatabase(driver))
+            assertEquals(3, store.load()!!.history.size)
+            assertEquals(null, store.loadDeviceDataCarry())
+            val carry = org.example.project.scheduler.persistence.DeviceDataCarry("guest", "user-1", "{}")
+            store.saveDeviceDataCarry(carry)
+            assertEquals(carry, store.loadDeviceDataCarry())
+            store.saveDeviceDataCarry(null)
+            assertEquals(null, store.loadDeviceDataCarry())
             driver.close()
         } finally {
             dbFile.delete()

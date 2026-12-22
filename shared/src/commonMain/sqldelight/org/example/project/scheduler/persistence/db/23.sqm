@@ -1,0 +1,12 @@
+-- Schema v23 -> v24: what a guest account held, on its way to the account signed in to.
+--
+-- Added 2026-12-22 (user: signing in from a guest account asks whether to add its data). It is added once the account's
+-- own rows are pulled; kept here until then, so an app closed or offline in between loses nothing. LOCAL-ONLY, one row
+-- (id always 0), deleted once added. Nothing to carry over: an older build never asked.
+
+CREATE TABLE device_data_carry (
+    id INTEGER NOT NULL PRIMARY KEY,
+    guest_id TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    payload TEXT NOT NULL
+);

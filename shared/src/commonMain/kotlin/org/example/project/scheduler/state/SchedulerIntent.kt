@@ -1841,6 +1841,13 @@ sealed interface SchedulerIntent {
         val dropped: Map<String, Set<Pair<String, Long>>> = emptyMap(),
     ) : SchedulerIntent
 
+    /**
+     * `sync-and-accounts.md` § *Signing in from a guest account asks*: add what the guest account [guestId] held
+     * ([guestPayload]) to the account signed in to ([org.example.project.scheduler.sync.DeviceData.into]). Synced like an
+     * edit; not a History Unit.
+     */
+    data class AddDeviceData(val guestPayload: String, val guestId: String, val fresh: SchedulerState) : SchedulerIntent
+
     data class RecordSupabaseUsage(
         val resource: String,
         val operation: String,

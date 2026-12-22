@@ -28,7 +28,7 @@ class SqlDelightSchedulerStore(
     private val wallClockMillis: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
 ) :
     SchedulerStore, SyncMetaStore, WindowPlacementStore, DeviceSleepGapStore, ActiveSessionStore,
-    SleepScanCheckpointStore, DeclaredAwayStore, NetworkModeStore, ServerChoiceStore, FrozenScreenBreakStore, ClaudeLogStore,
+    SleepScanCheckpointStore, DeclaredAwayStore, NetworkModeStore, ServerChoiceStore, DeviceDataCarryStore, FrozenScreenBreakStore, ClaudeLogStore,
     DeviceUsageStore, DeviceAccountLogStore {
     private val queries = database.schedulerQueries
 
@@ -507,6 +507,13 @@ class SqlDelightSchedulerStore(
 
     override fun saveServerChoice(config: org.example.project.scheduler.sync.SupabaseConfig?) {
         if (config == null) queries.deleteServerChoice() else queries.upsertServerChoice(config.baseUrl, config.anonKey)
+    }
+
+    override fun loadDeviceDataCarry(): DeviceDataCarry? =
+        queries.selectDeviceDataCarry().executeAsOneOrNull()?.let { DeviceDataCarry(it.guest_id, it.account_id, it.payload) }
+
+    override fun saveDeviceDataCarry(carry: DeviceDataCarry?) {
+        if (carry == null) queries.deleteDeviceDataCarry() else queries.upsertDeviceDataCarry(carry.guestId, carry.accountId, carry.payload)
     }
 
     companion object {

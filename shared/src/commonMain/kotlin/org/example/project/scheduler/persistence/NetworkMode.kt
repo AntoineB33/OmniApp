@@ -26,3 +26,14 @@ interface ServerChoiceStore {
     /** [config] chosen; null goes back to the built-in project. */
     fun saveServerChoice(config: org.example.project.scheduler.sync.SupabaseConfig?)
 }
+
+/** What the guest account [guestId] held ([payload]), to be added to [accountId] once its own rows are pulled. */
+data class DeviceDataCarry(val guestId: String, val accountId: String, val payload: String)
+
+/** Keeps a [DeviceDataCarry] until it is added (`device_data_carry`, 23.sqm). A store without it keeps it in memory only. */
+interface DeviceDataCarryStore {
+    fun loadDeviceDataCarry(): DeviceDataCarry?
+
+    /** [carry] waiting; null once it is added. */
+    fun saveDeviceDataCarry(carry: DeviceDataCarry?)
+}

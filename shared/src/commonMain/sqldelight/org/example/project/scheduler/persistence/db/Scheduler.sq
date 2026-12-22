@@ -265,6 +265,15 @@ CREATE TABLE server_choice (
     anon_key TEXT NOT NULL
 );
 
+-- What a guest account held, waiting to be added to the account signed in to (DeviceData). LOCAL-ONLY, one row (id
+-- always 0), deleted once added. Added in migration 23.sqm.
+CREATE TABLE device_data_carry (
+    id INTEGER NOT NULL PRIMARY KEY,
+    guest_id TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    payload TEXT NOT NULL
+);
+
 selectAppState:
 SELECT payload FROM app_state WHERE account_id = ?;
 
@@ -413,6 +422,15 @@ INSERT OR REPLACE INTO server_choice(id, base_url, anon_key) VALUES (0, ?, ?);
 
 deleteServerChoice:
 DELETE FROM server_choice WHERE id = 0;
+
+selectDeviceDataCarry:
+SELECT guest_id, account_id, payload FROM device_data_carry WHERE id = 0;
+
+upsertDeviceDataCarry:
+INSERT OR REPLACE INTO device_data_carry(id, guest_id, account_id, payload) VALUES (0, ?, ?, ?);
+
+deleteDeviceDataCarry:
+DELETE FROM device_data_carry WHERE id = 0;
 
 selectScreenBreakHistory:
 SELECT start_ms, label, end_ms, by_hand FROM screen_break_history ORDER BY start_ms;

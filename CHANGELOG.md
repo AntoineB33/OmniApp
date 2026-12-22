@@ -8,6 +8,17 @@ Newest first within each section.
 
 ---
 
+### Signing in from a guest account asks what becomes of its data — 2026-12-22
+
+**The user:** *"Make sign-in ask."* Signing in from the account a device starts on left what it held behind: kept on disk, but
+nothing in the app led back to it, and nothing said so.
+- The Account section now asks, naming what is held ("3 tasks, 1 alarm"): add it and sign in, leave it behind and sign in, or
+  cancel. Nothing is asked where nothing was made. `DeviceData`, `SyncUi`.
+- SQLite: migration 23.sqm (v23 → v24) adds `device_data_carry`, one local row: the data on its way, until the account's
+  own rows are pulled.
+
+`DeviceDataTest`, `SchedulerStoreTest`. No deploy of Supabase; the client apps need a rebuild.
+
 ### "Tree by categories", and the Life context button opens it — 2026-12-22
 
 **The user:** *"Add the search configuration that for the tree system replaces parent-children with a minimum-node DAG, based on
