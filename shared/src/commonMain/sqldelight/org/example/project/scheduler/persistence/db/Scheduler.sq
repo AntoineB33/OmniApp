@@ -360,7 +360,14 @@ INSERT OR REPLACE INTO device_sleep_gap(device_id, sleep_start, sleep_end, recor
 VALUES (?, ?, ?, ?);
 
 selectAllActiveSessions:
-SELECT device_id, start_ms, end_ms, updated_at, kind FROM device_active_session ORDER BY start_ms;
+SELECT device_id, start_ms, end_ms, updated_at, kind FROM device_active_session WHERE device_id NOT LIKE '%/act' ORDER BY start_ms;
+
+-- The devices' "user actions" (domain/UserActions.kt), kept in the same table under `<device id>/act`.
+selectUserActionRows:
+SELECT device_id, start_ms, end_ms, updated_at, kind FROM device_active_session WHERE device_id LIKE '%/act' AND start_ms >= ? ORDER BY start_ms;
+
+deleteUserActionRowsBefore:
+DELETE FROM device_active_session WHERE device_id LIKE '%/act' AND start_ms < ?;
 
 upsertActiveSession:
 INSERT OR REPLACE INTO device_active_session(device_id, start_ms, end_ms, updated_at, kind)

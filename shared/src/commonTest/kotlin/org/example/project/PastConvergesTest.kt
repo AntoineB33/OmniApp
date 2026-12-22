@@ -56,6 +56,31 @@ class PastConvergesTest {
         assertTrue(inside(replay(a, emptyList())) > 0)
     }
 
+    /** *"user action" → "exhausting the eyes"*, whichever device of the account it was on. */
+    @Test
+    fun an_action_learned_from_another_device_cuts_the_break_it_was_in() {
+        val record = replay(FrozenScreenBreaks(agreed, now), emptyList())
+        val five = record.breaks.first { it.label == DynamicPeriods.LABEL_5MIN && it.startMillis > h(8.0) }
+        val act = (five.startMillis + 2 * MIN) / 1000
+        val cut = SchedulerDomain.replayScreenBreaks(breaks, record, from, now, emptyList(), DynamicPeriods.MODE_AT_SCREEN, listOf(act)).record.breaks
+        // (a break taken again right of an action is one banked break, longer than its kind)
+        assertEquals(act * 1000 + 1 + 5 * MIN, cut.single { it.label == DynamicPeriods.LABEL_5MIN && it.startMillis == five.startMillis }.endMillis, "taken again whole right after it: $cut")
+        val outside = (h(8.0) / 1000 until h(18.0) / 1000 step 97).filter { s -> record.breaks.none { it.startMillis <= s * 1000 && s * 1000 < it.endMillis } }
+        assertEquals(record.breaks, SchedulerDomain.replayScreenBreaks(breaks, record, from, now, emptyList(), DynamicPeriods.MODE_AT_SCREEN, outside).record.breaks, "elsewhere it changes nothing")
+    }
+
+    @Test
+    fun a_week_acted_in_all_day_long_is_walked_again_in_bounded_time() {
+        val weekAgo = now - 7 * DAY
+        val record = FrozenScreenBreaks(listOf(BankedBreak(DynamicPeriods.LABEL_20S, weekAgo - MIN, weekAgo - 40_000)), now)
+        val actions = (weekAgo / 1000 until now / 1000).filter { (it % 86_400) in 8 * 3600 until 20 * 3600 && it % 1800 > 60 }
+        val t = kotlin.time.TimeSource.Monotonic.markNow()
+        SchedulerDomain.replayScreenBreaks(breaks, record, weekAgo, now, emptyList(), DynamicPeriods.MODE_AT_SCREEN, actions)
+        val took = t.elapsedNow().inWholeMilliseconds
+        println("replay of a week, ${actions.size} seconds acted in: $took ms")
+        assertTrue(took < 3_000, "$took ms")
+    }
+
     @Test
     fun a_week_walked_again_with_a_rest_every_hour_is_cheap() {
         // `docs/invariants/display-hot-path.md`: a derive may run on the thread that owes a frame — the walk over the

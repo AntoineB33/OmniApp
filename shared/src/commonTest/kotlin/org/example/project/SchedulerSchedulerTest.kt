@@ -526,7 +526,7 @@ class SchedulerSchedulerTest {
             breaks, pose5.title, now,
             basePeriods = listOf(
                 org.example.project.scheduler.domain.RestrictivePeriod(
-                    now, restEnd, org.example.project.scheduler.domain.PeriodKinds.INACTIVITY, "away",
+                    now, restEnd, org.example.project.scheduler.domain.PeriodKinds.NO_SCREEN, "away",
                 ),
             ),
             frozen = record,

@@ -719,6 +719,8 @@ class FakeSupabase(
                     when (op) {
                         "eq" -> v == arg
                         "neq" -> v != null && v != arg
+                        // PostgREST's `not.like.abc*`.
+                        "not" -> v != null && !v.startsWith(arg.removePrefix("like.").removeSuffix("*"))
                         "gt" -> num(v) > num(arg)
                         "gte" -> num(v) >= num(arg)
                         "lt" -> num(v) < num(arg)

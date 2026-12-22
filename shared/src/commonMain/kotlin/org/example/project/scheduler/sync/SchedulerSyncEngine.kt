@@ -578,6 +578,8 @@ open class SchedulerSyncEngine(
         /** Rows per write request. */
         const val WRITE_BATCH: Int = 200
 
+        const val DAY_MILLIS: Long = 24L * 60 * 60 * 1_000
+
         /**
          * A device that last pulled longer ago than this reads the account's live rows in full: the server deletes a
          * tombstone a week after it was written (`purge_scheduler_tombstones`), so an incremental pull could miss a
@@ -590,7 +592,34 @@ open class SchedulerSyncEngine(
     // sent again (`docs/invariants/server-quota.md`). Per ROW, not the whole list: the session in progress grows every
     // minute, so comparing lists re-sent all ~120 rows at every reconcile (seen live 2026-11-22). Empty at launch, so a
     // launch's first reconcile sends every row once and the server is never missing one.
-    private var pushedSessions: Pair<String, Map<Long, org.example.project.scheduler.persistence.ActiveSessionRecord>>? = null
+    private var pushedSessions: Pair<String, Map<Pair<String, Long>, org.example.project.scheduler.persistence.ActiveSessionRecord>>? = null
+
+    /** What this process knows of its own "user actions" on the server, for the account [userId]: the last row's start, and when the old ones were last deleted. */
+    private class SentActions(val userId: String, val throughMillis: Long, val purgedAtMillis: Long)
+
+    private var sentActions: SentActions? = null
+
+    /**
+     * This device's "user actions" to the account ([org.example.project.scheduler.domain.UserActions]): each closed row
+     * once — never again at a launch, the server being asked for the last one it has — and the server's kept a week.
+     */
+    private suspend fun pushUserActions(session: SupabaseSession, store: ActiveSessionStore, ownId: String, log: List<org.example.project.scheduler.persistence.DeviceAccountEntry>) {
+        val association = org.example.project.scheduler.domain.DeviceAssociation
+        val actionsId = association.actionsDeviceId(ownId)
+        val now = clock()
+        val floor = now - org.example.project.scheduler.domain.UserActions.SERVER_KEPT_MILLIS
+        val known = sentActions?.takeIf { it.userId == session.userId }
+        val closed =
+            association.ownRowsFor(store.loadUserActionRows(maxOf(floor, known?.throughMillis ?: floor)).filter { it.deviceId == actionsId }, ownId, log, session.userId)
+                .filter { org.example.project.scheduler.domain.UserActions.isClosed(it.startMillis, now) }
+        if (closed.isEmpty()) return
+        val through = known?.throughMillis ?: withAuth(session) { client.lastUserActionRowStart(it, actionsId) } ?: Long.MIN_VALUE
+        val purge = known == null || now - known.purgedAtMillis > DAY_MILLIS
+        val rows = closed.filter { it.startMillis > through }.sortedBy { it.startMillis }
+        rows.chunked(WRITE_BATCH).forEach { batch -> withAuth(session) { client.upsertActiveSessions(it, batch) } }
+        if (purge) withAuth(session) { client.deleteUserActionRows(it, actionsId, floor) }
+        sentActions = SentActions(session.userId, rows.lastOrNull()?.startMillis ?: through, if (purge) now else known!!.purgedAtMillis)
+    }
 
     // The highest session revision this process has pulled, for the account it read it from: the next pull asks only for
     // rows written after it (migration 20261122000000). Empty at launch, so a launch's first reconcile reads the whole
@@ -600,7 +629,7 @@ open class SchedulerSyncEngine(
     private suspend fun syncActiveSessions(session: SupabaseSession) {
         val store = activeSessionStore ?: return
         runCatching {
-            val all = store.loadActiveSessions()
+            val all = store.loadActiveSessions().filterNot { org.example.project.scheduler.domain.DeviceAssociation.isActions(it.deviceId) }
             val since = (all.maxOfOrNull { it.endMillis } ?: 0L) - ACTIVE_SESSION_SYNC_HORIZON_MILLIS
             val ownId = meta().deviceId
             // Only rows recorded under this install's real device id are ours to push: rows written while
@@ -613,11 +642,12 @@ open class SchedulerSyncEngine(
                 org.example.project.scheduler.domain.DeviceAssociation.ownRowsFor(all, ownId, log, session.userId)
                     .filter { it.endMillis >= since }
             val pushed = pushedSessions?.takeIf { it.first == session.userId }?.second.orEmpty()
-            val changed = own.filter { pushed[it.startMillis] != it }
+            val changed = own.filter { pushed[it.deviceId to it.startMillis] != it }
             if (changed.isNotEmpty()) {
                 withAuth(session) { client.upsertActiveSessions(it, changed) }
-                pushedSessions = session.userId to (pushed + changed.associateBy { it.startMillis })
+                pushedSessions = session.userId to (pushed + changed.associateBy { it.deviceId to it.startMillis })
             }
+            pushUserActions(session, store, ownId, log)
             // The server leaves this device's own rows out (`server-quota.md`: egress): it holds them already, and
             // read back they were only thrown away here.
             val cursor = pulledSessionsRevision?.takeIf { it.first == session.userId }?.second

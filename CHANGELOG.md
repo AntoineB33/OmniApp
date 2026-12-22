@@ -8,6 +8,26 @@ Newest first within each section.
 
 ---
 
+### Blocks share the width by percentage; user actions are the account's — 2026-12-22
+
+`docs/scheduler/calendar_requirements.md` § *width sharing* and § *User actions on devices*, and the percentages of
+`scheduler_requirements.md`. A block can state a percentage (`TaskPanel.presence`, absent = none stated, the shape before);
+blocks that add up to more than 100 % are drawn one above another instead of being shrunk to fit (`panelLayout`); a task
+with children draws no block; every block is opaque. A rule can place a task at a percentage and say that percentages add up
+(`p("A") + p("B") = 1`, `user-rules.md`); `UserRules.check` refused every percentage but 100 before, and still does for
+a period. The seconds the user acts in, until now this computer's alone, are rows of the account (`UserActions`, under
+`<device id>/act` in `device_active_session`, no migration): each device draws them all as little lines on the column's
+left border, and a peer's action in a rest walks the past again. Android reads its usage history for them, the stretch
+the app was closed for included. The rows of one device's sessions and OS record starting at the same instant no longer
+hide each other in what was pushed. `WidthSharingTest`, `UserActionsTest`, `UserActionsSyncTest`, `PastConvergesTest`.
+
+Where no device of the account was unlocked, the eyes rested (`scheduler_requirements.md`, the user's sentence of
+2026-12-19): the break rules now read it. A lock of 15 minutes or more restarts the hour and the two hours, and a break
+due in a shorter one is taken from the lock's start; until now a lock changed nothing. An "inactivity" period no longer
+counts as a rest: it only says that there is no task. `NoDeviceUnlockedIsARestTest`.
+
+No deploy of Supabase; the client apps need a rebuild.
+
 ### Section heads, "Show the search configuration", a caller's window attributes, an untouchable bubble — 2026-12-20
 
 `docs/general/window_row.md` § *window attributes*, § *caller*. A window's background menu gains one entry, "Hide / Show the

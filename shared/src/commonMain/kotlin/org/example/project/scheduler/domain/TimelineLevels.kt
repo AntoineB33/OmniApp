@@ -177,7 +177,7 @@ object TimelineLevels {
         class Stated(val template: TaskPanel, val range: TaskTimeRange, val members: List<Member>)
         val members = shown.filter { it.id in inShown }.map { Member(it, true) } + hidden.filter { it.id in inHidden }.map { Member(it.panel, false) }
         val stated = ArrayList<Stated>()
-        for ((_, group) in members.groupBy { listOf(it.panel.tmBlockId, it.panel.tmLevel, it.panel.taskId?.value, it.panel.restrictiveKind, it.panel.tmShare) }) {
+        for ((_, group) in members.groupBy { listOf(it.panel.tmBlockId, it.panel.tmLevel, it.panel.taskId?.value, it.panel.restrictiveKind, it.panel.tmShare, it.panel.presence) }) {
             var run = ArrayList<Member>()
             var end = Long.MIN_VALUE
             fun close() {

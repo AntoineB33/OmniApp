@@ -69,6 +69,9 @@ object E2ee {
     /** The account's peer broadcast channel ([SchedulerPeerChannel]): transient, but it crosses the server too. */
     fun peerPlace(userId: String): String = "peer|$userId"
 
+    /** Where a row of a device's "user actions" is stored ([org.example.project.scheduler.domain.UserActions]). */
+    fun userActionsPlace(actionsDeviceId: String, startMillis: Long): String = "actions|$actionsDeviceId|$startMillis"
+
     /** Where a Claude Code log entry's texts are stored (`|title`, `|project`, `|body` appended). */
     fun claudeLogPlace(entryId: String): String = "claude|$entryId"
 

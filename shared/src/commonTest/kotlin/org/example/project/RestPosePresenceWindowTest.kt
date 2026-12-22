@@ -84,7 +84,7 @@ class RestPosePresenceWindowTest {
     @Test
     fun the_bars_are_walked_over_the_environment_they_are_given() {
         // Asked without the standing periods the bars answer a different timeline — which is exactly how the
-        // server ends up timing the cue to a break the user never sees. A long "no task allowed" period ahead
+        // server ends up timing the cue to a break the user never sees. A long "no screen" period ahead
         // of the now-line is a rest stretch, so it bars the poses that follow it and pushes the next one out.
         // With the look-away beside it, or the labels being POSITIONAL would put the 5-min break in the
         // look-away's role — never dragged, and so taken by a stretch it falls due in rather than pushed past
@@ -95,7 +95,7 @@ class RestPosePresenceWindowTest {
             breaks,
             NOW,
             basePeriods = listOf(
-                RestrictivePeriod(NOW, NOW + 30 * MIN, PeriodKinds.INACTIVITY, "away"),
+                RestrictivePeriod(NOW, NOW + 30 * MIN, PeriodKinds.NO_SCREEN, "away"),
             ), frozen = anchoredRecord(NOW, breaks)
         )[SchedulerDomain.FIVE_MIN_BREAK_KEY]
         assertNotNull(bare)

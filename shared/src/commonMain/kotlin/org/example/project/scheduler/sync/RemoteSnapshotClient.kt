@@ -6,6 +6,7 @@ import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.plugin
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
@@ -714,6 +715,11 @@ class RemoteSnapshotClient(
      */
     suspend fun upsertActiveSessions(session: SupabaseSession, rows: List<ActiveSessionRecord>) {
         if (rows.isEmpty()) return
+        val sent =
+            rows.map {
+                if (!org.example.project.scheduler.domain.DeviceAssociation.isActions(it.deviceId)) it
+                else it.copy(kind = E2ee.encrypt(requireKey(), it.kind, E2ee.userActionsPlace(it.deviceId, it.startMillis)))
+            }
         val response =
             http.post("${config.restUrl}/device_active_session") {
                 authHeaders(session)
@@ -721,7 +727,7 @@ class RemoteSnapshotClient(
                 contentType(ContentType.Application.Json)
                 setBody(
                     json.encodeToString(
-                        rows.map {
+                        sent.map {
                             ActiveSessionUpsert(
                                 userId = session.userId,
                                 deviceId = it.deviceId,
@@ -753,7 +759,8 @@ class RemoteSnapshotClient(
                 url.parameters.append("user_id", "eq.${session.userId}")
                 if (sinceRevision != null) url.parameters.append("revision", "gt.$sinceRevision")
                 else url.parameters.append("end_ms", "gte.$sinceMillis")
-                if (excludeDeviceId != null) url.parameters.append("device_id", "neq.$excludeDeviceId")
+                // (its app sessions, and the rows of its OS record and of its actions, whose id goes on from its own)
+                if (excludeDeviceId != null) url.parameters.append("device_id", "not.like.$excludeDeviceId*")
                 url.parameters.append("select", "device_id,start_ms,end_ms,updated_at,kind,revision")
                 url.parameters.append("order", "start_ms.asc")
             }
@@ -766,10 +773,38 @@ class RemoteSnapshotClient(
                     startMillis = it.startMs,
                     endMillis = it.endMs,
                     updatedAtMillis = it.updatedAt,
-                    kind = it.kind,
+                    // (a row that does not open is a row of nothing, never a pull that fails)
+                    kind = runCatching { opened(it.kind, E2ee.userActionsPlace(it.deviceId, it.startMs)) }.getOrNull().orEmpty(),
                 )
             }
         return records to (rows.maxOfOrNull { it.revision } ?: sinceRevision ?: 0L)
+    }
+
+    /** Where the last row of "user actions" [actionsDeviceId] has on the server starts; null where it has none. */
+    suspend fun lastUserActionRowStart(session: SupabaseSession, actionsDeviceId: String): Long? {
+        val response =
+            http.get("${config.restUrl}/device_active_session") {
+                authHeaders(session)
+                url.parameters.append("user_id", "eq.${session.userId}")
+                url.parameters.append("device_id", "eq.$actionsDeviceId")
+                url.parameters.append("select", "start_ms")
+                url.parameters.append("order", "start_ms.desc")
+                url.parameters.append("limit", "1")
+            }
+        if (!response.status.isSuccess()) throw response.toException()
+        return json.decodeFromString<List<SessionStartRow>>(response.bodyAsText()).firstOrNull()?.startMs
+    }
+
+    /** Deletes [actionsDeviceId]'s rows of "user actions" starting before [beforeMillis]: the server's bound on them. */
+    suspend fun deleteUserActionRows(session: SupabaseSession, actionsDeviceId: String, beforeMillis: Long) {
+        val response =
+            http.delete("${config.restUrl}/device_active_session") {
+                authHeaders(session)
+                url.parameters.append("user_id", "eq.${session.userId}")
+                url.parameters.append("device_id", "eq.$actionsDeviceId")
+                url.parameters.append("start_ms", "lt.$beforeMillis")
+            }
+        if (!response.status.isSuccess()) throw response.toException()
     }
 
     /**
@@ -951,6 +986,9 @@ private data class ProjectUsageRow(
     @SerialName("database_bytes") val databaseBytes: Long = 0L,
     @SerialName("account_bytes") val accountBytes: Long = 0L,
 )
+
+@Serializable
+private data class SessionStartRow(@SerialName("start_ms") val startMs: Long)
 
 @Serializable
 private data class ActiveSessionRow(

@@ -394,6 +394,9 @@ private const val ALARM_REARM_TOLERANCE_MILLIS: Long = 1_000
 // same horizon §9/§12 use for "the calendar the user can change". Older pauses age out of the bands.
 private const val PAUSE_DERIVE_HORIZON_MILLIS: Long = 168L * 60 * 60 * 1_000
 
+/** How often the platform's own history of the user's actions is read at most (`keepUserActions`). */
+private const val ACTION_HISTORY_EVERY_MILLIS: Long = 10L * 60 * 1_000
+
 /**
  * Bundle of the single process-shared [TaskSchedulerViewModel] + its already-started [SchedulerEngine],
  * handed to `App()` so the Android foreground service and the Activity render/drive one source of truth
@@ -583,6 +586,9 @@ class SchedulerEngine(
     // the engine of ([userAction]) — the phone's other apps, which only its usage history knows. Asked once, when a break is
     // about to count as taken ([actionToApply]), never polled. Null where every action is told (Windows).
     private val lastActionBetween: ((Long, Long) -> Long?)? = null,
+    // The seconds (epoch) of every "user action" on this device in `[from, until)` the platform's own history kept, a stretch
+    // the app was closed for included. Read with what [userAction] was told ([keepUserActions]). Null where there is no such history.
+    private val actionHistory: ((Long, Long) -> List<Long>)? = null,
     // LOCAL-ONLY store for the screen breaks the line has banked
     // ([_frozenBreaks]). Null keeps the record in memory only (a store without the capability, e.g. web).
     private val frozenBreakStore: org.example.project.scheduler.persistence.FrozenScreenBreakStore? = null,
@@ -741,9 +747,10 @@ class SchedulerEngine(
         val chains: List<DynamicPeriods.Span>,
         val specs: List<DynamicPeriods.Spec>,
         val validUntilMillis: Long,
+        val away: List<TaskTimeRange>,
     ) {
-        fun holdsFor(state: SchedulerState, nowMillis: Long): Boolean =
-            panels === state.panels && tasks === state.tasks && sleep === state.sleep && styles === state.periodKindStyles &&
+        fun holdsFor(state: SchedulerState, nowMillis: Long, away: List<TaskTimeRange>): Boolean =
+            this.away == away && panels === state.panels && tasks === state.tasks && sleep === state.sleep && styles === state.periodKindStyles &&
                 combinations === state.periodCombinations && screenBreaks === state.screenBreaks  && nowMillis < validUntilMillis
     }
 
@@ -1578,8 +1585,99 @@ class SchedulerEngine(
      * line's next step ([advanceBreaks]), at most once every [USER_ACTION_STEP_MILLIS]. Only the time is kept.
      */
     fun userAction(atMillis: Long = clock.nowMillis()) {
+        noteUserAction(atMillis.floorDiv(1000))
         if (!inRest(atMillis)) return
         pendingAction.value = atMillis
+    }
+
+    /**
+     * `docs/scheduler/calendar_requirements.md` § *User actions on devices*: where the user acted on the devices of the
+     * account — this one as they act, the others as a reconcile brings their rows. What the calendar draws, and what the
+     * past is walked again with ([replayPastBreaks]).
+     */
+    val userActions = org.example.project.scheduler.domain.AccountActions()
+
+    // Told since the last [keepUserActions]; the last second told, so that a second costs one look however many inputs it has.
+    private val actionsToKeep = MutableStateFlow<List<Long>>(emptyList())
+
+    @Volatile
+    private var lastActionSecond = Long.MIN_VALUE
+
+    private fun noteUserAction(second: Long) {
+        if (second == lastActionSecond) return
+        lastActionSecond = second
+        if (userActions.add(listOf(second)).isNotEmpty() && activeSessionStore != null) actionsToKeep.update { it + second }
+    }
+
+    private val keepingActions = Mutex()
+    private var openActionRow: ActiveSessionRecord? = null
+    private var actionHistoryReadThrough: Long? = null
+
+    /**
+     * Writes what this device's user did since the last call as rows ([org.example.project.scheduler.domain.UserActions]):
+     * called by what writes the session's end already and by a derive, never by a timer of its own. Where the platform keeps
+     * a history of its own, it is read here at most once per [ACTION_HISTORY_EVERY_MILLIS], from the last row on — so the
+     * stretch the app was closed for is there from the first derive.
+     */
+    private suspend fun keepUserActions(now: Long) {
+        val store = activeSessionStore ?: return
+        if (actionHistory == null && actionsToKeep.value.isEmpty()) return
+        keepingActions.withLock {
+            val read = actionHistoryReadThrough
+            if (actionHistory != null && read != null && now - read < ACTION_HISTORY_EVERY_MILLIS) return
+            withContext(Dispatchers.Default) {
+                runCatching {
+                    val id = org.example.project.scheduler.domain.DeviceAssociation.actionsDeviceId(activeSessionDeviceId)
+                    val open =
+                        openActionRow?.takeIf { it.deviceId == id }
+                            ?: store.loadUserActionRows(now - org.example.project.scheduler.domain.UserActions.SERVER_KEPT_MILLIS).lastOrNull { it.deviceId == id }
+                    val history =
+                        actionHistory?.let { ask ->
+                            val from = read ?: (open?.let { (org.example.project.scheduler.domain.UserActions.secondsOf(it).lastOrNull() ?: (it.startMillis / 1000)) * 1000 + 1000 }
+                                ?: (now - org.example.project.scheduler.domain.UserActions.SERVER_KEPT_MILLIS))
+                            actionHistoryReadThrough = now
+                            runCatching { ask(from, now) }.getOrDefault(emptyList())
+                        }.orEmpty()
+                    val told = actionsToKeep.getAndUpdate { emptyList() }
+                    if (told.isEmpty() && history.isEmpty()) return@runCatching
+                    val rows = org.example.project.scheduler.domain.UserActions.grown(open, id, told + history, SystemAppClock.nowMillis())
+                    if (rows.isEmpty()) return@runCatching
+                    store.saveActiveSessions(rows)
+                    openActionRow = rows.last()
+                }.onFailure { Diagnostics.log("user actions: could not be kept (${it.message})") }
+            }
+        }
+    }
+
+    // The rows [readUserActions] has read, and the account they are of.
+    private val readActionRows = HashSet<Pair<String, Long>>()
+    private var actionsAccount: String? = null
+
+    /**
+     * The account's rows of actions not read yet, into [userActions]: of the 90 days kept the first time, then of what a
+     * reconcile can bring. Returns the seconds of the PEERS' among them.
+     */
+    private fun readUserActions(now: Long, account: String?, log: List<org.example.project.scheduler.persistence.DeviceAccountEntry>): List<Long> {
+        val store = activeSessionStore ?: return emptyList()
+        val rowsKept = org.example.project.scheduler.domain.UserActions
+        val association = org.example.project.scheduler.domain.DeviceAssociation
+        if (account != actionsAccount && readActionRows.isNotEmpty()) {
+            readActionRows.clear()
+            userActions.clear()
+        }
+        val first = readActionRows.isEmpty()
+        actionsAccount = account
+        if (first) store.deleteUserActionRowsBefore(now - rowsKept.KEPT_MILLIS)
+        val since = now - if (first) rowsKept.KEPT_MILLIS else rowsKept.SERVER_KEPT_MILLIS + 24 * 60 * 60_000L
+        val own = association.actionsDeviceId(activeSessionDeviceId)
+        val rows =
+            association.rowsForAccount(store.loadUserActionRows(since), activeSessionDeviceId, log, account)
+                .filter { (it.deviceId to it.startMillis) !in readActionRows }
+        // This device's own row in progress goes on growing: what it gains is noted as it happens, or read here again.
+        rows.forEach { if (it.deviceId != own || rowsKept.isClosed(it.startMillis, now)) readActionRows += it.deviceId to it.startMillis }
+        val peers = rows.filter { it.deviceId != own }.flatMap(rowsKept::secondsOf)
+        userActions.add(rows.filter { it.deviceId == own }.flatMap(rowsKept::secondsOf) + peers)
+        return peers
     }
 
     private fun inRest(at: Long): Boolean {
@@ -1996,6 +2094,7 @@ class SchedulerEngine(
      * and recomputed the break dues with it.
      */
     private suspend fun boundOpenSession(now: Long, realNow: Long) {
+        keepUserActions(now)
         val active = effectiveScreenActive()
         val open = activeSessionMutex.withLock { currentSession }
         if (active != (open != null)) {
@@ -2041,6 +2140,8 @@ class SchedulerEngine(
         active: Boolean,
         suspended: Boolean,
     ) {
+        keepUserActions(now)
+        val back = active && currentSession == null && _inactiveSince.value != null
         activeSessionMutex.withLock {
             val open = currentSession
             if ((suspended || !active) && open != null) {
@@ -2064,6 +2165,8 @@ class SchedulerEngine(
             }
             _activeSince.value = currentSession?.startMillis
         }
+        // Back at a device: the stretch no device was unlocked over is a rest of the line from now on.
+        if (back) refreshDerivedPauses()
         updatePresence()
     }
 
@@ -2205,6 +2308,9 @@ class SchedulerEngine(
     /** Where the last derive of the account's pauses reached ([refreshDerivedPausesNow]); null before the first one. */
     private var lastDeriveUntilMillis: Long? = null
 
+    /** Where no device of the account was unlocked, as last derived ([org.example.project.scheduler.domain.DeviceAssociation.awayStretches]). */
+    private var awayStretches: List<TaskTimeRange> = emptyList()
+
     /** The first instant two derives of the account's pauses disagree at, before [previousUntil]; null where they agree. */
     private fun firstChangeOf(previous: List<TaskTimeRange>, next: List<TaskTimeRange>, previousUntil: Long, since: Long): Long? {
         // Over what both derives saw: the window's left edge moves on with the clock, and what it leaves is no change.
@@ -2226,7 +2332,7 @@ class SchedulerEngine(
      * device observed alone), so every device holds the same past once it holds the same inputs. The record is
      * persisted at once; nothing is announced (it is history); the machine is armed again from where the walk left it.
      */
-    private suspend fun replayPastBreaks(fromMillis: Long, until: Long, pauses: List<TaskTimeRange>) {
+    private suspend fun replayPastBreaks(fromMillis: Long, until: Long, before: org.example.project.scheduler.domain.FrozenScreenBreaks?) {
         val record = _frozenBreaks.value ?: return
         val live = record.machine ?: return
         // Up to where the line is, never past it: what lies ahead of it is the line's to enter, and to announce.
@@ -2235,13 +2341,31 @@ class SchedulerEngine(
         val state = vm.state.value
         val mode = live.baseMode
         // (a week walked again is tens of milliseconds: off the thread that may owe a frame)
+        var movedAhead = false
         val step =
             withContext(Dispatchers.Default) {
                 val env = SchedulerDomain.breakEnvironment(state, fromMillis, now, tz, mode = mode, frozen = record, tasks = emptyList())
-                SchedulerDomain.replayScreenBreaks(state.screenBreaks, record, fromMillis, now, env.periods, mode)
+                val actions = ArrayList<Long>()
+                userActions.forEachSecond((fromMillis - 60 * 60_000L).floorDiv(1000), now.floorDiv(1000) + 1) { actions += it }
+                SchedulerDomain.replayScreenBreaks(state.screenBreaks, record, fromMillis, now, env.periods, mode, actions).also { walked ->
+                    // The plan was laid around the long breaks ahead: where they moved, it is read again (below).
+                    fun ahead(r: org.example.project.scheduler.domain.FrozenScreenBreaks?): List<Long?> {
+                        val m = r?.machine ?: return emptyList()
+                        val periods = SchedulerDomain.breakEnvironment(state, now, now + SchedulerDomain.SCHEDULE_GOAL_FLOOR_MILLIS, tz, mode = mode, frozen = r, tasks = emptyList()).periods
+                        val chains = org.example.project.scheduler.domain.BreakMachine.chainsOf(periods)
+                        val specs = SchedulerDomain.dynamicPeriodSpecs(state.screenBreaks, periods)
+                        return listOf(DynamicPeriods.LABEL_5MIN, DynamicPeriods.LABEL_15MIN).map { org.example.project.scheduler.domain.BreakMachine.dueOf(m, it, chains, specs) }
+                    }
+                    movedAhead = ahead(before) != ahead(walked.record)
+                }
             }
         // The Sleep behind the line, from what every device shares too: the schedule's windows.
         state.sleep?.let { sleep -> vm.dispatchNow(SchedulerIntent.MaterializePastSleep(SchedulerDomain.sleepRegions(sleep, fromMillis, now, tz))) }
+        if (movedAhead && !walking) {
+            nextBreakTriggerMillis = Long.MIN_VALUE
+            breakMachineRearmed.update { it + 1 }
+            requestReschedule()
+        }
         // The line moved the record meanwhile: the next derive walks it again.
         // The same breaks behind the line: the past agrees, and the machine the line carries stays as it is.
         if (step.added.isEmpty() && step.removed.isEmpty()) return
@@ -2270,7 +2394,13 @@ class SchedulerEngine(
         freshenOpenSession()
         val until = clock.nowMillis()
         val since = until - PAUSE_DERIVE_HORIZON_MILLIS
-        val pauses = withContext(Dispatchers.Default) { localDerivedPauses(since, until) }
+        keepUserActions(until)
+        val derived = withContext(Dispatchers.Default) { localDerivedPauses(since, until) }
+        val pauses = derived.pauses
+        val previousAway = awayStretches
+        awayStretches = derived.away
+        val before = _frozenBreaks.value
+        _frozenBreaks.update { it?.copy(away = derived.away) }
         Diagnostics.log(
             "pauses refreshed [local] window=${Diagnostics.formatInstant(since)} → " +
                 "${Diagnostics.formatInstant(until)}; inactivity: ${Diagnostics.formatRanges(pauses)}",
@@ -2286,9 +2416,15 @@ class SchedulerEngine(
         // A pause the derive's window starts inside says nothing of before the window, nor of whether it is a pause or
         // no session known yet (an account with none reads as one pause): the walk starts where it ends.
         val known = pauses.filter { it.startEpochMillis <= since }.maxOfOrNull { it.endEpochMillis } ?: since
-        val changedAt = if (previousUntil == null) since else firstChangeOf(previous, pauses, previousUntil, since)
+        val changedAt =
+            if (previousUntil == null) since
+            else listOfNotNull(
+                firstChangeOf(previous, pauses, previousUntil, since),
+                firstChangeOf(previousAway, derived.away, until, since),
+                firstInARest(derived.peerActions, pauses, since, until),
+            ).minOrNull()
         // (with no store of sessions there is nothing the account shares: no pause known is not a week at a screen)
-        if (activeSessionStore != null && changedAt != null) replayPastBreaks(maxOf(changedAt, known), until, pauses)
+        if (activeSessionStore != null && changedAt != null) replayPastBreaks(maxOf(changedAt, known), until, before)
         // The freshly-derived pauses now cover any pause this device observed locally: retire the live
         // "Inactivity" tail once a session is open again. While still inactive the tail stays, so the band
         // keeps growing between derives.
@@ -2296,6 +2432,16 @@ class SchedulerEngine(
         // `side-dev/README.md`: a pause is a REST STRETCH the recurrence bars read straight off the
         // timeline, so a derive has nothing to fold into a break's configuration — the periods it reveals
         // bar what follows them by the ordinary rule, wherever they are asked about.
+    }
+
+    /** The first of another device's actions ([seconds]) that falls in a rest the line holds, in ms: the others change nothing. */
+    private fun firstInARest(seconds: List<Long>, pauses: List<TaskTimeRange>, since: Long, until: Long): Long? {
+        if (seconds.isEmpty()) return null
+        val nights = vm.state.value.sleep?.let { SchedulerDomain.sleepRegions(it, since, until, tz) }.orEmpty()
+        val breaks = _frozenBreaks.value?.breaks.orEmpty()
+        return seconds.map { it * 1000 }.filter { it in since until until }.sorted().firstOrNull { a ->
+            breaks.any { it.startMillis <= a && a < it.endMillis } || (pauses + nights).any { it.startEpochMillis <= a && a < it.endEpochMillis }
+        }
     }
 
     // Startup heal for the retired adoption scheme: delete the [REMOTE_ACTIVITY_DEVICE_ID] rows an older
@@ -2315,8 +2461,11 @@ class SchedulerEngine(
     // reconcile pulled in, so the bands are account-wide again with reconcile-bounded staleness (a
     // pause = no device active). Also refreshes [activeSessions] from the store, since this runs at exactly
     // the moments the stored set can change structurally (startup, post-reconcile, leap end).
-    private fun localDerivedPauses(since: Long, until: Long): List<TaskTimeRange> {
-        val records = activeSessionStore?.loadActiveSessions() ?: return emptyList()
+    // With them, the seconds the peers' user acted in that are read for the first time ([readUserActions]).
+    private fun localDerivedPauses(since: Long, until: Long): Derived {
+        val records =
+            activeSessionStore?.loadActiveSessions()?.filterNot { org.example.project.scheduler.domain.DeviceAssociation.isActions(it.deviceId) }
+                ?: return Derived(emptyList(), emptyList(), emptyList())
         // This device's own rows count for the account signed in only where it was associated with it; what is published
         // is what counts, so the calendar's bands and layers read the same rows as this derive.
         val log = runCatching { accountLogStore?.loadDeviceAccountLog() }.getOrNull().orEmpty()
@@ -2326,8 +2475,12 @@ class SchedulerEngine(
         _ownAssociated.value =
             if (account == null) listOf(TaskTimeRange(Long.MIN_VALUE, Long.MAX_VALUE))
             else org.example.project.scheduler.domain.DeviceAssociation.associatedStretches(log, account)
-        return SchedulerDomain.derivePauses(counted.map { TaskTimeRange(it.startMillis, it.endMillis) }, since, until)
+        val peerActions = runCatching { readUserActions(until, account, log) }.onFailure { Diagnostics.log("user actions: could not be read (${it.message})") }.getOrDefault(emptyList())
+        val pauses = SchedulerDomain.derivePauses(counted.map { TaskTimeRange(it.startMillis, it.endMillis) }, since, until)
+        return Derived(pauses, org.example.project.scheduler.domain.DeviceAssociation.awayStretches(pauses, counted, since), peerActions)
     }
+
+    private class Derived(val pauses: List<TaskTimeRange>, val away: List<TaskTimeRange>, val peerActions: List<Long>)
 
     /**
      * PRD §9 calculation event #2 — **a CHANGE re-plans the schedule.** Time passing re-plans nothing: a re-plan
@@ -3381,7 +3534,8 @@ class SchedulerEngine(
     private fun breakInputsAt(now: Long, mode: Int): BreakInputs {
         val state = vm.state.value
         val held = breakInputs
-        if (held != null && held.holdsFor(state, now)) return held
+        val away = _frozenBreaks.value?.away.orEmpty()
+        if (held != null && held.holdsFor(state, now, away)) return held
         val env =
             SchedulerDomain.breakEnvironment(
                 state, now, now + BREAK_INPUTS_REACH_MILLIS, tz,
@@ -3394,6 +3548,7 @@ class SchedulerEngine(
                 org.example.project.scheduler.domain.BreakMachine.chainsOf(env.periods),
                 SchedulerDomain.dynamicPeriodSpecs(state.screenBreaks, env.periods),
                 now + BREAK_INPUTS_REACH_MILLIS / 2,
+                away,
             )
         breakInputs = inputs
         // The server is owed the breaks' dues when what the breaks are PLACED BY changed (the periods, the breaks'
@@ -3504,7 +3659,7 @@ class SchedulerEngine(
         }
         replanAfterCutBreak(step.events)
         if (step.record == previous) return
-        _frozenBreaks.value = step.record
+        _frozenBreaks.value = if (step.record.away == awayStretches) step.record else step.record.copy(away = awayStretches)
         val pruneBefore = now - SchedulerDomain.SCREEN_BREAK_HISTORY_RETENTION_MILLIS
         // A banked or removed break, or a new machine state, is written at once: a restart continues from it.
         if (step.added.isEmpty() && step.removed.isEmpty() && step.record.machine == previous?.machine) {

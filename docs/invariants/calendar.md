@@ -442,15 +442,16 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   **inert**: no pointer input, so the press and the hover go to what is under it — and unlike a ring it says
   nothing in the hover bubble. No text is written under one (`calendarLabelSlots`' obstacles). `App` provides the
   view around each calendar window; with none (a preview) there is no drop-down and no chip.
-- **"RECORDED ACTIONS": A LINE AT EACH SECOND AN ACTION WAS DONE ON THE COMPUTER** (user rule 2026-10-15: *"Add a
-  configuration in the calendar that shows every recorded action on Windows with horizontal lines"*; `InputActivity`,
-  `InputActivityTest`). A switch of each calendar window (`CalendarNotifications.WindowConfig.showsActions`, on its
-  placement row beside its notifications), offered only where the platform records ([LocalInputActivity]: the
-  desktop's hooks, `PLATFORMS.md`), **on by default** (user 2026-12-12: *"The calendar should show the action points by
-  default"*; only the switch turned off is written). What is kept is the SECOND alone, one bit per second per UTC day
-  (`SecondsByDay`, `input-activity/<day>.bin` beside the DB, 90 days, local-only, never synced). The column draws them
-  as ONE node over its hours on screen, in one pass, at most one line per pixel row, under the rings, chips and tags;
-  it reads the recorder in the DRAW phase, so a new second redraws the lines and recomposes nothing.
+- **"USER ACTIONS": A LITTLE LINE AT EACH SECOND THE USER ACTED ON A DEVICE OF THE ACCOUNT**, on the column's left border
+  and inside it (`calendar_requirements.md` § *User actions on devices*, 2026-12-22; `USER_ACTION_LINE_LENGTH`. Until
+  then the line crossed the column and only this computer's were there). A switch of each calendar window
+  (`CalendarNotifications.WindowConfig.showsActions`, on its placement row beside its notifications), **on by default**
+  (user 2026-12-12; only the switch turned off is written). Drawn from `LocalAccountActions` (`ShownActions`): the
+  engine's `userActions` — this device's as they happen, its peers' as a reconcile brings them (`screen-breaks.md`
+  § *User actions*) — and what the desktop's own recorder kept (`InputActivityRecorder`, `input-activity/<day>.bin`, 90
+  days, local-only) where the device was associated with the account. Only the SECOND is ever kept. The column draws
+  them as ONE node over its hours on screen, in one pass, at most one line per pixel row, under the rings, chips and
+  tags; it reads them in the DRAW phase, so a new second redraws the lines and recomposes nothing.
 - **A CHIP WHOSE TIME IS IN VIEW IS WHOLLY IN VIEW** (user rule 2026-10-15: *"if a chip is attached to a time that is in
   the window of the calendar view, then it must be fully visible in the window. For example, if 10 reminders are
   attached to a time very close to the bottom edge … they must all vertically stack."*; `keptInView`,
@@ -1199,14 +1200,24 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   `PanelDecor` redraws for contrast only an outline that STAYS under the panel — a grey one
   (`PanelDecorBand.outlined`). Grey and a block's plain border stay with their element. A new outlined thing drawn
   under something else owes the pass a line; one drawn topmost (a ring, a tag) does not.
+- **HOW BLOCKS SHARE THE COLUMN** (`calendar_requirements.md` § *width sharing*, 2026-12-22; `panelLayout`,
+  `WidthSharingTest`). A block's percentage is the one stated for it (`TaskPanel.presence`: the block's edit window, or
+  the side dragged between two blocks one of which states one); a block that states none takes what the others leave, by
+  its weight. Together at most 100 %: side by side, stacked from the left. More: each layer is filled from the left, the
+  smaller percentage above (then the shorter, `stackOrder`), and the one above starts below the title of the one under it
+  and ends a bit before its end (`layoutWithStacks`; clamped, so a short block is never hidden whole). Three of 50 %: two
+  share, the third is above the first. The column, its drag preview and its presses read the ONE `panelLayout`.
+- **A task with children has no block**, even scheduled, its past runs included (`panelsWithABlock`).
+- **Every block is opaque** (same section): the wash of a block with no task colour is composited on the background, so
+  nothing under it changes its colour.
 - **A task panel is opaque, in its task's colour, and redraws what crosses it for contrast** (user rule 2026-10-01;
   `CalendarBlockBody(opaque)`, `PanelDecor`). The 30 % wash is gone for a task panel (it merged the colours
   `TaskColorCurve` keeps apart); the title and the plain border take `TaskPalette.foreground`. The column's
   decorations that run across it — the period markings and outlines, the sleep bands', the layer hatches, the hour and
   graduation lines — are drawn UNDER the panels (`zIndex(-1f)`) in their own colour, and each panel redraws the parts
   that cross it in the contrast colour, its tiles aligned on the column so a line crossing the panel's edge does not
-  break. A block with no task colour (a period-only no-screen / inactivity block, an orphan panel) keeps the wash, the
-  markings showing through. Not redrawn: the day boundaries and the now-line / alarm / reminder markers, which stay
+  break. A block with no task colour (a period-only no-screen / inactivity block, an orphan panel) has the wash as an
+  opaque colour. Not redrawn: the day boundaries and the now-line / alarm / reminder markers, which stay
   above everything.
 
 ### The add and edit windows
@@ -1508,7 +1519,8 @@ computer-layer period overlapping a phone-layer one), over a night and its hour,
 
 **A lock takes nothing out of a record** (2026-12-12: a device locked is only shown, so the line goes on over the plan and
 records it). Until then the devices' observed locks were a second source (`noScreenEvidence`); the user accepted the
-consequence with the new rules. `RecordedWorkTest`.
+consequence with the new rules. `RecordedWorkTest`. (Since 2026-12-19 the requirements say such a stretch has no
+"exhausting the eyes"; whether the work recorded over one goes is the user's to say, since a deleted record is lost.)
 
 - **An off-screen task is exempt**: §9 lets it run in a no-screen period, so its record over one is true.
 - `StripNoScreenRecords` applies the same rule retroactively, once at engine start. Idempotent, and unlike the

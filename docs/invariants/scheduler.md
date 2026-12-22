@@ -268,7 +268,8 @@ model exists to prevent.
   the eyes is neither planned, drawn nor recorded there, and outside them work is planned and recorded whether the
   devices are locked or not. Gone with it: the mode-1 retraction, the branch of runs held for a line reaching bedtime at
   a screen (`line/` panels, dropped by `decode`), the away cover, the policy laid at a flip and the run asked after it.
-  Do not bring one back: a device's state is an input of no default rule. `DevicesChangeNoPlanTest`.
+  Do not bring one back: a device's state is an input of no default rule. `DevicesChangeNoPlanTest`. The stretches no
+  device was unlocked over are rests behind the line (`screen-breaks.md`), which can move the breaks ahead.
   - **A rule-laid period does give way to a task panel the USER placed** that refuses it (`giveWayToPlacedTasks`).
   - **A run laid across a break that refuses its task stays ONE panel** (`TaskPanel.heldAtLine`): the fill records on it
     the stretches a break ahead refuses, and ONE funnel reads them — `SchedulerDomain.atLine` — for what is drawn and

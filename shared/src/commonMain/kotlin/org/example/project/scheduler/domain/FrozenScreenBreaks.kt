@@ -49,6 +49,12 @@ data class FrozenScreenBreaks(
      * starts rested at the line, its bars raised by what the record holds ([BreakMachine.absorbHistory]).
      */
     val machine: BreakMachine.State? = null,
+    /**
+     * `docs/scheduler/scheduler_requirements.md`: *"for each period no device associated with the account at that time was
+     * unlocked, there is a no "exhausting the eyes" period"* — those stretches behind the line, as the engine last derived
+     * them from the devices' records ([SchedulerDomain.breakEnvironment] reads them). Derived, never persisted.
+     */
+    val away: List<org.example.project.scheduler.model.TaskTimeRange> = emptyList(),
 ) {
     /**
      * Whether the machine may continue from this record at the line [nowMillis]: its front is not ahead of the line

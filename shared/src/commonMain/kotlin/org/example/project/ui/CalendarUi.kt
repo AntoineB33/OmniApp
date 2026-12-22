@@ -95,6 +95,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -286,6 +287,8 @@ data class CalendarRecord(
     val outline: SchedulerDomain.PanelOutline = SchedulerDomain.PanelOutline.None,
     /** PRD §8 Overlap Mode: horizontal weight of the backing panel (head panel for a merged block). */
     val layoutWeight: Double = 1.0,
+    /** The percentage the block is on the line at, a fraction, where one was stated ([org.example.project.scheduler.model.TaskPanel.presence]). */
+    val presence: Double? = null,
     /** PRD §14 Reminders: a zero-duration, checkable tag (not a height-proportional panel). */
     val reminder: Boolean = false,
     /** PRD §14 Reminders: whether this reminder tag has been checked off (done). */
@@ -402,6 +405,8 @@ data class PlacedRecord(
     val outline: SchedulerDomain.PanelOutline = SchedulerDomain.PanelOutline.None,
     /** PRD §8 Overlap Mode: horizontal weight of the backing panel; drives [overlapLayout] widths. */
     val layoutWeight: Double = 1.0,
+    /** The percentage the block is on the line at, a fraction, where one was stated ([org.example.project.scheduler.model.TaskPanel.presence]). */
+    val presence: Double? = null,
     /** PRD §14 Reminders: a zero-duration, checkable tag rendered at [startHour] (not a draggable block). */
     val reminder: Boolean = false,
     /** PRD §14 Reminders: whether this reminder tag has been checked off (done). */
@@ -556,6 +561,7 @@ fun recordsForDay(
             pins = record.pins,
             outline = record.outline,
             layoutWeight = record.layoutWeight,
+            presence = record.presence,
             reminder = record.reminder,
             checked = record.checked,
             checkedAtMillis = record.checkedAtMillis,
@@ -1031,6 +1037,8 @@ data class PanelSlice(
     val bottomHour: Float,
     val xFraction: Float,
     val widthFraction: Float,
+    /** Which layer of the z axis it is on where more than 100 % is on the line ([overlapLayout]); 0 is the lowest. */
+    val layer: Int = 0,
 )
 
 private fun approxEq(a: Float, b: Float): Boolean = kotlin.math.abs(a - b) < 1e-4f
@@ -1042,6 +1050,12 @@ private fun approxEq(a: Float, b: Float): Boolean = kotlin.math.abs(a - b) < 1e-
  * Vertically adjacent slices of the same block with the same x/width are coalesced, so a non-overlapping
  * panel collapses back to one full-width slice. Pure, for unit testing independently of Compose. Keyed
  * by [calendarBlockKey].
+ *
+ * `docs/scheduler/calendar_requirements.md` § *width sharing*: where a percentage is stated
+ * ([PlacedRecord.presence]), the block's width is that percentage; the ones with none share what is left. Blocks that
+ * fit in 100 % together are side by side from the left; one that does not fit starts again from the left on the layer
+ * above ([PanelSlice.layer]), the smaller over the bigger ([stackOrder]). Where it is cut so that what is under it
+ * keeps its title and its end is [layoutWithStacks].
  */
 fun overlapLayout(blocks: List<PlacedRecord>): Map<String, List<PanelSlice>> =
     // O(distinct boundaries x blocks), asked three times per DayColumn (blocks, the live drag slices, the
@@ -1066,21 +1080,158 @@ private fun overlapLayoutOf(blocks: List<PlacedRecord>): Map<String, List<PanelS
         val a = bounds[i]
         val b = bounds[i + 1]
         if (b <= a) continue
-        val active = blocks
-            .filter { it.startHour <= a && it.endHour >= b }
-            .sortedWith(compareBy({ it.startHour }, { calendarBlockKey(it) }))
-        if (active.isEmpty()) continue
-        val total = active.sumOf { it.layoutWeight }.let { if (it <= 0.0) active.size.toDouble() else it }
-        var x = 0f
-        for (block in active) {
-            val w = (block.layoutWeight / total).toFloat()
-            raw.getOrPut(calendarBlockKey(block)) { mutableListOf() }
-                .add(PanelSlice(topHour = a, bottomHour = b, xFraction = x, widthFraction = w))
-            x += w
+        for (piece in widthPieces(blocks, a, b)) {
+            raw.getOrPut(calendarBlockKey(piece.block)) { mutableListOf() }
+                .add(PanelSlice(topHour = a, bottomHour = b, xFraction = piece.x, widthFraction = piece.width.toFloat(), layer = piece.layer))
         }
     }
     return coalesceSlices(raw)
 }
+
+/** One block over one stretch of the day no block starts or ends inside: where it is across the column, and how high. */
+private class WidthPiece(val block: PlacedRecord, val x: Float, val width: Double, val layer: Int)
+
+/** Rounding only: 0.7 + 0.2 + 0.1 fits. */
+private const val WIDTH_EPS = 1e-6
+
+/**
+ * `calendar_requirements.md` § *width sharing*: *"the smaller one … is placed above the other one in the z axis"* — the
+ * blocks from the lowest to the highest: the bigger percentage first, then the longer.
+ */
+private val stackOrder: Comparator<PlacedRecord> =
+    compareByDescending<PlacedRecord> { it.presence ?: 1.0 }
+        .thenByDescending { it.endHour - it.startHour }
+        .thenBy { it.startHour }
+        .thenBy { calendarBlockKey(it) }
+
+/** The [blocks] on the line over all of `[a, b)`, each with its place ([overlapLayout], [weightHandles]). */
+private fun widthPieces(blocks: List<PlacedRecord>, a: Float, b: Float): List<WidthPiece> {
+    val active = blocks
+        .filter { it.startHour <= a && it.endHour >= b }
+        .sortedWith(compareBy({ it.startHour }, { calendarBlockKey(it) }))
+    if (active.isEmpty()) return emptyList()
+    val unstated = active.filter { it.presence == null }
+    val weights = unstated.sumOf { it.layoutWeight }.let { if (it <= 0.0) unstated.size.toDouble() else it }
+    val left = (1.0 - active.sumOf { it.presence ?: 0.0 }).takeIf { it > WIDTH_EPS } ?: 1.0
+    fun width(block: PlacedRecord) = block.presence ?: (left * block.layoutWeight / weights)
+    if (active.sumOf(::width) <= 1.0 + WIDTH_EPS) {
+        var x = 0f
+        return active.map { block -> WidthPiece(block, x, width(block), 0).also { x += it.width.toFloat() } }
+    }
+    val used = ArrayList<Double>()
+    return active.sortedWith(stackOrder).map { block ->
+        val w = width(block)
+        val layer = used.indexOfFirst { it + w <= 1.0 + WIDTH_EPS }.let { if (it >= 0) it else { used += 0.0; used.lastIndex } }
+        WidthPiece(block, used[layer].toFloat(), w, layer).also { used[layer] += w }
+    }
+}
+
+private fun PanelSlice.acrossWith(other: PanelSlice): Boolean =
+    xFraction < other.xFraction + other.widthFraction - 1e-4f && other.xFraction < xFraction + widthFraction - 1e-4f
+
+private fun PanelSlice.over(other: PanelSlice): Boolean =
+    topHour < other.bottomHour && other.topHour < bottomHour && acrossWith(other)
+
+private fun Map<String, List<PanelSlice>>.isStacked(): Boolean = values.any { slices -> slices.any { it.layer > 0 } }
+
+/** The [blocks] in the order they are drawn: the z order where some are above others ([stackOrder]), else as they came. */
+internal fun blocksFromTheLowest(blocks: List<PlacedRecord>, layout: Map<String, List<PanelSlice>>): List<PlacedRecord> =
+    if (layout.isStacked()) blocks.sortedWith(stackOrder) else blocks
+
+/** Of each block something is drawn above, by its key: the pieces above it ([overlapLayout]'s layers). */
+internal fun piecesAbove(blocks: List<PlacedRecord>, layout: Map<String, List<PanelSlice>>): Map<String, List<PanelSlice>> {
+    if (!layout.isStacked()) return emptyMap()
+    val out = HashMap<String, List<PanelSlice>>()
+    val ordered = blocks.sortedWith(stackOrder)
+    for ((i, lower) in ordered.withIndex()) {
+        val mine = layout[calendarBlockKey(lower)] ?: continue
+        val above = ordered.drop(i + 1).flatMap { layout[calendarBlockKey(it)].orEmpty() }.filter { piece -> mine.any { piece.over(it) } }
+        if (above.isNotEmpty()) out[calendarBlockKey(lower)] = above
+    }
+    return out
+}
+
+/**
+ * `calendar_requirements.md` § *width sharing*: a block placed above another starts *"below the title"* of the one under
+ * it and ends *"a bit before the end"* of it *"(or before if [it] is scheduled to end before)"*. **[layout] with every
+ * block cut there**, [titleHours] being the height of the one under it's title and [tailHours] the bit of its end left
+ * to see. Like the holes of a break ([layoutWithBreakHoles]) it is a drawing: the block keeps its bounds, and always
+ * something to hold it by.
+ */
+internal fun layoutWithStacks(
+    layout: Map<String, List<PanelSlice>>,
+    blocks: List<PlacedRecord>,
+    titleHours: (PlacedRecord) -> Float,
+    tailHours: Float,
+): Map<String, List<PanelSlice>> {
+    if (!layout.isStacked()) return layout
+    val out = layout.toMutableMap()
+    val ordered = blocks.sortedWith(stackOrder)
+    for ((i, upper) in ordered.withIndex()) {
+        val key = calendarBlockKey(upper)
+        var slices = out[key] ?: continue
+        for (lower in ordered.subList(0, i)) {
+            val under = out[calendarBlockKey(lower)]?.filter { it.bottomHour > it.topHour } ?: continue
+            if (under.isEmpty()) continue
+            val shared = slices.filter { s -> under.any { s.over(it) } }
+            if (shared.isEmpty()) continue
+            val from = maxOf(shared.first().topHour, under.first().topHour)
+            val until = minOf(shared.last().bottomHour, under.last().bottomHour)
+            if (until <= from) continue
+            val length = under.last().bottomHour - under.first().topHour
+            val titleEnd = minOf(under.first().topHour + minOf(titleHours(lower), length * 0.4f), from + (until - from) * 0.5f)
+            val tailStart = maxOf(under.last().bottomHour - minOf(tailHours, length * 0.1f), until - (until - from) * 0.25f)
+            slices = slices.flatMap { s ->
+                var pieces = listOf(s)
+                if (s.acrossWith(under.first())) pieces = pieces.flatMap { it.without(under.first().topHour, titleEnd) }
+                if (s.acrossWith(under.last())) pieces = pieces.flatMap { it.without(tailStart, under.last().bottomHour) }
+                pieces
+            }
+        }
+        if (slices.isNotEmpty()) out[key] = slices
+    }
+    return out
+}
+
+private fun PanelSlice.without(from: Float, until: Float): List<PanelSlice> =
+    if (until <= topHour || from >= bottomHour || until <= from) {
+        listOf(this)
+    } else {
+        listOfNotNull(
+            copy(bottomHour = from).takeIf { from > topHour },
+            copy(topHour = until).takeIf { until < bottomHour },
+        )
+    }
+
+/** How long the little line of a user action is, from the column's left border. */
+internal val USER_ACTION_LINE_LENGTH = 6.dp
+
+/** Of a block under another, the bit of its end the one above leaves to see ([layoutWithStacks]). */
+private val STACK_TAIL_DP = 4.dp
+
+/**
+ * **Where every block of a column is drawn**: across it by its percentage ([overlapLayout]), with a hole where a break
+ * refuses it ([layoutWithBreakHoles]), and clear of the title and of the end of what it is above ([layoutWithStacks]).
+ * The one answer the column, its drag preview and its presses read.
+ */
+internal fun panelLayout(
+    blocks: List<PlacedRecord>,
+    breaks: List<PlacedRecord>,
+    refuses: (TaskId?, String) -> Boolean,
+    /** One hour's height, in the unit [titleHeight] and [tailHeight] are in. */
+    hourHeight: Float,
+    titleHeight: (PlacedRecord) -> Float,
+    tailHeight: Float,
+): Map<String, List<PanelSlice>> {
+    val placed = layoutWithBreakHoles(overlapLayout(blocks), blocks, breaks, refuses)
+    return if (hourHeight <= 0f) placed else layoutWithStacks(placed, blocks, { titleHeight(it) / hourHeight }, tailHeight / hourHeight)
+}
+
+/**
+ * The width drag of a side between two panels: what each panel is given, by its id — a weight, or, where one of the two
+ * has a [stated] percentage, the percentage of both ([PlacedRecord.presence]).
+ */
+data class WidthDrag(val values: Map<String, Double>, val stated: Boolean)
 
 // ---------------------------------------------------------------------------------------------------------
 // PRD §8 contextual menu: WHAT the cursor is on, and the one order it is offered in.
@@ -1664,6 +1815,8 @@ data class WeightHandle(
     val leftSumWeight: Double,
     val totalWeight: Double,
     val pairWeight: Double,
+    /** One of the two has a stated percentage: the numbers above are fractions of the column, and so is what a drag gives. */
+    val stated: Boolean = false,
 )
 
 /**
@@ -1691,6 +1844,30 @@ fun weightHandles(blocks: List<PlacedRecord>): List<WeightHandle> {
             .filter { it.startHour <= a && it.endHour >= b }
             .sortedWith(compareBy({ it.startHour }, { calendarBlockKey(it) }))
         if (active.size < 2) continue
+        if (active.any { it.presence != null }) {
+            // Between neighbours of one layer, where nothing above hides the boundary.
+            val pieces = widthPieces(blocks, a, b)
+            for ((layer, row) in pieces.groupBy { it.layer }) {
+                for ((left, right) in row.zipWithNext()) {
+                    if (left.block.entryIds.isEmpty() || right.block.entryIds.isEmpty()) continue
+                    if (pieces.any { it.layer > layer && it.x < right.x + WIDTH_EPS && it.x + it.width > right.x - WIDTH_EPS }) continue
+                    out.add(
+                        WeightHandle(
+                            topHour = a,
+                            bottomHour = b,
+                            boundaryFraction = right.x.toFloat(),
+                            leftIds = left.block.entryIds,
+                            rightIds = right.block.entryIds,
+                            leftSumWeight = left.x.toDouble(),
+                            totalWeight = 1.0,
+                            pairWeight = left.width + right.width,
+                            stated = true,
+                        ),
+                    )
+                }
+            }
+            continue
+        }
         val total = active.sumOf { it.layoutWeight }.let { if (it <= 0.0) active.size.toDouble() else it }
         var leftSum = 0.0
         for (j in active.indices) {
@@ -1722,7 +1899,7 @@ private fun coalesceSlices(raw: Map<String, MutableList<PanelSlice>>): Map<Strin
         val merged = mutableListOf<PanelSlice>()
         for (s in slices) {
             val last = merged.lastOrNull()
-            if (last != null && approxEq(last.bottomHour, s.topHour) &&
+            if (last != null && last.layer == s.layer && approxEq(last.bottomHour, s.topHour) &&
                 approxEq(last.xFraction, s.xFraction) && approxEq(last.widthFraction, s.widthFraction)
             ) {
                 merged[merged.lastIndex] = last.copy(bottomHour = s.bottomHour)
@@ -4254,7 +4431,7 @@ fun CalendarElementGrid(
     onEditElementsAt: (millis: Long, hits: List<PlacedRecord>) -> Unit,
     onGoToTaskTree: (TaskId?, String) -> Unit,
     onToggleReminder: (PlacedRecord) -> Unit,
-    onAdjustWeights: (Map<String, Double>) -> Unit,
+    onAdjustWeights: (WidthDrag) -> Unit,
     overlapArmed: Boolean,
     onToggleOverlap: () -> Unit,
     displayMode: CalendarDisplayMode,
@@ -4428,8 +4605,8 @@ fun CalendarElementDisplay(mode: CalendarDisplayMode, onModeChange: (CalendarDis
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.width(CALENDAR_CONFIGURATION_WIDTH)) {
         CalendarDisplayModeField(mode, onModeChange)
         val windowView = LocalCalendarNotifications.current
-        if (windowView != null && LocalInputActivity.current != null) {
-            CalendarConfigurationSwitch("Recorded actions", windowView.showsActions, windowView.onShowsActionsChange)
+        if (windowView != null && LocalAccountActions.current != null) {
+            CalendarConfigurationSwitch("User actions", windowView.showsActions, windowView.onShowsActionsChange)
         }
         windowView?.let { notifications ->
             val labels = remember(notifications.options) { notifications.options.associate { it.id to notifications.labelOf(it) } }
@@ -5209,7 +5386,7 @@ private fun WeekView(
     onEditElementsAt: (millis: Long, hits: List<PlacedRecord>) -> Unit,
     onGoToTaskTree: (TaskId?, String) -> Unit,
     onToggleReminder: (PlacedRecord) -> Unit,
-    onAdjustWeights: (Map<String, Double>) -> Unit,
+    onAdjustWeights: (WidthDrag) -> Unit,
     overlapArmed: Boolean,
     jumpNonce: Int,
     onVisibleDaysChanged: (LocalDate, Int) -> Unit,
@@ -6405,7 +6582,7 @@ private fun DayColumn(
      * cursor up for the whole drag — see `resizingEdge` in [WeekView].
      */
     onResizingEdge: (PanelResizeEdge?) -> Unit,
-    onAdjustWeights: (Map<String, Double>) -> Unit,
+    onAdjustWeights: (WidthDrag) -> Unit,
     allBlocks: List<Pair<String, TaskTimeRange>>,
     overlapArmed: Boolean,
     hoverScope: CalendarTitleHoverScope,
@@ -6814,6 +6991,9 @@ private fun DayColumn(
     // `calendar_requirements.md` § drag in the calendar: what the press arbiter below reads, live like the rest.
     val currentDrawnPeriods by rememberUpdatedState(drawnPeriods)
     val currentSleepSegments by rememberUpdatedState(sleepSegments)
+    // The height [record]'s title takes at its top, below the day's own date where it opens under it ([layoutWithStacks]).
+    fun stackTitleHeight(record: PlacedRecord): Dp =
+        CALENDAR_LABEL_SLOT + if (showsDayDate && slice.originHour == 0f && record.startHour <= 0f) DAY_DATE_BADGE_HEIGHT else 0.dp
     // P, open on the press that was ambiguous — held until the next press on the calendar drags what it checked.
     var dragChoice by remember { mutableStateOf<DragChoiceState?>(null) }
 
@@ -6825,10 +7005,13 @@ private fun DayColumn(
     // PRD §8 Overlap Mode: live width-edge drag. While a weight handle is held this maps panel ids to
     // their in-progress weights so the layout (and the handle position) follow the drag; on release the
     // weights are committed via [onAdjustWeights] and this clears.
-    var weightDrag by remember { mutableStateOf<Map<String, Double>?>(null) }
+    var weightDrag by remember { mutableStateOf<WidthDrag?>(null) }
     val effRecords =
         weightDrag?.let { wd ->
-            blockRecords.map { r -> r.entryIds.firstNotNullOfOrNull { wd[it] }?.let { r.copy(layoutWeight = it) } ?: r }
+            blockRecords.map { r ->
+                r.entryIds.firstNotNullOfOrNull { wd.values[it] }
+                    ?.let { if (wd.stated) r.copy(presence = it) else r.copy(layoutWeight = it) } ?: r
+            }
         } ?: blockRecords
 
     // PRD §8 Overlap Mode: live move/resize preview. The block being moved reports its in-progress bounds
@@ -7165,6 +7348,7 @@ private fun DayColumn(
                             val (targets, sides) = calendarDragTargets(
                                 currentRecords, currentDrawnPeriods, currentSleepSegments, currentBreakMarkers, currentRefuses,
                                 hourPx, widthPx, with(density) { RESIZE_EDGE_DP.toPx() }, with(density) { WEIGHT_HANDLE_WIDTH.toPx() } / 2f,
+                                titlePx = { with(density) { stackTitleHeight(it).toPx() } }, tailPx = with(density) { STACK_TAIL_DP.toPx() },
                             )
                             val found = dragEditsAt(pos.x, pos.y, targets, sides, dragNearPx(density.density))
                             when (val choice = chooseDrag(found)) {
@@ -7211,8 +7395,10 @@ private fun DayColumn(
                                 if (e.buttons.isSecondaryPressed) break
                                 currentColumnCoords.value?.takeIf { it.isAttached }?.let { elementDrag.moveTo(it.localToWindow(c.position)) }
                                 if (sideHandles.isNotEmpty() && widthPx > 0f) {
-                                    weightDrag = buildMap {
-                                        sideHandles.forEach { s ->
+                                    // One press holds one boundary, or boundaries of one kind: the first says which.
+                                    val stated = sideHandles.first().handle.stated
+                                    weightDrag = WidthDrag(buildMap {
+                                        sideHandles.filter { it.handle.stated == stated }.forEach { s ->
                                             val handle = s.handle
                                             val fraction = handle.boundaryFraction + (c.position.x - pos.x) / widthPx
                                             val eps = handle.pairWeight * 0.05
@@ -7220,7 +7406,7 @@ private fun DayColumn(
                                             handle.leftIds.forEach { put(it, wLeft) }
                                             handle.rightIds.forEach { put(it, handle.pairWeight - wLeft) }
                                         }
-                                    }
+                                    }, stated)
                                 }
                                 if (!c.pressed) {
                                     released = true
@@ -7646,9 +7832,13 @@ private fun DayColumn(
         // input [overlapLayout] reads, so a cached answer can never be a stale one.
         // PRD §15 (user rule 2026-10-02): and a screen break cuts a HOLE in every task block it refuses —
         // in the drawing only ([layoutWithBreakHoles]), so the pieces are still one block to the hand.
-        val layout = remember(effRecords, screenBreakMarkers, refuses) {
-            layoutWithBreakHoles(overlapLayout(effRecords), effRecords, screenBreakMarkers, refuses)
-        }
+        // calendar_requirements.md § width sharing: and a block above another leaves its title and its end to see, which
+        // is a height of text — so it follows the zoom, where there is such a block at all ([panelLayout]).
+        fun placed(records: List<PlacedRecord>) =
+            panelLayout(records, screenBreakMarkers, refuses, hourHeight.value, { stackTitleHeight(it).value }, STACK_TAIL_DP.value)
+        val stacked = remember(effRecords) { overlapLayout(effRecords).isStacked() }
+        val layout = remember(effRecords, screenBreakMarkers, refuses, if (stacked) hourHeight else null, showsDayDate) { placed(effRecords) }
+        val drawnRecords = remember(effRecords, layout) { blocksFromTheLowest(effRecords, layout) }
         // User rule 2026-10-01: what of this column crosses a task panel, which the panel redraws over itself in the
         // colour of highest contrast with its task's ([PanelDecor]) — the same markings, outlines and lines the
         // column draws under the panels below. Held on what it reads, so a keystroke elsewhere costs nothing.
@@ -7683,9 +7873,7 @@ private fun DayColumn(
         val liveLayout =
             if (previewActive) {
                 // The holes are cut from where the dragged block is NOW: they stay on the breaks.
-                remember(liveRecords, screenBreakMarkers, refuses) {
-                    layoutWithBreakHoles(overlapLayout(liveRecords), liveRecords, screenBreakMarkers, refuses)
-                }
+                remember(liveRecords, screenBreakMarkers, refuses, hourHeight, showsDayDate) { placed(liveRecords) }
             } else {
                 layout
             }
@@ -7781,7 +7969,8 @@ private fun DayColumn(
                 }
                 calendarLabelSlots(labels, obstacles)
             }
-        effRecords.forEach { record ->
+        // From the lowest to the highest, so the one above is drawn, and pressed, above.
+        drawnRecords.forEach { record ->
             val key = calendarBlockKey(record)
             // Culled AFTER [overlapLayout] has seen the whole day: a block's width comes from what it
             // overlaps, so a partner scrolled out of view must still narrow the one on screen.
@@ -7886,10 +8075,13 @@ private fun DayColumn(
                                         .coerceIn(eps, handle.pairWeight - eps)
                                     val wRight = handle.pairWeight - wLeft
                                     weightDrag =
-                                        buildMap {
-                                            handle.leftIds.forEach { put(it, wLeft) }
-                                            handle.rightIds.forEach { put(it, wRight) }
-                                        }
+                                        WidthDrag(
+                                            buildMap {
+                                                handle.leftIds.forEach { put(it, wLeft) }
+                                                handle.rightIds.forEach { put(it, wRight) }
+                                            },
+                                            handle.stated,
+                                        )
                                 }
                             },
                     ) {
@@ -7941,7 +8133,7 @@ private fun DayColumn(
         if (previewActive) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val colWidth = maxWidth
-                liveRecords.forEach { rec ->
+                blocksFromTheLowest(liveRecords, liveLayout).forEach { rec ->
                     if (!onScreen(rec.startHour, rec.endHour)) return@forEach
                     val recKey = calendarBlockKey(rec)
                     val recSlices = liveLayout[recKey]
@@ -8205,6 +8397,8 @@ private fun DayColumn(
             .filter { outlineOnTop(it.outline) && onScreen(it.startHour, it.endHour) }
         if (outlinedRecords.isNotEmpty()) {
             val outlinedLayout = if (previewActive) liveLayout else layout
+            // § width sharing: a block under another draws nothing over it. Its body wears its outline all the same.
+            val above = remember(outlinedLayout, effRecords, liveRecords) { piecesAbove(if (previewActive) liveRecords else effRecords, outlinedLayout) }
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val colWidth = maxWidth
                 outlinedRecords.forEach { record ->
@@ -8212,6 +8406,7 @@ private fun DayColumn(
                     val slices = outlinedLayout[calendarBlockKey(record)]
                         ?: listOf(PanelSlice(record.startHour, record.endHour, xFraction = 0f, widthFraction = 1f))
                     slices.forEach { slice ->
+                        if (above[calendarBlockKey(record)]?.any { it.over(slice) } == true) return@forEach
                         Box(
                             modifier = Modifier
                                 .timelineSpan(
@@ -8280,16 +8475,17 @@ private fun DayColumn(
         // the hit test — it simply went under, while [CalendarBubbleSection.Kind] went on ranking it ABOVE
         // the break that was hiding it. That disagreement between the paint and the bubble is the whole bug,
         // and [CalendarOverlayLayer] is why it can only be fixed in one place now.
-        // User rule 2026-10-15: *"shows every recorded action on Windows with horizontal lines"* — a line at each second an
-        // action was recorded on the computer ([LocalInputActivity]), where this window shows them. Under the rings, the
+        // `calendar_requirements.md` § *User actions on devices*: *"shown as little horizontal lines on the left border of
+        // the calendar column inside of it"* — one at each second the user acted on a device of the account
+        // ([LocalAccountActions]), where this window shows them. Under the rings, the
         // chips and the tags, which stay the top-most. ONE node over the hours on screen, drawn in one pass and at most
         // one line per pixel row: a busy day is thousands of seconds, and a node each would be the cost
         // `display-hot-path.md` forbids. The recorder is read in the DRAW phase, so a new second draws again and
         // recomposes nothing.
-        val inputActivity = LocalInputActivity.current
-        if (inputActivity != null && LocalCalendarNotifications.current?.showsActions == true && !shownHours.isEmpty) {
-            val revision = inputActivity.revision.collectAsState()
-            val lineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+        val actions = LocalAccountActions.current
+        if (actions != null && LocalCalendarNotifications.current?.showsActions == true && !shownHours.isEmpty) {
+            val revisions = actions.changes.map { it.collectAsState() }
+            val lineColor = MaterialTheme.colorScheme.onSurface
             val top = shownHours.topHour.coerceAtLeast(0f)
             val bottom = shownHours.bottomHour
             Box(
@@ -8298,19 +8494,20 @@ private fun DayColumn(
                     .fillMaxWidth()
                     .height(hourHeight * (bottom - top))
                     .drawBehind {
-                        revision.value
+                        revisions.forEach { it.value }
                         val hourPx = hourHeight.toPx()
                         if (hourPx <= 0f) return@drawBehind
                         val fromSecond = (midnightMillis + (top * 3_600_000.0).toLong()) / 1000
                         val untilSecond = (midnightMillis + (bottom * 3_600_000.0).toLong()) / 1000 + 1
                         val topPx = top * hourPx
+                        val length = USER_ACTION_LINE_LENGTH.toPx().coerceAtMost(size.width)
                         var lastRow = Int.MIN_VALUE
-                        inputActivity.forEachSecond(fromSecond, untilSecond) { second ->
+                        actions.forEachSecond(fromSecond, untilSecond) { second ->
                             val y = ((second * 1000 - midnightMillis) / 3_600_000.0 * hourPx).toFloat() - topPx
                             val row = y.toInt()
                             if (row != lastRow) {
                                 lastRow = row
-                                drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                                drawLine(lineColor, Offset(0f, y), Offset(length, y), strokeWidth = 1f)
                             }
                         }
                     },
@@ -8530,16 +8727,20 @@ internal fun calendarDragTargets(
     widthPx: Float,
     edgePx: Float,
     handleHalfPx: Float,
+    titlePx: (PlacedRecord) -> Float = { 0f },
+    tailPx: Float = 0f,
 ): Pair<List<DragTarget>, List<DragSide>> {
-    val layout = layoutWithBreakHoles(overlapLayout(blocks), blocks, breaks, refuses)
+    val layout = panelLayout(blocks, breaks, refuses, hourPx, titlePx, tailPx)
+    val above = piecesAbove(blocks, layout)
+    fun rectOf(it: PanelSlice) = DragRect(it.xFraction * widthPx, it.topHour * hourPx, (it.xFraction + it.widthFraction) * widthPx, it.bottomHour * hourPx)
     fun cap(heightPx: Float) = minOf(edgePx, heightPx / 3f)
     val targets = ArrayList<DragTarget>()
     for (r in blocks) {
         if (r.entryIds.isEmpty() && r.entryId == null && r.taskId == null) continue
         val slices = layout[calendarBlockKey(r)] ?: listOf(PanelSlice(r.startHour, r.endHour, 0f, 1f))
-        val rects = slices.map { DragRect(it.xFraction * widthPx, it.topHour * hourPx, (it.xFraction + it.widthFraction) * widthPx, it.bottomHour * hourPx) }
+        val rects = slices.map(::rectOf)
         if (rects.isEmpty()) continue
-        targets += DragTarget(calendarDragKey(r), listOf(r), rects, cap(rects.first().bottom - rects.first().top).coerceAtMost(cap(rects.last().bottom - rects.last().top)), taskPanel = true)
+        targets += DragTarget(calendarDragKey(r), listOf(r), rects, cap(rects.first().bottom - rects.first().top).coerceAtMost(cap(rects.last().bottom - rects.last().top)), taskPanel = true, covered = above[calendarBlockKey(r)].orEmpty().map(::rectOf))
     }
     for (segment in periods + sleep) {
         val rect = DragRect(0f, segment.startHour * hourPx, widthPx, segment.endHour * hourPx)
@@ -9736,8 +9937,11 @@ private fun CalendarPanelFace(
 ) {
     val density = LocalDensity.current
     val muted = record.noScreen || record.inactivity
-    val color = if (muted) CalColors.muted else taskColor ?: CalColors.event
+    val hue = if (muted) CalColors.muted else taskColor ?: CalColors.event
     val onTask = taskColor != null && !muted
+    // calendar_requirements.md § width sharing: *"Every block has opacity 100%"* — the wash of a block its task gives no
+    // colour is that colour ON the grid, opaque, so what it is drawn above does not show through it.
+    val color = if (onTask) hue else hue.copy(alpha = 0.30f).compositeOver(MaterialTheme.colorScheme.background)
     CalendarBlockBody(
         color,
         record.title,
@@ -9747,8 +9951,8 @@ private fun CalendarPanelFace(
         titleColor = if (onTask) TaskPalette.foreground(color) else taskColor ?: CalColors.event,
         outline = record.outline,
         provisional = record.provisional,
-        opaque = onTask,
-        decor = decor?.takeIf { onTask }?.let {
+        lineColor = if (onTask) TaskPalette.foreground(color) else hue,
+        decor = decor?.let {
             PanelDecorPlacement(
                 decor = it,
                 originXPx = with(density) { (colWidth * slice.xFraction).toPx() + 1.dp.toPx() },
@@ -10411,26 +10615,23 @@ private fun CalendarBlockBody(
      * is planned around here, and refuses to say where it starts and ends until the front has reached it.
      */
     provisional: Boolean = false,
-    /**
-     * User rule 2026-10-01: the block is painted in its task's colour, OPAQUE — the colour every task is told apart
-     * by ([TaskPalette]) — rather than a 30 % wash of it, which blends colours into each other.
-     */
-    opaque: Boolean = false,
+    /** What the block's outline (one nobody's hand coloured) and the column's markings redrawn over it are drawn in. */
+    lineColor: Color,
     /** What of the column crosses this block, redrawn over it in the colour of highest contrast ([PanelDecor]). */
     decor: PanelDecorPlacement? = null,
 ) {
     val shape = RoundedCornerShape(3.dp)
-    val onColor = if (opaque) TaskPalette.foreground(color) else null
+    // User rule 2026-10-01, and calendar_requirements.md § width sharing: painted OPAQUE in [color].
     // Every block this draws is a TASK PANEL — it occupies the timeline, so it is tinted. A restrictive period
     // does not and is not: it never reaches this composable at all, being drawn by [PeriodSegmentMarking] as a
     // full-width box with a marking, an outline and no fill.
     val paint = Modifier
         .clip(shape)
-        .background(if (opaque) color else color.copy(alpha = 0.30f))
-        .then(if (decor != null && onColor != null) Modifier.panelDecor(decor, onColor) else Modifier)
+        .background(color)
+        .then(if (decor != null) Modifier.panelDecor(decor, lineColor) else Modifier)
         .border(
             if (outline == SchedulerDomain.PanelOutline.None) 1.dp else USER_PLACED_BORDER_DP,
-            outlineColor(outline) ?: onColor ?: color,
+            outlineColor(outline) ?: lineColor,
             shape,
         )
     val label: @Composable () -> Unit = {
@@ -10447,7 +10648,7 @@ private fun CalendarBlockBody(
                     // redraws over itself ([panelDecor]: the periods' patterns and outlines, the layer hatches, the
                     // hour lines) run under the words otherwise; the title's box — as wide as the words, not the
                     // block — is painted the block's own colour over them.
-                    .then(if (decor != null && opaque) Modifier.background(color) else Modifier),
+                    .then(if (decor != null) Modifier.background(color) else Modifier),
             )
         }
     }
@@ -10458,6 +10659,8 @@ private fun CalendarBlockBody(
         return
     }
     Box(Modifier.fillMaxSize()) {
+        // Opaque under its soft edge too: what it is drawn above does not show through it (§ width sharing).
+        Box(Modifier.matchParentSize().clip(shape).background(MaterialTheme.colorScheme.background))
         // The paint alone is blurred, and the label is not: a blurred title is unreadable at this size, and it
         // is not what is uncertain here — WHICH task is planned is the answer the fill gives first, and it is
         // the same answer the front will keep. [BlurredEdgeTreatment.Unbounded] so the blur is a soft edge

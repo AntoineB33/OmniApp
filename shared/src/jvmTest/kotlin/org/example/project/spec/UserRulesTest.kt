@@ -112,7 +112,7 @@ class UserRulesTest {
         for (bad in listOf(
             "- \"gym\" → → \"Work\"", // does not parse
             "- \"gym\" → \"Swimming\"", // names an element the app cannot place
-            "- \"gym\" → \"Work\" 20%", // R14–R23: an element at a percentage the app's line cannot hold
+            "- \"Work\" → \"gym\" 20%", // a period at a percentage the app's line cannot hold
             "- \"X\" → no \"gym\"\n- no \"X\" → no \"gym\"\n- no \"gym\" → \"Work\"\n- no \"gym\" → no \"Work\"", // R71: no line satisfies it
         )) {
             val after = SchedulerReducer.reduce(base, SchedulerIntent.SetUserRules(bad))
@@ -121,6 +121,14 @@ class UserRulesTest {
             // docs/general/window_row.md § user edit errors: through the one funnel, the set shown as typed.
             assertEquals(bad.trim() + "\n", after.editRefusal?.shown?.userRules, "the refusal does not show the set: $bad")
         }
+    }
+
+    @Test
+    fun a_rule_placing_a_task_at_a_percentage_lays_a_block_of_it_at_that_percentage() {
+        val state = SchedulerReducer.reduce(account(), SchedulerIntent.SetUserRules("- \"gym\" → \"Work\" 20%"))
+        assertNull(state.categoryRuleError)
+        val laid = workIn(planned(state), now + 2 * h, now + 3 * h)
+        assertEquals(listOf(Triple(now + 2 * h, now + 3 * h, 0.2)), laid.map { Triple(it.startEpochMillis, it.endEpochMillis, it.presence) })
     }
 
     @Test

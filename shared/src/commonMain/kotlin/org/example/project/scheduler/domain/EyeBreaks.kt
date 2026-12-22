@@ -9,7 +9,7 @@ import org.example.project.scheduler.domain.DynamicPeriods.Spec
 /**
  * `docs/scheduler/default_scheduler_rules.md` as rewritten on 2026-12-12 — **where the three screen breaks fall ahead of
  * the chip**, read from what is behind it and nothing else: the breaks lived, the points where the user acted and the
- * rests known. There is no mode: a device locked or unlocked is only shown. The one place the rules are applied;
+ * rests known (where no device of the account was unlocked included). There is no mode. The one place the rules are applied;
  * [BreakMachine] moves the line over it.
  *
  * - **Resting** (no "exhausting the eyes") is where a break, "sleep" or "1h before bed" is, less the points of the
@@ -31,7 +31,7 @@ object EyeBreaks {
         val breaks: List<Break> = emptyList(),
         /** The "user action" points inside a rest. Elsewhere one changes nothing: "exhausting the eyes" is there. */
         val actions: List<Long> = emptyList(),
-        /** "sleep", "1h before bed" and whatever else the user took the eyes' work away from, behind the chip and ahead. */
+        /** "sleep", "1h before bed", where no device was unlocked, and whatever else the user took the eyes' work away from, behind the chip and ahead. */
         val rests: List<Span> = emptyList(),
         /** Where the user's edits refuse a break, by its label. */
         val refused: Map<String, List<Span>> = emptyMap(),

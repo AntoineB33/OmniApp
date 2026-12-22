@@ -57,12 +57,19 @@ fun hasUsageAccess(context: android.content.Context): Boolean {
  * interacted with and of the keyguard put away. Read once, when a break is about to count as taken
  * (`SchedulerEngine.lastActionBetween`). Null without usage access, or when there was none.
  */
-fun lastUserActionMillis(fromMillis: Long, untilMillis: Long): Long? {
-    val context = AndroidUnlockTracker.appContext ?: return null
-    if (untilMillis <= fromMillis || !hasUsageAccess(context)) return null
-    val usm = context.getSystemService(android.content.Context.USAGE_STATS_SERVICE) as? android.app.usage.UsageStatsManager ?: return null
-    val read = runCatching { usm.queryEvents(fromMillis, untilMillis) }.getOrNull() ?: return null
-    var last: Long? = null
+fun lastUserActionMillis(fromMillis: Long, untilMillis: Long): Long? =
+    userActionTimes(fromMillis, untilMillis).filter { it > fromMillis }.maxOrNull()
+
+/** The seconds (epoch) of every "user action" on this phone in `[fromMillis, untilMillis)` (`SchedulerEngine.actionHistory`). */
+fun userActionSeconds(fromMillis: Long, untilMillis: Long): List<Long> =
+    userActionTimes(fromMillis, untilMillis).map { it.floorDiv(1000L) }.distinct()
+
+private fun userActionTimes(fromMillis: Long, untilMillis: Long): List<Long> {
+    val context = AndroidUnlockTracker.appContext ?: return emptyList()
+    if (untilMillis <= fromMillis || !hasUsageAccess(context)) return emptyList()
+    val usm = context.getSystemService(android.content.Context.USAGE_STATS_SERVICE) as? android.app.usage.UsageStatsManager ?: return emptyList()
+    val read = runCatching { usm.queryEvents(fromMillis, untilMillis) }.getOrNull() ?: return emptyList()
+    val times = ArrayList<Long>()
     val e = android.app.usage.UsageEvents.Event()
     while (read.hasNextEvent()) {
         read.getNextEvent(e)
@@ -72,8 +79,8 @@ fun lastUserActionMillis(fromMillis: Long, untilMillis: Long): Long? {
             android.app.usage.UsageEvents.Event.USER_INTERACTION,
             android.app.usage.UsageEvents.Event.SHORTCUT_INVOCATION,
             android.app.usage.UsageEvents.Event.KEYGUARD_HIDDEN,
-            -> if (e.timeStamp in (fromMillis + 1) until untilMillis) last = maxOf(last ?: 0L, e.timeStamp)
+            -> if (e.timeStamp in fromMillis until untilMillis) times += e.timeStamp
         }
     }
-    return last
+    return times
 }

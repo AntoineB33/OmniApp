@@ -62,7 +62,7 @@ Two different questions, answered in two different places:
 | Background running | While the process runs (auto-start release) | Foreground service + boot receiver | Only while foregrounded | Only while the tab is open |
 | OS sleep / lock history ("no computer unlocked" layer) | Windows power log | Screen and keyguard events the phone keeps (`UsageStatsManager`, API 28+), once the user grants usage access (asked once) | None | None |
 | System-wide shortcuts, task picker overlay | Yes (`Ctrl+Shift+Alt+…`) | Unsupported | Unsupported | Unsupported |
-| Every action recorded to the second (the calendar's "Recorded actions" lines) | Yes — the low-level keyboard and mouse hooks (`InputActivityRecorder`, `LocalInputActivity`) | None (no switch) | None | None |
+| User actions, to the second (the breaks they cut, the calendar's little lines; synced) | Every input on the computer — the low-level keyboard and mouse hooks (`InputActivityRecorder`) | What reaches the app, and the phone's usage history (an app opened or used, the keyguard put away) with usage access | What reaches the app | What reaches the tab; not kept, not synced |
 | Scheduler solver | Built-in search **+ OR-Tools MIP** | Built-in search | Built-in search | Built-in search |
 | The big scheduler's threads (`bigSchedulerDispatcher`) | Lowest priority (`Thread.MIN_PRIORITY`): the instant scheduler wins the cores | Background priority | The default dispatcher (no priority to ask for) | The default dispatcher |
 | "The app is in focus" (the unfocused-notif window) | **The OS's answer**: one of the app's windows is the active one (`LocalAppInFocus`, AWT `activeWindow`) | The window's own flag (`isWindowFocused`) | The window's own flag | The window's own flag |

@@ -906,6 +906,13 @@ data class TaskPanel(
      * the column. Default 1.0.
      */
     val layoutWeight: Double = 1.0,
+    /**
+     * `docs/scheduler/scheduler_requirements.md`: *"a set of intervals each associated to an element type and a
+     * percentage"* — **the percentage this block is on the line at, in `(0, 1]`, where the user or a rule stated one.**
+     * Null: none was stated, so it is whole (100 %) alone, and where it shares the width it has its part of what the
+     * stated ones leave ([layoutWeight]). What the calendar draws of it is `calendar_requirements.md` § *width sharing*.
+     */
+    val presence: Double? = null,
     /** PRD §8 pin switches: the four independent pin dimensions (see [PanelPins]); drives [pinned]. */
     val pins: PanelPins = PanelPins(),
     /**

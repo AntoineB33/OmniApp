@@ -61,8 +61,12 @@ data class PlanQuantity(
     val servedMillis: Long,
 )
 
-/** A pre-placed piece of timeline. [taskId] `null` = owned by nobody, so it excludes everyone equally. */
-data class PlanBlock(val taskId: TaskId?, val startMillis: Long, val endMillis: Long) {
+/**
+ * A pre-placed piece of timeline. [taskId] `null` = owned by nobody, so it excludes everyone equally. [presence]: the
+ * percentage a rule places it at, as a fraction ([org.example.project.scheduler.model.TaskPanel.presence]); the plan
+ * lays nothing else over it whatever it is.
+ */
+data class PlanBlock(val taskId: TaskId?, val startMillis: Long, val endMillis: Long, val presence: Double = 1.0) {
     val durationMillis: Long get() = endMillis - startMillis
 }
 

@@ -98,6 +98,7 @@ object SchedulerHolder {
                 sleepScanCheckpoint = store as? SleepScanCheckpointStore,
                 declaredAwayStore = store as? DeclaredAwayStore,
                 lastActionBetween = { from, until -> org.example.project.scheduler.platform.lastUserActionMillis(from, until) },
+                actionHistory = { from, until -> org.example.project.scheduler.platform.userActionSeconds(from, until) },
                 frozenBreakStore = store as? org.example.project.scheduler.persistence.FrozenScreenBreakStore,
                 activeSessionStore = store as? ActiveSessionStore,
                 // The OS record of locks and unlocks counts as activity of the account the device was associated with then.

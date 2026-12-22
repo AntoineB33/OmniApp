@@ -335,10 +335,10 @@ tests. Windows reports the time of the last input and Android the use of the pho
 accessibility service). Every judge of the drawn calendar is on `EyesRulesOracle`. Left, each needed before saying that
 `docs/scheduler/` is satisfied:
 
-- **User actions are not synced.** The requirements have one line per account; two devices may place breaks differently
-  until the points go by rows, within the server budget.
-- **On Android, a stretch the app was closed for** is walked without the actions of that stretch.
-- **A "no screen" or "inactivity" period the user draws is read as rest** (`PeriodKinds.coversNoScreen`): stage D renames it.
+- **User actions: synced since 2026-12-22** (`screen-breaks.md` § *User actions*), the stretch the Android app was closed for
+  included.
+- **Where no device was unlocked is a rest since 2026-12-22** (the user's sentence of 2026-12-19; `FrozenScreenBreaks.away`).
+  An "inactivity" period no longer is; a "no screen" one the user draws is (`PeriodKinds.coversNoScreen`; stage D renames it).
 - **The probability finder** (`scheduler_requirements.md`: it finds *"probability rules in the mode transitions pattern"*)
   served the run asked after a mode change. No default rule reads a mode now, so nothing uses it; a user's mode rule could.
 - **`ruleline/` still knows the former breaks** (`ScreenBreaks`, the script language's break lines); the shadow test that

@@ -406,15 +406,17 @@ class SqlDelightSchedulerStore(
     }
 
     override fun loadActiveSessions(): List<ActiveSessionRecord> =
-        queries.selectAllActiveSessions().executeAsList().map { row ->
-            ActiveSessionRecord(
-                deviceId = row.device_id,
-                startMillis = row.start_ms,
-                endMillis = row.end_ms,
-                updatedAtMillis = row.updated_at,
-                kind = row.kind,
-            )
-        }
+        queries.selectAllActiveSessions().executeAsList().map { it.toRecord() }
+
+    private fun org.example.project.scheduler.persistence.db.Device_active_session.toRecord() =
+        ActiveSessionRecord(deviceId = device_id, startMillis = start_ms, endMillis = end_ms, updatedAtMillis = updated_at, kind = kind)
+
+    override fun loadUserActionRows(sinceMillis: Long): List<ActiveSessionRecord> =
+        queries.selectUserActionRows(sinceMillis).executeAsList().map { it.toRecord() }
+
+    override fun deleteUserActionRowsBefore(beforeMillis: Long) {
+        queries.deleteUserActionRowsBefore(beforeMillis)
+    }
 
     override fun deleteActiveSessionsForDevice(deviceId: String) {
         queries.deleteActiveSessionsByDevice(deviceId)

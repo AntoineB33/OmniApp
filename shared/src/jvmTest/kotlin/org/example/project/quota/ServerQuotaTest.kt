@@ -1,6 +1,7 @@
 package org.example.project.quota
 
 import kotlin.test.Test
+import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.test.runTest
@@ -78,6 +79,7 @@ class ServerQuotaTest {
         val entitiesBefore = entityKinds(server)
         val historyBefore = historyBytes(server, t0 + testScheduler.currentTime)
         val tombstonesBefore = tombstoneBytes(server)
+        val actionsBefore = actionRowBytes(server)
         val desktopUser = HeavyUser(desktop, editsPerMinute = 1, seed = 1)
         val phoneUser = HeavyUser(phone, editsPerMinute = 1, seed = 7)
         for (minute in 0 until 60) {
@@ -97,6 +99,9 @@ class ServerQuotaTest {
             repeat(3) {
                 if (desktop.active) desktop.pushLogs(logs.entry(30 * 1024 / 180))
                 scenario.pass(20_000L)
+                // `calendar_requirements.md` § *User actions on devices*: an action every second the device is used.
+                val until = t0 + testScheduler.currentTime
+                for (device in listOf(desktop, phone)) if (device.active) for (s in 19 downTo 0) device.engine.userAction(until - s * 1_000L)
             }
         }
         val after = Meters.of(server)
@@ -128,6 +133,15 @@ class ServerQuotaTest {
                 entityGrowthPerHour = (growthPerHour - tombstonesPerHour).coerceAtLeast(0)
                 perAccount = after.disk.getValue(name) + (growthPerHour - tombstonesPerHour).coerceAtLeast(0) * hoursProjected +
                     tombstonesPerHour * minOf(hoursProjected, keptHours)
+            }
+            if (name == "device_active_session") {
+                // The rows of user actions are deleted a week after them, by the device that sent them
+                // (`SchedulerSyncEngine.pushUserActions`); the sessions beside them stay.
+                val actionsPerHour = (actionRowBytes(server) - actionsBefore).coerceIn(0L, growthPerHour)
+                val keptHours = org.example.project.scheduler.domain.UserActions.SERVER_KEPT_MILLIS / (24 * hour) * q.ACTIVE_HOURS_PER_DAY
+                report.append("  user actions: ${actionsPerHour} bytes an hour, kept $keptHours active hours\n")
+                assertTrue(actionsPerHour > 0, "the user's actions reach the server")
+                perAccount = after.disk.getValue(name) + (growthPerHour - actionsPerHour) * hoursProjected + actionsPerHour * minOf(hoursProjected, keptHours)
             }
             if (name == "claude_log_entry" && claudeLogBound != null) {
                 // `trim_claude_log_entries` keeps the account's newest rows up to the bound, and the table reached it
@@ -267,6 +281,11 @@ class ServerQuotaTest {
         val days = Regex("""where deleted and updated_at < now\(\) - interval '(\d+) days?'""").findAll(migrations).lastOrNull()?.groupValues?.get(1) ?: return null
         return days.toLong() * 24 * hour
     }
+
+    private fun actionRowBytes(server: FakeSupabase): Long =
+        server.table("device_active_session").rows.values
+            .filter { org.example.project.scheduler.domain.DeviceAssociation.isActions((it["device_id"] as kotlinx.serialization.json.JsonPrimitive).content) }
+            .sumOf { server.table("device_active_session").rowBytes(it) }
 
     private fun tombstoneBytes(server: FakeSupabase): Long =
         server.table("scheduler_entity").rows.values.filter { it["deleted"].toString() == "true" }.sumOf { server.table("scheduler_entity").rowBytes(it) }

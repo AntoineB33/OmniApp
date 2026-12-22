@@ -45,10 +45,19 @@ persisted keys.
 → ADR 0018 § *2026-12-12 (later)*. Rules: `docs/scheduler/default_scheduler_rules.md` (the user's), as rewritten
 2026-12-12 on **"exhausting the eyes"**.
 
-- **Resting = no "exhausting the eyes"**: inside a break, "sleep" and "1h before bed", less the points of the user's
-  actions. There is no other element: no "no screen", no lock, no mode in the rules. In the app's model a period that is
-  or carries "no screen" (`PeriodKinds.coversNoScreen`) is where the eyes rest — a "no screen" or "inactivity" period the
-  user drew included (a reading: ADR 0018).
+- **Resting = no "exhausting the eyes"**: inside a break, "sleep" and "1h before bed", and where no device of the account
+  was unlocked, less the points of the user's actions. No mode is in the rules. In the app's model a period that is or
+  carries "no screen" (`PeriodKinds.coversNoScreen`) is where the eyes rest, one the user drew included. "Inactivity" is
+  not (2026-12-22): it is where there is no task.
+- **Where no device was unlocked** (`scheduler_requirements.md`, the user 2026-12-19; read by the rules since 2026-12-22;
+  `NoDeviceUnlockedIsARestTest`): the engine derives those stretches with the account's pauses
+  (`DeviceAssociation.awayStretches`), holds them beside the record (`FrozenScreenBreaks.away`, never persisted) and
+  `breakEnvironment` gives them to every reader as "no screen" periods. A phone's app sessions alone say nothing of locks,
+  so they make none; nor does a stretch the derive's window starts inside with nothing known before it. They are read
+  when a device is back (`advanceActiveSession`) or a reconcile brings a peer's rows, never on a timer: the past is walked
+  again from there, a break due in a short lock moves back to the lock's start, and the plan is laid again only where a
+  5min or 15min break ahead moved. **While every device is still locked the line goes on as if one were not**; nobody
+  sees it, no break is announced then, and the return sets it right.
 - **Where the breaks fall is `EyeBreaks.ahead`, and nothing else**: from what is behind the chip — the breaks lived, the
   action points, the rests known — and what the user placed, removed or refuses. Pure; no state of its own.
 - **`BreakMachine` moves the line over it**: the breaks the line is in, the ones lived as far back as a rule can read, the
@@ -62,7 +71,7 @@ persisted keys.
 - **What is armed** (`BreakMachine.nextEventMillis`): the end of the break the line is in, the next break's start, a break
   the user placed. The runtime compares the line with that one instant and does nothing before it.
 - **No mode moves a break or a plan.** The devices' mode (below) is shown, asked by the cues, and read by the user's own
-  mode rules. `DevicesChangeNoPlanTest`, `ChipAfterSleepTest`.
+  mode rules. What a lock does change is the rest it leaves behind (above). `DevicesChangeNoPlanTest`, `ChipAfterSleepTest`.
 
 ### User actions
 
@@ -70,8 +79,16 @@ persisted keys.
   Android usage access (`SleepHistory.android.kt`, asked on the first launch; *not* an accessibility service — user
   2026-12-12). Only the TIME is kept. "Ping this time" — the button and its chord — places one by hand.
 - They reach the machine as they come; only one that cuts a break changes anything, and only that one re-plans.
-- **They are this device's**: not synced yet, so two devices may place breaks differently (ADR 0018, left to do).
-- A stretch the Android app was closed for is not asked for its actions (ADR 0018).
+- **They are the ACCOUNT's** (2026-12-22; `UserActions`, `UserActionsTest`, `UserActionsSyncTest`). Each second acted in is
+  noted (`SchedulerEngine.userActions`) and kept as rows of up to twenty minutes, one bit a second, under
+  `<device id>/act` in the table of the activity sessions. A row starts and ends at its first second: it is no stretch
+  of activity. It goes with a reconcile once its twenty minutes are over, sealed (`E2ee.userActionsPlace`), once
+  (`pushUserActions`); the server keeps a week, each device 90 days. No timer sends or asks for one.
+- **A peer's action that falls in a rest walks the past again from there** (`firstInARest`, `replayPastBreaks`,
+  `PastConvergesTest`): *"Delays in syncing between devices can modify data retroactively."* Elsewhere it changes nothing,
+  and costs a look. So two devices agree up to the last rows they exchanged, not to the second.
+- **On Android the phone's own history is read with them** (`actionHistory`), at most every ten minutes, from the last row
+  on: a stretch the app was closed for has its actions from the first derive. The web keeps no sessions, hence no rows.
 
 ### The record
 

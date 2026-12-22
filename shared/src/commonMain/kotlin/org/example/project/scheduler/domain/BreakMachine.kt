@@ -24,6 +24,7 @@ object BreakMachine {
 
     /** How far ahead the next break is looked for: past a night, its hour and the longest cadence. */
     private const val SEARCH_MILLIS = 3L * 24 * 60 * 60_000
+    private const val NEAR_MILLIS = 20 * 60_000L
 
     /** A break the line is inside: banked the moment it starts, ended at [endMillis] unless an action cuts it. */
     @Serializable
@@ -124,7 +125,11 @@ object BreakMachine {
             specs.mapNotNull { s -> s.placed.firstOrNull { it.startMillis > at }?.startMillis }.minOrNull(),
         ).minOrNull()
         val until = known ?: (at + SEARCH_MILLIS)
-        return listOfNotNull(known, EyeBreaks.ahead(behind(state, chains, specs), at, until).firstOrNull()?.startMillis).minOrNull()
+        val behind = behind(state, chains, specs)
+        // (near first: working through a due break, the next one is a millisecond away at every key)
+        val near = minOf(until, at + NEAR_MILLIS)
+        val next = EyeBreaks.ahead(behind, at, near).firstOrNull() ?: if (near < until) EyeBreaks.ahead(behind, at, until).firstOrNull() else null
+        return listOfNotNull(known, next?.startMillis).minOrNull()
     }
 
     /** Where [label]'s next break starts at this state of the line. */

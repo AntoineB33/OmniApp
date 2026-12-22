@@ -293,6 +293,22 @@ data class ROr(val parts: List<Rhs>) : Rhs() {
     override fun toString() = parts.joinToString(" or ") { rParen(it) }
 }
 
+/**
+ * `p("A") + p("B") = 1` on a right side (formal; requirements § *element rules*: "A → A or D and B and A and
+ * p_b + p_a = 1"): the [kinds] are all present at p, and their percentages add up to [total]. One already on the line
+ * keeps the percentage it has there; the ones that are not share what is left.
+ */
+data class RSum(val kinds: List<String>, val total: Rational) : Rhs() {
+    override fun toString() = kinds.joinToString(" + ") { "p(${showKind(it)})" } + " = $total%"
+}
+
+private fun hasSum(node: Rhs): Boolean = when (node) {
+    is RSum -> true
+    is RAnd -> node.parts.any { hasSum(it) }
+    is ROr -> node.parts.any { hasSum(it) }
+    else -> false
+}
+
 private fun rParen(p: Rhs): String = if (p is RAnd || p is ROr || (p is Places && p.items.size > 1)) "($p)" else p.toString()
 
 /** if C then A else B (formal), C a condition. */
@@ -344,12 +360,14 @@ fun placedKinds(node: Rhs?): List<Pair<String, Rational>> = when (node) {
     is IfC -> (placedKinds(node.then) + placedKinds(node.other)).distinct()
     is RAnd -> node.parts.flatMap { placedKinds(it) }.distinct()
     is ROr -> node.parts.flatMap { placedKinds(it) }.distinct()
+    // What each is given is read off the line: any percentage but 0 and the whole stands for it here.
+    is RSum -> node.kinds.map { it to node.total / node.kinds.size.toLong() }
     NoPlacement -> emptyList()
 }
 
 /** A right side the closure applies: placements, "and" and "or" of them. */
 private fun closureRhs(node: Rhs): Boolean = when (node) {
-    is Places, NoPlacement -> true
+    is Places, is RSum, NoPlacement -> true
     is RAnd -> node.parts.all { closureRhs(it) }
     is ROr -> node.parts.all { closureRhs(it) }
     else -> false
@@ -713,7 +731,7 @@ private fun checkNames(node: Rhs?, known: Set<String>) {
         }
         is RAnd -> for (p in node.parts) checkNames(p, known)
         is ROr -> for (p in node.parts) checkNames(p, known)
-        NoPlacement -> {}
+        is RSum, NoPlacement -> {}
     }
 }
 
@@ -1079,10 +1097,36 @@ private class FormalParser(
             next()
             parts.add(rhsAtom())
         }
-        return conjoin(parts)
+        val summed = parts.filterIsInstance<RSum>().flatMap { it.kinds }.toSet()
+        if (summed.isEmpty()) return conjoin(parts)
+        // "B and A and p("A") + p("B") = 1": the sum says at which percentage they are, where they are written without one.
+        return conjoin(
+            parts.map { part ->
+                if (part !is Places) part
+                else part.items.filterNot { it.kind in summed && it.value == Rational.of(100) && it.at == Ref("p") && !it.start }
+                    .let { if (it.isEmpty()) NoPlacement else part.copy(items = it) }
+            },
+        )
+    }
+
+    /** `p("A") + p("B") = 1` (or `= 100%`), from its first "p". */
+    private fun percentSum(): Rhs {
+        val kinds = ArrayList<String>()
+        do {
+            words("p", "(")
+            kinds.add(kind())
+            expect(")")
+        } while (peek() == "+" && next() == "+")
+        expect("=")
+        val tok = next()
+        val total = if (tok.endsWith("%")) parseFraction(tok.dropLast(1).trim()) else parseFraction(tok) * 100L
+        if (total.sign <= 0 || total > Rational.of(100L * kinds.size)) throw TimedError("percentages cannot add up to ${pyRepr(tok)}")
+        if (kinds.distinct().size != kinds.size) throw TimedError("an element is written once in a sum of percentages")
+        return RSum(kinds, total)
     }
 
     fun rhsAtom(): Rhs {
+        if (peek() == "p" && peek(1) == "(") return percentSum()
         if (peek() == "(") {
             next()
             val r = rhsOr()
@@ -1388,7 +1432,7 @@ private fun atChipOnly(node: Rhs): Boolean = when (node) {
     is RAnd -> node.parts.all { atChipOnly(it) }
     is ROr -> node.parts.all { atChipOnly(it) }
     is IfC -> atChipOnly(node.then) && atChipOnly(node.other)
-    NoPlacement -> true
+    is RSum, NoPlacement -> true
     else -> false
 }
 
@@ -1627,7 +1671,11 @@ private data class Instance(val rule: Int, val l: Pos, val r: Pos)
 
 private class Placement(val label: String, val owner: Instance?, val kind: String, val value: Rational, val where: IntervalSet)
 
-private class Out(val kind: String, val value: Rational, val where: IntervalSet, val clipped: Boolean)
+private class Out(
+    val kind: String, val value: Rational, val where: IntervalSet, val clipped: Boolean,
+    /** Nothing meets it on [where]: percentages already on the line that do not add up ([RSum]). */
+    val impossible: Boolean = false,
+)
 
 /** The instance of a left side at p = -∞ (compared by identity). */
 private val MINUS_INF_COMP = Interval(Pos.NEG_INF, Pos.NEG_INF)
@@ -1829,6 +1877,10 @@ private class TimedEvaluator(
             for (rule in closureRules) {
                 for (comp in closureComps(rule, vals)) {
                     for (o in execute(rule.rhs, env(comp), vals, comp, rule)) {
+                        if (o.impossible) {
+                            if (o.where.isNotEmpty() && record) contradictions.add(Contradiction(rule.label, o.kind, o.where))
+                            continue
+                        }
                         if (o.value.sign == 0) {
                             val bad = o.where and present(vals, o.kind)
                             if (bad.isNotEmpty() && record) contradictions.add(Contradiction(rule.label, o.kind, bad))
@@ -1863,6 +1915,7 @@ private class TimedEvaluator(
             Out(p.kind, p.value, s, node.clip)
         }
         is RAnd -> node.parts.flatMap { execute(it, env, vals, comp, rule) }
+        is RSum -> shares(node, where(TimedPlace(node.kinds[0], node.total, Ref("p"), null), env, vals, comp), vals)
         is ROr -> choose(node, env, vals, comp, rule)
         is IfC -> execute(if (holds(node.cond, env, vals)) node.then else node.other, env, vals, comp, rule)
         is First -> {
@@ -1884,6 +1937,36 @@ private class TimedEvaluator(
             if (t.isInfinite) emptyList() else execute(node.body, env + (node.v to t), vals, comp, rule)
         }
         NoPlacement -> emptyList()
+    }
+
+    /** What [sum] places on [where]: read piece by piece, as the percentages of its elements change on the line. */
+    private fun shares(sum: RSum, where: IntervalSet, vals: TimedLine): List<Out> {
+        var pieces = listOf(where to emptyMap<String, Rational>())
+        for (kind in sum.kinds) {
+            pieces = pieces.flatMap { (s, known) ->
+                var rest = s
+                val out = ArrayList<Pair<IntervalSet, Map<String, Rational>>>()
+                for ((v, on) in vals[kind].orEmpty()) {
+                    if (v.sign == 0) continue
+                    val here = rest and on
+                    if (here.isEmpty) continue
+                    out += here to known + (kind to v)
+                    rest = rest - here
+                }
+                if (rest.isNotEmpty()) out += rest to known
+                out
+            }
+        }
+        return pieces.flatMap { (s, known) ->
+            val free = sum.kinds.filter { it !in known }
+            val left = known.values.fold(sum.total) { a, v -> a - v }
+            val each = if (free.isEmpty()) Rational.ZERO else left / free.size.toLong()
+            when {
+                if (free.isEmpty()) left.sign != 0 else (each.sign <= 0 || each > Rational.of(100)) ->
+                    listOf(Out(sum.kinds[0], sum.total, s, false, impossible = true))
+                else -> known.map { (k, v) -> Out(k, v, s, false) } + free.map { Out(it, each, s, false) }
+            }
+        }
     }
 
     /** Where vals, closed by the rules, breaks a rule or contradicts a user edit. */
@@ -1958,10 +2041,12 @@ private class TimedEvaluator(
         var where = NONE_SET
         for (op in ops) for (o in op) where = where or o.where
         var held = NONE_SET
+        // With a sum of percentages, an operand is not one to choose where the line has its element at another percentage.
+        val summed = hasSum(node)
         for (op in ops) {
             var ok = where
             for (o in op) {
-                val have = if (o.value.sign != 0) vals[o.kind]?.get(o.value) ?: NONE_SET else present(vals, o.kind).complement()
+                val have = if (o.impossible) NONE_SET else if (o.value.sign != 0) vals[o.kind]?.get(o.value) ?: NONE_SET else present(vals, o.kind).complement()
                 ok = ok and (have or o.where.complement())
             }
             held = held or ok
@@ -1971,7 +2056,12 @@ private class TimedEvaluator(
         for (op in ops) {
             if (left.isEmpty) break
             var ok = left
-            for (o in op) ok = ok - (o.where and forbidden(o.kind, o.value))
+            for (o in op) {
+                ok = ok - (if (o.impossible) o.where else o.where and forbidden(o.kind, o.value))
+                if (summed && o.value.sign != 0) {
+                    for ((v, on) in vals[o.kind].orEmpty()) if (v.sign != 0 && v != o.value) ok = ok - (o.where and on)
+                }
+            }
             if (ok.isNotEmpty()) {
                 for (o in op) out.add(Out(o.kind, o.value, o.where and ok, true))
                 left = left - ok
@@ -2420,6 +2510,7 @@ private class TimedEvaluator(
             val got = LinkedHashMap<Pair<String, Rational>, IntervalSet>()
             for (comp in closureComps(rule, line)) {
                 for (o in execute(rule.rhs, env(comp), line, comp, rule)) {
+                    if (o.impossible) continue
                     if (o.value.sign != 0) got[o.kind to o.value] = (got[o.kind to o.value] ?: NONE_SET) or o.where
                     else if (o.where.isNotEmpty()) absent.add(Placed(rule.label, o.kind, o.value, o.where))
                 }

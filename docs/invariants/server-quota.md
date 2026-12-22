@@ -92,13 +92,16 @@ limit, and nothing here may exceed it.
     moving with the set, projected as growth): its high-water is its year, and the test reads the replacement off the
     migration;
   - the device tag in minted ids is 4 base-36 characters, not 8 hex (`sync-and-accounts.md`);
-  - a device no longer reads its own active-session rows back (`device_id=neq.` on the pull), which it then threw away.
+  - a device no longer reads its own active-session rows back (`device_id=not.like.<id>*` on the pull: its OS record's
+    and its actions' too, since 2026-12-22), which it then threw away.
   The test account is built with tagged ids and no history of its own: built bare, the hour measured lengthened every id
   it renamed, a one-off the year then repeated.
 - **Measured 2026-12-19, with the phone's OS unlocks**: the heavy phone of `ServerQuotaTest` records one row per
   unlock (a minute in every five, all day, `QuotaScenario.heavyPhoneLocks`): `device_active_session` 19.3 MB a year
   (3.7 before), the database 47.8 MB a year, egress 482.9 MB a month. Nothing purges the session rows older than the
   week any device reads: that purge is the next lever if the database nears its tenth.
+- **Measured 2026-12-22, with the user actions of every device** (an action every second it is used; a week kept on the
+  server): the database 48.4 MB a year, egress 473.2 MB a month.
 - **What the server forgot is not a deletion** (`sync-and-accounts.md` § *Conflicts are MERGED*): a device holding those
   rows keeps them and does not push them back unless it edits them, and a device without them shows the "not remembered"
   row. A device's own limit forgets on its own side the same way — BUILT 2026-12-07: `DeviceForgetting` (the same

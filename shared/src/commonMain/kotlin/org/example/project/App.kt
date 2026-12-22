@@ -4363,7 +4363,9 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     // the ~150 a displayed week holds, and each one was clipped, wrapped and handed to the
                     // calendar to cull again. Nothing outside `[displayFloor, the end of the days on screen]`
                     // can be drawn, and scrolling re-derives (the span is one of the memo's own keys).
-                        task.record.filter {
+                        // calendar_requirements.md § width sharing: *"A task that has task children doesn't have a block
+                        // on the calendar (even if scheduled)."*
+                        if (task.record.isEmpty() || !SchedulerDomain.isLeafTask(displayState, task.id)) emptyList() else task.record.filter {
                             it.endEpochMillis >= displayFloorMillis && it.startEpochMillis <= visibleSpanEndMillis
                         }
                         .map { CalendarRecord(title = task.title, range = it, taskId = task.id) }
@@ -4371,7 +4373,8 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     SchedulerDomain.giveWayToPlacedTasks(
                             // The user's own periods less what a line of an older build crossed of them (`afterCrossings`).
                             SchedulerDomain.afterCrossings(
-                                displayWorkPlanPanels, displayState.periodCrossings, displayState.periodKindConfig,
+                                SchedulerDomain.panelsWithABlock(displayState, displayWorkPlanPanels),
+                                displayState.periodCrossings, displayState.periodKindConfig,
                             ),
                         displayState.periodKindConfig,
                         placedTasks = placedStanding, tasks = displayState.tasks,
@@ -5587,7 +5590,11 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         }
                         // PRD §8 "locked on task": the window a task cell's "go to calendar" brought.
                         val holdsLock = calendarLockWindow == searchId
-                        CompositionLocalProvider(org.example.project.ui.LocalCalendarNotifications provides notificationsView) {
+                        val shownActions = remember(engine, inputActivity, ownAssociated) { org.example.project.ui.ShownActions(engine.userActions, inputActivity, ownAssociated) }
+                        CompositionLocalProvider(
+                            org.example.project.ui.LocalCalendarNotifications provides notificationsView,
+                            org.example.project.ui.LocalAccountActions provides shownActions,
+                        ) {
                             when (part) {
                                 org.example.project.ui.CalendarPart.Grid -> {
                                     DisposableEffect(searchId) {
@@ -5725,8 +5732,10 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                                         }
                                     },
                                     // PRD §8 Overlap Mode: commit re-divided panel widths from a dragged edge.
-                                    onAdjustWeights = { weights ->
-                                        if (weights.isNotEmpty()) vm.dispatch(SchedulerIntent.SetPanelWeights(weights))
+                                    onAdjustWeights = { drag ->
+                                        if (drag.values.isNotEmpty()) {
+                                            vm.dispatch(if (drag.stated) SchedulerIntent.SetPanelPresence(drag.values) else SchedulerIntent.SetPanelWeights(drag.values))
+                                        }
                                     },
                                         overlapArmed = schedulerState.overlapArmed,
                                         onToggleOverlap = { vm.dispatch(SchedulerIntent.ToggleCalendarOverlap) },
@@ -7231,6 +7240,7 @@ private fun mergePanelsForDisplay(
                 // per-block attribute here is read off — a run only groups panels of one pin state anyway.
                 outline = SchedulerDomain.panelOutline(head),
                 layoutWeight = head.layoutWeight,
+                presence = head.presence,
                 // PRD §8/§9/§12: a period the user drew stays a real, removable block (drawn as an empty
                 // blue-outlined box) rather than a task panel.
                 //

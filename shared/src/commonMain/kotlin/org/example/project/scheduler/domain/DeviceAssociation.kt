@@ -28,9 +28,30 @@ object DeviceAssociation {
     fun osUnlockDeviceId(deviceId: String): String = deviceId + OS_UNLOCK_SUFFIX
 
     /** The device a row of [deviceId] belongs to: an OS record's is the device that recorded it. */
-    fun deviceOf(deviceId: String): String = deviceId.removeSuffix(OS_UNLOCK_SUFFIX)
+    fun deviceOf(deviceId: String): String = deviceId.removeSuffix(OS_UNLOCK_SUFFIX).removeSuffix(ACTIONS_SUFFIX)
 
     private const val OS_UNLOCK_SUFFIX = "/os"
+
+    /**
+     * *"If the app looks at the records of locks and unlocks of the device, and for each period no device associated with
+     * the account at that time was unlocked, there is a no "exhausting the eyes" period"* — of the account's [pauses] since
+     * [sinceMillis] (the stretches no row of [counted] covers), those its records say: none where all there is are a
+     * phone's app sessions, which say when the app was in front and not when the phone was unlocked; and not one the window
+     * starts inside when nothing is known before it.
+     */
+    fun awayStretches(pauses: List<TaskTimeRange>, counted: List<ActiveSessionRecord>, sinceMillis: Long): List<TaskTimeRange> {
+        if (counted.none { it.deviceId.endsWith(OS_UNLOCK_SUFFIX) || !it.kind.equals("phone", ignoreCase = true) }) return emptyList()
+        val knownBefore = counted.any { it.endMillis <= sinceMillis }
+        return pauses.filter { it.startEpochMillis > sinceMillis || knownBefore }
+    }
+
+    /** The device id a device's "user actions" are kept under ([UserActions]). */
+    fun actionsDeviceId(deviceId: String): String = deviceId + ACTIONS_SUFFIX
+
+    /** Whether a row of [deviceId] is one of [UserActions], not a stretch of activity. */
+    fun isActions(deviceId: String): Boolean = deviceId.endsWith(ACTIONS_SUFFIX)
+
+    private const val ACTIONS_SUFFIX = "/act"
 
     /**
      * Where this device was associated with [accountId], as half-open stretches; the first and last are open
@@ -54,7 +75,7 @@ object DeviceAssociation {
     }
 
     /**
-     * This device's rows ([deviceId]'s app sessions and its OS records) as far as they fall where it was associated with
+     * This device's rows ([deviceId]'s app sessions, its OS records, its user actions) as far as they fall where it was associated with
      * [accountId]: a row inside such a stretch as it is, one across its edge cut there. Peers' rows are left out.
      */
     fun ownRowsFor(
@@ -64,8 +85,7 @@ object DeviceAssociation {
         accountId: String,
     ): List<ActiveSessionRecord> {
         val stretches = associatedStretches(log, accountId)
-        val os = osUnlockDeviceId(deviceId)
-        return records.filter { it.deviceId == deviceId || it.deviceId == os }.flatMap { r ->
+        return records.filter { deviceOf(it.deviceId) == deviceId }.flatMap { r ->
             stretches.mapNotNull { s ->
                 val a = maxOf(r.startMillis, s.startEpochMillis)
                 val b = minOf(r.endMillis, s.endEpochMillis)
@@ -89,8 +109,7 @@ object DeviceAssociation {
         accountId: String?,
     ): List<ActiveSessionRecord> {
         if (accountId == null) return records
-        val os = osUnlockDeviceId(deviceId)
-        return records.filter { it.deviceId != deviceId && it.deviceId != os } + ownRowsFor(records, deviceId, log, accountId)
+        return records.filter { deviceOf(it.deviceId) != deviceId } + ownRowsFor(records, deviceId, log, accountId)
     }
 
     /** The layer a row of device kind [kind] speaks for: a phone's, else a computer's (`layerForDeviceKind`). */

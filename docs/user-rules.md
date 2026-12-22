@@ -13,6 +13,16 @@ syntax does not say. It is the app's interpretation, not the spec: `docs/schedul
 - **A category of tasks** (2026-12-09): its name is the "or" of the tasks carrying it, as `given: N, element types`
   says of a set. Where a rule places it, a task of it is laid, the leaves first (only a leaf is laid).
 
+## Percentages (2026-12-22)
+
+- A task's block has a percentage: the one stated for it ("percentage" of a block in its edit window, or the side
+  dragged between two blocks sharing the width), 100 % where none is. A rule reads it (`"A" 80% → …`) and places a task
+  at one (`→ "B" 20%`). A kind of period is at 100 % or not there: a rule placing one at another percentage is refused.
+- `p("A") + p("B") = 1` (or `= 100%`) on a right side is the requirements' `$p_b + p_a = 1$`: A and B are both there,
+  at percentages adding up to that. What is already on the line keeps its percentage; the others share what is left.
+  The requirements' own example is written `"A" → "A" or "D" and "B" and "A" and p("A") + p("B") = 1`: under an A at
+  80 %, the first operand (A at 100 %) cannot be chosen, so D is placed, and B at 20 %.
+
 ## A total of time over a stretch (a constraint)
 
     - at least 15h of "A" on [2026-12-09 14:00, 2026-12-12 18:00]

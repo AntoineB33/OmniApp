@@ -543,10 +543,9 @@ object PeriodKinds {
     }
 
     /**
-     * Whether a stretch of [kind] is one the two `t_p` modes and the recurrence bars are written about — the
-     * README says *"covered by the period 'no on-screen task'"*, and the two grey kinds cover it a fortiori (a period
-     * that turns everybody away turns the on-screen tasks away too). That is exactly why the three dynamic
-     * periods, whose kind is [INACTIVITY], are the ones the modes govern.
+     * Whether a stretch of [kind] has no "exhausting the eyes" (`docs/scheduler/default_scheduler_rules_english_draft.md`):
+     * the breaks, "sleep", and [NO_SCREEN], the app's name for it. Not [INACTIVITY]: *"'Inactivity' is where there is no
+     * task"*, which says nothing of the eyes.
      *
      * [BEFORE_BED] is not one of them BY NAME, and does not need to be: the no-screen period it carries
      * ([PeriodKindConfig.impliedKinds]) reaches the bars as a [NO_SCREEN] period of its own
@@ -554,7 +553,7 @@ object PeriodKinds {
      * that period is — and a second answer here would count it twice.
      */
     fun coversNoScreen(kind: String): Boolean =
-        kind == INACTIVITY || kind == SLEEP || kind == NO_SCREEN || kind in BREAK_KINDS
+        kind == SLEEP || kind == NO_SCREEN || kind in BREAK_KINDS
 
     /**
      * **The title a period of [kind] the user lays carries** — the one place a kind becomes a name on the

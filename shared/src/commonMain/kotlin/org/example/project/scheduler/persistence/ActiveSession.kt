@@ -33,7 +33,7 @@ data class ActiveSessionRecord(
  * pattern as [DeviceSleepGapStore] / [SyncMetaStore] / [WindowPlacementStore].
  */
 interface ActiveSessionStore {
-    /** All persisted active sessions, oldest first. Empty on a first run / fresh DB. */
+    /** All persisted active sessions, oldest first. Empty on a first run / fresh DB. A store may leave [loadUserActionRows] out of them. */
     fun loadActiveSessions(): List<ActiveSessionRecord>
 
     /** Upserts the given sessions (a repeat of the same `(deviceId, startMillis)` replaces its row). */
@@ -51,7 +51,15 @@ interface ActiveSessionStore {
      * account it pulled them for, before a first pull for an account lands. Default: one delete per peer device.
      */
     fun deleteActiveSessionsExceptDevice(deviceId: String) {
-        val own = setOf(deviceId, org.example.project.scheduler.domain.DeviceAssociation.osUnlockDeviceId(deviceId))
-        loadActiveSessions().map { it.deviceId }.toSet().filter { it !in own }.forEach(::deleteActiveSessionsForDevice)
+        (loadActiveSessions() + loadUserActionRows(Long.MIN_VALUE)).map { it.deviceId }.toSet()
+            .filter { org.example.project.scheduler.domain.DeviceAssociation.deviceOf(it) != deviceId }
+            .forEach(::deleteActiveSessionsForDevice)
     }
+
+    /** The rows of the devices' "user actions" ([org.example.project.scheduler.domain.UserActions]) starting at [sinceMillis] or later, oldest first. */
+    fun loadUserActionRows(sinceMillis: Long): List<ActiveSessionRecord> =
+        loadActiveSessions().filter { org.example.project.scheduler.domain.DeviceAssociation.isActions(it.deviceId) && it.startMillis >= sinceMillis }
+
+    /** Lets go of the "user actions" before [beforeMillis]. Default: none are. */
+    fun deleteUserActionRowsBefore(beforeMillis: Long) {}
 }

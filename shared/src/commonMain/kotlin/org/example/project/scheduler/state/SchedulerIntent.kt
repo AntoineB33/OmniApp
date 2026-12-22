@@ -1705,6 +1705,13 @@ sealed interface SchedulerIntent {
     data class SetPanelWeights(val weights: Map<String, Double>) : SchedulerIntent
 
     /**
+     * `docs/scheduler/scheduler_requirements.md`: an interval of an element has a percentage. The percentage
+     * ([org.example.project.scheduler.model.TaskPanel.presence], a fraction in `(0, 1]`) of one or more task panels by
+     * id; null takes the statement off.
+     */
+    data class SetPanelPresence(val presences: Map<String, Double?>) : SchedulerIntent
+
+    /**
      * `docs/scheduler/calendar_requirements.md`: *"Any interval of element can be associated with a category."* Gives
      * [categoryId] to the intervals [panelIds] ([on]) or takes it off them ([TaskPanel.categoryIds]). An edit of each
      * interval: *"When a user edits an interval of an element, it becomes outlined in blue"* — one the generated script

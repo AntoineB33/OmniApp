@@ -134,13 +134,13 @@ object UserRules {
                 "An element is a task's title, a category of tasks or a kind of period (add the kind in a period's edit window first)."
         }
         if (rules == null) return null
-        // R14–R23 with R71 (*"Some possible sets of rules are refused too"*): the app's line holds every element at 100 %
-        // (a task's run, a period) or not at all, so a rule placing one at another percentage is refused, not laid as a
-        // whole block it does not ask for.
-        val partial = rules.rules.flatMap { it.places() }.filter { it.second != PERCENT_100 }.distinct()
+        // A task's block has a percentage ([TaskPanel.presence]). R71 (*"Some possible sets of rules are refused too"*): a
+        // period is over the whole width of the line or not there, so a rule placing one at another percentage is refused,
+        // not laid as a whole period it does not ask for.
+        val partial = rules.rules.flatMap { it.places() }.filter { it.second != PERCENT_100 && kindOfElement(state, it.first) != null }.map { it.first }.distinct()
         if (partial.isNotEmpty()) {
-            return "These rules are refused: the app places an element at 100 % or not at all, not " +
-                partial.joinToString(", ") { "${showKind(it.first)} at ${it.second} %" } + "."
+            return "These rules are refused: the app places a kind of period at 100 % or not at all, and they place " +
+                partial.joinToString(", ") { showKind(it) } + " at another percentage."
         }
         val why =
             try {
@@ -161,9 +161,15 @@ object UserRules {
 
     /**
      * The line as the rules read it: an element and its span, in milliseconds. [present] false: the element is absent
-     * there (`no "B"`, a removal's period), which only a user's edit states.
+     * there (`no "B"`, a removal's period), which only a user's edit states. [presence]: its percentage, a fraction.
      */
-    data class Item(val element: String, val startMillis: Long, val endMillis: Long, val usersEdit: Boolean, val present: Boolean = true)
+    data class Item(
+        val element: String, val startMillis: Long, val endMillis: Long, val usersEdit: Boolean, val present: Boolean = true,
+        val presence: Double = 1.0,
+    )
+
+    /** [Item.presence] as the rules read it: a percentage, to the hundredth. */
+    private fun percentOf(presence: Double): Rational = Rational.of(kotlin.math.round(presence * 10_000).toLong(), 100L)
 
     private data class Key(val text: String, val items: List<Item>, val nowMillis: Long, val untilMillis: Long, val mode: Int)
 
@@ -240,16 +246,15 @@ object UserRules {
         // of it are no reason for anything, itself included (the pass that reads them would otherwise find its rule met).
         val reservedTasks = rules.restricted.keys.filterTo(HashSet()) { kindOfElement(state, it) == null }
         val items = if (reservedTasks.isEmpty()) items else items.filter { it.usersEdit || it.element !in reservedTasks }
-        val hundred = Rational.of(100)
         val line =
-            lineOf(items.filter { it.present }.map { TimedItem(it.element, seconds(it.startMillis, nowMillis), seconds(it.endMillis, nowMillis), hundred) })
+            lineOf(items.filter { it.present }.map { TimedItem(it.element, seconds(it.startMillis, nowMillis), seconds(it.endMillis, nowMillis), percentOf(it.presence)) })
         // R96: the user's edits win over what the rules would place — each is a claim the rules give way to.
         val claims =
-            items.filter { it.usersEdit }.groupBy { it.element to it.present }.map { (key, spans) ->
+            items.filter { it.usersEdit }.groupBy { Triple(it.element, it.present, it.presence) }.map { (key, spans) ->
                 Claim(
                     key.first,
                     IntervalSet.of(spans.mapNotNull { Interval.make(seconds(it.startMillis, nowMillis), seconds(it.endMillis, nowMillis), true, false) }),
-                    if (key.second) hundred else null,
+                    if (key.second) percentOf(key.third) else null,
                 )
             }
         val res = evaluateTimed(rules, line, claims, Pos.ZERO, seconds(untilMillis, nowMillis), mode.toString(), within)
@@ -282,7 +287,8 @@ object UserRules {
             } else if (kind != null) {
                 for ((a, b) in spans) periods += RestrictivePeriod(a, b, kind, placed.kind)
             } else if (tasks.isNotEmpty()) {
-                for ((a, b) in spans) blocks += PlanBlock(tasks.first(), a, b)
+                val presence = (placed.value.num.toDouble() / placed.value.den / 100.0).coerceIn(0.0, 1.0)
+                for ((a, b) in spans) blocks += PlanBlock(tasks.first(), a, b, presence)
             }
         }
         // R44: *"'reserved: E' means the generated script places E only where the right side of a rule requires it"*. A

@@ -581,6 +581,7 @@ object SchedulerStateCodec {
                         pinned = it.pinned,
                         auto = it.auto,
                         layoutWeight = it.layoutWeight,
+                        presence = it.presence,
                         chore = it.chore,
                         checked = it.checked,
                         screenBreak = it.screenBreak,
@@ -1065,6 +1066,7 @@ object SchedulerStateCodec {
             pinned = pinned,
             auto = auto,
             layoutWeight = layoutWeight,
+            presence = presence,
             chore = chore,
             checked = checked,
             screenBreak = screenBreak,
@@ -1339,6 +1341,7 @@ object SchedulerStateCodec {
                         pins = PanelPins(existence = it.pinned),
                         auto = it.auto,
                         layoutWeight = it.layoutWeight,
+                        presence = it.presence,
                         chore = it.chore,
                         checked = it.checked,
                         screenBreak = it.screenBreak,
@@ -1786,6 +1789,7 @@ object SchedulerStateCodec {
             pins = PanelPins(existence = pinned),
             auto = auto,
             layoutWeight = layoutWeight,
+            presence = presence,
             chore = chore,
             checked = checked,
             screenBreak = screenBreak,
@@ -3179,6 +3183,8 @@ private data class PersistedPanel(
     val pinned: Boolean = false,
     val auto: Boolean = false,
     val layoutWeight: Double = 1.0,
+    /** [org.example.project.scheduler.model.TaskPanel.presence]. New 2026-12-22: absent before, none was stated. */
+    val presence: Double? = null,
     // PRD §14: a missing chore flag decodes to false (payloads written before chore panels existed).
     val chore: Boolean = false,
     // PRD §14: a missing checked flag decodes to false (payloads written before reminders were checkable).

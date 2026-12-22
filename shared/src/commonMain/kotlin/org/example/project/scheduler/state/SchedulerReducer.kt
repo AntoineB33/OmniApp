@@ -865,6 +865,7 @@ object SchedulerReducer {
             is SchedulerIntent.PinRecordAsPanel -> reducePinRecord(state, intent)
             is SchedulerIntent.RemoveTaskPanel -> reduceRemoveTaskPanel(state, intent.id)
             is SchedulerIntent.SetPanelWeights -> reduceSetPanelWeights(state, intent)
+            is SchedulerIntent.SetPanelPresence -> reduceSetPanelPresence(state, intent)
             is SchedulerIntent.SetPanelsCategory -> reduceSetPanelsCategory(state, intent)
             is SchedulerIntent.RemoveTaskPanels -> reduceRemoveTaskPanels(state, intent.ids)
             is SchedulerIntent.ReplaceTaskPanels -> reduceReplaceTaskPanels(state, intent)
@@ -1852,6 +1853,9 @@ object SchedulerReducer {
 
     /** The one Save of the deep-copy window writes three things: one unit. */
     private const val DEEP_COPY_SETTINGS: String = "setting/deep-copy"
+
+    /** The least percentage a block may be stated at: 0 % is no element at all (`scheduler_requirements.md`). */
+    private const val MIN_PRESENCE: Double = 0.01
 
     /**
      * PRD §6 (user rule 2026-10-01): an **account setting** as a History Unit — [change] reduced, and what it changed
@@ -3869,6 +3873,39 @@ object SchedulerReducer {
     }
 
     /**
+     * [SchedulerIntent.SetPanelPresence]: a percentage is the block's, so every piece the levels cut it into takes it.
+     */
+    private fun reduceSetPanelPresence(state: SchedulerState, intent: SchedulerIntent.SetPanelPresence): SchedulerState {
+        // An occurrence of a repeating block is taken out of its pattern where it stands, in this unit.
+        var source = state
+        val presences =
+            intent.presences.entries.associate { (id, presence) ->
+                val own =
+                    if (source.panels.any { it.id == id }) id
+                    else takenOutOfPattern(source, id)?.let { (taken, own) -> source = taken; own } ?: id
+                own to presence
+            }
+        val byBlock = HashMap<String, Double?>()
+        for (panel in source.panels) {
+            if (panel.taskId == null || panel.chore || panel.isRestrictivePeriod || panel.id !in presences) continue
+            byBlock[panel.tmBlockId] = presences[panel.id]?.takeIf { it.isFinite() }?.coerceIn(MIN_PRESENCE, 1.0)
+        }
+        fun changes(panel: TaskPanel) = panel.tmBlockId in byBlock && panel.presence != byBlock[panel.tmBlockId]
+        if (source.panels.none(::changes)) return state
+        var working = source.copy(panels = state.panels)
+        val updated = source.panels.map { panel ->
+            if (!changes(panel)) return@map panel
+            val (panelId, allocated) = if (panel.auto) working.allocatePanelId() else panel.id to working
+            working = allocated
+            madeTheUsers(panel).copy(id = panelId, presence = byBlock[panel.tmBlockId])
+        }
+        val hidden = working.hiddenPanels.map { h ->
+            if (h.record || !changes(h.panel)) h else h.copy(panel = h.panel.copy(presence = byBlock[h.panel.tmBlockId]))
+        }
+        return commitPanels(working.copy(hiddenPanels = hidden), updated, label = "Set percentage", levelsBefore = state)
+    }
+
+    /**
      * [SchedulerIntent.SetPanelsCategory]: the category given to (or taken off) each interval, and each made the user's
      * ([madeTheUsers]) — the edit it is. A regenerated band (a break the machine draws, the sleep window) is no panel
      * of the state's to label.
@@ -3971,6 +4008,7 @@ object SchedulerReducer {
                 layoutWeight = weight,
                 tmShare = intent.allowOverlap,
                 tmLevel = replaced.maxOfOrNull { it.tmLevel } ?: 0,
+                presence = state.panels.firstOrNull { it.id in idSet }?.presence,
             )
         val (resolved, resolvedPanels) =
             resolveScreenOverrides(allocated, allocated.panels + panel, panelId, placed = replaced.isEmpty())

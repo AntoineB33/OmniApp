@@ -37,6 +37,46 @@ class FormalRulesTest {
         assertEquals(IntervalSet.EMPTY.toString(), where(res, "C"))
     }
 
+    private fun at(res: TimedResult, kind: String): Map<String, String> =
+        res.line[kind].orEmpty().filter { it.value.isNotEmpty() }.entries.associate { "${it.key}" to it.value.toString() }
+
+    /** requirements § element rules: "A → A or D and B and A and p_b + p_a = 1". */
+    @Test
+    fun percentages_adding_up_to_one() {
+        val rule = "- \"A\" → \"A\" or \"D\" and \"B\" and \"A\" and p(\"A\") + p(\"B\") = 1\n"
+        val whole = run(rule, listOf(TimedItem("A", Pos.of(0), Pos.of(2), hundred)))
+        assertEquals(emptyList(), whole.contradictions.map { "$it" })
+        assertEquals(emptyMap(), at(whole, "B"))
+        assertEquals(emptyMap(), at(whole, "D"))
+        val most = run(rule, listOf(TimedItem("A", Pos.of(0), Pos.of(2), Rational.of(80)), TimedItem("A", Pos.of(3), Pos.of(4), hundred)))
+        assertEquals(emptyList(), most.contradictions.map { "$it" })
+        assertEquals(mapOf("20" to "[0, 2)"), at(most, "B"))
+        assertEquals(mapOf("100" to "[0, 2)"), at(most, "D"))
+        // A 80 % and B 50 %: no operand can be chosen, the user's line stays as it is.
+        val neither = run(
+            rule,
+            listOf(TimedItem("A", Pos.of(0), Pos.of(2), Rational.of(80)), TimedItem("B", Pos.of(0), Pos.of(2), Rational.of(50))),
+        )
+        assertEquals(mapOf("50" to "[0, 2)"), at(neither, "B"))
+        assertEquals(emptyMap(), at(neither, "D"))
+        // Alone, the sum is required: what does not add up is a contradiction.
+        val alone = "- \"A\" → \"B\" and p(\"A\") + p(\"B\") = 100%\n"
+        assertEquals(mapOf("30" to "[0, 2)"), at(run(alone, listOf(TimedItem("A", Pos.of(0), Pos.of(2), Rational.of(70)))), "B"))
+        assertEquals(1, run(alone, listOf(TimedItem("A", Pos.of(0), Pos.of(2), hundred))).contradictions.map { it.label }.distinct().size)
+        assertEquals(true, runCatching { parseFormal("- \"A\" → p(\"A\") + p(\"B\") = 3\n") }.exceptionOrNull() is TimedError)
+    }
+
+    /** default_scheduler_rules.md § given: "task A 80% → no task B or task B 20%". */
+    @Test
+    fun a_constraint_of_the_task_tree_with_percentages() {
+        val rule = "- \"A\" 80% → no \"B\" or \"B\" 20%\n"
+        val a = TimedItem("A", Pos.of(0), Pos.of(2), Rational.of(80))
+        assertEquals(emptyMap(), at(run(rule, listOf(a)), "B"))
+        assertEquals(emptyList(), run(rule, listOf(a, TimedItem("B", Pos.of(0), Pos.of(2), Rational.of(20)))).contradictions.map { "$it" })
+        val b = TimedItem("B", Pos.of(0), Pos.of(2), Rational.of(50))
+        assertEquals(true, run(rule, listOf(a, b)).contradictions.isNotEmpty())
+    }
+
     /** R64: an interval stretching to +∞ placed at −∞ is placed on the whole line. */
     @Test
     fun an_interval_to_plus_infinity_placed_at_minus_infinity_is_the_whole_line() {

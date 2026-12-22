@@ -50,8 +50,12 @@ data class DragTarget(
     val taskPanel: Boolean,
     /** Its top and bottom can be dragged (a screen break lasts what its name says). */
     val resizable: Boolean = true,
+    /** Where another panel is drawn above it (`calendar_requirements.md` § *width sharing*): a press there is that one's. */
+    val covered: List<DragRect> = emptyList(),
 ) {
     val record: PlacedRecord get() = records.first()
+
+    internal fun hiddenAt(x: Float, y: Float): Boolean = covered.any { it.contains(x, y) }
 }
 
 /**
@@ -104,19 +108,20 @@ fun dragEditsAt(x: Float, y: Float, targets: List<DragTarget>, sides: List<DragS
     val out = ArrayList<DragEdit>()
     for (t in targets) {
         if (t.rects.isEmpty()) continue
+        val hidden = t.hiddenAt(x, y)
         if (t.resizable) {
             val first = t.rects.first()
             val last = t.rects.last()
             val dxTop = max(0f, max(first.left - x, x - first.right))
             val dxBottom = max(0f, max(last.left - x, x - last.right))
-            val onTop = dxTop == 0f && y >= first.top && y <= first.top + t.edgePx
-            val onBottom = dxBottom == 0f && y <= last.bottom && y >= last.bottom - t.edgePx
+            val onTop = !hidden && dxTop == 0f && y >= first.top && y <= first.top + t.edgePx
+            val onBottom = !hidden && dxBottom == 0f && y <= last.bottom && y >= last.bottom - t.edgePx
             val dTop = hypot(dxTop, abs(y - first.top))
             val dBottom = hypot(dxBottom, abs(y - last.bottom))
             if (onTop || dTop <= nearPx) out += DragEdit(t, DragEditKind.Top, if (onTop) y - first.top else dTop, onTop)
             if (onBottom || dBottom <= nearPx) out += DragEdit(t, DragEditKind.Bottom, if (onBottom) last.bottom - y else dBottom, onBottom)
         }
-        val inside = t.rects.any { it.contains(x, y) }
+        val inside = !hidden && t.rects.any { it.contains(x, y) }
         val d = t.rects.minOf { it.distanceTo(x, y) }
         if (inside || d <= nearPx) out += DragEdit(t, DragEditKind.Block, d, inside)
     }

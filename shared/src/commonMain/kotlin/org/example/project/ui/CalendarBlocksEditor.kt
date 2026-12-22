@@ -1,6 +1,7 @@
 package org.example.project.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
@@ -190,9 +191,45 @@ internal fun CalendarBlocksEditor(
                 val shownStart = live?.startEpochMillis ?: restStart
                 val shownEnd = live?.endEpochMillis ?: restEnd
                 CalendarBlockFields(block, shownStart, shownEnd, restStart, restEnd, today, tz) { start, end -> write(block, start, end) }
+                SearchDomain.blockPanel(state, block)?.takeIf { it.taskId != null && !it.chore && !it.isRestrictivePeriod }?.let { panel ->
+                    BlockPercentField(panel.presence) { presence ->
+                        run(SearchDomain.AddedCommand.Raw(org.example.project.scheduler.state.SchedulerIntent.SetPanelPresence(mapOf(block.id to presence))))
+                    }
+                }
             }
         }
     }
+}
+
+/**
+ * `docs/scheduler/scheduler_requirements.md`: an interval of an element has a percentage — the one of a task's block, as
+ * a number out of 100; empty where none is stated ([org.example.project.scheduler.model.TaskPanel.presence]).
+ */
+@Composable
+private fun BlockPercentField(presence: Double?, onChange: (Double?) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        NoteText("percentage", color = MaterialTheme.colorScheme.onSurface)
+        Box(Modifier.width(110.dp)) {
+            CommitTextField(presence?.let(::blockPercentText).orEmpty(), placeholder = "none", enabled = true) { text ->
+                percentOf(text)?.let { onChange(it.takeIf { p -> p > 0.0 }) }
+            }
+        }
+        NoteText("%", color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/** A fraction as its percentage, to the hundredth. */
+internal fun blockPercentText(presence: Double): String {
+    val hundredths = kotlin.math.round(presence * 10_000).toLong()
+    val decimals = (hundredths % 100).toString().padStart(2, '0').trimEnd('0')
+    return (hundredths / 100).toString() + if (decimals.isEmpty()) "" else ".$decimals"
+}
+
+/** What a typed percentage states: a fraction in (0, 1], 0 for an emptied field (no statement), null where it is no percentage. */
+internal fun percentOf(text: String): Double? {
+    val typed = text.trim().removeSuffix("%").trim().replace(',', '.')
+    if (typed.isEmpty()) return 0.0
+    return typed.toDoubleOrNull()?.takeIf { it > 0.0 && it <= 100.0 }?.div(100.0)
 }
 
 /** How many more days of a pattern's occurrences each scroll to the bottom of the list brings, and the most listed. */

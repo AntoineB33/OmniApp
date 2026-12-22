@@ -1353,6 +1353,19 @@ object SchedulerDomain {
     }
 
     /**
+     * `docs/scheduler/calendar_requirements.md` § *width sharing*: *"A task that has task children doesn't have a block on
+     * the calendar (even if scheduled)."* — [panels] without those of such a task. A reminder's tag and a period stay.
+     */
+    fun panelsWithABlock(state: SchedulerState, panels: List<TaskPanel>): List<TaskPanel> {
+        val leaf = HashMap<TaskId, Boolean>()
+        fun hasBlock(panel: TaskPanel): Boolean {
+            val taskId = panel.taskId ?: return true
+            return panel.chore || panel.isRestrictivePeriod || leaf.getOrPut(taskId) { isLeafTask(state, taskId) }
+        }
+        return if (panels.all(::hasBlock)) panels else panels.filter(::hasBlock)
+    }
+
+    /**
      * PRD §9: the *schedulable leaf* tasks — leaves of the tree ([isLeafTask]) that are real, titled
      * tasks still in the tree. Empty placeholders, the root task, tasks no longer pointed at by any
      * cell (kept only for their record, PRD §4/§8), and **blank-titled tasks** (a cell emptied to "delete"
@@ -1694,7 +1707,7 @@ object SchedulerDomain {
                 it.taskId != null && it.taskId == panel.taskId && it.pinned == panel.pinned &&
                     // Two panels on different tm_levels are two blocks ([TimelineLevels]): fused, the one positioned
                     // on top would take the level of the one underneath and be hidden where that one is.
-                    it.tmLevel == panel.tmLevel && it.tmShare == panel.tmShare &&
+                    it.tmLevel == panel.tmLevel && it.tmShare == panel.tmShare && it.presence == panel.presence &&
                     panel.startEpochMillis <= it.endEpochMillis
             }
             if (into >= 0) {
@@ -1839,7 +1852,7 @@ object SchedulerDomain {
                 sleepRegions.any { it.startEpochMillis >= frontier && it.endEpochMillis <= panel.startEpochMillis }
             val mergeable = head != null &&
                 panel.taskId != null && head.taskId == panel.taskId &&
-                head.pinned == panel.pinned &&
+                head.pinned == panel.pinned && head.presence == panel.presence &&
                 // Touching/overlapping panels always group. A *gap* is only bridged for the forward
                 // auto-fill's screen-break splits, which produce auto panels — so the bridge is restricted to
                 // auto panels. User-placed (pinned/manual) entries are deliberate distinct blocks: two
@@ -2900,7 +2913,10 @@ object SchedulerDomain {
             restrictivePeriodsOf(standing, state.periodKindConfig) +
                 // (from where the machine stands: a line that leaps over a night, or over its hour, meets no break in it)
                 projectedSleepPeriods(state, minOf(nowMillis, frozen?.machine?.atMillis ?: nowMillis), maxOf(nowMillis, untilMillis), timeZone) +
-                breakRefusals(panels, state.tasks)
+                breakRefusals(panels, state.tasks) +
+                // Where no device of the account was unlocked, no "exhausting the eyes".
+                frozen?.away.orEmpty().filter { it.endEpochMillis > nowMillis - DYNAMIC_PLACEMENT_LOOKBACK_MILLIS }
+                    .map { RestrictivePeriod(it.startEpochMillis, it.endEpochMillis, PeriodKinds.NO_SCREEN) }
         // The user's rules hold with the default ones (R43): what they place is on the line the machine reads, with the
         // companions its kind carries, as a period drawn there would be.
         val ruled =
@@ -3908,6 +3924,8 @@ object SchedulerDomain {
         nowMillis: Long,
         basePeriods: List<RestrictivePeriod>,
         liveMode: Int,
+        /** The seconds the user acted in on the devices of the account ([UserActions]), in order. */
+        actionSeconds: List<Long> = emptyList(),
     ): BreakStep {
         val specs = dynamicPeriodSpecs(screenBreaks, basePeriods)
         val floor = nowMillis - SCREEN_BREAK_HISTORY_RETENTION_MILLIS
@@ -3921,13 +3939,30 @@ object SchedulerDomain {
         val chains = BreakMachine.chainsOf(basePeriods)
         val kept = frozen.breaks.filter { it.startMillis < from }
         val events = ArrayList<BreakMachine.Event>()
-        val actions = frozen.machine?.actions.orEmpty()
+        // This device's own points, to the millisecond, where the account's seconds do not say them already.
+        val inSeconds = actionSeconds.toHashSet()
+        val own = frozen.machine?.actions.orEmpty()
+        // One no whole break fits around says nothing the points beside it do not: hours at a keyboard are a few points a minute.
+        val near = specs.minOf { it.durationMillis }
+        val actions = ArrayList<Long>()
+        val all = (own.filter { it.floorDiv(1000) !in inSeconds } + actionSeconds.map { it * 1000 }).sorted()
+        for ((i, a) in all.withIndex()) {
+            val after = all.getOrNull(i + 1)
+            if (after == null || actions.isEmpty() || after - actions.last() >= near) actions += a
+        }
         var machine =
             startedMachine(specs, FrozenScreenBreaks(kept, from, from, null), from, basePeriods, liveMode)
-                .copy(actions = actions.filter { it <= from })
-        for (a in actions) if (a in (from + 1)..nowMillis) machine = BreakMachine.act(machine, a, chains, specs, events)
+                .copy(actions = BreakMachine.thinned(actions.filter { it <= from }, from))
+        // Most points fall in no rest, where an action changes nothing: they cost a look, not a step of the machine.
+        var next = Long.MIN_VALUE
+        for (a in actions) {
+            if (a !in (from + 1)..nowMillis) continue
+            if (a < next && BreakMachine.activesOf(machine).isEmpty() && chains.none { it.startMillis <= a && a < it.endMillis }) continue
+            machine = BreakMachine.act(machine, a, chains, specs, events)
+            next = BreakMachine.nextEventMillis(machine, chains, specs) ?: Long.MIN_VALUE
+        }
         machine = BreakMachine.advance(machine, nowMillis, chains, specs, events)
-        val walked = banked(FrozenScreenBreaks(kept, frozen.untilMillis, frozen.lineMillis, null), machine, events, nowMillis, floor).record
+        val walked = banked(FrozenScreenBreaks(kept, frozen.untilMillis, frozen.lineMillis, null, frozen.away), machine, events, nowMillis, floor).record
         // What the line banked from where the walk stops on is the line's: kept as it is.
         val record = walked.copy(breaks = (walked.breaks.filter { it.startMillis < nowMillis } + frozen.breaks.filter { it.startMillis >= nowMillis }).sortedBy { it.startMillis })
         val old = frozen.breaks.toSet()
@@ -4002,6 +4037,7 @@ object SchedulerDomain {
                 maxOf(nowMillis, frozen?.untilMillis ?: nowMillis),
                 maxOf(nowMillis, frozen?.lineMillis ?: nowMillis),
                 machine,
+                frozen?.away.orEmpty(),
             )
         return BreakStep(record, events, added, removed.filter { it in stored })
     }
@@ -6092,10 +6128,11 @@ object SchedulerDomain {
             val id = panel.taskId ?: continue
             if (panel.isRestrictivePeriod || panel.chore || panel.endEpochMillis <= from || panel.startEpochMillis >= untilMillis) continue
             val task = state.tasks[id] ?: continue
-            out += UserRules.Item(task.title, panel.startEpochMillis, panel.endEpochMillis, usersEdit = isUsersEdit(panel))
+            val presence = panel.presence ?: 1.0
+            out += UserRules.Item(task.title, panel.startEpochMillis, panel.endEpochMillis, usersEdit = isUsersEdit(panel), presence = presence)
             for ((categoryId, element) in named) {
                 if (categoryId in task.categoryIds && element != task.title) {
-                    out += UserRules.Item(element, panel.startEpochMillis, panel.endEpochMillis, usersEdit = isUsersEdit(panel))
+                    out += UserRules.Item(element, panel.startEpochMillis, panel.endEpochMillis, usersEdit = isUsersEdit(panel), presence = presence)
                 }
             }
         }
@@ -6625,6 +6662,7 @@ object SchedulerDomain {
                         endEpochMillis = b.endMillis,
                         pinned = false,
                         auto = true,
+                        presence = b.presence.takeIf { it < 1.0 },
                         heldAtLine = clipSorted(heldAtTheLine(id), a, b.endMillis, sorted = breaksAhead.isNotEmpty()),
                     )
                 }
@@ -6710,6 +6748,8 @@ object SchedulerDomain {
             if (panel.periodUnpinned) result = 31 * result + 7
             // Its pattern: a period or a block that starts or stops recurring restricts the plan differently.
             result = 31 * result + (panel.repeat?.hashCode() ?: 0)
+            // The percentage it is on the line at, which the rules read (one never stated hashes as it always did).
+            panel.presence?.let { result = 31 * result + it.hashCode() }
         }
         // The period edit window's combination rules: a period that starts or stops carrying a kind restricts the
         // plan differently (an account at the defaults hashes as it always did). Not the styles — a period's DRAWING
