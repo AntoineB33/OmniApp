@@ -20,6 +20,7 @@ import javax.swing.SwingUtilities
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import org.example.project.onEdt
+import org.example.project.restoringAppSeams
 import org.example.project.ui.GeneralMdMarks
 import org.example.project.ui.ListPart
 import org.example.project.ui.ListPartKey
@@ -216,7 +217,7 @@ class GeneralMdOnTheAppTest {
     }
 
     @Test
-    fun the_app_as_drawn_keeps_docs_general_md() {
+    fun the_app_as_drawn_keeps_docs_general_md() = restoringAppSeams {
         val scene = appScene()
         val problems = ArrayList<String>()
         val walked = ArrayList<String>()
@@ -287,7 +288,7 @@ class GeneralMdOnTheAppTest {
      * displayed in several search windows at the same time"*) — on the real app.
      */
     @Test
-    fun the_app_s_menu_tray_and_windows_keep_docs_general_md() {
+    fun the_app_s_menu_tray_and_windows_keep_docs_general_md() = restoringAppSeams {
         val scene = appScene()
         try {
             scene.settle(60)

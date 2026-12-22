@@ -8,6 +8,15 @@ Newest first within each section.
 
 ---
 
+### Space locks the calendar to now from anywhere in its window — 2026-12-22
+
+**Anomaly:** *"I click on the calendar and press space, but it doesn't lock to now..."*. The click also selected the row the
+calendar stands in, whose list took the keyboard: Space reached the list. The calendar keeps the keyboard after a click, and
+Space is answered at the app's root for the focused window showing the calendar, unless an input field is being typed in
+(`calendar_requirements.md` § *Lock calendar window*, of the day). `CalendarSpaceLocksToNowTest`.
+
+No deploy of Supabase; the client apps need a rebuild.
+
 ### No work at a screen recorded over a lock; pop-ups' bottom-right switch; bubble placed once; P by kind — 2026-12-22
 
 **Anomaly:** *"tasks needing screens are recorded from 5AM today even though the computer was locked"*. The app was started at

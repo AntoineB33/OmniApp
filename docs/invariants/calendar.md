@@ -1509,11 +1509,15 @@ User spec 2026-09-26. `scheduler/domain/CalendarLockDomain.kt`; the task cell me
   lock off. Never a second centring mechanism.
 - **"Go to calendar" brings a Search window showing the calendar**, and the lock is THAT window's
   (`calendarLockWindow`, user rule 2026-11-12); another window's calendar has no "Locked on task".
-- **Space turns "Lock to now" on, and does nothing else** (user rule 2026-10-02). It is read on the way back UP
-  (`onKeyEvent` on the calendar grid), so a field being edited takes its own space first. So **no control of the
-  configuration section may take the keyboard** (`leavesKeyboardToCalendar`): a focused `clickable`/`Switch`
-  consumes Space as a press of itself, which made Space flip whichever switch was clicked last (2026-10-03). A new
-  control in that section opts out the same way.
+- **Space turns "Lock to now" on, and does nothing else** (user rule 2026-10-02), wherever the keyboard is in the focused
+  window showing the calendar, input fields apart (`calendar_requirements.md` § *Lock calendar window*, 2026-12-22). One
+  handler, `App`'s root on the PREVIEW pass (`lockFocusedCalendar`, `locksCalendar`), so no button, switch, list or tree
+  cell of the window takes the key first; the window is the frame host's focused one, if `SearchDomain.showsCalendar`. A
+  field being typed in is known by its open input session (`TypingWatch`), never by a list of fields.
+- **A click on the calendar leaves it the keyboard**, for its own keys (O, Ctrl +/-/0): its row is selected by the same
+  press and gives the keyboard to the list, so the grid takes it back on the press's Final pass (anomaly 2026-12-22, when
+  Space went to the list). The configuration's controls take no keyboard either (`leavesKeyboardToCalendar`).
+  `CalendarSpaceLocksToNowTest`, on the real app.
 - **The focused calendar HOLDS the keyboard, however it was focused** (`AppWindowFrame(keyboardFocus = …)`): the frame
   hands the calendar's key node the focus every time the frame host makes it the focused window — its window-bar tab,
   a lateral-menu button, `Shift+Alt` navigation, the launch — not only on a press inside it. Its tab showed purple

@@ -26,7 +26,7 @@ Two different questions, answered in two different places:
 
 | Action | Mouse + keyboard (desktop, browser on a computer) | Touch (phone, browser on a phone, touchscreen) |
 | --- | --- | --- |
-| "Lock to now" | **Space** in the calendar, or the switch | The switch (no Space without a keyboard) |
+| "Lock to now" | **Space** in the calendar's window, or the switch | The switch (no Space without a keyboard) |
 | Calendar zoom | `Ctrl` + `+` / `-` / `0`, `Ctrl` + scroll | Pinch; double-tap-and-drag |
 | Calendar contextual menu | Right-click | Double-tap and release (PRD §8); the menu is then headed by the panel's info |
 | Panel info | Hover bubble | Top of the contextual menu |

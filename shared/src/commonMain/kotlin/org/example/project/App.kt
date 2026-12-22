@@ -4943,13 +4943,22 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         ) {
         // Whether anything in the app holds the keyboard: with nothing, a key reaches no modifier here ([AppKeyFallback]).
         var keyboardHeld by remember { mutableStateOf(false) }
+        // `calendar_requirements.md` § Lock calendar window: Space, wherever the keyboard is in a window showing the calendar.
+        val typingWatch = remember { org.example.project.ui.TypingWatch() }
+        fun lockFocusedCalendar(event: androidx.compose.ui.input.key.KeyEvent): Boolean {
+            if (!org.example.project.ui.locksCalendar(event, typingWatch)) return false
+            val id = windowFrames.focusedId?.takeIf { it in calendarWindowIds() } ?: return false
+            calendarViews[id]?.setLockNowLine(true) { if (calendarLockWindow == id) calendarLockOnTask = false }
+            return true
+        }
         LocalAppKeyFallback.current?.onKey = { event ->
             calendarElementDrag.onKey(event.key == Key.CtrlLeft || event.key == Key.CtrlRight, event.type == KeyEventType.KeyDown)
             if (keyboardHeld) false
-            else undoRedoIntentFor(event)?.let { intent -> walkPositions(intent) || run { vm.dispatch(intent); true } } ?: false
+            else undoRedoIntentFor(event)?.let { intent -> walkPositions(intent) || run { vm.dispatch(intent); true } } ?: lockFocusedCalendar(event)
         }
         // The Sleep / Work press undone or redone: the server hears of it as it heard of the press.
         LaunchedEffect(schedulerState.sleepingUntilMillis) { vm.sleepModeChanged(schedulerState.sleepingUntilMillis) }
+        org.example.project.ui.WatchTyping(typingWatch) {
         Box(
             modifier = Modifier
                 .background(MaterialTheme.colorScheme.background)
@@ -4983,6 +4992,8 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     // User rule 2026-11-11: the walk through every window's positions goes through the pop-ups first —
                     // taken here, before a surface walks the history with it.
                     if (walkPositions(chord)) return@onPreviewKeyEvent true
+                    // On the way down: a button or a switch clicked last would take Space as a press of itself.
+                    if (lockFocusedCalendar(event)) return@onPreviewKeyEvent true
                     // User rule 2026-11-12: Ctrl+Shift+Z / Ctrl+Shift+Y walk every window's changes, so they are no
                     // surface's: taken before the focused element, which would answer with its own (a text field's redo).
                     if (chord == SchedulerIntent.UndoAll || chord == SchedulerIntent.RedoAll) {
@@ -6548,6 +6559,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     )
                 }
             }
+        }
         }
         }
     }

@@ -4422,7 +4422,7 @@ class CalendarElementView(val openedOn: LocalDate, spanLocked: Boolean = false) 
 /**
  * The calendar element's **calendar** ([CalendarPart.Grid]): the grid of the calendar window, in a row of its own
  * height whose bottom edge is dragged — the actions section scrolls, and the grid's endless scroll must not fight it.
- * It holds the keyboard as the calendar window did: O, Ctrl +/-/0 and Space; Ctrl+Z / Ctrl+Y are its Search window's,
+ * It holds the keyboard as the calendar window did: O and Ctrl +/-/0 (Space is its window's, [locksCalendar]); Ctrl+Z / Ctrl+Y are its Search window's,
  * where the calendar's changes are made ([org.example.project.scheduler.state.SchedulerIntent.MadeIn]).
  */
 @Composable
@@ -4477,6 +4477,8 @@ fun CalendarElementGrid(
         }
     }
     val density = LocalDensity.current
+    // Whether the calendar, or a field in it, holds the keyboard: read by the press alone, so no Compose state.
+    val keyboardInside = remember { BooleanArray(1) }
     Column(Modifier.fillMaxWidth()) {
         Box(
             Modifier
@@ -4484,6 +4486,7 @@ fun CalendarElementGrid(
                 .height(view.gridHeightDp.dp)
                 .clip(RoundedCornerShape(4.dp))
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(4.dp))
+                .onFocusChanged { keyboardInside[0] = it.hasFocus }
                 .focusRequester(view.focusRequester)
                 .focusable()
                 // A press in the calendar is a press in its window, and gives the calendar the keyboard back.
@@ -4492,6 +4495,10 @@ fun CalendarElementGrid(
                         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         onFocus()
                         runCatching { view.focusRequester.requestFocus() }
+                        // The row the calendar stands in is selected by the same press, and gives its list the keyboard:
+                        // taken back once the row has had it, or the calendar's keys reach the list (anomaly 2026-12-22).
+                        awaitPointerEvent(PointerEventPass.Final)
+                        if (!keyboardInside[0]) runCatching { view.focusRequester.requestFocus() }
                     }
                 }
                 .onPreviewKeyEvent { event ->
@@ -4516,16 +4523,6 @@ fun CalendarElementGrid(
                             true
                         }
                         else -> false
-                    }
-                }
-                // Space turns "Lock to now" on — on the way back up, so a field that types a space takes it first.
-                .onKeyEvent { event ->
-                    val plain = !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed
-                    if (event.type == KeyEventType.KeyDown && event.key == Key.Spacebar && plain) {
-                        view.setLockNowLine(true) { onLockOnTaskChange(false) }
-                        true
-                    } else {
-                        false
                     }
                 },
         ) {
