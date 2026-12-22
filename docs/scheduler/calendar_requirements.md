@@ -9,14 +9,30 @@ If the user wants to drag A from [0, 10] with the mouse, then each new position 
 
 When a user edits an interval of an element, it becomes outlined in blue.
 
-# drag in the calendar
-When the user wants to move an element interval bound, the user can drag the element interval bound. If the user wants to move the whole element interval, they can left-click the block and drag it while keeping the mouse click pressed. But if there is an ambiguity on what to resize or move, a pop-up window P opens showing the list of intervals of elements and bounds of intervals of elements, and the drag is not happening. The search configuration of P enables the display mode “user drag on calendar option”, so each row has a check box and an arrow. The arrow shows a pop-up window to specify things even more (e.g. if moving an interval of element, only move a part of it; enable or not sticking to other bounds nearby when dragging etc…).
-There can be several kinds of editing in P: drag the top, drag the bottom, drag the right, drag the left, drag the block. If there are several kinds, the user expands the row of the right group and checks the right ones. The groups and the edits in a group are sorted from likely to unlikely to be the one the user wanted: bound drag is higher than block drag because the user specifically clicked on a bound, the drag that is closer to the click position is more likely to be the wanted one etc… The edits that could have been there if the click position was a little bit different are in a group below, which shows the same tree structure once expanded.
-If the scheduler constraints induce that if one option is checked, then some other must be checked, then they are checked automatically as well. If it means there is no ambiguity, P doesn’t show up.
-If there is still an ambiguity between one single bound drag and some block drags, then there is no P to show and the drag happens right away.
-When the user clicks on the calendar, P disappears and the selected bounds or element intervals are dragged by the mouse if the user keeps pressing on the mouse click.
+# Drag in the calendar
+When the user wants to move an element interval bound, the user can drag the element interval bound. If the user wants to move the whole element interval, they can left-click the block and drag it while keeping the mouse click pressed. But if there is an ambiguity on what to resize or move, a pop-up window P opens showing the list of intervals of elements and bounds of intervals of elements. The drag is not cancelled, as it is done with the default option checked in P.
+The search configuration of P enables the display mode “user drag on calendar option”, so each row has a checkbox and an arrow. The arrow shows a pop-up window to specify things even more (e.g. if moving an interval of element, only move a part of it; enable or not sticking to other bounds nearby when dragging etc…).
+There can be several kinds of editing in P: drag the top, drag the bottom, drag the right, drag the left, drag the block. If there are several kinds, the user expands the row of the right group and checks the right ones.
 
-# width sharing
+**Sorting:**
+The groups and the edits in a group are sorted from likely to unlikely of being the one the user wanted:
+- bound drag is higher than block drag because the user specifically clicked on a bound,
+- from highest to lowest in the z axis,
+- the drag that is closer to the click position is more likely to be the wanted one,
+...
+
+The edits that could have been there if the click position was a little bit different are in a group below, which shows the same tree structure once expanded.
+
+The top option is the one that is selected by default.
+
+If the scheduler constraints induce that if one option is checked, then some other must be checked, then they are checked automatically as well. If it means there is no ambiguity, P doesn’t show up.
+If there is still an ambiguity between one single bound drag and some block drags, then there is no P to show, and the drag happens right away.
+
+When the user checks or unchecks in P, the drag the user did is rewritten in history (even the history units) to match P.
+
+**Paused drag:** When dragging something, the user can hit Ctrl, which stops the drag and shows a little message on the calendar (not on a new window) saying that the drag is paused. If there was already a paused drag, the previous one looses this message. When the user hits Ctrl again, or clicks on the paused drag message, the mouse teleports to where it was when the drag was paused, and the drag resumes. If the drag resumes, but the user isn't clicking on the mouse, then the drag stops when the user clicks. If the drag resumes while the user is pressing on the mouse click, the drag stops when the click is released as usual.
+
+# Width sharing
 A task that has task children doesn't have a block on the calendar (even if scheduled).
 When there is task A and task B with $p_b + p_a \le 1$, then they both share the width of the calendar column with their respective presence percentage, without overlapping one another, stacking from the left.
 
