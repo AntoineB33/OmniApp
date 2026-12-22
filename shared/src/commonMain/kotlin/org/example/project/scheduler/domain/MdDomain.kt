@@ -411,23 +411,22 @@ object MdDomain {
      * **What each md element's file lists** ([Related]), through the one tree of elements ([ElementTree.parentIndex]: a
      * child link of a text, a link of the tree, a task's sub-tasks…). A plain link and an association are no path.
      *
-     * Readings of `docs/general/md files.md`, which defines none of these words, so the user can overrule them:
-     *  - **"in an app"** is a path with no category on it, **"in a category DAG"** one through a category at least;
-     *  - **a child** is the nearest md element down such a path (every element between them is no md element), a parent the
-     *    nearest one up; **siblings** have a direct parent in common, a category or not;
-     *  - **"the minimum-node DAG"** holds each category above the file once, however many ways lead to it.
+     * As `docs/general/md files.md` is read, so the user can overrule it:
+     *  - **"in an app"** (user 2026-12-22: *"the relations the user can make (add an md file as a child to another)"*): **a
+     *    child** is the nearest md element down such a path (every element between them is no md element), a parent the nearest
+     *    one up, **siblings** have a direct parent in common. A category is no step of it;
+     *  - **"in a category DAG"**: [MdCategoryDag], the one the app makes. Siblings are the files of the same node or of nodes
+     *    with a parent in common; children and parents those of the nodes directly below and above. A category the user put
+     *    under another brings the files under it into that one too.
      *
      * Derived, never stored.
      */
     fun relations(state: SchedulerState, resolver: Resolver = Resolver(state.mdElements)): Map<String, Related> {
         val mdKind = SearchDomain.Kind.Md.name
         fun isMd(key: String) = key.substringBefore('/') == mdKind
-        val categories = state.categories.associateBy { ElementTree.categoryKey(it.id) }
         fun isCategory(key: String) = key.substringBefore('/') == SearchDomain.Kind.Category.name
-        // (a link to a category the account no longer holds is ignored)
-        val parents = ElementTree.parentIndex(state)
-            .filterKeys { !isCategory(it) || it in categories }
-            .mapValues { (_, ps) -> ps.filter { !isCategory(it) || it in categories } }
+        val index = ElementTree.parentIndex(state)
+        val parents = index.filterKeys { !isCategory(it) }.mapValues { (_, ps) -> ps.filterNot(::isCategory) }
         // The other elements an md element is reached from: only through them does a path from one md element to another run.
         val via = HashSet<String>()
         val queue = ArrayDeque(state.mdElements.map { keyOf(it.id) })
@@ -441,62 +440,57 @@ object MdDomain {
         fun idOf(key: String): String? = if (isMd(key)) key.substringAfter('/').takeIf { it in order } else null
         fun Collection<String>.inOrder(): List<String> = distinct().sortedBy { order.getValue(it) }
 
-        // Down from each: the nearest md elements, by whether the path meets a category.
-        val children = Array(2) { LinkedHashMap<String, List<String>>() }
-        for (md in state.mdElements) {
-            val start = keyOf(md.id)
-            val found = Array(2) { HashSet<String>() }
-            val seen = HashSet<Pair<String, Int>>()
-            val walk = ArrayDeque(below[start].orEmpty().map { it to 0 })
-            while (walk.isNotEmpty()) {
-                val (key, met) = walk.removeFirst()
-                val now = if (isCategory(key)) 1 else met
-                if (key == start || !seen.add(key to now)) continue
-                if (isMd(key)) idOf(key)?.let(found[now]::add) else below[key]?.forEach { walk.addLast(it to now) }
-            }
-            for (k in 0..1) children[k][md.id] = found[k].inOrder()
-        }
-        val up = Array(2) { k -> HashMap<String, MutableList<String>>().also { m -> for ((p, cs) in children[k]) for (c in cs) m.getOrPut(c, ::ArrayList).add(p) } }
+        val children = LinkedHashMap<String, List<String>>()
+        val up = HashMap<String, MutableList<String>>()
         val linkedFrom = HashMap<String, MutableList<String>>()
-        for (md in state.mdElements) for (to in links(md.text).mapNotNull(resolver::idOf).distinct()) linkedFrom.getOrPut(to, ::ArrayList).add(md.id)
+        for (md in state.mdElements) {
+            val seen = hashSetOf(keyOf(md.id))
+            val found = HashSet<String>()
+            val walk = ArrayDeque(below[keyOf(md.id)].orEmpty())
+            while (walk.isNotEmpty()) {
+                val key = walk.removeFirst()
+                if (!seen.add(key)) continue
+                if (isMd(key)) idOf(key)?.let(found::add) else walk.addAll(below[key].orEmpty())
+            }
+            children[md.id] = found.inOrder()
+            for (c in found) up.getOrPut(c, ::ArrayList).add(md.id)
+            for (to in links(md.text).mapNotNull(resolver::idOf).distinct()) linkedFrom.getOrPut(to, ::ArrayList).add(md.id)
+        }
 
-        val categoriesAbove = parents.filterKeys(::isCategory).mapValues { (_, ps) -> ps.filter(::isCategory) }
-        val titles = categories.mapValues { it.value.title }
+        // (a category the account no longer holds is none)
+        val titles = state.categories.associate { ElementTree.categoryKey(it.id) to it.title }
+        val carried = state.mdElements.associate { md ->
+            val all = LinkedHashSet<String>()
+            val from = arrayListOf(keyOf(md.id))
+            while (from.isNotEmpty()) for (p in index[from.removeAt(from.size - 1)].orEmpty()) if (p in titles && all.add(p)) from += p
+            md.id to all
+        }
+        val nodes = MdCategoryDag.of(carried, titles)
+        val nodeOf = HashMap<String, Int>()
+        val nodesBelow = Array(nodes.size) { ArrayList<Int>() }
+        for ((i, node) in nodes.withIndex()) {
+            node.files.forEach { nodeOf[it] = i }
+            node.parents.forEach { nodesBelow[it].add(i) }
+        }
+        fun filesOf(of: List<Int>) = of.flatMap { nodes[it].files }.inOrder()
+        val byNode = nodes.withIndex().associate { (i, node) ->
+            i to Triple(filesOf(node.parents.flatMap { nodesBelow[it] } + i), filesOf(nodesBelow[i]), filesOf(node.parents))
+        }
+
         return state.mdElements.associate { md ->
-            val own = parents[keyOf(md.id)].orEmpty()
-            fun siblings(of: List<String>) = of.flatMap { below[it].orEmpty() }.mapNotNull(::idOf).filter { it != md.id }.inOrder()
+            val node = nodeOf[md.id]
+            val (beside, under, over) = node?.let(byNode::getValue) ?: Triple(emptyList(), emptyList(), emptyList())
             md.id to Related(
-                categories = categoriesFromTheRoot(own.filter(::isCategory), categoriesAbove, titles),
+                categories = node?.let { nodes[it].path.map(titles::getValue) }.orEmpty(),
                 linkedFrom = linkedFrom[md.id].orEmpty(),
-                siblings = siblings(own.filterNot(::isCategory)),
-                children = children[0].getValue(md.id),
-                parents = up[0][md.id].orEmpty().inOrder(),
-                categorySiblings = siblings(own.filter(::isCategory)),
-                categoryChildren = children[1].getValue(md.id),
-                categoryParents = up[1][md.id].orEmpty().inOrder(),
+                siblings = parents[keyOf(md.id)].orEmpty().flatMap { below[it].orEmpty() }.mapNotNull(::idOf).filter { it != md.id }.inOrder(),
+                children = children.getValue(md.id),
+                parents = up[md.id].orEmpty().inOrder(),
+                categorySiblings = beside.filter { it != md.id },
+                categoryChildren = under,
+                categoryParents = over,
             )
         }
-    }
-
-    /**
-     * The categories [own] and every category above them, each once, a category after those above it — the root first, the
-     * file's own last — and what it is in said beside it: "Sport (in Health)". Where categories stand in each other in a
-     * circle, the first by title goes first.
-     */
-    private fun categoriesFromTheRoot(own: List<String>, above: Map<String, List<String>>, titles: Map<String, String>): List<String> {
-        if (own.isEmpty()) return emptyList()
-        val all = LinkedHashSet(own)
-        val queue = ArrayDeque(own)
-        while (queue.isNotEmpty()) for (p in above[queue.removeFirst()].orEmpty()) if (all.add(p)) queue.addLast(p)
-        val left = all.sortedWith(compareBy({ titles.getValue(it).lowercase() }, { it })).toMutableList()
-        val out = ArrayList<String>()
-        while (left.isNotEmpty()) {
-            val next = left.firstOrNull { c -> above[c].orEmpty().none { it != c && it in left } } ?: left.first()
-            left -= next
-            val within = above[next].orEmpty().filter { it != next }.map(titles::getValue).sortedBy { it.lowercase() }
-            out += titles.getValue(next) + if (within.isEmpty()) "" else within.joinToString(prefix = " (in ", postfix = ")")
-        }
-        return out
     }
 
     private const val LISTS_START: String = "<!-- omniapp:lists: written by the app, an edit made here is ignored -->"
@@ -590,11 +584,13 @@ object MdDomain {
         guide.appendLine("Between two `omniapp:lists` comments. The app writes them and keeps them up to date; an edit made to them is")
         guide.appendLine("ignored. An empty list is left out. Write a note's text above them.")
         guide.appendLine()
-        guide.appendLine("- Categories: every category the note is in, from the root down, each once.")
+        guide.appendLine("- Categories: every category the note is in, from the root of the category graph down.")
         guide.appendLine("- Files with a link to this one: plain links and child links.")
         guide.appendLine("- Children and parents in the app: the nearest notes down and up a child link, or a path through other elements")
         guide.appendLine("  of the app (tasks…) that are no notes. Siblings have a direct parent in common.")
-        guide.appendLine("- Children, parents and siblings by category: the same, where the path goes through a category.")
+        guide.appendLine("- Children, parents and siblings by category: the app puts each note once in a graph of categories, a note's")
+        guide.appendLine("  categories being those of its node and of all above it, with as few nodes as possible. Children and parents are")
+        guide.appendLine("  the notes one node down and up; siblings are in the same node or in one with a parent in common.")
         guide.appendLine()
         val associated = state.mdElements.filter { it.of.isNotEmpty() }
         if (associated.isNotEmpty()) {

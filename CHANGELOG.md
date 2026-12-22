@@ -8,6 +8,17 @@ Newest first within each section.
 
 ---
 
+### The md files' category lists follow a DAG the app makes — 2026-12-22
+
+*md files.md*, revised by the user the same day: *"The app creates a DAG where each node is a category with a list of md files,
+assembled so that the number of nodes is a small as possible (without using significant CPU). An md file can appear only once."*
+- `MdCategoryDag` makes it from the files' categories alone: a file's are those of its node and of every node above, and a
+  category may be on several nodes. Exact up to a counted amount of work, greedy past it. The categories of a file and its
+  siblings, children and parents by category are read off it; they followed the category links made by hand (entry below).
+- An md element above a category is no longer a parent by category of the files in it.
+
+`MdCategoryDagTest` (against every DAG over four categories), `MdLinkTest`. No deploy of Supabase; the client apps need a rebuild.
+
 ### The 20s break: "sleep" stands for one, and it no longer waits for the eyes; md files end with their lists — 2026-12-22
 
 *default_scheduler_rules_english.md* and *md files.md*, both of the user the same day.

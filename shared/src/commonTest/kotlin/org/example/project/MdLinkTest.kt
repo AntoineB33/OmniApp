@@ -181,13 +181,15 @@ class MdLinkTest {
         val e = MdElement("md-5", "# E")
         val f = MdElement("md-6", "# F")
         // A → task → C: a path through an element that is no md element.
-        // Health → Sport → {C, E}, Health → E: Health once, before Sport. D → Health: D is their parent by category.
+        // Sport is under Health, so C and E have both: one node, Sport under Health. An md element above a category is no
+        // parent in the category DAG, which the app makes of the categories alone; B has Health only.
         fun category(id: String) = ElementTree.categoryKey(org.example.project.scheduler.model.CategoryId(id))
         val links = listOf(
             ElementLink("l1", key(a), task), ElementLink("l2", task, key(c)),
             ElementLink("l3", category("health"), category("sport")), ElementLink("l4", category("sport"), key(c)),
             ElementLink("l5", category("sport"), key(e)), ElementLink("l6", category("health"), key(e)),
             ElementLink("l7", key(d), category("health")), ElementLink("l8", category("gone"), key(f)), ElementLink("l9", category("gone"), key(b)),
+            ElementLink("l10", category("health"), key(b)),
         )
         val categories = listOf("sport" to "Sport", "health" to "Health").map { (id, title) ->
             org.example.project.scheduler.model.Category(org.example.project.scheduler.model.CategoryId(id), title)
@@ -197,12 +199,13 @@ class MdLinkTest {
         assertEquals(MdDomain.Related(linkedFrom = listOf("md-4"), children = listOf("md-2", "md-3"), parents = listOf("md-4")), related["md-1"])
         assertEquals(
             MdDomain.Related(
-                categories = listOf("Health", "Sport (in Health)"), linkedFrom = listOf("md-1"), parents = listOf("md-1"),
-                categorySiblings = listOf("md-5"), categoryParents = listOf("md-4"),
+                categories = listOf("Health", "Sport"), linkedFrom = listOf("md-1"), parents = listOf("md-1"),
+                categorySiblings = listOf("md-5"), categoryParents = listOf("md-2"),
             ),
             related["md-3"],
         )
-        assertEquals(MdDomain.Related(children = listOf("md-1"), categoryChildren = listOf("md-3", "md-5")), related["md-4"], "D's grandchildren through A are A's")
+        assertEquals(listOf("md-3", "md-5"), related.getValue("md-2").categoryChildren)
+        assertEquals(MdDomain.Related(children = listOf("md-1")), related["md-4"], "D's grandchildren through A are A's")
         assertEquals(MdDomain.Related(), related["md-6"], "a category the account no longer holds is none")
         val files = MdDomain.folderFiles(s)
         assertEquals(f.text, files["f.md"], "no list: the text alone")
@@ -210,8 +213,8 @@ class MdLinkTest {
         assertTrue(content.startsWith(c.text + "\n\n<!-- omniapp:lists"), content)
         assertEquals(
             listOf(
-                "## Categories, from the root", "- Health", "- Sport (in Health)", "## Files with a link to this one", "- a.md",
-                "## Parents in the app", "- a.md", "## Siblings by category", "- e.md", "## Parents by category", "- d.md",
+                "## Categories, from the root", "- Health", "- Sport", "## Files with a link to this one", "- a.md",
+                "## Parents in the app", "- a.md", "## Siblings by category", "- e.md", "## Parents by category", "- b.md",
             ),
             content.lines().filter { it.startsWith("## ") || it.startsWith("- ") },
         )
@@ -233,7 +236,7 @@ class MdLinkTest {
         val related = MdDomain.relations(SchedulerState.empty().copy(mdElements = listOf(a, b), elementLinks = links, categories = categories))
         assertEquals(listOf("md-2"), related.getValue("md-1").siblings)
         assertEquals(listOf("md-1"), related.getValue("md-2").siblings)
-        assertEquals(listOf("X (in Y)", "Y (in X)"), related.getValue("md-1").categories)
+        assertEquals(listOf("X", "Y"), related.getValue("md-1").categories)
     }
 
     /** What is read back is the text: its own blank lines and front matter kept, what was added after the lists too. */

@@ -161,10 +161,14 @@ child of the other."* (`MdDomain`, `MdElementTest`).
   `docs/PLATFORMS.md`; `MdFolderHandle`, `openMdFolder`). Each md element is its file (`MdDomain.folderFiles`): its text,
   links written as file links, then the eight lists of `docs/general/md files.md` between two `omniapp:lists` comments, an
   empty one left out (`MdDomain.withLists`, `relations`: derived, never stored nor synced; they replaced the `parents:` /
-  `children:` header on 2026-12-22); and a `CLAUDE.md` guide. **How that document is read** (it defines none of these):
-  "in an app" is a path with no category on it, "in a category DAG" one through a category; a parent or child is the nearest
-  md element along it, siblings have a direct parent in common; the "minimum-node DAG" holds each category above the file
-  once, the root first. The folder is written again whenever what its
+  `children:` header on 2026-12-22); and a `CLAUDE.md` guide. **How that document is read**:
+  "in an app" is a path through no category; a parent or child is the nearest md element along it, siblings have a direct
+  parent in common. "In a category DAG" is the one the app makes (`MdCategoryDag`, user 2026-12-22): each file in one node,
+  its categories being that node's and those of every node above it (a category the user put under another brings that one
+  too), a category on as many nodes as it takes, as few nodes as possible up to a counted amount of work; siblings are
+  the files of the same node or of nodes with a common parent, children and parents those of the nodes directly below and
+  above. Where as few nodes do, the category of more files is higher, then the first by title, so every device
+  makes the same one. The folder is written again whenever what its
   files say may have changed (App.kt, conflated, off the frame thread), and **what is changed there outside the app is
   read back on the system's event** (a `WatchService`, as the Claude Code logs; no timer): a file edited is its md
   element's new text, the lists ignored (`MdDomain.bodyOf`); a new `.md` file a new md element; a file deleted deletes
