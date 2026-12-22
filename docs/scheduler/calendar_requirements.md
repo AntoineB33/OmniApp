@@ -45,3 +45,6 @@ A block placed below another in the z axis doesn't modify the color of the one a
 
 # User actions on devices
 User actions on devices of the account are shown as little horizontal lines on the left border of the calendar column inside of it.
+
+# Lock calendar window
+Pressing space when the window with a tab that has the calendar is in focus and no input field can intercept it, locks the calendar view to the "now line".
