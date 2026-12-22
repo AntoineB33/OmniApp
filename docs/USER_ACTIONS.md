@@ -128,7 +128,7 @@ Open **Calendar**. The planner has already filled the week; nothing is pressed.
 | Chrono | Search → *chrono* → New → **Run** | How long the tax form takes |
 | Quota | Search → *quota* → New: amount, loop, restarts, resilience; read the target progression | 100 km of running per month |
 | Workplace setup | Search → *workplace setup*: which windows to arrange → **Apply** | "Coding" layout on the laptop |
-| Life context | **Life context** button: one md element about her situation | "Moving to Valencia in March" |
+| Life context | **Life context** button: her md elements, laid out by category | "Moving to Valencia in March", under *Home* |
 
 ## 9. Windows and the menu
 

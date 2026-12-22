@@ -220,6 +220,9 @@ private fun SettingControl(
         // User rule 2026-11-27: the rows laid out as a tree to navigate ([SearchDomain.Config.navigationTree]).
         SearchDomain.Setting.NavigationTree ->
             CompactSwitch(checked = config.navigationTree, onCheckedChange = { onChange(config.copy(navigationTree = it)) })
+        // User 2026-12-22: the rows laid out by their categories ([SearchDomain.Config.categoryTree]).
+        SearchDomain.Setting.CategoryTree ->
+            CompactSwitch(checked = config.categoryTree, onCheckedChange = { onChange(config.copy(categoryTree = it)) })
         // User rule 2026-11-12: a button on every element of the list to drop it.
         SearchDomain.Setting.BarInEditMode ->
             CompactSwitch(checked = config.barInEditMode, onCheckedChange = { onChange(config.copy(barInEditMode = it)) })

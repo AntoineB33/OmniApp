@@ -5,6 +5,9 @@ package org.example.project.scheduler.domain
  * files, assembled so that the number of nodes is a small as possible (without using significant CPU). An md file can appear
  * only once."*
  *
+ * The same DAG lays out any elements by their categories ([SearchDomain.categoryTreeOf], user 2026-12-22); "file" below is
+ * one of them.
+ *
  * A file stands in one node, and **its categories are that node's and those of every node above it**, no other. So a
  * category may be on several nodes ("Sport" under "Health" and under "Work"), and files of the same categories share one.
  *
@@ -16,7 +19,7 @@ package org.example.project.scheduler.domain
  *
  * Where several are as small, the category more files have is the higher one, then the first by title.
  */
-object MdCategoryDag {
+object CategoryDag {
     /** Elementary steps of the exact search, past which each choice left is the greedy one. */
     private const val WORK = 100_000
 

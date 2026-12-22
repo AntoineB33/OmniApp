@@ -3263,7 +3263,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     pressed.copy(config = config.copy(added = listOf(made)).encode())
                 } else if (!pressed.global || lateralWindowOf(pressed.windowId) != FloatingWindow.Search) pressed
                 else pressed.copy(config = CustomMenuButtons.globalSearchConfig(pressed, page.searchPage))
-            // User rule 2026-11-20: the Life context md element its button shows is made at the press that finds it missing.
+            // User rule 2026-11-20: a button on the Life context md element alone (the default one until 2026-12-22) makes it where missing.
             if (SearchDomain.soleMdOf(SearchDomain.Config.decode(button.config)) == org.example.project.scheduler.domain.MdDomain.LIFE_CONTEXT_ID) {
                 org.example.project.scheduler.domain.MdDomain.withLifeContext(vm.state.value.mdElements)?.let { vm.dispatch(SchedulerIntent.SetMdElements(it)) }
             }

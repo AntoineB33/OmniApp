@@ -21,7 +21,7 @@ data class MdElement(
 
 object MdDomain {
     /**
-     * User rule 2026-11-20: the md element the scheduler's menu shows alone by default, *"one called life context"*. A fixed
+     * User rule 2026-11-20: the md element the scheduler's menu showed alone until 2026-12-22, *"one called life context"*. A fixed
      * id, so two devices that make it make the same row; made at the first press of its button ([withLifeContext]).
      */
     const val LIFE_CONTEXT_ID: String = "md-life-context"
@@ -415,7 +415,7 @@ object MdDomain {
      *  - **"in an app"** (user 2026-12-22: *"the relations the user can make (add an md file as a child to another)"*): **a
      *    child** is the nearest md element down such a path (every element between them is no md element), a parent the nearest
      *    one up, **siblings** have a direct parent in common. A category is no step of it;
-     *  - **"in a category DAG"**: [MdCategoryDag], the one the app makes. Siblings are the files of the same node or of nodes
+     *  - **"in a category DAG"**: [CategoryDag], the one the app makes. Siblings are the files of the same node or of nodes
      *    with a parent in common; children and parents those of the nodes directly below and above. A category the user put
      *    under another brings the files under it into that one too.
      *
@@ -457,15 +457,9 @@ object MdDomain {
             for (to in links(md.text).mapNotNull(resolver::idOf).distinct()) linkedFrom.getOrPut(to, ::ArrayList).add(md.id)
         }
 
-        // (a category the account no longer holds is none)
         val titles = state.categories.associate { ElementTree.categoryKey(it.id) to it.title }
-        val carried = state.mdElements.associate { md ->
-            val all = LinkedHashSet<String>()
-            val from = arrayListOf(keyOf(md.id))
-            while (from.isNotEmpty()) for (p in index[from.removeAt(from.size - 1)].orEmpty()) if (p in titles && all.add(p)) from += p
-            md.id to all
-        }
-        val nodes = MdCategoryDag.of(carried, titles)
+        val categoriesOf = ElementTree.categoriesAbove(state)
+        val nodes = CategoryDag.of(state.mdElements.associate { it.id to categoriesOf(keyOf(it.id)) }, titles)
         val nodeOf = HashMap<String, Int>()
         val nodesBelow = Array(nodes.size) { ArrayList<Int>() }
         for ((i, node) in nodes.withIndex()) {

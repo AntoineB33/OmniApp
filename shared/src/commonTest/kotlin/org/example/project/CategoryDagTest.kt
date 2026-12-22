@@ -5,12 +5,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.TimeSource
-import org.example.project.scheduler.domain.MdCategoryDag
+import org.example.project.scheduler.domain.CategoryDag
 
 /** `docs/general/md files.md`: the DAG of categories, as few nodes as possible, each md file in it once. */
-class MdCategoryDagTest {
-    private fun dag(files: Map<String, Set<String>>): List<MdCategoryDag.Node> {
-        val nodes = MdCategoryDag.of(files, files.values.flatten().associateWith { it })
+class CategoryDagTest {
+    private fun dag(files: Map<String, Set<String>>): List<CategoryDag.Node> {
+        val nodes = CategoryDag.of(files, files.values.flatten().associateWith { it })
         // Whatever the files: each once, its categories those of its node and of all above it, parents before children.
         assertEquals(files.filterValues { it.isNotEmpty() }.keys.sorted(), nodes.flatMap { it.files }.sorted())
         val above = ArrayList<Set<String>>()
@@ -25,7 +25,7 @@ class MdCategoryDagTest {
         return nodes
     }
 
-    private fun show(nodes: List<MdCategoryDag.Node>) = nodes.map { n -> n.path.joinToString(">") + n.files }.toSet()
+    private fun show(nodes: List<CategoryDag.Node>) = nodes.map { n -> n.path.joinToString(">") + n.files }.toSet()
 
     @Test
     fun a_category_is_on_several_nodes_and_a_node_under_several() {
@@ -69,11 +69,11 @@ class MdCategoryDagTest {
             val pairs = files.filterValues { it.size == 2 || most > 2 }
             dag(pairs)
             val start = TimeSource.Monotonic.markNow()
-            val nodes = MdCategoryDag.of(pairs, emptyMap())
+            val nodes = CategoryDag.of(pairs, emptyMap())
             val took = start.elapsedNow().inWholeMilliseconds
             println("md category DAG: ${pairs.size} files, $categories categories, up to $most each: ${nodes.size} nodes in $took ms")
             assertTrue(took < 1500, "$took ms")
-            assertEquals(show(nodes), show(MdCategoryDag.of(pairs.mapValues { it.value.reversed().toSet() }, emptyMap())))
+            assertEquals(show(nodes), show(CategoryDag.of(pairs.mapValues { it.value.reversed().toSet() }, emptyMap())))
         }
     }
 }

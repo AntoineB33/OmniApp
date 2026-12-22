@@ -412,6 +412,8 @@ object CustomMenuButtons {
         val newTaskTokenSeeded: Boolean = false,
         /** Whether a list of the scheduler's menu was already given the pop-ups' switch ([POPUPS_SWITCH]), ONCE (2026-12-22). */
         val popupsSwitchSeeded: Boolean = false,
+        /** Whether a list's Life context button, opening one md element until 2026-12-22, was already turned to the categories, ONCE. */
+        val lifeContextByCategory: Boolean = false,
     )
 
     /**
@@ -435,8 +437,8 @@ object CustomMenuButtons {
 
     /**
      * User rule 2026-11-20: *"By default, in 'Task Scheduler', add two buttons in the left-side menu: one that opens a search
-     * window showing all the history units"* ([HISTORY_SEARCH]), *"one that opens a search window showing one single md file"*
-     * — the one called Life context ([LIFE_CONTEXT_SEARCH], made at the button's first press: `App`'s onMenuButtonClicked).
+     * window showing all the history units"* ([HISTORY_SEARCH]), and Life context ([LIFE_CONTEXT_SEARCH]) — *"one single md
+     * file"* until 2026-12-22, every md element by category since ([SearchDomain.lifeContextConfig]).
      */
     val HISTORY_SEARCH: CustomMenuButton by lazy {
         CustomMenuButton("d-history", "Search", "History units", config = SearchDomain.kindSearchConfig(SearchDomain.Kind.HistoryUnit).encode())
@@ -445,7 +447,7 @@ object CustomMenuButtons {
     val LIFE_CONTEXT_SEARCH: CustomMenuButton by lazy {
         CustomMenuButton(
             "d-life-context", "Search", "Life context",
-            config = SearchDomain.mdSearchConfig(org.example.project.scheduler.domain.MdDomain.LIFE_CONTEXT_ID).encode(),
+            config = SearchDomain.lifeContextConfig().encode(),
         )
     }
 
@@ -589,7 +591,7 @@ object CustomMenuButtons {
     private val json = Json { ignoreUnknownKeys = true }
 
     fun encode(buttons: List<CustomMenuButton>): String =
-        json.encodeToString(Stored.serializer(), Stored(buttons, seeded = true, globalSeeded = true, muteSeeded = true, claudeSoundsSeeded = true, soundsTogether = true, usageSeeded = true, onlineSeeded = true, serverSeeded = true, rootSeeded = true, historyMdSeeded = true, newTaskTokenSeeded = true, popupsSwitchSeeded = true))
+        json.encodeToString(Stored.serializer(), Stored(buttons, seeded = true, globalSeeded = true, muteSeeded = true, claudeSoundsSeeded = true, soundsTogether = true, usageSeeded = true, onlineSeeded = true, serverSeeded = true, rootSeeded = true, historyMdSeeded = true, newTaskTokenSeeded = true, popupsSwitchSeeded = true, lifeContextByCategory = true))
 
     /**
      * User rule 2026-10-18: **every page's menu once the menu of [page] became [list]** — its global items written to
@@ -764,8 +766,16 @@ object CustomMenuButtons {
         val newTaskToken = listOf(NEW_TASK, TOKEN_LIMITS_SEARCH).filter { it in defaults }
         val together6 = aboveCalendar(together5, if (stored.newTaskTokenSeeded) emptyList() else newTaskToken)
         // ...and, on the scheduler's page, the pop-ups' switch, ONCE, at the bottom (2026-12-22).
-        return if (stored.popupsSwitchSeeded || POPUPS_SWITCH !in defaults || together6.any { it.control == POPUPS_SWITCH.control }) together6
-        else together6 + POPUPS_SWITCH
+        val together7 =
+            if (stored.popupsSwitchSeeded || POPUPS_SWITCH !in defaults || together6.any { it.control == POPUPS_SWITCH.control }) together6
+            else together6 + POPUPS_SWITCH
+        // ...and the Life context button, still opening its one md element, opens what it does now, ONCE (2026-12-22); one
+        // the user made open something else is theirs.
+        return if (stored.lifeContextByCategory) together7 else together7.map { button ->
+            val old = button.id == LIFE_CONTEXT_SEARCH.id &&
+                SearchDomain.soleMdOf(SearchDomain.Config.decode(button.config)) == org.example.project.scheduler.domain.MdDomain.LIFE_CONTEXT_ID
+            if (old) button.copy(config = LIFE_CONTEXT_SEARCH.config) else button
+        }
     }
 
     /** [buttons] with those of [given] it lacks just above the calendar's button where it stands, else at the bottom. */

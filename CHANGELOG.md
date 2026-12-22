@@ -8,16 +8,29 @@ Newest first within each section.
 
 ---
 
+### "Tree by categories", and the Life context button opens it — 2026-12-22
+
+**The user:** *"Add the search configuration that for the tree system replaces parent-children with a minimum-node DAG, based on
+the categories associated with the elements. The default button "life context" … must now open a window with this search
+configuration."*
+- `Config.categoryTree` ("Tree by categories", in the ▾'s Display): the rows a Search window lists stand under their
+  categories, through the DAG of the entry below, and no row opens on its own children. `SearchDomain.categoryTreeOf`.
+- **Life context** lists every md element that way (`LIFE_CONTEXT`). It showed one md element, "Life context": that one is
+  kept, and is a row like the others. A menu stored before has its button turned once, if it still opened that element alone.
+- Persisted shape: one optional field on a stored configuration (`categoryTree`, absent = off), one flag on a stored menu.
+
+`CategoryTreeTest`, `HistoryAndLifeContextButtonsTest`, `ElementChildrenTest`. No deploy of Supabase; the client apps need a rebuild.
+
 ### The md files' category lists follow a DAG the app makes — 2026-12-22
 
 *md files.md*, revised by the user the same day: *"The app creates a DAG where each node is a category with a list of md files,
 assembled so that the number of nodes is a small as possible (without using significant CPU). An md file can appear only once."*
-- `MdCategoryDag` makes it from the files' categories alone: a file's are those of its node and of every node above, and a
+- `CategoryDag` makes it from the files' categories alone: a file's are those of its node and of every node above, and a
   category may be on several nodes. Exact up to a counted amount of work, greedy past it. The categories of a file and its
   siblings, children and parents by category are read off it; they followed the category links made by hand (entry below).
 - An md element above a category is no longer a parent by category of the files in it.
 
-`MdCategoryDagTest` (against every DAG over four categories), `MdLinkTest`. No deploy of Supabase; the client apps need a rebuild.
+`CategoryDagTest` (against every DAG over four categories), `MdLinkTest`. No deploy of Supabase; the client apps need a rebuild.
 
 ### The 20s break: "sleep" stands for one, and it no longer waits for the eyes; md files end with their lists — 2026-12-22
 

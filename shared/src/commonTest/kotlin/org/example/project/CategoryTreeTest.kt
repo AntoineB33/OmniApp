@@ -1,0 +1,128 @@
+package org.example.project
+
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import org.example.project.scheduler.domain.ElementLink
+import org.example.project.scheduler.domain.ElementTree
+import org.example.project.scheduler.domain.MdElement
+import org.example.project.scheduler.domain.SearchDomain
+import org.example.project.scheduler.model.Category
+import org.example.project.scheduler.model.CategoryId
+import org.example.project.scheduler.state.SchedulerState
+import org.example.project.ui.shownRowOrder
+
+/**
+ * User 2026-12-22: *"Add the search configuration that for the tree system replaces parent-children with a minimum-node DAG,
+ * based on the categories associated with the elements."* ([SearchDomain.Config.categoryTree]).
+ */
+class CategoryTreeTest {
+    private fun category(id: String) = ElementTree.categoryKey(CategoryId(id))
+
+    /** [of]: each element's categories (a category's key: the ones it is put in). */
+    private fun account(mds: Int, categories: List<String>, of: List<Pair<String, String>>) = SchedulerState.empty().copy(
+        mdElements = (1..mds).map { MdElement("md-$it", "# Note $it") },
+        categories = categories.map { Category(CategoryId(it), it) },
+        elementLinks = of.map { (child, parent) -> ElementLink(ElementTree.linkId(parent, child), parent, child) },
+    )
+
+    private fun rows(state: SchedulerState, vararg kinds: SearchDomain.Kind) =
+        SearchDomain.results(state, kinds.toSet(), "").filter { it.kind != SearchDomain.Kind.Creation }
+
+    /** Everything the tree draws when every row is open, a line each: its depth, its name, its detail for a category. */
+    private fun drawn(state: SchedulerState, tree: SearchDomain.NavigationTree): List<String> {
+        fun under(node: String, depth: Int): List<String> = tree.rowsOf.getValue(node).flatMap { row -> line(row, depth) + under(SearchDomain.nodeKeyOf(row), depth + 1) }
+        return tree.roots.flatMap { line(it, 0) + under(SearchDomain.nodeKeyOf(it), 1) }
+    }
+
+    private fun line(row: SearchDomain.Result, depth: Int) =
+        listOf("  ".repeat(depth) + row.name + if (row is SearchDomain.ItemResult && row.node != null) " (${row.detail})" else "")
+
+    @Test
+    fun the_rows_are_laid_out_by_category_and_not_by_parent() {
+        val (h, w, s) = listOf("Health", "Work", "Sport").map(::category)
+        val state = account(
+            6, listOf("Health", "Work", "Sport"),
+            listOf("Md/md-1" to h, "Md/md-2" to w, "Md/md-3" to h, "Md/md-3" to s, "Md/md-4" to w, "Md/md-4" to s, "Md/md-5" to h, "Md/md-5" to w) +
+                // A child of note 1 by hand: no row opens on it.
+                ("Md/md-6" to "Md/md-1"),
+        )
+        val tree = SearchDomain.categoryTreeOf(state, rows(state, SearchDomain.Kind.Md))
+        assertEquals(
+            """
+            Health (3)
+              Sport (1)
+                Note 3
+              Work (1)
+                Note 5
+              Note 1
+            Work (2)
+              Sport (1)
+                Note 4
+              Note 2
+            Note 6
+            """.trimIndent(),
+            drawn(state, tree).joinToString("\n"),
+        )
+        assertEquals(listOf("Health", "Work", "Note 6"), tree.roots.map { it.name })
+        assertEquals(emptyList(), tree.rowsOf["Md/md-1"], "its own child is not under it")
+        val sport = tree.rowsOf.values.flatten().filter { it.name == "Sport" }
+        assertEquals(2, sport.map(SearchDomain::nodeKeyOf).toSet().size, "one category, two places")
+        assertEquals(setOf(s), sport.map(SearchDomain::keyOf).toSet(), "each of them the category's own row")
+        // Typed into: every row flat, none opening on its children.
+        val flat = SearchDomain.categoryTreeOf(state, rows(state, SearchDomain.Kind.Md), flat = true)
+        assertEquals(6, flat.roots.size)
+        assertTrue(flat.rowsOf.values.all { it.isEmpty() })
+    }
+
+    /** Whatever the categories, put in each other in circles too: each element once in the DAG, in its categories, each row drawn under one key. */
+    @Test
+    fun every_element_stands_in_its_categories_and_no_two_rows_share_a_key() {
+        val r = Random(3)
+        repeat(400) { round ->
+            val names = (0..4).map { "c$it" }
+            val keys = names.map(::category)
+            val of = (1..7).flatMap { md -> keys.filter { r.nextInt(3) == 0 }.map { "Md/md-$md" to it } } +
+                keys.flatMap { c -> keys.filter { it != c && r.nextInt(7) == 0 }.map { c to it } }
+            val state = account(7, names, of)
+            for (kinds in listOf(arrayOf(SearchDomain.Kind.Md), arrayOf(SearchDomain.Kind.Category), arrayOf(SearchDomain.Kind.Md, SearchDomain.Kind.Category))) {
+                val listed = rows(state, *kinds)
+                val tree = SearchDomain.categoryTreeOf(state, listed)
+                val above = ElementTree.categoriesAbove(state)
+                val seen = HashSet<String>()
+                val places = HashMap<String, MutableSet<String>>()
+                val reached = HashMap<String, MutableSet<String>>()
+                val open = HashSet<String>()
+                fun walk(row: SearchDomain.Result, path: List<String>, holder: String) {
+                    val key = SearchDomain.keyOf(row)
+                    seen += key
+                    if ((row as? SearchDomain.ItemResult)?.node == null) {
+                        // (a node under several is reached by several ways: together they are its categories)
+                        reached.getOrPut(key, ::HashSet) += path
+                        places.getOrPut(key, ::HashSet) += holder
+                    }
+                    val node = SearchDomain.nodeKeyOf(row)
+                    tree.rowsOf.getValue(node).forEach { walk(it, path + key, node) }
+                }
+                tree.roots.forEach { walk(it, emptyList(), "") }
+                for ((key, categories) in reached) assertEquals(above(key) - key, categories.toSet(), "round $round $key")
+                assertEquals(emptySet(), listed.map(SearchDomain::keyOf).toSet() - seen, "round $round: a listed row is not drawn")
+                assertTrue(places.values.all { it.size == 1 }, "round $round: an element in two nodes")
+                assertEquals(tree.roots.size, tree.roots.map(SearchDomain::keyOf).toSet().size, "round $round")
+                // The rows as the window draws them, everything opened: no two under one key.
+                repeat(8) { shownRowOrder(state, tree.roots, open, typeRows = tree.rowsOf).forEach { shown -> open += shown.child?.rowKey ?: ("result/" + SearchDomain.keyOf(tree.roots[shown.index])) } }
+                val drawn = shownRowOrder(state, tree.roots, open, typeRows = tree.rowsOf).mapNotNull { it.child?.rowKey }
+                assertEquals(drawn.size, drawn.toSet().size, "round $round")
+            }
+        }
+    }
+
+    @Test
+    fun the_configuration_is_kept_and_off_where_nothing_was_stored() {
+        assertTrue(SearchDomain.Config.decode(SearchDomain.Config(categoryTree = true).encode())!!.categoryTree)
+        assertFalse(SearchDomain.Config.decode("""{"kinds":["Md"]}""")!!.categoryTree)
+        assertFalse(SearchDomain.Config().categoryTree)
+    }
+}

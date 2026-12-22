@@ -2,7 +2,6 @@ package org.example.project
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.example.project.scheduler.domain.MdDomain
 import org.example.project.scheduler.domain.MdElement
@@ -48,16 +47,28 @@ class HistoryAndLifeContextButtonsTest {
         assertTrue(config.query.isEmpty())
     }
 
+    /** User 2026-12-22: *"The default button 'life context' … must now open a window with this search configuration."* */
     @Test
-    fun the_life_context_button_shows_that_md_element_alone_made_at_first_press() {
-        val config = SearchDomain.Config.decode(CustomMenuButtons.LIFE_CONTEXT_SEARCH.config)
-        assertEquals(MdDomain.LIFE_CONTEXT_ID, SearchDomain.soleMdOf(config))
-        val other = MdElement("md-1", "# Other")
-        val made = MdDomain.withLifeContext(listOf(other))!!
-        assertEquals("Life context", MdDomain.title(made.last()))
-        assertNull(MdDomain.withLifeContext(made.map { it.copy(text = "# Renamed") }), "there already, whatever its text")
-        val state = SchedulerState.empty().copy(mdElements = made)
-        val rows = SearchDomain.results(state, config!!.kinds, "", filters = config.filters)
-        assertEquals(listOf("Md/" + MdDomain.LIFE_CONTEXT_ID), rows.map(SearchDomain::keyOf))
+    fun the_life_context_button_lists_every_md_element_by_category() {
+        val config = SearchDomain.Config.decode(CustomMenuButtons.LIFE_CONTEXT_SEARCH.config)!!
+        assertTrue(config.categoryTree)
+        assertTrue(SearchDomain.Setting.CategoryTree in SearchDomain.activeSettings(config))
+        val state = SchedulerState.empty().copy(mdElements = listOf(MdElement("md-1", "# One"), MdElement("md-2", "# Two")))
+        val rows = SearchDomain.results(state, config.kinds, "", filters = config.filters)
+        assertTrue(rows.map(SearchDomain::keyOf).containsAll(listOf("Md/md-1", "Md/md-2")))
+    }
+
+    @Test
+    fun a_stored_life_context_button_is_turned_to_the_categories_once() {
+        fun older(config: String) =
+            CustomMenuButtons.encode(CustomMenuButtons.DEFAULTS.map { if (it.id == CustomMenuButtons.LIFE_CONTEXT_SEARCH.id) it.copy(config = config) else it })
+        fun read(stored: String) = CustomMenuButtons.decode(stored).single { it.id == CustomMenuButtons.LIFE_CONTEXT_SEARCH.id }.config
+        val single = SearchDomain.mdSearchConfig(MdDomain.LIFE_CONTEXT_ID).encode()
+        val flag = ",\"lifeContextByCategory\":true"
+        assertTrue(flag in older(single))
+        assertEquals(CustomMenuButtons.LIFE_CONTEXT_SEARCH.config, read(older(single).replace(flag, "")))
+        assertEquals(single, read(older(single)), "given once: the user's own afterwards")
+        val own = SearchDomain.kindSearchConfig(SearchDomain.Kind.Alarm).encode()
+        assertEquals(own, read(older(own).replace(flag, "")), "the user's own is theirs")
     }
 }

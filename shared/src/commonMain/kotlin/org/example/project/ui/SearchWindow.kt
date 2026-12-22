@@ -998,12 +998,27 @@ fun SearchWindow(
     }
     // User rule 2026-12-01: a list of elements laid out as a tree to navigate while no bar holds text - the task trees,
     // then a node per type ([SearchDomain.navigationTreeOf]). Typed into, every row flat: a name typed finds its row.
-    val navigation: SearchDomain.NavigationTree? =
-        remember(listed, config.navigationTree, query, config.extraQueries, arranging) {
-            val layable = config.navigationTree && query.isBlank() && config.extraQueries.all { it.isBlank() } && !arranging &&
-                treeList == null && options == null && actionRows == null && addedList == null && picker == null && menuList == null
-            if (layable) SearchDomain.navigationTreeOf(state, listed) else null
+    // User 2026-12-22, "Tree by categories": laid out by the categories of the elements listed, in place of their children.
+    val layable = !arranging && treeList == null && options == null && actionRows == null && addedList == null && picker == null && menuList == null
+    val categoriesCarried =
+        if (!config.categoryTree || !layable) null
+        else remember(listed, state.tasks, state.panels, state.elementLinks, state.categories) {
+            val of = ElementTree.categoriesAbove(state)
+            state.categories.map { it.id to it.title } to listed.map { of(resultKey(it)) }
         }
+    val navigation: SearchDomain.NavigationTree? =
+        remember(listed, config.navigationTree, config.categoryTree, query, config.extraQueries, arranging, categoriesCarried) {
+            val typed = query.isNotBlank() || config.extraQueries.any { it.isNotBlank() }
+            when {
+                !layable -> null
+                config.categoryTree -> SearchDomain.categoryTreeOf(state, listed, flat = typed)
+                config.navigationTree && !typed -> SearchDomain.navigationTreeOf(state, listed)
+                else -> null
+            }
+        }
+    // Laid out by categories, no row opens on its own children ([SearchDomain.categoryTreeOf]).
+    val byCategory = config.categoryTree && navigation != null
+    val taskTreesShown = config.showExpandedChildren && !byCategory
     val typeRows = navigation?.rowsOf.orEmpty()
     val results: List<SearchDomain.Result> =
         navigation?.roots ?: (pinnedResults + if (arranging) remember(listed, config.arranged) { SearchDomain.arrangedResults(listed, config.arranged) } else listed)
@@ -1216,7 +1231,7 @@ fun SearchWindow(
     }
     /** Whether [row] is a task row showing its sub-tree under it ([SearchTaskRow]'s own test). */
     fun subtreeShown(row: SearchDomain.TaskResult): Boolean =
-        picker == null && row.taskId in expandedTasks &&
+        picker == null && taskTreesShown && row.taskId in expandedTasks &&
             state.tasks[row.taskId]?.childListId?.let { state.lists[it]?.cellIds?.isNotEmpty() } == true
     // The walks into the trees an open row's CONTENT draws (the actions section's "Children"), by the row's key.
     val contentWalks = remember { HashMap<String, RowContentWalk>() }
@@ -2078,7 +2093,7 @@ fun SearchWindow(
                     // pins a deeper one. ONE row (anomaly 2026-11-19: "Calendar: Calendar" and "Calendar" were stacked —
                     // a chain of every open row above, a second rule beside the tree's): the direct parent of what shows
                     // right below the band — an action's group over its actions, an open row over its own content.
-                    val pinned by remember(listState, bandPx, results, actionRows, visibleExpandedElements, config.showExpandedChildren) {
+                    val pinned by remember(listState, bandPx, results, actionRows, visibleExpandedElements, taskTreesShown) {
                         derivedStateOf {
                             val info = listState.layoutInfo
                             listOfNotNull(pinnedListRow(
@@ -2092,7 +2107,7 @@ fun SearchWindow(
                                 // controls are a row one level under it ([SearchDomain.SubRow.body]), pinned by depth.
                                 holdsRows = { i ->
                                     when (val row = results.getOrNull(i)) {
-                                        is SearchDomain.TaskResult -> config.showExpandedChildren && row.taskId in expandedTasks && row.taskId != resultNestedPin
+                                        is SearchDomain.TaskResult -> taskTreesShown && row.taskId in expandedTasks && row.taskId != resultNestedPin
                                         is SearchDomain.ItemResult ->
                                             // An element opened by its arrow, its children under it (anomaly 2026-11-16, the same rule).
                                             actionRows == null && RESULT_SURFACE + resultKey(row) in visibleExpandedElements
@@ -2132,6 +2147,7 @@ fun SearchWindow(
                             editDraft = editDraft,
                             expanded = result.taskId in expandedTasks,
                             showExpandedChildren = config.showExpandedChildren,
+                            opens = !byCategory,
                             priorities = priorities,
                             taskColor = taskColors[result.taskId],
                             minTimeEditing = !headOnly && minTimeEditTaskId == result.taskId,
@@ -2530,6 +2546,7 @@ fun SearchWindow(
                                         categories = elementCategories[resultKey(result)].orEmpty(),
                                         expanded = elementKey in expandedElements,
                                         onToggleExpand = { toggleElement(elementKey) },
+                                        showArrow = typeRows[SearchDomain.nodeKeyOf(result)]?.isEmpty() != true,
                                         query = query,
                                         selected = rowSelected(index),
                                         inSelection = rowInSelection(index),
@@ -2604,7 +2621,7 @@ fun SearchWindow(
                                     )
                                     if (elementKey in visibleExpandedElements) {
                                         ElementChildren(
-                                            resultKey(result), RESULT_SURFACE, 1, setOf(resultKey(result)), state, windows, schedulerRuns, claudeLogs,
+                                            SearchDomain.nodeKeyOf(result), RESULT_SURFACE, 1, setOf(resultKey(result)), state, windows, schedulerRuns, claudeLogs,
                                             expandedElements, toggleElement, openers, onIntent, resultKindWidth, childSelection, typeRows,
                                         )
                                     }
@@ -4746,6 +4763,8 @@ private fun SearchTaskRow(
     editDraft: String,
     expanded: Boolean,
     showExpandedChildren: Boolean,
+    /** False: the row opens on nothing and wears no arrow ([SearchDomain.Config.categoryTree]). */
+    opens: Boolean = true,
     priorities: Map<TaskId, Double>,
     taskColor: Color?,
     minTimeEditing: Boolean,
@@ -4804,7 +4823,7 @@ private fun SearchTaskRow(
     val readOnlySubtree = remember(taskId, state.cells, state.lists, state.tasks) { !SchedulerDomain.hasLiveSubtree(state, taskId) }
     val childListId = live?.childListId
     val refusalHolder = remember(taskId) { RefusalHolder(Any(), taskId.value) }
-    val hasChildren = !picking && childListId?.let { state.lists[it]?.cellIds?.isNotEmpty() } == true
+    val hasChildren = opens && !picking && childListId?.let { state.lists[it]?.cellIds?.isNotEmpty() } == true
     val menu = remember(taskId, result.shownPath, state.cells, state.lists, state.tasks) { actions(result.shownPath.takeIf { it.isNotEmpty() }) }
     // The title column is this row's own text, clamped like the tree's (a row has no sub-list to line up with).
     val textMeasurer = rememberTextMeasurer()
@@ -5745,7 +5764,8 @@ private fun ElementChildren(
     for (child in children) {
         val row = child.row ?: continue
         val key = child.key
-        androidx.compose.runtime.key(key) {
+        // (by its node: a category can stand twice under one other, "Tree by categories")
+        androidx.compose.runtime.key(child.node) {
             val rowKey = child.rowKey
             selection.elements[rowKey] = key
             val currentRow by rememberUpdatedState(row)
@@ -5768,6 +5788,7 @@ private fun ElementChildren(
                     categories = categories[key].orEmpty(),
                     expanded = rowKey in expanded,
                     onToggleExpand = { onToggle(rowKey) },
+                    showArrow = typeRows[child.node]?.isEmpty() != true,
                     query = "",
                     selected = rowKey in selection.selected && isMain,
                     inSelection = rowKey in selection.selected && !isMain,
@@ -5800,7 +5821,7 @@ private fun ElementChildren(
                 )
             }
             if (rowKey in expanded) {
-                ElementChildren(key, childSurface(rowKey), depth + 1, path + key, state, windows, schedulerRuns, claudeLogs, expanded, onToggle, openers, onIntent, kindWidth, selection, typeRows)
+                ElementChildren(child.node, childSurface(rowKey), depth + 1, path + key, state, windows, schedulerRuns, claudeLogs, expanded, onToggle, openers, onIntent, kindWidth, selection, typeRows)
             }
         }
     }
@@ -5943,7 +5964,13 @@ internal fun subtreeWindowKey(): String = LocalArrowOwner.current.orEmpty()
  * the BLANK row ending the list (user rule 2026-11-02), its [key] the element whose children it ends — selected and walked
  * as its siblings are (user rule 2026-11-25), as a task's sub-tree ends on its selectable placeholder.
  */
-internal class ElementChildRow(val rowKey: String, val key: String, val row: SearchDomain.Result?)
+internal class ElementChildRow(
+    val rowKey: String,
+    val key: String,
+    val row: SearchDomain.Result?,
+    /** What its own rows are found by ([SearchDomain.nodeKeyOf]). */
+    val node: String = key,
+)
 
 /** The row key of the blank row ending the children of [parent] drawn on [surface]. */
 internal fun blankChildRowKey(surface: String, parent: String): String = surface + parent + "/blank"
@@ -5967,7 +5994,9 @@ internal fun elementChildRows(
     typeRows: Map<String, List<SearchDomain.Result>> = emptyMap(),
 ): List<ElementChildRow> {
     typeRows[parent]?.let { rows ->
-        return rows.map { row -> resultKey(row).let { key -> ElementChildRow(surface + path.joinToString(">") + ">" + key, key, row) } }
+        return rows.map { row ->
+            SearchDomain.nodeKeyOf(row).let { node -> ElementChildRow(surface + path.joinToString(">") + ">" + node, resultKey(row), row, node) }
+        }
     }
     val keys = ElementTree.childrenOf(state, parent, claudeLogs).filterNot { it in path }
     if (keys.isEmpty()) return emptyList()
@@ -6002,12 +6031,12 @@ internal fun shownRowOrder(
     fun under(parent: String, surface: String, path: Set<String>, index: Int, parentChild: ElementChildRow?): List<ShownRow> =
         elementChildRows(state, parent, surface, path, windows, schedulerRuns, claudeLogs, typeRows).flatMap { child ->
             listOf(ShownRow(index, child, parentChild)) +
-                if (child.rowKey in expanded) under(child.key, childSurface(child.rowKey), path + child.key, index, child) else emptyList()
+                if (child.rowKey in expanded) under(child.node, childSurface(child.rowKey), path + child.key, index, child) else emptyList()
         } + if (parent in typeRows) emptyList() else listOf(ShownRow(index, ElementChildRow(blankChildRowKey(surface, parent), parent, null), parentChild))
     return results.flatMapIndexed { index, result ->
         val key = resultKey(result)
         val open = result is SearchDomain.ItemResult && RESULT_SURFACE + key in expanded
-        listOf(ShownRow(index)) + if (open) under(key, RESULT_SURFACE, setOf(key), index, null) else emptyList()
+        listOf(ShownRow(index)) + if (open) under(SearchDomain.nodeKeyOf(result), RESULT_SURFACE, setOf(key), index, null) else emptyList()
     }
 }
 

@@ -661,6 +661,7 @@ object SearchDomain {
                 filters = Filters(includedElements = setOf(taskKey(org.example.project.scheduler.model.WellKnownIds.ROOT_TASK))),
                 buttonFollowsExpansion = true,
             )),
+            c(LIFE_CONTEXT, "default of the Life context window", Config(kinds = setOf(Kind.Md), categoryTree = true)),
             c(MD_CONTEXT, "default of an md element's window", Config(kinds = emptySet())),
             c(ELEMENT_CONTEXT, "default of an element's own window", Config(actionsExpanded = true)),
             c(KIND_CONTEXT, "default of every element of a type", Config(actionsExpanded = true)),
@@ -825,6 +826,8 @@ object SearchDomain {
      */
     fun pinnedElementConfig(keys: List<String>, kinds: Set<Kind>, pinned: String?, pickedBlocks: Set<String> = emptySet()): Config =
         contextDefault(ELEMENT_CONTEXT).copy(kinds = kinds, added = keys, pinnedActionRow = pinned, pickedBlocks = pickedBlocks)
+    /** User 2026-12-22: the window of the scheduler's menu's "Life context" button ([lifeContextConfig]). */
+    const val LIFE_CONTEXT: String = "life-context"
     const val CONFIGURATION_TREE_CONTEXT: String = "configurations-tree"
     const val ADDED_LIST_CONTEXT: String = "added-list"
 
@@ -1029,6 +1032,12 @@ object SearchDomain {
      * ([Config.buttonFollowsExpansion]).
      */
     fun rootSearchConfig(): Config = contextDefault(ROOT_CONTEXT)
+
+    /**
+     * User 2026-12-22 (*"The default button 'life context' … must now open a window with this search configuration"*): every
+     * md element, by category ([Config.categoryTree]).
+     */
+    fun lifeContextConfig(): Config = contextDefault(LIFE_CONTEXT)
 
     /**
      * User rule 2026-11-20: the Search window of ONE md element ([MdDomain.LIFE_CONTEXT_ID] for the menu's default), listed
@@ -1561,6 +1570,13 @@ object SearchDomain {
          */
         val navigationTree: Boolean = false,
         /**
+         * User 2026-12-22 (*"Add the search configuration that for the tree system replaces parent-children with a minimum-node
+         * DAG, based on the categories associated with the elements"*, [Setting.CategoryTree]): **the rows laid out by their
+         * categories** ([categoryTreeOf]) — a category's row opens on the elements in it and the categories under it, and no
+         * row opens on its own children. Wins over [navigationTree]. On in the Life context window ([LIFE_CONTEXT]).
+         */
+        val categoryTree: Boolean = false,
+        /**
          * User rule 2026-11-12, a search configuration ([Setting.SearchSortsOnly]): **the section's search bar sorts,
          * and hides nothing** — the behaviour of 2026-10-11 ([sortedByActionSearch]: the groups never filtered, the
          * actions sorted inside them, the list back to its top). Off: it filters as a search does — an action listed
@@ -1863,6 +1879,7 @@ object SearchDomain {
                     actionsExpanded = actionsExpanded,
                     showExpandedChildren = showExpandedChildren,
                     navigationTree = navigationTree,
+                    categoryTree = categoryTree,
                     actionSearchSortsOnly = actionSearchSortsOnly,
                     menuCustomizing = menuCustomizing,
                     arranged = arranged,
@@ -2081,6 +2098,7 @@ object SearchDomain {
                     showExpandedChildren = stored.showExpandedChildren,
                     // Absent (stored before 2026-11-27): what the window's context gives ([CONFIGURATION_TREE_CONTEXT]: on).
                     navigationTree = stored.navigationTree ?: stored.context?.let { windowContextDefaults[it]?.navigationTree } ?: false,
+                    categoryTree = stored.categoryTree,
                     actionSearchSortsOnly = stored.actionSearchSortsOnly,
                     menuCustomizing = stored.menuCustomizing,
                     arranged = stored.arranged,
@@ -3403,6 +3421,8 @@ object SearchDomain {
         ShowExpandedChildren(null, "Show children of expanded rows"),
         /** User rule 2026-11-27: the rows laid out as a tree to navigate ([Config.navigationTree]). */
         NavigationTree(null, "Tree to navigate"),
+        /** User 2026-12-22: the rows laid out by their categories, in place of parents and children ([Config.categoryTree]). */
+        CategoryTree(null, "Tree by categories"),
         /** User rule 2026-11-12: the search bar sorts and hides nothing ([Config.actionSearchSortsOnly]). */
         SearchSortsOnly(null, "Search sorts, hides nothing"),
         /**
@@ -3549,7 +3569,7 @@ object SearchDomain {
         when {
             setting.sorts || setting == Setting.SearchSortsOnly -> SettingRole.Sort
             setting == Setting.GroupByAddedElements || setting == Setting.ExpandResults || setting == Setting.ShowExpandedChildren ||
-                setting == Setting.NavigationTree -> SettingRole.Children
+                setting == Setting.NavigationTree || setting == Setting.CategoryTree -> SettingRole.Children
             setting == Setting.DropButtons || setting == Setting.CompletionList || setting == Setting.MenuCustomizing ||
                 setting == Setting.ButtonFollowsExpansion || setting == Setting.RowLayout || setting == Setting.Separators || setting == Setting.Entries ||
                 setting == Setting.RightClickChecksAlone || setting == Setting.UserDragOnCalendarOption || setting == Setting.Size || setting == Setting.AddedListMode || setting == Setting.ClickAdds ||
@@ -3638,6 +3658,7 @@ object SearchDomain {
             Setting.ExpandResults.takeIf { config.actionsExpanded },
             Setting.ShowExpandedChildren.takeIf { config.showExpandedChildren },
             Setting.NavigationTree.takeIf { config.navigationTree },
+            Setting.CategoryTree.takeIf { config.categoryTree },
             Setting.SearchSortsOnly.takeIf { !config.actionSearchSortsOnly },
             Setting.MenuCustomizing.takeIf { config.menuCustomizing },
             Setting.DropButtons.takeIf { config.dropButtons },
@@ -4067,7 +4088,7 @@ object SearchDomain {
             node(
                 "display", "Display", "How the window and its rows are drawn, and what pressing them does.",
                 // Walked 2026-11-29 (*"customize the display of every row"*): what a row shows is display first, not "Tasks".
-                Setting.Size, Setting.RowLayout, Setting.RowText, Setting.PinnedRows, Setting.ExpandResults, Setting.ShowExpandedChildren, Setting.NavigationTree,
+                Setting.Size, Setting.RowLayout, Setting.RowText, Setting.PinnedRows, Setting.ExpandResults, Setting.ShowExpandedChildren, Setting.NavigationTree, Setting.CategoryTree,
                 Setting.GroupByAddedElements, Setting.PinWhen, Setting.BarInEditMode, Setting.CheckBoxes, Setting.Separators,
                 node(
                     "display/interaction", "Interaction & menus", "What a press, a right-click or a drag does on a row, and what a menu lists.",
@@ -4551,6 +4572,10 @@ object SearchDomain {
                 "The rows laid out as a tree to navigate: recent, on, default, by group and by type, no node holding more " +
                     "than $MAX_TREE_NODE_ROWS rows, then every row flat to find it by its name. In a list of elements: the task " +
                     "trees, then a node per type, while the bar is empty. Off: every row flat."
+            Setting.CategoryTree ->
+                "The rows laid out by their categories instead of by parents and children: a category opens on what is in it and " +
+                    "on the categories under it. Each element is there once, in all the categories above it, with as few category " +
+                    "rows as possible, so a category may stand at several places. While the bar holds text, every row flat."
             Setting.SearchSortsOnly -> "The actions section's bar sorts the actions and hides none."
             Setting.MenuCustomizing -> "A press selects a row and activates nothing; a held press drags the selected rows into the order kept."
             Setting.DropButtons -> "A button on every element to drop it from the list."
@@ -5012,6 +5037,8 @@ object SearchDomain {
         val showExpandedChildren: Boolean = true,
         /** New 2026-11-27: absent = its context's default ([Config.navigationTree]). */
         val navigationTree: Boolean? = null,
+        /** New 2026-12-22: absent = off ([Config.categoryTree]). */
+        val categoryTree: Boolean = false,
         val actionSearchSortsOnly: Boolean = true,
         val menuCustomizing: Boolean = false,
         /** New 2026-11-14: absent = no order dragged ([Config.arranged]). */
@@ -5623,7 +5650,12 @@ object SearchDomain {
         val id: String,
         override val name: String,
         val detail: String,
+        /** The node of a computed tree this row is ([nodeKeyOf]), where its element's key does not say it: a category at one of its places. */
+        val node: String? = null,
     ) : Result
+
+    /** What a [NavigationTree] knows [row] by: a category stands at several nodes, each holding other rows; any other row is its element. */
+    fun nodeKeyOf(row: Result): String = (row as? ItemResult)?.node ?: keyOf(row)
 
     /**
      * User rule 2026-11-04: **a row's detail as drawn**: a workplace setup still being applied says "running", as a timer
@@ -11091,7 +11123,8 @@ object SearchDomain {
 
     /**
      * User rule 2026-12-01: **a list of elements laid out as a tree to navigate** ([Config.navigationTree], while no bar
-     * holds text): what is at its root ([roots]) and what each type node holds ([rowsOf], by the node's key).
+     * holds text): what is at its root ([roots]) and what each type node holds ([rowsOf], by [nodeKeyOf]). A row [rowsOf] says
+     * nothing of has its element's own children.
      */
     data class NavigationTree(val roots: List<Result>, val rowsOf: Map<String, List<Result>>)
 
@@ -11157,6 +11190,54 @@ object SearchDomain {
             }
         }
         return NavigationTree(roots, rowsOf)
+    }
+
+    /**
+     * User 2026-12-22: **[rows] laid out by their categories** ([Config.categoryTree]), through the DAG the md files' lists are
+     * read off ([CategoryDag]): each element once, in the node whose categories — its own and those of every node above — are
+     * the element's ([ElementTree.categoriesAbove]). A node is its category's own row, under each node right above it, holding
+     * the categories under it, then its elements in the list's order. What has no category stays at the root, after the
+     * categories; a "New …" row comes first. A listed category that is a node is that node, not an element beside it.
+     *
+     * No other row opens on anything: parents and children are replaced. [flat] (a bar holds text): no category row either.
+     */
+    fun categoryTreeOf(state: SchedulerState, rows: List<Result>, flat: Boolean = false): NavigationTree {
+        val creations = rows.filter { it.kind == Kind.Creation }
+        var elements = rows.filter { it.kind != Kind.Creation }
+        val rowsOf = HashMap<String, List<Result>>()
+        elements.forEach { rowsOf[keyOf(it)] = emptyList() }
+        if (flat) return NavigationTree(rows, rowsOf)
+        val titles = state.categories.associate { ElementTree.categoryKey(it.id) to it.title }
+        val categoriesOf = ElementTree.categoriesAbove(state)
+        // (a category is not in itself, were two put in each other)
+        val carried = elements.associate { row -> keyOf(row).let { it to categoriesOf(it) - it } }
+        val used = carried.filterKeys { it !in titles }.values.flatMapTo(HashSet()) { it }
+        // Listed categories: the ones no other element is in are elements, the deepest saying which of the others are nodes.
+        val alone = elements.map(::keyOf).filter { it in titles }.sortedByDescending { carried.getValue(it).size }
+            .filterTo(HashSet()) { key -> (key !in used).also { if (it) used += carried.getValue(key) } }
+        elements = elements.filter { row -> keyOf(row).let { it !in titles || (it in alone && it !in used) } }
+        val byKey = elements.associateBy(::keyOf)
+        val nodes = CategoryDag.of(elements.associate { row -> keyOf(row).let { it to carried.getValue(it) } }, titles)
+        val under = Array(nodes.size) { ArrayList<Int>() }
+        nodes.forEachIndexed { i, node -> node.parents.forEach { under[it] += i } }
+        val held = arrayOfNulls<Set<String>>(nodes.size)
+        for (i in nodes.indices.reversed()) held[i] = under[i].flatMapTo(nodes[i].files.toHashSet()) { held[it]!! }
+        fun idOf(i: Int) = "CategoryNode/" + nodes[i].path.sorted().joinToString(",")
+        fun rowOf(i: Int, parent: Int?): Result {
+            val node = nodes[i]
+            val also = node.parents.filter { it != parent }.map { titles.getValue(nodes[it].category) }.distinct()
+            return ItemResult(
+                Kind.Category, node.category.substringAfter('/'), titles.getValue(node.category),
+                held[i]!!.size.toString() + if (also.isEmpty()) "" else also.joinToString(prefix = " · also in "), node = idOf(i),
+            )
+        }
+        fun byTitle(of: List<Int>) = of.sortedBy { titles.getValue(nodes[it].category).lowercase() }
+        val place = elements.withIndex().associate { keyOf(it.value) to it.index }
+        nodes.forEachIndexed { i, node ->
+            rowsOf[idOf(i)] = byTitle(under[i]).map { rowOf(it, i) } + node.files.sortedBy(place::getValue).map(byKey::getValue)
+        }
+        val roots = byTitle(nodes.indices.filter { nodes[it].parents.isEmpty() }).map { rowOf(it, null) }
+        return NavigationTree(creations + roots + elements.filter { carried.getValue(keyOf(it)).isEmpty() }, rowsOf)
     }
 
     /** The kinds of what can be on the calendar at an instant — what the calendar's "edit…" lists. */

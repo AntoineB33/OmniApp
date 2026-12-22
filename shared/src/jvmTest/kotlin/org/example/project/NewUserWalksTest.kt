@@ -56,6 +56,7 @@ class NewUserWalksTest {
         Walk("this window bigger when it opens", listOf("Display"), Setting.Size),
         Walk("the results opened on their children", listOf("Display"), Setting.ExpandResults),
         Walk("expanded result rows show their children", listOf("Display"), Setting.ShowExpandedChildren),
+        Walk("my notes by category instead of by parent", listOf("Display"), Setting.CategoryTree),
         // Tasks & targets
         Walk("the tasks I took out of every tree", listOf("Tasks & targets", "Tasks"), Setting.TaskInTree),
         Walk("the tasks the scheduler can place", listOf("Tasks & targets", "Tasks"), Setting.TaskSchedulable),

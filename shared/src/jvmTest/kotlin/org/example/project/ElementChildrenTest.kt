@@ -64,9 +64,10 @@ class ElementChildrenTest {
         /** What each pop-up a blank row showed comes from ([SearchDomain.Config.elementSource]). */
         popups: MutableList<String?> = ArrayList(),
         config: SearchDomain.Config = SearchDomain.Config(kinds = setOf(Kind.Chrono), query = "First"),
+        categories: List<org.example.project.scheduler.model.Category> = account.categories,
     ) =
         ImageComposeScene(1200, 620, density = Density(1f)) {
-            var state by remember { mutableStateOf(account.copy(elementLinks = links)) }
+            var state by remember { mutableStateOf(account.copy(elementLinks = links, categories = categories)) }
             var config by remember { mutableStateOf(config) }
             val menus = remember { org.example.project.ui.TransientMenuHost() }
             androidx.compose.runtime.CompositionLocalProvider(
@@ -133,6 +134,41 @@ class ElementChildrenTest {
 
         assertTrue(shownChild(showExpandedChildren = true))
         assertFalse(shownChild(showExpandedChildren = false))
+    }
+
+    /** User 2026-12-22, "Tree by categories": the category's row opens on its elements, and an element no more on its children. */
+    @Test
+    fun laid_out_by_category_the_rows_open_on_categories_and_not_on_children() {
+        val category = account.categories.firstOrNull()?.id ?: org.example.project.scheduler.model.CategoryId("c")
+        val key = ElementTree.categoryKey(category)
+        val links = listOf("Chrono/a" to "Chrono/b", key to "Chrono/a").map { (parent, child) -> ElementLink(ElementTree.linkId(parent, child), parent, child) }
+
+        fun texts(categoryTree: Boolean, open: Set<String>): List<String> {
+            val scene = onEdt {
+                scene(
+                    links, SearchSplits(expandedElements = open), {}, ArrayList(),
+                    config = SearchDomain.Config(kinds = setOf(Kind.Chrono), categoryTree = categoryTree),
+                    categories = listOf(org.example.project.scheduler.model.Category(category, "Sport")),
+                )
+            }
+            try {
+                repeat(8) { i -> onEdt { scene.render((i + 1) * 16_000_000L) } }
+                return onEdt {
+                    scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                        .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
+                }
+            } finally {
+                onEdt { scene.close() }
+            }
+        }
+
+        val byParent = texts(categoryTree = false, open = setOf("result/Chrono/a"))
+        assertEquals(2, byParent.count { it == "Second" }, "a row of the list, and First's child: $byParent")
+        val closed = texts(categoryTree = true, open = setOf("result/Chrono/a"))
+        assertEquals(1, closed.count { it == "Second" }, "in no category, at the root alone: $closed")
+        assertEquals(0, closed.count { it == "First" }, "inside its category, closed: $closed")
+        val opened = texts(categoryTree = true, open = setOf("result/$key"))
+        assertEquals(1, opened.count { it == "First" }, "$opened")
     }
 
     @Test

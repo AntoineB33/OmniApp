@@ -163,7 +163,7 @@ child of the other."* (`MdDomain`, `MdElementTest`).
   empty one left out (`MdDomain.withLists`, `relations`: derived, never stored nor synced; they replaced the `parents:` /
   `children:` header on 2026-12-22); and a `CLAUDE.md` guide. **How that document is read**:
   "in an app" is a path through no category; a parent or child is the nearest md element along it, siblings have a direct
-  parent in common. "In a category DAG" is the one the app makes (`MdCategoryDag`, user 2026-12-22): each file in one node,
+  parent in common. "In a category DAG" is the one the app makes (`CategoryDag`, user 2026-12-22): each file in one node,
   its categories being that node's and those of every node above it (a category the user put under another brings that one
   too), a category on as many nodes as it takes, as few nodes as possible up to a counted amount of work; siblings are
   the files of the same node or of nodes with a common parent, children and parents those of the nodes directly below and
@@ -2377,6 +2377,16 @@ suggestions before it was ever entered.
   (`elementChildRows`' `typeRows`, which `ElementChildren` and `shownRowOrder` both read). On in the calendar's "add…"
   (168 flat rows → 6 on a real account); not in the task tree's sub-trees, a picker, a drop-down, the actions section
   or the added list.
+- **"TREE BY CATEGORIES": THE ROWS LAID OUT BY CATEGORY INSTEAD OF BY PARENT** (user 2026-12-22: *"Add the search
+  configuration that for the tree system replaces parent-children with a minimum-node DAG, based on the categories
+  associated with the elements"*; `Config.categoryTree`, `Setting.CategoryTree`, `SearchDomain.categoryTreeOf`,
+  `CategoryTreeTest`). The rows the configuration keeps are laid out through the md files' own DAG (`CategoryDag`,
+  `ElementTree.categoriesAbove`): each element once in it, every category above it being one of its own. A node is its
+  category's own row, drawn under each node right above it ("also in …" names the others) with how many elements it holds;
+  what has no category stays at the root. **No other row opens on anything**, a task's sub-tree included, and wears no arrow.
+  Typed into, every row flat. It is a `NavigationTree` like "Tree to navigate", over which it wins, and is left out of the
+  same lists. A category stands at several nodes, so a node's rows are found by `nodeKeyOf`, never by the row's key. On in
+  the Life context button's window (every md element, `LIFE_CONTEXT`).
 - **THE ▾'S TREE IS A SEARCH CONFIGURATION, AND NO NODE OF IT IS LONG** (user rule 2026-11-27: *"set to on (and add if
   didn't exist) search configurations for some contexts, so that in some contexts the elements are organized in an
   intuitive tree structure … Make sure there are not lots of elements in one node"*; `Config.navigationTree`,

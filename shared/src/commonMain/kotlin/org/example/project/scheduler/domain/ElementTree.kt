@@ -336,6 +336,27 @@ object ElementTree {
     }
 
     /**
+     * **Every category an element is in**, by key: those it carries (a task, an interval, any element linked under one), and
+     * those the user put these under. One the account no longer holds is none. What a [CategoryDag] is made of.
+     */
+    fun categoriesAbove(state: SchedulerState): (String) -> Set<String> {
+        val held = state.categories.mapTo(HashSet()) { categoryKey(it.id) }
+        val direct = HashMap<String, MutableList<String>>()
+        fun add(child: String, parent: String) {
+            if (parent in held) direct.getOrPut(child, ::ArrayList).add(parent)
+        }
+        for (task in state.tasks.values) task.categoryIds.forEach { add(SearchDomain.taskKey(task.id), categoryKey(it)) }
+        for (panel in state.panels) panel.categoryIds.forEach { add(blockKey(panel.id), categoryKey(it)) }
+        for (link in state.elementLinks) add(link.child, link.parent)
+        return { key ->
+            val all = LinkedHashSet<String>()
+            val from = arrayListOf(key)
+            while (from.isNotEmpty()) direct[from.removeAt(from.size - 1)]?.forEach { if (all.add(it)) from += it }
+            all
+        }
+    }
+
+    /**
      * What the element selector of "Add a parent" lists: every element of the account, as key and name. The windows, the
      * history and the logs come and go on their own, so they are reached by the Search window's own lists instead.
      */
