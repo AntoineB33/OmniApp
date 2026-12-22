@@ -4801,6 +4801,7 @@ private fun SearchTaskRow(
     // global root, which has no place of its own and holds the whole tree ([SchedulerDomain.hasLiveSubtree]).
     val readOnlySubtree = remember(taskId, state.cells, state.lists, state.tasks) { !SchedulerDomain.hasLiveSubtree(state, taskId) }
     val childListId = live?.childListId
+    val refusalHolder = remember(taskId) { RefusalHolder(Any(), taskId.value) }
     val hasChildren = !picking && childListId?.let { state.lists[it]?.cellIds?.isNotEmpty() } == true
     val menu = remember(taskId, result.shownPath, state.cells, state.lists, state.tasks) { actions(result.shownPath.takeIf { it.isNotEmpty() }) }
     // The title column is this row's own text, clamped like the tree's (a row has no sub-list to line up with).
@@ -4841,6 +4842,8 @@ private fun SearchTaskRow(
         // wide as what they show ([LocalTightRowColumns]): the path has what they leave. The sub-tree under it is
         // the tree's, columns and all.
         androidx.compose.runtime.CompositionLocalProvider(LocalTightRowColumns provides true) {
+        // docs/general/window_row.md § user edit errors: red while it is P of a change made from the first level of its sub-tree.
+        ProblemFrame(if (headOnly) null else LocalEditRefusals.current?.problemOf(refusalHolder.rowId, refusalHolder.surface)) {
         TaskRow(
             minHeight = RESULT_ROW_HEIGHT,
             depth = 0,
@@ -4945,7 +4948,8 @@ private fun SearchTaskRow(
         )
         }
         }
-        if (expanded && showExpandedChildren && hasChildren && !headOnly) {
+        }
+        if (expanded && showExpandedChildren && hasChildren && !headOnly) androidx.compose.runtime.CompositionLocalProvider(LocalRefusalHolder provides refusalHolder) {
             SearchSubtree(
                 state = state,
                 listId = childListId,

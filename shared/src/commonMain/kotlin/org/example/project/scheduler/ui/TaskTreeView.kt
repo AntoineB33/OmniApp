@@ -92,6 +92,17 @@ import org.example.project.ui.LocalWindowFrameHost
 import org.example.project.ui.printableChar
 import org.example.project.ui.verticalScrollWithBar
 
+/** The row A a change is made from in a drawing of [state]: the one in Edit Mode, the one [intent] names, else the first selected. */
+private fun refusedRowOf(state: SchedulerState, intent: SchedulerIntent): CellId? = when (intent) {
+    is SchedulerIntent.AddSubTask -> intent.cellId
+    is SchedulerIntent.RemoveTaskPath -> intent.cellId
+    is SchedulerIntent.SetCellCategory -> intent.cellId
+    is SchedulerIntent.AddCellCategory -> intent.cellId
+    else -> state.editSession?.cellId
+        ?: SchedulerDomain.orderedActiveSelectionInList(state, state.selection)?.second?.firstOrNull()
+        ?: state.selection.main
+}
+
 /**
  * **The task tree.** Everything the tree *is* — the rows and their chrome, Edit Mode and its naming menus,
  * the selection and its keyboard, drag-move, the §13 contextual menu, Ctrl+C/X/V, the min-time field —
@@ -233,6 +244,7 @@ internal fun TaskTreeView(
     // over the very tree it was refused on, until its row is hidden ([org.example.project.ui.EditRefusals]).
     val refusals = org.example.project.ui.LocalEditRefusals.current
     val refusalSurface = remember { Any() }
+    val drawnOf = state
     @Suppress("NAME_SHADOWING")
     val state = refusals?.displayed(refusalSurface, state) ?: state
     if (refusals != null) DisposableEffect(refusals) { onDispose { refusals.surfaceGone(refusalSurface) } }
@@ -241,6 +253,27 @@ internal fun TaskTreeView(
     // argument on every state change, which reaches every row and makes all of them re-compose for a change
     // none of them draws.
     val currentState by rememberUpdatedState(state)
+    // Every change this drawing makes is made from its row A (docs/general/window_row.md § user edit errors): the row in Edit
+    // Mode, the one the intent names, else the one selected. A gesture that changes nothing takes no refusal down.
+    val refusalHolder by rememberUpdatedState(org.example.project.ui.LocalRefusalHolder.current)
+    val sendIntent by rememberUpdatedState(onIntent)
+    @Suppress("NAME_SHADOWING")
+    val onIntent: (SchedulerIntent) -> Unit = remember(refusals) {
+        send@{ intent ->
+            val drawn = currentState
+            val a = refusedRowOf(drawn, intent)
+            if (refusals == null || a == null) return@send sendIntent(intent)
+            refusals.from(
+                a.value, refusalSurface,
+                parentOf = { shown ->
+                    // Where the row stands in the change as made; taken away by it, where it stood.
+                    fun rowIn(s: SchedulerState) = SchedulerDomain.visibleRows(s).firstOrNull { it.occurrence.cellId == a }
+                    (rowIn(shown) ?: rowIn(drawn))?.parent?.cellId?.value
+                },
+                drawn = { currentState }, holder = refusalHolder, viewToo = true,
+            ) { sendIntent(intent) }
+        }
+    }
     val visibleOrder = SchedulerDomain.selectableVisibleOrder(state)
     // Every drawn row, in order, with the row it hangs under and its PATH — the one key naming a single row
     // (a mirrored sub-list repeats its rows' occurrences; see [SchedulerDomain.VisibleRow.path]).
@@ -317,6 +350,8 @@ internal fun TaskTreeView(
         LaunchedEffect(refusedFrom, visibleRows) {
             if (refusedFrom != null && visibleRows.none { it.occurrence.cellId.value == refusedFrom }) refusals.hidden(refusedFrom, refusalSurface)
         }
+        // What it changed changed since, from elsewhere (an undo, another device): it can be shown no more.
+        if (refusedFrom != null && refusals.stale(refusalSurface, drawnOf)) androidx.compose.runtime.SideEffect { refusals.surfaceGone(refusalSurface) }
     }
     val resolveRowAt: (Float) -> Pair<VisibleOccurrence, Boolean>? = resolve@{ windowY ->
         var last: Pair<VisibleOccurrence, Boolean>? = null
@@ -470,7 +505,7 @@ internal fun TaskTreeView(
         }
     }
 
-    CompositionLocalProvider(LocalTreeKeyboardOwned provides keyboardOwned) {
+    CompositionLocalProvider(LocalTreeKeyboardOwned provides keyboardOwned, org.example.project.ui.LocalRefusalSurface provides refusalSurface) {
     // The wheel scrolls the tree wherever the pointer is in its area, not only over a cell. The scrolling
     // column below is exactly as wide as its widest row (it must not stretch the rows), so the area beside
     // and below the cells is outside it; these two drive the SAME scroll states from the whole area. Over a
@@ -517,13 +552,7 @@ internal fun TaskTreeView(
     val onMoveDragEnd: () -> Unit = {
         val target = moveDropTarget
         if (moveDragActive && target != null) {
-            val drop = { onIntent(SchedulerIntent.MoveSelectedCells(targetCellId = target.cellId, insertBefore = target.insertBefore)) }
-            // A = the row dragged; P = the row it hangs under where the move is displayed ([org.example.project.ui.EditRefusals]).
-            val moved = SchedulerDomain.orderedActiveSelectionInList(currentState, currentState.selection)?.second?.firstOrNull()
-            if (refusals == null || moved == null) drop()
-            else refusals.from(moved.value, refusalSurface, parentOf = { shown ->
-                SchedulerDomain.visibleRows(shown).firstOrNull { it.occurrence.cellId == moved }?.parent?.cellId?.value
-            }, change = drop)
+            onIntent(SchedulerIntent.MoveSelectedCells(targetCellId = target.cellId, insertBefore = target.insertBefore))
         }
         moveDragActive = false
         moveDropTarget = null

@@ -2605,6 +2605,8 @@ object SchedulerReducer {
         moved = evaluatePostEditCleanup(moved)
         moved = ensureTrailingPlaceholder(moved, sourceListId)
         moved = ensureTrailingPlaceholder(moved, targetListId)
+        // docs/general/default behaviors.md: added to another sub-list, the unpinned children there share equally.
+        if (targetListId != sourceListId) moved = sharedOnArrival(moved, movingOrdered)
         val after = moved.captureTree()
         if (refusedCell != null) return moveRefusal(state, refusedCell, targetListId, moving, moved)
         if (before == after) return state
@@ -5348,14 +5350,22 @@ private fun pasteTreeAtCell(
     nodes: List<SchedulerDomain.CopiedNode>,
 ): SchedulerState {
     if (nodes.isEmpty()) return state
+    // docs/general/default behaviors.md: pasted beside tasks already there, the pasted ones are added to that sub-list and
+    // share with its unpinned children. Pasted into an empty sub-list, they are the copied table and keep its weights, as
+    // the rows under them do.
+    val beside = state.cells[targetCellId]?.let { state.lists[it.parentListId] }?.cellIds.orEmpty()
+        .any { it != targetCellId && SchedulerDomain.isPopulatedCell(state, it) }
+    val arrived = mutableListOf<CellId>()
+    if (SchedulerDomain.isTextuallyEmptyCell(state, targetCellId)) arrived += targetCellId
     var working = pasteNodeInto(state, targetCellId, nodes.first())
     var afterId = targetCellId
     for (node in nodes.drop(1)) {
         val (withCell, newId) = insertEmptyCellAfter(working, afterId)
         working = pasteNodeInto(withCell, newId, node)
         afterId = newId
+        arrived += newId
     }
-    return working
+    return if (beside && arrived.isNotEmpty()) sharedOnArrival(working, arrived) else working
 }
 
 /**
@@ -5424,7 +5434,8 @@ private fun pasteNodeInto(
     // A mirrored task keeps the title it has now — the clipboard's copy of it may be stale, and renaming a
     // task is not what pasting a mirror of it means.
     val title = if (identity == PasteIdentity.Mirror) live!!.title else node.title
-    working = applySetCellTitle(working, cellId, title, forceTaskId = taskId)
+    // The naming alone: whether it shares with the rows beside it is the whole paste's ([pasteTreeAtCell]).
+    working = applySetCellTitleNaming(working, cellId, title, forceTaskId = taskId)
     if (working.cells[cellId]?.taskId != taskId) return state
     // Links the task under its new parent (childTaskIds) and merges the occurrence — the same primitive the
     // "change task" menu and the default-subtree graft drive, rather than a second copy of those rules.
@@ -5722,7 +5733,9 @@ private fun assignTaskIdDelta(
         if (!SchedulerDomain.canAssignTaskId(state, cellId, taskId)) {
             state
         } else {
-            applyAssignTaskId(state, cellId, taskId)
+            // Into an empty row, it is added to that sub-list; over another task, it takes that row's place and share.
+            val arriving = SchedulerDomain.isTextuallyEmptyCell(state, cellId)
+            applyAssignTaskId(state, cellId, taskId).let { if (arriving) sharedOnArrival(it, listOf(cellId)) else it }
         }.captureTree()
     return TreeMutationDelta(before = before, after = after, label = "Assign task")
 }
@@ -5829,7 +5842,7 @@ private fun applyAddTaskPath(state: SchedulerState, taskId: TaskId, parentTaskId
     val placeholder = TaskPathsDomain.placeholderOf(working, listId) ?: return null
     if (!force && !SchedulerDomain.canAssignTaskId(working, placeholder, taskId)) return null
     working = applyAssignTaskId(working, placeholder, taskId)
-    return applySetCellTitle(working, placeholder, task.title, forceTaskId = taskId)
+    return sharedOnArrival(applySetCellTitle(working, placeholder, task.title, forceTaskId = taskId), listOf(placeholder))
 }
 
 /**
@@ -7288,9 +7301,10 @@ private fun applyDefaultSubtreeTemplate(
             }
         working =
             if (reuse != null) {
-                applySetCellTitle(applyAssignTaskId(working, target, reuse), target, title, forceTaskId = reuse)
+                applySetCellTitleNaming(applyAssignTaskId(working, target, reuse), target, title, forceTaskId = reuse)
             } else {
-                applySetCellTitle(working, target, title)
+                // The naming alone: the template's own weights, written below, are the table of these rows.
+                applySetCellTitleNaming(working, target, title)
             }
         // PRD §5: the row's own value in each of the sub-list's weight columns.
         working.cells[target]?.let { placed ->
@@ -7349,40 +7363,47 @@ private fun applySetCellTitle(
 ): SchedulerState {
     val arriving = title.isNotEmpty() && SchedulerDomain.isSelectableCell(state, cellId) && SchedulerDomain.isTextuallyEmptyCell(state, cellId)
     val named = applySetCellTitleNaming(state, cellId, title, forceTaskId, keepTask)
-    return if (arriving && named !== state) sharedOnArrival(named, cellId) else named
+    return if (arriving && named !== state) sharedOnArrival(named, listOf(cellId)) else named
 }
 
 /**
  * docs/general/default behaviors.md (user 2026-12-20): *"If this task T is then added in the sublist of another task P,
  * then all the task children of P that don't have a pinned priority relative to P share equivalently the rest of the
- * priority relative to P."* The task [cellId] has just arrived in its sub-list: every child of P keeps its share where it
- * is pinned relative to P (a relative-priority pin, a pinned weight of its row, or a weight given as a formula), and the
- * others, the arriving one included, take equal parts of what is left. Each row of the table then carries its share in
- * every column, so every column says the same and the cascade of the columns changes nothing.
+ * priority relative to P."* The tasks of [arrived] have just arrived in one sub-list, by whatever way (named there, a path
+ * added, assigned, moved from another list): every child of P keeps its share where it is pinned relative to P (a
+ * relative-priority pin, a pinned weight of its row, or a weight given as a formula), and the others, the arriving ones
+ * included, take equal parts of what is left — a weight the user gave without pinning it included (2026-12-22: it was
+ * kept until then, against the sentence). Each row of the table then carries its share in every column, so every column
+ * says the same and the cascade of the columns changes nothing; with nothing pinned, each carries 1.
  */
-private fun sharedOnArrival(state: SchedulerState, cellId: CellId): SchedulerState {
-    val cell = state.cells[cellId] ?: return state
-    val list = state.lists[cell.parentListId] ?: return state
+private fun sharedOnArrival(state: SchedulerState, arrived: Collection<CellId>): SchedulerState {
+    val listId = arrived.firstNotNullOfOrNull { state.cells[it]?.parentListId } ?: return state
+    val list = state.lists[listId] ?: return state
     val parent = SchedulerDomain.parentTaskIdOfList(state, list.id) ?: return state
     val members = list.cellIds.filter { SchedulerDomain.isPopulatedCell(state, it) }
-    if (members.size < 2) return state
+    if (members.size < 2 || arrived.none { it in members }) return state
     val weightPins = state.priorityWeightPins[list.id].orEmpty()
     fun pinned(id: CellId): Boolean {
-        if (id == cellId) return false
+        if (id in arrived) return false
         val c = state.cells[id] ?: return false
+        // Under the root of all trees, a task created as no one's child holds 0 ([createTaskDelta]): it keeps it.
+        if (list.id == state.rootListId && c.priorityWeights.isNotEmpty() && c.priorityWeights.all { it == 0.0 }) return true
         val task = c.taskId ?: return false
         return state.relativePriorityPins[RelativePriorityPinKey(task, parent)].orEmpty().isNotEmpty() ||
             weightPins.any { it.cellId == id } || c.weightFormula.isNotBlank()
     }
-    // The shares before the arrival: the table without the arriving row.
-    val before = state.copy(cells = state.cells + (cellId to cell.copy(taskId = null)))
+    // The shares before the arrival: the table without the arriving rows.
+    val before = state.copy(cells = state.cells + arrived.mapNotNull { id -> state.cells[id]?.let { id to it.copy(taskId = null) } })
     val held = members.filter(::pinned).associateWith { RelativePriorityDomain.cellShare(before, it) }
-    // With no pin, the arriving row takes the table's default row, which shares equally with the children left at it
-    // ("by default"): weights the user gave are theirs, never rewritten by an arrival.
-    if (held.isEmpty()) return state
     val free = members.filterNot { it in held }
     val rest = (1.0 - held.values.sum()).coerceAtLeast(0.0)
-    val each = rest / free.size
+    val nothingHeld = held.values.all { it == 0.0 }
+    // "By default": a sub-list whose default row the user edited says itself what a task arriving there weighs.
+    if (nothingHeld && SchedulerDomain.defaultWeightRow(list).withIndex().any { (i, w) -> w != SchedulerDomain.defaultWeightAt(i) }) return state
+    val each = if (nothingHeld) 1.0 else rest / free.size
+    // Equal already (the common case, every weight at its default): the table is left as it stands.
+    val freeRows = free.map { state.cells.getValue(it).priorityWeights }.distinct()
+    if (nothingHeld && freeRows.size == 1 && SchedulerDomain.cellPriorityWeight(state, free.first()) > 0.0) return state
     val columns = list.weightColumns.size.coerceAtLeast(1)
     val cells = state.cells.toMutableMap()
     for (id in members) {

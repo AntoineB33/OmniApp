@@ -426,13 +426,31 @@ private fun AddedActionList(
     // is shown and edited as level 1's, through the same actions — the account read with that level in level 1's fields,
     // and what they write turned into that level's ([org.example.project.scheduler.domain.DefaultLevels]). One funnel.
     val levels = remember(listedAdded) { org.example.project.scheduler.domain.DefaultLevels.levelsOf(listedAdded) }
-    val state = if (levels.isEmpty()) accountState else remember(accountState, levels) { org.example.project.scheduler.domain.DefaultLevels.stateAt(accountState, levels) }
+    // docs/general/window_row.md § user edit errors: a change made from a row of the section and refused is drawn as made, until
+    // that row is hidden ([EditRefusals]); every change is still worked out on the account ([held]).
+    val refusals = LocalEditRefusals.current
+    val refusalSurface = remember { Any() }
+    if (refusals != null) androidx.compose.runtime.DisposableEffect(refusals) { onDispose { refusals.surfaceGone(refusalSurface) } }
+    val held = if (levels.isEmpty()) accountState else remember(accountState, levels) { org.example.project.scheduler.domain.DefaultLevels.stateAt(accountState, levels) }
+    if (refusals?.stale(refusalSurface, held) == true) androidx.compose.runtime.SideEffect { refusals.surfaceGone(refusalSurface) }
+    val state = refusals?.displayed(refusalSurface, held) ?: held
     // Its rows keep their ids: a level's "New …" row reads the shifted fields as level 1's, and its own values by its key.
     val added = listedAdded
     val latestAccount by rememberUpdatedState(accountState)
-    val onIntent: (SchedulerIntent) -> Unit =
+    val sendIntent: (SchedulerIntent) -> Unit =
         if (levels.isEmpty()) accountIntent
         else remember(levels, accountIntent) { { i: SchedulerIntent -> accountIntent(org.example.project.scheduler.domain.DefaultLevels.atLevel(latestAccount, levels, i)) } }
+    // What a row [under] P changes, P being the row its controls stand under: an action's row, or a row an action lists.
+    // One the list does not show (what it draws is drawn by a row above it) leaves P to the nearest row above that it shows.
+    val rowsRef = remember { arrayOf<List<SearchDomain.ActionListRow>>(emptyList()) }
+    fun changeUnder(under: String, change: () -> Unit) {
+        var p = under
+        while (p.isNotEmpty() && rowsRef[0].none { it.id == p }) p = p.substringBeforeLast('/', "")
+        if (refusals == null || p.isEmpty()) change() else refusals.from("$under/body", refusalSurface, parentOf = { p }, change = change)
+    }
+    // Several intents of one command are ONE change: a refusal of the first stands, the rest made or not.
+    fun send(p: String, intents: List<SchedulerIntent>) { if (intents.isNotEmpty()) changeUnder(p) { intents.forEach(sendIntent) } }
+    val onIntent: (SchedulerIntent) -> Unit = sendIntent
     // User rule 2026-10-10: the groups from the widest reach to the narrowest — every element, each kind holding
     // several, then each element's own ([SearchDomain.actionGroups]). A group's actions act on ITS elements.
     // User rule 2026-11-12: the bar sorts and hides nothing ([SearchDomain.Config.actionSearchSortsOnly]), else filters.
@@ -479,8 +497,9 @@ private fun AddedActionList(
     fun red(rowId: String, problem: RowProblem) { problems[rowId] = problems[rowId].orEmpty() + problem }
     // Anomaly 2026-11-27: a "Contexts and states" row's menu creates a pair — no pair without contexts is listed.
     val rowMenus = HashMap<String, List<MenuAction>>()
-    val rawIntent = { members: List<SearchDomain.Result> ->
-        { intent: SchedulerIntent -> SearchDomain.addedIntents(state, members, SearchDomain.AddedCommand.Raw(intent), nowMillis()).forEach(onIntent) }
+    // A change made by a row under [p] ([changeUnder]).
+    val rawIntent = { p: String, members: List<SearchDomain.Result> ->
+        { intent: SchedulerIntent -> send(p, SearchDomain.addedIntents(held, members, SearchDomain.AddedCommand.Raw(intent), nowMillis())) }
     }
     // This section as its own rows' pairs see it ([ownHost], made from [editor] below): read by the editor as it draws.
     val ownHostRef = arrayOfNulls<ActionSectionHost>(1)
@@ -496,9 +515,7 @@ private fun AddedActionList(
             subContent()
         } else if (action != null) {
             // Every action goes through the app's own intents ([SearchDomain.addedIntents]), over its group's elements.
-            val run = { command: SearchDomain.AddedCommand ->
-                SearchDomain.addedIntents(state, members, command, nowMillis()).forEach(onIntent)
-            }
+            val run = { command: SearchDomain.AddedCommand -> send(rowId, SearchDomain.addedIntents(held, members, command, nowMillis())) }
             // User rule 2026-11-21: its fields' windows are called by this group's elements — another set, another caller,
             // whose windows open with no added element of this one's ([LocalFieldCaller]).
             // User 2026-12-10: a chrono's run holds a start and a reset button, each with its B in a pop-up ([RunButtonB]).
@@ -573,7 +590,7 @@ private fun AddedActionList(
         if (!row.open || row.id !in valueRows || row.id !in shownValues) continue
         androidx.compose.runtime.key(row.id) {
             val model = rememberContextPairs(ownHost, row, action, first = row.group.members.mapTo(HashSet(), SearchDomain::keyOf)) { writes ->
-                writes.forEach { w -> SearchDomain.addedIntents(state, w.to, w.command, nowMillis()).forEach(onIntent) }
+                send(row.id, writes.flatMap { w -> SearchDomain.addedIntents(held, w.to, w.command, nowMillis()) })
             }
             model.problem()?.let { red(row.id, it) }
             rowMenus[row.id] = listOf(MenuAction(SearchDomain.NEW_PAIR_MENU_LABEL, id = NEW_PAIR_MENU_ID) { model.setPairs(SearchDomain.withNewPair(model.pairs)) })
@@ -593,7 +610,7 @@ private fun AddedActionList(
                     if (outerHost == null || outerRow == null || outerAction == null) emptyList()
                     else androidx.compose.runtime.key(item.name) {
                         val model = rememberContextPairs(outerHost, outerRow, outerAction) { writes ->
-                            writes.forEach { w -> SearchDomain.addedIntents(state, w.to, w.command, nowMillis()).forEach(onIntent) }
+                            send(row.id, writes.flatMap { w -> SearchDomain.addedIntents(held, w.to, w.command, nowMillis()) })
                         }
                         model.problem()?.let { red(row.id, if (members.size > 1) it.copy(warning = item.name + ": " + it.warning) else it) }
                         rowMenus[row.id] = rowMenus[row.id].orEmpty() + MenuAction(
@@ -718,12 +735,12 @@ private fun AddedActionList(
                     }),
                 )
                 SearchDomain.AddedAction.ConfigurationContextStates ->
-                    configurationContextStateRows(state, members, rawIntent(members), handlers.onOpenSearch, handlers.claudeLogs())
+                    configurationContextStateRows(state, members, rawIntent(row.id, members), handlers.onOpenSearch, handlers.claudeLogs())
                 SearchDomain.AddedAction.ElementPresses -> elementPressRows(state, members, handlers.onOpenSearch, onIntent)
-                SearchDomain.AddedAction.OptionPresences -> optionPresenceRows(state, members, rawIntent(members), handlers.onOpenSearch)
+                SearchDomain.AddedAction.OptionPresences -> optionPresenceRows(state, members, rawIntent(row.id, members), handlers.onOpenSearch)
                 // User rule 2026-12-01 (*"when it can be rows it must be rows"*): the weight table of each sub-list, as rows.
                 SearchDomain.AddedAction.TaskPriorityWeights ->
-                    org.example.project.scheduler.ui.priorityWeightSubRows(state, SearchDomain.addedTaskIds(state, members), rawIntent(members))
+                    org.example.project.scheduler.ui.priorityWeightSubRows(state, SearchDomain.addedTaskIds(state, members)) { under -> rawIntent(if (under == null) row.id else row.id + "/sub/" + under, members) }
                 else -> emptyList()
             }
         }
@@ -748,8 +765,19 @@ private fun AddedActionList(
                 if (row.id in blocked) NoteText("Nothing is done while this row is red.")
                 else editor(row, actingMembers[row.id] ?: row.group.members, row.id)
             })) + subSpecs[row.id]?.let { subRowsOf(row, it, closedParts, subContents, subLeadings, subTrailings, subMenus) }.orEmpty() }
+            // docs/general/window_row.md § user edit errors: P of a refused change is red, whichever row of the list it is.
+            .let { listed ->
+                if (refusals == null || refusals.shown?.parentSurface !== refusalSurface) listed
+                else listed.map { row -> refusals.problemOf(row.id, refusalSurface)?.let { p -> row.copy(problem = RowProblem.of(listOfNotNull(row.problem, p))) } ?: row }
+            }
     }
     val rows = source.rows
+    rowsRef[0] = rows
+    // A, under P, is hidden once P is closed or gone.
+    val refusedUnder = refusals?.shown?.takeIf { it.surface === refusalSurface }
+    if (refusedUnder != null && rows.none { it.id == refusedUnder.parentP && it.open }) {
+        androidx.compose.runtime.SideEffect { refusals?.surfaceGone(refusalSurface) }
+    }
     // Anomaly 2026-11-27 (*"right-clicking … 'Contexts and states' doesn't show available deep copy"*): a row with rows under
     // it copies its sub-tree, closed rows included ([subRowsCopyText]). Then (*"Shouldn't the deep copy open a window to select
     // what kind of deep copy I want?"*): its "deep copy" shows the "Deep copy" group's rows first ([SubRowDeepCopy]).
@@ -933,7 +961,19 @@ private fun AddedActionList(
             actionRows = ActionSearchRows(
                 source = source,
                 onToggle = toggle,
-                content = { row -> subContents[row.id]?.invoke() },
+                content = { row ->
+                    // A control with a callback of its own (the rules' field, the calendar), and a drawing of the tree here,
+                    // are of this row too: P is the row its controls stand under.
+                    val p = remember(rows, row.id) {
+                        if (row.sub?.body == true) row.id.removeSuffix("/body")
+                        else rows.indexOfFirst { it.id == row.id }.let { i -> (i - 1 downTo 0).firstOrNull { rows[it].depth < row.depth } }?.let { rows[it].id } ?: row.id
+                    }
+                    val fromRow = remember(p, refusals) { { change: () -> Unit -> changeUnder(p, change) } }
+                    val holder = remember(p) { RefusalHolder(refusalSurface, p) }
+                    androidx.compose.runtime.CompositionLocalProvider(LocalChangeFromRow provides fromRow, LocalRefusalHolder provides holder, LocalHeldAccount provides held) {
+                        subContents[row.id]?.invoke()
+                    }
+                },
                 // User rule 2026-10-08: while the lateral menu is being customized, a right-click on an action offers "add in
                 // the left-side menu" — the action, with the elements it acts on here ([AddableAction]).
                 wrap = { row, draw ->
@@ -4338,6 +4378,8 @@ private fun TimeTotalForm(state: SchedulerState, elements: List<String>, nowMill
     val totals = remember(state.userRules) {
         state.userRules.lines().filter(TimeTotals::isTotalLine).mapNotNull { line -> TimeTotals.parse(line, tz).getOrNull()?.let { line to it } }
     }
+    // What is written is worked out on the account, never on a refused text shown as made.
+    val account = (LocalHeldAccount.current ?: state).userRules
     fun write(text: String) = run(SearchDomain.AddedCommand.Raw(SchedulerIntent.SetUserRules(text)))
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         for ((line, total) in totals.filter { (_, t) -> t.elements.any { it in elements } }) {
@@ -4348,7 +4390,7 @@ private fun TimeTotalForm(state: SchedulerState, elements: List<String>, nowMill
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f),
                 )
-                CrossButton { write(state.userRules.lines().filterNot { it == line }.joinToString("\n")) }
+                CrossButton { write(account.lines().filterNot { it == line }.joinToString("\n")) }
             }
         }
         val now = nowMillis()
@@ -4391,7 +4433,7 @@ private fun TimeTotalForm(state: SchedulerState, elements: List<String>, nowMill
         val ready = amountMillis != null && fromMillis != null && untilMillis != null && untilMillis > fromMillis
         FrameButton("Add", enabled = ready) {
             val line = TimeTotals.lineOf(amountMillis!!, elements, fromMillis!!, untilMillis!!, tz)
-            write(if (state.userRules.isBlank()) line else state.userRules.trimEnd() + "\n" + line)
+            write(if (account.isBlank()) line else account.trimEnd() + "\n" + line)
             amount = ""
             until = ""
         }
@@ -4415,9 +4457,12 @@ private fun GoalForm(state: SchedulerState, elements: List<String>, run: (Search
         NoteText("—")
         return
     }
-    val current = remember(state.userRules) { UserGoals.of(state) }
+    // Drawn: what [state] shows; written: worked out on the account ([LocalHeldAccount]).
+    val shownGoals = remember(state.userRules) { UserGoals.of(state) }
+    val account = LocalHeldAccount.current ?: state
+    val current = remember(account.userRules) { UserGoals.of(account) }
     fun write(goalsLine: String?) {
-        val others = state.userRules.lines().filterNot(UserGoals::isGoalsLine).joinToString("\n").trimEnd()
+        val others = account.userRules.lines().filterNot(UserGoals::isGoalsLine).joinToString("\n").trimEnd()
         val text = listOfNotNull(others.takeIf { it.isNotBlank() }, goalsLine).joinToString("\n")
         run(SearchDomain.AddedCommand.Raw(SchedulerIntent.SetUserRules(text)))
     }
@@ -4430,7 +4475,7 @@ private fun GoalForm(state: SchedulerState, elements: List<String>, run: (Search
         )
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (goal in current.goals.filter { g -> g.elements.any { it in elements } }) {
+        for (goal in shownGoals.goals.filter { g -> g.elements.any { it in elements } }) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     (if (goal.maximize) "more of " else "less of ") + goal.elements.joinToString(" or ") +

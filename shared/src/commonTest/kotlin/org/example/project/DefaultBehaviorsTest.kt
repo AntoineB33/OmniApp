@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.example.project.scheduler.domain.PresenceEvolutions
+import org.example.project.scheduler.domain.RelativePriorityDomain
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.TaskTreesAsTasks
 import org.example.project.scheduler.model.CellId
@@ -13,6 +14,7 @@ import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.model.WellKnownIds
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
+import org.example.project.scheduler.state.SchedulerSelection
 import org.example.project.scheduler.state.SchedulerState
 
 /** docs/general/default behaviors.md (user 2026-12-20), read on a new account. */
@@ -77,6 +79,50 @@ class DefaultBehaviorsTest {
         near(0.7, p[id(s, "A")], "A, pinned, keeps its share")
         near(0.15, p[id(s, "B")], "B shares the rest")
         near(0.15, p[id(s, "C")], "C shares the rest")
+    }
+
+    /** main / P / (A at three times B's weight, nothing pinned), and main / Q / X. */
+    private fun uneven(): SchedulerState {
+        var s = fresh()
+        val main = TaskTreesAsTasks.topTaskIds(s).single()
+        for (title in listOf("P", "Q")) s = r(s, SchedulerIntent.SetCellTitle(freeChildCell(s, main), title))
+        for (title in listOf("A", "B")) s = r(s, SchedulerIntent.SetCellTitle(freeChildCell(s, id(s, "P")), title))
+        s = r(s, SchedulerIntent.SetCellTitle(freeChildCell(s, id(s, "Q")), "X"))
+        s = r(s, SchedulerIntent.SetPriorityWeight(s.cells.values.first { it.taskId == id(s, "A") }.id, 0, 3.0))
+        near(0.75, relative(s, "A"), "A before")
+        return s.copy(expanded = s.cells.keys.toSet())
+    }
+
+    /** The share of [title] among the children of P. */
+    private fun relative(s: SchedulerState, title: String): Double {
+        val list = s.lists[s.tasks[id(s, "P")]!!.childListId!!]!!
+        return RelativePriorityDomain.cellShare(s, list.cellIds.first { s.cells[it]?.taskId == id(s, title) })
+    }
+
+    @Test
+    fun every_unpinned_child_shares_equally_once_a_task_arrives_by_any_way() {
+        val s = uneven()
+        val p = id(s, "P")
+        val x = id(s, "X")
+        val ways = listOf(
+            Triple("typed", r(s, SchedulerIntent.SetCellTitle(freeChildCell(s, p), "C")), "C"),
+            Triple("a path added", r(s, SchedulerIntent.AddTaskPath(x, p)), "X"),
+            Triple("assigned", r(s, SchedulerIntent.AssignTaskId(freeChildCell(s, p), x)), "X"),
+            Triple("moved", r(
+                s.copy(selection = s.cells.values.first { it.taskId == x }.id.let { SchedulerSelection(main = it, selected = setOf(it)) }),
+                SchedulerIntent.MoveSelectedCells(freeChildCell(s, p), insertBefore = true),
+            ), "X"),
+        )
+        for ((way, after, title) in ways) for (child in listOf("A", "B", title)) near(1.0 / 3, relative(after, child), "$way: $child")
+        val undone = r(ways.last().second, SchedulerIntent.Undo)
+        near(0.75, relative(undone, "A"), "the arrival undone gives the weights back")
+    }
+
+    @Test
+    fun a_task_created_alone_keeps_0_when_another_tree_arrives() {
+        var s = r(fresh(), SchedulerIntent.CreateTask("Alone"))
+        s = r(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds.last(), "Another"))
+        near(0.0, SchedulerDomain.absoluteTaskPriorities(s, T0)[id(s, "Alone")], "the task made alone")
     }
 
     @Test

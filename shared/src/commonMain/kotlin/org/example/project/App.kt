@@ -693,6 +693,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // Lateral-menu collapse: when true the whole menu (the page-nav dropdown and all) is not rendered — it
         // has slid fully off to the left; only the bookmark toggle remains, at the far-left edge, to pull it back.
         var menuCollapsed by remember { mutableStateOf(leftView.menuCollapsed) }
+        val leftMenuWidth = remember { org.example.project.ui.LeftMenuWidth(placements[org.example.project.ui.LATERAL_MENU_ID]?.width ?: 0f) }
         // User rule 2026-10-18: **the windows set global** — drawn on every feature page, their tabs in the window bar of
         // every page — by frame id, in the order they were set so. Local-only, on a row of its own; one that came back
         // closed after a restart is none. A global window stays composed across a change of page, so its tab keeps its
@@ -712,6 +713,12 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // User rule 2026-11-12: each Search window's view of the calendar element, by frame id (Compose-only). A window
         // opened under an id is a new window: its view is dropped there ([openWindowOnItsPage]).
         val calendarViews = remember { HashMap<String, org.example.project.ui.CalendarElementView>() }
+        // docs/general/window_row.md § user edit errors: the row a refused change was made from, its parent red ([org.example.project.ui.EditRefusals]).
+        val editRefusals = remember(vm) {
+            org.example.project.ui.EditRefusals(read = { vm.state.value }, dismissNotice = { vm.dispatch(SchedulerIntent.DismissCategoryRuleError) })
+        }
+        // How a change made on the calendar a Search window draws is made from the row holding it there, by that window.
+        val calendarRows = remember { HashMap<String, (() -> Unit) -> Unit>() }
         // The calendar's layer bands as last drawn — the hatch read off the lock history, which is not in the state —
         // for the Search window's "is on the calendar at" filter.
         val calendarLayers = remember { CalendarLayersHolder() }
@@ -3741,8 +3748,11 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // CALENDAR, whichever window had the focus when the press landed (a drag does not have to take it).
         // In the copy it was made in ([calendarId], its frame id): each copy has its own Ctrl+Z.
         // User rule 2026-11-12: the calendar is drawn in a Search window ([searchId]), so that window is where it was made.
-        fun dispatchFromCalendar(searchId: String, intent: SchedulerIntent) =
-            vm.dispatch(SchedulerIntent.MadeIn(HistoryWindow.Search, searchId.removePrefix(FloatingWindow.Search.name), intent))
+        // An edit of it refused (docs/general/window_row.md § user edit errors) is one of the row holding it there ([calendarRows]).
+        fun dispatchFromCalendar(searchId: String, intent: SchedulerIntent) {
+            val change = { vm.dispatch(SchedulerIntent.MadeIn(HistoryWindow.Search, searchId.removePrefix(FloatingWindow.Search.name), intent)) }
+            calendarRows[searchId]?.invoke(change) ?: change()
+        }
         // A task cell's "go to calendar": the calendar opened (or brought back) and focused, locked on the task.
         fun goToCalendar(taskId: TaskId) {
             calendarLockTask = taskId
@@ -4028,7 +4038,8 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         val heldPlan by engine.heldPlan.collectAsState()
         fun plannedOf(preview: Pair<SchedulerState, org.example.project.scheduler.domain.FrozenScreenBreaks?>): SchedulerState =
             heldPlan?.takeIf { it.source === preview.first }?.planned ?: preview.first
-        val shownState = elementDragPreview?.let(::plannedOf) ?: schedulerState
+        // An edit of the calendar that was refused stays shown as made while its row is ([org.example.project.ui.EditRefusals]).
+        val shownState = elementDragPreview?.let(::plannedOf) ?: editRefusals.displayedCalendar(schedulerState)
         val shownFrozenBreaks = if (elementDragPreview != null) elementDragPreview.second else frozenBreaks
 
         // ---- The calendar's derivation, as a function of the now-line -----------------------------------
@@ -4901,10 +4912,6 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                 if (after != before) vm.dispatch(SchedulerIntent.SetContextDefaults(after))
             }
         }
-        // docs/general/window_row.md § user edit errors: the row a refused change was made from, its parent red ([org.example.project.ui.EditRefusals]).
-        val editRefusals = remember(vm) {
-            org.example.project.ui.EditRefusals(read = { vm.state.value }, dismissNotice = { vm.dispatch(SchedulerIntent.DismissCategoryRuleError) })
-        }
         CompositionLocalProvider(
             // What "Now" beside every time field reads ([org.example.project.ui.InstantButtons]): the app's clock.
             org.example.project.ui.LocalEditRefusals provides editRefusals,
@@ -5110,6 +5117,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     org.example.project.ui.LocalArrowRoot provides org.example.project.ui.LATERAL_MENU_ID,
                 ) {
                 LateralMenu(
+                    widthPx = { leftMenuWidth.of(this) },
                     // Read inside the menu's scope: a new builder recomposes the menu alone.
                     search = { request, searchModifier -> menuSearch.value?.invoke(request, searchModifier) },
                     config = menuSearchConfig,
@@ -5571,6 +5579,11 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     @Composable
                     fun CalendarElementPart(searchId: String, part: org.example.project.ui.CalendarPart) {
                         val config = searchConfigOf(searchId)
+                        val fromRow = org.example.project.ui.LocalChangeFromRow.current
+                        if (part == org.example.project.ui.CalendarPart.Grid && fromRow != null) DisposableEffect(searchId, fromRow) {
+                            calendarRows[searchId] = fromRow
+                            onDispose { if (calendarRows[searchId] === fromRow) calendarRows.remove(searchId) }
+                        }
                         val view =
                             calendarViews.getOrPut(searchId) {
                                 org.example.project.ui.CalendarElementView(today, spanLocked = SearchDomain.isNotificationsWindow(config))
@@ -6516,18 +6529,26 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             )
 
             // The menu's collapse toggle: a bookmark/tab sticking out of the menu's top-right border,
-            // straddling into the content (offset by the menu's own fixed width — 188dp). Points « to push
+            // straddling into the content (offset by the menu's own width). Points « to push
             // the whole menu off-screen; when collapsed the menu is gone and only this bookmark remains,
             // at the far-left edge, now pointing » to pull it back.
             // At the CEILING and shorter than a window head: all it can stand over is a head at the top of the
             // content area, whose title moves out from under it (LocalHeadObstacle, published here).
-            val menuWidth = 188.dp
+            if (!menuCollapsed) {
+                val container = androidx.compose.ui.platform.LocalWindowInfo.current
+                org.example.project.ui.LeftMenuResizeEdge(
+                    width = leftMenuWidth,
+                    appWidthPx = { container.containerSize.width.toFloat() },
+                    onSettled = { updatePlacementById(org.example.project.ui.LATERAL_MENU_ID) { it.copy(width = leftMenuWidth.draggedPx) } },
+                    modifier = Modifier.align(Alignment.TopStart).zIndex(129f),
+                )
+            }
             IconMenuButton(
                 label = if (menuCollapsed) "»" else "«",
                 onClick = { menuCollapsed = !menuCollapsed },
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .offset(x = if (menuCollapsed) 0.dp else menuWidth, y = 0.dp)
+                    .offset { androidx.compose.ui.unit.IntOffset(if (menuCollapsed) 0 else leftMenuWidth.of(this), 0) }
                     .zIndex(130f)
                     .onGloballyPositioned { menuToggleBounds.value = it.boundsInRoot() },
             )

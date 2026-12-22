@@ -719,7 +719,7 @@ internal fun CellListSection(
             }
 
         // docs/general/window_row.md § user edit errors: this row red while it is P of a refused change ([org.example.project.ui.EditRefusals]).
-        val refusalProblem = if (pinned) null else org.example.project.ui.LocalEditRefusals.current?.problemOf(cellId.value)
+        val refusalProblem = if (pinned) null else org.example.project.ui.LocalRefusalSurface.current?.let { org.example.project.ui.LocalEditRefusals.current?.problemOf(cellId.value, it) }
         org.example.project.ui.ProblemFrame(refusalProblem) {
         TaskRow(
             depth = depth,
@@ -2000,7 +2000,8 @@ internal val EMBEDDED_PRIORITY_MAX_HEIGHT = 480.dp
 internal fun priorityWeightSubRows(
     state: SchedulerState,
     taskIds: List<TaskId>,
-    onIntent: (SchedulerIntent) -> Unit,
+    /** Where the changes of the rows under a row go, that row by its key here; null: under the action's own row. */
+    intentsUnder: (String?) -> (SchedulerIntent) -> Unit,
 ): List<org.example.project.ui.SubRowSpec> {
     val wanted = taskIds.toHashSet()
     val lists = remember(state.cells, state.lists, taskIds) {
@@ -2012,11 +2013,12 @@ internal fun priorityWeightSubRows(
     if (lists.isEmpty()) return listOf(org.example.project.ui.SubRowSpec("none", "No added task stands in the tree"))
     return lists.flatMap { listId ->
         key(listId.value) {
-            val specs = weightTableSubRows(state, listId, onIntent)
+            val listKey = "list/" + listId.value
+            val specs = weightTableSubRows(state, listId, intentsUnder(listKey.takeIf { lists.size > 1 }))
             if (lists.size == 1) specs
             else {
                 val parent = SchedulerDomain.parentTaskIdOfList(state, listId)
-                listOf(org.example.project.ui.SubRowSpec("list/" + listId.value, "Under " + (parent?.let { SchedulerDomain.taskTitleLabel(state, it) } ?: "?"), children = specs))
+                listOf(org.example.project.ui.SubRowSpec(listKey, "Under " + (parent?.let { SchedulerDomain.taskTitleLabel(state, it) } ?: "?"), children = specs))
             }
         }
     }

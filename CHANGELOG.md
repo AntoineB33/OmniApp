@@ -8,6 +8,21 @@ Newest first within each section.
 
 ---
 
+### docs/general checked again: priorities shared on arrival, refused edits on their row, the left-side menu's width — 2026-12-22
+
+**The user:** *"Make sure docs\general is satisfied."* Three gaps found and closed.
+- *default behaviors.md*: a task arriving in a list shares the unpinned part equally with the other unpinned children. It was
+  done only when a task was named there, and weights the user had given without pinning them were exempted. It is now done
+  by any way of arriving (a move, a path added, an assignment, a paste beside others), and only a pin holds.
+- *window_row.md* § *user edit errors*: a refused change turned its row's parent red only for a drag in the tree; elsewhere a
+  notice said it. Every change made from the task tree, a sub-tree in a Search window, an actions section, the rules' field
+  or the calendar goes through it, and the change is drawn over the live state instead of a frozen one.
+- *window_row.md* § *window attributes*: the left-side menu had a fixed width. Its right edge resizes it.
+
+`DefaultBehaviorsTest`, `UserEditErrorsTest`, `RefusedEditsOnRowsTest`, `GeneralMdOnTheAppTest`.
+
+No deploy of Supabase; the client apps need a rebuild.
+
 ### Space locks the calendar to now from anywhere in its window — 2026-12-22
 
 **Anomaly:** *"I click on the calendar and press space, but it doesn't lock to now..."*. The click also selected the row the

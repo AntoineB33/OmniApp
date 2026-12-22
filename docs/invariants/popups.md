@@ -294,6 +294,10 @@ means.
 
 ### The lateral menu
 
+- **It is resizable by its right edge** (`docs/general/window_row.md`: *"Every window is resizable and movable"*; `LeftMenuWidth`,
+  `LeftMenuResizeEdge`): 188 dp until dragged, never under 120 dp nor over half of the app, kept on this device in its
+  placement row (`LATERAL_MENU_ID`, `width`; 0 = never dragged). Read at layout, so a drag recomposes nothing.
+  `GeneralMdOnTheAppTest`.
 - **The whole lateral menu is the user's, except the page button** (user rule 2026-10-08; `ui/CustomMenuButtons.kt`,
   `LateralMenu`, `CustomMenuButtonsTest`). Under the page button there is ONE list of items (`CustomMenuButton`), and
   an item is a **window's button** (☆, as before) or a **control of the app** (`CustomMenuButton.control`, a

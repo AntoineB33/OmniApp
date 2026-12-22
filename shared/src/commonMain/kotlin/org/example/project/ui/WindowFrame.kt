@@ -2313,7 +2313,7 @@ internal fun WindowHeadButton(glyph: String, label: String, onClick: () -> Unit)
 
 /** One resizable edge. The drag is consumed, so it never also scrolls or selects what is under it. */
 @Composable
-private fun ResizeEdge(
+internal fun ResizeEdge(
     modifier: Modifier,
     icon: PointerIcon,
     onCommit: () -> Unit,

@@ -305,6 +305,18 @@ class GeneralMdOnTheAppTest {
             val show = assertNotNull(textAt("»"), "the button stays to show it again")
             scene.press(show.center); scene.settle()
             assertNotNull(menu(), "shown again by its button")
+            // "Every window is resizable": its right edge dragged, its button going with it.
+            val edge = assertNotNull(
+                scene.nodes().firstOrNull { it.second.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("resize the left-side menu") == true },
+                "its right edge",
+            ).second.boundsInWindow
+            scene.drag(Offset(edge.center.x, 700f), Offset(120f, 0f)); scene.settle()
+            val wider = assertNotNull(menu(), "still there")
+            assertTrue(wider.right - shown.right in 80f..121f, "resized by its right edge: $shown then $wider")
+            val edgeMoved = assertNotNull(textAt("«"), "its button").left - hide.left
+            assertTrue(kotlin.math.abs(edgeMoved - (wider.right - shown.right)) < 2f, "its button on its edge")
+            scene.drag(Offset(edge.center.x + edgeMoved, 700f), Offset(-600f, 0f)); scene.settle()
+            assertTrue(assertNotNull(menu(), "never dragged away").width > 80f)
 
             // The same row id in two windows at once: a menu entry opening a window, clicked twice (a NEW window each).
             val entries = scene.nodes().filter { (l, n) -> l == 0 && n.boundsInWindow.left < 60f && n.text() != null && n.boundsInWindow.top > 40f }

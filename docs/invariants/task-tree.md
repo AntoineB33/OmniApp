@@ -27,11 +27,16 @@ list, a path where the task already stands (`AddTaskPath`; several at once, `Add
 made, no walk up to the root ends), a task's last place taken out, a category rule
 contradicted, R96 too slow, an R71 rules text. **The UI half is `ui/EditRefusals.kt`**: a row makes its change through
 `from(A, surface, parentOf)`. A refusal coming back is claimed: P (the row A hangs under where the change is shown) is red
-through `RowProblem` (the tree's `ProblemFrame`), the drawing shows `shown` while the tree under it is the one refused on
-(`displayed`), and the notice is taken down. All of it goes when A is hidden (the tree checks its visible rows; a drawing
-disposed is `surfaceGone`) or the next change is made through `from`. One at a time. Unclaimed, the notice (`MessagePopup`)
-says it. Wired so far: the tree's drag-move. A menu that offers no refused pick makes no refused change. A text refused
-while typed stays under its field. `UserEditErrorsTest`.
+through `RowProblem` (`ProblemFrame` round a task's row, the listed row's own `problem` in an actions section), the drawing
+lays what the change changed (`ChangePatch`) over its live state (`displayed`; the calendar's blocks, `displayedCalendar`), and
+the notice is taken down. All of it goes when A is hidden (a drawing disposed is `surfaceGone`), when what it changed has
+changed since (`stale`), or when the next change is made; a gesture that writes nothing (`viewToo`: a selection, a row opened)
+leaves it. One at a time. **What is written is worked out on the account, never on what is drawn** (`LocalHeldAccount`).
+Unclaimed (no row above A), the notice (`MessagePopup`) says it. Wired: every intent of every drawing of the tree
+(`TaskTreeView`; from the first level of an expanded result row, that row is P, `LocalRefusalHolder`), every change of an
+actions section (`AddedActionList.changeUnder`), and what a row of one draws with callbacks of its own (`LocalChangeFromRow`:
+the rules' field, the calendar). A menu that offers no refused pick makes no refused change. A text refused
+while typed stays under its field. `UserEditErrorsTest`, `RefusedEditsOnRowsTest`.
 
 ### Every element is in one tree of parents and children
 

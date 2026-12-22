@@ -3,6 +3,11 @@ package org.example.project
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
@@ -14,7 +19,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import org.example.project.scheduler.domain.EditRefusal
-import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.TaskPathsDomain
 import org.example.project.scheduler.model.CellId
 import org.example.project.scheduler.model.TaskId
@@ -145,7 +149,8 @@ class UserEditErrorsTest {
 
     // ----- the UI's half -------------------------------------------------------------------------------------------
 
-    private class Live(var state: SchedulerState) {
+    private class Live(initial: SchedulerState) {
+        var state by androidx.compose.runtime.mutableStateOf(initial)
         var dismissed = 0
         val refusals = EditRefusals(read = { state }, dismissNotice = { dismissed++; state = r(state, SchedulerIntent.DismissCategoryRuleError) })
         fun dispatch(intent: SchedulerIntent) { state = r(state, intent) }
@@ -163,10 +168,10 @@ class UserEditErrorsTest {
         val surface = Any()
         live.refusals.from(placeholder.value, surface, parentOf = { appleCell.value }) { live.dispatch(SchedulerIntent.AssignTaskId(placeholder, pie)) }
 
-        val problem = assertNotNull(live.refusals.problemOf(appleCell.value), "P is red")
+        val problem = assertNotNull(live.refusals.problemOf(appleCell.value, surface), "P is red")
         assertEquals("Not changed: already in this list", problem.warning)
         assertTrue(problem.info.startsWith("Why: \"Pie\" is already in this list"), problem.info)
-        assertNull(live.refusals.problemOf(placeholder.value), "A itself is not the red row")
+        assertNull(live.refusals.problemOf(placeholder.value, surface), "A itself is not the red row")
         assertEquals(1, live.dismissed, "a claimed refusal takes the app's notice down")
         assertNull(live.state.categoryRuleError)
         assertEquals(pie, live.refusals.displayed(surface, live.state).cells[placeholder]!!.taskId, "shown as made")
@@ -174,7 +179,7 @@ class UserEditErrorsTest {
         assertNull(live.state.cells[placeholder]!!.taskId, "and nothing written")
 
         live.refusals.hidden(placeholder.value, surface)
-        assertNull(live.refusals.problemOf(appleCell.value), "A hidden: P is no longer red")
+        assertNull(live.refusals.problemOf(appleCell.value, surface), "A hidden: P is no longer red")
         assertSame(live.state, live.refusals.displayed(surface, live.state), "A hidden: the change is no longer shown")
     }
 
@@ -188,9 +193,25 @@ class UserEditErrorsTest {
         val surface = Any()
         val refuse = { live.dispatch(SchedulerIntent.AssignTaskId(placeholder, pie)) }
         live.refusals.from("A", surface, parentOf = { "P" }, change = refuse)
-        assertNotNull(live.refusals.problemOf("P"))
+        assertNotNull(live.refusals.problemOf("P", surface))
         live.refusals.from("B", surface, parentOf = { "P" }) { live.dispatch(SchedulerIntent.ToggleExpand(placeholder)) }
         assertNull(live.refusals.shown, "the next change is made on what the account holds")
+
+        // A drawing whose gestures go through it too (the tree): one that writes nothing leaves it, over the live view.
+        live.refusals.from("A", surface, parentOf = { "P" }, viewToo = true, change = refuse)
+        live.refusals.from("B", surface, parentOf = { "P" }, viewToo = true) { live.dispatch(SchedulerIntent.ToggleExpand(cellOf(s, pie, "Banana"))) }
+        assertNotNull(live.refusals.shown, "a row opened is no change")
+        val drawn = live.refusals.displayed(surface, live.state)
+        assertEquals(live.state.expanded, drawn.expanded, "the rest of the drawing stays live")
+        assertEquals(pie, drawn.cells[placeholder]!!.taskId)
+        live.refusals.from("B", surface, parentOf = { "P" }, viewToo = true) { live.dispatch(SchedulerIntent.SetCellTitle(freeRootCell(s), "Cherry")) }
+        assertNull(live.refusals.shown, "a change is")
+        // What it changed changed since: it can no longer be laid over the account.
+        live.refusals.from("A", surface, parentOf = { "P" }, change = refuse)
+        live.dispatch(SchedulerIntent.SetCellTitle(placeholder, "Else"))
+        assertTrue(live.refusals.stale(surface, live.state))
+        assertSame(live.state, live.refusals.displayed(surface, live.state))
+        live.state = s
 
         live.refusals.from("A", surface, parentOf = { "P" }, change = refuse)
         live.refusals.surfaceGone(surface)
@@ -203,42 +224,70 @@ class UserEditErrorsTest {
     }
 
     @Test
-    fun the_tree_draws_p_red_and_the_refused_move_as_made() {
-        val s = tree()
+    fun the_tree_draws_p_red_and_the_refused_change_as_made() {
+        // Apple holds Pie, carrying a category that must be half of Apple, and Cake, the other half: deleting Cake is refused.
+        var s = tree()
         val apple = task(s, "Apple")
-        val pie = task(s, "Pie")
-        val underBanana = cellOf(s, pie, "Banana")
         val appleCell = s.cells.values.single { it.taskId == apple }.id
-        val live = Live(selecting(s, underBanana))
-        val target = freeChildCell(s, apple)
-        live.refusals.from(underBanana.value, Any(), parentOf = { shown ->
-            SchedulerDomain.visibleRows(shown).first { it.occurrence.cellId == underBanana }.parent?.cellId?.value
-        }) { live.dispatch(SchedulerIntent.MoveSelectedCells(target, insertBefore = true)) }
-        assertNotNull(live.refusals.problemOf(appleCell.value), "P, where the move is shown, is Apple's row")
-        // The surface of a drawing is its own: claim again from the drawing's surface, through the tree's own drop.
-        val drawn = live.refusals.shown!!
+        val cake = freeChildCell(s, apple)
+        s = r(s, SchedulerIntent.SetCellTitle(cake, "Cake"))
+        s = r(s, SchedulerIntent.AddTaskCategory(task(s, "Pie"), "deep"))
+        s = r(s, SchedulerIntent.SetCategoryRule(s.categories.single { it.title == "deep" }.id, appleCell, null, 0.5))
+        assertNull(s.categoryRuleError)
+        val live = Live(selecting(s, cake).copy(expanded = s.cells.keys.toSet()))
+        val focus = androidx.compose.ui.focus.FocusRequester()
         val scene = onEdt {
             androidx.compose.ui.ImageComposeScene(800, 900, density = androidx.compose.ui.unit.Density(1f)) {
                 androidx.compose.material3.MaterialTheme {
                     CompositionLocalProvider(LocalEditRefusals provides live.refusals) {
                         org.example.project.scheduler.ui.TaskTreeView(
                             state = live.state,
+                            focusRequester = focus,
                             priorities = emptyMap(),
-                            onIntent = {},
-                            keyboardActive = false,
+                            onIntent = live::dispatch,
+                            keyboardActive = true,
                             modifier = androidx.compose.ui.Modifier.fillMaxWidth().height(800.dp),
                         )
                     }
                 }
             }
         }
-        try {
-            fun descriptions(): List<String> = onEdt {
-                scene.render()
-                scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
-                    .mapNotNull { it.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString() }
+        var time = 0L
+        fun settle() = repeat(6) { onEdt { time += 16_000_000L; scene.render(time) } }
+        fun key(key: Key) {
+            onEdt {
+                scene.sendKeyEvent(KeyEvent(key = key, type = KeyEventType.KeyDown))
+                scene.sendKeyEvent(KeyEvent(key = key, type = KeyEventType.KeyUp))
             }
-            assertTrue(descriptions().any { it == "red row: " + drawn.refusal.warning }, "Apple's row is red: ${descriptions()}")
+            settle()
+        }
+        fun red(): List<String> = onEdt {
+            scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                .mapNotNull { it.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString() }.filter { it.startsWith("red row: ") }
+        }
+        fun drawn(text: String): Boolean = onEdt {
+            scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                .any { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true }
+        }
+        try {
+            settle()
+            onEdt { focus.requestFocus() }
+            settle()
+            assertTrue(drawn("Cake"))
+            key(Key.Delete)
+            val shown = assertNotNull(live.refusals.shown, "claimed by the tree")
+            assertEquals(appleCell.value, shown.parentP, "P is Apple's row")
+            assertEquals(listOf("red row: " + shown.refusal.warning), red())
+            assertTrue(!drawn("Cake"), "drawn as made")
+            assertEquals("Cake", live.state.tasks[live.state.cells[cake]!!.taskId]!!.title, "nothing written")
+            assertNull(live.state.categoryRuleError, "no notice beside it")
+            // The selection moves: nothing changed. Apple closed: A is hidden.
+            key(Key.DirectionUp)
+            assertNotNull(live.refusals.shown)
+            live.dispatch(SchedulerIntent.ToggleExpand(appleCell))
+            settle()
+            assertNull(live.refusals.shown, "A hidden")
+            assertEquals(emptyList(), red())
         } finally {
             onEdt { scene.close() }
         }

@@ -119,12 +119,14 @@ Global rules that always apply: `AGENTS.md`.
   out is the inert row ADR 0013 already caught once. It is the **header row's counterpart at the other end
   of the table**: a label and one weight field per column, and no pin (a pin holds a share while a solve
   moves the others; this row is in no sum and no solve).
-- **A task named into a sub-list: the unpinned children share what the pinned ones leave** (user 2026-12-20,
-  `docs/general/default behaviors.md`; `sharedOnArrival` in `SchedulerReducer`, `DefaultBehaviorsTest`). Where one child
-  of the list's parent is pinned relative to it, right after the naming below, every child of the list's parent P that is pinned relative to P (a relative-priority pin of (child, P),
+- **A task arriving in a sub-list: the unpinned children share what the pinned ones leave** (user 2026-12-20,
+  `docs/general/default behaviors.md`; `sharedOnArrival` in `SchedulerReducer`, `DefaultBehaviorsTest`). However it arrives (named, moved
+  from another list, assigned to an empty row, given a path, pasted beside others), right after the naming below, every child of the list's parent P that is pinned relative to P (a relative-priority pin of (child, P),
   a pinned weight of its row, or a weight formula) keeps its share, and the others, the arriving one included, take
-  equal parts of the rest; each row then carries its share in every column. Without a pin the default row stands (it
-  shares equally among the children left at it), and weights the user gave are never rewritten by an arrival. **A task made alone** (`CreateTask`, the Search window's "New task") arrives at
+  equal parts of the rest; each row then carries its share in every column. Weights the user gave
+  without pinning them are shared again too: only a pin holds (corrected 2026-12-22, an agent had exempted them). Kept as
+  they are: a list whose default row the user edited, while nothing in it is pinned (the document says *"by default"*); a
+  sub-tree pasted into an empty list, whose table comes with it; in the root list, a row at 0 everywhere. **A task made alone** (`CreateTask`, the Search window's "New task") arrives at
   the top level with 0 in every column and moves no other share: *"a task's priority value is 0 if created not as a
   child of another task"*.
 - **What the default row says is what a task ARRIVING in the table is given** — `CellList.defaultWeights`,
