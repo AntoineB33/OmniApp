@@ -1,8 +1,6 @@
 package org.example.project.ui
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 
 /**
  * A point on the **whole desktop**, in the OS's own screen coordinates — not in any window's space, and not
@@ -10,12 +8,6 @@ import androidx.compose.ui.unit.dp
  * struck, which is by definition a moment no window of ours is under it.
  */
 data class ScreenPoint(val x: Int, val y: Int)
-
-/** The size of the task-picker menu. Fixed: it is a menu, not a window, and nothing resizes it. */
-val TASK_PICKER_WIDTH: Dp = 460.dp
-
-/** See [TASK_PICKER_WIDTH]. Tall enough for a useful stretch of the list plus the field under it. */
-val TASK_PICKER_HEIGHT: Dp = 520.dp
 
 /**
  * Where the pointer is right now, or null where the platform has no pointer (phones) or will not say.
@@ -36,9 +28,10 @@ expect fun globalPointerLocation(): ScreenPoint?
  * focusable — and it **takes the keyboard** from the application in front. That is the cost of the feature,
  * not an accident of it: the menu exists to be typed in and answered with Enter.
  *
- * It is a **menu** in the sense `popups.md` fixes, not a window: it carries no frame, nothing reduces or
- * maximizes it, and it leaves on the first press outside it — which, for a window of its own, is the moment
- * it loses the focus. Every way out (Escape, a pick, a press elsewhere) goes through [onDismiss], and
+ * It is a **pop-up** (`docs/general/window_row.md`: a window with no tab in the app's tray): stuck to where the chord was struck, as
+ * tall as its rows, resized by its edges and moved by its head — but no window of the app takes its place, so nothing
+ * reduces or maximizes it. It leaves on the first press outside it — which, for a window of its own, is the moment
+ * it loses the focus to a window it did not open. Every way out (Escape, a pick, a press elsewhere) goes through [onDismiss], and
  * [onDismiss] may be called more than once for one dismissal, so it must be idempotent.
  *
  * **Desktop-only**, exactly like the claim that opens it

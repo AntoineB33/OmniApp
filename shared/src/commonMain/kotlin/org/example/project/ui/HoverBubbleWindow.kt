@@ -1,18 +1,24 @@
 package org.example.project.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -38,7 +44,8 @@ import kotlin.math.roundToInt
  * through its window to what is under it (`AppDropdownMenu.jvm.kt`'s `ClickThrough`). Where it is drawn in the app's own
  * window (a phone, a browser, a scene), it steps from under the pointer as it is reached ([onPointerMoved]) and no press on
  * it reaches its rows ([untouchable]). It goes once the pointer has left its element ([MenuHoverTracker]), never takes the
- * keyboard as it opens, and has **no scrollbar** ([LocalListScrollbarShown]): opened at the height of all it says.
+ * keyboard as it opens, has **no scrollbar** and *"a style very space-optimized"* ([LocalInfoBubble]): as wide as its longest
+ * line ([bubbleWidth]) and as tall as all it says.
  */
 @Composable
 internal fun HoverBubbleWindow(
@@ -49,9 +56,8 @@ internal fun HoverBubbleWindow(
     rows: List<Pair<String, String>>,
     hover: MenuHoverTracker,
     onLeft: () -> Unit,
-    /** A mark before a row's text (a task's colour), by its id; null, none. */
-    leading: (@Composable (String) -> Unit)? = null,
-    width: Dp = BUBBLE_WIDTH,
+    /** The colour of the mark before a row's text (its task's), by the row's id; a row with none has no mark. */
+    marks: Map<String, Color> = emptyMap(),
     /**
      * The pointer moved over the bubble itself, at this point of the layout [at] is read in: the caller takes it as its
      * new [at]. Anomaly 2026-12-20 (*"the info bubble in the calendar is not following the mouse"*): standing against the
@@ -66,6 +72,7 @@ internal fun HoverBubbleWindow(
     row: androidx.compose.ui.geometry.Rect? = null,
 ) {
     if (rows.isEmpty()) return
+    val width = bubbleWidth(rows, marks.keys)
     // The layout [at] is said in, to read a move over the bubble (another window, on the desktop) in its terms.
     val callerSpace = androidx.compose.runtime.remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
     val bubbleSpace = androidx.compose.runtime.remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
@@ -108,17 +115,20 @@ internal fun HoverBubbleWindow(
                 properties = PopupProperties(focusable = false),
             ) {
                 // What opens inside it (a row's menu) is placed as any pop-up: only the bubble follows its caller.
-                CompositionLocalProvider(LocalPopupChrome provides PopupChrome(), LocalFollowsCaller provides false, LocalPointRow provides null, LocalListScrollbarShown provides false) {
-                    val lines = rows.sumOf { (_, text) -> 1 + text.length / BUBBLE_CHARS_PER_LINE }
-                    val height = BUBBLE_FRAME_HEIGHT + RESULT_ROW_HEIGHT * lines
+                // Its rows are laid out at its own width: a text longer than the widest bubble wraps, none is cut.
+                CompositionLocalProvider(LocalPopupChrome provides PopupChrome(rowsFrom = 0.dp), LocalFollowsCaller provides false, LocalPointRow provides null, LocalInfoBubble provides true) {
                     OptionSearchList(
                         name = "bubble:$name",
                         contextId = org.example.project.scheduler.domain.ContextDomain.menuContextId(org.example.project.scheduler.domain.ContextDomain.BUBBLE, rightClick = false),
-                        options = SearchOptions(options = rows, checked = null, onClick = {}, leading = leading, listName = name),
+                        options = SearchOptions(
+                            options = rows, checked = null, onClick = {}, listName = name,
+                            leading = if (marks.isEmpty()) null else { id -> marks[id]?.let { Box(Modifier.size(BUBBLE_MARK).background(it, RoundedCornerShape(2.dp))) } },
+                        ),
                         onDismiss = onLeft,
                         // Shown by a hover: it leaves the keyboard where it is.
                         summoned = false,
-                        modifier = Modifier.untouchable().width(width).height(height),
+                        // As tall as all it says: it has no scrollbar.
+                        modifier = Modifier.untouchable().width(width),
                     )
                 }
             }
@@ -144,17 +154,36 @@ internal fun Modifier.untouchable(): Modifier =
         }
     }
 
-/** Whether a Search window's list shows its scrollbar: not a bubble's, *"because the window can't be hovered over"*. */
-internal val LocalListScrollbarShown = androidx.compose.runtime.staticCompositionLocalOf { true }
+/**
+ * What is drawn here is an info bubble (docs/general/window_row.md § window attributes): *"it is the only window that can't be touched
+ * or hovered over"*, *"no scrollbar, because the window can't be hovered over"*, *"a style very space-optimized"* — so no
+ * scrollbar nor the room of one, no gap kept for what it does not show, no row shown as the selected one.
+ */
+internal val LocalInfoBubble = androidx.compose.runtime.staticCompositionLocalOf { false }
 
-/** How wide a bubble's window opens: room for a sentence a line. */
-internal val BUBBLE_WIDTH = 360.dp
+/** The widest a bubble opens: room for a sentence a line. A longer text wraps. */
+internal val BUBBLE_MOST_WIDTH = 360.dp
 
-/** Roughly how many characters a line of a bubble's row holds at [BUBBLE_WIDTH]: what its height is opened for. */
-private const val BUBBLE_CHARS_PER_LINE = 42
+/** The side of the colour mark before a bubble's text. */
+private val BUBBLE_MARK = 10.dp
 
 /**
- * What a bubble's window takes above and below its rows: the Search window's own padding around its list (8 + 10 dp each
- * side, measured in a scene). With no search bar to take it, a height of its rows alone left them 2 px (`PopupRapidClickTest`).
+ * How wide a bubble opens: **as wide as its longest line**, its mark ([marked]) and its row's padding with it, never wider than
+ * [BUBBLE_MOST_WIDTH].
  */
-private val BUBBLE_FRAME_HEIGHT = 36.dp
+@Composable
+private fun bubbleWidth(rows: List<Pair<String, String>>, marked: Set<String>): Dp {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.bodyMedium
+    val density = LocalDensity.current
+    return remember(rows, marked, style, density) {
+        with(density) {
+            val widest = rows.maxOf { (id, text) ->
+                measurer.measure(text, style).size.width + (if (id in marked) BUBBLE_MARK + RESULT_ROW_GAP else 0.dp).roundToPx()
+            }
+            // A pixel over: a width rounded down would wrap the very line it is measured on.
+            ((widest + 1).toDp() + RESULT_ROW_PADDING * 2).coerceAtMost(BUBBLE_MOST_WIDTH)
+        }
+    }
+}
+

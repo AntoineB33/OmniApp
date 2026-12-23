@@ -38,6 +38,22 @@ internal class SceneJudge(val width: Int, val height: Int) {
         nodes.filter { it.first == layer }.map { it.second.boundsInWindow }
             .filter { it.width < width - 0.5f || it.height < height - 0.5f }.maxByOrNull { it.area() } ?: fail("nothing drawn in layer $layer")
 
+    /**
+     * § *Pop-up windows*: *"The pop-up window must never be bigger than its list."* What breaks it for the pop-up of [layer]
+     * drawn at [popup], empty when nothing does: under the last row of all its lists stand its margins and nothing more
+     * ([MARGINS]). A list too long for the pop-up has rows down to its end, and breaks nothing.
+     */
+    fun biggerThanItsList(nodes: List<Pair<Int, SemanticsNode>>, layer: Int, popup: Rect): List<String> {
+        val rows = nodes.filter { it.first == layer && it.second.config.getOrNull(ListPartKey) != null }.map { it.second.boundsInWindow }
+            .filter { it.width > 0f && it.height > 0f }
+        val last = rows.maxOfOrNull { it.bottom } ?: return listOf("a pop-up of no row: $popup")
+        val empty = popup.bottom - last
+        return if (empty <= MARGINS) emptyList() else listOf("bigger than its list: ${empty.toInt()} px of its ${popup.height.toInt()} stand under its last row, at $last (popup=$popup)")
+    }
+
+    /** What a pop-up's surface may have under its last row: its border and paddings (a sensible value: a row is 26 dp). */
+    private val MARGINS = 24f
+
     /** The ▾ of [layer] standing furthest right in its first row — the bar's. */
     fun arrowIn(nodes: List<Pair<Int, SemanticsNode>>, layer: Int): SemanticsNode =
         nodes.filter { it.first == layer && it.second.text() == "▾" && it.second.config.contains(SemanticsActions.OnClick) }

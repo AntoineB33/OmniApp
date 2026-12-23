@@ -20,6 +20,7 @@ import org.example.project.scheduler.domain.SearchDomain.Kind
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
+import org.example.project.scheduler.state.projectDefaultSubtree
 import org.example.project.ui.AddedActionHandlers
 import org.example.project.ui.ArrowSearches
 import org.example.project.ui.LocalArrowOwner
@@ -103,63 +104,64 @@ class PriorityWeightRowsTest {
         assertEquals(parts, request.splits)
         assertEquals(listOf(Kind.Task.name + "/" + alpha.value), request.config.added)
         val added = SearchDomain.resolve(account, request.config.added, { emptyMap() })
-        assertEquals(SearchDomain.actionRowId(added, AddedAction.TaskPriorityWeights), request.config.pinnedActionRow)
+        val groups = SearchDomain.actionGroups(SearchDomain.actionsFor(SearchDomain.addedActions("", Kind.entries.toSet(), setOf(Kind.Task)), added), added)
+        assertEquals(SearchDomain.actionRowId(added, AddedAction.TaskPriorityWeights), SearchDomain.pinnedRowOf(request.config, groups))
     }
 
     /**
-     * User 2026-12-01: the default sub-tree's rows open their table in a pop-up window too — no Search window lists the
-     * template, so the pop-up draws the table itself, without the window's frame and so without its header.
+     * User 2026-12-01: the default sub-tree's rows open their table in a pop-up window too — the account's own, over the
+     * template: no header, its rows in place of the table (*"when it can be rows it must be rows"*), and no other action,
+     * since those are about the account's tasks.
      */
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.ui.InternalComposeUiApi::class)
     @Test
-    fun the_templates_percentage_opens_its_table_in_a_pop_up_window_with_no_header() {
-        val cell = account.cells.values.first { it.taskId == alpha }.id
+    fun the_templates_percentage_opens_its_table_in_rows_and_edits_the_template_alone() {
+        var state = SchedulerState.empty()
+        fun inTemplate(intent: SchedulerIntent) { state = SchedulerReducer.reduce(state, SchedulerIntent.InDefaultSubtree(intent)) }
+        fun rootCells() = state.projectDefaultSubtree().let { s -> s.lists[s.rootListId]!!.cellIds }
+        inTemplate(SchedulerIntent.SetCellTitle(rootCells().last(), "Gamma"))
+        inTemplate(SchedulerIntent.SetCellTitle(rootCells().last(), "Delta"))
+        val cell = rootCells().first { state.projectDefaultSubtree().let { s -> s.tasks[s.cells[it]?.taskId]?.title } == "Gamma" }
+        val account = state
         var has = false
         val scene = onEdt {
-            ImageComposeScene(900, 600, density = Density(1f)) {
+            ImageComposeScene(900, 900, density = Density(1f)) {
                 androidx.compose.material3.MaterialTheme {
                     var rootConfig by remember { mutableStateOf(SearchDomain.Config()) }
-                    val arrowSearches =
-                        remember {
-                            ArrowSearches(
-                                read = { rootConfig.inside },
-                                write = { _, inside -> rootConfig = rootConfig.copy(inside = inside) },
-                            )
-                        }
-                    CompositionLocalProvider(
-                        LocalArrowSearches provides arrowSearches,
-                        LocalArrowOwner provides "Search",
-                        LocalArrowRoot provides "Search",
-                    ) {
-                        val popups =
-                            org.example.project.ui.rememberTemplateWeightsPopups(
-                                account,
-                                {},
-                                nowMillis = { 0L },
-                                windows = { emptyList() },
-                                claudeLogs = { ClaudeLogCatalog.EMPTY },
-                                onPickOnCalendar = { _, _ -> { _ -> } },
-                            )
+                    val arrowSearches = remember { ArrowSearches(read = { rootConfig.inside }, write = { _, inside -> rootConfig = rootConfig.copy(inside = inside) }) }
+                    CompositionLocalProvider(LocalArrowSearches provides arrowSearches, LocalArrowOwner provides "Search", LocalArrowRoot provides "Search") {
+                        val popups = org.example.project.ui.rememberTemplateWeightsPopups(
+                            state.projectDefaultSubtree(), ::inTemplate, nowMillis = { 0L }, windows = { emptyList() },
+                            claudeLogs = { ClaudeLogCatalog.EMPTY }, onPickOnCalendar = { _, _ -> { _ -> } },
+                        )
                         has = popups.has(cell)
                         popups.draw(cell)
                     }
                 }
             }
         }
-        val texts = try {
-            repeat(3) { onEdt { scene.render() } }
-            onEdt {
-                scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
-                    .mapNotNull { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString { it.text } }
+        var time = 0L
+        fun nodes() = scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+        fun texts() = onEdt { nodes().mapNotNull { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString { it.text } } }
+        try {
+            repeat(12) { onEdt { time += 16L; scene.render(time * 1_000_000L) } }
+            assertTrue(has, "the cell's table is known")
+            val shown = texts()
+            for (said in listOf("Task: Gamma", "Priority weights", "columns", "add a column", "Gamma", "Delta", "default")) assertTrue(said in shown, "$said: $shown")
+            assertEquals(1, shown.count { it == "Priority weights" }, "no header, the row alone: $shown")
+            for (other in listOf("Relative priority", "Start now", "Edit task", "Blocks on the calendar", "Open or remove from the list")) assertTrue(other !in shown, "$other: $shown")
+            // A column added by its row: the template's table has it, the account's own root table does not.
+            val add = onEdt {
+                val label = nodes().first { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.any { it.text == "add" } == true && n.boundsInRoot.width > 0 }
+                generateSequence(label) { it.parent }.first { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick) != null }
             }
+            onEdt { add.config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!.invoke() }
         } finally {
             onEdt { scene.close() }
         }
-        assertTrue(has, "the cell's table is known")
-        assertTrue("Cancel" in texts && "default" in texts, "the table drawn: $texts")
-        // User 2026-12-16: no second ▾ of its own over its table — one search configuration window per window (docs/general/window_row.md).
-        assertTrue("▾" !in texts, "no ▾ of its own over the table: $texts")
-        assertTrue("Priority weights" !in texts, "no header: $texts")
+        fun columnsOf(s: SchedulerState) = s.lists[s.rootListId]!!.weightColumns.size
+        assertEquals(columnsOf(account.projectDefaultSubtree()) + 1, columnsOf(state.projectDefaultSubtree()), "the template's table has the column")
+        assertEquals(account.lists, state.lists, "the account's tables are as they were")
     }
 
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.ui.InternalComposeUiApi::class)

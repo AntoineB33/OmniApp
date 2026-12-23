@@ -40,12 +40,14 @@ import org.example.project.ui.SearchWindow
 class ElementChildrenTest {
 
     @Test
-    fun a_child_menu_keeps_the_element_to_add_if_the_menu_yields_the_selection() {
+    fun a_child_s_menu_keeps_the_element_to_add_while_it_shows_the_selection() {
         val selection = ElementChildSelection()
-        selection.elements["result/Md/md-life-context>Md/md-deliberate"] = "Md/md-deliberate"
-        selection.secondaryClick("result/Md/md-life-context>Md/md-deliberate")
-        selection.captureForMenu("result/Md/md-life-context>Md/md-deliberate")
-        selection.clear()
+        val row = "result/Md/md-life-context>Md/md-deliberate"
+        selection.elements[row] = "Md/md-deliberate"
+        selection.secondaryClick(row)
+        assertTrue(selection.draws(row))
+        selection.editor.takenBy(Any())
+        assertFalse(selection.draws(row), "the menu's first row is the one shown selected")
 
         var added = emptyList<String>()
         selection.onAdd = { keys, _ -> added = keys }

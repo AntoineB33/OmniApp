@@ -482,10 +482,14 @@ internal fun TaskTreeView(
     //
     // The tree is only deaf, never blind: nothing here is modal, and a press still reaches the tree — which
     // is exactly what hands the keyboard back.
+    //
+    // The window it is drawn IN is no other window: focused, it is where the user works. Counted with the others, it left
+    // every tree of the app deaf (they are all drawn in Search windows): a letter typed on a selected cell did nothing, and a
+    // cell in Edit Mode had no caret until it was clicked once more.
     val keyboardOwned =
         keyboardActive &&
             LocalTransientMenuHost.current?.anyOpen != true &&
-            LocalWindowFrameHost.current?.keyboardClaimed != true
+            LocalWindowFrameHost.current?.keyboardClaimedFrom(org.example.project.ui.LocalFrameId.current) != true
 
     // Only a tree that may have the keyboard takes it as it appears. Anomaly 2026-11-12 (*"I tried to type something in
     // the search bar of the action section, but only the first character got there"*): a Search sub-tree drawn anew —

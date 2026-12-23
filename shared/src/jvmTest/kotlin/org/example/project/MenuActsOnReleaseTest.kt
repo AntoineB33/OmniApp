@@ -73,4 +73,50 @@ class MenuActsOnReleaseTest {
             onEdt { scene.close() }
         }
     }
+
+    /**
+     * User rule 2026-11-04 (*"No text of the app is cut"*): an entry too long for its menu wraps in it — a menu's list was laid out
+     * at a window section's least width and cut at the menu's edge ("Add a button for this window to the left men"). And
+     * docs/general/window_row.md § Pop-up windows: *"If the number of rows in the pop-up changes, the size is adjusted, but doesn't move"*.
+     */
+    @Test
+    fun a_long_entry_wraps_and_a_menu_filtered_by_its_bar_shrinks_where_it_stands() {
+        val long = "Add a button for this window to the left menu, under the last one"
+        val menus = org.example.project.ui.TransientMenuHost()
+        val judge = org.example.project.general.SceneJudge(800, 600)
+        val scene = onEdt {
+            ImageComposeScene(800, 600, density = Density(1f)) {
+                CompositionLocalProvider(org.example.project.ui.LocalTransientMenuHost provides menus) {
+                    Box(Modifier.fillMaxSize().transientMenuDismissRoot(menus)) {
+                        ActionMenu("Test", open = true, onDismiss = {}, actions = listOf(MenuAction(long) {}) + (1..5).map { MenuAction("Entry $it") {} })
+                    }
+                }
+            }
+        }
+        var time = 0L
+        fun frames(n: Int) = repeat(n) { onEdt { time += 16L; scene.render(time * 1_000_000L) }; Thread.sleep(5) }
+        fun nodes() = with(judge) { scene.nodes() }
+        fun entry(text: String) = nodes().map { it.second }.lastOrNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true }
+        fun menu() = nodes().let { all ->
+            val layer = all.maxOf { it.first }
+            judge.surfaceOf(all, layer).also { assertEquals(emptyList(), judge.biggerThanItsList(all, layer, it), "never bigger than its list") }
+        }
+        try {
+            frames(20)
+            val whole = checkNotNull(entry(long))
+            val short = checkNotNull(entry("Entry 1"))
+            val open = menu()
+            assertEquals(whole.size.width.toFloat(), whole.boundsInWindow.width, 1f, "none of the entry past the menu's edge: ${whole.boundsInWindow} in $open")
+            kotlin.test.assertTrue(whole.size.height >= 2 * short.size.height, "it wraps: ${whole.size} beside ${short.size}")
+            val bar = nodes().map { it.second }.last { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.SetText) != null }
+            onEdt { bar.config[androidx.compose.ui.semantics.SemanticsActions.SetText].action?.invoke(androidx.compose.ui.text.AnnotatedString("Entry 3")) }
+            frames(30)
+            val filtered = menu()
+            assertEquals(null, entry("Entry 1"), "filtered by its bar")
+            assertEquals(open.topLeft, filtered.topLeft, "it does not move")
+            kotlin.test.assertTrue(filtered.height < open.height - 2 * short.size.height, "its size is adjusted: $open → $filtered")
+        } finally {
+            onEdt { scene.close() }
+        }
+    }
 }

@@ -388,4 +388,37 @@ class PopupRapidClickTest {
         val fields = h.nodes().filter { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.SetText) != null }
         assertTrue(fields.isEmpty(), "no search bar, no field of any kind, in the bubble: ${fields.map { it.boundsInWindow }}")
     }
+
+    /**
+     * docs/general/window_row.md § window attributes, the info bubble: *"a style very space-optimized"* — a short text's bubble is as wide
+     * as the text, one row tall; a long one's wraps at the widest a bubble is, and nothing of it is cut (user rule 2026-11-04).
+     */
+    @Test
+    fun an_info_bubble_is_as_large_as_what_it_says_and_cuts_none_of_it() {
+        val long = "What this is, said at length: a sentence that no bubble holds on one line, so it goes on under it, and once more, whole to its last word"
+        val h = Harness {
+            androidx.compose.foundation.layout.Column(Modifier.padding(top = 300.dp, start = 40.dp)) {
+                for ((name, text) in listOf("short" to "Now", "long" to long)) {
+                    InfoHint(text = text, modifier = Modifier.width(800.dp).height(34.dp)) { Text(name) }
+                }
+            }
+        }.also { harness = it }
+        h.frames()
+        fun bubbleOf(name: String, text: String): Pair<androidx.compose.ui.geometry.Rect, SemanticsNode> {
+            h.move(Offset(600f, h.boundsOf(name).center.y))
+            h.frames()
+            val owners = onEdt { h.scene.semanticsOwners.map { it.getAllSemanticsNodes(mergingEnabled = false) } }
+            val bubble = owners.last { nodes -> nodes.any { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true } }
+            val surface = bubble.map { it.boundsInWindow }.filter { it.width < 899f }.maxBy { it.width * it.height }
+            return surface to bubble.last { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == text } == true }
+        }
+        val (small, now) = bubbleOf("short", "Now")
+        assertTrue(small.width <= now.size.width + 16f, "as wide as its text and its row's padding: $small around ${now.boundsInWindow}")
+        assertTrue(small.height <= 36f, "one row tall: $small")
+        val (large, said) = bubbleOf("long", long)
+        assertEquals(360f, large.width, 1f, "the widest a bubble is")
+        assertEquals(said.size.width.toFloat(), said.boundsInWindow.width, 1f, "no end of a line cut: ${said.boundsInWindow} in $large")
+        assertEquals(said.size.height.toFloat(), said.boundsInWindow.height, 1f, "no line cut: ${said.boundsInWindow} in $large")
+        assertTrue(said.size.height > 2 * now.size.height, "it wraps: ${said.size} beside ${now.size}")
+    }
 }

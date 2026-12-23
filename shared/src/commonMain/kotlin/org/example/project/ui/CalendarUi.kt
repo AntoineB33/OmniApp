@@ -9695,10 +9695,7 @@ private fun CalendarTitleBubble(
         onLeft = onLeft,
         onPointerMoved = onPointerMoved,
         row = row,
-        leading = { id ->
-            val color = sections.getOrNull(id.toIntOrNull() ?: -1)?.taskId?.let { taskColors[it] }
-            if (color != null) Box(Modifier.size(10.dp).background(color, RoundedCornerShape(2.dp)))
-        },
+        marks = buildMap { sections.forEachIndexed { i, section -> section.taskId?.let { taskColors[it] }?.let { put("$i", it) } } },
     )
 }
 

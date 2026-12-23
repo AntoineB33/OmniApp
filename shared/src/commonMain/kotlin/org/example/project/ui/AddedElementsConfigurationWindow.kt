@@ -347,26 +347,31 @@ internal fun AddedActionsSection(
             )
         }
         if (collapsed) return@Column
+        // A row above the list stands in line with the list's own rows, whose Search window leaves this around them.
+        val inLine = Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp)
         // The filter is set in the configurations window; said here, with its way off, so a quarter showing one
         // action is never a mystery.
         if (config.actionQuery.isNotBlank()) {
             // A row of the section (docs/general/window_row.md: *"The UI of the app is composed of rows … and windows"*).
-            LoneRow("action filter") { asRow -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = asRow) {
+            LoneRow("action filter") { asRow -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = inLine.then(asRow)) {
                 // The way off first: it is the part a narrow section must keep in view.
                 FrameButton("Show all") { onConfigChange(config.copy(actionQuery = "")) }
                 NoteText("Only the actions matching “${config.actionQuery.trim()}”")
             } }
         }
         if (added.isEmpty()) {
-            LoneRow("nothing added") { asRow -> NoteText("Nothing is added yet: the actions act on every added element at once.", modifier = asRow) }
+            LoneRow("nothing added") { asRow -> NoteText("Nothing is added yet: the actions act on every added element at once.", modifier = inLine.then(asRow)) }
             return@Column
         }
         val sections =
-            SearchDomain.actionsFor(
-                SearchDomain.addedActions(
-                    config.actionQuery, SearchDomain.Kind.entries.toSet(), SearchDomain.actionKindsOf(added),
+            SearchDomain.actionsOver(
+                state,
+                SearchDomain.actionsFor(
+                    SearchDomain.addedActions(
+                        config.actionQuery, SearchDomain.Kind.entries.toSet(), SearchDomain.actionKindsOf(added),
+                    ),
+                    added,
                 ),
-                added,
             )
         // User rule 2026-11-12: the section IS a Search window — its search section alone, its bar the section's
         // ("Search an action", which sorts or filters, [SearchDomain.Config.actionSearchSortsOnly]), its arrow the section's
@@ -381,7 +386,8 @@ internal fun AddedActionsSection(
             // Anomaly 2026-11-15 (*"shift+scrolls, so it horizontally scrolls, but not enough to show the scrollbar"*): no
             // cut of its own around the list. The Search window it is cuts its list itself, and scrolls that cut
             // sideways ([SideCut]); a second cut here hid the rest, the scrollbar included, out of the scroll's reach.
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            // In a pop-up it is as tall as its rows ([LocalFitsItsList]).
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = !LocalFitsItsList.current),
         )
     }
     }

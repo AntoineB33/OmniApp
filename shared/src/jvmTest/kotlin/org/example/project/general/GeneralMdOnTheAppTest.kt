@@ -208,6 +208,7 @@ class GeneralMdOnTheAppTest {
                 if (area.left == 0f && area.right == 400f && path.isEmpty()) examined["left-side menu pop-ups"] = (examined["left-side menu pop-ups"] ?: 0) + 1
                 if (path.isNotEmpty()) examined["pop-ups of pop-ups"] = (examined["pop-ups of pop-ups"] ?: 0) + 1
                 problems += judge.judge(now, top, b, popup, callerNode).map { "\"$name\" at $b (after ${path.size} callers): $it" }
+                problems += judge.biggerThanItsList(now, layer, popup).map { "\"$name\" at $b (after ${path.size} callers): $it" }
                 problems += staticProblems(now).map { "with \"$name\" open: $it" }
                 if (depth > 0) callers(base, path + b, popup, depth - 1, problems, seen)
             }
@@ -260,6 +261,36 @@ class GeneralMdOnTheAppTest {
         val distinct = problems.distinct()
         assertTrue(distinct.isEmpty(), "${distinct.size} breaks of docs/general/window_row.md:\n" + distinct.joinToString("\n"))
     }
+
+    /**
+     * § *caller*, from a tree a row holds (its children, drawn under it one level in): the pop-up a percentage opens there hides none of
+     * its caller's row, and what it hides is judged among the rows of that row's level.
+     */
+    @Test
+    fun a_pop_up_opened_in_a_rows_tree_keeps_docs_general_md() = restoringAppSeams {
+        val scene = appScene()
+        try {
+            scene.settle(60)
+            fun drawn() = scene.nodes().filter { it.first == 0 }.map { it.second }
+            fun press(node: SemanticsNode) = node.also { scene.press(it.boundsInWindow.center); scene.settle() }
+            fun pressIn(row: Rect, text: String) = press(drawn().first { it.text() == text && it.boundsInWindow.inside(row) })
+            // The window of the root of every tree, the left-side menu off it.
+            press(drawn().first { it.text() == "Task trees" })
+            press(drawn().first { it.text() == "«" })
+            pressIn(drawn().first { it.config.getOrNull(org.example.project.ui.RowIdKey) == "Task/task/root" }.boundsInWindow, "▸")
+            val tree = drawn().filter { it.config.getOrNull(org.example.project.ui.RowDepthKey) == 1 }.minBy { it.boundsInWindow.top }.boundsInWindow
+            val caller = pressIn(tree, "100%")
+            val now = scene.nodes()
+            val layer = now.maxOf { it.first }
+            assertTrue(layer > 0, "the percentage of the tree's row opens its weights")
+            val popup = judge.surfaceOf(now, layer)
+            val problems = judge.judge(now, 0, caller.boundsInWindow, popup, caller) + judge.biggerThanItsList(now, layer, popup)
+            assertTrue(problems.isEmpty(), "opened from $tree, it stands at $popup:\n" + problems.joinToString("\n"))
+        } finally {
+            onEdt { scene.close() }
+        }
+    }
+
     private fun ImageComposeScene.secondaryPress(at: Offset) {
         val t = clock / 1_000_000L
         onEdt {

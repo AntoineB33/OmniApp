@@ -109,7 +109,9 @@ class TransientMenuHost {
      * window take the selection from the rows of every other window** — at the moment they are selected, which for a
      * drop-down or a row's menu is the moment it opens on its first row. A row selection ([OutsidePressEditor.rowSelection])
      * in the app's window takes nothing: the sections of one window keep their own rule (`LocalSectionTakesSelection`).
-     * The rows that yield are told so ([OutsidePressEditor.onYield]): a menu opened on them still acts on them.
+     * The rows that yield are kept, undrawn ([OutsidePressEditor.undrawn]): they are still what the menu opened on them and
+     * the window's actions act on, and what they show is what the pop-up hangs from. They were deselected instead: an element
+     * selected and not added left the actions section as any menu or field of its actions opened, and that menu with it.
      */
     internal fun takeRowSelection(taker: OutsidePressEditor, root: Any) {
         val app = appRoot ?: return
@@ -118,12 +120,15 @@ class TransientMenuHost {
     }
 
     private fun yieldRowSelections(root: Any, except: OutsidePressEditor? = null) {
-        for ((key, editor) in editors.entries.toList()) {
-            val held = editor.first
+        for ((held, _) in editors.values) {
             if (held === except || !held.rowSelection || held.hasPartIn(root)) continue
-            editors.remove(key)
-            (held.onYield ?: editor.second)()
+            held.takenBy(root)
         }
+    }
+
+    /** The pop-up whose window is [root] is gone ([givesSelectionBack]): the selections of rows it took are drawn again. */
+    internal fun popupGone(root: Any) {
+        for ((held, _) in editors.values) held.givenBackBy(root)
     }
 
     fun closeEditor(key: Any) {
@@ -150,7 +155,11 @@ class TransientMenuHost {
     fun onPress(windowPosition: Offset? = null, root: Any? = null) {
         onActivity()
         for ((key, editor) in editors.entries.toList()) {
-            if (windowPosition != null && editor.first.contains(root, windowPosition)) continue
+            if (windowPosition != null && editor.first.contains(root, windowPosition)) {
+                // The user is back in it: its selection is the one shown, whatever pop-up is still open.
+                editor.first.takeBack()
+                continue
+            }
             editors.remove(key)
             editor.second()
         }
@@ -262,8 +271,27 @@ class OutsidePressEditor internal constructor() {
     /** A selection of rows, which a pop-up's selected rows take ([TransientMenuHost.takeRowSelection]). */
     internal var rowSelection: Boolean = false
 
-    /** What the rows do when a pop-up takes their selection; null: as on a press outside. */
-    internal var onYield: (() -> Unit)? = null
+    /** The windows of the pop-ups that took this selection of rows, while they are open. */
+    private val takers = LinkedHashSet<Any>()
+
+    /** Whether a pop-up shows the selection now: this one is kept, its rows drawn unselected. */
+    var undrawn: Boolean by mutableStateOf(false)
+        private set
+
+    internal fun takenBy(root: Any) {
+        takers += root
+        undrawn = true
+    }
+
+    internal fun givenBackBy(root: Any) {
+        if (takers.remove(root) && takers.isEmpty()) undrawn = false
+    }
+
+    /** The user selects or presses here again: this selection is the one shown. */
+    internal fun takeBack() {
+        takers.clear()
+        undrawn = false
+    }
 
     /** Whether it is on, and whether its selection was claimed from the other windows since it came on. */
     internal var active: Boolean = false
@@ -276,19 +304,17 @@ fun rememberOutsidePressEditor(
     active: Boolean,
     /** A selection of rows: one in a pop-up's window takes the others' ([TransientMenuHost.takeRowSelection]). */
     rowSelection: Boolean = false,
-    /** What a row selection does when a pop-up takes it; null: [onLeave]. */
-    onYield: (() -> Unit)? = null,
+    /** The edit, where the caller names it before it is on. */
+    editor: OutsidePressEditor = remember { OutsidePressEditor() },
     onLeave: () -> Unit,
 ): OutsidePressEditor {
     val host = LocalTransientMenuHost.current
-    val editor = remember { OutsidePressEditor() }
     val latestLeave by rememberUpdatedState(onLeave)
-    val latestYield by rememberUpdatedState(onYield)
     editor.rowSelection = rowSelection
-    editor.onYield = if (onYield == null) null else { { latestYield?.invoke() } }
     DisposableEffect(host, editor, active) {
         editor.active = active
         editor.claimed = false
+        editor.takeBack()
         if (active) host?.openEditor(editor, editor) { latestLeave() }
         onDispose {
             editor.active = false
@@ -326,6 +352,18 @@ fun Modifier.dismissesMenusOnPress(): Modifier {
                 }
             }
         }
+}
+
+/**
+ * Put by a pop-up's host on what its window holds: once the pop-up is gone, the rows of the other windows it took the
+ * selection of are drawn selected again ([TransientMenuHost.popupGone]).
+ */
+@Composable
+internal fun Modifier.givesSelectionBack(): Modifier {
+    val host = LocalTransientMenuHost.current ?: return this
+    val root = remember { arrayOfNulls<Any>(1) }
+    DisposableEffect(host) { onDispose { root[0]?.let(host::popupGone) } }
+    return this.onGloballyPositioned { root[0] = it.findRootCoordinates() }
 }
 
 /**

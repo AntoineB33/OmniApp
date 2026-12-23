@@ -6,14 +6,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -330,10 +326,10 @@ internal fun ConfigurationTreeArrow(
             state = state, nowMillis = nowMillis, windows = windows, claudeLogs = claudeLogs, onPickOnCalendar = onPickOnCalendar,
             arrowDepth = depth + 1,
             summoned = true,
-        ) { onFit ->
+        ) {
             ConfigurationTreeColumns(
                 state, config, openedConfig, onConfigChange, own, path, { path = it }, nowMillis, windows, claudeLogs, depth,
-                relevant = relevant, onFit = onFit, elsewhere = elsewhere,
+                relevant = relevant, elsewhere = elsewhere,
             ) { which ->
                 close()
                 onPickOnCalendar(which)
@@ -465,8 +461,6 @@ private fun ConfigurationTreeColumns(
     /** The arrow level of this tree ([TreePopupBar]): what its pop-ups' own arrows count from. */
     level: Int,
     relevant: List<SearchDomain.Setting> = emptyList(),
-    /** Its pop-up fitted to it ([TreeColumn]'s). */
-    onFit: ((Int) -> Unit)? = null,
     /** What the other ▾ trees did: "Recent › Elsewhere". */
     elsewhere: SearchDomain.Elsewhere = SearchDomain.Elsewhere(),
     onPickOnCalendar: (SearchDomain.BoxBound) -> Unit,
@@ -512,7 +506,7 @@ private fun ConfigurationTreeColumns(
         androidx.compose.runtime.CompositionLocalProvider(LocalTreeRows provides treeRows) {
         TreeColumn(
             tree, 0, path, onPathChange, leaf,
-            state, config, openedConfig, onConfigChange, nowMillis, windows, claudeLogs, onPickOnCalendar, level, onFit,
+            state, config, openedConfig, onConfigChange, nowMillis, windows, claudeLogs, onPickOnCalendar, level,
         )
         }
     }
@@ -573,28 +567,8 @@ private fun TreeColumn(
     onPickOnCalendar: (SearchDomain.BoxBound) -> Unit,
     /** The arrow level of the tree this column is of (its pop-up's ▾ stands one level down). */
     level: Int,
-    /**
-     * Told how many px the pop-up holding the column ([TreeSearchWindow]) should grow (or, negative, shrink) to hold it
-     * whole: the column is that pop-up's list, which takes the height the pop-up is given. Null: a column of its own height.
-     */
-    onFit: ((Int) -> Unit)? = null,
 ) {
     val scroll = rememberScrollState()
-    // Anomaly 2026-11-15 (*"hovering over 'task' shows a window that blinks continuously"*, the `[popup]` trace: its
-    // window resized 360 → 216 → 360 … without end): the pop-up is fitted to the tree's OWN height — its rows measured
-    // whole, which no height of the pop-up changes — against the room the pop-up gives it. It was fitted to what the
-    // scroll said of the two, which did not hold still as the pop-up changed size.
-    var viewportPx by remember { mutableStateOf(-1) }
-    var contentPx by remember { mutableStateOf(-1) }
-    if (onFit != null) {
-        val latestFit by androidx.compose.runtime.rememberUpdatedState(onFit)
-        LaunchedEffect(viewportPx, contentPx) {
-            if (viewportPx < 0 || contentPx < 0) return@LaunchedEffect
-            val delta = contentPx - viewportPx
-            // A couple of px is no change: two heights a rounding apart must not take turns.
-            if (kotlin.math.abs(delta) > FIT_DEAD_BAND_PX) latestFit(delta)
-        }
-    }
     // User rule 2026-11-16: a category's pop-up never hides this column, the list its row is in ([LocalCallerList]).
     val columnBounds = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
     // The rows' kind section: said once by the column while it lists search configurations alone, as an actions section's.
@@ -611,20 +585,11 @@ private fun TreeColumn(
             .reportsHover(LocalMenuHover.current)
             .onGloballyPositioned { columnBounds[0] = it.boundsInWindow() }
             .width(treeColumnWidth(nodes))
-            .then(
-                if (onFit == null) Modifier.heightIn(max = TREE_COLUMN_MAX_HEIGHT)
-                else Modifier.layout { measurable, constraints ->
-                    if (constraints.hasBoundedHeight && viewportPx != constraints.maxHeight) viewportPx = constraints.maxHeight
-                    val placeable = measurable.measure(constraints)
-                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-                },
-            )
+            // As tall as its rows, scrolled past the room its window gives it: a pop-up is as tall as it ([SectionsLayout]).
             .verticalScrollWithBar(scroll)
             // The scrollbar stands in a room of its own at the right, as beside the Search window's list.
             .padding(start = TREE_COLUMN_PADDING, end = TREE_COLUMN_PADDING + SCROLLBAR_ROOM),
     ) {
-        // The rows, measured whole: the tree's own height ([onFit]).
-        Column(Modifier.onSizeChanged { if (it.height != contentPx) contentPx = it.height }) {
         for (node in nodes) {
             // Anomaly 2026-11-27 ("Types › Types", "Deselect all": the list went): each row keeps its state by what it is,
             // not by its place — "Currently on" appearing above it moved every row, and an open drop-down with it.
@@ -747,11 +712,10 @@ private fun TreeColumn(
                                         state = state, nowMillis = nowMillis, windows = windows, claudeLogs = claudeLogs,
                                         onPickOnCalendar = onPickOnCalendar,
                                         arrowDepth = level + 1,
-                                    ) { onFit ->
+                                    ) {
                                         TreeColumn(
                                             children, depth + 1, path, onPathChange, leaf,
                                             state, config, openedConfig, onConfigChange, nowMillis, windows, claudeLogs, onPickOnCalendar, level,
-                                            onFit,
                                         )
                                     }
                                 }
@@ -807,7 +771,6 @@ private fun TreeColumn(
             }
             }
         }
-        }
     }
     }
 }
@@ -857,7 +820,6 @@ private fun treePopupWidth(nodes: List<SearchDomain.ConfigurationNode>) = treeCo
 
 /** The root's pop-up: it holds every configuration, whatever its field has narrowed it to — it never changes width as one types. */
 internal val TREE_ROOT_POPUP_WIDTH = TREE_LEAF_CONTENT_WIDTH + TREE_COLUMN_PADDING * 2 + SCROLLBAR_ROOM + TREE_POPUP_PADDING * 2
-private val TREE_COLUMN_MAX_HEIGHT = 480.dp
 
 /**
  * User rule 2026-11-11: **a pop-up of the configurations tree IS a Search window** — since 2026-11-15 (*"Yes, rebuild
@@ -865,11 +827,11 @@ private val TREE_COLUMN_MAX_HEIGHT = 480.dp
  * configurations of its own search [own], one level down: [arrowDepth]), its background menu, its actions and its added
  * elements are a Search window's, the root's pop-up and every category's alike. Until then it drew a look-alike of its
  * own, whose right sections were placeholders. Drawn through `App`'s embedded Search window where there is one
- * ([LocalEmbeddedSearch]: its actions get the app's handlers), else with none. Its height is the tree's ([TreeColumn]'s
- * `onFit`), as far as [TREE_POPUP_MAX_HEIGHT]; its right sections shown as it opens, it is wider for them — never
- * resized by a section shown or hidden while it is open (user rule 2026-11-27). Its rows are the
- * window's result rows ([TreeRows]): the one row menu, "add" among it. Its own layer: a press in it closes the
- * menus itself ([dismissesMenusOnPress]).
+ * ([LocalEmbeddedSearch]: its actions get the app's handlers), else with none. It is as tall as its rows, as any pop-up
+ * (docs/general/window_row.md § *Pop-up windows*, [popupSize]), as far as [TREE_POPUP_MAX_HEIGHT]; its right sections shown as it opens,
+ * it is wider for them — its width never changes by a section shown or hidden while it is open (user rule 2026-11-27). Its
+ * rows are the window's result rows ([TreeRows]): the one row menu, "add" among it. Its own layer: a press in it closes
+ * the menus itself ([dismissesMenusOnPress]).
  */
 @Composable
 private fun TreeSearchWindow(
@@ -889,37 +851,19 @@ private fun TreeSearchWindow(
     arrowDepth: Int,
     /** Made to appear by a press on its ▾ — a category's, by hovering its row, takes no caret from the bar being typed in. */
     summoned: Boolean = false,
-    tree: @Composable (onFit: (Int) -> Unit) -> Unit,
+    tree: @Composable () -> Unit,
 ) {
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    // User rule 2026-11-27: *"showing/hiding a section should not change the size of the window"* — it is sized for the
-    // sections it OPENED with; a section shown or hidden since is laid out within that size.
+    // User rule 2026-11-27: *"showing/hiding a section should not change the size of the window"* — it is as wide as the
+    // sections it OPENED with need; a section shown or hidden since is laid out within that width.
     val rightShown = remember { !(parts.actionsRemoved && parts.addedRemoved) }
-    var heightPx by remember { mutableStateOf(with(density) { TREE_POPUP_FIRST_HEIGHT.toPx() }) }
-    val leastPx = with(density) { (if (rightShown) TREE_POPUP_RIGHT_MIN_HEIGHT else TREE_POPUP_MIN_HEIGHT).toPx() }
-    val mostPx = with(density) { TREE_POPUP_MAX_HEIGHT.toPx() }
-    // The height it had before its last fit: never fitted straight back to it — two heights taking turns are a blinking
-    // window (anomaly 2026-11-15), whatever asks for it.
-    var beforeLastFit by remember { mutableStateOf(-1f) }
-    val fit = { delta: Int ->
-        val next = (heightPx + delta).coerceIn(leastPx, mostPx)
-        if (next != heightPx && kotlin.math.abs(next - beforeLastFit) > 0.5f) {
-            beforeLastFit = heightPx
-            heightPx = next
-        }
-    }
-    val latestFit by androidx.compose.runtime.rememberUpdatedState(fit)
+    val latestTree by androidx.compose.runtime.rememberUpdatedState(tree)
     val treeList = remember(arrowDepth) {
         SearchTreeList(arrowDepth) { rows ->
-            androidx.compose.runtime.CompositionLocalProvider(LocalTreeRowsOf provides rows) {
-                tree { latestFit(it) }
-            }
+            androidx.compose.runtime.CompositionLocalProvider(LocalTreeRowsOf provides rows) { latestTree() }
         }
     }
-    val shownHeight = with(density) { heightPx.coerceAtLeast(leastPx).toDp() }
     val modifier = Modifier
-        .width(if (rightShown) width + TREE_POPUP_RIGHT_WIDTH else width)
-        .height(shownHeight)
+        .popupSize(if (rightShown) width + TREE_POPUP_RIGHT_WIDTH else width, TREE_POPUP_MAX_HEIGHT)
         .dismissesMenusOnPress()
     val drawn = LocalEmbeddedSearch.current
     androidx.compose.runtime.CompositionLocalProvider(LocalSearchPopupWindow provides window, LocalPopupChrome provides PopupChrome()) {
@@ -948,17 +892,11 @@ private fun TreeSearchWindow(
 /** The rows of the Search window the tree is drawn in ([TreeRows]): what every row of the tree is drawn by. */
 private val LocalTreeRowsOf = androidx.compose.runtime.compositionLocalOf { TreeRows.ALONE }
 
-/** How far a tree pop-up's height may be off its tree's before it is fitted again ([TreeColumn]'s `onFit`). */
-private const val FIT_DEAD_BAND_PX = 2
+/** The most a tree pop-up is tall ([TreeSearchWindow]): past it, its tree scrolls. */
+private val TREE_POPUP_MAX_HEIGHT = 620.dp
 
-/** The height a tree pop-up first opens at, before it is fitted to its tree ([TreeSearchWindow]). */
-private val TREE_POPUP_FIRST_HEIGHT = 360.dp
-private val TREE_POPUP_MIN_HEIGHT = 120.dp
-private val TREE_POPUP_MAX_HEIGHT = TREE_COLUMN_MAX_HEIGHT + 140.dp
-
-/** Its right sections shown: what it widens by, and the least height they need. */
+/** What it widens by as it opens with its right sections. */
 private val TREE_POPUP_RIGHT_WIDTH = 380.dp
-private val TREE_POPUP_RIGHT_MIN_HEIGHT = 420.dp
 
 /**
  * Anomaly 2026-11-11: **every pop-up of a configurations tree, by an address**, kept by the outermost arrow — the one

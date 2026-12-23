@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.layout
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -133,13 +131,14 @@ internal fun InWindowMenu(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = androidx.compose.ui.platform.LocalDensity.current
+    val leastWidth = LocalPopupLeastWidth.current
     val list = LocalCallerList.current
     val rows = LocalCallerRows.current
     val opener = LocalPopupOpener.current
     val dismiss = androidx.compose.runtime.rememberUpdatedState(onDismissRequest)
     val offsetPx = with(density) { androidx.compose.ui.unit.IntOffset(offset.x.roundToPx(), offset.y.roundToPx()) }
-    // The size it is given where the room makes it smaller than it wants, read by its content's layout.
-    var cap by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<androidx.compose.ui.unit.IntSize?>(null) }
+    // Where it stands, and what it is laid out in: placed as it opens, then kept there ([StandingPopup]).
+    val standing = androidx.compose.runtime.remember { StandingPopup() }
     // Read once, as it opens: a later press is no right-click of this menu. A pop-up following its caller (a hover
     // bubble, [LocalFollowsCaller]) is no right-click's, even one opened just after a right press: its anchor is its caller.
     val follows = LocalFollowsCaller.current
@@ -147,7 +146,7 @@ internal fun InWindowMenu(
     // The row the point stands in, where its caller gives it (a hover bubble: the element under the pointer).
     val pointRow = LocalPointRow.current
     val followed = androidx.compose.runtime.remember { FollowedPlace() }
-    val provider = androidx.compose.runtime.remember(list, rows, opened, offsetPx, density, pointRow, follows) {
+    val provider = androidx.compose.runtime.remember(list, rows, opened, offsetPx, density, pointRow, follows, leastWidth) {
         object : androidx.compose.ui.window.PopupPositionProvider {
             override fun calculatePosition(
                 anchorBounds: androidx.compose.ui.unit.IntRect,
@@ -159,21 +158,20 @@ internal fun InWindowMenu(
                 val toInt = { r: androidx.compose.ui.geometry.Rect -> androidx.compose.ui.unit.IntRect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt()) }
                 val listOn = list?.invoke()?.let(toInt)
                 val rowsOn = rows?.shown(toInt).orEmpty()
-                val wanted = androidx.compose.ui.unit.IntSize(maxOf(1, popupContentSize.width), maxOf(1, popupContentSize.height))
+                val measured = androidx.compose.ui.unit.IntSize(maxOf(1, popupContentSize.width), maxOf(1, popupContentSize.height))
                 val rowOn = pointRow?.invoke()?.let(toInt)
-                val fit = if (opened != null) {
-                    pointFit(androidx.compose.ui.unit.IntOffset(opened.x.toInt(), opened.y.toInt()), wanted, area, listOn, rowsOn, least = popupLeast(density.density))
-                } else if (follows || rowOn != null) {
-                    // Following the mouse (a hover bubble): a point caller, stuck to the point ([pointFit]) as it appears.
-                    val at = anchorBounds.translate(offsetPx).let { androidx.compose.ui.unit.IntOffset(it.left, it.top) }
-                    val place = { pointFit(at, wanted, area, listOn, rowsOn, least = popupLeast(density.density), row = rowOn) }
-                    if (follows) followed.at(at, wanted, area, place) else place()
-                } else {
-                    popupFit(anchorBounds.translate(offsetPx), wanted, area, listOn, rowsOn, least = popupLeast(density.density))
-                }
-                val shrunk = fit.size.takeIf { it.width < wanted.width || it.height < wanted.height }
-                if (shrunk != null && shrunk != cap) cap = shrunk
-                return fit.at
+                return standing.fitted(measured) { wanted ->
+                    if (opened != null) {
+                        pointFit(androidx.compose.ui.unit.IntOffset(opened.x.toInt(), opened.y.toInt()), wanted, area, listOn, rowsOn, least = popupLeast(density.density, leastWidth), standing = standing)
+                    } else if (follows || rowOn != null) {
+                        // Following the mouse (a hover bubble): a point caller, stuck to the point ([pointFit]) as it appears.
+                        val at = anchorBounds.translate(offsetPx).let { androidx.compose.ui.unit.IntOffset(it.left, it.top) }
+                        val place = { kept: StandingPopup? -> pointFit(at, wanted, area, listOn, rowsOn, least = popupLeast(density.density, leastWidth), row = rowOn, standing = kept) }
+                        if (follows) followed.at(at, wanted, area) { place(null) } else place(standing)
+                    } else {
+                        popupFit(anchorBounds.translate(offsetPx), wanted, area, listOn, rowsOn, least = popupLeast(density.density, leastWidth), standing = standing)
+                    }
+                }.at
             }
         }
     }
@@ -183,18 +181,15 @@ internal fun InWindowMenu(
         onDismissRequest = { if (!PopupOpeners.pressAnsweredBy(opener)) dismiss.value() },
         properties = properties,
     ) {
-        val capped = Modifier.recordsPresses().layout { measurable, constraints ->
-            val c = cap
-            val placeable = measurable.measure(
-                if (c == null) constraints
-                else constraints.copy(
-                    minWidth = minOf(constraints.minWidth, c.width), maxWidth = minOf(constraints.maxWidth, c.width),
-                    minHeight = minOf(constraints.minHeight, c.height), maxHeight = minOf(constraints.maxHeight, c.height),
-                ),
-            )
+        val capped = Modifier.recordsPresses().givesSelectionBack().then(if (follows) Modifier else standing.cutToItsPlace()).layout { measurable, constraints ->
+            val placeable = measurable.measure(standing.within(constraints))
             layout(placeable.width, placeable.height) { placeable.place(0, 0) }
         }
-        androidx.compose.runtime.CompositionLocalProvider(LocalPopupOpener provides null, LocalInCallerRow provides false) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalPopupOpener provides null, LocalInCallerRow provides false,
+            // docs/general/window_row.md § *window attributes*: *"Every window is resizable"* — but a bubble, which nothing touches.
+            LocalPopupResizer provides standing.resizer.takeUnless { follows },
+        ) {
             if (LocalBareMenu.current) {
                 Box(capped.reportsHover(LocalMenuHover.current)) {
                     androidx.compose.runtime.CompositionLocalProvider(LocalBareMenu provides false) {

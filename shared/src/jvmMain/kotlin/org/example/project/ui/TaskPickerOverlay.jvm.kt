@@ -1,13 +1,26 @@
 package org.example.project.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberWindowState
@@ -15,29 +28,26 @@ import com.sun.jna.Native
 import com.sun.jna.platform.win32.Kernel32
 import com.sun.jna.platform.win32.User32
 import com.sun.jna.platform.win32.WinDef
+import java.awt.EventQueue
 import java.awt.GraphicsEnvironment
-import java.awt.MouseInfo
+import java.awt.KeyboardFocusManager
 import java.awt.Rectangle
 import java.awt.Toolkit
 import java.awt.Window as AwtWindow
 import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
+import kotlin.math.ceil
 import kotlinx.coroutines.delay
 import org.example.project.scheduler.platform.Diagnostics
 
 /** Desktop: the AWT pointer location. Best-effort — a headless/denied query answers null, as on a phone. */
-actual fun globalPointerLocation(): ScreenPoint? =
-    runCatching { MouseInfo.getPointerInfo()?.location?.let { ScreenPoint(it.x, it.y) } }.getOrNull()
+actual fun globalPointerLocation(): ScreenPoint? = pointerOnScreen()?.let { ScreenPoint(it.x, it.y) }
 
 /**
  * Desktop: an undecorated, always-on-top window of its own at the pointer, holding the keyboard.
  *
- * Two coordinate spaces have to agree here and only one of them is checkable at runtime, so both are used:
- * the window is *created* at the anchor through [WindowPosition.Absolute] (Compose maps a window's Dp
- * position onto AWT's own units one for one, which is the same space [MouseInfo] answers in, so the first
- * frame lands in the right place and there is no flash from the middle of the screen), and then the location
- * is re-applied through AWT itself once the window exists — the authoritative call, and the one that also
- * gets it right if that mapping ever stops being one for one.
+ * `docs/general/window_row.md` § *Pop-up windows*: it is as large as its rows, and stays where it opened while they change ([PickerPlace]).
+ * Out of sight until they are measured, as every menu's window: never seen at a wrong size.
  */
 @Composable
 actual fun TaskPickerOverlay(
@@ -45,17 +55,7 @@ actual fun TaskPickerOverlay(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val size = DpSize(TASK_PICKER_WIDTH, TASK_PICKER_HEIGHT)
-    val placed = anchor?.let { clampToScreen(it, TASK_PICKER_WIDTH.value.toInt(), TASK_PICKER_HEIGHT.value.toInt()) }
-    val state = rememberWindowState(
-        size = size,
-        position =
-            if (placed == null) {
-                WindowPosition(androidx.compose.ui.Alignment.Center)
-            } else {
-                WindowPosition.Absolute(x = placed.x.dpUnits(), y = placed.y.dpUnits())
-            },
-    )
+    val state = rememberWindowState(size = DpSize(2.dp, 2.dp), position = WindowPosition.Absolute((-32000).dp, (-32000).dp))
     Window(
         onCloseRequest = onDismiss,
         state = state,
@@ -65,11 +65,13 @@ actual fun TaskPickerOverlay(
         alwaysOnTop = true,
         focusable = true,
     ) {
+        val place = remember(anchor) { PickerPlace(anchor) }
+        val shown = remember(place) { ShownPicker(window, place) }
         // False until Windows has actually handed this window the foreground — see [takeForegroundWhenShown]
-        // and the listener below, which must not read a focus lost on the way THERE as a press outside.
+        // and the listeners below, which must not read a focus lost on the way THERE as a press outside.
         var holdsForeground by remember { mutableStateOf(false) }
-        LaunchedEffect(placed) {
-            if (placed != null) window.setLocation(placed.x, placed.y)
+        LaunchedEffect(shown, shown.stands) {
+            if (!shown.stands) return@LaunchedEffect
             holdsForeground = takeForegroundWhenShown(window)
             if (!holdsForeground) {
                 Diagnostics.log(
@@ -87,37 +89,134 @@ actual fun TaskPickerOverlay(
         // atomic act — the window is shown, asked for, and activated over several frames, and the focus can
         // legitimately cross back in the middle of that. Read as a press outside, one of those crossings
         // closed the menu ~300 ms after it opened.
+        //
+        // Lost to a pop-up it opened (its ▾, a right-click's menu), the focus is still the picker's: it leaves as that
+        // pop-up loses it to anything else, once the queue has settled — between two of its windows no window is active.
         DisposableEffect(window) {
+            fun inThePicker(other: AwtWindow?) = generateSequence(other) { it.owner }.any { it === window }
             val listener = object : WindowFocusListener {
                 override fun windowGainedFocus(event: WindowEvent) = Unit
                 override fun windowLostFocus(event: WindowEvent) {
-                    if (holdsForeground) onDismiss()
+                    if (holdsForeground && !inThePicker(event.oppositeWindow)) onDismiss()
                 }
             }
+            val focus = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+            val active = java.beans.PropertyChangeListener {
+                EventQueue.invokeLater { if (holdsForeground && !inThePicker(focus.activeWindow)) onDismiss() }
+            }
+            WINDOWS_OVER_ALL += window
             window.addWindowFocusListener(listener)
-            onDispose { window.removeWindowFocusListener(listener) }
+            focus.addPropertyChangeListener("activeWindow", active)
+            onDispose {
+                focus.removePropertyChangeListener("activeWindow", active)
+                window.removeWindowFocusListener(listener)
+                WINDOWS_OVER_ALL -= window
+            }
         }
-        content()
+        // What it opens hangs from this window, closes on a press in it, and becomes no window of the app.
+        val menus = remember { TransientMenuHost() }
+        CompositionLocalProvider(
+            LocalAppWindow provides window,
+            LocalTransientMenuHost provides menus,
+            LocalPopupDetacher provides null,
+            LocalPopupWindowControl provides shown.control,
+            LocalPopupResizer provides shown.resizer,
+        ) {
+            Box(Modifier.wrapContentSize(align = Alignment.TopStart, unbounded = true).then(shown.sized).transientMenuDismissRoot(menus)) { content() }
+        }
     }
 }
 
-/** AWT units are what a window's Dp position maps onto — see the note on [TaskPickerOverlay]. */
-private fun Int.dpUnits() = androidx.compose.ui.unit.Dp(toFloat())
-
 /**
- * The top-left corner to open a menu of [width] × [height] at, beside the pointer: below it, else above, else at
- * its right, else at its left — the app's one rule for where a menu opens ([menuSpot], user rule 2026-10-14) — inside
- * the work area of the screen the pointer is actually on (a multi-monitor desktop's bounds are one plane, and the
- * second monitor's origin can be negative), falling back to the pointer itself if no device claims it.
+ * **Where the picker stands on its screen**, in AWT units: stuck to the place the chord was struck at, as a right-click's
+ * menu to its click ([pointFit]) — the room it has the work area of that screen, not the app's window, which it is outside
+ * of. Then as any open pop-up ([StandingPopup]).
  */
-private fun clampToScreen(anchor: ScreenPoint, width: Int, height: Int): ScreenPoint {
-    val area = workAreaAt(anchor) ?: return anchor
-    val spot = menuSpot(
-        androidx.compose.ui.unit.IntRect(anchor.x, anchor.y, anchor.x, anchor.y),
-        androidx.compose.ui.unit.IntSize(width, height),
-        androidx.compose.ui.unit.IntRect(area.x, area.y, area.x + area.width, area.y + area.height),
-    )
-    return ScreenPoint(spot.x, spot.y)
+internal class PickerPlace(private val at: IntOffset, private var area: IntRect, val standing: StandingPopup = StandingPopup()) {
+    /** Moved by its head to [bounds], on the screen whose work area is [area]. */
+    fun movedTo(bounds: IntRect, area: IntRect) {
+        this.area = area
+        standing.movedTo(bounds)
+    }
+
+    /** The room its content is laid out in, in the pixels of a window [scale] to an AWT unit. */
+    fun room(scale: Double): Constraints {
+        val room = standing.within(Constraints(maxWidth = area.width, maxHeight = area.height))
+        fun px(units: Int) = (units * scale).toInt()
+        return Constraints(px(room.minWidth), px(room.maxWidth), 0, px(room.maxHeight))
+    }
+
+    /** Its bounds for a content [measured] pixels large in that room. */
+    fun bounds(measured: IntSize, scale: Double): IntRect {
+        fun units(px: Int) = ceil(px / scale).toInt().coerceAtLeast(1)
+        val fit = standing.fitted(IntSize(units(measured.width), units(measured.height))) { wanted ->
+            pointFit(at, wanted, area, least = popupLeast(1f), standing = standing)
+        }
+        return IntRect(fit.at, fit.size)
+    }
+}
+
+/** For the pointer at [anchor]: null, no pointer said (a denied query), the middle of the screen. */
+private fun PickerPlace(anchor: ScreenPoint?): PickerPlace {
+    val screen = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+    val area = (anchor?.let(::workAreaAt) ?: screen).toIntRect()
+    return PickerPlace(anchor?.let { IntOffset(it.x, it.y) } ?: area.center, area)
+}
+
+/** The picker's [window] at its [place]: sized as its content is laid out ([sized]), from a task of its own, never inside a layout. */
+private class ShownPicker(private val window: AwtWindow, private val place: PickerPlace) {
+    /** It has been given its place: on the screen, at its size. */
+    var stands by mutableStateOf(false)
+        private set
+    private var given: IntRect? = null
+    private fun scale(): Double = window.graphicsConfiguration?.defaultTransform?.scaleX ?: 1.0
+
+    val sized: Modifier = Modifier.layout { measurable, _ ->
+        val scale = scale()
+        val placeable = measurable.measure(place.room(scale))
+        val bounds = place.bounds(IntSize(placeable.width, placeable.height), scale)
+        if (bounds != given) {
+            given = bounds
+            EventQueue.invokeLater {
+                if (given != bounds) return@invokeLater
+                window.setBounds(bounds.left, bounds.top, bounds.width, bounds.height)
+                stands = true
+            }
+        }
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+
+    val control = object : PopupWindowControl {
+        private val carried = CarriedWindow()
+        override fun startDrag() = startMove(Offset.Zero)
+        override fun startMove(travelled: Offset) {
+            carried.starts(window, travelled)
+            drag(ends = false)
+        }
+        override fun drag(ends: Boolean) {
+            val screen = carried.follows(window, ends) ?: return
+            window.bounds.toIntRect().let {
+                given = it
+                place.movedTo(it, screen)
+            }
+        }
+        override fun pointerMoved(): Offset = Offset.Zero
+        override fun boundsInApp(): Rect? = null
+    }
+
+    /** Its edges, dragged by the pointer as the screen says it: the window the drag is said in moves with its left and top ones. */
+    val resizer = object : PopupResizer {
+        private val inPlace = place.standing.resizer
+        private val pointer = PointerSteps()
+        override fun stuckEdges() = inPlace.stuckEdges()
+        override fun resizeStarts() {
+            inPlace.resizeStarts()
+            pointer.forgets()
+        }
+        override fun resizeBy(edge: PopupEdge, delta: Offset) = inPlace.resizeBy(edge, pointer.step() ?: (delta / scale().toFloat()))
+        override val asked: IntSize?
+            get() = inPlace.asked?.let { IntSize((it.width * scale()).toInt(), (it.height * scale()).toInt()) }
+    }
 }
 
 /**
@@ -223,11 +322,12 @@ private suspend fun settleForeground(window: AwtWindow): Boolean {
 
 /**
  * Does **Windows** have this window in front? Not "does AWT think it is focused" — the two disagreeing is
- * the bug this whole file is about. Off Windows there is nothing else to ask, so AWT's answer is the answer.
+ * the bug this whole file is about. Off Windows there is nothing else to ask, so AWT's answer is the answer — nor on a
+ * desktop that is not the one shown, which has no window in front (a check of real windows sets this one there).
  */
-private fun hasForeground(window: AwtWindow): Boolean {
-    if (!isWindows) return window.isFocused
-    return runCatching {
+internal var hasForeground: (AwtWindow) -> Boolean = { window ->
+    if (!isWindows) window.isFocused
+    else runCatching {
         User32.INSTANCE.GetForegroundWindow() == WinDef.HWND(Native.getWindowPointer(window))
     }.getOrDefault(false)
 }

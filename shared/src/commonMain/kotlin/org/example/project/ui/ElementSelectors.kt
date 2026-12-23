@@ -128,8 +128,6 @@ internal fun BPopup(label: String, name: String, width: Dp = B_POPUP_WIDTH, rows
                 open = true,
                 onDismiss = { open = false },
                 width = width,
-                // docs/general/window_row.md (*"A row can vary in height"*): a row holding a field or a pair is taller than a menu entry.
-                extraHeight = B_ROW_EXTRA_HEIGHT * list.count { it.trailing != null || it.problem != null },
                 options = SearchOptions(
                     options = list.map { it.id to it.label },
                     checked = null,
@@ -144,9 +142,6 @@ internal fun BPopup(label: String, name: String, width: Dp = B_POPUP_WIDTH, rows
 
 /** How wide a B's pop-up is: its rows hold a selector field and a control. */
 internal val B_POPUP_WIDTH: Dp = 560.dp
-
-/** What a B pop-up's row holding a control adds to a menu entry's height. */
-internal val B_ROW_EXTRA_HEIGHT: Dp = 40.dp
 
 /** How wide a B pop-up's selector field is: the row's title keeps its room beside it. */
 internal val B_FIELD_WIDTH: Dp = 300.dp

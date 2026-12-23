@@ -80,10 +80,9 @@ import androidx.compose.ui.input.pointer.isCtrlPressed as isPointerCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed as isPointerMetaPressed
 import androidx.compose.ui.input.pointer.isShiftPressed as isPointerShiftPressed
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.roundToInt
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -118,7 +117,6 @@ import org.example.project.scheduler.ui.formatPriorityPercent
 import org.example.project.scheduler.ui.TaskTreeView
 import org.example.project.scheduler.ui.TaskRow
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.ui.platform.LocalDensity
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.HistoryWindow
@@ -731,6 +729,9 @@ fun SearchWindow(
     val givenPopupWindow = LocalSearchPopupWindow.current
     // Drawn as a pop-up: it wears a window's surface itself ([WindowSurface]).
     val popupChrome = LocalPopupChrome.current
+    // docs/general/window_row.md § *Pop-up windows*: *"The pop-up window must never be bigger than its list."* A pop-up, and the two
+    // right sections of one (Search windows of their own), are as tall as their rows, within the room they are given.
+    val fitsList = frame == null && (popupChrome != null || LocalFitsItsList.current)
     val listState = rememberLazyListState(splits?.scrolls?.getOrNull(0) ?: 0, splits?.scrolls?.getOrNull(1) ?: 0)
     // User rule 2026-11-15: narrowed until cut, the list scrolls sideways under Shift+wheel ([shiftWheelScrolls]).
     val listCut = remember { SideCut() }
@@ -750,7 +751,9 @@ fun SearchWindow(
     var fieldFocused by remember { mutableStateOf(!embedded) }
     // The picker's list shows a selection only once the keyboard went there, the caret being in the cell until then.
     var listFocused by remember { mutableStateOf(false) }
-    val rowsSelectable = picker == null || listFocused
+    // Nor does an info bubble, which nothing touches ([LocalInfoBubble]).
+    val infoBubble = LocalInfoBubble.current
+    val rowsSelectable = (picker == null || listFocused) && !infoBubble
     // A task row in its rename-only Edit Mode (the tree's own field, TaskRow's): the task, and what is typed.
     var editingTaskId by remember { mutableStateOf<TaskId?>(null) }
     var editDraft by remember { mutableStateOf("") }
@@ -1035,8 +1038,8 @@ fun SearchWindow(
     // Anomaly 2026-11-03 (*"When the user clicks elsewhere, the selected element should stop being selected."*): a press
     // anywhere but on a row of the list (its own menus included) leaves no row selected, until a row is selected again.
     var deselected by remember { mutableStateOf(false) }
-    // The rows selected when a pop-up took the selection ([resultRows]), which the menu it is acts on until a row is pressed.
-    var heldForMenu by remember { mutableStateOf<List<String>>(emptyList()) }
+    // The rows of the list, as the one edit a press outside them ends ([OutsidePressEditor]): registered below.
+    val resultRows = remember { OutsidePressEditor() }
     // Where a Shift+click's range starts ([ClickSelection]): the last row clicked, or moved to with the keys.
     var selectionAnchor by remember { mutableStateOf<String?>(null) }
     // The row this window selected itself, last ([select]): the selected row coming back as that one is no history move.
@@ -1058,6 +1061,7 @@ fun SearchWindow(
         val shouldRecord = record && !closeToCurrent
         multiSelection = null
         deselected = false
+        if (record) resultRows.takeBack()
         childSelection.clear()
         selectionAnchor = key
         ownSelection = key
@@ -1120,8 +1124,9 @@ fun SearchWindow(
         val info = listState.layoutInfo
         val row = info.visibleItemsInfo.firstOrNull { it.index == at } ?: return@LaunchedEffect
         val last = info.visibleItemsInfo.lastOrNull() ?: return@LaunchedEffect
-        // Still below the top: the list ended first. Room enough for the row and what follows it to fill the viewport.
-        if (row.offset > info.viewportStartOffset && last.index == info.totalItemsCount - 1) {
+        // Still below the top: the list ended first. Room enough for the row and what follows it to fill the viewport. Not in
+        // a pop-up, never bigger than its list: it is scrolled as far as its rows allow.
+        if (!fitsList && row.offset > info.viewportStartOffset && last.index == info.totalItemsCount - 1) {
             val fromRowToEnd = last.offset + last.size - row.offset
             revealRoomPx = (info.viewportSize.height - fromRowToEnd - info.afterContentPadding).coerceAtLeast(0)
             withFrameNanos { }
@@ -1243,7 +1248,6 @@ fun SearchWindow(
         select(index)
         subtreeFocusOwner = null
         selectionSurface = null
-        heldForMenu = emptyList()
         runCatching { listFocus.requestFocus() }
     }
     /**
@@ -1302,21 +1306,10 @@ fun SearchWindow(
             multiSelection?.let { picked -> resultKeys.filter { it in picked } } ?: listOfNotNull(resultKeys.getOrNull(selected))
         }
     val latestSelectedShown by rememberUpdatedState(selectedShown)
-    /** The rows a menu acts on: the selected ones, else those selected when a pop-up took the selection ([heldForMenu]). */
-    val menuRows = { latestSelectedShown.ifEmpty { heldForMenu } }
     // The rows of the list: a press outside every one of them takes the selection away (the app's one observer).
-    // Anomaly 2026-11-16: a pop-up whose rows are selected (a row's menu, its list of paths) takes the selection — two
-    // windows never show one each — and what the menu acts on is what was selected when it opened ([heldForMenu]).
-    val resultRows = rememberOutsidePressEditor(
-        active = hasSelection,
-        rowSelection = true,
-        onYield = {
-            heldForMenu = latestSelectedShown
-            deselected = true
-            multiSelection = null
-        },
-    ) {
-        heldForMenu = emptyList()
+    // Anomaly 2026-11-16: a pop-up whose rows are selected (a row's menu, its list of paths) shows the selection — two
+    // windows never show one each — and this one stays what the menu and the actions act on, undrawn ([rowSelected]).
+    rememberOutsidePressEditor(active = hasSelection, rowSelection = true, editor = resultRows) {
         deselected = true
         multiSelection = null
     }
@@ -1438,7 +1431,7 @@ fun SearchWindow(
      * The row menu's "add": every SELECTED row into the added elements, in the list's order (not the checked ones);
      * [replacing] is its "add and remove the others" (user rule 2026-10-01).
      */
-    fun addSelected(replacing: Boolean = false) = addKeys(menuRows(), replacing)
+    fun addSelected(replacing: Boolean = false) = addKeys(latestSelectedShown, replacing)
     // A child selected: the result list's rows are not any more (the added list's leave on the press outside them).
     childSelection.onTake = { rowKey ->
         deselected = true
@@ -1536,7 +1529,7 @@ fun SearchWindow(
     fun addedMenu(row: SearchDomain.Result): List<MenuAction>? {
         // User rule 2026-11-29: what a row offers is the configuration's word — "Added elements list" on, the added rows' own.
         if (!config.addedListMode) return null
-        val picked = menuRows().toSet().ifEmpty { setOf(resultKey(row)) }
+        val picked = latestSelectedShown.toSet().ifEmpty { setOf(resultKey(row)) }
         val given = addedList
         val own =
             if (given != null) {
@@ -1742,33 +1735,39 @@ fun SearchWindow(
               .drop(1)
               .collect { onSplitsChange(splitsNow()) }
       }
-      var rowWidthPx by remember { mutableStateOf(0f) }
-      var rightHeightPx by remember { mutableStateOf(0f) }
-      // The left section's width and the top right one's height as laid out (a retracted one: its head's), which a
-      // drag out of a retracted section starts from.
-      var leftShownPx by remember { mutableStateOf(0f) }
-      var topRightShownPx by remember { mutableStateOf(0f) }
+      // Where its lines stand as laid out ([SectionsLayout]), which a drag starts from where the share does not say it: beside
+      // a retracted section, and in a pop-up, whose lists have their word on it. Read by the drags, never while composing.
+      val sectionsPlaced = remember { mutableStateOf<SectionsPlaced?>(null) }
+      val lineMoves by remember { derivedStateOf { sectionsPlaced.value?.lineMoves ?: true } }
       // User rule 2026-10-07: each section is resized up to the edges of the window — no least width or height.
       // Anomaly 2026-10-21 (*"the line must be draggable even if its section got minimized"*): a drag of the line beside
       // a retracted section brings the section back at the size the drag gives it, from where the line stands.
       val dragLeftShare = { delta: Float ->
-          val room = rowWidthPx - separatorPx
-          if (searchCollapsed && room > 0f) {
-              leftShare = (leftShownPx / room).coerceIn(0f, 1f)
+          val placed = sectionsPlaced.value
+          val room = (placed?.width ?: 0) - separatorPx
+          if (searchCollapsed && placed != null && room > 0f) {
+              leftShare = (placed.leftWidth / room).coerceIn(0f, 1f)
               searchCollapsed = false
           }
           leftShare = draggedSplit(leftShare, delta, room, minPx = 0f)
       }
+      // The line stands under the actions as laid out: their head, or all the room the added elements' head leaves; in a
+      // pop-up, where its lists let it stand.
+      val topRightFromLine = {
+          val placed = sectionsPlaced.value
+          val room = (placed?.height ?: 0) - separatorPx
+          if (placed != null && room > 0f) topRightShare = (placed.topRightHeight / room).coerceIn(0f, 1f)
+      }
       val dragTopRightShare = { delta: Float ->
-          val room = rightHeightPx - separatorPx
+          val room = (sectionsPlaced.value?.height ?: 0) - separatorPx
           if ((actionsCollapsed || addedCollapsed) && room > 0f) {
-              // The line stands under the actions as laid out: their head, or all the room the added elements' head leaves.
-              topRightShare = (topRightShownPx / room).coerceIn(0f, 1f)
+              topRightFromLine()
               actionsCollapsed = false
               addedCollapsed = false
           }
           topRightShare = draggedSplit(topRightShare, delta, room, minPx = 0f)
       }
+      val takeTopRightLine = { if (fitsList) topRightFromLine() }
       val tellSplits = { onSplitsChange(splitsNow()) }
       // What the window shows now, for the window a drag of its head makes of it (user 2026-12-20).
       shownParts[0] = { splitsNow() }
@@ -1834,7 +1833,7 @@ fun SearchWindow(
           }
       }
       Box(
-          Modifier.fillMaxWidth().weight(1f)
+          Modifier.fillMaxWidth().weight(1f, fill = !fitsList)
               // A right-click no row, field or control answered (they consume theirs): the window's own menu.
               // User rule 2026-11-21: *"The right-click menu of the background of the three sections of the search window
               // must be only for the whole search window, even if the three sections are search windows themselves."* A
@@ -1848,32 +1847,40 @@ fun SearchWindow(
           else WindowMenuDrawn(windowMenu) { headEntries[0]?.invoke().orEmpty() }
       }
       val searchList = rememberCallerList()
-      Row(Modifier.fillMaxSize().onSizeChanged { rowWidthPx = it.width.toFloat() }) {
+      val searchFolded = searchCollapsed && picker == null
+      fun shownAs(removed: Boolean, folded: Boolean) =
+          if (removed) SectionShown.Removed else if (folded) SectionShown.Folded else SectionShown.Open
+      // One layout for every Search window, a pop-up as tall as its rows. Its shares are read as it is laid out: a dragged
+      // line re-lays the window out, it does not recompose it.
+      SectionsLayout(
+          fitted = fitsList,
+          left = shownAs(!searchShown, searchFolded),
+          topRight = shownAs(actionsRemoved, actionsCollapsed),
+          bottomRight = shownAs(addedRemoved, addedCollapsed),
+          leftShare = { leftShare },
+          topRightShare = { topRightShare },
+          onPlaced = { sectionsPlaced.value = it },
+      ) {
         if (!searchShown) {
             // Taken off: nothing of it, not even its arrow.
-        } else if (searchCollapsed && picker == null && sectionHeadsRemoved) {
+        } else if (searchFolded && sectionHeadsRemoved) {
             // User 2026-12-20: folded, its head hidden — nothing of it; the drag of its line opens it.
-            androidx.compose.foundation.layout.Spacer(Modifier.fillMaxHeight().width(0.dp).onSizeChanged { leftShownPx = 0f })
-        } else if (searchCollapsed && picker == null) {
+            androidx.compose.foundation.layout.Spacer(Modifier.layoutId(SectionPlace.Left).width(0.dp))
+        } else if (searchFolded) {
             // Retracted: a strip as wide as its arrow, the whole height.
-            Column(Modifier.fillMaxHeight().onSizeChanged { leftShownPx = it.width.toFloat() }.padding(horizontal = 6.dp, vertical = 10.dp)) {
+            Column(Modifier.layoutId(SectionPlace.Left).padding(horizontal = 6.dp, vertical = 10.dp)) {
                 SectionArrow(collapsed = true, onToggle = { searchCollapsed = false })
             }
         } else
         Column(
             modifier = Modifier
-                // The share is read at layout: a dragged line re-lays the window out, it does not recompose it.
-                .then(
-                    if (!rightShown) Modifier.fillMaxWidth()
-                    else Modifier.sectionShare(horizontal = true, reserved = SECTION_SEPARATOR_THICKNESS) { leftShare },
-                )
+                .layoutId(SectionPlace.Left)
                 // docs/general/window_row.md § caller: the window's list of rows — its bar and its results ([CallerList]).
                 .callerList(searchList)
-                .fillMaxHeight()
                 // A section squeezed to an edge shows nothing: cut, never spilled over its neighbour.
                 .clipToBounds()
                 .padding(horizontal = if (marginsRemoved) 0.dp else 10.dp, vertical = if (marginsRemoved) 0.dp else 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(if (infoBubble) 0.dp else 4.dp),
         ) { ProvideCallerList(searchList) {
             if (!sectionHeadsRemoved && (frame != null || isPopupWindow)) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics { this[GeneralMdMarks.Head] = Unit }) {
                 SectionArrow(collapsed = false, onToggle = { searchCollapsed = true })
@@ -2013,8 +2020,8 @@ fun SearchWindow(
             val sharedRowScroll = rememberScrollState()
             run {
             Box(
-                Modifier.fillMaxWidth().weight(1f)
-                    .then(if (menuList != null) Modifier else Modifier.keepsWidthAbove(COMPACT_SECTION_MIN_WIDTH, listCut))
+                Modifier.fillMaxWidth().weight(1f, fill = !fitsList)
+                    .then(if (menuList != null) Modifier else Modifier.keepsWidthAbove(popupChrome?.rowsFrom ?: COMPACT_SECTION_MIN_WIDTH, listCut))
                     .onGloballyPositioned {
                         resultListTop = it.positionInWindow().y
                         resultListBounds[0] = it.boundsInWindow()
@@ -2076,8 +2083,9 @@ fun SearchWindow(
                 } else {
                     // The list holds the keyboard once the user leaves the bar: the tree's keys, for its rows.
                     // ONE surface of the window shows a selection: a sub-tree of the list, the actions section's rows or
-                    // its "Children" sub-trees holding it, the rows draw none (their selection is kept, undrawn).
-                    val otherSurfaceShows = selectionSurface?.let {
+                    // its "Children" sub-trees holding it, the rows draw none (their selection is kept, undrawn). Nor while a
+                    // pop-up of the app shows one ([OutsidePressEditor.undrawn]).
+                    val otherSurfaceShows = resultRows.undrawn || selectionSurface?.let {
                         it.startsWith(RESULT_SURFACE) || it.startsWith(SECTION_SURFACE) || it.startsWith(ACTIONS_SURFACE)
                     } == true
                     val rowSelected = { index: Int ->
@@ -2241,8 +2249,8 @@ fun SearchWindow(
                                 (if (rowLayout != null) ROW_SCROLLBAR_ROOM else 0.dp),
                         ),
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(end = SCROLLBAR_ROOM)
+                            .then(if (fitsList) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
+                            .padding(end = if (infoBubble) 0.dp else SCROLLBAR_ROOM)
                             .onSizeChanged { listWidthPx = it.width }
                             .then(with(arrange) { Modifier.dropIndicator(dropColor, menuList?.levelStep ?: 0.dp) })
                             .shiftWheelScrolls(listState, listCut)
@@ -2352,7 +2360,7 @@ fun SearchWindow(
                                     // the selected rows ([copyIds]); a blank row has none.
                                     ctrl && event.key == Key.C -> {
                                         val children = childSelection.selected.mapNotNull { childSelection.elements[it] }
-                                        copyIds(children.ifEmpty { menuRows().ifEmpty { listOfNotNull(current?.let(::resultKey)) } })
+                                        copyIds(children.ifEmpty { latestSelectedShown.ifEmpty { listOfNotNull(current?.let(::resultKey)) } })
                                         true
                                     }
                                     // PRD §4: typing on a selected task row enters Edit Mode — renaming, always. What
@@ -2739,11 +2747,14 @@ fun SearchWindow(
                 // User 2026-11-26 (*"The vertical scrollbar on the right of a list must not be hidden when the list is too
                 // wide for its window"*): a list cut by a narrow section ([listCut]) has its bar at the SHOWN right edge,
                 // not at the edge of the width it was laid out at.
-                if (count > 0 && LocalListScrollbarShown.current) ListScrollbar(
-                    listState,
-                    Modifier.align(Alignment.CenterEnd).offset { androidx.compose.ui.unit.IntOffset(-(listCut.max - listCut.offset), 0) },
-                    openEnd = options?.integers?.let { it.highest + 1 },
-                )
+                // As tall as the list is, never a reason for it to be taller ([fitsList]).
+                if (count > 0 && !infoBubble) Box(Modifier.matchParentSize()) {
+                    ListScrollbar(
+                        listState,
+                        Modifier.align(Alignment.CenterEnd).offset { androidx.compose.ui.unit.IntOffset(-(listCut.max - listCut.offset), 0) },
+                        openEnd = options?.integers?.let { it.highest + 1 },
+                    )
+                }
                 // User rule 2026-11-22, "Row layout": the rows' sideways scroll, under the list.
                 if (count > 0 && config.rowLayout.isNotEmpty() && treeList == null) {
                     Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(end = SCROLLBAR_ROOM)) {
@@ -2754,13 +2765,9 @@ fun SearchWindow(
             }
         } }
 
-        if (searchShown && rightShown) SectionSeparator(vertical = true, onDrag = dragLeftShare, onDragEnd = tellSplits)
+        if (searchShown && rightShown) SectionSeparator(vertical = true, onDrag = dragLeftShare, onDragEnd = tellSplits, modifier = Modifier.layoutId(SectionPlace.VerticalLine))
 
-        if (rightShown) Column(
-            Modifier.weight(1f).fillMaxHeight().clipToBounds().onSizeChanged { rightHeightPx = it.height.toFloat() },
-        ) {
-            // A retracted section is as tall as its head; the other takes the room, or — both retracted — neither.
-            val bothOpen = !actionsCollapsed && !addedCollapsed && !actionsRemoved && !addedRemoved
+        if (rightShown) {
             // --- The actions on every added element (top right) ------------------------------------
             // User rule 2026-11-12: the "Children" action draws a task's children as an expanded row does — tree cells,
             // with their own keyboard and selection surface ([ACTIONS_SURFACE]).
@@ -2811,6 +2818,7 @@ fun SearchWindow(
                 LocalSectionTakesSelection provides { selectionSurface = SECTION_SURFACE },
                 // User rule 2026-11-12: the calendar element's lock on the notifications among these rows.
                 LocalSearchResults provides results,
+                LocalFitsItsList provides fitsList,
             ) {
             AddedActionsSection(
                 state = state,
@@ -2843,15 +2851,7 @@ fun SearchWindow(
                 headShown = !sectionHeadsRemoved,
                 reveal = actionReveal,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .then(
-                        when {
-                            actionsCollapsed && !addedRemoved -> Modifier
-                            bothOpen -> Modifier.sectionShare(horizontal = false, reserved = SECTION_SEPARATOR_THICKNESS) { topRightShare }
-                            else -> Modifier.weight(1f)
-                        },
-                    )
-                    .onSizeChanged { topRightShownPx = it.height.toFloat() }
+                    .layoutId(SectionPlace.TopRight)
                     .clipToBounds()
                     // The selected rows are among what it acts on (user rule 2026-11-15): a press in it keeps them selected.
                     .then(if (selectionShowsAdded) Modifier.outsidePressPart(resultRows) else Modifier),
@@ -2861,13 +2861,15 @@ fun SearchWindow(
             }
             // One of the two taken off: no line between them.
             if (actionsRemoved || addedRemoved) Unit
-            else if (!(actionsCollapsed && addedCollapsed) || sectionHeadsRemoved) SectionSeparator(vertical = false, onDrag = dragTopRightShare, onDragEnd = tellSplits)
-            else HorizontalDivider()
+            else if (!(actionsCollapsed && addedCollapsed) || sectionHeadsRemoved) SectionSeparator(
+                vertical = false, onDrag = dragTopRightShare, onDragStart = takeTopRightLine, onDragEnd = tellSplits, movable = lineMoves,
+                modifier = Modifier.layoutId(SectionPlace.HorizontalLine),
+            )
+            else HorizontalDivider(Modifier.layoutId(SectionPlace.HorizontalLine))
             // --- The added elements (bottom right) ---------------------------------------------------
             if (!addedRemoved) Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (addedCollapsed && !actionsRemoved) Modifier else Modifier.weight(1f))
+                    .layoutId(SectionPlace.BottomRight)
                     .clipToBounds()
                     // The selected rows are listed in it (user rule 2026-11-15): a press in it keeps them selected.
                     .then(if (selectionShowsAdded) Modifier.outsidePressPart(resultRows) else Modifier)
@@ -2910,7 +2912,9 @@ fun SearchWindow(
                             ),
                         )
                     }
-                    androidx.compose.runtime.CompositionLocalProvider(LocalArrowOwner provides addedId, LocalNotAdded provides notAdded) {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        LocalArrowOwner provides addedId, LocalNotAdded provides notAdded, LocalFitsItsList provides fitsList,
+                    ) {
                         SearchWindow(
                             state = state,
                             openers = openers,
@@ -2956,32 +2960,24 @@ fun SearchWindow(
                                     }
                                 },
                             ),
-                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            modifier = Modifier.fillMaxWidth().weight(1f, fill = !fitsList),
                         )
                     }
                 }
             }
         }
-      }
-      // Where the two lines cross: drawn over both strips, it drags the three sections at once. Placed only once
-      // the row has been measured, since the crossing is read off the two splits and the room they share.
-      if (rowWidthPx > 0f && rightHeightPx > 0f && !searchCollapsed && !actionsCollapsed && !addedCollapsed &&
-          !searchRemoved && !actionsRemoved && !addedRemoved
-      ) {
-          val jointHalfPx = with(density) { SECTION_JOINT_SIZE.toPx() } / 2f
-          SectionJoint(
-              onDrag = { delta ->
-                  dragLeftShare(delta.x)
-                  dragTopRightShare(delta.y)
-              },
-              onDragEnd = tellSplits,
-              modifier = Modifier.offset {
-                  IntOffset(
-                      (leftShare * (rowWidthPx - separatorPx) + separatorPx / 2f - jointHalfPx).roundToInt(),
-                      (topRightShare * (rightHeightPx - separatorPx) + separatorPx / 2f - jointHalfPx).roundToInt(),
-                  )
-              },
-          )
+        // Where the two lines cross ([SectionsLayout] puts it there): drawn over both strips, it drags the three sections at once.
+        if (!searchCollapsed && !actionsCollapsed && !addedCollapsed && !searchRemoved && !actionsRemoved && !addedRemoved && lineMoves) {
+            SectionJoint(
+                onDrag = { delta ->
+                    dragLeftShare(delta.x)
+                    dragTopRightShare(delta.y)
+                },
+                onDragStart = takeTopRightLine,
+                onDragEnd = tellSplits,
+                modifier = Modifier.layoutId(SectionPlace.Joint),
+            )
+        }
       }
       }
       }
@@ -3026,6 +3022,8 @@ fun SearchWindow(
         androidx.compose.runtime.CompositionLocalProvider(
             LocalAddedOutlined provides addedOutlined,
             LocalSectionWindows provides windowMenu.sections,
+            // A list drawn in one of its rows is not the pop-up's own.
+            LocalFitsItsList provides false,
         ) { windowBody() }
     }
     // Anomaly 2026-11-25 (*"the header doesn't have the buttons to maximize or save the window … and when I drag it it
@@ -3043,7 +3041,21 @@ fun SearchWindow(
     val sectionCopy by rememberUpdatedState(actionRows?.copyOf)
     val copies = actionRows?.copyOf != null
     val ownPopupHead: PopupWindowHead? =
-        if (frame != null || (isSearchSection(actionRows, addedList) && !copies) || detacher == null) null
+        if (frame != null || (isSearchSection(actionRows, addedList) && !copies)) null
+        // docs/general/window_row.md (*"Every window is resizable and movable"*): where no window of the app can take its place, its head
+        // moves it (the task picker over the other applications, a menu opened from it).
+        else if (detacher == null) popupControl?.takeIf { !copies }?.let { control ->
+            remember(control) {
+                PopupWindowHead(
+                    windowId = "Search",
+                    onDragStart = { _, travelled -> control.startMove(travelled) },
+                    onDrag = { control.drag() },
+                    onDragEnd = { control.drag(ends = true) },
+                    detach = { _, _ -> },
+                    becomesWindow = false,
+                )
+            }
+        }
         else remember(detacher, popupControl, copies) {
             // What it becomes: a Search window of the app on this one's configuration, listing what it was given.
             fun becomes(at: androidx.compose.ui.geometry.Rect, how: DetachedAs, name: String?): DetachedDrag {
@@ -3123,7 +3135,16 @@ fun SearchWindow(
     val popupResizer = LocalPopupResizer.current
     val resizeEdges: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? =
         if (frame != null || popupResizer == null || isSearchSection(actionRows, addedList)) null
-        else { { PopupResizeEdges(popupResizer, popupControl?.let { c -> { c.pointerMoved() } }) { edge -> popupWindow?.resizeDetach?.invoke(edge) } } }
+        else {
+            {
+                PopupResizeEdges(
+                    popupResizer,
+                    popupControl?.let { c -> { c.pointerMoved() } },
+                    onStuckEdge = { edge -> popupWindow?.resizeDetach?.invoke(edge) },
+                    onMenu = { windowMenu.open = true },
+                )
+            }
+        }
     // Where it stands, for the window it becomes; hidden while its head's drag carries that window.
     val windowTitle = SearchDomain.windowTitle(config)
     // docs/general/window_row.md: a Search window, said for a check of the drawn scene ([GeneralMdMarks]).
@@ -3137,10 +3158,11 @@ fun SearchWindow(
             WindowSurface(
                 modifier = modifier.then(placed),
                 head = if (headerRemoved) null else { { PopupWindowHeadBar(SearchDomain.windowTitle(config), popupHead, onClose = picker?.onCancel ?: onDismiss) } },
+                fitted = true,
+                over = resizeEdges,
             ) {
-              androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
                 Column(
-                    Modifier.fillMaxSize()
+                    Modifier.fillMaxWidth().weight(1f, fill = false)
                         // Anomaly 2026-11-26: the click that opened it is not one of its own ([deafToTheOpeningClick]).
                         .deafToTheOpeningClick()
                         // Anomaly 2026-11-25 (*"some parts of the background of B doesn't open a window at right-click"*):
@@ -3154,8 +3176,6 @@ fun SearchWindow(
                     popupChrome.top?.invoke()
                     windowContent()
                 }
-                resizeEdges?.invoke(this)
-              }
             }
         }
     } else if (frame == null) {
@@ -3471,6 +3491,12 @@ internal const val NOT_ADDED_ALPHA = 0.5f
 /** The room between a pop-up's window surface and its search ([LocalPopupChrome]). */
 internal val POPUP_CONTENT_PADDING = 8.dp
 
+/**
+ * Whether the Search window drawn here is one of the two right sections of a pop-up, given by that pop-up: as tall as its
+ * rows then, as the pop-up is (docs/general/window_row.md § *Pop-up windows*). Any other one drawn inside a window takes its room.
+ */
+internal val LocalFitsItsList = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 
 /**
  * Where an [ItemResultRow]'s arrow has its middle, from the row's indent: the row's padding, its kind section and the gap
@@ -3489,18 +3515,17 @@ internal val OPTION_HANDLERS =
         timerRun = { _, _ -> }, reminderEditor = {}, onCreate = {}, onDuplicate = { _, _ -> emptyList() }, onPlaceOnCalendar = {},
     )
 
-/** The widest and tallest a drop-down's Search window is; it is as tall as its rows below that. */
+/** How wide a drop-down's Search window is, and the tallest: it is as tall as its rows below that. */
 internal val OPTION_MENU_WIDTH = 290.dp
 internal val OPTION_MENU_MAX_HEIGHT = 420.dp
-internal val OPTION_MENU_BAR_HEIGHT = 56.dp
 
 /**
  * User rule 2026-11-12: *"All the drop-down menus of the app must be Search windows as well."* **The list a drop-down opens
  * is a Search window** — the very [SearchWindow], its search section alone ([EMBEDDED_SEARCH_SPLITS]: no head, no actions,
  * no added elements), its rows the drop-down's [options] ([SearchDomain.optionResults]), the bar finding among them, its
  * background menu showing its other parts. Supplied rows default to options; a picker may give them domain kinds. In the
- * drop-down's own pop-up, focusable so the bar takes typing, as the configurations tree's are; a fixed size, which the
- * menu measures without asking the list.
+ * drop-down's own pop-up, focusable so the bar takes typing, as the configurations tree's are; as tall as the rows it
+ * lists now, at most [OPTION_MENU_MAX_HEIGHT] ([popupSize]).
  */
 @Composable
 internal fun OptionSearchMenu(
@@ -3514,6 +3539,7 @@ internal fun OptionSearchMenu(
     /** Reports edits made in this menu's search bar to the field supplying [syncedQuery]. */
     onSyncedQueryChange: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /** Its width; where its rows also say their kind ([SearchOptions.rowKinds]), that column comes on top of it. */
     width: Dp = OPTION_MENU_WIDTH,
     /**
      * False in an editor whose field must keep the caret while the list is open (the calendar's focus-gated editors): the
@@ -3525,11 +3551,6 @@ internal fun OptionSearchMenu(
     offset: androidx.compose.ui.unit.DpOffset = androidx.compose.ui.unit.DpOffset(0.dp, 0.dp),
     /** A right-click menu ([ActionMenu]): its context is its own ([ContextDomain.menuContextId]), else a drop-down's. */
     rightClick: Boolean = false,
-    /**
-     * Anomaly 2026-12-10 (*"the calendar must be in a row"*): what its rows taller than the standard height add to it (a
-     * month's calendar in its row) — docs/general/window_row.md: *"A row can vary in height"*.
-     */
-    extraHeight: Dp = 0.dp,
 ) {
     // User rule 2026-11-25: what it opens with is its context's default — the user's where changed ([ContextDomain]).
     val contextDefaults = LocalContextDefaults.current
@@ -3574,9 +3595,11 @@ internal fun OptionSearchMenu(
     val enclosingMenus = LocalEnclosingMenus.current
     // Drop-down lists belong to their button or field, not the result list containing it.
     CallerMustBeInARow(shown && !rightClick, "a menu")
+    val kindsWidth = if (options.rowKinds.isEmpty()) 0.dp else KIND_SECTION_WIDTH + RESULT_ROW_GAP
+    val leastWidth = minOf(width, POPUP_LEAST_WIDTH) + kindsWidth
     FieldDropdownMenuContext(rightClick = rightClick) {
     // It is a Search window: its menu window shows it bare, and it wears a window's surface ([LocalPopupChrome]).
-    androidx.compose.runtime.CompositionLocalProvider(LocalBareMenu provides true) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalBareMenu provides true, LocalPopupLeastWidth provides leastWidth) {
     AppDropdownMenu(
         expanded = shown,
         onDismissRequest = close,
@@ -3585,9 +3608,10 @@ internal fun OptionSearchMenu(
         offset = offset,
         atPointer = atPointer,
     ) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalPopupChrome provides PopupChrome(), LocalEnclosingMenus provides enclosingMenus + menuKey) {
-        val rows = (options.integers?.let { it.count + 1 } ?: options.options.size) + (if (options.checked != null) 1 else 0) + (if (options.onCreate != null) 1 else 0)
-        val height = (OPTION_MENU_BAR_HEIGHT + RESULT_ROW_HEIGHT * rows.coerceAtLeast(1) + extraHeight).coerceAtMost(OPTION_MENU_MAX_HEIGHT)
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalPopupChrome provides PopupChrome(rowsFrom = leastWidth), LocalEnclosingMenus provides enclosingMenus + menuKey,
+            LocalPopupLeastWidth provides POPUP_LEAST_WIDTH,
+        ) {
         OptionSearchList(
             name = name,
             contextId = if (options.integers != null) "integers" else org.example.project.scheduler.domain.ContextDomain.menuContextId(name, rightClick),
@@ -3598,7 +3622,7 @@ internal fun OptionSearchMenu(
             // One that does not take the focus leaves the caret in its field ([focusable]).
             summoned = focusable,
             checkHidden = rightClick && shown,
-            modifier = Modifier.width(width).height(height).dismissesMenusOnPress(),
+            modifier = Modifier.popupSize(width + kindsWidth, OPTION_MENU_MAX_HEIGHT).dismissesMenusOnPress(),
         )
         }
     }
@@ -3874,7 +3898,7 @@ internal fun ButtonSearchPopup(key: String, state: SchedulerState, onIntent: (Sc
             onSplitsChange = { parts = it },
             openedConfig = presses.EMPTY_POPUP,
         ),
-        contextSize("Children search").let { Modifier.width(it.widthDp.dp).height(it.heightDp.dp) },
+        Modifier.popupSize(contextSize("Children search")),
     )
 }
 
@@ -3895,13 +3919,18 @@ internal val LocalWeightsPopup = androidx.compose.runtime.compositionLocalOf<Wei
  * no tab in the window bar (drawn inside another, [RegisterEmbeddedSearch]).
  */
 @Composable
-internal fun WeightsPopup(state: SchedulerState, cellId: CellId) {
-    val search = LocalEmbeddedSearch.current ?: return
+internal fun WeightsPopup(
+    state: SchedulerState,
+    cellId: CellId,
+    /** Draws the window over [state]: `App`'s, or the one of a tree that is not the account's ([rememberTemplateWeightsPopups]). */
+    search: (@Composable (EmbeddedSearchRequest, Modifier) -> Unit)? = LocalEmbeddedSearch.current,
+) {
+    if (search == null) return
     val task = state.cells[cellId]?.taskId ?: return
     val opened = remember(cellId, task) {
-        val keys = listOf(SearchDomain.Kind.Task.name + "/" + task.value)
-        val rows = SearchDomain.resolve(state, keys, { emptyMap() })
-        SearchDomain.pinnedElementConfig(keys, setOf(SearchDomain.Kind.Task), SearchDomain.actionRowId(rows, SearchDomain.AddedAction.TaskPriorityWeights))
+        SearchDomain.pinnedElementConfig(
+            listOf(SearchDomain.taskKey(task)), setOf(SearchDomain.Kind.Task), SearchDomain.actionPin(SearchDomain.AddedAction.TaskPriorityWeights),
+        )
     }
     var config by remember(opened) { mutableStateOf(opened) }
     val id = embeddedSearchId("priority weights of:" + cellId.value)
@@ -3916,7 +3945,7 @@ internal fun WeightsPopup(state: SchedulerState, cellId: CellId) {
             onSplitsChange = { parts = it },
             openedConfig = opened,
         ),
-        contextSize("Priority weights pop-up").let { Modifier.width(it.widthDp.dp).height(it.heightDp.dp) },
+        Modifier.popupSize(contextSize("Priority weights pop-up")),
     )
 }
 
@@ -3928,9 +3957,9 @@ internal fun rememberAccountWeightsPopups(state: SchedulerState): WeightsPopups 
 }
 
 /**
- * User 2026-12-01: **the default sub-tree's weights pop-ups** — its tables are the template's, which no Search window
- * lists, so the pop-up window draws the table itself ([PriorityWeightWindow]'s `popup`) over [state], the template's, its
- * edits sent by [onIntent].
+ * User 2026-12-01: **the default sub-tree's weights pop-ups** — the account's own ([WeightsPopup], the table in rows), over
+ * [state], the template's, its edits sent by [onIntent]. It offers that one action ([SearchDomain.actionsOver]), so what the
+ * others open or start is nothing here ([OPTION_OPENERS], [OPTION_HANDLERS]).
  */
 @Composable
 internal fun rememberTemplateWeightsPopups(
@@ -3951,20 +3980,21 @@ internal fun rememberTemplateWeightsPopups(
         WeightsPopups(
             has = { cellId -> latest.cells[cellId]?.parentListId?.let { latest.lists[it] } != null },
             draw = { cellId ->
-                val listId = latest.cells[cellId]?.parentListId
-                if (listId != null) {
-                    val id = embeddedSearchId("priority weights of:" + cellId.value)
-                    // User 2026-12-16: its one configuration is its search bar's, no second ▾ (docs/general/window_row.md).
-                    CompositionLocalProvider(LocalArrowOwner provides id) {
-                        org.example.project.scheduler.ui.PriorityWeightWindow(
-                            state = latest,
-                            listId = listId,
-                            priorities = remember(latest.tasks, latest.cells, latest.lists) { SchedulerDomain.absoluteTaskPriorities(latest) },
-                            onIntent = { latestIntent(it) },
-                            onDismiss = {},
-                            popup = true,
-                        )
-                    }
+                // The template's own rows, without the account's they stand among ([projectDefaultSubtree]): a row naming one of
+                // its tasks has the weights it has here, not those of every place the task has there.
+                val template = latest.defaultSubtree.tree
+                val shown = if (cellId !in template.cells) latest else remember(latest.tasks, template) { latest.copy(cells = template.cells, lists = template.lists) }
+                WeightsPopup(shown, cellId) { request, modifier ->
+                    SearchWindow(
+                        state = shown, openers = OPTION_OPENERS, onStartTaskNow = {}, onGoToTaskTree = { _, _ -> }, onDeepCopyCell = {},
+                        actionHandlers = OPTION_HANDLERS, onIntent = { latestIntent(it) }, onDismiss = request.onDismiss,
+                        windows = if (request.config.readsWindows) latestWindows() else emptyList(),
+                        nowMillis = { latestNowMillis() }, claudeLogs = latestClaudeLogs(),
+                        config = request.config, onConfigChange = request.onConfigChange, openedConfig = request.openedConfig,
+                        onPickOnCalendar = latestPickOnCalendar({ request.config }, request.onConfigChange),
+                        splits = request.splits, onSplitsChange = request.onSplitsChange, embedded = true, embeddedId = request.id,
+                        modifier = modifier,
+                    )
                 }
             },
         )
@@ -4105,6 +4135,11 @@ class PopupWindowHead(
      * Null: it cannot become one.
      */
     val resizeDetach: ((PopupEdge) -> DetachedDrag?)? = null,
+    /**
+     * False: no window of the app can take its place (it stands over the other applications, [PopupWindowControl.startMove]) — its
+     * drag moves it, a pop-up still, and its head has no window's buttons.
+     */
+    val becomesWindow: Boolean = true,
 )
 
 /**
@@ -5687,7 +5722,10 @@ internal fun ItemResultRow(
                 }
             }
         }
-        if (under != null) Box(Modifier.fillMaxWidth().padding(start = if (showLine) NESTING_STEP else 0.dp, bottom = 4.dp)) { under() }
+        // A tree it holds is a level under it ([LocalRowsLevel]).
+        if (under != null) Box(Modifier.fillMaxWidth().padding(start = if (showLine) NESTING_STEP else 0.dp, bottom = 4.dp)) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalRowsLevel provides LocalRowsLevel.current + depth + 1, content = under)
+        }
         }
         // User rule 2026-11-12: the menu is a Search window of its entries.
         // EVERY row adds (user rule 2026-10-03): this Search window is every element's own window (2026-10-01), so "add" and
@@ -5790,8 +5828,8 @@ private fun ElementChildren(
                     onToggleExpand = { onToggle(rowKey) },
                     showArrow = typeRows[child.node]?.isEmpty() != true,
                     query = "",
-                    selected = rowKey in selection.selected && isMain,
-                    inSelection = rowKey in selection.selected && !isMain,
+                    selected = selection.draws(rowKey) && isMain,
+                    inSelection = selection.draws(rowKey) && !isMain,
                     onSelect = {
                         selection.click(siblings, rowKey)
                         // User 2026-12-05: where a click adds, a node's click opens it — "Tasks", "Task trees" — as a folder's.
@@ -5800,10 +5838,7 @@ private fun ElementChildren(
                             (selection.clickOpensNodes && key == SearchDomain.taskKey(org.example.project.scheduler.model.WellKnownIds.ROOT_TASK))
                         if (node && !selection.pressModifiers.ctrl && !selection.pressModifiers.shift) onToggle(rowKey)
                     },
-                    onSecondarySelect = {
-                        selection.secondaryClick(rowKey)
-                        selection.captureForMenu(rowKey)
-                    },
+                    onSecondarySelect = { selection.secondaryClick(rowKey) },
                     // A type node under another (user 2026-12-05: "Tasks taken out of every tree", under "Tasks") opens
                     // and closes, as one at the root does.
                     onOpen = { if (currentRow.kind == SearchDomain.Kind.Type) onToggle(rowKey) else openers.open(state, currentRow) },
@@ -5848,8 +5883,8 @@ private fun ElementChildren(
                 // docs/general/window_row.md § caller: a row of its parent's children, at their level.
                 modifier = indent.callerRow(depth, blankKey).then(
                     resultRowModifier(
-                        selected = blankKey in selection.selected && isMain,
-                        inSelection = blankKey in selection.selected && !isMain,
+                        selected = selection.draws(blankKey) && isMain,
+                        inSelection = selection.draws(blankKey) && !isMain,
                     ),
                 )
                     .recordPressModifiers(selection.pressModifiers)
@@ -5858,10 +5893,7 @@ private fun ElementChildren(
                         onSelect = { selection.click(siblings + blankKey, blankKey) },
                         onSecondarySelect = { selection.secondaryClick(blankKey) },
                         onOpen = { selection.openPopup(blankKey) },
-                        onOpenMenu = {
-                            selection.captureForMenu(blankKey)
-                            menuOpen = true
-                        },
+                        onOpenMenu = { menuOpen = true },
                     ),
             )
             // Standing for no element: its ancestors' path alone.
@@ -5879,8 +5911,6 @@ private fun ElementChildren(
     }
     }
 }
-
-/** How large the Search window a blank child row shows is ([ChildSearchPopup]); the app's window caps it. */
 
 /**
  * User rule 2026-11-25: **the Search window the blank row ending [parent]'s children shows** — what its double-click
@@ -5904,7 +5934,7 @@ internal fun ChildSearchPopup(parent: String) {
             onSplitsChange = { parts = it },
             openedConfig = opened,
         ),
-        contextSize("Children search").let { Modifier.width(it.widthDp.dp).height(it.heightDp.dp) },
+        Modifier.popupSize(contextSize("Children search")),
     )
 }
 
@@ -6064,7 +6094,9 @@ internal class ElementChildSelection {
     var onClicked: (elements: List<String>) -> Unit = {}
     /** "A click adds the row" on: a click on the global root, standing for "Task trees", opens or closes it, as a type node's. */
     var clickOpensNodes: Boolean = false
-    private var heldForMenu: List<String> = emptyList()
+
+    /** Whether [rowKey] is drawn selected: not while a pop-up shows the selection, this one kept ([OutsidePressEditor.undrawn]). */
+    fun draws(rowKey: String): Boolean = rowKey in selected && !editor.undrawn
 
     fun click(siblings: List<String>, rowKey: String) {
         val next = ClickSelection.click(siblings, selected, anchor, rowKey, shift = pressModifiers.shift, ctrl = pressModifiers.ctrl)
@@ -6129,15 +6161,8 @@ internal class ElementChildSelection {
         onTake(rowKey)
     }
 
-    /** The elements this menu acts on, held while its pop-up can yield the row selection. */
-    fun captureForMenu(rowKey: String) {
-        val picked = if (selected.isNotEmpty()) selected else setOf(rowKey)
-        heldForMenu = picked.mapNotNull { elements[it] }.distinct()
-    }
-
     /** The selected children's elements, each once, into the window's added elements. */
-    fun add(replacing: Boolean) =
-        onAdd(selected.mapNotNull { elements[it] }.distinct().ifEmpty { heldForMenu }, replacing)
+    fun add(replacing: Boolean) = onAdd(selected.mapNotNull { elements[it] }.distinct(), replacing)
 
     fun clear() {
         if (selected.isEmpty() && main == null) return

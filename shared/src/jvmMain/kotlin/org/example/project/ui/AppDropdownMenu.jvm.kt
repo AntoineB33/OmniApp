@@ -35,7 +35,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpOffset
@@ -183,6 +182,7 @@ private fun HangingMenu(
     val follows = LocalFollowsCaller.current
     // The row its point stands in (a hover bubble: the element under the pointer), read as it is placed.
     val pointRow = rememberUpdatedState(LocalPointRow.current)
+    val leastWidth = rememberUpdatedState(LocalPopupLeastWidth.current)
     val openedOnRight = remember(owner) { !follows && RightPresses.justPressed() && RightPresses.window === owner }
     val current = remember(owner) { arrayOfNulls<MenuSession>(1) }
     // Anomaly 2026-11-25 (*"right-click on A which opens B > right-click on B > show header > right-click on a row in B, no
@@ -202,7 +202,7 @@ private fun HangingMenu(
         }
     }
     val session = remember(owner, generation) {
-        MenuSession(owner, focusable, site, dismiss, shownModifier, shownContent, locals, openedOnRight, callerList, opener, callerRows, follows, pointRow).also { current[0] = it }
+        MenuSession(owner, focusable, site, dismiss, shownModifier, shownContent, locals, openedOnRight, callerList, opener, callerRows, follows, pointRow, leastWidth).also { current[0] = it }
     }
     DisposableEffect(session) { onDispose { session.close() } }
     // The pointer is read ONCE, as the menu opens — where the right-click was. Read at every layout of the anchor (a
@@ -261,6 +261,8 @@ private class MenuSession(
     private val follows: Boolean = false,
     /** The row its point stands in, in [owner]'s pixels, where its caller gives it ([LocalPointRow]). */
     private val pointRow: State<(() -> Rect?)?>? = null,
+    /** The least width its rows need ([LocalPopupLeastWidth]). */
+    private val leastWidth: State<androidx.compose.ui.unit.Dp>? = null,
 ) {
     /**
      * Anomaly 2026-11-20 (*"when I rapidly click on a down arrow, it appears and disappears in a blink"*): **every way this
@@ -294,13 +296,12 @@ private class MenuSession(
     fun contains(window: AwtWindow?): Boolean = ours(window)
 
     /**
-     * User rule 2026-11-15: a pop-up dragged by its head ([PopupWindowControl]) follows the pointer and is no longer
+     * User rule 2026-11-15: a pop-up whose head's drag makes it a window ([PopupWindowControl.startDrag]) is no longer
      * placed by its anchor — neither as its content changes size nor as the app moves.
      */
     private var heldByHand = false
-    private var dragFrom: Point? = null
-    private var dragPointerFrom: Point? = null
-    private var lastPointer: Point? = null
+    private val carried = CarriedWindow()
+    private val headPointer = PointerSteps()
     /** Dragged, it is made invisible over every screen (not sent off the screen): it keeps the pointer, unseen. */
     private var hiddenInPlace = false
 
@@ -310,9 +311,7 @@ private class MenuSession(
         override fun startDrag() {
             val window = dialog ?: return
             heldByHand = true
-            dragFrom = window.location
-            dragPointerFrom = java.awt.MouseInfo.getPointerInfo()?.location
-            lastPointer = dragPointerFrom
+            headPointer.starts()
             // Anomaly 2026-11-25, measured on the desktop — every other way broke the drag: sent off the screen, it let the
             // window under the pointer take the moves (a row there was selected); wholly transparent, the pointer went
             // through it; moved along with the pointer, it saw the pointer never move; left where it stood, or turned
@@ -330,21 +329,21 @@ private class MenuSession(
             if (!hiddenInPlace) window.location = Point(-32000, -32000)
         }
 
-        override fun drag() {
+        override fun startMove(travelled: Offset) {
             val window = dialog ?: return
-            val from = dragFrom ?: return
-            val pointerFrom = dragPointerFrom ?: return
-            val pointer = java.awt.MouseInfo.getPointerInfo()?.location ?: return
-            // Read off the screen: the content the drag is said in moves with the window.
-            window.location = Point(from.x + pointer.x - pointerFrom.x, from.y + pointer.y - pointerFrom.y)
+            leftByHand = true
+            carried.starts(window, travelled)
+            standing.movedTo(window.bounds.toIntRect())
+        }
+
+        override fun drag(ends: Boolean) {
+            val window = dialog ?: return
+            if (carried.follows(window, ends) != null) standing.movedTo(window.bounds.toIntRect())
         }
 
         override fun pointerMoved(): Offset {
-            val now = java.awt.MouseInfo.getPointerInfo()?.location ?: return Offset.Zero
-            val before = lastPointer ?: now
-            lastPointer = now
             val scale = generateSequence(owner) { it.owner }.last().graphicsConfiguration?.defaultTransform?.scaleX ?: 1.0
-            return Offset(((now.x - before.x) * scale).toFloat(), ((now.y - before.y) * scale).toFloat())
+            return (headPointer.step() ?: Offset.Zero) * scale.toFloat()
         }
 
         override fun boundsInApp(): Rect? {
@@ -373,13 +372,19 @@ private class MenuSession(
         // Anomaly 2026-11-27 (*"I click on one check box and the window moves"*): a pop-up it hangs from changing size with
         // its content (the ▾ tree gaining "Currently on") is no reason to move; the app's window resized is.
         override fun componentResized(event: java.awt.event.ComponentEvent) {
-            if (owner.owner == null) placeAfresh()
+            if (owner.owner == null && owner !in WINDOWS_OVER_ALL) placeAfresh()
         }
     }
 
 
     private fun placeAfresh() {
-        if (closed || dialog == null || heldByHand) return
+        val window = dialog
+        if (closed || window == null || heldByHand) return
+        // Resized or moved by the user: it goes with the app's window, as large as they made it, still inside it.
+        if (leftByHand) {
+            appArea(owner)?.let { standing.movedWith(it) }?.let { applyPlacement(window, it.placed()) }
+            return
+        }
         // Placed afresh as when it opened: its anchor, laid out again for the app's new size, is followed for as long.
         placingSince = System.nanoTime()
         place()
@@ -390,11 +395,18 @@ private class MenuSession(
      * doesn't stick anymore to the new window, which must be verified only when the window opens."*): **a pop-up is placed
      * while it opens, then stays where it stands.** For [SETTLE_NANOS] after it opens (or after the app's window moved or
      * changed size, [ownerMoves]) its anchor moving and its content measuring place it against its caller ([popupFit],
-     * [reStuck]); after, neither moves it ([keptInPlace]). Until this day every change of its anchor placed it afresh, and
+     * [reStuck]); after, its caller moving does not move it, and its content changing adjusts its size where it stands
+     * ([standing]). Until this day every change of its anchor placed it afresh, and
      * every change of its size placed it again where it no longer touched its caller: a tick in the Types drop-down added
      * "Currently on" to the ▾ tree, which moved the tree, the Types pop-up hanging from it, and the drop-down.
      */
     private var placingSince = 0L
+
+    /**
+     * docs/general/window_row.md § *Pop-up windows*: where it stands, in AWT units, and what its place becomes when its content
+     * changes ([StandingPopup]) — this session says when: the first moments are its own ([placing]).
+     */
+    private val standing = StandingPopup()
 
     private fun placing(): Boolean = System.nanoTime() - placingSince < SETTLE_NANOS
     private var anchor: Rect? = null
@@ -409,11 +421,17 @@ private class MenuSession(
      */
     private var shrunkTo: Dimension? = null
 
-    /** [shrunkTo] in the window's pixels, read by its content as it lays out ([MenuSurface]): it is laid out within it. */
+    /** The most [shrunkTo] gives its content, in the window's pixels ([cutTo]), read as it is laid out ([MenuSurface]). */
     private val cap = androidx.compose.runtime.mutableStateOf<IntSize?>(null)
 
-    /** `docs/general/window_row.md`: *"Every window is resizable"* — the size the user gave it by an edge, in pixels; null: its content's. */
+    /**
+     * `docs/general/window_row.md`: *"Every window is resizable"* — the size the user gave it by an edge, in pixels: that wide, and at
+     * most that tall ([PopupResizer.asked]). Null: its content's.
+     */
     private val handSize = androidx.compose.runtime.mutableStateOf<IntSize?>(null)
+
+    /** The edge the user drags, until the window has the size its content takes for it ([fit]). */
+    private var dragged: PopupEdge? = null
 
     /** Its far edges dragged ([PopupResizeEdges]): resized where it stands, the opposite edge staying, never re-placed. */
     val resizer = object : PopupResizer {
@@ -424,42 +442,37 @@ private class MenuSession(
             val listOn = listNow()?.let { rectOnScreen(owner, it, Offset.Zero) }
             val rowsOn = rowsNow()?.shown { rectOnScreen(owner, it, Offset.Zero) }.orEmpty()
             val row = if (avoidsList) callerRowOf(on, listOn, rowsOn) else on
-            fun near(a: Int, b: Int) = kotlin.math.abs(a - b) <= 1
-            val acrossX = shown.left <= row.right && row.left <= shown.right
-            val acrossY = shown.top <= row.bottom && row.top <= shown.bottom
-            return buildSet {
-                if (acrossX && near(shown.bottom, row.top)) add(PopupEdge.Bottom)
-                if (acrossX && near(shown.top, row.bottom)) add(PopupEdge.Top)
-                if (acrossY && near(shown.right, row.left)) add(PopupEdge.Right)
-                if (acrossY && near(shown.left, row.right)) add(PopupEdge.Left)
-            }
+            return stuckEdgesOf(shown, row)
         }
 
+        private val drag = PopupDrag()
+        /** The pointer on the screen: the window the drag is said in moves with its left and top edges. */
+        private val pointer = PointerSteps()
+        override fun resizeStarts() {
+            drag.starts()
+            pointer.forgets()
+        }
+
+        // Its content is laid out for the size asked, and the window then takes the size it says: never larger than its list.
         override fun resizeBy(edge: PopupEdge, delta: Offset) {
             val window = dialog ?: return
             val scale = window.graphicsConfiguration?.defaultTransform?.scaleX ?: 1.0
-            val dx = (delta.x / scale).toInt()
-            val dy = (delta.y / scale).toInt()
-            val minW = 120
-            val minH = 80
-            var x = window.x
-            var y = window.y
-            var w = window.width
-            var h = window.height
-            when (edge) {
-                PopupEdge.Left -> { val nw = (w - dx).coerceAtLeast(minW); x += w - nw; w = nw }
-                PopupEdge.Top -> { val nh = (h - dy).coerceAtLeast(minH); y += h - nh; h = nh }
-                PopupEdge.Right -> w = (w + dx).coerceAtLeast(minW)
-                PopupEdge.Bottom -> h = (h + dy).coerceAtLeast(minH)
-            }
-            resizedByHand = true
-            window.setBounds(x, y, w, h)
-            handSize.value = IntSize((w * scale).toInt(), (h * scale).toInt())
+            val next = drag.by(edge, pointer.step() ?: (delta / scale.toFloat())) { IntSize(window.width, window.height) } ?: return
+            val pixels = IntSize((next.width * scale).roundToInt(), (next.height * scale).roundToInt())
+            if (pixels == handSize.value) return
+            leftByHand = true
+            dragged = edge
+            // As large as the hand makes it, whatever kept it smaller before.
+            shrunkTo = null
+            cap.value = null
+            handSize.value = pixels
         }
+
+        override val asked: IntSize? get() = handSize.value
     }
 
-    /** Resized by the user ([resizer]): it stays where and as large as the hand left it. */
-    private var resizedByHand = false
+    /** Resized ([resizer]) or moved ([control]) by the user: it stays where and as large as the hand left it. */
+    private var leftByHand = false
     private var closed = false
 
     /**
@@ -708,8 +721,11 @@ private class MenuSession(
         }
     }
 
-    /** The content measured [wanted] (this window's pixels): reported from its layout, so applied in a task of its own. */
-    private fun fit(wanted: IntSize) {
+    /**
+     * The content measured [wanted] (this window's pixels), laid out for the user's size [hand] if they resized it: reported
+     * from its layout, so applied in a task of its own.
+     */
+    private fun fit(wanted: IntSize, hand: IntSize?) {
         EventQueue.invokeLater {
             val window = dialog ?: return@invokeLater
             val scale = window.graphicsConfiguration?.defaultTransform?.scaleX ?: 1.0
@@ -719,61 +735,57 @@ private class MenuSession(
                 ceil(wanted.width / scale).toInt().coerceAtLeast(1).let { if (app != null) it.coerceAtMost(app.width.coerceAtLeast(1)) else it },
                 ceil(wanted.height / scale).toInt().coerceAtLeast(1).let { if (app != null) it.coerceAtMost(app.height.coerceAtLeast(1)) else it },
             )
-            // Laid out within a shrunk size, the content says that size, not the one it wants: on an axis where it fills
-            // the cap, the size it wanted before stands (it may want more); where it is smaller than the cap, it is that.
+            // Laid out for a size the user has already dragged on from: the next report is the one to answer.
+            if (hand != handSize.value) return@invokeLater
+            // Laid out within a shrunk size, the content says that size, not the one it wants ([wantedWithin]).
             val capped = shrunkTo
-            val before = size
-            fun wantedOn(reported: Int, cap: Int?, before: Int?): Int =
-                if (cap == null || reported < cap - 1 || before == null) reported else maxOf(before, reported)
-            val fitted = Dimension(
-                wantedOn(reported.width, capped?.width, before?.width),
-                wantedOn(reported.height, capped?.height, before?.height),
-            )
-            MenuWindows.lastSize[site] = fitted
+            val before = size?.let { IntSize(it.width, it.height) }
+            val wants = wantedWithin(IntSize(reported.width, reported.height), if (before == null) null else capped?.let { cutTo(IntSize(it.width, it.height), before) }, before)
+            val fitted = Dimension(wants.width, wants.height)
             size = fitted
-            // Resized by the user: as the hand left it, whatever its content wants ([resizer]).
-            if (resizedByHand) return@invokeLater
-            // Shown already: it stays where it is if it can ([keepsSpot]) — a menu never moves under the eye. Not while it
+            // Resized or moved by the user ([leftByHand]): as wide and at most as tall as they made it, where they left it.
+            if (leftByHand) {
+                val edge = dragged
+                dragged = null
+                standing.resized(wants, appArea(owner), holds = edge?.opposite)?.let { applyPlacement(window, it.placed()) }
+                return@invokeLater
+            }
+            MenuWindows.lastSize[site] = fitted
+            // Shown already: it stays where it is if it can ([standing]) — a menu never moves under the eye. Not while it
             // settles: a pop-up fitted to its content in its first moments (the ▾ tree) is placed for the size it ends
             // at, never left where its first size put it (anomaly 2026-11-15: *"appear too far to the top"*).
             val shown = window.location.takeIf { window.isShowing && it.x > OFF_SCREEN && it.y > OFF_SCREEN }
-            // Opened: it stays where it stands, at the size its content wants from there ([placing], [keptInPlace]).
+            // Opened: it stays where it stands, its size adjusted there ([placing], [standing]).
             if (shown != null && !placing() && !heldByHand && !follows) {
-                val area = appArea(owner)
-                val kept = if (area == null) IntSize(fitted.width, fitted.height)
-                else keptInPlace(IntOffset(shown.x, shown.y), IntSize(fitted.width, fitted.height), area)
-                applyPlacement(window, Placed(shown, Dimension(kept.width, kept.height)))
+                applyPlacement(window, standing.resized(wants)?.placed() ?: Placed(shown, fitted))
                 return@invokeLater
             }
-            val settled = !placing()
             if (capped == null && window.size != fitted) window.size = fitted
             // Settling, it is not kept where its first size put it — but a pop-up is put back against its caller by the edge
             // the pointer crossed rather than placed afresh, which moved it from under the pointer (anomaly 2026-11-19).
             // A pop-up following its caller stands where it was from it, or is placed afresh for a new size ([followed]).
-            place(keeping = if (follows) null else shown, settling = !settled)
+            place(keeping = if (follows) null else shown)
         }
     }
 
-    /**
-     * Placed by its anchor, or kept at [keeping] (where it is shown) if it still may stand there ([keepsSpot]). [settling]:
-     * in its first moments it is never kept as it stands, only put back against its caller ([reStuck]).
-     */
-    private fun place(keeping: Point? = null, settling: Boolean = false) {
+    /** Placed by its anchor, or put back against its caller from [keeping] (where it is shown, [reStuck]). */
+    private fun place(keeping: Point? = null) {
         val window = dialog ?: return
         if (size == null) return
-        // Dragged by its head: where the hand left it ([control]).
-        if ((heldByHand || resizedByHand) && window.isShowing) return
-        applyPlacement(window, placement(keeping, settling, shrunkTo))
+        // Where the hand left it, or on its way to being a window ([control]).
+        if ((heldByHand || leftByHand) && window.isShowing) return
+        applyPlacement(window, placement(keeping))
     }
 
     private fun location(): Placed = placement()
 
-    private fun placement(keeping: Point? = null, settling: Boolean = false, shown: Dimension? = null): Placed {
+    private fun placement(keeping: Point? = null): Placed {
         val wants = size ?: Dimension(0, 0)
         fun afresh() =
             menuPlacement(
-                owner, anchor ?: Rect.Zero, offsetPx, wants, keeping, listNow(), settling = settling,
-                shown = shown, fromCaller = avoidsList, rows = rowsNow(), pointRow = pointRowNow(), followsPoint = follows,
+                owner, anchor ?: Rect.Zero, offsetPx, wants, standing, keeping.takeIf { shrunkTo == null }, listNow(),
+                fromCaller = avoidsList, rows = rowsNow(), pointRow = pointRowNow(), followsPoint = follows,
+                leastWidth = leastWidth?.value ?: POPUP_LEAST_WIDTH,
             )
         if (!follows) return afresh()
         val pointer = rectOnScreen(owner, anchor ?: Rect.Zero, offsetPx).let { IntOffset(it.left, it.top) }
@@ -793,7 +805,8 @@ private class MenuSession(
         val shrunk = placed.size.takeIf { it.width < wanted.width || it.height < wanted.height }
         shrunkTo = shrunk
         val scale = window.graphicsConfiguration?.defaultTransform?.scaleX ?: 1.0
-        val capPx = shrunk?.let { IntSize((it.width * scale).toInt(), (it.height * scale).toInt()) }
+        fun pixels(most: Int) = if (most == Int.MAX_VALUE) most else (most * scale).toInt()
+        val capPx = shrunk?.let { cutTo(IntSize(it.width, it.height), IntSize(wanted.width, wanted.height)) }?.let { IntSize(pixels(it.width), pixels(it.height)) }
         if (cap.value != capPx) cap.value = capPx
         if (window.size != placed.size) window.size = placed.size
         if (window.location != placed.at) window.location = placed.at
@@ -850,21 +863,20 @@ private fun MenuSurface(
     content: @Composable ColumnScope.() -> Unit,
     /** The size it is shown at where it was shrunk ([popupFit]), in pixels: it is laid out within it, never cut. */
     cap: State<IntSize?>,
-    onWanted: (IntSize) -> Unit,
-    /** The size the user gave it by its edges ([PopupResizer]), in pixels: laid out at exactly that. */
+    /** Told the size it is laid out at, and the user's ([handSize]) it is laid out for. */
+    onLaidOut: (IntSize, hand: IntSize?) -> Unit,
+    /** The size the user gave it by its edges ([PopupResizer.asked]), in pixels: laid out that wide, at most that tall. */
     handSize: State<IntSize?>,
 ) {
-    val within = Modifier.layout { measurable, constraints ->
-        val c = cap.value
+    val said = remember { arrayOfNulls<Pair<IntSize, IntSize?>>(1) }
+    val within = Modifier.givesSelectionBack().layout { measurable, constraints ->
         val hand = handSize.value
-        val placeable = measurable.measure(
-            if (hand != null) androidx.compose.ui.unit.Constraints.fixed(hand.width, hand.height)
-            else if (c == null) constraints
-            else constraints.copy(
-                minWidth = minOf(constraints.minWidth, c.width), maxWidth = minOf(constraints.maxWidth, c.width),
-                minHeight = minOf(constraints.minHeight, c.height), maxHeight = minOf(constraints.maxHeight, c.height),
-            ),
-        )
+        val placeable = measurable.measure(popupRoom(constraints, cap.value, hand))
+        val laidOut = IntSize(placeable.width, placeable.height) to hand
+        if (said[0] != laidOut) {
+            said[0] = laidOut
+            onLaidOut(laidOut.first, hand)
+        }
         layout(placeable.width, placeable.height) { placeable.place(0, 0) }
     }
     // Never taller than the screen it is on: past that the menu scrolls, as material's does.
@@ -872,14 +884,14 @@ private fun MenuSurface(
     // A menu opened inside a hover pop-up is one of its descendants ([LocalMenuHover]): the pointer over it holds the pop-up.
     // A Search window's menu ([LocalBareMenu]) is shown bare: it wears a window's surface itself (anomaly 2026-11-15, 5).
     if (LocalBareMenu.current) {
-        Box(Modifier.reportsHover(LocalMenuHover.current).wrapContentSize(align = Alignment.TopStart, unbounded = true).then(within).onSizeChanged(onWanted)) {
+        Box(Modifier.reportsHover(LocalMenuHover.current).wrapContentSize(align = Alignment.TopStart, unbounded = true).then(within)) {
             androidx.compose.runtime.CompositionLocalProvider(LocalBareMenu provides false) {
                 Column(modifier = modifier.heightIn(max = tallest), content = content)
             }
         }
         return
     }
-    Box(Modifier.reportsHover(LocalMenuHover.current).wrapContentSize(align = Alignment.TopStart, unbounded = true).then(within).onSizeChanged(onWanted)) {
+    Box(Modifier.reportsHover(LocalMenuHover.current).wrapContentSize(align = Alignment.TopStart, unbounded = true).then(within)) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
             contentColor = MaterialTheme.colorScheme.onSurface,
@@ -946,6 +958,9 @@ internal object MenuWindows {
 
     /** The menu closed: its content is let go, and the window is kept hidden for the next one — one per owner. */
     fun give(owner: AwtWindow, dialog: ComposeDialog, clickThrough: Boolean = false) {
+        // Gone with the window it hung from, which AWT disposes of after what it owns (the task picker leaving with a menu
+        // open in it, the app closing): there is nothing left to keep, and its content cannot be let go twice.
+        if (!dialog.isDisplayable) return
         val spare = if (clickThrough) spareBubble else spare
         // Its own menus first (a menu opened in this menu, the configurations tree's next column): hidden WITH their
         // owner, AWT shows them again when that window is next shown — reused for another menu, it brought back an
@@ -1061,7 +1076,7 @@ internal object RightPresses {
 /** Where the pointer is, in pixels of [owner]'s content — what an anchor is said in. Null where it cannot be asked. */
 private fun pointerIn(owner: AwtWindow): Offset? =
     runCatching {
-        val at = java.awt.MouseInfo.getPointerInfo()?.location ?: return@runCatching null
+        val at = pointerOnScreen() ?: return@runCatching null
         val origin = ((owner as? RootPaneContainer)?.contentPane ?: owner).locationOnScreen
         val scale = owner.graphicsConfiguration?.defaultTransform?.scaleX ?: 1.0
         Offset(((at.x - origin.x) * scale).toFloat(), ((at.y - origin.y) * scale).toFloat())
@@ -1069,6 +1084,8 @@ private fun pointerIn(owner: AwtWindow): Offset? =
 
 /** Where a menu window stands and the size it is shown at ([menuPlacement]), in AWT units. */
 private class Placed(val at: Point, val size: Dimension)
+
+private fun MenuFit.placed() = Placed(Point(at.x, at.y), Dimension(size.width, size.height))
 
 /**
  * **Where a menu of [size] (AWT units) opens, on the screen**, by `docs/general/window_row.md` § *caller* ([popupFit], [pointFit]).
@@ -1082,13 +1099,11 @@ private fun menuPlacement(
     anchor: Rect,
     offsetPx: Offset,
     size: Dimension,
-    /** Where the menu is shown, kept if it still may stand there ([keepsSpot]); null for a menu placed afresh. */
+    /** The menu, told where it is placed and by what: it stays there once it has opened ([StandingPopup]). */
+    standing: StandingPopup,
+    /** Where it is shown whole, in its first moments: put back against its caller by the edge that touched it ([reStuck]). Null: placed afresh. */
     keeping: Point? = null,
     list: Rect? = null,
-    /** In its first moments: never kept as it stands, only put back against its caller ([reStuck]). */
-    settling: Boolean = false,
-    /** The size it is shown at now where it is shrunk ([popupFit]); null: [size]. */
-    shown: Dimension? = null,
     /** Opened by a caller (a field, a button, an arrow), not a right-click: placed by [popupFit] (user rule 2026-12-16). */
     fromCaller: Boolean = false,
     /** The rows of [list] ([CallerRows]), in [owner]'s pixels. */
@@ -1097,6 +1112,8 @@ private fun menuPlacement(
     pointRow: Rect? = null,
     /** Following the mouse ([LocalFollowsCaller], a hover bubble): its anchor is a point it sticks to ([pointFit]). */
     followsPoint: Boolean = false,
+    /** The least width its rows need ([LocalPopupLeastWidth]). */
+    leastWidth: androidx.compose.ui.unit.Dp = POPUP_LEAST_WIDTH,
 ): Placed {
     // A right-click's menu: opened at a point, placed by [pointFit] (docs/general/window_row.md § caller).
     val atPoint = !fromCaller
@@ -1104,28 +1121,26 @@ private fun menuPlacement(
     val listOn = list?.let { rectOnScreen(owner, it, Offset.Zero) }
     val area = appArea(owner)
         ?: workAreaAt(ScreenPoint(on.left, on.top))?.let { IntRect(it.x, it.y, it.x + it.width, it.y + it.height) }
-        ?: return Placed(keeping ?: Point(on.left, on.bottom), shown ?: size)
-    // Kept, it keeps the size it is shown at: a shrunk pop-up grows back when it is placed afresh (the app resized or moved).
-    val now = shown?.let { Dimension(minOf(it.width, size.width), minOf(it.height, size.height)) } ?: size
-    // docs/general/window_row.md § caller: a caller's pop-up is kept and put back against the caller's ROW ([callerRowOf]).
+        ?: return Placed(keeping ?: Point(on.left, on.bottom), size)
+    // docs/general/window_row.md § caller: a caller's pop-up is put back against the caller's ROW ([callerRowOf]).
     val rowsOn = if (fromCaller || atPoint) rows?.shown { rectOnScreen(owner, it, Offset.Zero) }.orEmpty() else emptyList()
     // A point in a row its caller gives (a hover bubble's element under the pointer): that row is the caller's.
     val pointRowOn = pointRow?.let { rectOnScreen(owner, it, Offset.Zero) }
     val held = pointRowOn ?: if (fromCaller) callerRowOf(on, listOn, rowsOn) else on
-    if (keeping != null && !settling && keepsSpot(IntOffset(keeping.x, keeping.y), IntSize(now.width, now.height), held, area, if (atPoint) null else listOn, stuck = true)) {
-        return Placed(keeping, now)
-    }
-    // A pop-up come off its caller by a change of size: back against it by the edge the pointer crossed (anomaly 2026-11-19).
-    if (keeping != null && shown == null) {
-        reStuck(IntOffset(keeping.x, keeping.y), IntSize(size.width, size.height), held, area, if (atPoint) null else listOn)?.let { return Placed(Point(it.x, it.y), size) }
-    }
     // docs/general/window_row.md § caller: THE placement of every menu — a caller's by [popupFit], a right-click's at its point by
     // [pointFit], both [placeByGeneralMd]. No other answer is reachable from here (`PopupPlacementFunnelTest`).
     // AWT units are dp (AWT applies the screen's scale): the least is [popupLeast] of 1.
-    val fit = if (followsPoint || pointRowOn != null) pointFit(IntOffset(on.left, on.top), IntSize(size.width, size.height), area, listOn, rowsOn, least = popupLeast(1f), row = pointRowOn)
-    else if (fromCaller) popupFit(on, IntSize(size.width, size.height), area, listOn, rowsOn, least = popupLeast(1f))
-    else pointFit(IntOffset(on.left, on.top), IntSize(size.width, size.height), area, listOn, rowsOn, least = popupLeast(1f))
-    return Placed(Point(fit.at.x, fit.at.y), Dimension(fit.size.width, fit.size.height))
+    standing.opens()
+    val fit = if (followsPoint || pointRowOn != null) pointFit(IntOffset(on.left, on.top), IntSize(size.width, size.height), area, listOn, rowsOn, least = popupLeast(1f, leastWidth), row = pointRowOn, standing = standing)
+    else if (fromCaller) popupFit(on, IntSize(size.width, size.height), area, listOn, rowsOn, least = popupLeast(1f, leastWidth), standing = standing)
+    else pointFit(IntOffset(on.left, on.top), IntSize(size.width, size.height), area, listOn, rowsOn, least = popupLeast(1f, leastWidth), standing = standing)
+    // A pop-up come off its caller by a change of size: back against it by the edge the pointer crossed (anomaly 2026-11-19).
+    val back = keeping?.let { reStuck(IntOffset(it.x, it.y), IntSize(size.width, size.height), held, area, if (atPoint) null else listOn) }
+    if (back != null) {
+        standing.standsAt(IntRect(back.x, back.y, back.x + size.width, back.y + size.height))
+        return Placed(Point(back.x, back.y), size)
+    }
+    return fit.placed()
 }
 
 /** [r] (pixels of [owner]'s content, moved by [by]) on the screen, in AWT units. */
@@ -1149,6 +1164,8 @@ private fun rectOnScreen(owner: AwtWindow, r: Rect, by: Offset): IntRect {
 private fun appArea(owner: AwtWindow): IntRect? = runCatching {
     val app = generateSequence(owner) { it.owner }.last()
     if (!app.isShowing) return@runCatching null
+    // Opened from a window over the other applications: that window's screen is its room, not the window.
+    if (app in WINDOWS_OVER_ALL) return@runCatching workAreaAt(ScreenPoint(app.x + app.width / 2, app.y + app.height / 2))?.toIntRect()
     val pane = (app as? RootPaneContainer)?.contentPane ?: app
     val at = pane.locationOnScreen
     val own = IntRect(at.x, at.y, at.x + pane.width, at.y + pane.height)
@@ -1158,5 +1175,71 @@ private fun appArea(owner: AwtWindow): IntRect? = runCatching {
         .takeIf { it.width > 0 && it.height > 0 } ?: own
 }.getOrNull()
 
+internal fun java.awt.Rectangle.toIntRect() = IntRect(x, y, x + width, y + height)
+
+/**
+ * The app's windows that stand over the other applications, outside its own (the task picker, [TaskPickerOverlay]): a pop-up
+ * opened from one has that screen for its room, where any other stays in the app's window.
+ */
+internal val WINDOWS_OVER_ALL: MutableSet<AwtWindow> = java.util.Collections.newSetFromMap(java.util.WeakHashMap())
+
+/** Where the pointer is on the screen (AWT units), null where it is not said; a check of real windows moves it itself. */
+internal var pointerOnScreen: () -> Point? = { runCatching { java.awt.MouseInfo.getPointerInfo()?.location }.getOrNull() }
+
+/** How far the pointer goes on the screen (AWT units), step by step: a drag said in a window that moves with it says nothing of that. */
+internal class PointerSteps {
+    private var last: Point? = null
+
+    fun starts() {
+        last = pointerOnScreen()
+    }
+
+    /**
+     * A drag starts that has already gone some way (it is one only once the pointer has moved): what hears it says that first move,
+     * its window not moved yet ([step] null), and the screen the next ones.
+     */
+    fun forgets() {
+        last = null
+    }
+
+    /** Its move since the last step; null where the screen does not say, or at the first after [forgets]. */
+    fun step(): Offset? {
+        val before = last
+        val now = pointerOnScreen()
+        last = now
+        return if (before == null || now == null) null else Offset((now.x - before.x).toFloat(), (now.y - before.y).toFloat())
+    }
+}
+
+/** A window carried by the pointer, read off the screen ([PopupWindowControl.drag]). */
+internal class CarriedWindow {
+    /** Where the pointer holds it, from its corner; null while it holds nothing. */
+    private var grip: Point? = null
+
+    /** The pointer, having gone [travelled] (its px) since it took it: it follows from there on. */
+    fun starts(window: AwtWindow, travelled: Offset) {
+        val pointer = pointerOnScreen() ?: return
+        val scale = window.graphicsConfiguration?.defaultTransform?.scaleX ?: 1.0
+        grip = Point(pointer.x - window.x - (travelled.x / scale).roundToInt(), pointer.y - window.y - (travelled.y / scale).roundToInt())
+        follows(window)
+    }
+
+    /**
+     * Held, it follows the pointer, whole on the pointer's screen (docs/general/window_row.md § caller: *"It must never be hidden by the
+     * sides"*): the work area it is in then, null while nothing holds it. [ends]: let go there.
+     */
+    fun follows(window: AwtWindow, ends: Boolean = false): IntRect? {
+        val held = grip ?: return null
+        if (ends) grip = null
+        val pointer = pointerOnScreen() ?: return null
+        val screen = (workAreaAt(ScreenPoint(pointer.x, pointer.y)) ?: window.graphicsConfiguration.bounds).toIntRect()
+        window.location = Point(
+            (pointer.x - held.x).coerceIn(screen.left, maxOf(screen.left, screen.right - window.width)),
+            (pointer.y - held.y).coerceIn(screen.top, maxOf(screen.top, screen.bottom - window.height)),
+        )
+        return screen
+    }
+}
+
 /** How long after a menu opens the keyboard settling is not taken for the user going elsewhere ([MenuSession]). */
-private const val SETTLE_NANOS = 600_000_000L
+private val SETTLE_NANOS = POPUP_SETTLES.inWholeNanoseconds

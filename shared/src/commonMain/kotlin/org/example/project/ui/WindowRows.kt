@@ -38,7 +38,14 @@ private val ROWS_CHROME_HEIGHT = 96.dp
  * window of the app this way; nothing a window draws stands outside a row of it.
  */
 @Composable
-internal fun WindowRows(contextId: String, rows: List<WindowRow>, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+internal fun WindowRows(
+    contextId: String,
+    rows: List<WindowRow>,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** The rows of a pop-up ([LocalPopupChrome]): as tall as they are, at most the height given ([popupSize]). */
+    fitted: Boolean = false,
+) {
     BoxWithConstraints(modifier) {
         val room = (maxHeight - ROWS_CHROME_HEIGHT).coerceAtLeast(RESULT_ROW_HEIGHT * 3)
         val byId = rows.associateBy { it.id }
@@ -62,7 +69,7 @@ internal fun WindowRows(contextId: String, rows: List<WindowRow>, onDismiss: () 
                 },
             ),
             onDismiss = onDismiss,
-            modifier = Modifier.fillMaxSize(),
+            modifier = if (fitted) Modifier.fillMaxWidth() else Modifier.fillMaxSize(),
         )
     }
 }

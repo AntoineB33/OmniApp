@@ -13,9 +13,7 @@ import kotlin.test.assertEquals
  * - every placement of a pop-up (`PopupPositionProvider`, `Popup(`, a dialog's `location =`) stands in a file named here,
  *   with what places it — a new one fails until it is routed through the funnel and named;
  * - the solver's inner pieces (`placeByGeneralMd`, `PlacementProblem`) are called only by `popupFit` / `pointFit`;
- * - the older placements (`menuSpot`) are called only where no caller is: the global task picker, opened by a
- *   system-wide chord at the pointer, outside the app;
- * - no call site chooses sides any more (`LocalMenuSides`, `MenuSide.SUBMENU`, `MenuSide.POPUP`, `menuFit` are gone).
+ * - no call site chooses sides any more (`LocalMenuSides`, `MenuSide`, `menuFit`, `menuSpot` are gone).
  * - every placing in the app names the least it shrinks a pop-up to, in its own units (`popupLeast`: 240 x 160 dp on every
  *   device — the default, in raw units, made a phone's pop-ups a third of the desktop's).
  */
@@ -42,8 +40,8 @@ class PopupPlacementFunnelTest {
         "CellEditPopup.kt" to "popupFit",
         // "Constrain to reminder": a window with its tab in the system tray (a frame), lifted out of its nesting — no pop-up.
         "CalendarUi.kt" to "a framed window, centred",
-        // The global task picker: opened by a system-wide chord at the pointer, outside the app — no caller.
-        "TaskPickerOverlay.jvm.kt" to "menuSpot, no caller",
+        // The global task picker: opened by a system-wide chord, at the pointer's position, outside the app: PickerPlace → pointFit.
+        "TaskPickerOverlay.jvm.kt" to "pointFit",
     )
 
     @Test
@@ -52,15 +50,26 @@ class PopupPlacementFunnelTest {
         assertEquals(emptyList(), found, "pop-ups placed outside the funnel")
     }
 
+    /**
+     * A pop-up shows the app's one selection while it is open (anomaly 2026-11-16) and gives it back as it goes
+     * ([org.example.project.ui.givesSelectionBack]): a host that did not would leave the rows it was opened from drawn unselected.
+     */
+    @Test
+    fun every_pop_up_of_the_app_gives_the_selection_back() {
+        val hosts = mapOf("AppDropdownMenu.kt" to 1, "AppDropdownMenu.jvm.kt" to 1, "CellEditPopup.kt" to 2)
+        val found = sources.filter { it.name in hosts }.associate { file -> file.name to file.readLines().count { code(it) && "givesSelectionBack()" in it } }
+        assertEquals(hosts, found, "a pop-up's host that keeps the selection it took")
+        assertEquals(placements.keys - setOf("CalendarUi.kt", "TaskPickerOverlay.jvm.kt"), hosts.keys, "every host of a pop-up of the app")
+    }
+
     @Test
     fun the_solver_is_reached_only_through_popup_fit_and_point_fit() {
         assertEquals(emptyList(), hits(Regex("""\bplaceByGeneralMd\(|\bPlacementProblem\("""), setOf("MenuPlacement.kt")), "the solver called around its two doors")
-        assertEquals(emptyList(), hits(Regex("""\bmenuSpot\("""), setOf("MenuPlacement.kt", "TaskPickerOverlay.jvm.kt")), "the older placement used for a caller's pop-up")
     }
 
     @Test
     fun no_call_site_chooses_where_its_pop_up_opens() {
-        assertEquals(emptyList(), hits(Regex("""\bLocalMenuSides\b|MenuSide\.SUBMENU|MenuSide\.POPUP\b|\bmenuFit\(|\barrowTreeSides\("""), emptySet()), "a call site choosing sides")
+        assertEquals(emptyList(), hits(Regex("""\bLocalMenuSides\b|\bMenuSide\b|\bmenuFit\(|\bmenuSpot\(|\barrowTreeSides\("""), emptySet()), "a call site choosing sides")
     }
 
     @Test

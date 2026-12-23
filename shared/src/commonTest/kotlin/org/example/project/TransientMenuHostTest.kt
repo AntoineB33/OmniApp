@@ -194,7 +194,8 @@ class TransientMenuHostTest {
      * that opens, the task element isn't deselected … there should not be two rows selected in two different windows"*):
      * rows selected in a pop-up's window take the selection of every other window's rows, as does a press in a pop-up;
      * rows selected in the app's window take nothing (its sections keep their own rule), nor does an edit that is no row
-     * selection.
+     * selection. The selection taken is kept, undrawn, until the pop-up is gone: what the menu acts on, and what the
+     * actions it may have been opened from are listed for.
      */
     @Test
     fun `rows selected in a pop-up take the selection of the other windows' rows`() {
@@ -202,13 +203,11 @@ class TransientMenuHostTest {
         host.appRoot = WINDOW
         val popup = Any()
         val bounds = androidx.compose.ui.geometry.Rect(0f, 0f, 200f, 100f)
-        var yielded = 0
         var left = 0
         var editLeft = 0
         val rows = OutsidePressEditor().apply {
             parts[Any()] = WINDOW to bounds
             rowSelection = true
-            onYield = { yielded++ }
         }
         host.openEditor(rows, rows) { left++ }
         val edit = OutsidePressEditor().apply { parts[Any()] = WINDOW to bounds }
@@ -216,19 +215,37 @@ class TransientMenuHostTest {
         // A section of the same window selecting its rows takes nothing.
         val section = OutsidePressEditor().apply { parts[Any()] = WINDOW to bounds; rowSelection = true }
         host.takeRowSelection(section, WINDOW)
-        assertEquals(0, yielded)
+        assertFalse(rows.undrawn)
         // A menu opening on its first row selected.
         val menu = OutsidePressEditor().apply { parts[Any()] = popup to bounds; rowSelection = true }
         host.openEditor(menu, menu) {}
         host.takeRowSelection(menu, popup)
-        assertEquals(1, yielded, "the window's rows yield to the pop-up's")
-        assertEquals(0, left, "told as a yield, so the menu still acts on them")
+        assertTrue(rows.undrawn, "the window's rows yield to the pop-up's")
+        assertFalse(menu.undrawn)
+        assertEquals(0, left, "kept: the menu acts on them, the actions are theirs")
         assertEquals(0, editLeft, "an edit is no row selection: the pop-up stands inside it")
-        // Rows selected again, then a press in a pop-up whose rows are not selected.
-        host.openEditor(rows, rows) { left++ }
+        // A menu opened in the menu takes the selection of both; each comes back as the pop-up that took it goes.
+        val inner = Any()
+        host.takeRowSelection(OutsidePressEditor().apply { parts[Any()] = inner to bounds; rowSelection = true }, inner)
+        assertTrue(menu.undrawn && rows.undrawn)
+        host.popupGone(inner)
+        assertFalse(menu.undrawn, "the inner menu gone, the menu's row is the one shown")
+        assertTrue(rows.undrawn, "and the window's still are not")
+        host.closeEditor(menu)
+        host.popupGone(popup)
+        assertFalse(rows.undrawn, "no pop-up left: the rows are drawn selected again")
+        // A press in a pop-up whose rows are not selected.
         host.onPressInPopup(androidx.compose.ui.geometry.Offset(50f, 50f), popup)
-        assertEquals(2, yielded, "a press in a pop-up is a press elsewhere for the rows of another window")
+        assertTrue(rows.undrawn, "a press in a pop-up is a press elsewhere for the rows of another window")
         assertEquals(0, editLeft)
+        // A press on the rows, that pop-up still open: the user is back on them.
+        host.onPress(androidx.compose.ui.geometry.Offset(50f, 50f), WINDOW)
+        assertFalse(rows.undrawn)
+        assertEquals(0, left)
+        // A press elsewhere in their window while a pop-up shows the selection ends theirs, as ever.
+        host.onPressInPopup(androidx.compose.ui.geometry.Offset(50f, 50f), popup)
+        host.onPress(androidx.compose.ui.geometry.Offset(50f, 300f), WINDOW)
+        assertEquals(1, left)
     }
 
     @Test

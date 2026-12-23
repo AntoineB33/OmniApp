@@ -1,7 +1,6 @@
 package org.example.project.ui
 
 import java.awt.GraphicsEnvironment
-import java.awt.MouseInfo
 import java.awt.Point
 import java.awt.Robot
 
@@ -9,7 +8,7 @@ import java.awt.Robot
 object ScreenPointerPlace : PointerPlace {
     private val robot by lazy { runCatching { if (GraphicsEnvironment.isHeadless()) null else Robot() }.getOrNull() }
 
-    override fun here(): Any? = runCatching { MouseInfo.getPointerInfo()?.location }.getOrNull()
+    override fun here(): Any? = pointerOnScreen()
 
     override fun goTo(place: Any): Boolean {
         val at = place as? Point ?: return false

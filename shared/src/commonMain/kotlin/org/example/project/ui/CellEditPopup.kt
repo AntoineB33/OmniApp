@@ -51,36 +51,13 @@ import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerState
 import org.example.project.scheduler.ui.cellEditModeOptions
 
-/** The rectangle's size, or the room there is. Wide enough for a Search section ([COMPACT_SECTION_MIN_WIDTH]). */
-// User rule 2026-11-16 (*"the pop-up windows are a little too wide"*): 560 until then.
-
 /**
- * User rule 2026-11-02: where the rectangle of a cell in Edit Mode stands, all in the same coordinates: **below** the
- * cell, else **above** it, each where it fits whole in [room].
+ * **Where the window an input field summons stands** — a field's ([FieldSearchPopup]), a cell's in Edit Mode
+ * ([CellEditPopupLayer]): the pop-ups' one placing ([popupFit], user rule 2026-12-16), stuck to the row of the field as the
+ * [list] it is a row of shows it, inside the app's content area ([room]).
  *
  * User rule 2026-11-13: *"the search window that pop-ups when entering edit mode must never hide the cross button and
- * down arrow"* — they stand on the cell's line, beside it. So the rectangle NEVER stands on that line: it stood at the
- * cell's left or right where neither below nor above fitted, and over the cell where nothing did. Fitting neither
- * below nor above, it takes the larger of the two rooms and is as tall as that room.
- */
-internal fun cellEditPopupBounds(anchor: Rect, popup: IntSize, room: IntSize): androidx.compose.ui.unit.IntRect {
-    val width = popup.width
-    val height = popup.height
-    val x = anchor.left.toInt().coerceIn(0, (room.width - width).coerceAtLeast(0))
-    val top = anchor.top.toInt().coerceIn(0, room.height)
-    val bottom = anchor.bottom.toInt().coerceIn(0, room.height)
-    val below = room.height - bottom
-    return when {
-        height <= below -> androidx.compose.ui.unit.IntRect(x, bottom, x + width, bottom + height)
-        height <= top -> androidx.compose.ui.unit.IntRect(x, top - height, x + width, top)
-        below >= top -> androidx.compose.ui.unit.IntRect(x, bottom, x + width, room.height)
-        else -> androidx.compose.ui.unit.IntRect(x, 0, x + width, top)
-    }
-}
-
-/**
- * **Where a field's window stands** ([FieldSearchPopup]): the pop-ups' one placing ([popupFit], user rule 2026-12-16),
- * stuck to the row of the field as the [list] it is a row of shows it, inside the app's content area ([room]).
+ * down arrow"* — they stand in the field's row, the first thing that placing keeps in view.
  */
 internal fun fieldPopupBounds(
     anchor: Rect,
@@ -90,13 +67,51 @@ internal fun fieldPopupBounds(
     rows: List<LeveledRow> = emptyList(),
     /** The least it is shrunk to, in the room's pixels ([popupLeast]). */
     least: IntSize = POPUP_LEAST,
-): androidx.compose.ui.unit.IntRect {
+    /** The open window placed ([StandingPopup]); null: placed afresh. */
+    standing: StandingPopup? = null,
+): MenuFit {
     fun Rect.int() = androidx.compose.ui.unit.IntRect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
     val area = androidx.compose.ui.unit.IntRect(0, 0, room.width, room.height)
     // User rule 2026-11-27 (*"Make sure the window appears only stuck to the caller"*): the pop-ups' one placing and sizing,
     // [popupFit] since 2026-12-16 — the spot pushed back into the room afterwards used to leave the field.
-    val fit = popupFit(anchor.int(), popup, area, list?.int(), rows, least = least)
-    return androidx.compose.ui.unit.IntRect(fit.at.x, fit.at.y, fit.at.x + fit.size.width, fit.at.y + fit.size.height)
+    return popupFit(anchor.int(), popup, area, list?.int(), rows, standing = standing, least = least)
+}
+
+/**
+ * **The layer a window summoned by an input field is drawn in** ([content], its one element): the app's content area, over
+ * every window — no `Popup`, which would take the field's caret. It stands by its field ([fieldPopupBounds]), as large as
+ * what it holds, and stays there as that changes ([standing]); it follows a scrolled list, nothing recomposing.
+ */
+@Composable
+private fun FieldPopupLayer(
+    /** The field, in the window's pixels, read at layout. */
+    anchor: () -> Rect?,
+    /** The list the field is in, and its rows ([LocalCallerList], [LocalCallerRows]). */
+    list: () -> Rect?,
+    rows: CallerRows?,
+    standing: StandingPopup,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    Layout(
+        content = content,
+        modifier = modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() },
+    ) { measurables, constraints ->
+        fun Rect.int() = androidx.compose.ui.unit.IntRect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
+        val placeable = measurables.single().measure(standing.within(Constraints(maxWidth = constraints.maxWidth, maxHeight = constraints.maxHeight)))
+        val at = anchor()?.translate(-origin)?.let { field ->
+            val listHere = list()?.translate(-origin)
+            val rowsHere = rows?.shown { r -> r.translate(-origin).int() }.orEmpty()
+            val room = IntSize(constraints.maxWidth, constraints.maxHeight)
+            standing.fitted(IntSize(placeable.width, placeable.height)) { wanted ->
+                fieldPopupBounds(field, listHere, wanted, room, rowsHere, least = popupLeast(density), standing = standing)
+            }.at
+        }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            if (at != null) placeable.place(at)
+        }
+    }
 }
 
 /**
@@ -111,7 +126,7 @@ internal data class CellEditPopupRequest(
     val cellId: CellId?,
     val onIntent: (SchedulerIntent) -> Unit,
     val refocusField: () -> Unit,
-    /** The cell's field in the window, read at layout: the rectangle follows a scrolled tree, nothing recomposes. */
+    /** The cell's field in the window, read at layout: its pop-up follows a scrolled tree, nothing recomposes. */
     val anchor: () -> Rect?,
     /** The cell's edit: a press in the rectangle is a press in it (`rememberOutsidePressEditor`). */
     val region: OutsidePressEditor,
@@ -120,6 +135,9 @@ internal data class CellEditPopupRequest(
      * cell does. Its edit is the window's own, not the state's session, and stuck to Rename: its draft is told here.
      */
     val rename: RowRename? = null,
+    /** The list of rows the cell is in ([LocalCallerList]) and those rows ([LocalCallerRows]), given by [PublishCellEditPopup]. */
+    val list: () -> Rect? = { null },
+    val rows: CallerRows? = null,
 )
 
 /** The Edit Mode of a task row out of the tree ([CellEditPopupRequest.rename]): its draft, how it changes, how it is left. */
@@ -193,12 +211,13 @@ internal val LocalCellEditPopupHost = staticCompositionLocalOf<CellEditPopupHost
 internal fun PublishCellEditPopup(request: CellEditPopupRequest) {
     val host = LocalCellEditPopupHost.current ?: return
     val owner = remember { Any() }
-    SideEffect { host.publish(owner, request) }
+    val hung = request.copy(list = LocalCallerList.current ?: request.list, rows = LocalCallerRows.current)
+    SideEffect { host.publish(owner, hung) }
     DisposableEffect(host, owner) { onDispose { host.retract(owner) } }
 }
 
 /**
- * User rule 2026-11-02: **a task cell in Edit Mode shows a rectangle** ([cellEditPopupBounds]): one switch, "switch task"
+ * User rule 2026-11-02: **a task cell in Edit Mode shows a pop-up window** ([FieldPopupLayer]): one switch, "switch task"
  * on (the default) or "rename" off, over a Search window reduced to its search section ([SearchPicker]). The bar IS the
  * cell's draft, both ways, and starts with its completion list on the task titles.
  *
@@ -226,8 +245,9 @@ internal fun CellEditPopupLayer(
     val cancel: () -> Unit = rename?.onCancel ?: { request.onIntent(SchedulerIntent.CancelEdit) }
     val frames = LocalWindowFrameHost.current
     val cellWindow = remember(cellId) { frames?.focusedId }
-    var origin by remember { mutableStateOf(Offset.Zero) }
-    // User rule 2026-11-27: the size it opens at is its context's ([contextSize]).
+    // Each edit's window is its own: placed as it opens, then kept where it is ([StandingPopup]).
+    val standing = remember(request.region) { StandingPopup() }
+    // User rule 2026-11-27: how wide it opens, and the most it is tall, is its context's ([contextSize]).
     val cellEditSize = contextSize("Cell edit")
 
     // Read once a session: the list's question does not change as the draft does, and it walks a sub-tree per task.
@@ -256,11 +276,14 @@ internal fun CellEditPopupLayer(
         )
     val config = host.withDraft(draft)
 
-    Layout(
+    FieldPopupLayer(
+        anchor = request.anchor, list = request.list, rows = request.rows, standing = standing, modifier = modifier,
         content = {
             androidx.compose.foundation.layout.Box(
                 modifier = Modifier
                     .outsidePressPart(request.region)
+                    .givesSelectionBack()
+                    .then(standing.cutToItsPlace())
                     .raiseOnPress { cellWindow?.let { frames?.focus(it) } }
                     // The tree's Escape, which the caret being in the rectangle no longer reaches.
                     .onPreviewKeyEvent { event ->
@@ -298,28 +321,18 @@ internal fun CellEditPopupLayer(
                 androidx.compose.runtime.CompositionLocalProvider(
                     LocalEnclosingEdits provides listOf(request.region),
                     LocalPopupChrome provides PopupChrome(top),
+                    LocalPopupResizer provides standing.resizer,
                 ) {
                     search(
                         config,
                         { next -> host.change(next, draft, onDraft) },
                         picker,
-                        Modifier.fillMaxSize(),
+                        Modifier.popupSize(cellEditSize),
                     )
                 }
             }
         },
-        modifier = modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() },
-    ) { measurables, constraints ->
-        val (width, height) = fittedPx(cellEditSize, constraints.maxWidth, constraints.maxHeight)
-        // Placed before it is measured: where it fits neither below nor above, it is as tall as the room it takes.
-        val bounds = request.anchor()?.let {
-            cellEditPopupBounds(it.translate(-origin), IntSize(width, height), IntSize(constraints.maxWidth, constraints.maxHeight))
-        }
-        val placeable = measurables.single().measure(Constraints.fixed(bounds?.width ?: width, bounds?.height ?: height))
-        layout(constraints.maxWidth, constraints.maxHeight) {
-            if (bounds != null) placeable.place(bounds.topLeft)
-        }
-    }
+    )
 }
 
 /**
@@ -565,7 +578,7 @@ internal fun PopupSearchField(
 
 /**
  * The windows the [PopupSearchField]s open, drawn over every window as the cell's Edit Mode rectangle is (a layer of the
- * content area, no `Popup`: the field keeps the caret), placed by the same rule ([cellEditPopupBounds]) — each with the
+ * content area, no `Popup`: the field keeps the caret), placed by the same rule ([FieldPopupLayer]) — each with the
  * locals of its field ([FieldSearchPopupRequest.locals]), a press in one counting as a press in the edits its field
  * stands in ([FieldSearchPopupRequest.enclosing]: the pop-up of the field it was opened from, a cell's Edit Mode).
  *
@@ -601,9 +614,10 @@ private fun FieldSearchPopup(
     detacher: PopupDetacher?,
     closeAbove: () -> Unit,
 ) {
-    var origin by remember { mutableStateOf(Offset.Zero) }
-    // User rule 2026-11-27: the size it opens at is its context's ([contextSize]).
+    // User rule 2026-11-27: how wide it opens, and the most it is tall, is its context's ([contextSize]).
     val fieldSize = contextSize("Field")
+    // Placed as it opens, then kept where it is, resized by its edges (docs/general/window_row.md, *"Every window is resizable"*).
+    val standing = remember { StandingPopup() }
     var shownAt by remember { mutableStateOf<Rect?>(null) }
     // Its head dragged: it is its window already ([DetachedDrag]), and stays only to finish the drag, unseen.
     var drag by remember { mutableStateOf<DetachedDrag?>(null) }
@@ -649,45 +663,15 @@ private fun FieldSearchPopup(
             },
         )
     }
-    // docs/general/window_row.md (*"Every window is resizable"*): where the user's hand left it by a far edge, in the layer's pixels;
-    // null: placed by its caller ([fieldPopupBounds]). The last place it was given, and its caller's row there.
-    var handBounds by remember { mutableStateOf<androidx.compose.ui.unit.IntRect?>(null) }
-    val lastBounds = remember { arrayOfNulls<androidx.compose.ui.unit.IntRect>(2) }
-    val resizer = remember {
-        object : PopupResizer {
-            override fun stuckEdges(): Set<PopupEdge> {
-                val shown = lastBounds[0] ?: return emptySet()
-                val row = lastBounds[1] ?: return emptySet()
-                fun near(a: Int, b: Int) = kotlin.math.abs(a - b) <= 1
-                val acrossX = shown.left <= row.right && row.left <= shown.right
-                val acrossY = shown.top <= row.bottom && row.top <= shown.bottom
-                return buildSet {
-                    if (acrossX && near(shown.bottom, row.top)) add(PopupEdge.Bottom)
-                    if (acrossX && near(shown.top, row.bottom)) add(PopupEdge.Top)
-                    if (acrossY && near(shown.right, row.left)) add(PopupEdge.Right)
-                    if (acrossY && near(shown.left, row.right)) add(PopupEdge.Left)
-                }
-            }
-
-            override fun resizeBy(edge: PopupEdge, delta: Offset) {
-                val b = handBounds ?: lastBounds[0] ?: return
-                val dx = delta.x.toInt()
-                val dy = delta.y.toInt()
-                handBounds = when (edge) {
-                    PopupEdge.Left -> b.copy(left = minOf(b.left + dx, b.right - 120))
-                    PopupEdge.Top -> b.copy(top = minOf(b.top + dy, b.bottom - 80))
-                    PopupEdge.Right -> b.copy(right = maxOf(b.right + dx, b.left + 120))
-                    PopupEdge.Bottom -> b.copy(bottom = maxOf(b.bottom + dy, b.top + 80))
-                }
-            }
-        }
-    }
-    Layout(
+    FieldPopupLayer(
+        anchor = request.anchor, list = request.list, rows = request.rows, standing = standing, modifier = modifier,
         content = {
             androidx.compose.foundation.layout.Box(
                 modifier = regions
                     .fold(Modifier as Modifier) { chain, region -> chain.outsidePressPart(region) }
                     .then(if (drag != null) Modifier.alpha(0f) else Modifier)
+                    .givesSelectionBack()
+                    .then(standing.cutToItsPlace())
                     .onGloballyPositioned { shownAt = it.boundsInWindow() }
                     .onPreviewKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
@@ -704,27 +688,11 @@ private fun FieldSearchPopup(
                     LocalInCallerRow provides false,
                     LocalEnclosingEdits provides regions,
                     LocalPopupChrome provides PopupChrome(),
-                    LocalPopupResizer provides resizer,
+                    LocalPopupResizer provides standing.resizer,
                 ) {
-                    request.search(request.embedded, Modifier.fillMaxSize())
+                    request.search(request.embedded, Modifier.popupSize(fieldSize))
                 }
             }
         },
-        modifier = modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() },
-    ) { measurables, constraints ->
-        val (width, height) = fittedPx(fieldSize, constraints.maxWidth, constraints.maxHeight)
-        fun Rect.int() = androidx.compose.ui.unit.IntRect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
-        val rowsHere = request.rows?.shown { r -> r.translate(-origin).int() }.orEmpty()
-        val bounds = handBounds ?: request.anchor()?.let {
-            val anchorHere = it.translate(-origin)
-            val listHere = request.list()?.translate(-origin)
-            lastBounds[1] = callerRowOf(anchorHere.int(), listHere?.int(), rowsHere)
-            fieldPopupBounds(anchorHere, listHere, IntSize(width, height), IntSize(constraints.maxWidth, constraints.maxHeight), rowsHere, least = popupLeast(density))
-        }
-        lastBounds[0] = bounds
-        val placeable = measurables.single().measure(Constraints.fixed(bounds?.width ?: width, bounds?.height ?: height))
-        layout(constraints.maxWidth, constraints.maxHeight) {
-            if (bounds != null) placeable.place(bounds.topLeft)
-        }
-    }
+    )
 }

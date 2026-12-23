@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -17,7 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -135,9 +133,11 @@ fun TaskPickerMenu(
         if (entries.isNotEmpty()) listState.animateScrollToItem(highlighted.coerceIn(0, entries.size - 1))
     }
 
-    Surface(
+    // docs/general/window_row.md § Pop-up windows: *"must never be bigger than its list"* — as tall as its rows ([popupSize]), in the
+    // surface of any pop-up ([LocalPopupChrome]).
+    Box(
         modifier = Modifier
-            .fillMaxSize()
+            .popupSize(contextSize("Task picker"))
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) {
                     false
@@ -151,16 +151,14 @@ fun TaskPickerMenu(
                     }
                 }
             },
-        shape = RoundedCornerShape(8.dp),
-        tonalElevation = 3.dp,
-        shadowElevation = 8.dp,
     ) {
         // docs/general/window_row.md (anomalies 2026-12-10, *"Everything must be in rows"*): the picker is a Search window, its list and
         // its field each a row of it ([WindowRows]); the keys above still mean the list.
-        WindowRows(
+        androidx.compose.runtime.CompositionLocalProvider(LocalPopupChrome provides PopupChrome()) { WindowRows(
             contextId = org.example.project.scheduler.domain.ContextDomain.frameContextId("Task picker"),
             onDismiss = onDismiss,
-            modifier = Modifier.fillMaxSize().padding(4.dp),
+            modifier = Modifier.fillMaxWidth(),
+            fitted = true,
             rows = listOf(
         WindowRow("tasks", "Tasks to switch to") {
             Text(
@@ -183,7 +181,7 @@ fun TaskPickerMenu(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(end = SCROLLBAR_ROOM)) {
+                    LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().padding(end = SCROLLBAR_ROOM)) {
                         itemsIndexed(entries, key = { _, entry -> entry.taskId.value }) { index, entry ->
                             TaskPickerRow(
                                 label = entry.label,
@@ -240,7 +238,7 @@ fun TaskPickerMenu(
             }
         },
             ),
-        )
+        ) }
     }
 }
 

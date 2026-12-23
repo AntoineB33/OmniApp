@@ -12,6 +12,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -43,6 +45,7 @@ import org.example.project.ui.transientMenuDismissRoot
  * completion list is still there."* Drawn off screen, in the real layer over the real Search window: the row of the tree
  * is stood for by a publication of the session it would make.
  */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 class CellEditPopupTest {
 
     private fun r(state: SchedulerState, intent: SchedulerIntent) = SchedulerReducer.reduce(state, intent)
@@ -132,17 +135,22 @@ class CellEditPopupTest {
             frames(3)
         }
 
-        /** Clicks along the rectangle, which starts under the cell, at y 44, until [done]. */
-        fun clickDownTheRectangle(done: () -> Boolean) = clickAlong((96..470 step 6).map { it.toFloat() }, done)
+        /** The rectangle, as drawn: as tall as its list (`docs/general/window_row.md` § *Pop-up windows*). */
+        fun rectangle(): Rect = onEdt {
+            scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                .first { it.config.getOrNull(org.example.project.ui.GeneralMdMarks.SearchWindow) != null }.boundsInWindow
+        }
+
+        /** Clicks down the rectangle, inside it, until [done]. */
+        fun clickDownTheRectangle(done: () -> Boolean) = clickAlong({ step -> (rectangle().top + 6f + 6f * step).takeIf { it < rectangle().bottom - 3f } }, done)
 
         /** From the bottom: the results, which stand under the completion list, the creation row first of them. */
-        fun clickUpTheRectangle(done: () -> Boolean) = clickAlong((470 downTo 96 step 6).map { it.toFloat() }, done)
+        fun clickUpTheRectangle(done: () -> Boolean) = clickAlong({ step -> (rectangle().bottom - 6f - 6f * step).takeIf { it > rectangle().top + 3f } }, done)
 
-        private fun clickAlong(ys: List<Float>, done: () -> Boolean) {
-            for (y in ys) {
-                if (done()) return
-                click(Offset(300f, y))
-            }
+        /** [at]: where the click after that many falls — null past the rectangle, which may change size under them. */
+        private fun clickAlong(at: (Int) -> Float?, done: () -> Boolean) {
+            var step = 0
+            while (!done()) click(Offset(rectangle().left + 200f, at(step++) ?: return))
         }
 
         fun close() = onEdt { scene.close() }

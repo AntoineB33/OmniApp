@@ -8,6 +8,21 @@ Newest first within each section.
 
 ---
 
+### Pop-ups, selection and the keyboard against `docs/general/window_row.md` — 2026-12-23
+
+- **A pop-up is as big as its list, never bigger**, stays where it opened and has its size adjusted in place
+  (`StandingPopup`, `fitsList`); each keeps a least size, wider where its rows also name a kind (`popupLeast`,
+  `LocalPopupLeastWidth`: the drag's list P was squeezed letter by letter). Menu entries wrap.
+- **The task picker** is a pop-up window like the others: at the pointer, fitted, movable, resizable.
+- **The info bubble** is as wide as its text. A right-click on a window's strips and edges opens the window's own menu.
+- **A tree inside a window hears the keys typed in it** (`LocalFrameId`, `keyboardClaimedFrom`); before, typing there did
+  nothing. A pop-up no longer deselects the rows of other windows (`givesSelectionBack`; `heldForMenu` is gone): from an
+  element selected but not added, any menu closed at once and emptied the right side.
+- **The default sub-tree's weights** are the account's own weights pop-up, in rows (`SearchDomain.actionsOver`).
+- Real windows are checked on a desktop nobody sees (`UnseenDesktop`, `RealWindowPopupsTest`); it cannot show Windows'
+  own foreground hand-over nor the real mouse (`popupScreenCheck`, its expectation corrected, not run).
+- Not done yet: `docs/invariants/{popups,shortcuts,task-tree}.md` still describe the behaviour before this entry.
+
 ### The user reads and edits the generated script; a far calendar window is the script's — 2026-12-23
 
 The rest of the entry below: *"The generated script is changed only when the generator finds a new one or the user edits it"*,

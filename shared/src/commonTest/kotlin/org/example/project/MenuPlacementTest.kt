@@ -7,9 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import org.example.project.ui.MenuSide
 import org.example.project.ui.keepsSpot
-import org.example.project.ui.keptInPlace
 import org.example.project.ui.MenuFit
 import org.example.project.ui.popupFit
 import org.example.project.ui.pointFit
@@ -17,55 +15,31 @@ import org.example.project.ui.POPUP_MIN_WIDTH
 import org.example.project.ui.POPUP_MIN_HEIGHT
 import org.example.project.ui.LeveledRow
 import org.example.project.ui.callerRowOf
-import org.example.project.ui.menuSpot
 import org.example.project.ui.stuckTo
 import org.example.project.ui.reStuck
 import org.example.project.ui.shownRow
 import org.example.project.ui.FarSide
 import org.example.project.ui.farSideOf
 
-/**
- * User rule 2026-10-14: *"The right-click menu is hiding the field, even though there are spaces at the bottom. If
- * there is no space below, it must be at the top, then at the right, then at the left."* — [menuSpot], where every
- * desktop menu opens.
- */
+/** `docs/general/window_row.md` § *caller*: where a pop-up stands, from a caller's row ([popupFit]) or from a point ([pointFit]). */
 class MenuPlacementTest {
     private val screen = IntRect(0, 0, 1000, 800)
     private val menu = IntSize(150, 300)
 
-    @Test
-    fun a_menu_opens_below_else_above_else_at_the_right_else_at_the_left_never_over_its_field() {
-        // Room below: under the field, at its start.
-        assertEquals(IntOffset(100, 130), menuSpot(IntRect(100, 100, 200, 130), menu, screen))
-        // None below, room above.
-        assertEquals(IntOffset(100, 300), menuSpot(IntRect(100, 600, 200, 630), menu, screen))
-        // A screen too short for above and below: at the right, its top on the field's top.
-        val short = IntRect(0, 0, 1000, 400)
-        assertEquals(IntOffset(200, 100), menuSpot(IntRect(100, 200, 200, 230), menu, short))
-        // …and at the left where the right has no room.
-        assertEquals(IntOffset(750, 100), menuSpot(IntRect(900, 200, 1000, 230), menu, short))
-        // Along its side it slides onto the screen: a field at the right edge has its menu below it, moved left.
-        assertEquals(IntOffset(850, 130), menuSpot(IntRect(950, 100, 1000, 130), menu, screen))
-        // A right-click is a point: below and right of it.
-        assertEquals(IntOffset(400, 300), menuSpot(IntRect(400, 300, 400, 300), menu, screen))
-    }
-
     /** User rule 2026-11-01: *"the menu must always adapt its position for the available space"*. */
     @Test
     fun a_menu_at_the_pointer_stays_whole_on_the_screen_at_every_edge_and_corner() {
-        fun at(x: Int, y: Int) = menuSpot(IntRect(x, y, x, y), menu, screen)
-        assertEquals(IntOffset(850, 300), at(990, 300), "the right edge: moved left")
-        assertEquals(IntOffset(400, 490), at(400, 790), "the bottom edge: above")
-        assertEquals(IntOffset(850, 490), at(990, 790), "the bottom right corner")
-        assertEquals(IntOffset(0, 0), at(0, 0), "the top left corner")
         for (x in listOf(0, 1, 500, 849, 850, 999, 1000)) {
             for (y in listOf(0, 1, 400, 499, 500, 799, 800)) {
-                val spot = at(x, y)
-                val inside = spot.x >= 0 && spot.y >= 0 && spot.x + menu.width <= 1000 && spot.y + menu.height <= 800
-                assertEquals(true, inside, "a click at ($x, $y) put the menu at $spot")
+                val fit = pointFit(IntOffset(x, y), menu, screen)
+                val at = IntRect(fit.at, fit.size)
+                assertEquals(menu, fit.size, "a click at ($x, $y): whole")
+                assertTrue(at.left >= 0 && at.top >= 0 && at.right <= 1000 && at.bottom <= 800, "a click at ($x, $y) put the menu at $at")
+                assertTrue(x in at.left..at.right && y in at.top..at.bottom, "a click at ($x, $y): against it, $at")
             }
         }
     }
+
     /**
      * Anomaly 2026-11-11: a letter typed in the search field of a configuration pop-up shrank its list, and the pop-up,
      * placed again, slid down from under the pointer (y 177 → 285, the pointer at 230): the tree vanished. An open menu
@@ -99,8 +73,8 @@ class MenuPlacementTest {
         assertTrue(stuckTo(IntRect(450, 400, 600, 700), row, list))
         assertFalse(stuckTo(IntRect(440, 400, 590, 700), row, list))
         // Placed again, it is.
-        val placed = menuSpot(row, IntSize(150, 300), screen, listOf(MenuSide.Left, MenuSide.Above, MenuSide.Right, MenuSide.Below))
-        assertTrue(stuckTo(IntRect(placed.x, placed.y, placed.x + 150, placed.y + 300), row))
+        val placed = popupFit(row, IntSize(150, 300), screen)
+        assertTrue(stuckTo(IntRect(placed.at, placed.size), row))
     }
 
     /**
@@ -131,20 +105,6 @@ class MenuPlacementTest {
         assertEquals(IntOffset(600, 120), above, "above: its bottom edge kept on the caller's top")
         assertEquals(null, reStuck(IntOffset(400, 100), IntSize(250, 900), arrow, screen), "no longer on the screen: placed afresh")
     }
-
-    /**
-     * Anomaly 2026-11-27: *"I click on one check box and the window moves. The window must not move, even if the caller
-     * doesn't stick anymore to the new window, which must be verified only when the window opens."* Opened, a pop-up whose
-     * content changes size stays where it stands — its caller gone from beside it or not — cut only where the app ends.
-     */
-    @Test
-    fun an_opened_pop_up_keeps_its_place_whatever_its_size_becomes() {
-        val at = IntOffset(400, 100)
-        assertEquals(IntSize(250, 400), keptInPlace(at, IntSize(250, 400), screen), "it fits: its own size, where it is")
-        assertEquals(IntSize(600, 700), keptInPlace(at, IntSize(900, 900), screen), "too big: cut by the app's right and bottom, never moved")
-        assertEquals(IntSize(1, 1), keptInPlace(IntOffset(1000, 800), IntSize(50, 50), screen), "never below a pixel")
-    }
-
 
     /** Rows of 30 px filling [list] from its top, the depth of each given by [depthAt] (its top). */
     private fun rowsOf(list: IntRect, depthAt: (Int) -> Int = { 0 }): List<LeveledRow> =

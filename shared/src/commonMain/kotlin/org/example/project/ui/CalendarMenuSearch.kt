@@ -1,7 +1,5 @@
 package org.example.project.ui
 
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,7 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import org.example.project.scheduler.domain.SearchDomain
 
-/** How large the Search window the calendar's "add…" / "edit…" shows on hover is; the app's window caps it. */
+/** How wide the Search window the calendar's "add…" / "edit…" shows on hover is, and the most it is tall; the app's window caps it. */
 private val CALENDAR_MENU_SEARCH_WIDTH = 760.dp
 private val CALENDAR_MENU_SEARCH_HEIGHT = 480.dp
 
@@ -44,6 +42,6 @@ internal fun CalendarMenuSearch(add: Boolean, atMillis: Long) {
             openedConfig = opened,
             id = id,
         ),
-        Modifier.width(CALENDAR_MENU_SEARCH_WIDTH).height(CALENDAR_MENU_SEARCH_HEIGHT),
+        Modifier.popupSize(CALENDAR_MENU_SEARCH_WIDTH, CALENDAR_MENU_SEARCH_HEIGHT),
     )
 }

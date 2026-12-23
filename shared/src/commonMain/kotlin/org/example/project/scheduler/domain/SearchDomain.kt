@@ -8888,6 +8888,15 @@ object SearchDomain {
             }
 
     /**
+     * [sections] as offered over [state]: all of them, but over the default sub-tree's template drawn as a tree
+     * ([SchedulerState.isDefaultSubtreeProjection]), whose only Search window is the one of a percentage: the weights it
+     * opens on. The other actions are about the account's tasks, which an edit made in the template never reaches.
+     */
+    fun actionsOver(state: SchedulerState, sections: List<Pair<Kind?, List<AddedAction>>>): List<Pair<Kind?, List<AddedAction>>> =
+        if (!state.isDefaultSubtreeProjection) sections
+        else sections.filter { AddedAction.TaskPriorityWeights in it.second }.map { it.first to listOf(AddedAction.TaskPriorityWeights) }
+
+    /**
      * **The groups in the order the top right section lists them** (user rule 2026-10-02): by the number of added
      * elements a group's actions apply to ([reachOf]), the most first. Stable, so groups reaching as many keep the
      * order [addedActions] gave them — "every element" first, then the drop-down's.

@@ -172,7 +172,8 @@ class ParentsActionTest {
         // docs/general/window_row.md § caller: hiding the fewest rows of its level comes before the least made smaller, so a right-click's
         // menu may be shorter than its entries and scroll — the wheel takes it to its end, where [text] (the last part) stands whole.
         fun reveal(text: String) {
-            val over = nodes().lastOrNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { Regex("(Show|Hide) the (header|search bar|search|actions|added elements)").matches(it.text) } == true }?.boundsInWindow?.center ?: return
+            // The menu is the last window drawn; its middle, not its edges, which resize it.
+            val over = nodes().lastOrNull { it.config.getOrNull(org.example.project.ui.GeneralMdMarks.SearchWindow) != null }?.boundsInWindow?.center ?: return
             repeat(10) {
                 onEdt { time += 50L; scene.sendPointerEvent(PointerEventType.Scroll, over, scrollDelta = Offset(0f, 1f), timeMillis = time) }
                 frames(4)
@@ -185,13 +186,14 @@ class ParentsActionTest {
             val label = nodes().first { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "list of parents" } == true }.boundsInWindow
             click(Offset(label.left + 450f, label.center.y))
         }
-        // The list's bare background under its one row, inside its window wherever docs/general/window_row.md § caller put it (above
-        // its field and made smaller where that is nearest): the largest thing that came on screen as the list opened.
+        // The list's bare background, inside its window wherever docs/general/window_row.md § caller put it: the largest thing that came
+        // on screen as the list opened. Its rows take its whole height (§ Pop-up windows: "must never be bigger than its
+        // list"): the background is what is left beside them, at their right.
         var listOpenedOver: Set<Int> = emptySet()
-        fun underTheRow(): Offset {
+        fun besideTheRow(): Offset {
             val row = nodes().last { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == "New task 2" } == true }.boundsInWindow
             val window = nodes().filter { it.id !in listOpenedOver }.map { it.boundsInWindow }.maxBy { it.width * it.height }
-            return Offset(row.center.x, minOf(row.center.y + 120f, window.bottom - 12f))
+            return Offset(window.right - 4f, row.center.y)
         }
         fun escape() {
             onEdt {
@@ -230,8 +232,7 @@ class ParentsActionTest {
                 click(find("add"))
                 closeMenu() // every menu stays open after its entry: closed by a click outside it
                 assertTrue(popups.request != null, "the list's window is still open: ${texts()}")
-                // Under its one row: the list's background.
-                rightClick(underTheRow())
+                rightClick(besideTheRow())
                 reveal("Show the added elements")
                 assertTrue(texts().any { it == "Show the added elements" }, "the background menu: ${texts()}")
                 click(find("Show the added elements"))
@@ -254,7 +255,7 @@ class ParentsActionTest {
                     click(find("list of parents"))
                     frames(6)
                     assertEquals(1, texts().count { it == "New task 2" }, "its added elements are not shown by default: ${texts()}")
-                    rightClick(underTheRow())
+                    rightClick(besideTheRow())
                     reveal("Show the added elements")
                     click(find("Show the added elements"))
                     closeMenu()
@@ -265,7 +266,7 @@ class ParentsActionTest {
             if (header) {
                 // User rule 2026-11-15: *"I select 'show the header', but the header is not the usual header"* — the
                 // window's buttons; its maximize makes it a Search window of the app, maximized, and it closes.
-                rightClick(underTheRow())
+                rightClick(besideTheRow())
                 click(find("Show the header"))
                 closeMenu()
                 frames(6)
@@ -283,13 +284,14 @@ class ParentsActionTest {
                 rightClick(find("New task 2"))
                 click(find("add"))
                 closeMenu() // every menu stays open after its entry: closed by a click outside it
-                rightClick(underTheRow())
+                rightClick(besideTheRow())
                 // User rule 2026-11-15: its field is its bar — the background menu does not offer to hide it.
                 assertTrue(texts().none { it == "Hide the search bar" }, "no hiding the field: ${texts()}")
+                reveal("Show the actions")
                 click(find("Show the actions"))
                 closeMenu()
                 frames(6)
-                assertTrue(texts().any { it.startsWith("Actions on the added elements") }, "the actions show: ${texts()}")
+                assertTrue(texts().any { it == "Task: New task 2" }, "the actions show: ${texts()}")
                 // Each row closed by default: the parent's group, then its "Parents" action.
                 // Its arrow, on its line: a click on the title selects the row.
                 fun openLast(text: String) {
@@ -340,12 +342,13 @@ class ParentsActionTest {
                 frames(6)
                 assertEquals(2, popups.requests.size, "a second window over the first: ${texts()}")
                 // Anomaly 2026-11-15 (7): its background menu, "Show the header" — the window stays, its head shown.
-                // The nested window: the largest thing that came on screen; its list's bare bottom.
+                // The nested window: the largest thing that came on screen; its margin beside its rows.
                 val window = nodes().filter { it.id !in before }.map { it.boundsInWindow }.maxBy { it.width * it.height }
-                rightClick(Offset(window.left + 40f, window.bottom - 40f))
+                rightClick(Offset(window.right - 4f, window.center.y))
                 assertTrue(texts().any { it == "Show the header" }, "the nested window's background menu: ${texts()}")
                 click(find("Show the header"))
-                closeMenu()
+                // The menu alone: a click on the first window is one outside the nested one, which it would close.
+                escape()
                 frames(6)
                 assertEquals(2, popups.requests.size, "the nested window stays with its head: ${texts()}")
             }

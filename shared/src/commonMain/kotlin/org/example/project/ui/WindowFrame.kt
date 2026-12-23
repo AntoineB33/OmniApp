@@ -102,7 +102,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntSize
 import org.example.project.scheduler.domain.ContextDomain
 import org.example.project.scheduler.domain.SearchDomain
 import androidx.compose.ui.zIndex
@@ -801,7 +800,13 @@ class WindowFrameHost {
      * first press in the tree.
      */
     val keyboardClaimed: Boolean
-        get() = entries.any { it.id == focusedId && it.claimsKeyboard }
+        get() = keyboardClaimedFrom(null)
+
+    /**
+     * [keyboardClaimed], for a tree drawn IN the window [frameId] ([LocalFrameId]; null: in none): **another window takes the
+     * keyboard off it, never its own** — every Search window answers keystrokes, and the trees of the app are drawn in them.
+     */
+    fun keyboardClaimedFrom(frameId: String?): Boolean = entries.any { it.id == focusedId && it.claimsKeyboard && it.id != frameId }
 
     /**
      * User rule 2026-10-18 (*"when the two windows showing the last unfocused notifications automatically appear, they
@@ -1284,6 +1289,9 @@ class WindowCopy(
 )
 
 val LocalWindowInstance = compositionLocalOf<WindowInstance?> { null }
+
+/** The id of the window of the app this is drawn in ([WindowFrameState.id]), its pop-ups included; null outside any. */
+val LocalFrameId = compositionLocalOf<String?> { null }
 
 /** [base] as the window composed here names it — with the copy's suffix, like its frame id. */
 @Composable
@@ -1806,9 +1814,13 @@ internal fun AppWindowFrameContent(
             // copy's wiring or its button, which are this frame's alone.
             CompositionLocalProvider(
                 LocalWindowInstance provides instance?.let { WindowInstance(it.suffix, null, null) },
+                LocalFrameId provides state.id,
             ) { content() }
         }
 
+        // A strip lies over the window's margin, its background still: docs/general/window_row.md § Right-click menus, "a right-click on the
+        // background gives the same right click menu".
+        val openMenu = { menu.open = true }
         // The three resizable edges. A filled axis offers none: the window is pinned to the container on
         // it, so there is nothing an edge could do but fight the fill.
         if (!state.fill.fillsWidth) {
@@ -1816,11 +1828,13 @@ internal fun AppWindowFrameContent(
                 modifier = Modifier.align(Alignment.CenterStart).fillMaxHeight().width(RESIZE_EDGE_THICKNESS),
                 icon = horizontalResizePointerIcon(),
                 onCommit = commit,
+                onMenu = openMenu,
             ) { delta -> state.resizeLeftBy(delta.x) }
             ResizeEdge(
                 modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(RESIZE_EDGE_THICKNESS),
                 icon = horizontalResizePointerIcon(),
                 onCommit = commit,
+                onMenu = openMenu,
             ) { delta -> state.resizeRightBy(delta.x) }
         }
         if (!state.fill.fillsHeight) {
@@ -1828,6 +1842,7 @@ internal fun AppWindowFrameContent(
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(RESIZE_EDGE_THICKNESS),
                 icon = verticalResizePointerIcon(),
                 onCommit = commit,
+                onMenu = openMenu,
             ) { delta -> state.resizeBottomBy(delta.y) }
         }
         // The TOP edge. Only as thick as the head's own top padding, so it never covers a head button (the
@@ -1838,6 +1853,7 @@ internal fun AppWindowFrameContent(
                 modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(RESIZE_EDGE_THICKNESS),
                 icon = verticalResizePointerIcon(),
                 onCommit = commit,
+                onMenu = openMenu,
             ) { delta -> state.resizeTopBy(delta.y) }
         }
         // The four corners resize both axes at once, under the oblique double arrow. Drawn after the edges so
@@ -1849,6 +1865,7 @@ internal fun AppWindowFrameContent(
                 modifier = Modifier.align(Alignment.TopStart).width(RESIZE_CORNER_SIZE).height(RESIZE_EDGE_THICKNESS),
                 icon = diagonalResizePointerIcon(bottomRight = true),
                 onCommit = commit,
+                onMenu = openMenu,
             ) { delta ->
                 state.resizeLeftBy(delta.x)
                 state.resizeTopBy(delta.y)
@@ -1857,6 +1874,7 @@ internal fun AppWindowFrameContent(
                 modifier = Modifier.align(Alignment.TopEnd).width(RESIZE_CORNER_SIZE).height(RESIZE_EDGE_THICKNESS),
                 icon = diagonalResizePointerIcon(bottomRight = false),
                 onCommit = commit,
+                onMenu = openMenu,
             ) { delta ->
                 state.resizeRightBy(delta.x)
                 state.resizeTopBy(delta.y)
@@ -1865,6 +1883,7 @@ internal fun AppWindowFrameContent(
                 modifier = Modifier.align(Alignment.BottomStart).size(RESIZE_CORNER_SIZE),
                 icon = diagonalResizePointerIcon(bottomRight = false),
                 onCommit = commit,
+                onMenu = openMenu,
             ) { delta ->
                 state.resizeLeftBy(delta.x)
                 state.resizeBottomBy(delta.y)
@@ -1873,6 +1892,7 @@ internal fun AppWindowFrameContent(
                 modifier = Modifier.align(Alignment.BottomEnd).size(RESIZE_CORNER_SIZE),
                 icon = diagonalResizePointerIcon(bottomRight = true),
                 onCommit = commit,
+                onMenu = openMenu,
             ) { delta ->
                 state.resizeRightBy(delta.x)
                 state.resizeBottomBy(delta.y)
@@ -1906,8 +1926,10 @@ private fun WindowHead(
     canMinimize: Boolean,
     onHeadHeight: (Float) -> Unit,
     headTrailing: @Composable RowScope.() -> Unit,
-    /** False: a pop-up with no window form — the same head, its title and its ✕ alone, no drag. */
+    /** False: a pop-up with no window form — the same head, its title and its ✕ alone. */
     windowButtons: Boolean = true,
+    /** Whether its drag does something ([HeadActions.drag]). */
+    movable: Boolean = windowButtons,
 ) {
     // Where the title must START so none of it is hidden: the head's first point that is both visible (a window
     // dragged past the content area's edge is cut there) and not under the obstacle, plus a small gap. The title
@@ -1957,7 +1979,7 @@ private fun WindowHead(
             }
             .background(color)
             .then(
-                if (!windowButtons) Modifier
+                if (!movable) Modifier
                 else Modifier.windowHeadGestures(
                     onDragStart = { pointer, headWidth -> actions.dragStart(pointer, headWidth) },
                     onDrag = { actions.drag(it) },
@@ -2111,7 +2133,8 @@ internal fun PopupWindowHeadBar(title: String, head: PopupHeadState, onClose: ()
         canMinimize = true,
         onHeadHeight = {},
         headTrailing = {},
-        windowButtons = window != null,
+        windowButtons = window?.becomesWindow == true,
+        movable = window != null,
     )
 }
 
@@ -2122,13 +2145,14 @@ internal fun PopupWindowHeadBar(title: String, head: PopupHeadState, onClose: ()
 internal class PopupHeadState(val window: PopupWindowHead?, val menu: WindowMenu) {
     /** "Rename"'s name, the window's it becomes. */
     var named by mutableStateOf<String?>(null)
-    val onDuplicate: (() -> Unit)? = window?.let { w -> { w.detach(DetachedAs.Duplicated, named) } }
-    val onAddToMenu: ((String) -> Unit)? = window?.let { w -> { _: String -> w.detach(DetachedAs.AddedToMenu, named) } }
+    private val becomesWindow = window?.becomesWindow == true
+    val onDuplicate: (() -> Unit)? = window?.takeIf { becomesWindow }?.let { w -> { w.detach(DetachedAs.Duplicated, named) } }
+    val onAddToMenu: ((String) -> Unit)? = window?.takeIf { becomesWindow }?.let { w -> { _: String -> w.detach(DetachedAs.AddedToMenu, named) } }
 
     fun entries(title: String, headShown: Boolean, onClose: () -> Unit): List<MenuAction> =
         windowHeadEntries(
             title = named ?: title, menu = menu, headShown = headShown, windowId = null, inMenu = false, onRemoveFromMenu = {},
-            headMenu = emptyList(), actions = actions, windowButtons = window != null, canMinimize = true,
+            headMenu = emptyList(), actions = actions, windowButtons = becomesWindow, canMinimize = true,
             onAddToMenu = onAddToMenu, onDuplicate = onDuplicate, onClose = onClose,
         )
 
@@ -2200,6 +2224,10 @@ internal fun WindowSurface(
     /** On the column inside the surface (the frame's keyboard handling). */
     contentModifier: Modifier = Modifier,
     head: (@Composable () -> Unit)?,
+    /** As tall as what it holds, within the room it is given (a pop-up, docs/general/window_row.md § *Pop-up windows*); false: all of it. */
+    fitted: Boolean = false,
+    /** Drawn over the whole surface, head included (a pop-up's resize edges). */
+    over: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -2209,12 +2237,15 @@ internal fun WindowSurface(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier,
     ) {
-        Column(Modifier.fillMaxSize().then(contentModifier)) {
-            if (head != null) {
-                head()
-                Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+        Box(propagateMinConstraints = true) {
+            Column((if (fitted) Modifier.fillMaxWidth() else Modifier.fillMaxSize()).then(contentModifier)) {
+                if (head != null) {
+                    head()
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+                }
+                content()
             }
-            content()
+            if (over != null) Box(Modifier.matchParentSize(), content = over)
         }
     }
 }
@@ -2223,8 +2254,12 @@ internal fun WindowSurface(
  * **A Search window drawn as a pop-up wears a window's surface** ([WindowSurface]) — given by what hosts it (a field's
  * pop-up, a cell's Edit Mode, the ▾ tree, a drop-down's list), which then draws none of its own; [top] is what that host
  * shows inside it above the search (the cell's rename / switch task). Null: a Search window inside another's section.
+ *
+ * [rowsFrom]: the width its rows are laid out at where it is narrower, cut then ([keepsWidthAbove]) — a section the user narrows
+ * hides its content rather than wrap it. A menu gives the least it is opened at: its width is none the user chose, and an entry too
+ * long for it wraps (user rule 2026-11-04: no text of the app is cut).
  */
-class PopupChrome(val top: (@Composable () -> Unit)? = null)
+class PopupChrome(val top: (@Composable () -> Unit)? = null, val rowsFrom: Dp = COMPACT_SECTION_MIN_WIDTH)
 
 val LocalPopupChrome = compositionLocalOf<PopupChrome?> { null }
 
@@ -2317,13 +2352,17 @@ private fun ResizeEdge(
     modifier: Modifier,
     icon: PointerIcon,
     onCommit: () -> Unit,
+    /** The window's right-click menu asked for. */
+    onMenu: () -> Unit,
     onDrag: (Offset) -> Unit,
 ) {
     val latestDrag by rememberUpdatedState(onDrag)
     val latestCommit by rememberUpdatedState(onCommit)
+    val latestMenu by rememberUpdatedState(onMenu)
     Box(
         modifier = modifier
             .pointerHoverIcon(icon)
+            .then(org.example.project.scheduler.ui.contextMenuModifier(enabled = true) { latestMenu() })
             .pointerInput(Unit) {
                 detectDragGestures(onDragEnd = { latestCommit() }) { change, delta ->
                     change.consume()
@@ -2407,13 +2446,6 @@ val LocalContextSizeWriter = compositionLocalOf<((contextId: String, widthDp: In
 @Composable
 internal fun contextSize(name: String): SearchDomain.WindowSize =
     ContextDomain.sizeOf(LocalContextDefaults.current, ContextDomain.frameContextId(name))
-
-/** [size] in px within [maxWidth] × [maxHeight] ([ContextDomain.fitted]), never more than they are. */
-internal fun Density.fittedPx(size: SearchDomain.WindowSize, maxWidth: Int, maxHeight: Int): IntSize {
-    val room = { max: Int -> if (max == Constraints.Infinity) null else max.toDp().value }
-    val (w, h) = ContextDomain.fitted(size, room(maxWidth), room(maxHeight))
-    return IntSize(w.dp.roundToPx().coerceAtMost(maxWidth), h.dp.roundToPx().coerceAtMost(maxHeight))
-}
 
 /** The size [opensAt] gives the window in its container as last laid out ([WindowFrameState.parentInWindow]), in px. */
 private fun opensAtPx(state: WindowFrameState, opensAt: SearchDomain.WindowSize, density: Density): Size =

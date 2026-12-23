@@ -103,6 +103,72 @@ class EveryPopupHeadTest {
         }
     }
 
+    /**
+     * `docs/general/window_row.md` (*"Every window is resizable and movable"*): where no window of the app can take a pop-up's place (the
+     * task picker, over the other applications, and what is opened from it), its head moves it — a pop-up still, with none of a
+     * window's buttons.
+     */
+    @Test
+    fun a_pop_up_that_becomes_no_window_is_moved_by_its_head() {
+        val done = ArrayList<String>()
+        val control = object : org.example.project.ui.PopupWindowControl {
+            override fun startDrag() { done += "startDrag" }
+            override fun startMove(travelled: Offset) { done += "startMove $travelled" }
+            override fun drag(ends: Boolean) { done += if (ends) "end" else "drag" }
+            override fun pointerMoved() = Offset.Zero
+            override fun boundsInApp() = null
+        }
+        var dismissed = 0
+        val scene = onEdt {
+            ImageComposeScene(900, 700, density = Density(1f)) {
+                CompositionLocalProvider(
+                    LocalPopupDetacher provides null,
+                    org.example.project.ui.LocalPopupWindowControl provides control,
+                    LocalPopupChrome provides PopupChrome(),
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        SearchWindow(
+                            state = SchedulerState.empty(), openers = OPTION_OPENERS, onStartTaskNow = {}, onGoToTaskTree = { _, _ -> }, onDeepCopyCell = {},
+                            actionHandlers = OPTION_HANDLERS, onIntent = {}, onDismiss = { dismissed++ },
+                            config = SearchDomain.OPTION_SEARCH, onConfigChange = {}, splits = EMBEDDED_SEARCH_SPLITS.copy(headerRemoved = false), embedded = true,
+                            options = SearchOptions(options = listOf("0" to "alpha", "1" to "beta"), checked = null, onClick = {}),
+                            modifier = Modifier.size(600.dp, 400.dp),
+                        )
+                    }
+                }
+            }
+        }
+        var time = 0L
+        fun frames() = repeat(6) { onEdt { time += 16L; scene.render(time * 1_000_000L) } }
+        try {
+            frames()
+            val nodes = onEdt { scene.semanticsOwners.flatMap { it.getAllSemanticsNodes(mergingEnabled = false) } }
+            val texts = nodes.mapNotNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } }
+            assertTrue("✕" in texts, "its head: $texts")
+            assertEquals(emptyList(), listOf("☆", "⧉", "↔", "↕", "—", "▢").filter { it in texts }, "no button of a window")
+            val head = nodes.first { it.config.contains(org.example.project.ui.GeneralMdMarks.Head) }.boundsInWindow
+            val from = Offset(head.left + 120f, head.center.y)
+            onEdt {
+                time += 1_000L
+                scene.sendPointerEvent(PointerEventType.Move, from, timeMillis = time)
+                scene.sendPointerEvent(PointerEventType.Press, from, timeMillis = time, buttons = PointerButtons(isPrimaryPressed = true), button = PointerButton.Primary)
+            }
+            for (step in 1..6) onEdt {
+                time += 16L
+                scene.sendPointerEvent(PointerEventType.Move, from + Offset(10f, 5f) * step.toFloat(), timeMillis = time, buttons = PointerButtons(isPrimaryPressed = true))
+            }
+            onEdt { time += 16L; scene.sendPointerEvent(PointerEventType.Release, from + Offset(60f, 30f), timeMillis = time, button = PointerButton.Primary) }
+            frames()
+            // From the press on: by what it had gone when the drag was known, then with it, to where it is let go.
+            val known = done.firstOrNull()?.removePrefix("startMove ")
+            assertTrue(known in (1..6).map { (Offset(10f, 5f) * it.toFloat()).toString() }, "its head's drag moves it: $done")
+            assertTrue(done.size > 2 && done.drop(1).dropLast(1).all { it == "drag" } && done.last() == "end", "and carries it: $done")
+            assertEquals(0, dismissed, "it is still there")
+        } finally {
+            onEdt { scene.close() }
+        }
+    }
+
     @Test
     fun a_menus_list_wears_a_windows_head_and_becomes_a_window_with_its_entries() =
         check(popup = true, options = SearchOptions(options = listOf("0" to "alpha", "1" to "beta"), checked = null, onClick = {}))

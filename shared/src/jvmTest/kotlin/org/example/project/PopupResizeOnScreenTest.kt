@@ -25,9 +25,10 @@ import org.example.project.ui.SearchOptions
 
 /**
  * `docs/general/window_row.md`: *"Every window is resizable and movable"* — **on a real screen**: a drop-down's menu window (its own
- * OS window, `MenuSession`) dragged by its far edge grows where it stands, its edge on its caller staying; dragged by
- * that edge, it becomes a window ([PopupDetacher]) and the menu goes. It TAKES THE SCREEN: it runs only in
- * `./gradlew :shared:popupScreenCheck` (`-Domniapp.screenTests=true`), never in `jvmTest`.
+ * OS window, `MenuSession`) dragged by its far edge is resized where it stands, its edge on its caller staying — never taller than
+ * its list (§ *Pop-up windows*); dragged by that edge, it becomes a window ([PopupDetacher]) and the menu goes. It TAKES THE
+ * SCREEN: it runs only in `./gradlew :shared:popupScreenCheck` (`-Domniapp.screenTests=true`), never in `jvmTest`.
+ * [RealWindowPopupsTest] checks more of the same windows where nobody sees them; this one has the real mouse.
  */
 class PopupResizeOnScreenTest {
     private fun edt(block: () -> Unit) = SwingUtilities.invokeAndWait(block)
@@ -108,36 +109,37 @@ class PopupResizeOnScreenTest {
             val right = kotlin.math.abs(before.x - (anchor.x + anchor.width)) <= 3
             val left = kotlin.math.abs(before.x + before.width - anchor.x) <= 3
             assertTrue(below || above || right || left, "the menu stands against its caller: $anchor, $before")
-            // Far edge: grows by 60, the stuck one staying. Its strip is a few pixels inside the window (its surface's border).
+            // Far edge, the stuck one staying: 60 wider, or 60 shorter — it shows its whole list already, and is never taller. Its strip
+            // is a few pixels inside the window (its surface's border).
             var inset = 0
             for (tried in listOf(2, 4, 6, 8, 10, 12)) {
                 inset = tried
                 when {
-                    below -> drag(before.x + before.width / 2, before.y + before.height - inset, 0, 60)
-                    above -> drag(before.x + before.width / 2, before.y + inset, 0, -60)
+                    below -> drag(before.x + before.width / 2, before.y + before.height - inset, 0, -60)
+                    above -> drag(before.x + before.width / 2, before.y + inset, 0, 60)
                     right -> drag(before.x + before.width - inset, before.y + before.height / 2, 60, 0)
                     else -> drag(before.x + inset, before.y + before.height / 2, -60, 0)
                 }
                 println("[screen] inset $tried: ${bounds(window)}")
                 if (bounds(window) != before || !window.isShowing) break
             }
-            val grown = bounds(window)
-            println("[screen] after far edge: $grown")
+            val resized = bounds(window)
+            println("[screen] after far edge: $resized")
             assertTrue(window.isShowing, "a pop-up still")
             assertTrue(detached == 0, "not made a window by its far edge")
             if (below || above) {
-                assertTrue(grown.height in before.height + 45..before.height + 75, "60 px taller: $before -> $grown")
-                assertTrue(if (below) grown.y == before.y else grown.y + grown.height == before.y + before.height, "its edge on the caller stayed: $before -> $grown")
+                assertTrue(resized.height in before.height - 75..before.height - 45, "60 px shorter: $before -> $resized")
+                assertTrue(if (below) resized.y == before.y else resized.y + resized.height == before.y + before.height, "its edge on the caller stayed: $before -> $resized")
             } else {
-                assertTrue(grown.width in before.width + 45..before.width + 75, "60 px wider: $before -> $grown")
-                assertTrue(if (right) grown.x == before.x else grown.x + grown.width == before.x + before.width, "its edge on the caller stayed: $before -> $grown")
+                assertTrue(resized.width in before.width + 45..before.width + 75, "60 px wider: $before -> $resized")
+                assertTrue(if (right) resized.x == before.x else resized.x + resized.width == before.x + before.width, "its edge on the caller stayed: $before -> $resized")
             }
             // Its edge on the caller: a window, the menu gone.
             when {
-                below -> drag(grown.x + grown.width / 2, grown.y + inset, 0, -40)
-                above -> drag(grown.x + grown.width / 2, grown.y + grown.height - inset, 0, 40)
-                right -> drag(grown.x + inset, grown.y + grown.height / 2, -40, 0)
-                else -> drag(grown.x + grown.width - inset, grown.y + grown.height / 2, 40, 0)
+                below -> drag(resized.x + resized.width / 2, resized.y + inset, 0, -40)
+                above -> drag(resized.x + resized.width / 2, resized.y + resized.height - inset, 0, 40)
+                right -> drag(resized.x + inset, resized.y + resized.height / 2, -40, 0)
+                else -> drag(resized.x + resized.width - inset, resized.y + resized.height / 2, 40, 0)
             }
             println("[screen] after stuck edge: detached=$detached open=${open.value} showing=${window.isShowing}")
             assertTrue(detached == 1, "its edge on its caller made it a window")

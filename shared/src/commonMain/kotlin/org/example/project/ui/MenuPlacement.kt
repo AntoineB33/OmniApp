@@ -1,59 +1,18 @@
 package org.example.project.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-
-/**
- * **Where a menu of [size] opens beside what it is about, [anchor]** (a field, a row, or the point of a right-click),
- * inside [area] (the work area of the screen it opens on) — user rule 2026-10-14: *"The right-click menu is hiding
- * the field, even though there are spaces at the bottom. If there is no space below, it must be at the top, then at
- * the right, then at the left."* The first side, in the order of [sides], the WHOLE menu fits on:
- *  - below: its top on the anchor's bottom, its start on the anchor's start;
- *  - above: its bottom on the anchor's top;
- *  - at the right: its start on the anchor's end, its top on the anchor's top;
- *  - at the left: its end on the anchor's start.
- * Along the side it opens on, it slides to stay on the screen (a field near the right edge has its menu below it,
- * moved left), which never puts it over the anchor.
- *
- * Where no side has room for the whole menu, it goes on the side with the most room for its size (user rule
- * 2026-11-15: *"depending on the available space, then on its size"*), pushed back onto the screen.
- *
- * User rule 2026-11-16: *"When a row makes a window appear, it must never hide the list of rows the caller is in. The
- * positions below and above are only possible when it doesn't hide."* Given the [list] the anchor is a row of (its shown
- * bounds), a side at the left or the right stands off the LIST's edge, at the row's height; below or above, off the
- * list's bottom or top. [area] is the app's window since the same day (*"No window must appear outside the app"*).
- */
-internal fun menuSpot(
-    anchor: IntRect,
-    size: IntSize,
-    area: IntRect,
-    sides: List<MenuSide> = MenuSide.DEFAULT,
-    list: IntRect? = null,
-): IntOffset {
-    if (list == null) return spotOff({ anchor }, size, area, sides)
-    // User rule 2026-11-21: *"Make sure every pop-up window that appears from a caller is stuck to the caller. Here, the
-    // caller is the row, so if it is the last row the window can appear on the left, the right or the bottom."* The row as
-    // the list SHOWS it ([shownRow]); below only from the last row shown, above only from the first — anywhere else, off
-    // the list's bottom or top stood away from the row. Off the row's sides, it stays across the row ([acrossRow]).
-    //
-    // Same day: *"Sometimes the window appears on the caller. When the caller is a row, the window that appears must hide
-    // as little as possible the other rows."* Every spot against the row that holds the pop-up whole is a candidate — at
-    // its left or right (hiding no row), below or above it (hiding the rows there, none from the last or the first row) —
-    // and the one hiding the least of the list wins, the sides' order breaking ties. Off the list's bottom or top from a
-    // row in the middle stood away from it, and no spot at all slid the pop-up back over the row.
-    val row = shownRow(anchor, list)
-    fun hides(at: IntOffset): Long {
-        val w = minOf(at.x + size.width, list.right) - maxOf(at.x, list.left)
-        val h = minOf(at.y + size.height, list.bottom) - maxOf(at.y, list.top)
-        return if (w <= 0 || h <= 0) 0L else w.toLong() * h
-    }
-    return spotOff({ row }, size, area, sides, acrossRow = true, pick = { spots -> spots.minByOrNull(::hides) })
-}
 
 /** Where a pop-up stands and the size it is shown at ([placeByGeneralMd]): its own, or less where that keeps rows in view. */
 internal data class MenuFit(val at: IntOffset, val size: IntSize)
@@ -134,10 +93,20 @@ internal val POPUP_LEAST = IntSize(POPUP_MIN_WIDTH, POPUP_MIN_HEIGHT)
  * [unitsPerDp] of them a dp — 1 on the desktop, whose menu windows are placed in AWT units (a dp each, the screen's scale
  * applied by AWT), the density on the platforms placing in the window's pixels ([InWindowMenu], a field's window). Every
  * call of [popupFit] / [pointFit] in the app names its least (`PopupPlacementFunnelTest`): a phone at 3x placed in pixels
- * against a least of 240 px gave its pop-ups a third of the room the desktop does.
+ * against a least of 240 px gave its pop-ups a third of the room the desktop does. [width]: the least of a pop-up whose rows
+ * need more ([LocalPopupLeastWidth]).
  */
-internal fun popupLeast(unitsPerDp: Float): IntSize =
-    IntSize(kotlin.math.round(POPUP_MIN_WIDTH * unitsPerDp).toInt(), kotlin.math.round(POPUP_MIN_HEIGHT * unitsPerDp).toInt())
+internal fun popupLeast(unitsPerDp: Float, width: androidx.compose.ui.unit.Dp = POPUP_LEAST_WIDTH): IntSize =
+    IntSize(kotlin.math.round(width.value * unitsPerDp).toInt(), kotlin.math.round(POPUP_MIN_HEIGHT * unitsPerDp).toInt())
+
+/** [POPUP_MIN_WIDTH], as a width. */
+internal val POPUP_LEAST_WIDTH: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp(POPUP_MIN_WIDTH.toFloat())
+
+/**
+ * The least width of the menu drawn here ([popupLeast]): more than [POPUP_LEAST_WIDTH] where its rows also say the kind of what
+ * they name ([OptionSearchMenu]) — the kind and the row's controls took all of a menu shrunk to it, the name one letter a line.
+ */
+internal val LocalPopupLeastWidth = androidx.compose.runtime.compositionLocalOf { POPUP_LEAST_WIDTH }
 
 /**
  * `docs/general/window_row.md` § *caller* (user rule 2026-12-18): *"When a caller opens a pop-up window, the pop-up window must be
@@ -157,11 +126,12 @@ internal fun popupFit(
     list: IntRect? = null,
     rows: List<LeveledRow> = emptyList(),
     least: IntSize = POPUP_LEAST,
+    /** The open pop-up placed: its place kept, and its size adjusted there, once it has opened ([StandingPopup]). Null: placed afresh. */
+    standing: StandingPopup? = null,
 ): MenuFit {
     val row = callerRowOf(anchor, list, rows)
-    return placeByGeneralMd(
-        PlacementProblem(area, size, least, stick = row, ownRow = row, reach = reachOf(anchor, row, rows), level = levelRows(anchor, list, rows)),
-    )
+    val problem = PlacementProblem(area, size, least, stick = row, ownRow = row, reach = reachOf(anchor, row, rows), level = levelRows(anchor, list, rows))
+    return standing?.place(problem) ?: placeByGeneralMd(problem)
 }
 
 /**
@@ -181,6 +151,8 @@ internal fun pointFit(
      * ([rows]): a calendar's block. The least of it is hidden first (docs/general/window_row.md § caller). Null: read off [rows].
      */
     row: IntRect? = null,
+    /** As [popupFit]'s. */
+    standing: StandingPopup? = null,
 ): MenuFit {
     // docs/general/window_row.md § caller (user 2026-12-20, 18cf5377): *"the pop-up window must be sticking to the row of the caller
     // (or the right-click position or follows the mouse)"* — **a point's pop-up sticks to the POINT** (it has it on its
@@ -189,7 +161,8 @@ internal fun pointFit(
     // calendar's bubble went to the corner of the row holding the whole calendar.
     val at = IntRect(point.x, point.y, point.x, point.y)
     val own = row ?: callerRowOf(at, list, rows)
-    return placeByGeneralMd(PlacementProblem(area, size, least, stick = at, ownRow = own, reach = at, level = levelRows(at, list, rows)))
+    val problem = PlacementProblem(area, size, least, stick = at, ownRow = own, reach = at, level = levelRows(at, list, rows))
+    return standing?.place(problem) ?: placeByGeneralMd(problem)
 }
 
 /**
@@ -369,6 +342,316 @@ private fun usualTieBefore(r: IntRect, o: IntRect, start: Int): Boolean {
 }
 
 /**
+ * `docs/general/window_row.md` § *Pop-up windows*: *"If the number of rows in the pop-up changes, the size is adjusted, but doesn't
+ * move, except if it is impossible otherwise (e.g. the pop-up is sticking to the caller by its bottom)."* — **the rectangle
+ * an open pop-up takes when it wants another size** ([PlacementProblem.wanted], [before] the one it wanted): from where it
+ * stands ([now]), for what it was placed by as it opened ([p]). Each axis by itself, one it wants no other size on unchanged:
+ *  - an edge that touches its caller stays, the other one moves: standing above its caller it grows and shrinks at its top;
+ *  - touching its caller by no edge of that axis (at its caller's side, its height; over it), its start stays. It moves
+ *    back only where the app's side would cut it, and on only where it would leave its caller: as little as it must.
+ *
+ * It is as large as it wants, within the app and hiding no more rows than the least size does ([PlacementProblem.least]) — § *caller*'s
+ * order, where the rows it hides come before the size it loses. [holds]: the user resizes it, that edge staying: as large as they
+ * made it, whatever it hides.
+ */
+internal fun resizedInPlace(p: PlacementProblem, now: IntRect, before: IntSize, holds: PopupEdge? = null, byHand: Boolean = holds != null): MenuFit {
+    fun over(a0: Int, a1: Int, b0: Int, b1: Int): Long = maxOf(0, minOf(a1, b1) - maxOf(a0, b0)).toLong()
+    /** What it hides, its caller's row then the rows of that level; by hand, nothing counts. */
+    fun hides(l: Int, t: Int, r: Int, b: Int): LongArray {
+        fun of(o: IntRect) = over(l, r, o.left, o.right) * over(t, b, o.top, o.bottom)
+        return if (byHand) longArrayOf(0L, 0L) else longArrayOf(of(p.ownRow), p.level.sumOf(::of))
+    }
+    val point = p.stick.width == 0 && p.stick.height == 0
+    var l = now.left
+    var r = now.right
+    var t = now.top
+    var b = now.bottom
+    if (p.wanted.width != before.width) {
+        val x = resizedOn(
+            l, r, p.area.left, p.area.right, p.stick.left, p.stick.right, p.wanted.width, p.least.width,
+            overCaller = !point && t < p.stick.bottom && b > p.stick.top && l < p.stick.right && r > p.stick.left,
+            holdsStart = holds == PopupEdge.Left, holdsEnd = holds == PopupEdge.Right,
+        ) { x0, x1 -> hides(x0, t, x1, b) }
+        l = x.first
+        r = x.second
+    }
+    if (p.wanted.height != before.height) {
+        val y = resizedOn(
+            t, b, p.area.top, p.area.bottom, p.stick.top, p.stick.bottom, p.wanted.height, p.least.height,
+            overCaller = !point && t < p.stick.bottom && b > p.stick.top && l < p.stick.right && r > p.stick.left,
+            holdsStart = holds == PopupEdge.Top, holdsEnd = holds == PopupEdge.Bottom,
+        ) { y0, y1 -> hides(l, y0, r, y1) }
+        t = y.first
+        b = y.second
+    }
+    return MenuFit(IntOffset(l, t), IntSize(r - l, b - t))
+}
+
+/** [resizedInPlace] on one axis: from [lo]..[hi], what it takes to be as near [wanted] as it may. [hides]: what a span hides, by rank. */
+private fun resizedOn(
+    lo: Int,
+    hi: Int,
+    areaLo: Int,
+    areaHi: Int,
+    stickLo: Int,
+    stickHi: Int,
+    wanted: Int,
+    least: Int,
+    /** It is over its caller, not off one of its sides: it sticks to it as long as it overlaps it. */
+    overCaller: Boolean,
+    holdsStart: Boolean,
+    holdsEnd: Boolean,
+    hides: (Int, Int) -> LongArray,
+): Pair<Int, Int> {
+    fun near(a: Int, b: Int) = kotlin.math.abs(a - b) <= 1
+    val end = hi.coerceIn(minOf(areaLo + 1, areaHi), areaHi)
+    val start = lo.coerceIn(areaLo, maxOf(areaLo, areaHi - 1))
+    val endStays = holdsEnd || !holdsStart && !overCaller && near(hi, stickLo) && lo < stickLo
+    val startStays = holdsStart || !endStays && !overCaller && near(lo, stickHi) && hi > stickHi
+    /** Where it stands when it is [length] long. */
+    fun span(length: Int): Pair<Int, Int> = when {
+        endStays -> end - length to end
+        startStays -> start to start + length
+        else -> {
+            // The starts at which it still sticks to its caller: over it, or sharing the whole of the shorter of the two edges.
+            val a = if (overCaller) stickLo - length + 1 else stickHi - length
+            val b = if (overCaller) stickHi - 1 else stickLo
+            val sticking = minOf(start, areaHi - length).coerceIn(minOf(a, b), maxOf(a, b))
+            sticking.coerceIn(areaLo, maxOf(areaLo, areaHi - length)).let { it to it + length }
+        }
+    }
+    val room = when {
+        endStays -> end - areaLo
+        startStays -> areaHi - start
+        else -> areaHi - areaLo
+    }
+    val most = minOf(wanted, room).coerceAtLeast(1)
+    val min = minOf(wanted, least, most).coerceAtLeast(1)
+    val hidden = span(min).let { hides(it.first, it.second) }
+    fun hidesNoMore(length: Int): Boolean {
+        val more = span(length).let { hides(it.first, it.second) }
+        return more.indices.all { more[it] <= hidden[it] }
+    }
+    // A longer one covers a shorter one: the longest that hides no more is found by halves.
+    var fits = min
+    var tooLong = most + 1
+    while (tooLong - fits > 1) {
+        val middle = (fits + tooLong) / 2
+        if (hidesNoMore(middle)) fits = middle else tooLong = middle
+    }
+    return span(fits)
+}
+
+/** How long after it opens a pop-up is still placed by its caller ([StandingPopup]): what it holds and its caller's list settle. */
+internal val POPUP_SETTLES: kotlin.time.Duration = 600.milliseconds
+
+/**
+ * `docs/general/window_row.md` § *caller* and § *Pop-up windows*: **an open pop-up where it stands** — what a host places it by ([popupFit],
+ * [pointFit]'s `standing`), its content's sizes one after the other:
+ *  - as it opens, and for [POPUP_SETTLES] after, it is placed by its caller at every change ([placeByGeneralMd]);
+ *  - then it stays where it is, its size adjusted there ([resizedInPlace]) — its caller's row or the app's window moving
+ *    places it by its caller again;
+ *  - resized by the user ([resizer]), it is as wide and at most as tall as they made it, where they left it.
+ *
+ * One in the window (a phone's or a browser's menu, a field's window, a cell's Edit Mode) is laid out by it too ([within],
+ * [fitted]), in the window's pixels. The desktop's menu windows, in AWT units, keep their own sizes and ask it where they stand.
+ */
+internal class StandingPopup(private val clock: kotlin.time.TimeSource = kotlin.time.TimeSource.Monotonic) {
+    private var placedFor: PlacementProblem? = null
+    private var since: kotlin.time.TimeMark? = null
+    private var byHand = false
+
+    /**
+     * The sizes it was placed by its caller for since it opened: one coming back is adjusted in place. Cut narrower its rows
+     * wrap, and it wants to be taller; two places whose widths ask for each other's height would take turns, a window that blinks.
+     */
+    private val tried = HashSet<IntSize>()
+
+    /** Where it stands; null before it is placed. */
+    var shown: IntRect? = null
+        private set
+
+    /** The next one is placed by its caller, as it opens: it is opened again, or the app's window moved. */
+    fun opens() {
+        since = null
+        placedFor = null
+        tried.clear()
+    }
+
+    /** It is where another rule of its host kept it, for what it was last placed by. */
+    fun standsAt(rect: IntRect) {
+        shown = rect
+    }
+
+    /** Moved by the user to [rect]: it stays there, stuck to nothing, its size adjusted there. */
+    fun movedTo(rect: IntRect) {
+        shown = rect
+        byHand = true
+        // It sticks to where it stands: no caller to come back to.
+        placedFor = placedFor?.copy(stick = rect)
+    }
+
+    internal fun place(p: PlacementProblem): MenuFit {
+        val was = placedFor
+        val now = shown
+        if (was != null && now != null) {
+            val settling = since?.let { it.elapsedNow() < POPUP_SETTLES } ?: true
+            val sameCaller = byHand || p.stick == was.stick && p.area == was.area && p.least == was.least
+            if (p == was || sameCaller && !settling && p.wanted == was.wanted && p.area == was.area) return MenuFit(IntOffset(now.left, now.top), IntSize(now.width, now.height))
+            if (sameCaller && (byHand || !settling || p.wanted != was.wanted && p.wanted in tried)) return resized(p.wanted, p.area)!!
+            if (!sameCaller) opens()
+        }
+        if (since == null) since = clock.markNow()
+        tried += p.wanted
+        return placed(p, placeByGeneralMd(p))
+    }
+
+    /** It wants the size [wanted] now: its place kept, its size adjusted there. Null before it is placed. */
+    fun resized(wanted: IntSize, area: IntRect? = null, holds: PopupEdge? = null): MenuFit? {
+        val was = placedFor ?: return null
+        val now = shown ?: return null
+        if (holds != null) byHand = true
+        val next = was.copy(wanted = wanted, area = area ?: was.area)
+        // The app's window made smaller under one the user resized: it wants its size there again.
+        val before = if (next.area == was.area) was.wanted else IntSize(-1, -1)
+        return placed(next, resizedInPlace(next, now, before, holds, byHand = byHand))
+    }
+
+    private fun placed(p: PlacementProblem, fit: MenuFit): MenuFit {
+        placedFor = p
+        shown = IntRect(fit.at.x, fit.at.y, fit.at.x + fit.size.width, fit.at.y + fit.size.height)
+        return fit
+    }
+
+    /** The app's window is [area] now: resized by the user, it goes with it, still in it. Null before it is placed. */
+    fun movedWith(area: IntRect): MenuFit? {
+        val was = placedFor ?: return null
+        val by = IntOffset(area.left - was.area.left, area.top - was.area.top)
+        placedFor = was.copy(stick = was.stick.translate(by), ownRow = was.ownRow.translate(by), reach = was.reach.translate(by), level = was.level.map { it.translate(by) })
+        shown = shown?.translate(by)
+        return resized(was.wanted, area)
+    }
+
+    /** Which of its edges touch its caller where it stands ([PopupResizer.stuckEdges]). */
+    fun stuckEdges(): Set<PopupEdge> {
+        val at = shown ?: return emptySet()
+        return stuckEdgesOf(at, placedFor?.stick ?: return emptySet())
+    }
+
+    // --- One laid out in the window --------------------------------------------------------------------
+
+    /** The most its content is given on an axis where its place holds less than it wants; read by its layout. */
+    private var cut by androidx.compose.runtime.mutableStateOf<IntSize?>(null)
+
+    /** The size its content wanted when it was last laid out ([wantedWithin]). */
+    private var lastWanted: IntSize? = null
+
+    /** The size the user gave it, the edge they drag, and whether [shown] answers it. */
+    private var asked by androidx.compose.runtime.mutableStateOf<IntSize?>(null)
+    private var dragged: PopupEdge? = null
+    private val drag = PopupDrag()
+
+    /** The room its content is laid out in, out of the window's ([room]). */
+    fun within(room: androidx.compose.ui.unit.Constraints): androidx.compose.ui.unit.Constraints = popupRoom(room, cut, asked)
+
+    /**
+     * Its content [measured] in that room: where it stands, by [place] ([popupFit] or [pointFit], this one their `standing`)
+     * for the size it wants. A place that holds less cuts it: its content is laid out again within it, and scrolls.
+     */
+    fun fitted(measured: IntSize, place: (IntSize) -> MenuFit): MenuFit {
+        val wanted = wantedWithin(measured, cut, lastWanted)
+        lastWanted = wanted
+        val edge = dragged
+        dragged = null
+        val fit = edge?.let { resized(wanted, holds = it.opposite) } ?: place(wanted)
+        val less = cutTo(fit.size, wanted)
+        if (cut != less) cut = less
+        return fit
+    }
+
+    /** What its content is drawn in: its place, until it is laid out again within it ([fitted]). */
+    fun cutToItsPlace(): androidx.compose.ui.Modifier = androidx.compose.ui.Modifier.drawWithContent {
+        val at = shown
+        if (at == null || at.width >= size.width && at.height >= size.height) drawContent()
+        else clipRect(right = at.width.toFloat(), bottom = at.height.toFloat()) { this@drawWithContent.drawContent() }
+    }
+
+    val resizer: PopupResizer = object : PopupResizer {
+        override fun stuckEdges() = this@StandingPopup.stuckEdges()
+        override fun resizeStarts() = drag.starts()
+        override fun resizeBy(edge: PopupEdge, delta: androidx.compose.ui.geometry.Offset) {
+            val next = drag.by(edge, delta) { shown?.let { IntSize(it.width, it.height) } } ?: return
+            if (next != this@StandingPopup.asked) {
+                dragged = edge
+                this@StandingPopup.asked = next
+                // As large as the hand makes it, whatever kept it smaller before.
+                cut = null
+            }
+        }
+        override val asked: IntSize? get() = this@StandingPopup.asked
+    }
+}
+
+/**
+ * One drag of a pop-up's edge: the size it asks for, from the one the pop-up was shown at as the drag started — as far as the
+ * pointer went, whatever of it the pop-up could follow (its list's end, the app's side), so the edge is under the pointer again
+ * when it comes back.
+ */
+internal class PopupDrag {
+    private var from: IntSize? = null
+    private var moved = androidx.compose.ui.geometry.Offset.Zero
+
+    fun starts() {
+        from = null
+        moved = androidx.compose.ui.geometry.Offset.Zero
+    }
+
+    /** The size asked for once [edge] moved by [delta] more; [shown], the size it is shown at. Null: not shown. */
+    fun by(edge: PopupEdge, delta: androidx.compose.ui.geometry.Offset, shown: () -> IntSize?): IntSize? {
+        val start = from ?: shown()?.also { from = it } ?: return null
+        moved += delta
+        return edge.dragged(start, moved.x.roundToInt(), moved.y.roundToInt())
+    }
+}
+
+/** The room a pop-up's content is laid out in, out of [room]: within its place where that cuts it ([cutTo]), at the user's width and at most their height ([hand]). */
+internal fun popupRoom(room: androidx.compose.ui.unit.Constraints, cut: IntSize?, hand: IntSize?): androidx.compose.ui.unit.Constraints {
+    val w = minOf(room.maxWidth, cut?.width ?: Int.MAX_VALUE, hand?.width ?: Int.MAX_VALUE)
+    val h = minOf(room.maxHeight, cut?.height ?: Int.MAX_VALUE, hand?.height ?: Int.MAX_VALUE)
+    return androidx.compose.ui.unit.Constraints(minWidth = if (hand != null) w else minOf(room.minWidth, w), maxWidth = w, minHeight = 0, maxHeight = h)
+}
+
+/** The most a pop-up's content is given, its place [given] large where it [wanted] more: no bound on an axis that holds it whole. Null: whole. */
+internal fun cutTo(given: IntSize, wanted: IntSize): IntSize? =
+    IntSize(
+        if (given.width < wanted.width) given.width else Int.MAX_VALUE,
+        if (given.height < wanted.height) given.height else Int.MAX_VALUE,
+    ).takeIf { it.width != Int.MAX_VALUE || it.height != Int.MAX_VALUE }
+
+/**
+ * The size a pop-up wants, its content [measured] within [cut] ([cutTo]): what it measures, but on an axis it fills up to the
+ * cut, where it wants what it [wanted] before, or more.
+ */
+internal fun wantedWithin(measured: IntSize, cut: IntSize?, wanted: IntSize?): IntSize {
+    fun on(measured: Int, cut: Int, wanted: Int) = if (measured < cut - 1) measured else maxOf(measured, wanted)
+    return if (cut == null || wanted == null) measured
+    else IntSize(on(measured.width, cut.width, wanted.width), on(measured.height, cut.height, wanted.height))
+}
+
+/** The edges of a pop-up at [at] that touch the row of its caller, or its point ([PopupResizer.stuckEdges]). A pixel of rounding is no gap. */
+internal fun stuckEdgesOf(at: IntRect, row: IntRect): Set<PopupEdge> {
+    fun near(a: Int, b: Int) = kotlin.math.abs(a - b) <= 1
+    val acrossX = at.left <= row.right && row.left <= at.right
+    val acrossY = at.top <= row.bottom && row.top <= at.bottom
+    return buildSet {
+        if (acrossX && near(at.bottom, row.top)) add(PopupEdge.Bottom)
+        if (acrossX && near(at.top, row.bottom)) add(PopupEdge.Top)
+        if (acrossY && near(at.right, row.left)) add(PopupEdge.Right)
+        if (acrossY && near(at.left, row.right)) add(PopupEdge.Left)
+    }
+}
+
+/**
  * `docs/general/window_row.md` § *caller*: **the rows a list shows**, each with its level, written by the rows as they are laid out
  * ([callerRow]) and read by a pop-up its caller opens ([popupFit]) — in the window's pixels, as [LocalCallerList]. Only
  * the rows laid out are in it (a lazy list's visible ones): what a pop-up can hide.
@@ -398,7 +681,10 @@ val LocalCallerRows = androidx.compose.runtime.compositionLocalOf<CallerRows?> {
  * cross were rows to one rule and not to the other. A row drawn in no list ([LocalCallerRows]) is told to [UiContract].
  */
 internal fun androidx.compose.ui.Modifier.callerRow(depth: Int, id: String): androidx.compose.ui.Modifier = composed {
-    val marked = androidx.compose.ui.Modifier.semantics { this[ListPartKey] = ListPart.Row; this[RowDepthKey] = depth; this[RowIdKey] = id }
+    // Held while the row is the same: a tree's rows are drawn again at every change of the state.
+    val marked = androidx.compose.runtime.remember(depth, id) {
+        androidx.compose.ui.Modifier.semantics { this[ListPartKey] = ListPart.Row; this[RowDepthKey] = depth; this[RowIdKey] = id }
+    }
     val registry = LocalCallerRows.current
     if (registry == null) {
         androidx.compose.runtime.SideEffect { UiContract.report("a row drawn in no list of rows") }
@@ -406,7 +692,28 @@ internal fun androidx.compose.ui.Modifier.callerRow(depth: Int, id: String): and
     }
     val key = androidx.compose.runtime.remember { Any() }
     androidx.compose.runtime.DisposableEffect(registry, key) { onDispose { registry.remove(key) } }
-    marked.onGloballyPositioned { registry.put(key, it.boundsInWindow(), depth) }
+    androidx.compose.runtime.remember(registry, marked) { marked.onGloballyPositioned { registry.put(key, it.boundsInWindow(), depth) } }
+}
+
+/**
+ * `docs/general/window_row.md` § *caller*, *"the rows at the same level as the caller's row in the same rows list"*: **the level of
+ * the first rows of a tree drawn inside a row** (a task's sub-tree, [TaskTreeRow]) — 0 at the top of a list ([ProvideCallerList]),
+ * one more in what a row holds under its line. A tree says its rows' own levels from there.
+ */
+internal val LocalRowsLevel = androidx.compose.runtime.compositionLocalOf { 0 }
+
+/**
+ * **A row of a task tree drawn inside a list of rows** — a row of that list as the others ([callerRow]), [depth] levels under the
+ * tree's first ones ([LocalRowsLevel]). Until 2026-12-23 a sub-tree's rows were none: a pop-up opened from one took the whole
+ * list for the rows of its level, and hid some of the row it was opened from. Outside a list, [content] alone.
+ */
+@androidx.compose.runtime.Composable
+internal fun TaskTreeRow(depth: Int, id: String, content: @androidx.compose.runtime.Composable () -> Unit) {
+    if (LocalCallerRows.current == null) return content()
+    val level = LocalRowsLevel.current + depth
+    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.callerRow(level, id), propagateMinConstraints = true) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalInCallerRow provides true, content = content)
+    }
 }
 
 /** The level of a row ([callerRow]), for a check of a scene to read: 0 at the top of its list, 1 under an open row… */
@@ -443,6 +750,7 @@ internal fun ProvideCallerList(list: CallerList, content: @androidx.compose.runt
     androidx.compose.runtime.CompositionLocalProvider(
         LocalCallerList provides { list.bounds },
         LocalCallerRows provides list.rows,
+        LocalRowsLevel provides 0,
         content = content,
     )
 }
@@ -454,94 +762,11 @@ internal fun ProvideCallerList(list: CallerList, content: @androidx.compose.runt
  */
 internal fun shownRow(anchor: IntRect, list: IntRect): IntRect = IntRect(list.left, anchor.top, list.right, anchor.bottom)
 
-
-private fun spotOff(
-    anchorOf: (MenuSide) -> IntRect,
-    size: IntSize,
-    area: IntRect,
-    sides: List<MenuSide>,
-    /**
-     * A row's pop-up (user rule 2026-11-21): sliding along the side it stands on, it never leaves the row — at its left or
-     * right it keeps the row's height within its own, below or above the row's width within its own ([acrossRow]).
-     */
-    acrossRow: Boolean = false,
-    /** Which of the spots that hold it whole, in the order of [sides], it takes: the first by default. */
-    pick: (List<IntOffset>) -> IntOffset? = { it.firstOrNull() },
-): IntOffset {
-    fun slideX(x: Int): Int {
-        val slid = x.coerceIn(area.left, maxOf(area.left, area.right - size.width))
-        if (!acrossRow) return slid
-        val row = anchorOf(MenuSide.Left)
-        // Its left at or before the row's, its right at or after the row's (one narrower than the row: inside it).
-        return slid.coerceIn(minOf(row.right - size.width, row.left), maxOf(row.right - size.width, row.left))
-    }
-    fun slideY(y: Int): Int {
-        val slid = y.coerceIn(area.top, maxOf(area.top, area.bottom - size.height))
-        if (!acrossRow) return slid
-        val row = anchorOf(MenuSide.Left)
-        // Its top at or above the row's, its bottom at or below the row's (one that is not as tall as the row: inside it).
-        val lo = minOf(row.bottom - size.height, row.top)
-        val hi = maxOf(row.bottom - size.height, row.top)
-        return slid.coerceIn(lo, hi)
-    }
-    // User rule 2026-11-21: *"It must prioritize appearing to the left and to the top"* (a picture-in-picture video in the
-    // screen's bottom right corner): a row's pop-up beside its row reaches up from it, its bottom on the row's bottom,
-    // sliding down only where the top of the room stops it.
-    fun sideTop(anchor: IntRect): Int = if (acrossRow) anchor.bottom - size.height else anchor.top
-    fun whole(x: Int, y: Int): IntOffset? =
-        if (x >= area.left && y >= area.top && x + size.width <= area.right && y + size.height <= area.bottom) IntOffset(x, y) else null
-    fun on(side: MenuSide): IntOffset? {
-        val anchor = anchorOf(side)
-        return when (side) {
-            MenuSide.Below -> if (anchor.bottom + size.height <= area.bottom) IntOffset(slideX(anchor.left), maxOf(anchor.bottom, area.top)) else null
-            MenuSide.Above -> if (anchor.top - size.height >= area.top) IntOffset(slideX(anchor.left), minOf(anchor.top - size.height, area.bottom - size.height)) else null
-            MenuSide.Right -> if (anchor.right + size.width <= area.right) IntOffset(maxOf(anchor.right, area.left), slideY(sideTop(anchor))) else null
-            MenuSide.Left -> if (anchor.left - size.width >= area.left) IntOffset(minOf(anchor.left - size.width, area.right - size.width), slideY(sideTop(anchor))) else null
-            // A pop-up's four spots hold it whole where they stand, unslid — sliding is only the fallback below.
-            MenuSide.LeftTop -> whole(anchor.left - size.width, anchor.top)
-            MenuSide.AboveEnd -> whole(anchor.right - size.width, anchor.top - size.height)
-            MenuSide.BelowEnd -> whole(anchor.right - size.width, anchor.bottom)
-            MenuSide.RightTop -> whole(anchor.right, anchor.top)
-        }
-    }
-    pick(sides.mapNotNull(::on))?.let { return it }
-    // No side holds it whole: the side with the most room for its size, the menu pushed back onto the screen.
-    // A pop-up's side is weighed on both axes: the room off the anchor for its depth, and the screen along the side for
-    // its length (it may slide along that side, never off the anchor).
-    fun fit(room: Int, need: Int) = minOf(1f, room.toFloat() / need.coerceAtLeast(1))
-    val room = sides.maxByOrNull { side ->
-        val anchor = anchorOf(side)
-        when (side) {
-            MenuSide.Below -> (area.bottom - anchor.bottom).toFloat() / size.height.coerceAtLeast(1)
-            MenuSide.Above -> (anchor.top - area.top).toFloat() / size.height.coerceAtLeast(1)
-            MenuSide.Right -> (area.right - anchor.right).toFloat() / size.width.coerceAtLeast(1)
-            MenuSide.Left -> (anchor.left - area.left).toFloat() / size.width.coerceAtLeast(1)
-            MenuSide.BelowEnd -> fit(area.bottom - anchor.bottom, size.height) * fit(area.width, size.width)
-            MenuSide.AboveEnd -> fit(anchor.top - area.top, size.height) * fit(area.width, size.width)
-            MenuSide.RightTop -> fit(area.right - anchor.right, size.width) * fit(area.height, size.height)
-            MenuSide.LeftTop -> fit(anchor.left - area.left, size.width) * fit(area.height, size.height)
-        }
-    } ?: MenuSide.Below
-    val anchor = anchorOf(room)
-    // Along the side it slides as little as it must from its spot: the anchor at the top of a vertical side, at the
-    // right end of a horizontal one.
-    return when (room) {
-        MenuSide.Below -> IntOffset(slideX(anchor.left), slideY(anchor.bottom))
-        MenuSide.Above -> IntOffset(slideX(anchor.left), slideY(anchor.top - size.height))
-        MenuSide.Right -> IntOffset(slideX(anchor.right), slideY(anchor.top))
-        MenuSide.Left -> IntOffset(slideX(anchor.left - size.width), slideY(anchor.top))
-        MenuSide.BelowEnd -> IntOffset(slideX(anchor.right - size.width), slideY(anchor.bottom))
-        MenuSide.AboveEnd -> IntOffset(slideX(anchor.right - size.width), slideY(anchor.top - size.height))
-        MenuSide.RightTop -> IntOffset(slideX(anchor.right), slideY(anchor.top))
-        MenuSide.LeftTop -> IntOffset(slideX(anchor.left - size.width), slideY(anchor.top))
-    }
-}
-
 /**
  * Anomaly 2026-11-11: **an open menu whose content changes size stays where it is** while it still fits on the screen
  * ([area]) and stays off its [anchor]. Placed again, a menu pushed up to fit slid back down as a search typed in it
  * shrank its list: the field left the pointer, which was then over nothing, and the configurations tree vanished
- * ([MenuHoverTracker]). Where it no longer fits, or would cover its anchor, it is placed again ([menuSpot]).
+ * ([MenuHoverTracker]). Where it no longer fits, or would cover its anchor, it is placed again.
  */
 internal fun keepsSpot(
     current: IntOffset,
@@ -554,8 +779,8 @@ internal fun keepsSpot(
 ): Boolean {
     val at = IntRect(current.x, current.y, current.x + size.width, current.y + size.height)
     val onScreen = at.left >= area.left && at.top >= area.top && at.right <= area.right && at.bottom <= area.bottom
-    // A row's pop-up (user rule 2026-11-21): never on the row as the list shows it — over other rows only where [menuSpot]
-    // found no spot that hides fewer, which a pop-up stuck to the row keeps.
+    // A row's pop-up (user rule 2026-11-21): never on the row as the list shows it — over other rows only where no spot
+    // hides fewer, which a pop-up stuck to the row keeps.
     val caller = if (list == null) anchor else shownRow(anchor, list)
     return onScreen && !at.overlaps(caller) && (!stuck || stuckTo(at, anchor, list))
 }
@@ -563,7 +788,7 @@ internal fun keepsSpot(
 /**
  * Anomaly 2026-11-19 (*"sometimes I click on the down arrow, hovers over the newly open window which rapidly closes"*): **a
  * pop-up whose size changed, put back against its caller by the edge that touched it** — the edge the pointer crosses
- * coming from the caller — the rest of it growing or shrinking away. Placed afresh ([menuSpot]) it could move from under the
+ * coming from the caller — the rest of it growing or shrinking away. Placed afresh it could move from under the
  * pointer, and a hover pop-up the pointer has left closes ([MenuHoverTracker]). [current] is where it stands, [size] its new
  * size. Null where that spot does not hold it (off the screen, over its caller or its list): it is then placed afresh.
  */
@@ -582,37 +807,8 @@ internal fun reStuck(current: IntOffset, size: IntSize, anchor: IntRect, area: I
 }
 
 /**
- * Anomaly 2026-11-27 (*"I click on one check box and the window moves. The window must not move, even if the caller
- * doesn't stick anymore to the new window, which must be verified only when the window opens."*): **the size an open
- * pop-up is shown at once it has opened** — where it stands, [at], never moved: the [size] its content wants, cut only
- * where it would leave the app's [area] from there (never below one pixel). Where it stands it stays, stuck to its caller
- * or not: whether it is stuck was settled as it opened ([placeByGeneralMd]).
- */
-internal fun keptInPlace(at: IntOffset, size: IntSize, area: IntRect): IntSize =
-    IntSize(
-        minOf(size.width, area.right - at.x).coerceAtLeast(minOf(size.width, 1)),
-        minOf(size.height, area.bottom - at.y).coerceAtLeast(minOf(size.height, 1)),
-    )
-
-/** A side of its anchor a menu opens on ([menuSpot]), tried in the order a menu is given. */
-enum class MenuSide {
-    Below, Above, Right, Left,
-
-    /**
-     * A pop-up's four spots (user rule 2026-11-15, taken back by docs/general/window_row.md § caller: only [menuSpot] reads them): named by the pop-up's side stuck to the anchor and where on
-     * that side the anchor is. Each holds the pop-up whole where it stands or not at all — no slide before the fallback.
-     */
-    LeftTop, AboveEnd, BelowEnd, RightTop;
-
-    companion object {
-        /** Every menu's (user rule 2026-10-14): below, then above, then at the right, then at the left. */
-        val DEFAULT: List<MenuSide> = listOf(Below, Above, Right, Left)
-    }
-}
-
-/**
  * User rule 2026-11-16: **the list of rows a pop-up's caller stands in**, in the window's pixels as shown (cut where its
- * section cuts it) — what a pop-up opened from a row must not hide ([menuSpot]'s `list`). Given by a list (a Search
+ * section cuts it) — whose rows a pop-up opened from one of them hides the least of ([popupFit]'s `list`). Given by a list (a Search
  * window's result list, a column of the configurations tree); null outside one.
  */
 val LocalCallerList = androidx.compose.runtime.compositionLocalOf<(() -> androidx.compose.ui.geometry.Rect?)?> { null }

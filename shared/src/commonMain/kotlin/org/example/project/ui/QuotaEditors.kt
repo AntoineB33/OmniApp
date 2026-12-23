@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -493,7 +492,6 @@ internal fun DayField(date: LocalDate?, blank: String, today: LocalDate, enabled
             open = open,
             onDismiss = { open = false },
             width = DAY_MENU_WIDTH,
-            extraHeight = DAY_MENU_CALENDAR_HEIGHT,
             // As it was: the field keeps the pointer's clicks — a second click of one gesture leaves it open.
             focusable = false,
             options = SearchOptions(
@@ -1038,8 +1036,7 @@ private fun ParticularLoopRow(
     }
 }
 
-/** [DayField]'s drop-down: its rows' ids, its width, and what its calendar row adds to the standard height. */
+/** [DayField]'s drop-down: its rows' ids, and its width. */
 private const val DAY_ROW_WEEKDAY = "weekday"
 private const val DAY_ROW_DATE = "date"
 private val DAY_MENU_WIDTH = 360.dp
-private val DAY_MENU_CALENDAR_HEIGHT = 230.dp

@@ -148,7 +148,9 @@ class AmbiguousDragTest {
         frames(20)
         dragFrom(13, Offset(0f, 40f))
         assertEquals(1, inP("Work").size, "P is open: ${rows().map { it.first }}")
-        assertEquals(1, inP("Away").size, "with the period too")
+        assertEquals(1, inP("Away").size, "with the period too: ${rows()}")
+        // P opens over the calendar, its caller's row, so as small as it may be: its rows are read all the same.
+        for (name in listOf("Work", "Away")) inP(name).single().second.let { assertTrue(it.width > 4 * it.height, "\"$name\" on one line: $it") }
         val moved = commits.single().second - at(12)
         assertTrue(moved > 0L, "it moved with the hand")
         assertEquals(listOf(Triple<String?, Long, Long>("panel-1", at(12) + moved, at(16) + moved)), commits, "the likeliest is dragged, and done")

@@ -16,45 +16,27 @@ import org.example.project.scheduler.state.EditExitNavigation
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
-import org.example.project.ui.cellEditPopupBounds
+import org.example.project.ui.LeveledRow
+import org.example.project.ui.fieldPopupBounds
 
 /** User rule 2026-11-02: the rectangle of a task cell in Edit Mode, and the search bar's completion list. */
 class CellEditPopupRulesTest {
-    private val popup = IntSize(300, 200)
-    private val room = IntSize(1000, 800)
-
-    private fun rect(left: Int, top: Int, right: Int, bottom: Int) = androidx.compose.ui.unit.IntRect(left, top, right, bottom)
-
-    @Test
-    fun the_rectangle_stands_below_the_cell() {
-        assertEquals(rect(100, 130, 400, 330), cellEditPopupBounds(Rect(100f, 100f, 250f, 130f), popup, room))
-    }
-
-    @Test
-    fun above_when_there_is_not_enough_room_below() {
-        assertEquals(rect(100, 500, 400, 700), cellEditPopupBounds(Rect(100f, 700f, 250f, 730f), popup, room))
-    }
-
     /**
-     * User rule 2026-11-13: it never hides the cell's cross and arrow, which stand on the cell's line beside it — so it
-     * is never on that line: no more at the cell's left or right, nor over it.
+     * `docs/general/window_row.md` § *caller*, a cell's pop-up as any other's (until 2026-12-23 a rule of its own: under the cell, else
+     * above it) — and user rule 2026-11-13: it never hides the cell's cross and arrow, which stand on the cell's line, its row.
      */
     @Test
-    fun fitting_neither_below_nor_above_it_takes_the_larger_room_and_is_as_tall_as_it() {
-        val tall = IntSize(300, 500)
-        // 370 below, 400 above: above, down to the cell's top.
-        assertEquals(rect(600, 0, 900, 400), cellEditPopupBounds(Rect(600f, 400f, 750f, 430f), tall, IntSize(1000, 800)))
-        // 470 below, 300 above: below, down to the room's end.
-        assertEquals(rect(100, 330, 400, 800), cellEditPopupBounds(Rect(100f, 300f, 250f, 330f), tall, IntSize(1000, 800)))
-    }
-
-    @Test
-    fun it_never_stands_on_the_cells_line() {
-        for (top in 0..770 step 35) {
-            val cell = Rect(500f, top.toFloat(), 650f, top + 30f)
-            val bounds = cellEditPopupBounds(cell, IntSize(560, 440), IntSize(1000, 800))
-            kotlin.test.assertTrue(bounds.bottom <= top || bounds.top >= top + 30, "cell at $top: $bounds")
-            kotlin.test.assertTrue(bounds.top >= 0 && bounds.bottom <= 800 && bounds.left >= 0 && bounds.right <= 1000, "cell at $top: $bounds")
+    fun a_cells_pop_up_stands_by_its_row_and_never_on_its_line() {
+        val room = IntSize(1000, 800)
+        val list = Rect(200f, 0f, 900f, 800f)
+        val rows = (0 until 800 step 30).map { LeveledRow(androidx.compose.ui.unit.IntRect(200, it, 900, minOf(it + 30, 800)), if (it % 90 == 0) 0 else 1) }
+        for (top in 0..750 step 30) {
+            val cell = Rect(260f, top + 4f, 460f, top + 26f)
+            val fit = fieldPopupBounds(cell, list, IntSize(560, 440), room, rows)
+            val bottom = fit.at.y + fit.size.height
+            kotlin.test.assertTrue(bottom <= top || fit.at.y >= top + 30 || fit.at.x >= 900 || fit.at.x + fit.size.width <= 200, "cell at $top: $fit")
+            kotlin.test.assertTrue(fit.at.y >= 0 && bottom <= 800 && fit.at.x >= 0 && fit.at.x + fit.size.width <= 1000, "cell at $top: $fit")
+            assertEquals(org.example.project.ui.popupFit(androidx.compose.ui.unit.IntRect(260, top + 4, 460, top + 26), IntSize(560, 440), androidx.compose.ui.unit.IntRect(0, 0, 1000, 800), androidx.compose.ui.unit.IntRect(200, 0, 900, 800), rows), fit)
         }
     }
 

@@ -720,6 +720,7 @@ internal fun CellListSection(
 
         // docs/general/window_row.md § user edit errors: this row red while it is P of a refused change ([org.example.project.ui.EditRefusals]).
         val refusalProblem = if (pinned) null else org.example.project.ui.LocalRefusalSurface.current?.let { org.example.project.ui.LocalEditRefusals.current?.problemOf(cellId.value, it) }
+        org.example.project.ui.TaskTreeRow(depth, cellTaskId?.let(org.example.project.scheduler.domain.SearchDomain::taskKey) ?: cellId.value) {
         org.example.project.ui.ProblemFrame(refusalProblem) {
         TaskRow(
             depth = depth,
@@ -864,6 +865,7 @@ internal fun CellListSection(
             // The root strip is the arrow alone.
             rowLeading = rowLeading?.takeIf { !isRootRow }?.let { leading -> { leading(cellId) } },
         )
+        }
         }
 
         // A cycle (allowed since 2026-12-20): a row met again on its own path is not drawn under a second time —
@@ -1585,11 +1587,6 @@ internal fun PriorityWeightWindow(
     onIntent: (SchedulerIntent) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    /**
-     * User 2026-12-01: drawn as a POP-UP WINDOW (`popups.md` § *Vocabulary*) — no frame and so no header, stuck to the
-     * percentage it hangs from ([org.example.project.ui.WithWeightsPopup]), no tab in the window bar.
-     */
-    popup: Boolean = false,
 ) {
     // User rule 2026-12-01: an account's table is the "Priority weights" action's rows ([priorityWeightSubRows]); this
     // window is the default sub-tree's alone.
@@ -1963,11 +1960,6 @@ internal fun PriorityWeightWindow(
                 }
             }
         }
-    }
-    if (popup) {
-        val size = org.example.project.ui.contextSize("Priority weights pop-up")
-        Box(keyed.width(size.widthDp.dp).heightIn(max = size.heightDp.dp)) { content() }
-        return
     }
     AppWindowFrame(
         title = "Priority weights",

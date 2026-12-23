@@ -302,7 +302,6 @@ object ContextDomain {
         Triple("Field", "a field's pop-up window", SearchDomain.WindowSize(480, 440)),
         Triple("Children search", "the pop-up of an element's children", SearchDomain.WindowSize(760, 480)),
         Triple("Priority weights pop-up", "a task row's priority weights pop-up", SearchDomain.WindowSize(760, 480)),
-        // Its OS window's own size (`TASK_PICKER_WIDTH` x `TASK_PICKER_HEIGHT`); the context gives its rows' configuration.
         Triple("Task picker", "the task picker (choose the task to do now)", SearchDomain.WindowSize(460, 520)),
     )
 
