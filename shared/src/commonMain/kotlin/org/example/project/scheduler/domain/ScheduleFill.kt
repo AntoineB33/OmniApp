@@ -119,6 +119,14 @@ internal object ScheduleFill {
          */
         val instant: Boolean = false,
         /**
+         * [adopted] is this device's plan in force for the rules still in force (a line whose breaks moved, an edit of
+         * the script by the user): kept wherever it may stand, the user's totals of time ([quantities]) as well — never
+         * planned again. *"The fewest older elements are changed."*
+         */
+        val sameRules: Boolean = false,
+        /** Where the user left the plan in force empty ([GeneratedScript.leftEmpty]): [sameRules] keeps it so. */
+        val leftEmpty: List<TaskTimeRange> = emptyList(),
+        /**
          * Where the now line is, at or before [startMillis] (null: at [startMillis]). The result without the past is
          * joined THERE ([joinFromScratch]); what [history] holds between it and [startMillis] — the head an extension
          * keeps, the stretches this fill already laid — is the plan made from that join, carried on, not a past.
@@ -374,19 +382,23 @@ internal object ScheduleFill {
 
         // The instantaneous scheduler with a script in force to repair ([InstantSchedule.repair], R86, R96): what the
         // script in force may still hold, laid as it is, the rest given by the instant schedule's ruled policy — on a model
-        // from this fill's start, no past replayed, nothing scored. Only where the user's totals of time must be counted
-        // from the past does the instant schedule below plan it as before: a set of rules the user customized may miss
-        // the 0.1 s (R86).
+        // from this fill's start, no past replayed, nothing scored. Only where the user's totals of time are new to that
+        // script does the instant schedule below plan it as before: a set of rules the user customized may miss the pace.
         val repairable = input.adopted
-        if (input.instant && repairable != null && quantities.isEmpty()) {
+        if (input.instant && repairable != null && (quantities.isEmpty() || input.sameRules)) {
             org.example.project.perf.InstantTrace.mark("fill: repair")
             val model =
                 ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, input.startMillis, to), input.startMillis, to, input.minimumWeight, quantities, input.minimumTierOffset, evolution = input.evolution)
             val emitU = model.uAt(emitEnd)
+            val empty = input.leftEmpty.mapNotNull { r ->
+                val a = model.uAt(maxOf(r.startEpochMillis, input.startMillis))
+                val b = model.uAt(r.endEpochMillis)
+                if (b <= a + ScoreModel.EPS) null else ScheduleOptimizer.Run(ScoreModel.IDLE, a, b, -1)
+            }
             val runs =
                 InstantSchedule(model).repair(
                     model.cursor(model.uAt(input.startMillis)),
-                    adoptedRuns(model, repairable, input.startMillis, alternatives = true),
+                    adoptedRuns(model, repairable, input.startMillis, alternatives = true, pulledBack = empty.isEmpty()) + empty,
                     emitU,
                     forcedFirst = input.forcedFirst?.let { model.indexOf[it] } ?: -1,
                     refusedFirst = input.refusedFirst?.let { model.indexOf[it] } ?: -1,
@@ -510,14 +522,21 @@ internal object ScheduleFill {
 
     /**
      * [adopted] as runs on [model]'s clock, read exactly as [layAdopted] lays them (the first run pulled back onto the
-     * line within [ADOPT_SKEW_MILLIS]), so the legality asked of them is the legality of what would be laid.
+     * line within [ADOPT_SKEW_MILLIS] — not where the user left some of it empty), so the legality asked of them is the
+     * legality of what would be laid.
      */
-    private fun adoptedRuns(model: ScoreModel, adopted: List<RulePlacement>, startMillis: Long, alternatives: Boolean = false): List<ScheduleOptimizer.Run> {
+    private fun adoptedRuns(
+        model: ScoreModel,
+        adopted: List<RulePlacement>,
+        startMillis: Long,
+        alternatives: Boolean = false,
+        pulledBack: Boolean = true,
+    ): List<ScheduleOptimizer.Run> {
         val sorted = adopted.filter { model.indexOf.containsKey(it.taskId) && it.endMillis > startMillis }.sortedBy { it.startMillis }
         return sorted.mapIndexedNotNull { k, p ->
             val task = model.indexOf.getValue(p.taskId)
             val start =
-                if (k == 0 && p.startMillis > startMillis && p.startMillis - startMillis <= ADOPT_SKEW_MILLIS) startMillis
+                if (pulledBack && k == 0 && p.startMillis > startMillis && p.startMillis - startMillis <= ADOPT_SKEW_MILLIS) startMillis
                 else maxOf(p.startMillis, startMillis)
             val a = model.uAt(start)
             val b = model.uAt(p.endMillis)

@@ -200,6 +200,8 @@ enum class MenuControl(val title: String) {
     MinimumTimeWeight("Minimum time weight"),
     /** The user's rules in the formal syntax (`UserRules`): a text, applied with its button, refused with a notice. */
     UserRules("Rules"),
+    /** The generated script in force (`docs/scheduler/scheduler_requirements.md`), in words, which the user may edit. */
+    GeneratedScript("Generated script"),
     SleepSchedule("Sleep"),
     SoundVolume("Global volume"),
     /** Where the Claude Code logs are read from (user rule 2026-10-18) — the Claude Code logs page's menu has it. */

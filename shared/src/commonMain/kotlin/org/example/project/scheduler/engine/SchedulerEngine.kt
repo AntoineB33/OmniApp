@@ -1959,7 +1959,7 @@ class SchedulerEngine(
     private fun unrollJourney(lineMillis: Long, journeyEndMillis: Long): Long {
         val cap = minOf(journeyEndMillis + SchedulerDomain.PROGRESSIVE_FIRST_STAGE_MILLIS, lineMillis + JOURNEY_PLAN_STEP_MILLIS)
         val state = vm.state.value
-        val front = SchedulerDomain.firstFreeMoment(state.panels, lineMillis)
+        val front = SchedulerDomain.planFrontMillis(state, lineMillis)
         if (front > lineMillis) return front
         if (state.scheduleCycle == null) return Long.MAX_VALUE
         vm.dispatchNow(SchedulerIntent.ExtendSchedule(lineMillis, cap, unrollOnly = true))
@@ -2497,7 +2497,8 @@ class SchedulerEngine(
      * **It is the script in force that asks for the run**: *"if the user edits what the rules, the constraints or the
      * problems read, then run the generator again"* ([org.example.project.scheduler.domain.GeneratedScript.runsAgainOnEdit]),
      * which every script the generators publish says; the script at the absolute start asks for a run whatever happens.
-     * Where the script says nothing of it (the user took the line out), only the instantaneous scheduler answers.
+     * Where the script says nothing of it (the user took the line out), only the instantaneous scheduler answers: what the
+     * script placed is held to the new rules, and the script goes on.
      */
     private fun launchRuleChangeReschedule() = scope.launch {
         var launching = true
@@ -2542,7 +2543,7 @@ class SchedulerEngine(
             val pulled = vm.remoteApplies != remoteAppliesSeen
             remoteAppliesSeen = vm.remoteApplies
             if (vm.state.value.script.let { !it.isInitial && !it.runsAgainOnEdit }) {
-                if (vm.state.value.automaticSchedule) instantStageNow()
+                repairNow(newRules = true)
                 return@collectLatest
             }
             val owedNow =
@@ -3045,7 +3046,7 @@ class SchedulerEngine(
         override fun published(index: Int) {
             runLead?.let { coordinator?.publish(rulesMessage(it.election, index)) }
         }
-        override fun ended(reachedMillis: Long) = vm.dispatchNow(SchedulerIntent.EndPlanRun(clock.nowMillis(), reachedMillis, generation))
+        override fun ended(reachedMillis: Long) = vm.dispatchNow(SchedulerIntent.EndPlanRun(clock.nowMillis(), reachedMillis, generation, snapshot?.script))
     }
 
     /**
@@ -3309,7 +3310,7 @@ class SchedulerEngine(
         val state = vm.state.value
         val now = clock.nowMillis()
         val placements = futurePlacements(state, now)
-        val materialized = SchedulerDomain.firstFreeMoment(state.panels, now)
+        val materialized = SchedulerDomain.planFrontMillis(state, now)
         // A plan too big for one message is published only as far as it fits; the followers extend the rest.
         val horizon = if (placements.size < MAX_PUBLISHED_PLACEMENTS) materialized else minOf(materialized, placements.last().end)
         return PeerMessage.Rules(
@@ -3682,8 +3683,11 @@ class SchedulerEngine(
         }.onFailure { Diagnostics.log("screen-break history: could not persist (${it.message})") }
     }
 
-    // The breaks an action cut that have not ended since ([answerActionsInBreaks]).
+    // The breaks an action cut that have not ended since, whose end the script in force asks for a run at ([answerActionsInBreaks]).
     private val cutBreaks = HashSet<String>()
+
+    // The last action in a break that nothing has answered yet: the script's kind of the break, and when.
+    private var unansweredAction: Pair<String, Long>? = null
 
     // When what the script placed was last laid again around breaks an action moved, and the next time it is owed.
     private var lastRepairMillis: Long? = null
@@ -3693,12 +3697,14 @@ class SchedulerEngine(
      * *"if the chip is on UserAction and is on Break5, then from the chip, put Break5 100% on (0, 300]; run the generator
      * again"* ([org.example.project.scheduler.domain.GeneratedScript.runsAgainOnActionIn]). The break machine has put the
      * break again right of the action, and with it every break after it; the runs:
-     *  - the instantaneous scheduler's, at once: what the script placed around the breaks where they stood has holes
-     *    there now ([SchedulerIntent.RepairSchedule]). While the user goes on acting through the break its end is pushed
-     *    on by each action, a few seconds each: the next one waits [REPAIR_INTERVAL_MILLIS] after the last, and answers
-     *    them all;
-     *  - the big scheduler's, once the break has ended: one run a break however many actions cut it, and from what the
-     *    user did, not from time passing.
+     *  - the instantaneous scheduler's, at once and whatever the script says: what it placed around the breaks where they
+     *    stood has holes there now ([SchedulerIntent.RepairSchedule]). While the user goes on acting through the break its
+     *    end is pushed on by each action, a few seconds each: the next one waits [REPAIR_INTERVAL_MILLIS] after the last,
+     *    and answers them all;
+     *  - the big scheduler's, where the script asks for it, once the break has ended: one run a break however many actions
+     *    cut it, and from what the user did, not from time passing.
+     *
+     * What the user's own instructions do at an action in that break is done with the first ([SchedulerIntent.RunScript]).
      */
     private fun answerActionsInBreaks(events: List<org.example.project.scheduler.domain.BreakMachine.Event>) {
         var ended = false
@@ -3706,8 +3712,8 @@ class SchedulerEngine(
         for (e in events) {
             if (e is org.example.project.scheduler.domain.BreakMachine.Event.Cut) {
                 val kind = org.example.project.scheduler.domain.ScriptOfPlan.kindOfBreakLabel(e.label) ?: continue
-                if (!vm.state.value.script.runsAgainOnActionIn(kind)) continue
-                cutBreaks += e.label
+                if (vm.state.value.script.runsAgainOnActionIn(kind)) cutBreaks += e.label
+                unansweredAction = kind to e.atMillis
                 cut = true
             } else if (e is org.example.project.scheduler.domain.BreakMachine.Event.Ended && cutBreaks.remove(e.label)) {
                 ended = true
@@ -3724,17 +3730,44 @@ class SchedulerEngine(
                     while (clock.nowMillis() < last + REPAIR_INTERVAL_MILLIS) sleepUntil(last + REPAIR_INTERVAL_MILLIS)
                 }
                 lastRepairMillis = clock.nowMillis()
-                repairNow()
+                val (kind, at) = unansweredAction ?: return@launch
+                unansweredAction = null
+                val script = vm.state.value.script
+                if (script.usersDue(at, actionIn = kind).isEmpty()) repairNow()
+                else onScriptInForce { now, generation -> SchedulerIntent.RunScript(now, actionIn = kind, actedAtMillis = at, generation = generation) }
             }
         }
     }
 
-    /** The instantaneous scheduler on what the script in force placed; the run it cuts goes on from there ([launchScriptRuns]). */
-    private fun repairNow() {
-        if (!vm.state.value.automaticSchedule) return
-        abandonRunningPlan()
+    /** The instantaneous scheduler on what the script in force placed. */
+    private fun repairNow(newRules: Boolean = false) {
+        if (vm.state.value.automaticSchedule) onScriptInForce { now, generation -> SchedulerIntent.RepairSchedule(now, generation, newRules) }
+    }
+
+    /**
+     * [intent] — a repair of what the script in force placed, or the user's own instructions in it whose trigger is met —
+     * done at once, off the caller's thread. The run in flight it cuts goes on from there ([launchScriptRuns]).
+     */
+    private fun onScriptInForce(intent: (now: Long, generation: Long) -> SchedulerIntent): Job {
+        val cut = stopRunInFlight()
         val generation = planGeneration
-        progressivePlan = scope.launch { runPlan(SchedulerIntent.RepairSchedule(clock.nowMillis(), generation)) }
+        return scope.launch {
+            runPlan(intent(clock.nowMillis(), generation))
+            if (cut) askAgainWhereOwed()
+        }.also { progressivePlan = it }
+    }
+
+    /** [abandonRunningPlan], and whether there was a run to stop. */
+    private fun stopRunInFlight(): Boolean {
+        val running = progressivePlan?.isActive == true
+        abandonRunningPlan()
+        return running
+    }
+
+    /** A run was stopped: where it was the answer to a change of the rules, and had published none yet, it is asked for again. */
+    private fun askAgainWhereOwed() {
+        val state = vm.state.value
+        if (state.script.runsAgainOnEdit && state.script.signature != SchedulerDomain.schedulingSignature(state)) requestReschedule()
     }
 
     private fun breakEventLabel(e: org.example.project.scheduler.domain.BreakMachine.Event): String =
@@ -3901,8 +3934,12 @@ class SchedulerEngine(
         devicesTpMode.distinctUntilChanged().drop(1).collect { mode ->
             Diagnostics.log("the devices' mode is now $mode (${DynamicPeriods.modeLabel(mode)})")
             // *"if 1 mode transition happened, then run the generator again"*: what the script in force says where the
-            // user has rules of their own.
-            if (vm.state.value.script.runsAgainOnModeChange) requestReschedule()
+            // user has rules of their own — and what the user wrote in it for it.
+            val state = vm.state.value
+            if (state.automaticSchedule && state.script.usersDue(clock.nowMillis(), modeChanged = true).isNotEmpty()) {
+                onScriptInForce { now, generation -> SchedulerIntent.RunScript(now, modeChanged = true, generation = generation) }.join()
+            }
+            if (state.script.runsAgainOnModeChange) requestReschedule()
         }
     }
 
@@ -3938,6 +3975,10 @@ class SchedulerEngine(
      * a schedule that is obviously wrong or doesn't satisfy docs\scheduler\, the instantaneous scheduler starts"*: with
      * less than its ten seconds left, it does, whatever the script says; what it publishes asks for the big scheduler.
      *
+     * And the instructions the user wrote in it for a position of the chip, each done when it comes there. A script the
+     * user has just edited stops the run in flight, which started from the one before: *"Edits from the user … win over
+     * what is on the line"*; where the script still asks for it, it goes on from the edited one.
+     *
      * § *Rule Structure*: it sleeps until the instant it is armed for, and is armed again by the next script and nothing
      * else: no poll, and no reading of the timeline.
      */
@@ -3947,16 +3988,29 @@ class SchedulerEngine(
         var lastRefillMillis: Long? = null
         // The rate's floor; finer while accelerated (re-checked each pass — the speed changes at runtime).
         fun pollInterval(): Long = if (timeAccelerated()) ADVANCE_TICK_MILLIS_ACCEL else ADVANCE_TICK_MILLIS_PROD
-        vm.state.map { it.script }.distinctUntilChanged().collectLatest { script ->
+        fun editedAt(script: org.example.project.scheduler.domain.GeneratedScript): Long? =
+            script.chipMillis.takeIf { script.by == org.example.project.scheduler.domain.GeneratedScript.By.User }
+        // (one loaded with the app was edited before it started)
+        var editSeen = editedAt(vm.state.value.script)
+        vm.state.map { it.script }.distinctUntilChanged { a, b -> a.sameInstructions(b) }.collectLatest { script ->
+            if (editedAt(script) != null && editedAt(script) != editSeen && stopRunInFlight()) askAgainWhereOwed()
+            editSeen = editedAt(script)
             var usedUp = false
             while (true) {
                 val now = clock.nowMillis()
+                val mine = script.nextUsersAtMillis()?.takeIf { !script.isInitial && vm.state.value.automaticSchedule }
+                if (mine != null && mine <= now) {
+                    onScriptInForce { at, generation -> SchedulerIntent.RunScript(at, generation = generation) }.join()
+                    // (done, they are not in the script any more, and this collector starts again on it: here, they were stopped)
+                    tickDelay(pollInterval())
+                    continue
+                }
                 val asked = if (script.isInitial) now else script.nextRunAtMillis(now, SchedulerReducer.tpMode())
                 val end = script.untilMillis - SchedulerDomain.FIRST_DEFINITIVE_MILLIS
                 usedUp = asked == null || (asked > now && asked > end)
                 val due = if (asked == null || usedUp) maxOf(end, now) else asked
                 if (due > now) {
-                    sleepUntil(due)
+                    sleepUntil(if (mine == null) due else minOf(due, mine))
                     continue
                 }
                 // A run still in flight is what answers it. Wait for IT, not for a poll.

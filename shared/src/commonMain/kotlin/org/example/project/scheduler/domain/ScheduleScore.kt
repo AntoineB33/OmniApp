@@ -888,8 +888,16 @@ class ScoreModel(
      * [runLimit] from where [cursor] stands, the quantities kept: a run of a task that is not one of a quantity's ends
      * where it would have spent that quantity's slack.
      */
-    fun runLimit(i: Int, cursor: ScoreCursor): Double {
-        var e = runLimit(i, cursor.u)
+    fun runLimit(i: Int, cursor: ScoreCursor): Double = keepingQuantities(i, cursor, runLimit(i, cursor.u))
+
+    /**
+     * How far a stretch the user left empty in the script may go from where [cursor] stands
+     * ([GeneratedScript.leftEmpty]): to the next pre-placed task, the quantities kept as by a run ([runLimit]).
+     */
+    fun emptyLimit(cursor: ScoreCursor): Double = keepingQuantities(IDLE, cursor, nextFixedStart(cursor.u))
+
+    private fun keepingQuantities(i: Int, cursor: ScoreCursor, limit: Double): Double {
+        var e = limit
         if (qCount == 0 || cursor.qServed.size < qCount) return e
         for (k in 0 until qCount) {
             if (i >= 0 && qMember[k][i]) continue

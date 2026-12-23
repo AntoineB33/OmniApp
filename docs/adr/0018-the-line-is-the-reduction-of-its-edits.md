@@ -374,4 +374,34 @@ panels ahead of the chip; the script keeps the instructions that WAIT. Written o
 
 Where the plan of 2026-12-12 stands: **F done** (user actions, the tasks, "1h before bed", the user's own elements kept);
 **G done for the runs** (the script asks, the engine obeys) — what a break does at an action is still `BreakMachine`'s, which
-the script states and `ScriptShadowTest` holds to it; **H: persisted**; shown and editable below.
+the script states and `ScriptShadowTest` holds to it; **H done**: persisted, shown and edited by the user (next section).
+
+## 2026-12-23: the user reads and edits the script, and a far calendar window is the script's
+
+*"The generated script is changed only when the generator finds a new one or the user edits it."* The user had no place to
+see it, and nothing would have read an edit. "Generated script" is now a control of the left-side menu, an app setting and an
+action of the calendar: a field saying the script in force, and doing what the user makes of it.
+
+**The words are the requirements', with the user's names and clock** (`ScriptInWords`; `docs/user-rules.md` § *The generated
+script*). The formal text (`ScriptOfPlan.textOf`) counts seconds from a midnight and names tasks by id: a judge reads it, no
+one edits it.
+
+**An edit is what differs between the text shown and the text applied, done on the script in force by then** (`ScriptEdit`):
+a run publishes every fifth of a second, so the text read a minute ago is never the script in force.
+
+- Rejected: the edited text becomes the script. It would put back every placement as it was read, over what the line has
+  lived and what a run has placed since, and its seconds would move every block of a plan kept in milliseconds.
+- Refused whole, with the line and why, where the rules leave nothing of it (`docs/general/window_row.md` § *User edit
+  errors*): never half done, never kept silently as something else. A break, "sleep" and "1h before bed" are refused
+  too: the rules place them, and the script would only be corrected at once.
+- What the user empties stays empty until the scheduler plans again. The instantaneous scheduler fills a hole within
+  seconds otherwise (*"obviously wrong"*), and taking a task off would have done nothing.
+- What the user writes for later (an instant, an action in a break, a mode change) is carried by the scripts that follow
+  until it is done: dropped at the next publication, it would have lasted a fifth of a second.
+- No History Unit: undone an hour later, it would put back a plan the line has gone through. This device's alone, as the
+  script is.
+
+**What a calendar window shows past the plan** was made by the calendar for itself, and stood in no script, where the
+requirements have the instantaneous scheduler publish one for *"each open calendar window"*. `GeneratedScript.windows` holds
+it, the calendar draws what it finds there, and both texts of the script say it. It is not saved (made again in under 0.1 s,
+and it changes with every scroll) nor the user's to edit: the big scheduler lays that stretch as it comes to it.

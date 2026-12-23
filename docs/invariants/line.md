@@ -56,6 +56,15 @@ generator's inputs, the generator, the two schedulers and the simulation); the f
 - `ChipThrough` and `ChipBefore` stay in the language for a script that holds something at the line; the default rules
   hold nothing there since 2026-12-12.
 
+### The script in the user's words (`domain/ScriptInWords.kt`, `domain/ScriptEdit.kt`)
+
+- The script in force as the user reads and edits it (2026-12-23; what it accepts: `docs/user-rules.md` § *The generated
+  script*): `ScriptOfPlan.scriptOf`'s instructions with the tasks' titles, the device's clock and durations.
+- **What `textOf` writes, `read` reads back to the same lines** (`EditedScriptTest`). An instruction added to
+  `ScriptOfPlan.standing` needs its words here: `whenOf` and `linesOf` fail on one they do not know.
+- Its instants are whole seconds, the plan's are milliseconds: an edit is matched to the plan's own instants within a
+  second (`ScriptEdit`), never laid as the text says it where the text did not change.
+
 ### Timed rules: the default rules as written (`Timed.kt` = `timed.py`)
 
 - `docs/scheduler/default_scheduler_rules.md` is read by `parseDocument` (durations, placement restrictions, R1–R7;

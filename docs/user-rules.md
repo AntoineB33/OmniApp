@@ -83,6 +83,42 @@ order `(PresenceRatios, MinimumTimes)` (`UserGoals`):
   category's What the scheduler does with its tasks): less / more, and before / with / after the percentages. It
   edits the one goals line; its ✕ takes a goal back, and with only the default order left the line goes.
 
+## The generated script (2026-12-23)
+
+The **Generated script** field (a control the left-side menu can hold, an app setting, an action of the Calendar) says the
+script in force and takes what the user makes of it (`domain/ScriptInWords.kt`, `domain/ScriptEdit.kt`). Written on a
+Tuesday at 09:00, cut:
+
+    // Found by the big scheduler at 09:00. It places up to 15:00.
+
+    if the chip is at or after 09:00, then
+      put "20s break" on (09:20, 09:20:20] U (09:40:20, 09:40:40] U …;
+      put "5min break" on (10:00, 10:05] U (12:15, 12:20] U (14:30, 14:35];
+      put "Read" on (09:00, 09:20] U (09:20:20, 09:40:20] U (09:40:40, 09:45:40];
+      put "Write" on (09:45:40, 10:00] U (10:05, 10:21].
+
+    if the chip is at or after 12:00, then run the generator again.
+    if the chip is on "user action" and is on "5min break", then from the chip, put "5min break" on (0, 5min]; run the generator again.
+    if the user edits what the rules, the constraints or the problems read, then run the generator again.
+
+- **Names and instants.** An element between quotation marks, `//` a comment, as in the rules. A task by its title; where
+  several have it, `"Read" #12` as the app writes it. An instant is the device's clock: `14:30`, `14:30:20`, or
+  `2026-12-24 14:30` on another day than the one the text was written. After *from the chip*, a duration: `20s`, `1h30min`.
+- **When**: `the chip is at or after 14:30` · `the chip is in [14:30, 15:00)` · `the chip is on "user action" and is on
+  "5min break"` (or one of the two others) · `1 mode transition happened` · `the user edits what the rules, the constraints
+  or the problems read`.
+- **What**: `put "Read" on (14:30, 15:00] U (16:00, 16:20]` · `take "Read" off (14:30, 15:00]` · either after `from the
+  chip,` · `run the generator again`. Several, separated by `;`, are done from top to bottom; a task put where another is
+  takes its place.
+- **Only what the user changed is done**, on the script in force by then: at once ahead of the now-line, or when its
+  condition is met. A line for later is listed under *"// Yours"* and stays in every script until it is done — at an instant or
+  a mode change once, at a user action each time. What is put, taken off or left empty stays until the scheduler plans
+  again (a rule changed; a run that only goes further keeps it); to keep a task somewhere for good, add a block on the calendar.
+- **Refused, with the line and why**: what cannot be read; a task that is unknown, has tasks under it, or shares its title;
+  another percentage than 100; a break, "1h before bed" or "sleep" (the rules and the settings place them); an instant left
+  of the now-line, or past where the script places; a task put where no part of it may stand, or taken off where a rule puts it back.
+- This device's alone, as the script is, and no unit of the history.
+
 ## Not read yet
 
 - `given: N, goals`, and a goal over a stretch (`minimize "Gym" on [22:00, 24:00]`): a goal is over the whole line.

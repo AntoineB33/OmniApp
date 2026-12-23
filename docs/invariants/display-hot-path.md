@@ -181,6 +181,11 @@ Global rules that always apply: `AGENTS.md`.
   with `fillSchedule(instant = true)` — `InstantSchedule`, the score's own policy rolled by two-hour parts, nothing
   searched — from the front (`firstFreeMoment` of the plan), not only past the 168 h goal (a run in flight leaves the
   front where its last step reached). Re-derived when the front moves (a step published).
+- **What it shows there is published as the script's, and drawn from there** (2026-12-23, requirements: the instantaneous
+  scheduler *"publishes a generated script"* for *"each open calendar window"*): `SchedulerIntent.PlaceInWindows` →
+  `GeneratedScript.windows` → `App.kt`'s `farWeekPlan`. One publication per new fill, never a save (`dispatchNow`), nothing per
+  frame. Until the state drawn holds the last one published the window counts as computing (`farWeekPublished`): drawn
+  before, a frame showed the plan of the window or of the rules before it.
 - **What the instant plan shows at a moment depends on that moment and the state, NEVER on the window** (ADR 0018
   § *The four writers*, item 5, 2026-12-04: what is drawn must be the line, the same however it is looked at). A day
   window and the week holding it show the same runs and breaks to the millisecond

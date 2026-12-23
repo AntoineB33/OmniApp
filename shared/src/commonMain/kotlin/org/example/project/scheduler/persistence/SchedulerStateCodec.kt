@@ -269,10 +269,15 @@ object SchedulerStateCodec {
     private fun PersistedState.generatedScript(state: SchedulerState): GeneratedScript {
         script?.let { stored ->
             val by = GeneratedScript.By.entries.firstOrNull { it.name == stored.by } ?: return GeneratedScript.INITIAL
-            val waiting = runCatching { parseScript(stored.waiting, Script.of()).events }.getOrNull() ?: return GeneratedScript.INITIAL
+            fun events(text: String) = runCatching { parseScript(text, Script.of()).events }.getOrNull()
+            val users = if (stored.users.isBlank()) emptyList() else events(stored.users).orEmpty()
+            // (a script no generator has published is stored for the user's own instructions in it alone)
+            if (by == GeneratedScript.By.Start) return GeneratedScript.INITIAL.copy(users = users)
             return GeneratedScript(
                 by = by, chipMillis = stored.chip, mode = stored.mode, signature = stored.signature, plannedFromMillis = stored.plannedFrom,
-                untilMillis = stored.until, originMillis = stored.origin, waiting = waiting, runGoesOn = stored.runGoesOn,
+                untilMillis = stored.until, originMillis = stored.origin, waiting = events(stored.waiting) ?: return GeneratedScript.INITIAL,
+                runGoesOn = stored.runGoesOn, users = users, leftEmpty = stored.leftEmpty.map { TaskTimeRange(it.start, it.end) },
+                reachMillis = stored.reach ?: (stored.until - stored.chip).coerceAtLeast(0L),
             )
         }
         val basis = planBasis ?: return GeneratedScript.INITIAL
@@ -730,10 +735,13 @@ object SchedulerStateCodec {
             },
             showReminders = showReminders,
             calendarDayMode = calendarDayMode,
-            script = script.takeUnless { it.isInitial }?.let {
+            script = script.takeUnless { it.isInitial && it.users.isEmpty() }?.let {
                 PersistedScript(
                     by = it.by.name, chip = it.chipMillis, mode = it.mode, signature = it.signature, plannedFrom = it.plannedFromMillis,
                     until = it.untilMillis, origin = it.originMillis, waiting = Script.of(it.waiting).text(), runGoesOn = it.runGoesOn,
+                    users = if (it.users.isEmpty()) "" else Script.of(it.users).text(),
+                    leftEmpty = it.leftEmpty.map { r -> PersistedTimeRange(r.startEpochMillis, r.endEpochMillis) },
+                    reach = it.reachMillis,
                 )
             },
             // The persisted key keeps the name it was written under when the voice was the look-away cue's
@@ -2206,6 +2214,11 @@ private data class PersistedScript(
     // The instructions that wait, in the script language (`parseScript`).
     val waiting: String,
     val runGoesOn: Boolean = false,
+    // The user's own instructions in it, in the same language, and where they left it empty (2026-12-22): absent, none.
+    val users: String = "",
+    val leftEmpty: List<PersistedTimeRange> = emptyList(),
+    // How far its generator placed past the chip (2026-12-22): absent, up to `until` from `chip`.
+    val reach: Long? = null,
 )
 
 @Serializable

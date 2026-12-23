@@ -2955,7 +2955,8 @@ object SchedulerDomain {
             return if (refused) listOf("task inside a break", atLine.id, breakKey) else null
         }
         if (breaksHere.isNotEmpty()) return null
-        if (state.plannedIdle.any { it.startEpochMillis <= nowMillis && nowMillis < it.endEpochMillis }) return null
+        // (the last fill's, or — after a restart too — where the user left the script empty)
+        if ((state.plannedIdle + state.script.leftEmpty).any { it.startEpochMillis <= nowMillis && nowMillis < it.endEpochMillis }) return null
         val standingPanels =
             statedPanels(state).filterNot { it.screenBreak || (it.sleep && it.id.startsWith("sleep/")) || it.id.startsWith(BEFORE_BED_PANEL_ID_PREFIX) }
         val standing =
@@ -5232,6 +5233,18 @@ object SchedulerDomain {
     }
 
     /**
+     * **Where what the script in force places ends**, from [nowMillis] on: [firstFreeMoment] over its plan, and over what
+     * the user left empty in it ([GeneratedScript.leftEmpty]) — time the plan has decided, which an extension keeps as it is.
+     */
+    fun planFrontMillis(state: SchedulerState, nowMillis: Long): Long {
+        var cursor = firstFreeMoment(state.panels, nowMillis)
+        while (true) {
+            val empty = state.script.leftEmpty.firstOrNull { it.startEpochMillis <= cursor && cursor < it.endEpochMillis } ?: return cursor
+            cursor = firstFreeMoment(state.panels, empty.endEpochMillis)
+        }
+    }
+
+    /**
      * docs/invariants/persistence.md reconstructibility rule: true for a panel [fillSchedule] **regenerates** deterministically
      * from `now` + the tree + the sleep/screen-break config — the screen-break, sleep-obstacle and §17
      * wind-down ("before bed") panels and the
@@ -5551,6 +5564,8 @@ object SchedulerDomain {
         unrollOnly: Boolean = false,
         /** the instant schedule's decisions ([ScheduleFill.Input.instant]). */
         instant: Boolean = false,
+        /** [adoptedPlacements] are the plan in force, for the rules in force ([ScheduleFill.Input.sameRules]). */
+        sameRules: Boolean = false,
         // `docs/scheduler_score.md` § *Degradation*: the wall time this fill may spend past its step-bounded passes —
         // the exhaustive search that certifies the best continuation, and the platform's solver. NONE for every fill
         // that answers a display or a press.
@@ -5587,7 +5602,7 @@ object SchedulerDomain {
                 keepExistingUntilMillis, tpMode, if (rulesSink == null) null else ({ ruleState = it }), cycleSink,
                 adoptedPlacements, adoptedCycle, searchBudget = searchBudget, extraSeeds = extraSeeds,
                 searchSink = searchSink, repeatBeyondMillis = repeatBeyondMillis, frozenBreaks = frozenBreaks,
-                idleSink = idleSink, unrollOnly = unrollOnly, instant = instant,
+                idleSink = idleSink, unrollOnly = unrollOnly, instant = instant, sameRules = sameRules,
                 noPast = noPast, userRulesPlanned = planned,
                 userRulesHeld = held, userRulesSink = read,
             )
@@ -6223,6 +6238,7 @@ object SchedulerDomain {
         unrollOnly: Boolean = false,
         /** the instant schedule's decisions ([ScheduleFill.Input.instant]). */
         instant: Boolean = false,
+        sameRules: Boolean = false,
         searchBudget: SearchBudget = SearchBudget.NONE,
         extraSeeds: List<List<org.example.project.scheduler.model.RulePlacement>> = emptyList(),
         searchSink: ((SearchReport, Double?) -> Unit)? = null,
@@ -6587,6 +6603,8 @@ object SchedulerDomain {
                     // User 2026-12-09: the totals of time of the user's rules, kept by the search itself.
                     quantities = TimeTotals.quantitiesOf(working, nowMillis),
                     instant = instant,
+                    sameRules = sameRules,
+                    leftEmpty = if (sameRules) state.script.leftEmpty else emptyList(),
                 )
         // Asked only how far the totals of time can go ([quantityMost]): the model the search builds, and no search.
         if (quantityMostSink != null) {
@@ -6785,10 +6803,14 @@ object SchedulerDomain {
      * [state] — another device's, received — with [local]'s generated script and what it placed, where the rules are the
      * ones it was found for (`docs/scheduler/scheduler_requirements.md`: *"The generated script is changed only when the
      * generator finds a new one or the user edits it"*). Where they are not, [state] as it is: nothing of a plan made for
-     * other rules is kept ahead of the line, and its script asks for a run at once.
+     * other rules is kept ahead of the line, and its script asks for a run at once — with the instructions the user wrote
+     * in it that still wait, and what the calendar windows show until it is laid again ([GeneratedScript.carrying]).
      */
     fun withScriptOf(state: SchedulerState, local: SchedulerState): SchedulerState {
-        if (local.script.isInitial || local.script.signature != schedulingSignature(state)) return state
+        if (local.script.isInitial || local.script.signature != schedulingSignature(state)) {
+            val carried = state.script.carrying(local.script, local.script.chipMillis)
+            return if (carried === state.script) state else state.copy(script = carried)
+        }
         val received = state.panels.mapTo(HashSet()) { it.id }
         return state.copy(
             panels = state.panels + local.panels.filter { isRegeneratedPanel(it) && it.id !in received },

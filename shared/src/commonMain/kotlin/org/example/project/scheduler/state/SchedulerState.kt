@@ -1101,7 +1101,7 @@ data class SchedulerState(
      * [org.example.project.scheduler.domain.GeneratedScript.INITIAL] — *"only an instruction to run the rules
      * generator once as soon as possible"* — until one has run, and after a pull (which replaces the derived panels a
      * script placed). A restart is not a rule change: the engine keeps the script it finds where it was found for the
-     * rules in force, and what it placed with it.
+     * rules in force, and what it placed with it. The user edits it too ([SchedulerIntent.EditScript]).
      *
      * Derived: persisted locally, never on the wire (neutralized by [withLocalViewStateNeutralized]), and not carried
      * across a pull — the pulled state has nothing it placed.

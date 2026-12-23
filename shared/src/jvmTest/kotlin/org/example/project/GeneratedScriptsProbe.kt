@@ -61,7 +61,7 @@ import org.example.project.time.SystemAppClock
  * `-PprobeOnly=load` times the load of the account, cold then warm.
  * `-PprobeOnly=launch` stops after the launch's 10-s script and times the week a calendar draws right after
  * (`-PprobePrevious=inForce`: repairing the plan in force, as App.kt does; `-PprobeProfile` samples where it goes);
- * `-PprobeOnly=pieces` times the instant pieces alone. `-PprobeWarm=N`, `-PprobeWarmReal=N`, `-PprobeStepDefault`,
+ * `-PprobeOnly=pieces` times the instant pieces alone; `-PprobeOnly=edit` the script's text and the user's edits of it. `-PprobeWarm=N`, `-PprobeWarmReal=N`, `-PprobeStepDefault`,
  * `-PprobeJvmArgs="…"`: the experiments behind `InstantWarmUp` and `bigSchedulerDispatcher` (2026-12-11).
  */
 class GeneratedScriptsProbe {
@@ -112,6 +112,52 @@ class GeneratedScriptsProbe {
             }
         }
     }
+    /**
+     * `-PprobeOnly=edit`: the generated script as the user reads and edits it ([org.example.project.scheduler.domain.ScriptInWords]) —
+     * what its text costs, and what "Apply" does on the thread it is pressed on: under 0.2 s is what an instantaneous script may take.
+     */
+    @Test
+    fun an_edit_of_the_script_cost() {
+        System.getProperty("omniapp.scriptsProbeDir")?.let(::File) ?: return
+        if (System.getProperty("omniapp.scriptsProbeOnly") != "edit") return
+        println("as a foreground app (no power throttling): ${ProbeForeground.apply()}")
+        val loaded = org.example.project.scheduler.persistence.SchedulerStateCodec.decodeSnapshot(createDefaultSchedulerStore()!!.load()!!)!!
+        val now = SystemAppClock.nowMillis()
+        val clock = SchedulerReducer.clock
+        val horizon = SchedulerReducer.scheduleHorizonEndMillis
+        val breaks = SchedulerReducer.frozenScreenBreaks
+        SchedulerReducer.clock = object : org.example.project.time.AppClock { override fun nowMillis(): Long = now }
+        SchedulerReducer.scheduleHorizonEndMillis = { it + 28 * 3_600_000L }
+        SchedulerReducer.frozenScreenBreaks = { anchoredRecord(now) }
+        try {
+            fun <T> timed(label: String, block: () -> T): T {
+                val t0 = System.nanoTime()
+                return block().also { println("%-52s %6d ms".format(label, (System.nanoTime() - t0) / 1_000_000)) }
+            }
+            val s = SchedulerReducer.reduce(loaded, org.example.project.scheduler.state.SchedulerIntent.RefreshSchedule(now))
+            println("${s.tasks.size} tasks; the script places ${ScriptOfPlan.placements(s.panels, now).size} stretches up to ${(s.script.untilMillis - now) / 3_600_000.0} h")
+            for (round in 0 until 6) {
+                val text = timed("[$round] the script's text") { org.example.project.scheduler.domain.ScriptInWords.textOf(s, now) }
+                val lines = text.lines()
+                if (round == 0) println("${text.length} characters, ${lines.size} lines")
+                val puts = lines.filter { Regex("""^  put "(?!20s break|5min break|15min break|1h before bed)""").containsMatchIn(it) }
+                val without = puts[puts.size / 2 + round]
+                val taken = timed("[$round] Apply: a task taken off") {
+                    SchedulerReducer.reduce(s, org.example.project.scheduler.state.SchedulerIntent.EditScript(text, text.replace(without, ""), now))
+                }
+                val other = puts.first { it.substringBefore(" on ") != puts[round].substringBefore(" on ") }.substringBefore(" on ")
+                val moved = timed("[$round] Apply: another task in its place") {
+                    SchedulerReducer.reduce(s, org.example.project.scheduler.state.SchedulerIntent.EditScript(text, text.replace(puts[round], other + " on " + puts[round].substringAfter(" on ")), now))
+                }
+                println("    ${taken.editRefusal ?: "taken"}; ${moved.editRefusal ?: "taken"}")
+            }
+        } finally {
+            SchedulerReducer.clock = clock
+            SchedulerReducer.scheduleHorizonEndMillis = horizon
+            SchedulerReducer.frozenScreenBreaks = breaks
+        }
+    }
+
     /** What the instantaneous scheduler's pieces cost on the real account, each alone, warm and cold. */
     @Test
     fun instant_pieces_cost() {

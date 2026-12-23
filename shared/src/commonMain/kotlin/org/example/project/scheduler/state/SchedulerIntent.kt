@@ -1075,6 +1075,40 @@ sealed interface SchedulerIntent {
         val nowMillis: Long,
         /** As [RefreshSchedule.generation]. */
         val generation: Long = 0L,
+        /** The rules moved, and the script in force does not ask for the big scheduler there: what it places is held to them. */
+        val newRules: Boolean = false,
+    ) : SchedulerIntent
+
+    /**
+     * The instantaneous scheduler's script for the calendar windows open past what the script in force places
+     * ([org.example.project.scheduler.domain.ScriptWindows]): [windows] is what it places there; null: none is open past it.
+     */
+    data class PlaceInWindows(val windows: org.example.project.scheduler.domain.ScriptWindows?) : SchedulerIntent
+
+    /**
+     * `docs/scheduler/scheduler_requirements.md`: *"The generated script is changed only when the generator finds a new one
+     * or the user edits it"* — the user edits it: [after] is what they made of [before], the text of the script in force
+     * at [shownAtMillis] ([org.example.project.scheduler.domain.ScriptInWords]). What differs between the two is laid on
+     * the script in force ([org.example.project.scheduler.domain.ScriptEdit]), the rules and the user's own blocks having
+     * the last word; refused, with its reason, where the app does not take it.
+     *
+     * The script is this device's own, so is its edit: nothing is synced, and no History Unit.
+     */
+    data class EditScript(val before: String, val after: String, val shownAtMillis: Long) : SchedulerIntent
+
+    /**
+     * The instructions the user wrote in the script in force ([org.example.project.scheduler.domain.GeneratedScript.users])
+     * whose trigger is met: those the chip has come to by [nowMillis]; or, [actionIn] given, those that answer a "user
+     * action" at [actedAtMillis] in that break; or, [modeChanged], a mode transition's. Each is done once — an answer to
+     * an action, at every one — and what it changes is held to the rules as an edit of the script is ([EditScript]).
+     */
+    data class RunScript(
+        val nowMillis: Long,
+        val actionIn: String? = null,
+        val actedAtMillis: Long = nowMillis,
+        val modeChanged: Boolean = false,
+        /** As [RefreshSchedule.generation]. */
+        val generation: Long = 0L,
     ) : SchedulerIntent
 
     /**
@@ -1088,6 +1122,8 @@ sealed interface SchedulerIntent {
         val reachedMillis: Long,
         /** As [RefreshSchedule.generation]. */
         val generation: Long = 0L,
+        /** The script the run last published: one the user edited since is not its to end. */
+        val published: org.example.project.scheduler.domain.GeneratedScript? = null,
     ) : SchedulerIntent
 
     /**

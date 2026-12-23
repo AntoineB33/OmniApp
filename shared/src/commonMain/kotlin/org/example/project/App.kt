@@ -3806,19 +3806,23 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
         // $t_goal$, but never past the 168h CEILING ([SchedulerDomain.scheduleHorizonEndMillis]). When the
         // scroll reaches past that, compute the plan from the now-line out to the goal for DISPLAY — off the
         // UI thread (Dispatchers.Default) so a distant day "simply takes time to be displayed" instead of
-        // freezing, keyed only on the displayed span so it doesn't rerun every now-tick. The result is never
-        // stored in the state, so scrolling back to a near day just uses the near panels again and this far
-        // fill is dropped ("erased") — no retained multi-week memory. Nearer days need none of this: the
+        // freezing, keyed only on the displayed span so it doesn't rerun every now-tick. It is the instantaneous scheduler's
+        // script for the windows open there, published as part of the script in force ([GeneratedScript.windows]) and read
+        // back from it here: what the calendar draws is what the script says. Scrolling back to a near day drops it, and it is
+        // never persisted — no retained multi-week memory. Nearer days need none of this: the
         // engine already fills exactly to the goal (`engine.setCalendarHorizon` above), so
         // `schedulerState.panels` covers the whole displayed span.
         // the scheduler's steps make the schedule definitive ten minutes
         // at a time, from the line; what the calendar shows past that front is the INSTANT schedule — *"the
         // instantaneous scheduler schedules for the part of the timeline displayed"* (user, 2026-11-11). The front is
         // where the plan's chain of panels from the line ends; it moves when a step publishes, not with the clock.
-        val definitiveFrontMillis = remember(schedulerState.panels) { SchedulerDomain.firstFreeMoment(schedulerState.panels, nowMillis) }
+        val definitiveFrontMillis = remember(schedulerState.panels, schedulerState.script.leftEmpty) { SchedulerDomain.planFrontMillis(schedulerState, nowMillis) }
         val visibleSpanBeyondNearHorizon = visibleSpanEndMillis > definitiveFrontMillis
-        var farWeekPlan by remember { mutableStateOf<List<TaskPanel>?>(null) }
-        var farWeekCalculating by remember { mutableStateOf(false) }
+        val farWeekPlan = schedulerState.script.windows?.panels
+        var farWeekFilling by remember { mutableStateOf(false) }
+        // What was published last: until the state shown holds it, what it holds is the answer to another window or to other rules.
+        var farWeekPublished by remember { mutableStateOf<org.example.project.scheduler.domain.ScriptWindows?>(null) }
+        val farWeekCalculating = visibleSpanBeyondNearHorizon && (farWeekFilling || schedulerState.script.windows !== farWeekPublished)
         // Keyed on the displayed END, not on `goalEndMillis`: beyond the ceiling the two are the same instant,
         // and below it the goal's ten-minute floor rolls with every now-tick.
         // Re-derived when the RULES change (a far week showing the plan of rules the user has since edited is
@@ -3850,13 +3854,14 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
             farSignature, farMode,
         ) {
             if (!visibleSpanBeyondNearHorizon) {
-                farWeekPlan = null
-                farWeekCalculating = false
+                vm.dispatch(SchedulerIntent.PlaceInWindows(null))
+                farWeekPublished = null
+                farWeekFilling = false
                 return@LaunchedEffect
             }
             // The plan already drawn stays drawn until the next one lands: a window emptied while it computes is the
             // obviously wrong schedule the instant schedule exists to prevent.
-            farWeekCalculating = true
+            farWeekFilling = true
             val fill =
                 withContext(Dispatchers.Default) {
                     SchedulerDomain.instantDisplayPlan(
@@ -3875,8 +3880,10 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         },
                     )
                 }
-            farWeekPlan = fill
-            farWeekCalculating = false
+            val windows = org.example.project.scheduler.domain.ScriptWindows(definitiveFrontMillis, fill)
+            vm.dispatch(SchedulerIntent.PlaceInWindows(windows))
+            farWeekPublished = windows
+            farWeekFilling = false
         }
         // The source for the calendar's real task BLOCKS: the near panels as usual, or the async far-week fill
         // (falling back to the near panels while it is still computing, so past/pinned blocks stay visible).
@@ -5087,6 +5094,12 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         onSetDatabaseLimits = { server, device -> vm.dispatch(inMenu(SchedulerIntent.SetDatabaseLimits(server, device))) },
                         onSetMinimumTimeWeight = { vm.dispatch(inMenu(SchedulerIntent.SetMinimumTimeWeight(it))) },
                         onSetUserRules = { vm.dispatch(inMenu(SchedulerIntent.SetUserRules(it))) },
+                        nowMillis = { clock.nowMillis() },
+                        onEditScript = { before, after, shownAt ->
+                            val earlier = vm.state.value.editRefusal
+                            vm.dispatch(SchedulerIntent.EditScript(before, after, shownAt))
+                            vm.state.value.editRefusal.let { it == null || it === earlier }
+                        },
                         onSetSleepSchedule = { vm.dispatch(inMenu(SchedulerIntent.SetSleepSchedule(it, today.toEpochDays().toLong()))) },
                         onSetSoundVolume = { vm.dispatch(inMenu(SchedulerIntent.SetSoundVolume(it))) },
                         claudeLogs = claudeLogs,

@@ -862,6 +862,18 @@ generator run"*; *"the generated script may react by triggering a new run of bot
   once the break has ended. Until 2026-12-22 nothing answered before the break ended, which never came for a user working
   through it: the plan kept its runs under breaks that had moved, and holes where they had been.
 - **A pull that changes no rule keeps the script and its plan** (`SchedulerDomain.withScriptOf`, `PulledChangeTest`).
+- **The user edits it** (2026-12-23, `EditScript`, `ScriptEdit`; the words: `line.md` § *The script in the user's words*):
+  what differs between the text they were shown and the one they apply is done on the script in force by then.
+  - It is refused whole where the rules leave nothing of a line of it (`ScriptEdit.unmet`), through `EditRefusal`.
+  - It stops the run in flight, asked again where the script still asks for one (`onScriptInForce`); a step or a last script
+    of a run begun before it changes nothing (`GeneratedScript.editedSince`).
+  - **What they emptied stays empty** (`leftEmpty`): every fill of the same rules, every repair and extension keeps it, and
+    the front of the plan goes through it (`planFrontMillis`, never `firstFreeMoment`). A new plan forgets it.
+  - **What they wrote for later** (`users`) is carried by every script published after (`GeneratedScript.carrying`: a new way
+    to publish one goes through it), a pull and a restart included, and done by `RunScript`: at its instant
+    (`launchScriptRuns` wakes for it), at an action in its break (`answerActionsInBreaks`), at a mode change.
+- **What a calendar window shows past the plan is the script's** (`GeneratedScript.windows`, `PlaceInWindows`;
+  `display-hot-path.md`): in memory alone, and no instruction a run waits for (`sameInstructions`).
 
 ### When the plan is recomputed
 

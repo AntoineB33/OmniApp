@@ -2114,6 +2114,12 @@ class MenuControlHost(
     val onSetMinimumTimeWeight: (Double) -> Unit,
     /** The user's rules ([MenuControl.UserRules]). */
     val onSetUserRules: (String) -> Unit = {},
+    /**
+     * The generated script ([MenuControl.GeneratedScript]): the app's clock, and the user's edit of its text — the text
+     * they were shown, what they made of it, when it was shown; false: refused.
+     */
+    val nowMillis: () -> Long = { org.example.project.time.SystemAppClock.nowMillis() },
+    val onEditScript: (before: String, after: String, shownAtMillis: Long) -> Boolean = { _, _, _ -> false },
     val onSetSleepSchedule: (org.example.project.scheduler.model.SleepSchedule) -> Unit,
     val onSetSoundVolume: (Double) -> Unit,
     /** User rule 2026-10-18: every sound of the app off on this device, or back on. */
@@ -2211,6 +2217,7 @@ internal fun MenuControlItem(control: MenuControl, title: String?, host: MenuCon
         MenuControl.PlanTimeLimit -> PlanResourcesField(host.state.planResources, host.onSetPlanTimeLimit, label = title ?: control.title)
         MenuControl.MinimumTimeWeight -> MinimumTimeWeightField(host.state.minimumTimeWeight, host.onSetMinimumTimeWeight, label = title ?: control.title)
         MenuControl.UserRules -> UserRulesField(host.state.userRules, host.onSetUserRules, label = title ?: control.title)
+        MenuControl.GeneratedScript -> GeneratedScriptField(host.state, host.nowMillis, host.onEditScript, label = title ?: control.title)
         MenuControl.SleepSchedule ->
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(title ?: control.title, style = MaterialTheme.typography.labelMedium)
@@ -4792,6 +4799,85 @@ private fun UserRulesField(rules: String, onApply: (String) -> Unit, label: Stri
         }
     }
 }
+
+/** The generated script's text as last read ([GeneratedScriptField]): of which state, and when. */
+private class ScriptShown(state: org.example.project.scheduler.state.SchedulerState, val atMillis: Long) {
+    private val script = state.script
+    private val panels = state.panels
+    val text: String = org.example.project.scheduler.domain.ScriptInWords.textOf(state, atMillis)
+
+    fun isOf(state: org.example.project.scheduler.state.SchedulerState) = script == state.script && panels === state.panels
+}
+
+/**
+ * **The generated script in force** (`docs/scheduler/scheduler_requirements.md`: *"The generated script is changed only when
+ * the generator finds a new one or the user edits it"*), in the words of [org.example.project.scheduler.domain.ScriptInWords].
+ * It follows the script and the chip until the user writes in it; what they changed of the text they were shown is then
+ * done on the script in force, by its button. An edit the app refuses is not applied: the row it was made from says why,
+ * and the text stays as typed.
+ */
+@Composable
+private fun GeneratedScriptField(
+    state: org.example.project.scheduler.state.SchedulerState,
+    nowMillis: () -> Long,
+    onApply: (before: String, after: String, shownAtMillis: Long) -> Boolean,
+    label: String,
+) {
+    // Refused, the row it stands in is A (docs/general/window_row.md § user edit errors).
+    val fromRow = LocalChangeFromRow.current
+    var shown by remember { mutableStateOf(ScriptShown(state, nowMillis())) }
+    var draft by remember { mutableStateOf(shown.text) }
+    fun readAgain(of: org.example.project.scheduler.state.SchedulerState) {
+        shown = ScriptShown(of, nowMillis())
+        draft = shown.text
+    }
+    val touched = draft != shown.text
+    if (!touched && !shown.isOf(state)) readAgain(state)
+    // What the chip has gone through is no instruction of it any more.
+    val live by androidx.compose.runtime.rememberUpdatedState(state)
+    LaunchedEffect(touched) {
+        while (!touched) {
+            kotlinx.coroutines.delay(MINUTE_MILLIS - nowMillis().mod(MINUTE_MILLIS))
+            readAgain(live)
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            singleLine = false,
+            minLines = 3,
+            maxLines = GENERATED_SCRIPT_LINES,
+            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+            label = { Text(label) },
+            modifier = Modifier.fillMaxWidth().leaveFocusOnOutsidePress(),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "What you change here is done at once on the calendar, and stays until the scheduler plans again.",
+                style = MaterialTheme.typography.labelSmall,
+                color = CalColors.muted,
+                modifier = Modifier.weight(1f).padding(start = 4.dp),
+            )
+            TextButton(onClick = { readAgain(state) }, enabled = touched) { Text("Discard") }
+            TextButton(
+                onClick = {
+                    var taken = false
+                    val apply = { taken = onApply(shown.text, draft, shown.atMillis) }
+                    if (fromRow == null) apply() else fromRow(apply)
+                    // (the script it now is, as the next composition finds it)
+                    if (taken) draft = shown.text
+                },
+                enabled = touched,
+            ) { Text("Apply") }
+        }
+    }
+}
+
+private const val MINUTE_MILLIS = 60_000L
+
+/** The lines of the generated script shown at once; the rest is scrolled to. */
+private const val GENERATED_SCRIPT_LINES = 20
 
 /**
  * PRD §8: the configuration section's **Display** field — day or week ([CalendarDisplayMode]). The label, then

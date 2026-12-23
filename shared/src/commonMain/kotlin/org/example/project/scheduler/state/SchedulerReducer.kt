@@ -4,8 +4,11 @@ import org.example.project.scheduler.domain.AlarmDomain
 import org.example.project.scheduler.domain.CalendarElements
 import org.example.project.scheduler.domain.CategoryRules
 import org.example.project.scheduler.domain.DynamicPeriods
+import org.example.project.scheduler.domain.EditRefusal
 import org.example.project.scheduler.domain.GeneratedScript
+import org.example.project.scheduler.domain.ScriptEdit
 import org.example.project.scheduler.domain.ScriptOfPlan
+import org.example.project.scheduler.domain.ScriptRefused
 import org.example.project.scheduler.domain.TimerDomain
 import org.example.project.scheduler.domain.ChronoDomain
 import org.example.project.scheduler.domain.TaskPathsDomain
@@ -718,6 +721,10 @@ object SchedulerReducer {
                     )
                 }
             is SchedulerIntent.RepairSchedule -> abandonable(state) { reduceRepairSchedule(state, intent) }
+            is SchedulerIntent.PlaceInWindows ->
+                if (state.script.windows === intent.windows) state else state.copy(script = state.script.copy(windows = intent.windows))
+            is SchedulerIntent.EditScript -> reduceEditScript(state, intent)
+            is SchedulerIntent.RunScript -> abandonable(state) { reduceRunScript(state, intent) }
             is SchedulerIntent.ExtendSchedule ->
                 abandonable(state) {
                     reduceExtendSchedule(
@@ -4109,31 +4116,96 @@ object SchedulerReducer {
         if (!state.automaticSchedule || script.isInitial || script.untilMillis <= now) return state
         val mode = tpMode()
         var rules = SchedulerRunRules.EMPTY
+        val repaired = heldToTheRules(state, now) { rules = it }
+        val signature = if (intent.newRules) SchedulerDomain.schedulingSignature(state) else script.signature
+        if (repaired === state && signature == script.signature) return state
+        val result = repaired.copy(
+            script = repaired.script.copy(by = GeneratedScript.By.Instantaneous, chipMillis = now, mode = mode, signature = signature),
+        )
+        recordRun(SchedulerRunEntry.Kind.Replan, now, mode, script.untilMillis, result, rules)
+        return result
+    }
+
+    /**
+     * What the script in force on [state] places, with [placed] done on it, laid again whole by the instantaneous
+     * scheduler: what may stand as it is does, what the user left empty stays so, and the rest is given again.
+     */
+    private fun heldToTheRules(
+        state: SchedulerState,
+        now: Long,
+        placed: ScriptEdit.Placed = ScriptEdit.Placed(),
+        rulesSink: ((SchedulerRunRules) -> Unit)? = null,
+    ): SchedulerState {
+        val (runs, empty) = ScriptEdit.onPlan(SchedulerDomain.planInForce(state, now), state.script.leftEmpty, placed)
+        // (what an instruction of the user's puts past where the plan ends takes it there)
+        val until = maxOf(state.script.untilMillis, now, placed.put.values.maxOfOrNull { it.last().endEpochMillis } ?: now)
+        val edited =
+            if (empty == state.script.leftEmpty && until == state.script.untilMillis) state
+            else state.copy(script = state.script.copy(leftEmpty = empty, untilMillis = until))
         var idle: List<TaskTimeRange> = emptyList()
         val filled =
             SchedulerDomain.fillSchedule(
-                state,
+                edited,
                 now,
                 frozenBreaks = frozenScreenBreaks(),
-                tpMode = mode,
-                horizonMillis = script.untilMillis,
-                rulesSink = { rules = it },
+                tpMode = tpMode(),
+                horizonMillis = until,
+                rulesSink = rulesSink,
                 idleSink = { idle = it },
                 instant = true,
-                adoptedPlacements = SchedulerDomain.planInForce(state, now),
+                adoptedPlacements = runs,
+                sameRules = true,
             )
-        if (filled == state.panels && idle == state.plannedIdle) return state
         // (the rules repeat as they did: the cycle is theirs, not the breaks')
-        val repaired = state.copy(panels = filled, plannedIdle = idle)
-        val result =
-            repaired.copy(
-                script = ScriptOfPlan.published(
-                    repaired, GeneratedScript.By.Instantaneous, now, mode, script.signature, script.plannedFromMillis, script.untilMillis,
-                    nextRunAtMillis = script.nextRunAtMillis(now, mode) ?: now, runGoesOn = script.runGoesOn,
-                ),
-            )
-        recordRun(SchedulerRunEntry.Kind.Replan, now, mode, script.untilMillis, result, rules)
-        return result
+        return if (edited === state && filled == state.panels && idle == state.plannedIdle) state else edited.copy(panels = filled, plannedIdle = idle)
+    }
+
+    /**
+     * The user edits the generated script ([SchedulerIntent.EditScript]): what they changed is done on what it places, held
+     * to the rules, and the script is theirs from here on. A run of the generator in flight started from the script
+     * before it: the engine stops it, and one the script still asks for goes on from the edited one ([reducePublishPlanStep]).
+     */
+    private fun reduceEditScript(state: SchedulerState, intent: SchedulerIntent.EditScript): SchedulerState {
+        val now = clock.nowMillis()
+        val script = state.script
+        fun refused(why: String) = EditRefusal.refused(state, null, "Script not saved", why)
+        if (!state.automaticSchedule) return refused("the automatic schedule is off: no script is in force")
+        if (script.isInitial) return refused("no rules generator has run yet: the script is only the instruction to run it, as soon as possible")
+        val edited =
+            try {
+                ScriptEdit.of(intent.before, intent.after, state, intent.shownAtMillis, now)
+            } catch (e: ScriptRefused) {
+                return refused(e.message.orEmpty())
+            } ?: return state
+        val laid = if (edited.placed.isEmpty) state else heldToTheRules(state, now, edited.placed)
+        ScriptEdit.unmet(edited.placed, laid.script.leftEmpty, laid.panels, state, now)?.let { return refused(it) }
+        val mine = laid.script.copy(by = GeneratedScript.By.User, chipMillis = now, mode = tpMode(), waiting = edited.waiting, users = edited.users)
+        return laid.copy(script = mine.copy(runGoesOn = mine.runGoesOn && mine.nextRunAtMillis(now, mine.mode)?.let { it <= now } == true))
+    }
+
+    /** The user's own instructions whose trigger is met ([SchedulerIntent.RunScript]), done in their order. */
+    private fun reduceRunScript(state: SchedulerState, intent: SchedulerIntent.RunScript): SchedulerState {
+        val now = intent.nowMillis
+        val script = state.script
+        if (abandoned(intent.generation)) throw PlanAbandoned()
+        if (!state.automaticSchedule || script.isInitial) return state
+        val due = script.usersDue(now, intent.actionIn, intent.modeChanged)
+        if (due.isEmpty()) return state
+        // Where the chip was when each trigger was met: a program that slept, or was closed, does it late and not elsewhere.
+        val placed =
+            ScriptEdit.done(due, script.originMillis, SchedulerDomain.planInForce(state, now), state, now) {
+                script.metAtMillis(it) ?: if (intent.actionIn != null) intent.actedAtMillis else now
+            }
+        val laid = if (placed.isEmpty && intent.actionIn == null) state else heldToTheRules(state, now, placed)
+        // Done once — but what answers a user action, at each — and the generator run where it asks for it.
+        val asks = intent.actionIn == null && due.any(script::asksForRun)
+        val left = if (intent.actionIn != null) script.users else script.users.filterNot { it in due }
+        return laid.copy(
+            script = laid.script.copy(
+                users = left,
+                waiting = if (asks) listOf(ScriptOfPlan.askingAt(now, script.originMillis)) + laid.script.waiting else laid.script.waiting,
+            ),
+        )
     }
 
     /**
@@ -4145,6 +4217,7 @@ object SchedulerReducer {
         val now = intent.nowMillis
         val until = maxOf(intent.reachedMillis, now)
         val script = state.script
+        if (intent.published?.let(script::editedSince) == true) return state
         return state.copy(
             script = ScriptOfPlan.published(
                 state, GeneratedScript.By.Big, now, tpMode(),
@@ -4198,7 +4271,7 @@ object SchedulerReducer {
                 // A plan this device already holds for these rules is definitive as far as it is materialized: the
                 // rules taken in are laid past it, never over it.
                 keepExistingUntilMillis =
-                    if (intent.keepHead) SchedulerDomain.firstFreeMoment(advanced.panels, nowMillis) else null,
+                    if (intent.keepHead) SchedulerDomain.planFrontMillis(advanced, nowMillis) else null,
                 rulesSink = { rules = it },
                 cycleSink = { cycle = it },
                 idleSink = { idle = it },
@@ -4454,7 +4527,7 @@ object SchedulerReducer {
         if (abandoned(generation)) throw PlanAbandoned()
         val advanced = commitRecordChanges(state, advanceSchedule(state, nowMillis))
         if (!advanced.automaticSchedule) return advanced
-        val materializedUntil = SchedulerDomain.firstFreeMoment(advanced.panels, nowMillis)
+        val materializedUntil = SchedulerDomain.planFrontMillis(advanced, nowMillis)
         val horizon = cappedHorizon(nowMillis, horizonCapMillis)
         val mode = line?.tpMode ?: tpMode()
         var rules = SchedulerRunRules.EMPTY
@@ -4513,6 +4586,7 @@ object SchedulerReducer {
         // The script the step goes on from is no longer in force (a pull of other rules replaced the line): the step
         // extends a plan that is not there.
         if (state.script.isInitial && !intent.before.script.isInitial) return state
+        if (state.script.editedSince(intent.before.script)) return state
         val now = intent.nowMillis
         val before = intent.before.panels.filter(SchedulerDomain::isRegeneratedPanel).toHashSet()
         val after = intent.after.panels.filter(SchedulerDomain::isRegeneratedPanel).toHashSet()
@@ -4554,7 +4628,8 @@ object SchedulerReducer {
             panels = (kept + laid).sortedBy { order[it.id] ?: Int.MAX_VALUE },
             scheduleCycle = intent.after.scheduleCycle,
             plannedIdle = intent.after.plannedIdle,
-            script = intent.after.script,
+            // (the user's own instructions as they are now: one done since the snapshot is done)
+            script = intent.after.script.carrying(state.script, now),
         )
     }
 

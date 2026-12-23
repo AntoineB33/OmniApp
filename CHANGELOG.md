@@ -8,6 +8,24 @@ Newest first within each section.
 
 ---
 
+### The user reads and edits the generated script; a far calendar window is the script's — 2026-12-23
+
+The rest of the entry below: *"The generated script is changed only when the generator finds a new one or the user edits it"*,
+and *"[it] publishes a generated script so that $i_r$"* (every open calendar window) *"has a scheduler"*.
+- **"Generated script"**: a control the left-side menu can hold, an app setting, an action of the calendar. Its field says the
+  script in force with the tasks' names and the device's clock, and follows it; written in, "Apply" does what was changed
+  at once on the calendar. What it reads: `docs/user-rules.md` § *The generated script*.
+- What the user puts, takes off or empties stays until the scheduler plans again; what they write for later stays in every
+  script until it is done. An edit the rules leave nothing of is refused: the row above turns red and says why, the
+  text stays as typed.
+- What a calendar window shows past the plan is part of the script (`GeneratedScript.windows`), in memory alone.
+- A run ending right after such an edit signed the script as its own: no longer.
+- Persisted shape: `users`, `leftEmpty` and `reach` in the stored script (absent: none, none, up to where it places).
+
+Measured on a copy of account 3 (336 tasks): the text 52 ms the first time, then 5 ms; "Apply" 161 ms, then 20–55 ms.
+`EditedScriptTest`, `EditedScriptInTheEngineTest`, `GeneratedScriptFieldTest`. No deploy of Supabase; the client apps need a
+rebuild.
+
 ### The generated script is what the app holds, and what makes the schedulers run — 2026-12-22
 
 **The user:** *"Make sure the docs I wrote are satisfied. What is the form of the generated script in the actual code?"* It had

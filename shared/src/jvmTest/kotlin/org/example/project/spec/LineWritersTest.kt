@@ -26,6 +26,8 @@ class LineWritersTest {
             // A run's last script, and what the script in force placed laid again around the breaks an action moved.
             "EndPlanRun" to SCRIPT,
             "RepairSchedule" to SCRIPT,
+            // The instructions the user wrote in the script, done when their trigger is met.
+            "RunScript" to SCRIPT,
             "PlanLine" to SCRIPT,
             // The chip moving through the script banks what it lived (R3); it writes nothing the script did not.
             "AdvanceSchedule" to SCRIPT,

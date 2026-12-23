@@ -87,8 +87,9 @@ object ScriptOfPlan {
 
     private val RERUN = listOf(RerunAction())
 
-    /** `if the chip is at or after [atMillis], then run the generator again.` */
-    fun askingAt(atMillis: Long, originMillis: Long): Event = Event(ChipIn(position(atMillis, originMillis), Pos.INF), RERUN)
+    /** `if the chip is at or after [atMillis], then run the generator again.` — on a whole second, as every text of it says it. */
+    fun askingAt(atMillis: Long, originMillis: Long): Event =
+        Event(ChipIn(position(atMillis.floorDiv(1000L) * 1000L, originMillis), Pos.INF), RERUN)
 
     /** What every script of the app waits for, besides the chip's position ([askingAt]). */
     fun standing(state: SchedulerState): List<Event> {
@@ -121,7 +122,7 @@ object ScriptOfPlan {
             by = by, chipMillis = nowMillis, mode = mode, signature = signature, plannedFromMillis = plannedFromMillis,
             untilMillis = untilMillis, originMillis = origin, waiting = listOf(askingAt(nextRunAtMillis, origin)) + standing(state),
             runGoesOn = runGoesOn,
-        )
+        ).carrying(state.script, nowMillis)
     }
 
     // ----- the whole script ------------------------------------------------------------------------
@@ -147,9 +148,20 @@ object ScriptOfPlan {
         }.sortedWith(compareBy({ it.startMillis }, { it.kind }))
     }
 
+    /** What the script in force on [state] places in the calendar windows open past where its plan ends ([ScriptWindows]), as [placements]. */
+    fun windowPlacements(state: SchedulerState, nowMillis: Long): List<Placement> {
+        val windows = state.script.windows ?: return emptyList()
+        val from = maxOf(windows.fromMillis, SchedulerDomain.planFrontMillis(state, nowMillis))
+        // (a break or a "1h before bed" the plan holds already, going on past its end, is in the plan)
+        return placements(windows.panels, from).filter { isTaskKind(it.kind) || it.startMillis > from || state.panels.none { p -> kindOf(p) == it.kind && p.startEpochMillis < from && p.endEpochMillis >= it.endMillis } }
+    }
+
+    private fun isTaskKind(kind: String) = kind.startsWith(TASK_PREFIX)
+
     /**
-     * **The script in force on [state], written out at [nowMillis]**: what it has placed ahead of the chip, then what it
-     * waits for. An instruction the chip has gone through is not in it any more: what it placed there is the past's.
+     * **The script in force on [state], written out at [nowMillis]**: what it has placed ahead of the chip — in the calendar
+     * windows open past its plan too — then what it waits for. An instruction the chip has gone through is not in it any
+     * more: what it placed there is the past's.
      */
     fun scriptOf(state: SchedulerState, nowMillis: Long): Script {
         val script = state.script
@@ -158,7 +170,7 @@ object ScriptOfPlan {
         fun span(a: Long, b: Long) = Region.of(IntervalSet.of(Interval.of(pos(a), pos(b), false, true)))
         val chip = pos(nowMillis)
         val events = ArrayList<Event>()
-        val placed = placements(state.panels, nowMillis)
+        val placed = placements(state.panels, nowMillis) + windowPlacements(state, nowMillis)
         if (!script.isInitial) {
             // First what an earlier script placed there of what this one plans, the user's own left as they are.
             val users = state.panels.filter { SchedulerDomain.isUsersEdit(it) && it.endEpochMillis > nowMillis }
@@ -174,7 +186,7 @@ object ScriptOfPlan {
         for (p in placed) {
             events += Event(ChipIn(chip, Pos.INF), listOf(EditAction(listOf(Op.put(p.kind, span(p.startMillis, p.endMillis), p.percent)))))
         }
-        return Script.of(events + script.waiting)
+        return Script.of(events + script.waiting + script.users)
     }
 
     /** The first line of a script's text, which the parser skips with those after it, down to the first empty one. */

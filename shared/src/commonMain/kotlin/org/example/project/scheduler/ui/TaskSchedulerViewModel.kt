@@ -442,6 +442,15 @@ class TaskSchedulerViewModel(
      * upstream (docs/invariants/scheduler.md: *time passing must never re-plan*), not something to fix here.
      */
     fun dispatch(intent: SchedulerIntent) {
+        // What the calendar windows show was laid for the state shown: it joins the script there, at once.
+        if (intent is SchedulerIntent.PlaceInWindows) {
+            var held = false
+            _held.update { h ->
+                held = h != null
+                h?.let { HeldDisplay(SchedulerReducer.reduce(it.state, intent), it.frozenBreaks) }
+            }
+            if (held) return
+        }
         // R114: while a calculation is held behind the display ([holdDisplay]), an intent waits for it, and is reduced
         // when it ends as if it had been at once (each intent carries its own instant).
         var queued = false
@@ -483,6 +492,8 @@ class TaskSchedulerViewModel(
             if (!_queued.compareAndSet(q, emptyList())) continue
             q.forEach(::dispatchNow)
         }
+        // (until the windows past the plan are laid again for the state now shown: never drawn empty meanwhile)
+        _held.value?.state?.script?.windows?.takeIf { _state.value.script.windows == null }?.let { dispatchNow(SchedulerIntent.PlaceInWindows(it)) }
         _held.value = null
     }
 
@@ -505,7 +516,8 @@ class TaskSchedulerViewModel(
             if (_state.compareAndSet(current, next)) break
             Perf.count("reduce.contended")
         }
-        scheduleSave(syncable = intent.syncsToServer())
+        // (what the script places in the calendar windows open now is this session's: there is nothing of it to save)
+        if (intent !is SchedulerIntent.PlaceInWindows) scheduleSave(syncable = intent.syncsToServer())
     }
 
     /**
@@ -543,6 +555,9 @@ class TaskSchedulerViewModel(
             // What the script placed laid again around breaks an action moved, and the last script of a run: derived too.
             is SchedulerIntent.RepairSchedule,
             is SchedulerIntent.EndPlanRun,
+            // The script is this device's own, and so are the user's edits of it and what its instructions do.
+            is SchedulerIntent.EditScript,
+            is SchedulerIntent.RunScript,
             // Another device's answer to the same rules — derived panels, exactly like a local re-plan.
             is SchedulerIntent.AdoptScheduleRules,
             // Another device's History Units, taken in: they arrived from the server, and never go back to it as an edit.

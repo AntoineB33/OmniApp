@@ -84,7 +84,8 @@ class InstantSchedule(val model: ScoreModel) {
      * they are wherever they are still legal (the task permitted there, no other task's pre-placed block entered: what
      * [ScoreModel.runLimit] stops at), and only what is left — a stretch a run may no longer hold, a gap where a task may
      * run — given by the [ruled] policy, as far as where [previous] holds again. With nothing to repair, it is [ruled]
-     * from [start] to [untilU].
+     * from [start] to [untilU]. A run of [previous] to nobody ([ScoreModel.IDLE]) is a stretch the user left empty in the
+     * script ([GeneratedScript.leftEmpty]): it stays empty ([ScoreModel.emptyLimit]).
      *
      * Cheap by construction: no past replayed (the caller hands a cursor at the repair's start, every lag at zero) and
      * nothing scored — the offsets [plan] tries, each settled and scored per part, and the replay of every task's past
@@ -104,7 +105,7 @@ class InstantSchedule(val model: ScoreModel) {
         // of [previous] it does not allow is no run here, and [ruled] decides it.
         var decided = false
         val out = ArrayList<ScheduleOptimizer.Run>()
-        val sorted = previous.filter { it.task >= 0 && it.toU > cursor.u + ScoreModel.EPS }.sortedBy { it.fromU }
+        val sorted = previous.filter { it.toU > cursor.u + ScoreModel.EPS }.sortedBy { it.fromU }
         var idx = 0
         var guard = 0
         while (cursor.u < untilU - ScoreModel.EPS && guard++ < MAX_DECISIONS) {
@@ -112,10 +113,11 @@ class InstantSchedule(val model: ScoreModel) {
             while (idx < sorted.size && sorted[idx].toU <= u + ScoreModel.EPS) idx++
             val r = sorted.getOrNull(idx)
             if (model.fixedAt(u) >= 0) decided = true
-            if (r != null && r.fromU <= u + ScoreModel.EPS && model.fixedAt(u) < 0 && model.permitted(r.task, u) &&
-                (decided || r.task in ScheduleOptimizer.firstOptions(model.choicesAt(u), forcedFirst, refusedFirst, among))
+            val empty = r != null && r.task == ScoreModel.IDLE
+            if (r != null && r.fromU <= u + ScoreModel.EPS && model.fixedAt(u) < 0 && (empty || model.permitted(r.task, u) &&
+                    (decided || r.task in ScheduleOptimizer.firstOptions(model.choicesAt(u), forcedFirst, refusedFirst, among)))
             ) {
-                val e = minOf(r.toU, untilU, model.runLimit(r.task, cursor))
+                val e = minOf(r.toU, untilU, if (empty) model.emptyLimit(cursor) else model.runLimit(r.task, cursor))
                 if (e > u + ScoreModel.EPS) {
                     model.serve(cursor, r.task, e)
                     out += ScheduleOptimizer.Run(r.task, u, e, r.alternative)

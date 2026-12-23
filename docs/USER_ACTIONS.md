@@ -101,6 +101,7 @@ Open **Calendar**. The planner has already filled the week; nothing is pressed.
 | Delete a block or period | Its editor → **Delete** | |
 | Do this task now | Tree cell right-click → **start this task now**; anywhere: `Ctrl+Shift+Alt+T` picker | A client email just arrived |
 | Not this task now | **Switch task** / `Ctrl+Shift+Alt+Z` (costs the task nothing) | Too tired for Spanish |
+| Read the plan, or change a part of it, as text | Calendar element → **Generated script** (or add it to the menu): change a line, **Apply** | "Not *Read* at 14:00 today": take the stretch out of its line |
 | Freeze the plan | **Auto schedule** off | While restructuring the tree |
 | Jump from a block to its task | Panel menu → **go to task tree** | |
 
