@@ -132,32 +132,19 @@ class DefaultRulesOnDefaultAccountTest {
     fun a_users_block_across_the_15min_due() = checkWithUserBlock(9 * 3_600_000L, 10 * 3_600_000L + 50 * 60_000, 11 * 3_600_000L + 40 * 60_000)
 
     /**
-     * A block the user placed from 21:15 into the night (22:00) moves the 5min break due at 21:17 and the 15min break due
-     * at 22:17 to its end, 23:15 (R42). The 15min one places nothing there (its window holds the night's start), so the
-     * 5min one is not cancelled by it: it starts at 23:15 (`let u = first x ≥ l(Locked, t) for "5min break" from x`).
-     * Judged on the breaks alone: that the night does not give way to the block is R96's, open
-     * (`docs/scheduler_compliance.md`, D12–D38).
+     * A block the user placed across bedtime (21:15–23:15, the night from 22:30): the night gives way to it (R96) and
+     * starts at its end, with no hour before bed inside it. The 5min and 15min breaks due inside the block could be at its
+     * end at the earliest: the night there is the no "exhausting the eyes" stretch of 15 minutes both ask for.
      */
     @Test
-    /**
-     * A block the user placed across bedtime (21:15–23:15, the night from 22:30): the night gives way to it (R96) and
-     * starts at its end, with no hour before bed inside it; the 15min break due inside the block is moved to its end,
-     * and the 5min one moved there gives way to it (C13).
-     */
     fun a_users_block_across_bedtime_has_the_night_start_at_its_end() = blockInTheNight(21 * 60 + 15, 23 * 60 + 15) { line, blockEnd ->
-        assertTrue(line.breaks15.any { it.start == blockEnd }, "no 15min break at the block's end")
-        assertTrue(line.breaks5.none { it.start == blockEnd }, "a 5min break beside the 15min one at the block's end (C13)")
+        assertTrue((line.breaks5 + line.breaks15).none { it.start >= blockEnd && it.start < blockEnd + 3_600_000L }, "a break in the night that starts at the block's end")
     }
 
-    /**
-     * A block the user placed two hours into the night's sleep (02:07:05–04:07:05): the
-     * night gives way and resumes at its end. The 5min break due an hour after the night's first part is moved to the
-     * block's end; the 15min break due two hours after it is not placed, the night resuming in its window (`(p, p + 2h]`).
-     */
+    /** A block the user placed two hours into the night's sleep (02:07:05–04:07:05): the night gives way and resumes at its end, which is the rest due by then. */
     @Test
-    fun a_users_block_inside_the_night_has_the_5min_break_at_its_end() = blockInTheNight(24 * 60 + 2 * 60 + 7, 24 * 60 + 4 * 60 + 7, 5) { line, blockEnd ->
-        assertTrue(line.breaks5.any { it.start == blockEnd }, "no 5min break at the block's end, ${DrawnLine.clock(blockEnd)}")
-        assertTrue(line.breaks15.none { it.start == blockEnd }, "a 15min break at the block's end, whose window holds the night's resuming")
+    fun a_users_block_inside_the_night_has_the_night_go_on_at_its_end() = blockInTheNight(24 * 60 + 2 * 60 + 7, 24 * 60 + 4 * 60 + 7, 5) { line, blockEnd ->
+        assertTrue((line.breaks5 + line.breaks15).none { it.start >= blockEnd && it.start < blockEnd + 3_600_000L }, "a break in the night that goes on at the block's end")
     }
 
     /**
@@ -231,7 +218,8 @@ class DefaultRulesOnDefaultAccountTest {
      * The record ends where the app was closed; ahead of a later chip the machine places its breaks from there, through
      * the stretch nothing banked. Judged on that record the next 20s break looks owed since its due, and the one drawn
      * after it has no anchor the record shows. The app never draws that: it walks the line there first
-     * (`catchUpAfterNotRunning`), banking the breaks of the stretch — and draws the same future.
+     * (`catchUpAfterNotRunning`), in mode "rest": no break falls due there, and after 50 minutes of it the 5min and the 15min
+     * ones are counted from the launch.
      */
     @Test
     fun an_app_closed_for_a_while_is_judged_after_the_walk_to_the_chip() {
@@ -259,6 +247,8 @@ class DefaultRulesOnDefaultAccountTest {
         println("default account closed at ${DrawnLine.clock(closed)} UTC, judged at ${DrawnLine.clock(now)}:\n" + line.report(violations))
         violations.firstOrNull()?.let { println("  around the first one:\n" + line.dump(it.at - 90 * 60_000, it.at + 30 * 60_000)) }
         assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default_scheduler_rules.md (printed above)")
-        assertEquals(unwalked.line.breaks.filter { it.span.start > now }, line.line.breaks.filter { it.span.start > now }, "the walk changes the past only, not what is drawn ahead")
+        fun first(l: List<EyesRulesOracle.Span>) = (l.minOf { it.start } - now) / 60_000L
+        assertEquals(listOf(0L, 60L, 120L), listOf(first(line.breaks20), first(line.breaks5), first(line.breaks15)), "minutes after the launch")
+        assertEquals(emptyList(), walkedRecord.breaks.filter { it.startMillis > closed }, "none in the stretch it was closed")
     }
 }

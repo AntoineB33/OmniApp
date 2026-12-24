@@ -66,12 +66,12 @@ class DeviceDataTest {
     private fun payload(state: SchedulerState) = SchedulerStateCodec.syncFingerprint(state).statePayload
 
     /** Everything a user makes, its ids the ones the account's own hold too: both start from the same counters. */
-    private fun filled(name: String): SchedulerState {
+    private fun filled(name: String, blockAt: Long = if (name == "guest") t0 + 7_200_000L else t0): SchedulerState {
         var s = fresh().act(SchedulerIntent.CreateTask("$name task"), SchedulerIntent.CreateCategory("$name category"))
         val task = s.idOf("$name task")
         s = s.act(
             SchedulerIntent.AttachTaskCategory(task, s.categories.first { it.title == "$name category" }.id),
-            SchedulerIntent.AddTaskPanel(task, "$name task", t0, t0 + 3_600_000L, PanelPins(existence = true, position = true)),
+            SchedulerIntent.AddTaskPanel(task, "$name task", blockAt, blockAt + 3_600_000L, PanelPins(existence = true, position = true)),
         )
         return s.copy(
             alarms = listOf(AlarmEntry(id = "alarm-1", label = "$name alarm", timeOfDayMinutes = 450)),
@@ -124,6 +124,24 @@ class DeviceDataTest {
         assertEquals(setOf("task/root", "list/root"), moved.map { it.id }.toSet())
 
         assertEquals(payload(both), payload(DeviceData.into(both, payload(guest), "guest-1", fresh())), "added twice, there once")
+    }
+
+    /** `scheduler_requirements.md`: *"Where edits contradict each other … the newer one wins"* — and the older one is there under it. */
+    @Test
+    fun a_block_of_each_at_one_place_leaves_the_newer_on_the_line() {
+        var at = t0 - 86_400_000L
+        SchedulerReducer.clock = object : org.example.project.time.AppClock { override fun nowMillis() = at }
+        try {
+            for ((older, newer) in listOf("account" to "guest", "guest" to "account")) {
+                val sides = HashMap<String, SchedulerState>()
+                for (side in listOf(older, newer)) { at += 60_000L; sides[side] = filled(side, blockAt = t0) }
+                val both = DeviceData.into(sides.getValue("account"), payload(sides.getValue("guest")), "guest-1", fresh())
+                assertEquals(listOf("$newer task"), both.panels.filter { !it.auto && it.title.endsWith(" task") }.map { it.title })
+                assertEquals(listOf("$older task"), both.hiddenPanels.map { it.panel.title })
+            }
+        } finally {
+            SchedulerReducer.clock = org.example.project.time.SystemAppClock
+        }
     }
 
     // ----- the whole way, against the server ------------------------------------------------------------------------

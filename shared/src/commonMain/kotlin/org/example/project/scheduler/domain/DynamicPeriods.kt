@@ -45,15 +45,19 @@ object DynamicPeriods {
     private val DEFAULT_TASK_RESILIENCE: Map<String, Double> = mapOf(PeriodKinds.NO_SCREEN to 0.0)
 
     /**
-     * The devices' modes. **No default rule reads one** (`default_scheduler_rules.md`, 2026-12-12): a device locked or
-     * unlocked places, holds and removes no break. They are shown, they decide whether a break is announced
-     * ([breaksAreNotifiedAt]), and the user's own mode rules may read them ([UserRules]).
+     * The devices' modes. The default rules read one (`default_scheduler_rules_english.md`, 2026-12-23): mode "rest". They are
+     * shown, they decide whether a break is announced ([breaksAreNotifiedAt]), and the user's own mode rules may read them
+     * ([UserRules]).
      *
      * Mode 1: a device of the account is unlocked.
      */
     const val MODE_AT_SCREEN: Int = 1
 
-    /** Mode 2: every device of the account is locked. */
+    /**
+     * Mode 2, **the user's mode "rest"**: no device of the account is unlocked, or the app was asleep and the line is catching
+     * up. No "exhausting the eyes" there, and *"the chip is excluded"* from the three breaks: none falls due, only what a break
+     * cut short is owed begins ([BreakMachine]).
+     */
     const val MODE_AWAY: Int = 2
 
     /** Mode 3: the line is in a screen break while a device is unlocked ([BreakMachine.effectiveMode]). */
@@ -77,7 +81,7 @@ object DynamicPeriods {
     fun modeLabel(mode: Int): String =
         when (mode) {
             MODE_AT_SCREEN -> "at a screen"
-            MODE_AWAY -> "away, no break taken"
+            MODE_AWAY -> "rest: no device unlocked, or the app asleep"
             MODE_ON_BREAK -> "on a break"
             else -> "unknown"
         }
@@ -194,6 +198,15 @@ data class RestrictivePeriod(
      * (`PeriodKindConfig.closeRegions`).
      */
     val manual: Boolean = false,
+    /**
+     * Where no device of the account was unlocked, or the app was asleep: nobody knew of it before the line was there, so it
+     * pulls no break back into it, and the break machine carries it itself ([BreakMachine.State.rests]).
+     */
+    val locked: Boolean = false,
+    /** Of a [PeriodKinds.ONLY_TASKS] period: the tasks one of which must be there. Null for every other. */
+    val only: OnlyTasks? = null,
+    /** Of a [PeriodKinds.NO_TASKS] period: the tasks that may not be there. Empty for every other. */
+    val without: Set<org.example.project.scheduler.model.TaskId> = emptySet(),
 ) {
     val durationMillis: Long get() = endMillis - startMillis
 

@@ -56,21 +56,25 @@ class ElementChildSelectionTest {
         s.pressModifiers.shift = true
         s.click(listOf(chain, answer), answer)
         assertEquals(setOf(chain, answer), s.selected)
-        s.add(replacing = false)
+        s.addFrom(answer, replacing = false)
         assertEquals(listOf(listOf("ClaudeReasoning/r", "ClaudeAnswer/a") to false), added)
     }
 
+    /** docs/general/window_row.md § *Row selection*: a right-click selects nothing — its menu acts on the selected rows where it lands on one, else on its row. */
     @Test
-    fun aRightClickKeepsTheSelectionItLandsInAndAPressElsewhereLeavesNone() {
-        val (s, _) = selection()
+    fun theMenuOfARowActsOnTheSelectionItIsInElseOnThatRowAlone() {
+        val (s, added) = selection()
         s.click(listOf(chain, answer), chain)
         s.pressModifiers.ctrl = true
         s.click(listOf(chain, answer), answer)
         s.pressModifiers.ctrl = false
-        s.secondaryClick(chain)
-        assertEquals(setOf(chain, answer), s.selected)
-        s.secondaryClick(other)
-        assertEquals(setOf(other), s.selected)
+        s.addFrom(chain, replacing = false)
+        s.addFrom(other, replacing = true)
+        assertEquals(listOf(listOf("ClaudeReasoning/r", "ClaudeAnswer/a") to false, listOf("Timer/u") to true), added)
+        assertEquals(setOf(chain, answer), s.selected, "still the rows the clicks selected")
+        // A click on the arrow of one of them leaves it the only one.
+        s.leaveAlone(answer, "ClaudeAnswer/a")
+        assertEquals(setOf(answer), s.selected)
         s.clear()
         assertTrue(s.selected.isEmpty())
         assertEquals(null, s.main)
@@ -127,7 +131,7 @@ class ElementChildSelectionTest {
         selection.selectRow(blank)
         assertEquals(setOf("result/Task/a/blank"), selection.selected)
         assertEquals("result/Task/a/blank", selection.main)
-        selection.add(replacing = false)
+        selection.addFrom("result/Task/a/blank", replacing = false)
         assertEquals(emptyList(), added)
     }
 }

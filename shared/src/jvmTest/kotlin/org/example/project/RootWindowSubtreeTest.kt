@@ -111,7 +111,7 @@ class RootWindowSubtreeTest {
             settle()
             onEdt { scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, at) }
             repeat(4) { settle() }
-            assertEquals(tree, live.searchSelection.main, "the click selected the cell")
+            assertEquals(tree, live.cellsOfTheSection.main, "the click selected the cell")
             assertTrue(texts(treeTitle).size >= 2, "its task stays in the added elements: ${texts(treeTitle).size}")
         } finally {
             onEdt { scene.close() }
@@ -175,11 +175,11 @@ class RootWindowSubtreeTest {
                 Thread.sleep(30)
             }
             var steps = 0
-            while (live.searchSelection.main == null && steps < 4) {
+            while (live.cellsOfTheSection.main == null && steps < 4) {
                 key(Key.DirectionDown)
                 steps++
             }
-            assertEquals(tree, live.searchSelection.main, "↓ on the root's row selects its first child, the tree")
+            assertEquals(tree, live.cellsOfTheSection.main, "↓ on the root's row selects its first child, the tree")
             // Anomaly 2026-11-19: *"I select a task element, but nothing happens in the action section and 'added elements'
             // list section"* — the cell selected is a selected row: its task is in the added elements while it is.
             val treeTitle = live.tasks.getValue(treeTask).title
@@ -198,9 +198,9 @@ class RootWindowSubtreeTest {
             assertTrue(still >= 2, "still in the added elements frames later: $still")
             // On along the root's children, and back, as in the tree.
             key(Key.DirectionDown)
-            assertTrue(live.searchSelection.main != tree, "↓ walks on along the root's children")
+            assertTrue(live.cellsOfTheSection.main != tree, "↓ walks on along the root's children")
             key(Key.DirectionUp)
-            assertEquals(tree, live.searchSelection.main, "↑ walks back")
+            assertEquals(tree, live.cellsOfTheSection.main, "↑ walks back")
 
         } finally {
             onEdt { scene.close() }
@@ -217,12 +217,12 @@ class RootWindowSubtreeTest {
         val tree = s.lists[list]!!.cellIds.first()
         fun inRoot(state: SchedulerState, intent: SchedulerIntent) = SchedulerReducer.reduce(state, SchedulerIntent.InSearchSubtree(intent, list, readOnly = false))
         val selected = inRoot(s, SchedulerIntent.RevealCell(tree))
-        assertEquals(tree, selected.searchSelection.main)
+        assertEquals(tree, selected.cellsOfTheSection.main)
         assertTrue(tree in inRoot(selected, SchedulerIntent.ToggleExpand(tree)).searchExpanded[""].orEmpty(), "its children open")
         assertEquals(s.lists[list]!!.parentCellId, selected.lists[list]!!.parentCellId, "the root cell's link is put back")
         // Read-only (a task cut from the tree), a look still selects: held against the projection.
         val looked = SchedulerReducer.reduce(s, SchedulerIntent.InSearchSubtree(SchedulerIntent.RevealCell(tree), list, readOnly = true))
-        assertEquals(tree, looked.searchSelection.main)
+        assertEquals(tree, looked.cellsOfTheSection.main)
     }
 
     /**

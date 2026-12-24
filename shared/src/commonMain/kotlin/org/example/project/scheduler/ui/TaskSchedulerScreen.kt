@@ -712,15 +712,29 @@ internal fun CellListSection(
                         // User 2026-11-28: the tree's own edits, named. Not the root row's: it is no task to rename or delete.
                         onRename = if (isRootRow) null else ({ onIntent(SchedulerIntent.BeginEdit(cellId, mode = CellEditMode.Rename)) }),
                         onAddSubTask = { onIntent(SchedulerIntent.AddSubTask(cellId)) },
-                        // The right-click selected the row (or kept the selection it is in): Delete's own intent.
-                        onDelete = if (isRootRow) null else ({ onIntent(SchedulerIntent.EmptySelectedCells) }),
+                        // Delete's own intent where the row is one of the selected ones, else this row alone: its right-click selected nothing.
+                        onDelete = if (isRootRow) null else ({
+                            val inSelection = SchedulerDomain.isInActiveSelection(currentState.selection, cellId)
+                            onIntent(if (inSelection) SchedulerIntent.EmptySelectedCells else SchedulerIntent.EmptyCells(setOf(cellId)))
+                        }),
                     )
                 }
             }
 
         // docs/general/window_row.md § user edit errors: this row red while it is P of a refused change ([org.example.project.ui.EditRefusals]).
         val refusalProblem = if (pinned) null else org.example.project.ui.LocalRefusalSurface.current?.let { org.example.project.ui.LocalEditRefusals.current?.problemOf(cellId.value, it) }
-        org.example.project.ui.TaskTreeRow(depth, cellTaskId?.let(org.example.project.scheduler.domain.SearchDomain::taskKey) ?: cellId.value) {
+        val clickCell = { clicked: CellId, ctrl: Boolean, shift: Boolean, forceClearMulti: Boolean ->
+            if (selectable || isRootRow) onIntent(
+                SchedulerIntent.ClickCell(
+                    cellId = clicked, ctrl = ctrl, shift = shift, visibleOrder = currentVisibleOrder, renderVia = renderVia, forceClearMulti = forceClearMulti,
+                ),
+            )
+        }
+        org.example.project.ui.TaskTreeRow(
+            depth, cellTaskId?.let(org.example.project.scheduler.domain.SearchDomain::taskKey) ?: cellId.value,
+            selected = isMainSelection || isInSelectionRange || isEditing,
+            alone = { if (SchedulerDomain.activeSelectionCells(currentState.selection).size > 1) clickCell(cellId, false, false, true) },
+        ) {
         org.example.project.ui.ProblemFrame(refusalProblem) {
         TaskRow(
             depth = depth,
@@ -770,31 +784,10 @@ internal fun CellListSection(
             onActivateMinTime = {
                 // Select this cell so the input persists (PRD §10: it reverts when another cell is
                 // selected) and typing is routed to the field instead of entering Edit Mode.
-                onIntent(
-                    SchedulerIntent.ClickCell(
-                        cellId = cellId,
-                        ctrl = false,
-                        shift = false,
-                        visibleOrder = currentVisibleOrder,
-                        renderVia = renderVia,
-                        forceClearMulti = true,
-                    ),
-                )
+                clickCell(cellId, false, false, true)
                 onToggleMinTimeEdit(cellId)
             },
-            onClick = { clicked, ctrl, shift, forceClearMulti ->
-                if (!selectable && !isRootRow) return@TaskRow
-                onIntent(
-                    SchedulerIntent.ClickCell(
-                        cellId = clicked,
-                        ctrl = ctrl,
-                        shift = shift,
-                        visibleOrder = currentVisibleOrder,
-                        renderVia = renderVia,
-                        forceClearMulti = forceClearMulti,
-                    ),
-                )
-            },
+            onClick = clickCell,
             onDragSelect = { anchor, hover ->
                 onIntent(
                     SchedulerIntent.DragSelectCells(
@@ -2657,6 +2650,8 @@ internal fun TaskRow(
     displayTitle: String,
     isMainSelection: Boolean,
     isInSelectionRange: Boolean,
+    /** A menu of the row's that is not drawn here (its path's) is open: the row keeps the look of one under the pointer. */
+    menuOpen: Boolean = false,
     selectable: Boolean,
     isEditing: Boolean,
     hasChildren: Boolean,
@@ -2865,8 +2860,11 @@ internal fun TaskRow(
             // PRD §3: the selection is said in the BACKGROUND — a grey for a cell of the selection, a darker
             // one for the main selection (user rule 2026-10-01). The task's own colour is not a background
             // here at all: it is the swatch under the expand arrow, so no fill ever hides it.
-            // User rule 2026-11-16: a cell under the pointer, not selected, the very light grey.
-            else -> org.example.project.ui.hoverFill(outline.fill, selected = outline != org.example.project.ui.TaskCellOutline.None, hovered = cellHovered.value)
+            // User rule 2026-11-16: a cell under the pointer, not selected, the very light grey — and the one whose menu is open.
+            else -> org.example.project.ui.hoverFill(
+                outline.fill, selected = outline != org.example.project.ui.TaskCellOutline.None,
+                hovered = cellHovered.value || contextMenuOpen || priorityMenuOpen || menuOpen,
+            )
         }
     // Edit Mode alone keeps an outline, in its own colour.
     val cellBorder = Modifier.border(outline.borderWidth, outline.borderColor)
@@ -2877,17 +2875,14 @@ internal fun TaskRow(
 
     val currentCanMoveFromCell by rememberUpdatedState(canMoveFromCell)
 
-    // PRD §3/§13: a right-click SELECTS the cell it lands on — the menu it opens acts on "the cell", so the
-    // cell it names has to be the selected one. It goes through the ordinary ClickCell intent with neither
-    // modifier and no forced reset, which is exactly what makes the two cases the user asked for fall out of
-    // the existing rule: a right-click on a cell OUTSIDE the selection (the sole-other-cell case) becomes the
-    // new main selection on its own, while one INSIDE a multi-selection keeps the block and only moves main
-    // onto the clicked cell — the same block `contextMenuCopyTargets` then copies.
+    // docs/general/window_row.md § Row selection (*"left-clicks on another row"*): a right-click selects nothing — its menu acts on this
+    // cell, or on the selected ones where it is one of them (`contextMenuCopyTargets`).
     //
     // Read through [rememberUpdatedState] because the lambda is captured by a cellId-keyed gesture: the
     // captured instance must never call the click handler a recomposition has since replaced.
     val currentOnClick by rememberUpdatedState(onClick)
-    val selectOnSecondaryPress = { currentOnClick(cellId, false, false, false) }
+    // The section of a Search window the row is in: whether another press came while a click waited to be a double one.
+    val section by rememberUpdatedState(org.example.project.ui.LocalSectionSelection.current)
     // The same for every handler the cellId-keyed gesture below calls: it is started once per cell, so a raw
     // parameter read inside it is the one from the composition that started it. The Search window's row selected
     // through such a stale handler compared against the selection of that old composition and was never made the
@@ -2919,13 +2914,13 @@ internal fun TaskRow(
 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    // A right-click belongs to the contextual menu's gesture, which selects the cell
-                    // itself ([contextMenuModifier] answers the same press first and consumes it). None
-                    // of the left-button machinery below may run on it: not the drag-select, not the
-                    // drag-move, and above all not the deferred single-click reset, which would collapse
-                    // the very multi-selection the menu was opened to act on.
+                    // A right-click belongs to the contextual menu's gesture ([contextMenuModifier] answers the same
+                    // press first and consumes it). None of the left-button machinery below may run on it: not the
+                    // drag-select, not the drag-move, and above all not the deferred single-click reset, which would
+                    // collapse the very multi-selection the menu was opened to act on.
                     if (currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
                     down.consume()
+                    val press = section?.presses
                     // PRD §4: a double-click only opens Edit Mode when it lands on the title — pressing the
                     // percentage, the minimum time or the row's empty tail still selects and still
                     // drag-moves, but never starts an edit.
@@ -2983,7 +2978,8 @@ internal fun TaskRow(
                             awaitFirstDown(requireUnconsumed = false)
                         }
                     if (secondDown == null) {
-                        currentOnClick(cellId, false, false, true)
+                        // Not once the user has clicked elsewhere in the section meanwhile: that click has the last word.
+                        if (section?.presses == press) currentOnClick(cellId, false, false, true)
                         return@awaitEachGesture
                     }
                     secondDown.consume()
@@ -3066,13 +3062,7 @@ internal fun TaskRow(
                 .then(cellBorder)
                 .then(if (addedOutlined) Modifier.addedOutline() else Modifier)
                 .then(selectionPointerModifier())
-                .then(
-                    contextMenuModifier(
-                        enabled = hasContextMenu,
-                        key = cellId,
-                        onSelect = selectOnSecondaryPress,
-                    ) { contextMenuOpen = true },
-                )
+                .then(contextMenuModifier(enabled = hasContextMenu, key = cellId) { contextMenuOpen = true })
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -3423,15 +3413,7 @@ internal fun TaskRow(
                                         // The pop-up opens on the release ([org.example.project.ui.HoverPopupRow]).
                                         onClick = if (weightsPopups != null) ({}) else onTogglePriorityWeights,
                                     )
-                                    // The press stops here, so this column has to select the cell on its
-                                    // own — the row's handler never sees it.
-                                    .then(
-                                        contextMenuModifier(
-                                            enabled = true,
-                                            key = cellId,
-                                            onSelect = selectOnSecondaryPress,
-                                        ) { priorityMenuOpen = true },
-                                    )
+                                    .then(contextMenuModifier(enabled = true, key = cellId) { priorityMenuOpen = true })
                             } else {
                                 Modifier
                             }
@@ -3525,8 +3507,7 @@ internal fun TaskRow(
  * on the row, the two-option one on the priority-percentage column (PRD §5), and the "go to task" one on an
  * **id row of Edit Mode's Tasks menu** (PRD §4, `org.example.project.ui.EditMenuRow`). Returns a
  * no-op modifier
- * when [enabled] is false and there is no [onSelect] either (rows with no menu and nothing to select), so
- * only eligible targets react. [onOpen]
+ * when [enabled] is false, so only eligible targets react. It selects nothing (docs/general/window_row.md § *Row selection*). [onOpen]
  * flips the local menu-visible flag. The press is consumed, which both keeps the freshly opened menu from
  * being dismissed by its own click and stops the row's handler re-opening the cell menu underneath the
  * percentage's (children are dispatched to first, so the inner menu wins that column) — and, on a menu row,
@@ -3541,18 +3522,11 @@ internal fun contextMenuModifier(
      * gesture keeps opening (and selecting) the cell that slot used to hold.
      */
     key: Any? = Unit,
-    /**
-     * PRD §13: what a right-click SELECTS before the menu opens, or null where a secondary press selects
-     * nothing (the calendar's panels, the edit-mode menu rows). This runs even when [enabled] is false, so a
-     * cell with no menu of its own — an empty placeholder, the root/main cell — is still selected by a
-     * right-click; the rule is about the click, not about the menu.
-     */
-    onSelect: (() -> Unit)? = null,
     pass: PointerEventPass = PointerEventPass.Main,
     onOpen: () -> Unit,
 ): Modifier {
-    if (!enabled && onSelect == null) return Modifier
-    return Modifier.pointerInput(key, enabled, onSelect == null, pass) {
+    if (!enabled) return Modifier
+    return Modifier.pointerInput(key, pass) {
         awaitPointerEventScope {
             while (true) {
                 var press = awaitPointerEvent(pass)
@@ -3560,23 +3534,18 @@ internal fun contextMenuModifier(
                     press = awaitPointerEvent(pass)
                 }
                 // A right-click the percentage column already answered arrives here with its changes
-                // consumed: that column's menu REPLACES the cell's, so the row must let it pass. (That
-                // column selects the cell itself, so nothing is lost by stopping here.)
+                // consumed: that column's menu REPLACES the cell's, so the row must let it pass.
                 if (press.buttons.isSecondaryPressed && press.changes.none { it.isConsumed }) {
                     // Consume so the freshly opened menu isn't dismissed by this same click.
                     press.changes.forEach { it.consume() }
-                    // Selection FIRST: the menu's entries read the selection when they are built, so a
-                    // menu opened over a stale one would offer the wrong block to copy.
-                    onSelect?.invoke()
-                    if (enabled) onOpen()
+                    onOpen()
                     continue
                 }
                 // A finger has no secondary button: a long-press is its right-click (`docs/PLATFORMS.md`). An
                 // inner menu that already answered it has consumed the press, exactly as for the mouse.
                 val down = press.changes.singleOrNull()?.takeIf { !it.isConsumed } ?: continue
                 if (awaitTouchLongPress(down) == TouchPressOutcome.Held) {
-                    onSelect?.invoke()
-                    if (enabled) onOpen()
+                    onOpen()
                     consumeUntilUp()
                 }
             }

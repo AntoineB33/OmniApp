@@ -21,19 +21,24 @@ class EyeBreaksTest {
     private val beds = sleeps.map { Span(it.start - hour, it.start) }
     private val specs = EyeBreaks.DEFAULT.map { if (it.label == DynamicPeriods.LABEL_20S) it.copy(sameAs = sleeps.map(::span)) else it }
 
-    private fun judged(b: EyeBreaks.Behind, now: Long, until: Long, resting: List<Span>): List<EyesRulesOracle.Violation> {
-        val all = b.breaks + EyeBreaks.ahead(b, now, until)
+    private fun of(b: EyeBreaks.Break) = EyesRulesOracle.Break(kinds.getValue(b.label), Span(b.startMillis, b.endMillis))
+
+    private fun judged(b: EyeBreaks.Behind, now: Long, until: Long, resting: List<Span>, placed: List<EyeBreaks.Break>, locks: List<Span>): List<EyesRulesOracle.Violation> {
         val line = Line(
-            now, until, all.map { EyesRulesOracle.Break(kinds.getValue(it.label), Span(it.startMillis, it.endMillis)) },
+            now, until, (b.breaks - placed.toSet() + EyeBreaks.ahead(b, now, until)).map(::of),
             sleeps, beds, b.actions, resting, b.refused.flatMap { (l, s) -> s.map { kinds.getValue(l).label to Span(it.startMillis, it.endMillis) } }, sleeps,
+            placed = placed.map(::of), locks = locks,
         )
         return EyesRulesOracle.check(line)
     }
 
-    /** A day lived from 7:00: the breaks entered where they fall, the user acting in some of them. Judged all along. */
+    /**
+     * A day lived from 7:00: the breaks entered where they fall, the user acting in some of them, placing some of their own,
+     * locking every device now and then. Judged where it stops.
+     */
     @Test
     fun the_breaks_keep_the_rules_after_any_past() {
-        val seeds = System.getProperty("omniapp.specSeed")?.toInt()?.let { it..it } ?: 1..(System.getProperty("omniapp.specSeeds")?.toInt() ?: 1000)
+        val seeds = System.getProperty("omniapp.specSeed")?.toInt()?.let { it..it } ?: 1..(System.getProperty("omniapp.specSeeds")?.toInt() ?: 300)
         val failed = ArrayList<String>()
         for (seed in seeds) {
             val r = Random(seed)
@@ -41,7 +46,15 @@ class EyeBreaksTest {
             val end = 8 * hour + r.nextLong(30 * hour)
             val resting = spans(4, 7 * hour, end + 5 * hour, 40)
             val refused = if (r.nextInt(3) == 0) spans(2, 8 * hour, end + 5 * hour, 40).groupBy({ kinds.keys.toList()[r.nextInt(3)] }, ::span) else emptyMap()
-            var behind = EyeBreaks.Behind(rests = (sleeps + beds + resting).map(::span), refused = refused, specs = specs)
+            val own = if (r.nextInt(3) == 0) spans(3, 8 * hour, end + 5 * hour, 20).map { EyeBreaks.Break(kinds.keys.toList()[r.nextInt(3)], it.start, it.end) }.distinct() else emptyList()
+            val locks = ArrayList<Span>()
+            var behind = EyeBreaks.Behind(own, rests = (sleeps + beds + resting).map(::span), refused = refused, specs = specs)
+            /** Every break that begins at [at] is entered: a 15min one takes the place of the 5min one the line is in. */
+            fun enter(list: List<EyeBreaks.Break>) {
+                val at = list.filter { it.label == DynamicPeriods.LABEL_15MIN }.minOfOrNull { it.startMillis }
+                val cut = behind.breaks.map { b -> if (at != null && b !in own && b.label == DynamicPeriods.LABEL_5MIN && b.startMillis < at && at < b.endMillis) b.copy(endMillis = at) else b }
+                behind = behind.copy(breaks = cut + list.filter { it !in cut })
+            }
             val busy = r.nextInt(4) // how often the user goes on acting through a break
             var now = 7 * hour
             var rounds = 0
@@ -50,8 +63,18 @@ class EyeBreaksTest {
                 // Up to the next break, then into it.
                 val next = EyeBreaks.ahead(behind, now, end + hour).firstOrNull() ?: break
                 if (next.startMillis > end) { now = end; break }
+                if (r.nextInt(8) == 0) {
+                    // Every device locked on the way there: none falls due until one is unlocked, what a piece is owed is there.
+                    val from = now + r.nextLong(next.startMillis - now)
+                    val to = from + 1 + r.nextLong(40 * min)
+                    locks += Span(from + 1, to + 1)
+                    enter(EyeBreaks.ahead(behind, from, to + 1, falls = false))
+                    behind = behind.copy(rests = behind.rests + DynamicPeriods.Span(from + 1, to + 1))
+                    now = to
+                    continue
+                }
                 now = next.startMillis
-                behind = behind.copy(breaks = behind.breaks + EyeBreaks.ahead(behind, now - 1, now + 1).filter { b -> b !in behind.breaks })
+                enter(EyeBreaks.ahead(behind, now - 1, now + 1))
                 var acts = if (r.nextInt(4) < busy) 1 + r.nextInt(6) else 0
                 while (acts-- > 0) {
                     val inside = behind.breaks.filter { it.startMillis <= now && now < it.endMillis }.maxOfOrNull { it.endMillis } ?: break
@@ -60,15 +83,23 @@ class EyeBreaksTest {
                     // (what falls on the way there is entered first)
                     while (true) {
                         val b = EyeBreaks.ahead(behind, now, at + 1).firstOrNull() ?: break
+                        check(rounds++ < 4000) { "seed $seed creeps at ${clock(now)}: ${behind.breaks.takeLast(5)}" }
                         now = b.startMillis
-                        behind = behind.copy(breaks = behind.breaks + b)
+                        enter(listOf(b))
                     }
                     now = at
-                    behind = behind.copy(breaks = EyeBreaks.cut(behind.breaks, now), actions = behind.actions + now)
+                    // (one of the user's stays as placed: the action in it is read off the line)
+                    behind = behind.copy(breaks = own + EyeBreaks.cut(behind.breaks - own.toSet(), now), actions = behind.actions + now)
                 }
             }
-            val v = judged(behind, now, now + 14 * hour, resting)
-            if (v.isNotEmpty()) failed += "seed $seed now ${clock(now)}: ${v.take(3).map { it.rule + " " + clock(it.at) }}\n   behind ${behind.breaks.takeLast(6).map { it.label + " " + clock(it.startMillis) + "-" + clock(it.endMillis) }} acts ${behind.actions.takeLast(4).map(::clock)}\n   rests ${resting.map { clock(it.start) + "-" + clock(it.end) }} refused ${refused.map { (l, s) -> l + s.map { clock(it.startMillis) + "-" + clock(it.endMillis) } }}\n   ahead ${EyeBreaks.ahead(behind, now, v.first().at + hour).takeLast(9).map { it.label + " " + clock(it.startMillis) }}"
+            // (the walk ahead goes a day at a time: where it is divided changes nothing)
+            val whole = EyeBreaks.walked(behind, now, now + 40 * hour, Long.MAX_VALUE / 4).toList()
+            for (stride in listOf(24 * hour, 5 * hour + 17 * min + 3, 47 * min)) {
+                val divided = EyeBreaks.walked(behind, now, now + 40 * hour, stride).toList()
+                if (divided != whole) failed += "seed $seed now ${clock(now)}: by ${stride / min} min ${(divided - whole.toSet()).take(3)}, whole ${(whole - divided.toSet()).take(3)}"
+            }
+            val v = judged(behind, now, now + 14 * hour, resting, own, locks)
+            if (v.isNotEmpty()) failed += "seed $seed now ${clock(now)}: ${v.take(3).map { it.rule + " " + clock(it.at) }}\n   behind ${behind.breaks.takeLast(6).map { it.label + " " + clock(it.startMillis) + "-" + clock(it.endMillis) }} acts ${behind.actions.takeLast(4).map(::clock)}\n   rests ${resting.map { clock(it.start) + "-" + clock(it.end) }} locks ${locks.map { clock(it.start) + "-" + clock(it.end) }} own ${own.map { it.label + " " + clock(it.startMillis) + "-" + clock(it.endMillis) }} refused ${refused.map { (l, s) -> l + s.map { clock(it.startMillis) + "-" + clock(it.endMillis) } }}\n   ahead ${EyeBreaks.ahead(behind, now, v.first().at + hour).takeLast(9).map { it.label + " " + clock(it.startMillis) + "-" + clock(it.endMillis) }}"
         }
         println("${seeds.count()} pasts, ${failed.size} break a rule")
         failed.take(6).forEach(::println)

@@ -98,13 +98,23 @@ class NoScreenPeriodUnifyTest {
         val inner = noScreenPeriods(s).single { span(it) == (NOW + HOUR to NOW + 2 * HOUR) && it.tmBlockId != wide.id }
         s = SchedulerReducer.reduce(s, SchedulerIntent.RemoveTaskPanel(inner.id))
         // `calendar_requirements.md`: removing B places "x -> no B" over it, the newest edit — so the wider "no screen"
-        // stands only where x is not (it is whole underneath: removing x gives it back).
+        // stands only where x is not (it is whole underneath, and so is B, which *"it actually doesn't remove"*).
         assertEquals(listOf(NOW to NOW + HOUR, NOW + 2 * HOUR to NOW + 4 * HOUR), noScreenPeriods(s).map(::span))
         val x = s.panels.single { it.restrictiveKind == PeriodKinds.noPeriodKind(PeriodKinds.NO_SCREEN) }
         assertEquals(NOW + HOUR to NOW + 2 * HOUR, span(x))
+        // Removing x gives both back.
         s = SchedulerReducer.reduce(s, SchedulerIntent.RemoveTaskPanel(x.id))
+        assertEquals(
+            listOf(NOW to NOW + HOUR, NOW + HOUR to NOW + 2 * HOUR, NOW + 2 * HOUR to NOW + 4 * HOUR),
+            noScreenPeriods(s).map(::span),
+        )
+        assertEquals(listOf(inner.id), noScreenPeriods(s).filter { it.tmBlockId != wide.id }.map { it.id })
+        // Neither there, B unpinned is the generated script's to remove, and the wider one, an edit still, takes its place.
+        val unpinned = SchedulerIntent.UpdateTaskPanel(inner.id, null, inner.title, inner.startEpochMillis, inner.endEpochMillis, inner.pins.copy(existence = false))
+        s = SchedulerReducer.reduce(s, unpinned)
         assertEquals(NOW to NOW + 4 * HOUR, span(noScreenPeriods(s).single()))
         assertEquals(wide.id, noScreenPeriods(s).single().id)
+        assertTrue(s.hiddenPanels.isEmpty(), "nothing shows it: it is removed")
     }
 
     @Test

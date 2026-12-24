@@ -79,12 +79,13 @@ class DefaultRulesOnRealAccountTest {
     companion object {
         /**
          * The state and record as the app holds them once it has walked the line from where [record] left it to [now]
-         * (`SchedulerEngine.catchUpAfterNotRunning`): the nights ended on the way recorded, the breaks met there banked.
-         * The device's mode is left out: no mode moves a break (`screen-breaks.md` § *One element*).
+         * (`SchedulerEngine.catchUpAfterNotRunning`), in mode "rest" (*"the now line almost instantly catch up by advancing
+         * rapidly in mode "rest""*): the nights ended on the way recorded, no break begun there.
          */
         internal fun walkedTo(now: Long, state: SchedulerState, record: FrozenScreenBreaks?, tz: TimeZone = TimeZone.currentSystemDefault()): Pair<SchedulerState, FrozenScreenBreaks?> {
             if (record == null || record.untilMillis >= now) return state to record
             val walk = LivedLine(state, record, tz)
+            walk.to(record.untilMillis, org.example.project.scheduler.domain.DynamicPeriods.MODE_AWAY)
             walk.to(now)
             return walk.state to walk.record
         }

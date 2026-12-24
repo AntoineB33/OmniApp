@@ -680,6 +680,11 @@ fun SearchWindow(
      * elements its own, as any Search window's.
      */
     treeList: SearchTreeList? = null,
+    /**
+     * docs/general/window_row.md § *Row selection*: the section this window is — the actions, the added elements — and what is selected in
+     * it, held by the window it is a section of, which says where its clicks are ([sectionArea]). Null: this window holds its own.
+     */
+    section: SectionSelection? = null,
     modifier: Modifier = Modifier,
     initialOffset: Offset = Offset.Zero,
     initialSize: Size = Size.Zero,
@@ -732,6 +737,24 @@ fun SearchWindow(
     // docs/general/window_row.md § *Pop-up windows*: *"The pop-up window must never be bigger than its list."* A pop-up, and the two
     // right sections of one (Search windows of their own), are as tall as their rows, within the room they are given.
     val fitsList = frame == null && (popupChrome != null || LocalFitsItsList.current)
+    // docs/general/window_row.md § Row selection: what is selected in this window's search results ([SectionSelection]). A window drawn
+    // inside another under that window's own id (a field's, a menu's) is not that window: its selection is its own.
+    val isSection = section != null
+    val heldSections = LocalSectionSelections.current.takeIf { frame != null }
+    @Suppress("NAME_SHADOWING")
+    val section = section ?: run {
+        val windowKey = subtreeWindowKey()
+        val enclosing = LocalSectionSelection.current
+        val place = androidx.compose.runtime.currentCompositeKeyHash.toString(36)
+        remember(heldSections, frame?.id, windowKey, enclosing) {
+            if (frame == null) SectionSelection("$windowKey/$place", enclosing) else heldSections?.of(frame.id, windowKey) ?: SectionSelection(windowKey, enclosing)
+        }.also { own -> if (heldSections == null) androidx.compose.runtime.DisposableEffect(own) { onDispose { own.forget() } } }
+    }
+    val currentState by rememberUpdatedState(state)
+    val latestOnIntent by rememberUpdatedState(onIntent)
+    remember(section) {
+        section.endCells = { if (section.key in currentState.searchSelections) latestOnIntent(SchedulerIntent.EndSearchSelection(section.key)) }
+    }
     val listState = rememberLazyListState(splits?.scrolls?.getOrNull(0) ?: 0, splits?.scrolls?.getOrNull(1) ?: 0)
     // User rule 2026-11-15: narrowed until cut, the list scrolls sideways under Shift+wheel ([shiftWheelScrolls]).
     val listCut = remember { SideCut() }
@@ -753,7 +776,6 @@ fun SearchWindow(
     var listFocused by remember { mutableStateOf(false) }
     // Nor does an info bubble, which nothing touches ([LocalInfoBubble]).
     val infoBubble = LocalInfoBubble.current
-    val rowsSelectable = (picker == null || listFocused) && !infoBubble
     // A task row in its rename-only Edit Mode (the tree's own field, TaskRow's): the task, and what is typed.
     var editingTaskId by remember { mutableStateOf<TaskId?>(null) }
     var editDraft by remember { mutableStateOf("") }
@@ -790,12 +812,10 @@ fun SearchWindow(
     var expandedElements by remember { mutableStateOf(splits?.expandedElements.orEmpty()) }
     val visibleExpandedElements = if (config.showExpandedChildren) expandedElements else emptySet()
     val toggleElement: (String) -> Unit = { key -> expandedElements = if (key in expandedElements) expandedElements - key else expandedElements + key }
-    // Anomaly 2026-11-05: the children under an element's arrow are selected as the rows are ([ElementChildSelection]),
-    // on either surface; a press on anything else leaves none selected.
-    val childSelection = remember { ElementChildSelection() }
+    // Anomaly 2026-11-05: the children under an element's arrow are selected as the rows are ([ElementChildSelection]).
+    val childSelection = section.children
     // The key of this window's open sub-tree cells ([SchedulerState.searchExpanded]), for the row menu's retracting.
     val subtreeCellsKey = subtreeWindowKey()
-    childSelection.editor = rememberOutsidePressEditor(active = childSelection.selected.isNotEmpty(), rowSelection = true) { childSelection.clear() }
     val elementCategories = remember(state.elementLinks, state.categories) { ElementTree.categoryTitles(state) }
     var subtreeFocusOwner by remember { mutableStateOf<TaskId?>(null) }
     // Anomaly 2026-11-19: down on an expanded task row, up on the row under one, walks INTO its sub-tree - the tree's
@@ -803,16 +823,6 @@ fun SearchWindow(
     var subtreeEnter by remember { mutableStateOf<Pair<TaskId, SubtreeEnter>?>(null) }
     // The list itself holds the keyboard — not a field or a tree inside one of its rows.
     var listSelfFocused by remember { mutableStateOf(false) }
-    // Anomaly 2026-10-07 ("I click on a task cell in the sub-tree, then on the root task cell: both are selected"):
-    // **ONE surface of the window shows a selection of cells at a time.** A sub-tree's selection is the state's
-    // (`searchSelection`, shared by every sub-tree), a row's is the window's own; a press on either left the other
-    // drawn. This names the sub-tree the last press went to — "result/<task>" or "added/<task>" — and is null once
-    // a row took the selection back. Sticky, unlike [subtreeFocusOwner]: a press in another window changes nothing.
-    // The added elements list shows it through the window it is drawn in ([AddedSurface]): one surface for the two.
-    val ownSurface = remember { mutableStateOf<String?>(null) }
-    val surfaceState: androidx.compose.runtime.MutableState<String?> =
-        addedList?.surface?.let { shared -> remember(shared) { AddedSurface(shared) } } ?: ownSurface
-    var selectionSurface by surfaceState
     // The "Children" action's sub-tree holding the keyboard (user rule 2026-11-12), apart from the rows' own.
     var actionsSubtreeFocus by remember { mutableStateOf<TaskId?>(null) }
     // The pinned parent row of the result list ([pinnedListRow]): the list's top in the window, which an expanded
@@ -1026,29 +1036,24 @@ fun SearchWindow(
     val results: List<SearchDomain.Result> =
         navigation?.roots ?: (pinnedResults + if (arranging) remember(listed, config.arranged) { SearchDomain.arrangedResults(listed, config.arranged) } else listed)
     val count = results.size
-    // PRD §5: the selected row lives in the state, by its result key, so `Alt+←` can put it back. A key no longer
-    // among the results (the question changed, the thing was deleted) reads as the first row.
-    var pickerSelectedKey by remember { mutableStateOf<String?>(null) }
-    val selectedKey = if (picker != null || embedded) pickerSelectedKey else state.windowSelections[windowSelectionKey(HistoryWindow.Search, instance)]
+    // PRD §5: a frame's selected row lives in the state, by its result key, so `Alt+←` can put it back. A key not among the
+    // results (another question, a thing deleted) selects none of them: the keys start at the first row.
+    val inState = picker == null && !embedded
+    var pickerSelectedKey by section::row
+    val selectedKey = if (inState) state.windowSelections[windowSelectionKey(HistoryWindow.Search, instance)] else pickerSelectedKey
     val selected = results.indexOfFirst { resultKey(it) == selectedKey }.coerceAtLeast(0)
     // The rows selected with Ctrl+click and Shift+click (user rule 2026-10-01), by result key — what the row menu's
     // "add" adds. Null: the selection is the selected row alone. Compose-only, like the check boxes; the selected row
     // above (the outline the keys move) stays the state's, so `Alt+←` still walks it.
-    var multiSelection by remember { mutableStateOf<Set<String>?>(null) }
-    // Anomaly 2026-11-03 (*"When the user clicks elsewhere, the selected element should stop being selected."*): a press
-    // anywhere but on a row of the list (its own menus included) leaves no row selected, until a row is selected again.
-    var deselected by remember { mutableStateOf(false) }
-    // The rows of the list, as the one edit a press outside them ends ([OutsidePressEditor]): registered below.
-    val resultRows = remember { OutsidePressEditor() }
+    var multiSelection by section::rows
+    var deselected by section::ended
     // Where a Shift+click's range starts ([ClickSelection]): the last row clicked, or moved to with the keys.
-    var selectionAnchor by remember { mutableStateOf<String?>(null) }
+    var selectionAnchor by section::anchor
     // The row this window selected itself, last ([select]): the selected row coming back as that one is no history move.
-    var ownSelection by remember { mutableStateOf<String?>(null) }
+    var ownSelection by section::own
     // Whether the selected row is one the user selected (a click, the keys), not the row the window starts a new question
-    // at ([select]'s `record` false): only those join the added elements (user rule 2026-11-15, [selectionShowsAdded]).
-    var userSelected by remember { mutableStateOf(false) }
-    // The actions section tells the window it is drawn in that the user selected one of its rows ([LocalSectionTakesSelection]).
-    val takeEnclosingSelection = if (actionRows != null) LocalSectionTakesSelection.current else null
+    // at ([select]'s `record` false).
+    var userSelected by section::byUser
     /**
      * Select the row at [index] — alone: the keys and every other way of selecting one row drop a multi-selection
      * ([clickRow] puts its own back). [record] false is the window's own reset, not a position the user took.
@@ -1061,13 +1066,13 @@ fun SearchWindow(
         val shouldRecord = record && !closeToCurrent
         multiSelection = null
         deselected = false
-        if (record) resultRows.takeBack()
         childSelection.clear()
+        // The section's one selection: no cell of a tree drawn in it holds it any more.
+        if (record) section.endCells()
         selectionAnchor = key
         ownSelection = key
         userSelected = record
-        if (record && key != null) takeEnclosingSelection?.invoke()
-        if (picker != null || embedded) {
+        if (!inState) {
             pickerSelectedKey = key
             return
         }
@@ -1079,21 +1084,34 @@ fun SearchWindow(
     // 'pin this row', and the row gets selected then unselected and the 'add' row gets selected"* — the entry turned to
     // "unpin this row" and the menu started over on its first): where the rows come from is the question, its filters, not
     // what they are called now — none of them holds the entries' names since 2026-12-09.
+    // docs/general/window_row.md § Row selection: a question deselects nothing, only a click does — the rows the user selected stay
+    // so, shown while they are listed.
     LaunchedEffect(kinds, query, filters, sorts) {
-        select(0, record = false)
-        // Never the surface the added elements list SHARES with its window (anomaly 2026-11-19: *"It blinks when I select
-        // a row"* — a cell selected in a sub-tree gave the empty list a row; drawn for it, the list's first question
-        // cleared the window's surface, the cell no longer counted, the row went, and the list with it). Its own rows
-        // still take the surface when pressed ([selectRow]).
-        if (addedList == null) selectionSurface = null
+        val question = listOf(kinds, query, filters, sorts)
+        // Drawn again (its section shown again, its page come back to): as it was left.
+        if (question == section.question) return@LaunchedEffect
+        val opening = section.question == null
+        section.question = question
+        val chosen = (userSelected && !deselected) || childSelection.selected.isNotEmpty() || section.key in currentState.searchSelections
+        if (opening || !chosen) select(0, record = false)
     }
+    // The section's one selection: a tree drawn in it takes it from its rows.
+    val cellsSelected = state.searchSelections[section.key]
+    LaunchedEffect(cellsSelected) { if (cellsSelected != null) section.endRows() }
     // History navigation changes the authoritative row without passing through clickRow. Anomaly 2026-11-14 (*"I do
     // shift+click to select several rows, but it doesn't work. ctrl+click doesn't work either"*): it also ran for the
     // row a click had just selected, a frame after the click, and threw away the Ctrl/Shift selection the click made.
+    val drawn = remember(section) { BooleanArray(1) }
     LaunchedEffect(selectedKey) {
-        if (selectedKey == ownSelection) return@LaunchedEffect
+        // What a window opened again finds there is no move of the user's.
+        val first = !drawn[0]
+        drawn[0] = true
+        if (first || selectedKey == ownSelection) return@LaunchedEffect
         multiSelection = null
-        deselected = false
+        childSelection.clear()
+        section.endCells()
+        deselected = selectedKey == null
+        userSelected = selectedKey != null
         selectionAnchor = selectedKey
     }
     // A list read at its top stays at its top when rows arrive above it. The rows are keyed, and a keyed lazy
@@ -1174,7 +1192,6 @@ fun SearchWindow(
         }
     }
 
-    val currentState by rememberUpdatedState(state)
     val latestConfig by rememberUpdatedState(config)
     /** A drop-down's option clicked ([options]): ticked or picked, or "Select all" over the options listed. */
     fun actOnOption(id: String) {
@@ -1246,8 +1263,8 @@ fun SearchWindow(
             commitOpenEdit(refocusList = false)
         }
         select(index)
+        section.took = true
         subtreeFocusOwner = null
-        selectionSurface = null
         runCatching { listFocus.requestFocus() }
     }
     /**
@@ -1283,22 +1300,22 @@ fun SearchWindow(
     // does: [TaskRow] passes them).
     val pressModifiers = remember { PressModifiers() }
     val resultKeys = remember(results) { results.map(::resultKey) }
-    // "A row is selected" is the outline's own rule: not while the bar holds the focus, nor while a row's
-    // sub-tree does.
     // Anomaly 2026-11-15 (*""root" is selected in the search section of the focused window, and "Task: root" is selected
-    // in the action section"*, neither selected by the user): a Search window drawn inside another — a section, a
-    // field's window — shows no row selected until the user selects one in it. The row a new question starts at is where
-    // its keys start, not a selection: two sections each showing theirs read as two selections in one window. A
-    // drop-down's list, the left-side menu and a picker keep theirs: it is the one Enter takes.
-    // Anomaly 2026-11-25 (*"the first row is selected, but it isn't shown in the two other sections"*): ONE rule for every
-    // Search window, framed or not — a row shown selected is the selection the sections read, so none is shown until the
-    // user chooses. The lists a key picks from keep theirs: a menu's or a drop-down's, the left-side menu, a picker.
-    val unselectedUntilChosen = !userSelected && picker == null && menuList == null && !(embedded && options != null)
-    val hasSelection = count > 0 && !fieldFocused && subtreeFocusOwner == null && rowsSelectable && !deselected && !unselectedUntilChosen
+    // in the action section"*, neither selected by the user): a Search window shows no row selected until the user selects
+    // one in it. The row a new question starts at is where its keys start, not a selection. The lists a key picks from
+    // show it: a pop-up's (a menu, a drop-down), a picker's and the left-side menu's while they have the keyboard.
+    val keysStartShown = !fieldFocused && subtreeFocusOwner == null &&
+        ((picker != null && listFocused) || (options != null && summoned && popupChrome != null) || (menuList != null && listSelfFocused))
+    val currentListed = resultKeys.getOrNull(selected).let { it != null && it == selectedKey }
+    val chosenListed = userSelected && (multiSelection != null || currentListed)
+    // docs/general/window_row.md § Row selection: a row the user selected is so until a click of the section ends it ([sectionArea]) —
+    // not where the focus is. A tree's cells hold the section's selection: none of its rows does.
+    val hasSelection = count > 0 && !infoBubble && !deselected && cellsSelected == null && (chosenListed || (!userSelected && keysStartShown))
+    // The rows' keys start at the first one: nothing was chosen, or what was is not listed.
+    val startsAtFirst = childSelection.main == null && !(if (userSelected) currentListed else hasSelection)
     // User rule 2026-11-03: the rows are added from the row menu's "add" alone, on the SELECTED rows — Ctrl+A selects them
     // all. The check boxes, "Select all" and "Add" were the same thing a second way.
-    // The selected rows, in the list's order: the Ctrl/Shift multi-selection, else the selected row; none while the
-    // bar or a sub-tree holds the focus (the outline's own rule).
+    // The selected rows, in the list's order: the Ctrl/Shift multi-selection, else the selected row.
     val selectedShown =
         if (!hasSelection) {
             emptyList()
@@ -1306,32 +1323,30 @@ fun SearchWindow(
             multiSelection?.let { picked -> resultKeys.filter { it in picked } } ?: listOfNotNull(resultKeys.getOrNull(selected))
         }
     val latestSelectedShown by rememberUpdatedState(selectedShown)
-    // The rows of the list: a press outside every one of them takes the selection away (the app's one observer).
-    // Anomaly 2026-11-16: a pop-up whose rows are selected (a row's menu, its list of paths) shows the selection — two
-    // windows never show one each — and this one stays what the menu and the actions act on, undrawn ([rowSelected]).
-    rememberOutsidePressEditor(active = hasSelection, rowSelection = true, editor = resultRows) {
-        deselected = true
-        multiSelection = null
-    }
+    /** The rows the menu of the row [key] acts on: the selected ones where it is one of them, else that row alone — its right-click selected nothing. */
+    fun rowsActedOn(key: String): List<String> = latestSelectedShown.takeIf { key in it } ?: listOf(key)
+    /** The row at [index] the only one selected: a click on it (its arrow, a button of it) with others selected beside it. */
+    fun leaveAlone(index: Int) { if ((multiSelection?.size ?: 1) > 1) select(index) }
     /**
-     * User rule 2026-11-15: *"Every selected row must appear in the added elements list. If a row is not selected anymore
-     * and the user didn't right-click it and select add or add and remove others, then it is removed from the added
-     * elements list."* The added elements shown — the list and the actions over it — are those added ([addedRows]), then
-     * the result rows the user selected (not the row a new question starts at), each once; only "add" keeps one once it is no longer selected. Where a row's "add" adds to
-     * this window's list: not the added list itself, the actions section, a drop-down's options or the left-side menu.
+     * docs/general/window_row.md § *Added elements list section*: *"When a row in the search result section of the window W gets selected,
+     * it gets added in the added elements list section of W, in "transparent" mode if it was not already added manually
+     * (e.g. via the right-click menu option "add")."* The added elements shown — the list and the actions over it — are those
+     * added ([addedRows]), then the selected rows, each once; one no longer selected leaves (user rule 2026-11-15), "add"
+     * keeps it. In every window that has the section: not the left-side menu nor the system tray, which have none.
      */
-    val selectionShowsAdded = addedList == null && actionRows == null && options == null && picker == null
+    val selectionShowsAdded = menuList == null && options?.rowsAlone != true
     // User 2026-12-05, "A click adds the row" ([SearchDomain.Config.clickAdds]): the click writes the added elements, so a
     // selected row is not shown added beside them — a second click takes a row out, selected or not.
-    val clickAddsRows = selectionShowsAdded && config.clickAdds
+    val clickAddsRows = config.clickAdds && addedList == null && actionRows == null && options == null && menuList == null && picker == null
     // The left-side menu's own items are no elements of the account: never added ([SearchDomain.Kind.MenuItem]).
     val menuItemKeys = remember(results) { results.filter { it.kind == SearchDomain.Kind.MenuItem }.mapTo(HashSet<String>()) { SearchDomain.keyOf(it) } }
     // Anomaly 2026-11-19 (*"I select a task element, but nothing happens in the action section and 'added elements' list
     // section"*): **every row of the list the user selected is one**, not the result rows alone — a cell of an open row's
     // sub-tree (every task under the root, in the Task trees window) and a child row under an open element too.
     val subtreeSelected =
-        if (selectionSurface?.startsWith(RESULT_SURFACE) != true) emptyList()
-        else state.searchSelection.let { sel -> (listOfNotNull(sel.main) + sel.selected).distinct() }
+        // The default sub-tree's cells are the template's, no element of the account.
+        cellsSelected?.takeIf { it.list != org.example.project.scheduler.state.DEFAULT_SUBTREE_ROWS }?.selection
+            ?.let { sel -> (listOfNotNull(sel.main) + sel.selected).distinct() }.orEmpty()
             .mapNotNull { state.cells[it]?.taskId }.map(SearchDomain::taskKey)
     val childSelected = childSelection.selected.mapNotNull { childSelection.elements[it] }
     // A type node of a tree to navigate opens and closes; a left-side menu's item is no element: neither is added by a click.
@@ -1340,27 +1355,6 @@ fun SearchWindow(
         key != SearchDomain.taskKey(org.example.project.scheduler.model.WellKnownIds.ROOT_TASK)
     fun shownAsAdded(key: String) = key !in config.added && key !in menuItemKeys && !key.startsWith(SearchDomain.Kind.Creation.name + "/") &&
         !key.startsWith(SearchDomain.Kind.Type.name + "/")
-    val selectedOnly =
-        if (!selectionShowsAdded || clickAddsRows) emptyList()
-        else ((if (userSelected) selectedShown else emptyList()) + subtreeSelected + childSelected).distinct().filter(::shownAsAdded)
-    val notAdded = remember(selectedOnly) { selectedOnly.toSet() }
-    if (onSelectedAdded != null) {
-        val latestOnSelectedAdded by rememberUpdatedState(onSelectedAdded)
-        LaunchedEffect(selectedOnly) { latestOnSelectedAdded(selectedOnly) }
-    }
-    val shownAddedRows =
-        remember(addedRows, selectedOnly, results, state.tasks, state.cells) {
-            if (selectedOnly.isEmpty()) {
-                addedRows
-            } else {
-                // Read off the rows listed, as they are drawn there; a row of no list of results (a sub-tree's cell, an
-                // element's child) as the added elements read it.
-                val byKey = results.associateBy(::resultKey)
-                val missing = selectedOnly.filter { it !in byKey }
-                val resolved = if (missing.isEmpty()) emptyMap() else SearchDomain.resolve(state, missing, { emptyMap() }, windows, schedulerRuns, claudeLogs).associateBy(SearchDomain::keyOf)
-                addedRows + selectedOnly.mapNotNull { byKey[it] ?: resolved[it] }
-            }
-        }
     /**
      * User rule 2026-11-25: an element's key as the window keeps it — a menu's entry by its NAME ([SearchDomain.optionKey]),
      * its row's id being its place in the menu; any other row's own.
@@ -1372,6 +1366,27 @@ fun SearchWindow(
         given.elementIds[id]?.let { return SearchDomain.optionKey(it) }
         return given.options.firstOrNull { it.first == id }?.second?.let(SearchDomain::optionKey) ?: rowKey
     }
+    val selectedOnly =
+        if (!selectionShowsAdded || clickAddsRows) emptyList()
+        else (selectedShown.map(::elementKeyOf) + subtreeSelected + childSelected).distinct().filter(::shownAsAdded)
+    val notAdded = remember(selectedOnly) { selectedOnly.toSet() }
+    if (onSelectedAdded != null) {
+        val latestOnSelectedAdded by rememberUpdatedState(onSelectedAdded)
+        LaunchedEffect(selectedOnly) { latestOnSelectedAdded(selectedOnly) }
+    }
+    val shownAddedRows =
+        remember(addedRows, selectedOnly, results, options?.options, state.tasks, state.cells) {
+            if (selectedOnly.isEmpty()) {
+                addedRows
+            } else {
+                // Read off the rows listed, as they are drawn there (a menu's entries, as they are once added); a row of no
+                // list of results (a sub-tree's cell, an element's child) as the added elements read it.
+                val byKey = options?.givenRows()?.associateBy(SearchDomain::keyOf) ?: results.associateBy(::resultKey)
+                val missing = selectedOnly.filter { it !in byKey }
+                val resolved = if (missing.isEmpty()) emptyMap() else SearchDomain.resolve(state, missing, { emptyMap() }, windows, schedulerRuns, claudeLogs).associateBy(SearchDomain::keyOf)
+                addedRows + selectedOnly.mapNotNull { byKey[it] ?: resolved[it] }
+            }
+        }
     /** User 2026-12-05, "A click adds the row" ([SearchDomain.Config.clickAdds]): [keys] clicked, into or out of the added. */
     fun clickAdd(keys: List<String>) {
         val elements = keys.filter(::clickAddable)
@@ -1385,8 +1400,8 @@ fun SearchWindow(
     /**
      * A press on the row at [index]: [ClickSelection]'s rule over the result list — Ctrl adds or takes it, Shift takes
      * the range from the anchor, a plain press selects it alone. [keepIfSelected]: a press that must not collapse the
-     * selection it lands in — a right-click (its menu acts on the selection) and the first press of a tree cell's
-     * plain click, which the cell resolves a moment later. The row becomes the selected row either way.
+     * selection it lands in — the first press of a tree cell's plain click, which the cell resolves a moment later, or of
+     * a drag of the selected rows. The row becomes the selected row either way.
      */
     fun clickRow(index: Int, ctrl: Boolean, shift: Boolean, keepIfSelected: Boolean) {
         val key = resultKeys.getOrNull(index) ?: return
@@ -1403,7 +1418,7 @@ fun SearchWindow(
         multiSelection = next.selected
         selectionAnchor = next.anchor
         // User 2026-12-05, "A click adds the row" ([SearchDomain.Config.clickAdds]): the click itself adds (a second takes
-        // out) — not a right-click, nor a tree cell's first press, which its resolution follows ([keepIfSelected]).
+        // out) — not a tree cell's first press, which its resolution follows ([keepIfSelected]).
         // User 2026-12-05: a node of a tree to navigate is a way in, not an element: a click opens it, as a folder's — a
         // new user clicks once ([PressDomain.TYPE_NODE_OPENS]). Its double-click and Enter still toggle it.
         if (!keepIfSelected && !ctrl && !shift && results.getOrNull(index)?.kind == SearchDomain.Kind.Type) {
@@ -1428,20 +1443,19 @@ fun SearchWindow(
         if (next != current.added) onConfigChange(current.copy(added = next))
     }
     /**
-     * The row menu's "add": every SELECTED row into the added elements, in the list's order (not the checked ones);
+     * The menu of the row [key], "add": the rows it acts on ([rowsActedOn]) into the added elements, in the list's order;
      * [replacing] is its "add and remove the others" (user rule 2026-10-01).
      */
-    fun addSelected(replacing: Boolean = false) = addKeys(latestSelectedShown, replacing)
-    // A child selected: the result list's rows are not any more (the added list's leave on the press outside them).
-    childSelection.onTake = { rowKey ->
+    fun addFrom(key: String, replacing: Boolean = false) = addKeys(rowsActedOn(key), replacing)
+    // A child selected: the section's one selection, no row of the list nor cell of a tree in it holds it any more.
+    childSelection.onTake = { _ ->
+        section.took = true
         deselected = true
         multiSelection = null
-        // A child of the result list holds the list's keyboard, as a row does: the arrows go on from it.
-        if (rowKey.startsWith(RESULT_SURFACE)) {
-            subtreeFocusOwner = null
-            selectionSurface = null
-            runCatching { listFocus.requestFocus() }
-        }
+        section.endCells()
+        // It holds the list's keyboard, as a row does: the arrows go on from it.
+        subtreeFocusOwner = null
+        runCatching { listFocus.requestFocus() }
     }
     /**
      * User rule 2026-11-25: *"Rows in the search section that appear in the added elements list section must be
@@ -1529,7 +1543,7 @@ fun SearchWindow(
     fun addedMenu(row: SearchDomain.Result): List<MenuAction>? {
         // User rule 2026-11-29: what a row offers is the configuration's word — "Added elements list" on, the added rows' own.
         if (!config.addedListMode) return null
-        val picked = latestSelectedShown.toSet().ifEmpty { setOf(resultKey(row)) }
+        val picked = rowsActedOn(resultKey(row)).toSet()
         val given = addedList
         val own =
             if (given != null) {
@@ -1581,12 +1595,11 @@ fun SearchWindow(
             // User rule 2026-10-01: a result row's menu ADDS the task to this window's added elements instead of
             // opening its edit window — the window that edits it is this one.
             onEdit = null,
-            // User rule 2026-10-01: the menu's "add" adds every SELECTED row — the right-click selected this one first
-            // when it was not among them.
+            // User rule 2026-10-01: the menu's "add" adds every SELECTED row where this one is among them ([rowsActedOn]).
             // A picker's rows add once its added elements are shown (user rule 2026-11-11).
             // User rule 2026-11-25: in an Edit Mode's pop-up too — into ITS added elements (its background menu shows them).
-            onAdd = if (addedList == null || !config.addedListMode) { { addSelected() } } else null,
-            onAddReplacing = if (addedList == null || !config.addedListMode) { { addSelected(replacing = true) } } else null,
+            onAdd = if (addedList == null || !config.addedListMode) { { addFrom(resultKey(result)) } } else null,
+            onAddReplacing = if (addedList == null || !config.addedListMode) { { addFrom(resultKey(result), replacing = true) } } else null,
             extra = addedMenu(result).orEmpty(),
             onCopyId = { copyIds(listOf(resultKey(result))) },
             // User rule 2026-11-25: the path includes the row clicked — its title, its id where it has none.
@@ -1839,7 +1852,10 @@ fun SearchWindow(
               // must be only for the whole search window, even if the three sections are search windows themselves."* A
               // section — the actions section, the added elements list — has no background menu of its own: its right-click
               // goes on to the window it is a section of ([isSearchSection]), whose menu has its options in its tree.
-              .then(contextMenuModifier(enabled = !isSearchSection(actionRows, addedList), key = "search-background") { windowMenu.open = true }),
+              .then(contextMenuModifier(enabled = !isSearchSection(actionRows, addedList), key = "search-background") { windowMenu.open = true })
+              // What is in neither of its right sections nor on a line is its search results section's (docs/general/window_row.md § Row
+              // selection); a section's own area is told by the window it is a section of.
+              .then(if (isSection) Modifier else Modifier.sectionArea(section)),
       ) {
       // In a frame, the frame draws it ([AppWindowFrameContent]).
       if (frame == null && frameMenu == null) {
@@ -2045,7 +2061,6 @@ fun SearchWindow(
                                 selected = spec.revealing,
                                 inSelection = false,
                                 onSelect = {},
-                                onSecondarySelect = {},
                                 onOpen = { openers.open(state, spec.item) },
                                 onDoubleClick = {
                                     if (SearchRowOpeners.doubleClickOpens(spec.item.kind)) openers.open(state, spec.item)
@@ -2082,20 +2097,10 @@ fun SearchWindow(
                     )
                 } else {
                     // The list holds the keyboard once the user leaves the bar: the tree's keys, for its rows.
-                    // ONE surface of the window shows a selection: a sub-tree of the list, the actions section's rows or
-                    // its "Children" sub-trees holding it, the rows draw none (their selection is kept, undrawn). Nor while a
-                    // pop-up of the app shows one ([OutsidePressEditor.undrawn]).
-                    val otherSurfaceShows = resultRows.undrawn || selectionSurface?.let {
-                        it.startsWith(RESULT_SURFACE) || it.startsWith(SECTION_SURFACE) || it.startsWith(ACTIONS_SURFACE)
-                    } == true
-                    val rowSelected = { index: Int ->
-                        index == selected && !fieldFocused && subtreeFocusOwner == null && rowsSelectable && !deselected &&
-                            !unselectedUntilChosen && !otherSurfaceShows
-                    }
+                    val isSelected = { index: Int -> resultKeys.getOrNull(index)?.let { it in selectedShown } == true }
+                    val rowSelected = { index: Int -> index == selected && isSelected(index) }
                     // A row of the multi-selection other than the selected one: the tree's lighter selection grey.
-                    val rowInSelection = { index: Int ->
-                        index != selected && !otherSurfaceShows && resultKeys.getOrNull(index)?.let { it in selectedShown } == true
-                    }
+                    val rowInSelection = { index: Int -> index != selected && isSelected(index) }
                     val bandPx = with(LocalDensity.current) { RESULT_ROW_HEIGHT.toPx() }
                     // The pinned parent row ([pinnedListRow], the task tree's one rule): which item, and the sub-tree that
                     // pins a deeper one. ONE row (anomaly 2026-11-19: "Calendar: Calendar" and "Calendar" were stacked —
@@ -2142,7 +2147,7 @@ fun SearchWindow(
                     // look different. The copy is never in Edit Mode or in the min-time input — one field a session.
                     val taskRow: @Composable (Int, SearchDomain.TaskResult, Boolean) -> Unit = { index, result, headOnly ->
                         val pick = picker?.let { p -> Modifier.pickOnClick { if (p.canPick) p.onPick(result.taskId) } } ?: Modifier
-                        Box(pick.outsidePressPart(resultRows)) {
+                        Box(pick) {
                         SearchTaskRow(
                             state = state,
                             result = result,
@@ -2161,6 +2166,7 @@ fun SearchWindow(
                             minTimeEditing = !headOnly && minTimeEditTaskId == result.taskId,
                             actions = { path -> taskActions(result, path) },
                             onSelect = { selectRow(index) },
+                            onAlone = { leaveAlone(index) },
                             onClickRow = { ctrl, shift, keep ->
                                 clickRow(index, ctrl, shift, keep)
                                 // Selecting the pinned copy brings its real row into view, as the tree's does.
@@ -2188,14 +2194,9 @@ fun SearchWindow(
                             onGoToTaskTree = { taskId -> onGoToTaskTree(taskId, null) },
                             subtreeFocused = subtreeFocusOwner == result.taskId,
                             onSubtreeFocus = { focused ->
-                                if (focused) {
-                                    subtreeFocusOwner = result.taskId
-                                    selectionSurface = RESULT_SURFACE + result.taskId.value
-                                } else if (subtreeFocusOwner == result.taskId) {
-                                    subtreeFocusOwner = null
-                                }
+                                if (focused) subtreeFocusOwner = result.taskId
+                                else if (subtreeFocusOwner == result.taskId) subtreeFocusOwner = null
                             },
-                            subtreeShowsSelection = selectionSurface == RESULT_SURFACE + result.taskId.value,
                             headOnly = headOnly,
                             kindWidth = resultKindWidth,
                             onAddTasks = addTasks,
@@ -2268,15 +2269,17 @@ fun SearchWindow(
                                 // So does a tree or a field inside a row's content (an open action's "Children", its
                                 // fields): their arrows are theirs, never a move of this list (anomaly 2026-11-19).
                                 if (!listSelfFocused && editingTaskId == null) return@onPreviewKeyEvent false
-                                val current = results.getOrNull(selected)
                                 // In Edit Mode the row's field owns the keys; Escape abandons the rename.
                                 if (editingTaskId != null) {
-                                    if (event.key == Key.Escape && current is SearchDomain.TaskResult) {
-                                        endEdit(current, cancel = true)
+                                    val edited = results.firstOrNull { it is SearchDomain.TaskResult && it.taskId == editingTaskId }
+                                    if (event.key == Key.Escape && edited is SearchDomain.TaskResult) {
+                                        endEdit(edited, cancel = true)
                                         return@onPreviewKeyEvent true
                                     }
                                     return@onPreviewKeyEvent false
                                 }
+                                // What Enter, typing and Ctrl+C act on: a row selected, never the one the keys start at.
+                                val current = results.getOrNull(selected)?.takeIf { hasSelection }
                                 val ctrl = event.isCtrlPressed || event.isMetaPressed
                                 when {
                                     // The rows as drawn, the open elements' children included ([shownRowOrder]).
@@ -2292,18 +2295,18 @@ fun SearchWindow(
                                         // User rule 2026-11-24: ← on a row an expansion shows goes to its direct parent — the
                                         // child row it hangs under, or the result row; a result row walks up as ↑.
                                         val shownFrom = order.getOrNull(at)?.takeIf { event.key == Key.DirectionLeft && it.child != null }
-                                        if (shownFrom != null && !unselectedUntilChosen) {
+                                        if (shownFrom != null) {
                                             val parent = shownFrom.parentChild
                                             if (parent != null) childSelection.selectOnly(parent.rowKey, parent.key) else select(shownFrom.index)
                                             return@onPreviewKeyEvent true
                                         }
-                                        // Nothing shown selected yet ([unselectedUntilChosen]): the first ↓ is the first row.
-                                        val next = if (unselectedUntilChosen && down) 0 else at + if (down) 1 else -1
+                                        // Nothing selected yet ([startsAtFirst]): the first ↓ is the first row.
+                                        val next = if (startsAtFirst && down) 0 else at + if (down) 1 else -1
                                         val target = order.getOrNull(next)
                                         // The tree's walk through an expanded task row's sub-tree (anomaly 2026-11-19):
                                         // down goes from the row to its first cell, up from the row under it to its last.
                                         val into =
-                                            if (down) order.getOrNull(at)?.takeIf { it.child == null && !unselectedUntilChosen }
+                                            if (down) order.getOrNull(at)?.takeIf { it.child == null && !startsAtFirst }
                                             else target?.takeIf { it.child == null }
                                         val intoTask = (into?.let { results.getOrNull(it.index) } as? SearchDomain.TaskResult)
                                             ?.takeIf { subtreeShown(it) }
@@ -2320,14 +2323,14 @@ fun SearchWindow(
                                         val intoContent = into?.let { contentWalks[resultKeys.getOrNull(it.index)] }
                                             ?: target?.takeIf { down && it.child == null }?.let { contentWalks[resultKeys.getOrNull(it.index)] }
                                         if (intoContent != null && intoContent.enterAt(if (down) 1 else -1)) {
-                                            // The tree's cell is the one selection shown now: this list's rows show none,
+                                            // The tree's cell is the section's one selection now: this list's rows have none,
                                             // as after a press on that cell, until the walk comes back to one.
-                                            deselected = true
-                                            multiSelection = null
+                                            section.endRows()
                                             return@onPreviewKeyEvent true
                                         }
                                         when {
-                                            next < 0 -> runCatching { fieldFocus.requestFocus() }
+                                            // Onto the bar, the row above the first one: that one is selected no more.
+                                            next < 0 -> if (runCatching { fieldFocus.requestFocus() }.isSuccess) section.end()
                                             target == null -> Unit
                                             target.child != null -> childSelection.selectRow(target.child)
                                             else -> select(target.index)
@@ -2337,7 +2340,10 @@ fun SearchWindow(
                                     // User rule 2026-11-03: Ctrl+A selects every row, which the menu's "add" then adds.
                                     ctrl && event.key == Key.A && picker == null -> {
                                         if (count > 0) {
+                                            childSelection.clear()
+                                            section.endCells()
                                             deselected = false
+                                            userSelected = true
                                             multiSelection = resultKeys.toSet()
                                         }
                                         true
@@ -2349,7 +2355,7 @@ fun SearchWindow(
                                         }
                                         val childRow = child?.row
                                         when {
-                                            child == null -> openSelected()
+                                            child == null -> if (current != null) openSelected()
                                             childRow != null -> openers.open(state, childRow)
                                             // The blank row ending a list of children: its pop-up (user rule 2026-11-25).
                                             else -> childSelection.openPopup(child.rowKey)
@@ -2360,7 +2366,7 @@ fun SearchWindow(
                                     // the selected rows ([copyIds]); a blank row has none.
                                     ctrl && event.key == Key.C -> {
                                         val children = childSelection.selected.mapNotNull { childSelection.elements[it] }
-                                        copyIds(children.ifEmpty { latestSelectedShown.ifEmpty { listOfNotNull(current?.let(::resultKey)) } })
+                                        copyIds(children.ifEmpty { latestSelectedShown })
                                         true
                                     }
                                     // PRD §4: typing on a selected task row enters Edit Mode — renaming, always. What
@@ -2410,15 +2416,14 @@ fun SearchWindow(
                             // the rows that appear there"*): the row itself is outlined ([rowOutlined]), never the box that
                             // also holds what it opens.
                             val rowOutlined = elementKeyOf(rowKey) in addedOutlined
-                            Box(Modifier.listPart(ListPart.Item).then(arranged).then(if (notAddedRow) Modifier.alpha(NOT_ADDED_ALPHA) else Modifier)) {
+                            Box(Modifier.listPart(ListPart.Item).then(arranged).then(if (notAddedRow) Modifier.transparentRow() else Modifier)) {
                             // The left-side menu's items: drawn by the menu, selected and arranged by the list.
                             val given = (result as? SearchDomain.ItemResult)?.takeIf { it.kind == SearchDomain.Kind.MenuItem }?.let { menuList?.byKey?.get(it.id) }
                             if (menuList != null && given != null) {
                                 Box(
                                     Modifier
                                         .fillMaxWidth()
-                                        .callerRow(0, rowKey)
-                                        .outsidePressPart(resultRows)
+                                        .callerRow(0, rowKey, isSelected(index)) { leaveAlone(index) }
                                         .then(selectionLook(rowSelected(index), rowInSelection(index)))
                                         .then(
                                             if (arranging) Modifier
@@ -2434,7 +2439,7 @@ fun SearchWindow(
                                 val inlineRow = actionRow.sub?.inline == true
                                 val bodyRow = actionRow.sub?.body == true
                                 actionRows.wrap(actionRow) {
-                                    Column(Modifier.fillMaxWidth().outsidePressPart(resultRows)) {
+                                    Column(Modifier.fillMaxWidth()) {
                                         ItemResultRow(
                                             outlined = rowOutlined,
                                             kindWidth = resultKindWidth,
@@ -2448,13 +2453,13 @@ fun SearchWindow(
                                             // Anomaly 2026-11-14 (*"I do shift+click to select several rows, but it
                                             // doesn't work. ctrl+click doesn't work either"*): it selected the row alone.
                                             onSelect = { clickRow(index, pressModifiers.ctrl, pressModifiers.shift, keepIfSelected = false) },
-                                            onSecondarySelect = { clickRow(index, ctrl = false, shift = false, keepIfSelected = true) },
+                                            onAlone = { leaveAlone(index) },
                                             onOpen = {},
                                             onDoubleClick = { actionRows.onToggle(actionRow.id) },
                                             // User rule 2026-11-13: a row of the section is added to the section's own
                                             // list, whose actions are about it ([SearchDomain.AddedAction.ActionContexts]).
-                                            onAdd = { addSelected() },
-                                            onAddReplacing = { addSelected(replacing = true) },
+                                            onAdd = { addFrom(rowKey) },
+                                            onAddReplacing = { addFrom(rowKey, replacing = true) },
                                             hasMenu = true,
                                             // An action is open on its controls, not on children: retracting closes it.
                                             // Anomaly 2026-11-26: "copy path" and "collapse sub-trees" act on the section's
@@ -2527,7 +2532,7 @@ fun SearchWindow(
                             // User rule 2026-11-29: the button the element's own "Clicks and keys" put on its row.
                             // User 2026-12-01: "Text at the left of a row" stands at the left of the row at its place.
                             RowPressButton(state, result, openers, onIntent, shown = !arranging, leftText = config.rowText?.takeIf { it.row == index + 1 }?.text) {
-                            DropButtonRow(id = rowKey, drop = dropOf(result)) {
+                            DropButtonRow(id = rowKey, drop = dropOf(result), selected = isSelected(index), onAlone = { leaveAlone(index) }) {
                             when (result) {
                                 is SearchDomain.TaskResult -> taskRow(index, result, false)
                                 // A picker's creation row makes the cell's new task at one click, as a task row picks.
@@ -2540,7 +2545,7 @@ fun SearchWindow(
                                 // User 2026-12-05: its pop-up has an id — the menu's, then the entry's ([HoverPopupRow.keptId]).
                                 val hoverId = if (hoverPopup == null) null else LocalArrowOwner.current?.let { "$it/" + (options.elementIds[result.id] ?: result.id) }
                                 WithHoverPopup(hoverPopup, hoverId) { Column(
-                                    Modifier.fillMaxWidth().outsidePressPart(resultRows)
+                                    Modifier.fillMaxWidth()
                                         .then(picker?.onNewTask?.let { make -> Modifier.pickOnClick(make) } ?: Modifier),
                                 ) {
                                     val elementKey = RESULT_SURFACE + resultKey(result)
@@ -2559,12 +2564,13 @@ fun SearchWindow(
                                         selected = rowSelected(index),
                                         inSelection = rowInSelection(index),
                                         onSelect = { clickRow(index, pressModifiers.ctrl, pressModifiers.shift, keepIfSelected = false) },
-                                        onSecondarySelect = { clickRow(index, ctrl = false, shift = false, keepIfSelected = true) },
+                                        onAlone = { leaveAlone(index) },
                                         // An option acts on the RELEASE of its click ([pickOnRelease]). Its right-click opens the
                                         // one row menu, as every row's (user rule 2026-11-25); "check only this" is in it.
                                         onPrimaryRelease = option?.let {
                                             {
                                                 select(index)
+                                                section.took = true
                                                 actOnOption(result.id)
                                             }
                                         },
@@ -2606,8 +2612,8 @@ fun SearchWindow(
                                         // in THIS list's added elements, by its name ([SearchDomain.optionKey]).
                                         hasMenu = !selectAll && result.id != SearchDomain.CREATE_OPTION,
                                         enabled = option == null || result.id !in option.disabled,
-                                        onAdd = { addSelected() },
-                                        onAddReplacing = { addSelected(replacing = true) },
+                                        onAdd = { addFrom(rowKey) },
+                                        onAddReplacing = { addFrom(rowKey, replacing = true) },
                                         menuActions = addedMenu(result)
                                             ?: option?.checked?.let { listOf(MenuAction(CHECK_ONLY_LABEL) { option.onSolo(result.id) }) },
                                         rowMenu = if (option != null) {
@@ -2659,6 +2665,7 @@ fun SearchWindow(
                                     .height(RESULT_ROW_HEIGHT)
                                     .clipToBounds()
                                     .background(MaterialTheme.colorScheme.surface)
+                                    .rowOfSection(isSelected(index)) { leaveAlone(index) }
                                     .then(selectionLook(rowSelected(index), rowInSelection(index)))
                                     .modifiedPressSelects(resultKeys.getOrNull(index) ?: "") { ctrl, shift ->
                                         clickRow(index, ctrl, shift, keepIfSelected = false)
@@ -2697,10 +2704,10 @@ fun SearchWindow(
                                     selected = rowSelected(index),
                                     inSelection = rowInSelection(index),
                                     onSelect = {
-                                        select(index)
+                                        clickRow(index, pressModifiers.ctrl, pressModifiers.shift, keepIfSelected = false)
                                         pinScope.launch { listState.animateScrollToItem(index) }
                                     },
-                                    onSecondarySelect = { select(index) },
+                                    onAlone = { leaveAlone(index) },
                                     onOpen = {},
                                     onDoubleClick = {
                                         actionRows.onToggle(action.id)
@@ -2729,14 +2736,14 @@ fun SearchWindow(
                                         clickRow(index, pressModifiers.ctrl, pressModifiers.shift, keepIfSelected = false)
                                         pinScope.launch { listState.animateScrollToItem(index) }
                                     },
-                                    onSecondarySelect = { clickRow(index, ctrl = false, shift = false, keepIfSelected = true) },
+                                    onAlone = { leaveAlone(index) },
                                     onOpen = { openers.open(state, openElement) },
                                     onDoubleClick = {
                                         toggleElement(elementKey)
                                         pinScope.launch { listState.scrollToItem(index) }
                                     },
-                                    onAdd = { addSelected() },
-                                    onAddReplacing = { addSelected(replacing = true) },
+                                    onAdd = {},
+                                    onAddReplacing = {},
                                     hasMenu = false,
                                 )
                             }
@@ -2765,12 +2772,14 @@ fun SearchWindow(
             }
         } }
 
-        if (searchShown && rightShown) SectionSeparator(vertical = true, onDrag = dragLeftShare, onDragEnd = tellSplits, modifier = Modifier.layoutId(SectionPlace.VerticalLine))
+        if (searchShown && rightShown) SectionSeparator(
+            vertical = true, onDrag = dragLeftShare, onDragEnd = tellSplits, modifier = Modifier.layoutId(SectionPlace.VerticalLine).betweenSections(section),
+        )
 
         if (rightShown) {
             // --- The actions on every added element (top right) ------------------------------------
-            // User rule 2026-11-12: the "Children" action draws a task's children as an expanded row does — tree cells,
-            // with their own keyboard and selection surface ([ACTIONS_SURFACE]).
+            // User rule 2026-11-12: the "Children" action draws a task's children as an expanded row does — tree cells, with
+            // their own keyboard; the cells selected are the actions section's ([SectionSelection]).
             val taskChildren: @Composable (TaskId, CellListId) -> Unit = { taskId, listId ->
                 // The walk of the action row this tree is drawn under (anomaly 2026-11-19: up on its first child is that
                 // row, its parent; down on its last, the next tree or the row under it).
@@ -2792,15 +2801,9 @@ fun SearchWindow(
                     priorities = priorities,
                     focused = actionsSubtreeFocus == taskId,
                     onFocus = { focused ->
-                        if (focused) {
-                            actionsSubtreeFocus = taskId
-                            selectionSurface = ACTIONS_SURFACE + taskId.value
-                        } else if (actionsSubtreeFocus == taskId) {
-                            actionsSubtreeFocus = null
-                        }
+                        if (focused) actionsSubtreeFocus = taskId
+                        else if (actionsSubtreeFocus == taskId) actionsSubtreeFocus = null
                     },
-                    showSelection = selectionSurface == ACTIONS_SURFACE + taskId.value,
-                    onTakeSelection = { selectionSurface = ACTIONS_SURFACE + taskId.value },
                     onIntent = onIntent,
                     onSetWeightWindow = onSetWeightWindow,
                     onSetRelativeWindow = onSetRelativeWindow,
@@ -2814,8 +2817,7 @@ fun SearchWindow(
             if (!actionsRemoved) androidx.compose.runtime.CompositionLocalProvider(
                 LocalTaskChildren provides taskChildren,
                 LocalNotAdded provides notAdded,
-                // Its row selected, this window's rows show none (anomaly 2026-11-16).
-                LocalSectionTakesSelection provides { selectionSurface = SECTION_SURFACE },
+                LocalSectionSelection provides section.actions,
                 // User rule 2026-11-12: the calendar element's lock on the notifications among these rows.
                 LocalSearchResults provides results,
                 LocalFitsItsList provides fitsList,
@@ -2850,11 +2852,11 @@ fun SearchWindow(
                 onToggleCollapsed = { actionsCollapsed = !actionsCollapsed },
                 headShown = !sectionHeadsRemoved,
                 reveal = actionReveal,
+                section = section.actions,
                 modifier = Modifier
                     .layoutId(SectionPlace.TopRight)
                     .clipToBounds()
-                    // The selected rows are among what it acts on (user rule 2026-11-15): a press in it keeps them selected.
-                    .then(if (selectionShowsAdded) Modifier.outsidePressPart(resultRows) else Modifier),
+                    .sectionArea(section.actions),
                 // Inside the section, so a scroll over that gap scrolls it too (user rule 2026-11-12).
                 contentPadding = if (marginsRemoved) androidx.compose.foundation.layout.PaddingValues() else androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp),
             )
@@ -2863,16 +2865,15 @@ fun SearchWindow(
             if (actionsRemoved || addedRemoved) Unit
             else if (!(actionsCollapsed && addedCollapsed) || sectionHeadsRemoved) SectionSeparator(
                 vertical = false, onDrag = dragTopRightShare, onDragStart = takeTopRightLine, onDragEnd = tellSplits, movable = lineMoves,
-                modifier = Modifier.layoutId(SectionPlace.HorizontalLine),
+                modifier = Modifier.layoutId(SectionPlace.HorizontalLine).betweenSections(section),
             )
-            else HorizontalDivider(Modifier.layoutId(SectionPlace.HorizontalLine))
+            else HorizontalDivider(Modifier.layoutId(SectionPlace.HorizontalLine).betweenSections(section))
             // --- The added elements (bottom right) ---------------------------------------------------
-            if (!addedRemoved) Column(
+            if (!addedRemoved) androidx.compose.runtime.CompositionLocalProvider(LocalSectionSelection provides section.added) { Column(
                 modifier = Modifier
                     .layoutId(SectionPlace.BottomRight)
                     .clipToBounds()
-                    // The selected rows are listed in it (user rule 2026-11-15): a press in it keeps them selected.
-                    .then(if (selectionShowsAdded) Modifier.outsidePressPart(resultRows) else Modifier)
+                    .sectionArea(section.added)
                     .padding(horizontal = if (marginsRemoved) 0.dp else 14.dp, vertical = if (marginsRemoved) 0.dp else 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -2947,7 +2948,6 @@ fun SearchWindow(
                             addedList = AddedSearchRows(
                                 rows = shownAddedRows,
                                 hostWindowId = ownWindowId,
-                                surface = surfaceState,
                                 onAdd = { keys, replacing -> addKeys(keys, replacing) },
                                 onRemove = { keys -> onConfigChange(latestConfig.copy(added = SearchDomain.removing(latestConfig.added, keys))) },
                                 onKeepOnly = { keys -> onConfigChange(latestConfig.copy(added = SearchDomain.keepingOnly(latestConfig.added, keys))) },
@@ -2960,11 +2960,12 @@ fun SearchWindow(
                                     }
                                 },
                             ),
+                            section = section.added,
                             modifier = Modifier.fillMaxWidth().weight(1f, fill = !fitsList),
                         )
                     }
                 }
-            }
+            } }
         }
         // Where the two lines cross ([SectionsLayout] puts it there): drawn over both strips, it drags the three sections at once.
         if (!searchCollapsed && !actionsCollapsed && !addedCollapsed && !searchRemoved && !actionsRemoved && !addedRemoved && lineMoves) {
@@ -2975,7 +2976,7 @@ fun SearchWindow(
                 },
                 onDragStart = takeTopRightLine,
                 onDragEnd = tellSplits,
-                modifier = Modifier.layoutId(SectionPlace.Joint),
+                modifier = Modifier.layoutId(SectionPlace.Joint).betweenSections(section),
             )
         }
       }
@@ -3021,6 +3022,7 @@ fun SearchWindow(
     val windowContent: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
         androidx.compose.runtime.CompositionLocalProvider(
             LocalAddedOutlined provides addedOutlined,
+            LocalSectionSelection provides section,
             LocalSectionWindows provides windowMenu.sections,
             // A list drawn in one of its rows is not the pop-up's own.
             LocalFitsItsList provides false,
@@ -3488,6 +3490,12 @@ internal val LocalNotAdded = androidx.compose.runtime.compositionLocalOf<Set<Str
 /** How faint a row listed only because it is selected is drawn ([LocalNotAdded]). */
 internal const val NOT_ADDED_ALPHA = 0.5f
 
+/** docs/general/window_row.md § *Added elements list section*: *"in "transparent" mode if it was not already added manually"*. */
+internal fun Modifier.transparentRow(): Modifier = this.semantics { this[TransparentRow] = true }.alpha(NOT_ADDED_ALPHA)
+
+/** Said to the tests that read which rows are drawn so. */
+internal val TransparentRow = androidx.compose.ui.semantics.SemanticsPropertyKey<Boolean>("TransparentRow")
+
 /** The room between a pop-up's window surface and its search ([LocalPopupChrome]). */
 internal val POPUP_CONTENT_PADDING = 8.dp
 
@@ -3780,7 +3788,7 @@ class TreeRows(val add: (List<String>) -> Unit, val row: @Composable (TreeRowSpe
         val ALONE = TreeRows(add = {}) { spec ->
             ItemResultRow(
                 kindWidth = spec.kindWidth, item = spec.item, categories = emptyList(), expanded = false, onToggleExpand = {},
-                query = "", selected = spec.revealing, inSelection = false, onSelect = {}, onSecondarySelect = {}, onOpen = {},
+                query = "", selected = spec.revealing, inSelection = false, onSelect = {}, onOpen = {},
                 onDoubleClick = {}, onAdd = {}, onAddReplacing = {}, onPrimaryRelease = spec.onClick, leading = spec.leading,
                 trailing = spec.trailing, showArrow = false, nameWidth = spec.nameWidth, namePath = spec.namePath,
                 kindShown = spec.kindShown,
@@ -4015,13 +4023,20 @@ internal val WEIGHTS_POPUP_PARTS: SearchSplits = SearchSplits.actionsOnly(Search
  * is null), the app's cross ([CrossButton]) — the row keeps the rest of the width.
  */
 @Composable
-internal fun DropButtonRow(id: String, drop: (() -> Unit)?, content: @Composable () -> Unit) {
+internal fun DropButtonRow(
+    id: String,
+    drop: (() -> Unit)?,
+    /** Whether the row is selected, and what leaves it the only one ([rowOfSection]): the cross is in it. */
+    selected: Boolean = false,
+    onAlone: () -> Unit = {},
+    content: @Composable () -> Unit,
+) {
     if (drop == null) {
         content()
         return
     }
     // Anomaly 2026-12-10 (*"Everything must be in rows"*): the cross is the row's own, so the two are one row ([ListPart]).
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().callerRow(0, id)) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().callerRow(0, id, selected, onAlone)) {
         Box(Modifier.weight(1f)) { content() }
         CrossButton(onClick = drop)
     }
@@ -4200,20 +4215,9 @@ internal enum class SearchPart(private val label: String) {
  */
 internal fun Modifier.togglesSection(onToggle: () -> Unit): Modifier = clickable(onClick = onToggle)
 
-/** The window's `selectionSurface`: a sub-tree of the result list's row, or of the added elements' — then the task's id. */
+/** Where an open row stands, before its key ([SearchSplits.expandedElements]): in the result list, or in the added elements'. */
 private const val RESULT_SURFACE: String = "result/"
 private const val ADDED_SURFACE: String = "added/"
-/** The "Children" action's sub-trees, by task ([SearchDomain.AddedAction.TaskChildren]). */
-private const val ACTIONS_SURFACE: String = "actions/"
-/** The actions section's own rows ([LocalSectionTakesSelection]). */
-private const val SECTION_SURFACE: String = "section/"
-
-/**
- * Anomaly 2026-11-16 (*"two rows selected, one in the search result list, one in the action section"*): what the actions
- * section — a Search window of its own — calls as the user selects one of its rows, so the window it is drawn in shows
- * that selection alone. The window's selected rows stay what the actions act on (user rule 2026-11-15), undrawn.
- */
-internal val LocalSectionTakesSelection = androidx.compose.runtime.compositionLocalOf<(() -> Unit)?> { null }
 
 /** The added elements' row menu: every other element off the list (never off the account). */
 private const val REMOVE_OTHERS_LABEL: String = "remove the others"
@@ -4296,14 +4300,12 @@ internal const val ACTIONS_SECTION_PART: String = SearchDomain.ACTIONS_SECTION_P
 
 /**
  * User rule 2026-11-13: **what the added elements list gives the Search window that is it** ([SearchWindow]'s
- * `addedList`): its [rows] — the elements added to the window it is drawn in, in the order they were added — the
- * selection surface of that window ([surface]: one sub-tree of the two lists shows a selection of cells at a time), and
+ * `addedList`): its [rows] — the elements added to the window it is drawn in, in the order they were added — and
  * what its menus do there: "add" from a sub-tree's cells ([onAdd]), "remove" ([onRemove]), "remove the others"
  * ([onKeepOnly]) and "show only its actions" ([onShowOnlyActions]).
  */
 class AddedSearchRows(
     val rows: List<SearchDomain.Result>,
-    val surface: androidx.compose.runtime.MutableState<String?>,
     val onAdd: (keys: List<String>, replacing: Boolean) -> Unit,
     val onRemove: (Set<String>) -> Unit,
     val onKeepOnly: (Set<String>) -> Unit,
@@ -4318,23 +4320,6 @@ class AddedSearchRows(
  */
 internal val ADDED_LIST_SEARCH: SearchDomain.Config by lazy {
     SearchDomain.contextDefault(SearchDomain.ADDED_LIST_CONTEXT)
-}
-
-/**
- * The window's selection surface as the added elements list reads and writes it ([AddedSearchRows.surface]): the list
- * names its sub-trees as any Search window does ([RESULT_SURFACE]), the window it is drawn in keeps them as the added
- * list's ([ADDED_SURFACE]) — so a press in a sub-tree of either list takes the selection from the other's.
- */
-private class AddedSurface(private val shared: androidx.compose.runtime.MutableState<String?>) : androidx.compose.runtime.MutableState<String?> {
-    override var value: String?
-        get() = shared.value?.takeIf { it.startsWith(ADDED_SURFACE) }?.let { RESULT_SURFACE + it.removePrefix(ADDED_SURFACE) }
-        set(next) {
-            shared.value = next?.let { ADDED_SURFACE + it.removePrefix(RESULT_SURFACE) }
-        }
-
-    override fun component1(): String? = value
-
-    override fun component2(): (String?) -> Unit = { value = it }
 }
 
 /** The open rows of the added elements list ([SearchSplits.expandedElements]'s [ADDED_SURFACE] ones) as its own window names them. */
@@ -4595,7 +4580,8 @@ private class LastPress {
 }
 
 /**
- * The press gestures every result row shares: press selects, double-click opens, right-click menus. **The double-click is
+ * The press gestures every result row shares: press selects, double-click opens, right-click menus — and selects nothing
+ * (docs/general/window_row.md § *Row selection*: a row stops being selected at a LEFT-click on another). **The double-click is
  * read off the two presses' own times** (anomaly 2026-11-01: *"it doesn't work only when there is already something in the
  * added elements list"*): the press that follows a right-click menu, or another application, gives the window back the
  * focus, and a detector that keeps its first tap inside its gesture could lose it there.
@@ -4603,7 +4589,6 @@ private class LastPress {
 private fun Modifier.resultRowGestures(
     key: Any,
     onSelect: () -> Unit,
-    onSecondarySelect: () -> Unit,
     onOpen: () -> Unit,
     onOpenMenu: () -> Unit,
 ): Modifier = composed {
@@ -4625,7 +4610,7 @@ private fun Modifier.resultRowGestures(
             }
         }
         // Innermost, so it sees the press first and consumes a right-click before the tap detector does.
-        .then(contextMenuModifier(enabled = true, key = key, onSelect = onSecondarySelect, onOpen = onOpenMenu))
+        .then(contextMenuModifier(enabled = true, key = key, onOpen = onOpenMenu))
 }
 
 /**
@@ -4690,16 +4675,17 @@ internal fun logEntryColor(kind: SearchDomain.Kind): Color? =
         else -> null
     }
 
+/** [menuOpen]: its menu is — the row keeps the look of one under the pointer, which is in the menu now ([hoverLook]). */
 @Composable
-internal fun resultRowModifier(selected: Boolean, inSelection: Boolean = false): Modifier =
+internal fun resultRowModifier(selected: Boolean, inSelection: Boolean = false, menuOpen: Boolean = false): Modifier =
     Modifier
         .fillMaxWidth()
         // docs/general/window_row.md: *"A row can vary in height, from standard row height to higher."* A text too long for its
         // room wraps and its row grows (no text is cut, AGENTS.md), as a row carrying a control of several rows does.
         .heightIn(min = RESULT_ROW_HEIGHT)
         // Said to accessibility, and to the tests that read which rows show as selected.
-        .semantics { this.selected = selected }
-        .then(selectionLook(selected, inSelection))
+        .semantics { this.selected = selected || inSelection }
+        .then(selectionLook(selected, inSelection, menuOpen))
         .padding(horizontal = RESULT_ROW_PADDING)
 
 /**
@@ -4730,10 +4716,10 @@ internal val RESULT_ROW_GAP: Dp = 10.dp
  * A selected row's look, whatever draws the row (a result's, a menu item's): the TASK TREE's selection, not a look of its
  * own — the cell's grey background, darker for the main selection ([taskCellOutline], the tree's one rule).
  */
-internal fun selectionLook(selected: Boolean, inSelection: Boolean): Modifier {
+internal fun selectionLook(selected: Boolean, inSelection: Boolean, menuOpen: Boolean = false): Modifier {
     val outline = taskCellOutline(isEditing = false, isMainSelection = selected, isInSelectionRange = inSelection)
     // User rule 2026-11-16: hovered and not selected, the very light grey ([hoverLook]).
-    return Modifier.hoverLook(outline.fill, selected || inSelection).border(outline.borderWidth, outline.borderColor)
+    return Modifier.hoverLook(outline.fill, selected || inSelection, menuOpen).border(outline.borderWidth, outline.borderColor)
 }
 
 /** A menu item's key in the Search window's list (an [SearchDomain.ItemResult] of [SearchDomain.Kind.Option]), and back. */
@@ -4806,6 +4792,8 @@ private fun SearchTaskRow(
     /** The cell menu for the path the right-click landed on — built on demand, never over a stale state. */
     actions: (path: List<String>?) -> TaskCellMenuActions,
     onSelect: () -> Unit,
+    /** The row, selected, is left the only one ([rowOfSection]). */
+    onAlone: () -> Unit = {},
     /** A press on the row with what was held — [ctrl], [shift], and whether it keeps a selection it lands in. */
     onClickRow: (ctrl: Boolean, shift: Boolean, keepIfSelected: Boolean) -> Unit,
     onBeginEdit: () -> Unit,
@@ -4825,8 +4813,6 @@ private fun SearchTaskRow(
     onGoToTaskTree: (TaskId) -> Unit,
     subtreeFocused: Boolean,
     onSubtreeFocus: (Boolean) -> Unit,
-    /** Whether this row's sub-tree is the surface showing the cells' selection (the window's `selectionSurface`). */
-    subtreeShowsSelection: Boolean = true,
     /** The list's PINNED copy of this row ([pinnedListRow]): the head alone, its sub-tree is under the real one. */
     headOnly: Boolean = false,
     /** The list's kind section's width ([rememberKindSectionWidth]). */
@@ -4892,7 +4878,11 @@ private fun SearchTaskRow(
         }
 
     Column(Modifier.fillMaxWidth()) {
-        Box((if (layout != null) Modifier.fillMaxWidth().horizontalScroll(layout.scroll) else Modifier).callerRow(0, resultKey(result))) {
+        var pathMenuOpen by remember { mutableStateOf(false) }
+        Box(
+            (if (layout != null) Modifier.fillMaxWidth().horizontalScroll(layout.scroll) else Modifier)
+                .callerRow(0, resultKey(result), selected || inSelection, onAlone),
+        ) {
         // The cell IS the row: it takes the list's row height itself (no slot around it, whose bare band
         // above and below showed as a white gap between two task rows). Its minimum time and categories are only as
         // wide as what they show ([LocalTightRowColumns]): the path has what they leave. The sub-tree under it is
@@ -4909,6 +4899,7 @@ private fun SearchTaskRow(
             displayTitle = shownTitle,
             isMainSelection = selected,
             isInSelectionRange = inSelection,
+            menuOpen = pathMenuOpen,
             selectable = true,
             isEditing = editing,
             hasChildren = hasChildren,
@@ -4937,8 +4928,8 @@ private fun SearchTaskRow(
                 }
             },
             onActivateMinTime = { if (live != null) onActivateMinTime() },
-            // The cell's own reading of the press: Ctrl / Shift as held; a plain click's first press (and a
-            // right-click's) keeps a selection it lands in, and its resolution a moment later (forceClear) collapses it.
+            // The cell's own reading of the press: Ctrl / Shift as held; a plain click's first press keeps a selection it
+            // lands in, and its resolution a moment later (forceClear) collapses it.
             onClick = { _, ctrl, shift, forceClear -> onClickRow(ctrl, shift, !forceClear) },
             onDragSelect = { _, _ -> },
             moveDragActive = false,
@@ -4990,8 +4981,7 @@ private fun SearchTaskRow(
             // The title prevails; the path box is squeezed to a thin box behind a long one, never dropped.
             afterTitle = {
                 Box((if (layout != null) Modifier.width(pathWidth + 8.dp) else Modifier.fillMaxWidth()).height(24.dp).padding(start = 8.dp)) {
-                    // A right-click on the path selects as one on the row does: the row alone unless it is selected.
-                    TaskPathBox(result, onSelect = { onClickRow(false, false, true) }, actions = actions)
+                    TaskPathBox(result, actions = actions, onMenu = { pathMenuOpen = it })
                 }
             },
             afterTitleMinWidth = MIN_PATH_BOX_WIDTH + 8.dp,
@@ -5024,8 +5014,6 @@ private fun SearchTaskRow(
                 clipTop = clipTop,
                 onNestedPin = onNestedPin,
                 scrollListBy = scrollListBy,
-                showSelection = subtreeShowsSelection,
-                onTakeSelection = { onSubtreeFocus(true) },
                 underRow = true,
                 onWalkPastEdge = onSubtreeWalkOut,
                 enter = subtreeEnter,
@@ -5067,13 +5055,6 @@ private fun SearchSubtree(
     /** Scrolls the list (pixels, negative = up): a pinned copy pressed brings its real row back, as in the tree. */
     scrollListBy: (suspend (Float) -> Unit)? = null,
     /**
-     * Whether THIS sub-tree draws the cells' selection: the sub-trees share one (`searchSelection`), and the window
-     * shows it on the surface the last press went to — not here once a row, or another sub-tree, took it.
-     */
-    showSelection: Boolean = true,
-    /** A gesture went to this sub-tree: it is the surface that shows the selection from now on. */
-    onTakeSelection: () -> Unit = {},
-    /**
      * Whether this sub-tree hangs under a ROW of its own (a result row, an id row): its first level is then drawn one
      * level deep, as a tree cell's children are — ONE step in from the row ([NESTING_STEP]), its line in the gutter left
      * of them (anomaly 2026-11-19, [TaskTreeView]'s `baseDepth`). Not under the row's arrow, which stands after the kind
@@ -5090,24 +5071,20 @@ private fun SearchSubtree(
 ) {
     // The window this sub-tree is drawn in: whose open cells it shows and opens (anomaly 2026-11-19).
     val window = subtreeWindowKey()
+    // The section it is drawn in: its cells are selected in it alone (docs/general/window_row.md § Row selection).
+    val section = LocalSectionSelection.current
+    val sectionKey = selectionSectionKey()
     val projected =
         remember(
-            state.cells, state.lists, state.tasks, state.searchExpanded, state.searchSelection, state.searchEditSession, listId, window,
-            showSelection,
-        ) {
-            state.projectSearchSubtree(listId, window).let { shown ->
-                if (showSelection) shown else shown.copy(selection = org.example.project.scheduler.state.SchedulerSelection())
-            }
-        }
+            state.cells, state.lists, state.tasks, state.searchExpanded, state.searchSelections[sectionKey], state.searchEditSession, listId, window,
+            sectionKey,
+        ) { state.projectSearchSubtree(listId, window, sectionKey) }
     val treeFocus = remember { FocusRequester() }
     if (enter != null) {
         LaunchedEffect(enter) {
             val order = SchedulerDomain.selectableVisibleOrder(projected)
             val target = if (enter.step > 0) order.firstOrNull() else order.lastOrNull()
-            if (target != null) {
-                onTakeSelection()
-                onIntent(SchedulerIntent.InSearchSubtree(SchedulerIntent.RevealCell(target), listId, readOnly, window))
-            }
+            if (target != null) onIntent(SchedulerIntent.InSearchSubtree(SchedulerIntent.RevealCell(target), listId, readOnly, window, sectionKey))
             withFrameNanos { }
             runCatching { treeFocus.requestFocus() }
         }
@@ -5130,9 +5107,8 @@ private fun SearchSubtree(
                     is SchedulerIntent.FocusWindow,
                     -> onIntent(intent)
                     else -> {
-                        // By the gesture, not by the focus: a sub-tree that already holds the keyboard gains none.
-                        onTakeSelection()
-                        onIntent(SchedulerIntent.InSearchSubtree(intent, listId, readOnly, window))
+                        if (intent.selectsPressedCell()) section?.took = true
+                        onIntent(SchedulerIntent.InSearchSubtree(intent, listId, readOnly, window, sectionKey))
                     }
                 }
             },
@@ -5210,18 +5186,18 @@ private val SUBTREE_MAX_HEIGHT: Dp = 320.dp
 @Composable
 private fun TaskPathBox(
     result: SearchDomain.TaskResult,
-    onSelect: () -> Unit,
     /** The cell menu of a right-clicked path; null for a box with no menu (an id suggestion list's row). */
     actions: ((path: List<String>?) -> TaskCellMenuActions)?,
+    /** Told as that menu opens and closes. */
+    onMenu: (Boolean) -> Unit = {},
     /** Whether a task with several paths offers the arrow that lists them all; an id row shows its first only. */
     listsPaths: Boolean = true,
 ) {
     var listOpen by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf<TaskCellMenuActions?>(null) }
-    // The right-click gestures below are keyed and started once: they select through the LATEST handler.
-    val latestOnSelect by rememberUpdatedState(onSelect)
-    val selectNow = { latestOnSelect() }
     var menuOpen by remember { mutableStateOf(false) }
+    val latestOnMenu by rememberUpdatedState(onMenu)
+    LaunchedEffect(menuOpen) { latestOnMenu(menuOpen) }
     val onOpenMenu: (List<String>?) -> Unit = { path ->
         menu = actions?.invoke(path)
         menuOpen = menu != null
@@ -5241,7 +5217,7 @@ private fun TaskPathBox(
             .clip(RoundedCornerShape(4.dp))
             .border(1.dp, onTaskCell(MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(4.dp))
             .then(
-                contextMenuModifier(enabled = actions != null, key = result.taskId to "path", onSelect = selectNow) {
+                contextMenuModifier(enabled = actions != null, key = result.taskId to "path") {
                     onOpenMenu(result.shownPath.takeIf { it.isNotEmpty() })
                 },
             )
@@ -5273,12 +5249,7 @@ private fun TaskPathBox(
                 ActionMenu("TaskPathBox#2",
                     open = listOpen,
                     onDismiss = { listOpen = false },
-                    actions = result.paths.map { path ->
-                        MenuAction(SearchDomain.pathLabel(path), id = "paths") {
-                            selectNow()
-                            onOpenMenu(path)
-                        }
-                    },
+                    actions = result.paths.map { path -> MenuAction(SearchDomain.pathLabel(path), id = "paths") { onOpenMenu(path) } },
                 )
             }}
         } else {
@@ -5376,7 +5347,7 @@ internal fun TaskIdentityRow(
                 showMinTime = false,
                 afterTitle = {
                     Box(Modifier.fillMaxWidth().height(24.dp).padding(start = 8.dp)) {
-                        TaskPathBox(result, onSelect = {}, actions = null, listsPaths = false)
+                        TaskPathBox(result, actions = null, listsPaths = false)
                     }
                 },
                 afterTitleMinWidth = MIN_PATH_BOX_WIDTH + 8.dp,
@@ -5478,13 +5449,13 @@ internal fun ItemResultRow(
     /** Among the Ctrl/Shift-selected rows, without being the selected one: the thin outline. */
     inSelection: Boolean,
     onSelect: () -> Unit,
-    /** A right-click's selection: the row alone unless it is already selected. */
-    onSecondarySelect: () -> Unit,
+    /** The row, selected, is left the only one ([rowOfSection]). */
+    onAlone: () -> Unit = {},
     /** What the row's own window is — the menu's "open in …" entries and a "creation" row's right-click. */
     onOpen: () -> Unit,
     /** A double-click on the row: it adds the element (or makes it, for a "creation" row). */
     onDoubleClick: () -> Unit,
-    /** The menu's "add": every selected row into the window's added elements. */
+    /** The menu's "add": the rows it acts on — every selected one where this is among them, else this one — into the window's added elements. */
     onAdd: () -> Unit,
     /** The menu's "add and remove the others": [onAdd], the added elements emptied first. */
     onAddReplacing: () -> Unit,
@@ -5556,7 +5527,6 @@ internal fun ItemResultRow(
     val workplaceRuns = LocalWorkplaceRuns.current
     // The gestures are keyed by the row and started once: they call the handlers of the LATEST composition.
     val currentOnSelect by rememberUpdatedState(onSelect)
-    val currentOnSecondarySelect by rememberUpdatedState(onSecondarySelect)
     val currentOnDoubleClick by rememberUpdatedState(onDoubleClick)
     // User 2026-12-13: what a row's arrow opens is rows under it, never controls in the row itself — every scene test fails on
     // one that does ([UiContract]).
@@ -5570,7 +5540,8 @@ internal fun ItemResultRow(
         // the indent stands outside the row's background and selection outline, as a task cell's does.
         // Anomaly 2026-11-19: the guide-lines of the levels it hangs from, as a tree cell has ([nestingGuideLines]).
         modifier = Modifier.nestingGuideLines(depth, NESTING_STEP, itemArrowCenter(item.kind, kindWidth))
-            .padding(start = NESTING_STEP * depth).callerRow(depth, resultKey(item)).then(resultRowModifier(selected, inSelection))
+            .padding(start = NESTING_STEP * depth).callerRow(depth, resultKey(item), selected || inSelection, onAlone)
+            .then(resultRowModifier(selected, inSelection, menuOpen))
             .then(if (outlined) Modifier.addedOutline() else Modifier)
             .redRow(problem)
             // A red row that can do nothing is red, not greyed: what it says is to be read.
@@ -5590,7 +5561,6 @@ internal fun ItemResultRow(
             .resultRowGestures(
                 key = item.kind.name + "/" + item.id,
                 onSelect = { currentOnSelect() },
-                onSecondarySelect = { currentOnSecondarySelect() },
                 onOpen = { currentOnDoubleClick() },
                 // Every row's right-click opens its menu — a "creation" row's too (anomaly 2026-10-03: it made its
                 // element straight away, so the row could not be ADDED, which is how a default configuration is edited).
@@ -5815,10 +5785,7 @@ private fun ElementChildren(
             // a child is a result row ([ItemResultRow]) — its look, its detail and categories, its one row menu on the
             // selected children (added to the window's elements, as a result row's "add" adds) — one level in. It drew
             // a row of its own, its name alone.
-            Box(
-                Modifier.outsidePressPart(selection.editor).bringIntoViewRequester(bringIntoView)
-                    .recordPressModifiers(selection.pressModifiers),
-            ) {
+            Box(Modifier.bringIntoViewRequester(bringIntoView).recordPressModifiers(selection.pressModifiers)) {
                 ItemResultRow(
                     kindWidth = kindWidth,
                     outlined = key in selection.addedKeys,
@@ -5828,8 +5795,9 @@ private fun ElementChildren(
                     onToggleExpand = { onToggle(rowKey) },
                     showArrow = typeRows[child.node]?.isEmpty() != true,
                     query = "",
-                    selected = selection.draws(rowKey) && isMain,
-                    inSelection = selection.draws(rowKey) && !isMain,
+                    selected = rowKey in selection.selected && isMain,
+                    inSelection = rowKey in selection.selected && !isMain,
+                    onAlone = { selection.leaveAlone(rowKey, key) },
                     onSelect = {
                         selection.click(siblings, rowKey)
                         // User 2026-12-05: where a click adds, a node's click opens it — "Tasks", "Task trees" — as a folder's.
@@ -5838,13 +5806,12 @@ private fun ElementChildren(
                             (selection.clickOpensNodes && key == SearchDomain.taskKey(org.example.project.scheduler.model.WellKnownIds.ROOT_TASK))
                         if (node && !selection.pressModifiers.ctrl && !selection.pressModifiers.shift) onToggle(rowKey)
                     },
-                    onSecondarySelect = { selection.secondaryClick(rowKey) },
                     // A type node under another (user 2026-12-05: "Tasks taken out of every tree", under "Tasks") opens
                     // and closes, as one at the root does.
                     onOpen = { if (currentRow.kind == SearchDomain.Kind.Type) onToggle(rowKey) else openers.open(state, currentRow) },
                     onDoubleClick = { if (currentRow.kind == SearchDomain.Kind.Type) onToggle(rowKey) else openers.open(state, currentRow) },
-                    onAdd = { selection.add(replacing = false) },
-                    onAddReplacing = { selection.add(replacing = true) },
+                    onAdd = { selection.addFrom(rowKey, replacing = false) },
+                    onAddReplacing = { selection.addFrom(rowKey, replacing = true) },
                     rowMenu = selection.menuOf(key, rowKey, path.toList()),
                     depth = depth,
                     // A child's ✕ takes it out of this parent, never off the account.
@@ -5878,20 +5845,20 @@ private fun ElementChildren(
         var menuOpen by remember(blankKey) { mutableStateOf(false) }
         val isMain = blankKey == selection.main
         HoverPopupRow(popup = { ChildSearchPopup(parent) }, ask = selection.popupAsks[blankKey] ?: 0, opensOnHover = false) {
-        Box(Modifier.outsidePressPart(selection.editor)) {
+        Box {
             Box(
                 // docs/general/window_row.md § caller: a row of its parent's children, at their level.
-                modifier = indent.callerRow(depth, blankKey).then(
+                modifier = indent.callerRow(depth, blankKey, blankKey in selection.selected) { selection.leaveAlone(blankKey, null) }.then(
                     resultRowModifier(
-                        selected = selection.draws(blankKey) && isMain,
-                        inSelection = selection.draws(blankKey) && !isMain,
+                        selected = blankKey in selection.selected && isMain,
+                        inSelection = blankKey in selection.selected && !isMain,
+                        menuOpen = menuOpen,
                     ),
                 )
                     .recordPressModifiers(selection.pressModifiers)
                     .resultRowGestures(
                         blankKey,
                         onSelect = { selection.click(siblings + blankKey, blankKey) },
-                        onSecondarySelect = { selection.secondaryClick(blankKey) },
                         onOpen = { selection.openPopup(blankKey) },
                         onOpenMenu = { menuOpen = true },
                     ),
@@ -6073,9 +6040,9 @@ internal fun shownRowOrder(
 /**
  * Anomaly 2026-11-05 (*"the children are not selectable"*): **which children under an element's arrow are selected**, on
  * both surfaces of one window, by row key (surface and path: one element under two parents is two rows). The rows' own
- * rule ([ClickSelection]: a click one, Ctrl one more, Shift the range among its siblings; a right-click keeps a selection
- * it lands in), the row menu's "add" on them, and a press anywhere else ([editor]) leaves none. Compose-only, as the
- * rows' selection is. Selecting a child takes the result list's selection away ([onTake]).
+ * rule ([ClickSelection]: a click one, Ctrl one more, Shift the range among its siblings), the row menu's "add" on them,
+ * and what ends it theirs ([SectionSelection]). Compose-only, as the rows' selection is. Selecting a child takes the
+ * section's selection from its other rows ([onTake]).
  */
 internal class ElementChildSelection {
     var selected: Set<String> by mutableStateOf(emptySet())
@@ -6087,16 +6054,12 @@ internal class ElementChildSelection {
     /** The element each drawn row stands for. */
     val elements: HashMap<String, String> = HashMap()
     val pressModifiers = PressModifiers()
-    var editor: OutsidePressEditor = OutsidePressEditor()
     var onTake: (rowKey: String) -> Unit = {}
     var onAdd: (keys: List<String>, replacing: Boolean) -> Unit = { _, _ -> }
     /** A left click on child rows, by their elements' keys ([SearchDomain.Config.clickAdds]). */
     var onClicked: (elements: List<String>) -> Unit = {}
     /** "A click adds the row" on: a click on the global root, standing for "Task trees", opens or closes it, as a type node's. */
     var clickOpensNodes: Boolean = false
-
-    /** Whether [rowKey] is drawn selected: not while a pop-up shows the selection, this one kept ([OutsidePressEditor.undrawn]). */
-    fun draws(rowKey: String): Boolean = rowKey in selected && !editor.undrawn
 
     fun click(siblings: List<String>, rowKey: String) {
         val next = ClickSelection.click(siblings, selected, anchor, rowKey, shift = pressModifiers.shift, ctrl = pressModifiers.ctrl)
@@ -6152,17 +6115,23 @@ internal class ElementChildSelection {
         onTake(rowKey)
     }
 
-    fun secondaryClick(rowKey: String) {
-        if (rowKey !in selected) {
+    /** [rowKey] the only one selected of several: a click on its arrow, or on a button of it ([rowOfSection]). */
+    fun leaveAlone(rowKey: String, element: String?) {
+        if (selected.size <= 1) return
+        if (element != null) selectOnly(rowKey, element)
+        else {
             selected = setOf(rowKey)
             anchor = rowKey
+            main = rowKey
         }
-        main = rowKey
-        onTake(rowKey)
     }
 
-    /** The selected children's elements, each once, into the window's added elements. */
-    fun add(replacing: Boolean) = onAdd(selected.mapNotNull { elements[it] }.distinct(), replacing)
+    /**
+     * The menu of the row [rowKey], "add": the elements of the selected rows where it is one of them, else its own, each
+     * once, into the window's added elements.
+     */
+    fun addFrom(rowKey: String, replacing: Boolean) =
+        onAdd((if (rowKey in selected) selected else setOf(rowKey)).mapNotNull { elements[it] }.distinct(), replacing)
 
     fun clear() {
         if (selected.isEmpty() && main == null) return

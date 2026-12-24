@@ -40,11 +40,11 @@ class CalendarAddFilterTest {
 
     private val kinds = setOf(SearchDomain.Kind.Task, SearchDomain.Kind.RestrictivePeriod)
 
-    private fun keys(s: SchedulerState, filter: SearchDomain.CalendarAddFilter, hour: Double): Set<String> =
+    private fun keys(s: SchedulerState, filter: SearchDomain.CalendarAddFilter, hour: Double): Set<String> = keysAt(s, filter, at(hour), at(0.0))
+
+    private fun keysAt(s: SchedulerState, filter: SearchDomain.CalendarAddFilter, millis: Long, now: Long): Set<String> =
         SearchDomain.results(
-            s, kinds, "",
-            filters = SearchDomain.Filters(calendarAddAtMillis = at(hour)).withCalendarAddFilter(filter),
-            nowMillis = at(0.0),
+            s, kinds, "", filters = SearchDomain.Filters(calendarAddAtMillis = millis).withCalendarAddFilter(filter), nowMillis = now,
         ).mapTo(HashSet()) { SearchDomain.keyOf(it) }
 
     private val noScreen = SearchDomain.Kind.RestrictivePeriod.name + "/" + PeriodKinds.NO_SCREEN
@@ -116,6 +116,25 @@ class CalendarAddFilterTest {
         } finally {
             SearchDomain.drawnPeriodKindsAt = { null }
         }
+    }
+
+    /**
+     * docs/scheduler/calendar_requirements.md, § *Width sharing* and the removals: a block put over the work done of another
+     * task takes its place, the work staying hidden under it — so adding it there removes something, though the record is
+     * no block of the calendar's panels.
+     */
+    @Test
+    fun a_task_put_over_the_work_done_of_another_would_remove_it() {
+        val (s0, work, read) = state()
+        // Work done: behind the real clock, which the add reads.
+        val day = 1_700_000_000_000L / (24 * HOUR) * (24 * HOUR)
+        val done = org.example.project.scheduler.model.TaskTimeRange(day + 8 * HOUR, day + 9 * HOUR)
+        val s = s0.copy(tasks = s0.tasks + (read to s0.tasks.getValue(read).copy(record = listOf(done))))
+        fun tasksOf(filter: SearchDomain.CalendarAddFilter, hour: Double) =
+            keysAt(s, filter, day + (hour * HOUR).toLong(), day + 20 * HOUR).filterTo(HashSet()) { it.startsWith(SearchDomain.Kind.Task.name + "/") }
+        assertTrue(SearchDomain.taskKey(work) in tasksOf(SearchDomain.CalendarAddFilter.Addable, 8.25))
+        assertFalse(SearchDomain.taskKey(work) in tasksOf(SearchDomain.CalendarAddFilter.KeepingEverything, 8.25), "Read's work would be hidden")
+        assertTrue(SearchDomain.taskKey(work) in tasksOf(SearchDomain.CalendarAddFilter.KeepingEverything, 12.0), "nothing stands there")
     }
 
     /** Persisted-view compatibility: the new field has a default, and a configuration written before it still reads. */

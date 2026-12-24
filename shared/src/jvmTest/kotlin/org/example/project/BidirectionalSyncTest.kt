@@ -25,6 +25,7 @@ import org.example.project.scheduler.sync.SupabaseConfig
 import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.AfterTest
 import org.example.project.scheduler.state.SchedulerReducer
 
@@ -91,9 +92,11 @@ class BidirectionalSyncTest {
     private inner class FakeEngine(meta: SyncMetaStore) :
         SchedulerSyncEngine(RemoteSnapshotClient(config, HttpClient(MockEngine { respond("", HttpStatusCode.NotFound) })), meta, json) {
         var reconcileCount = 0
-        var applyRemote: ((PersistedSnapshot) -> Unit)? = null
+        var localSnapshot: (() -> PersistedSnapshot)? = null
+        var applyRemote: ((PersistedSnapshot, PersistedSnapshot?) -> Boolean)? = null
 
-        override fun bind(localSnapshot: () -> PersistedSnapshot, applyRemote: (PersistedSnapshot) -> Unit) {
+        override fun bind(localSnapshot: () -> PersistedSnapshot, applyRemote: (pulled: PersistedSnapshot, over: PersistedSnapshot?) -> Boolean) {
+            this.localSnapshot = localSnapshot
             this.applyRemote = applyRemote
             super.bind(localSnapshot, applyRemote)
         }
@@ -221,12 +224,43 @@ class BidirectionalSyncTest {
 
             // Simulate a Realtime-driven pull landing through the engine's bound sink.
             val remote = SchedulerStateCodec.syncFingerprint(SchedulerState.empty().copy(notificationVoiceEnabled = false))
-            engine.applyRemote!!(remote)
+            engine.applyRemote!!(remote, null)
             advanceUntilIdle()
 
             assertEquals(false, vm.state.value.notificationVoiceEnabled) // remote applied
             // The pull reset the sync baseline and never went through the edit path — no push-back was enqueued.
             assertEquals(afterStartup, engine.reconcileCount)
+        }
+    }
+
+    /**
+     * `docs/scheduler/scheduler_requirements.md`: *"The line is computed from all the user's edits"* — the one made while the
+     * account's rows were being merged with what this device had before it, too. (Until 2026-12-24 the pull was written over it.)
+     */
+    @Test
+    fun an_edit_made_while_a_pull_is_merged_is_not_written_over() {
+        val dispatcher = StandardTestDispatcher()
+        runTest(dispatcher) {
+            val engine = FakeEngine(signedInMeta())
+            val vm = vmOn(engine, RecordingSubscription(), dispatcher)
+            advanceUntilIdle()
+            val afterStartup = engine.reconcileCount
+            /** The account, whose notifications another device made silent, as merged with what this one has. */
+            fun merged() = SchedulerStateCodec.syncFingerprint(vm.state.value.copy(notificationVoiceEnabled = false))
+            val before = engine.localSnapshot!!()
+            val pulled = merged()
+
+            vm.dispatch(SchedulerIntent.SetCellTitle(vm.state.value.lists[vm.state.value.rootListId]!!.cellIds.last(), "Made meanwhile"))
+            assertEquals(false, engine.applyRemote!!(pulled, before), "what the pull was merged with is no longer what this device has")
+            assertTrue(vm.state.value.tasks.values.any { it.title == "Made meanwhile" })
+            assertEquals(true, vm.state.value.notificationVoiceEnabled, "nothing of it is taken yet")
+
+            // Read and merged again, with the edit.
+            assertEquals(true, engine.localSnapshot!!().let { engine.applyRemote!!(merged(), it) })
+            assertTrue(vm.state.value.tasks.values.any { it.title == "Made meanwhile" })
+            assertEquals(false, vm.state.value.notificationVoiceEnabled)
+            advanceUntilIdle()
+            assertEquals(afterStartup + 1, engine.reconcileCount, "the edit is this device's to send, the pull is not")
         }
     }
 

@@ -11917,8 +11917,11 @@ object SearchDomain {
         if (owners.isEmpty()) return emptyList()
         val placed = (calendarBlocks(state, timeZone).filter { it.owner in owners } + scriptBlocks(state, owners)).sortedBy { it.startMillis }
         if (patternsFrom == null || patternsUntil == null) return placed
+        // (a break the user or a rule of theirs placed is that block: the machine enters it there)
+        fun spot(block: CalendarBlock) = Triple(block.owner, block.startMillis, block.endMillis)
+        val there = placed.mapTo(HashSet(), ::spot)
         return (placed + patternBlocks(state, owners, patternsFrom, patternsUntil, timeZone) + recordBlocks(state, owners, patternsFrom - RECORD_BLOCKS_BACK_MILLIS, patternsUntil) +
-            (if (nowMillis == null) emptyList() else breakBlocks(state, owners, patternsFrom - RECORD_BLOCKS_BACK_MILLIS, patternsUntil, nowMillis, timeZone, frozen)) +
+            (if (nowMillis == null) emptyList() else breakBlocks(state, owners, patternsFrom - RECORD_BLOCKS_BACK_MILLIS, patternsUntil, nowMillis, timeZone, frozen).filter { spot(it) !in there }) +
             inactivityBlocks(owners, inactivityBands))
             .distinctBy { it.id }.sortedBy { it.startMillis }
     }
@@ -11975,12 +11978,14 @@ object SearchDomain {
         val kinds = PeriodKinds.BREAK_KINDS.filter { periodKey(it) in owners }.toSet()
         if (kinds.isEmpty() || untilMillis <= fromMillis) return emptyList()
         val spans = ArrayList<Triple<String, Long, Long>>()
-        for (b in frozen.breaks) {
-            val kind = DynamicPeriods.breakKind(b.label)
-            if (kind in kinds && b.endMillis > fromMillis && b.startMillis < minOf(untilMillis, nowMillis)) spans += Triple(kind, b.startMillis, b.endMillis)
-        }
+        SchedulerDomain.takenScreenBreakPanels(state.screenBreaks, fromMillis, minOf(untilMillis, nowMillis) - 1, frozen, panels = state.panels)
+            .filter { it.periodKind in kinds }.forEach { spans += Triple(it.periodKind, it.startEpochMillis, it.endEpochMillis) }
         if (untilMillis > nowMillis) {
-            val env = SchedulerDomain.breakEnvironment(state, nowMillis, untilMillis, timeZone, frozen = frozen)
+            val env =
+                SchedulerDomain.breakEnvironment(
+                    state, nowMillis, untilMillis, timeZone, frozen = frozen,
+                    planned = state.script.windows?.let { SchedulerDomain.plannedWith(state, it.panels, nowMillis) },
+                )
             SchedulerDomain.screenBreakPanels(state.screenBreaks, nowMillis, untilMillis, env.periods, DynamicPeriods.MODE_AT_SCREEN, env.frozen)
                 .filter { it.periodKind in kinds && it.startEpochMillis >= nowMillis }
                 .forEach { spans += Triple(it.periodKind, it.startEpochMillis, it.endEpochMillis) }
@@ -12051,12 +12056,18 @@ object SearchDomain {
     /**
      * `docs/scheduler/calendar_requirements.md`: *"When a user edits an interval of an element, it becomes outlined in
      * blue"* — so an interval the generated script placed can be edited too, and **the blocks of [owners] the script
-     * placed** are listed beside the user's: a task's runs ahead of the line (bounded by the plan's reach). Edited (moved,
-     * given a category…) one is the user's from then on ([SchedulerIntent.SetPanelsCategory], [blockEditIntent]).
+     * placed** are listed beside the user's: a task's runs ahead of the line (bounded by the plan's reach), and what the
+     * user's rules require: the periods, and the tasks they put behind the chip. Edited (moved, given a category…) one is the
+     * user's from then on ([SchedulerIntent.SetPanelsCategory], [blockEditIntent]).
      */
     fun scriptBlocks(state: SchedulerState, owners: Set<String>): List<CalendarBlock> =
         state.panels.mapNotNull { panel ->
-            if (!panel.auto || panel.chore || panel.screenBreak || panel.sleep || panel.isRestrictivePeriod) return@mapNotNull null
+            if (SchedulerDomain.isRuleLaid(panel) && panel.isRestrictivePeriod) {
+                val owner = Kind.RestrictivePeriod.name + "/" + panel.restrictiveKind
+                return@mapNotNull if (owner !in owners) null
+                else CalendarBlock(panel.id, owner, PeriodKinds.periodTitle(panel.restrictiveKind), panel.startEpochMillis, panel.endEpochMillis)
+            }
+            if (!SchedulerDomain.isOfTheScript(panel) || panel.chore || panel.screenBreak || panel.sleep || panel.isRestrictivePeriod) return@mapNotNull null
             val taskId = panel.taskId ?: return@mapNotNull null
             val owner = taskKey(taskId).takeIf { it in owners } ?: return@mapNotNull null
             CalendarBlock(panel.id, owner, state.tasks[taskId]?.title?.ifBlank { null } ?: panel.title, panel.startEpochMillis, panel.endEpochMillis)
@@ -12073,13 +12084,19 @@ object SearchDomain {
     fun patternBlocks(state: SchedulerState, owners: Set<String>, fromMillis: Long, untilMillis: Long, timeZone: TimeZone): List<CalendarBlock> {
         val out = ArrayList<CalendarBlock>()
         fun periodKey(kind: String) = Kind.RestrictivePeriod.name + "/" + kind
+        /** Those of [laid], of [kind], that are not wholly where the user removed them or put something they cannot be with. */
+        fun standing(laid: List<TaskPanel>, kind: String): List<TaskPanel> {
+            if (laid.isEmpty()) return laid
+            val placed = SchedulerDomain.placedRefusing(state, kind, laid.minOf { it.startEpochMillis }, laid.maxOf { it.endEpochMillis }, timeZone)
+            return if (placed.isEmpty()) laid else laid.filter { SchedulerDomain.subtractRegions(listOf(TaskTimeRange(it.startEpochMillis, it.endEpochMillis)), placed).isNotEmpty() }
+        }
         if (periodKey(PeriodKinds.SLEEP) in owners) {
-            SchedulerDomain.sleepPanels(state.sleep, fromMillis, untilMillis, timeZone).forEach {
+            standing(SchedulerDomain.sleepPanels(state.sleep, fromMillis, untilMillis, timeZone), PeriodKinds.SLEEP).forEach {
                 out += CalendarBlock(it.id, periodKey(PeriodKinds.SLEEP), PeriodKinds.periodTitle(PeriodKinds.SLEEP), it.startEpochMillis, it.endEpochMillis, PeriodKinds.SLEEP)
             }
         }
         if (periodKey(PeriodKinds.BEFORE_BED) in owners) {
-            SchedulerDomain.beforeBedPanels(state, fromMillis, untilMillis, timeZone).forEach {
+            standing(SchedulerDomain.beforeBedPanels(state, fromMillis, untilMillis, timeZone), PeriodKinds.BEFORE_BED).forEach {
                 out += CalendarBlock(it.id, periodKey(PeriodKinds.BEFORE_BED), PeriodKinds.periodTitle(PeriodKinds.BEFORE_BED), it.startEpochMillis, it.endEpochMillis, PeriodKinds.BEFORE_BED)
             }
         }
@@ -12140,12 +12157,13 @@ object SearchDomain {
     fun blockIsOfPattern(block: CalendarBlock): Boolean = block.derivedKind != null || PanelRepeats.baseIdOf(block.id) != null
 
     /**
-     * The id [block] is listed under once [blockEditIntent] is applied: its own — except an occurrence of a pattern,
-     * which becomes the panel the state mints next (both reducers allocate it first). What lets the list keep showing
-     * the block the user is in the middle of editing.
+     * The id [block] is listed under once [blockEditIntent] is applied: its own — except an occurrence of a pattern and
+     * what the generated script placed, which become the panel the state mints next (the reducers allocate it first).
+     * What lets the list keep showing the block the user is in the middle of editing.
      */
     fun blockIdAfterEdit(state: SchedulerState, block: CalendarBlock): String =
-        if (blockIsOfPattern(block)) "panel/" + state.nextPanelCounter else block.id
+        if (blockIsOfPattern(block) || state.panels.any { it.id == block.id && SchedulerDomain.isOfTheScript(it) }) "panel/" + state.nextPanelCounter
+        else block.id
 
     /** The alarm's or timer's id where [block] is a ring; null for a panel, a tag or a period. */
     fun blockRingId(block: CalendarBlock): String? =
@@ -12316,40 +12334,26 @@ object SearchDomain {
     }
 
     /**
-     * **What takes [blocks] off the calendar**: the panels and the tags are removed ([SchedulerIntent.RemoveTaskPanels],
-     * one unit); an isolated ring's row is deleted (the rule it left already skips that day, so nothing rings then);
-     * a timer put on the calendar is no longer a block of it (it goes on running — stopping it is the timer's own
-     * action).
+     * **What takes [blocks] off the calendar**: `docs/scheduler/calendar_requirements.md`: *"If the user wants to remove B at
+     * [20, 70], under the hood it actually doesn't remove B but places a period x outlined in blue with 'x -> no B'"* — B a
+     * panel, an occurrence of a repeating one, the work done, a night of the Sleep schedule or its period before bed, a screen
+     * break, an empty stretch ([SchedulerIntent.RemoveTaskPanels], one unit). An isolated ring's row is deleted (the rule it
+     * left already skips that day, so nothing rings then); a timer put on the calendar is no longer a block of it (it goes on
+     * running — stopping it is the timer's own action).
      */
-    fun blockRemoveIntents(
-        state: SchedulerState,
-        blocks: List<CalendarBlock>,
-        nowMillis: Long = 0L,
-        timeZone: TimeZone = TimeZone.currentSystemDefault(),
-    ): List<SchedulerIntent> {
+    fun blockRemoveIntents(state: SchedulerState, blocks: List<CalendarBlock>): List<SchedulerIntent> {
         val ids = blocks.mapTo(HashSet()) { it.id }
         val out = ArrayList<SchedulerIntent>()
-        // A panel the state holds, and an occurrence of a repeating one (removed as an exception of its pattern).
-        val panels = state.panels.filter { it.id in ids }.map { it.id } + blocks.filter { it.derivedKind == null && PanelRepeats.baseIdOf(it.id) != null }.map { it.id }
-        if (panels.isNotEmpty()) out += SchedulerIntent.RemoveTaskPanels(panels.distinct())
-        // A night of the Sleep schedule, or its period before bed: the schedule skips it (as a dragged one leaves it).
-        val sleep = state.sleep
-        if (sleep != null) {
-            fun days(kind: String, prefix: String) =
-                blocks.filter { it.derivedKind == kind }.mapNotNull { it.id.removePrefix(prefix).toLongOrNull() }
-            val nights = days(PeriodKinds.SLEEP, "sleep/")
-            val evenings = days(PeriodKinds.BEFORE_BED, SchedulerDomain.BEFORE_BED_PANEL_ID_PREFIX)
-            if (nights.isNotEmpty() || evenings.isNotEmpty()) {
-                val today = Instant.fromEpochMilliseconds(nowMillis).toLocalDateTime(timeZone).date.toEpochDays().toLong()
-                out += SchedulerIntent.SetSleepSchedule(
-                    sleep.copy(
-                        skippedWakeEpochDays = sleep.skippedWakeEpochDays + nights,
-                        skippedBeforeBedEpochDays = sleep.skippedBeforeBedEpochDays + evenings,
-                    ),
-                    today,
-                )
+        val others =
+            blocks.mapNotNull { block ->
+                recordOf(block)?.let { (taskId, start, end) -> return@mapNotNull SchedulerIntent.LineInterval(taskId, "", start, end) }
+                breakOf(block)?.let { (kind, start, end) -> return@mapNotNull SchedulerIntent.LineInterval(null, kind, start, end) }
+                inactivityOf(block)?.let { return@mapNotNull SchedulerIntent.LineInterval(null, PeriodKinds.INACTIVITY, it.startEpochMillis, it.endEpochMillis) }
+                block.derivedKind?.let { SchedulerIntent.LineInterval(null, it, block.startMillis, block.endMillis, origin = block.id) }
             }
-        }
+        val derived = others.mapTo(HashSet()) { it.origin }
+        val panels = state.panels.map { it.id }.filter { it in ids && it !in derived } + blocks.filter { it.derivedKind == null && PanelRepeats.baseIdOf(it.id) != null }.map { it.id }
+        if (panels.isNotEmpty() || others.isNotEmpty()) out += SchedulerIntent.RemoveTaskPanels(panels.distinct(), others)
         val alarms = state.alarms.filterNot { (BLOCK_ALARM_PREFIX + it.id) in ids && it.isolated }
         if (alarms.size != state.alarms.size) out += SchedulerIntent.SetAlarms(alarms)
         val timers = state.timers.map { if ((BLOCK_TIMER_PREFIX + it.id) in ids && it.calendarPlaced) it.copy(calendarPlaced = false) else it }

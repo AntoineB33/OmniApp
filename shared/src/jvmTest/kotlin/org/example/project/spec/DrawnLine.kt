@@ -1,6 +1,7 @@
 package org.example.project.spec
 
 import kotlinx.datetime.TimeZone
+import org.example.project.scheduler.domain.BreakMachine
 import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.FrozenScreenBreaks
 import org.example.project.scheduler.domain.PanelRepeats
@@ -103,6 +104,9 @@ internal class DrawnLine private constructor(val line: EyesRulesOracle.Line, val
                         .map { Span(it.startMillis, it.endMillis) },
                 ),
                 refused = refused,
+                placed = usersBreaks,
+                // (as the machine keeps them: the positions of each)
+                locks = EyesRulesOracle.merge(BreakMachine.knowing(machine ?: BreakMachine.initial(now), frozen?.away.orEmpty(), Long.MIN_VALUE + 1).rests.map { Span(it.startMillis, it.endMillis) }),
                 eyeTasks = drawn.filter { !may(it.taskId!!, PeriodKinds.NO_SCREEN) }.map { it.title to Span(it.startEpochMillis, it.endEpochMillis) },
             )
             val tasks = drawn.map { TaskRun(it.title, Span(it.startEpochMillis, it.endEpochMillis), it.taskId!!.value, SchedulerDomain.isUsersEdit(it)) }

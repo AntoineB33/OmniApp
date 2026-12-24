@@ -9,6 +9,7 @@ import org.example.project.scheduler.domain.PanelRepeats
 import org.example.project.scheduler.domain.PeriodKinds
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.TimelineLevels
+import org.example.project.scheduler.model.HiddenPanel
 import org.example.project.scheduler.model.PanelPins
 import org.example.project.scheduler.model.SleepSchedule
 import org.example.project.scheduler.model.TaskId
@@ -167,13 +168,17 @@ class ManualEditingTest {
             val xKind = if (b != null) PeriodKinds.noTaskKind(b) else PeriodKinds.noPeriodKind(newest.restrictiveKind)
             val x = removed.panels.singleOrNull { it.restrictiveKind == xKind && it.startEpochMillis == t0 + from * SLOT && it.endEpochMillis == t0 + to * SLOT }
             assertNotNull(x, told("add [$from,$to) then remove: no period x -> no B"))
-            // Where nothing stood under it, x (on top, the newest) hides nothing: the line is what it was, and x.
-            val under = start.panels.filter(TimelineLevels::participates).any { it.endEpochMillis > x.startEpochMillis && it.startEpochMillis < x.endEpochMillis } ||
+            // *"It actually doesn't remove B but places a period x"*: B is there still, wholly under x.
+            val under = removed.hiddenPanels.filter { it.panel.tmBlockId == newest.id }.map { it.panel.startEpochMillis to it.panel.endEpochMillis }
+            assertEquals(listOf(x.startEpochMillis to x.endEpochMillis), under, told("removed: B is not under x"))
+            // Where nothing else stood under it, x (on top, the newest) hides nothing: the line is what it was, B and x.
+            val crossed = start.panels.filter(TimelineLevels::participates).any { it.endEpochMillis > x.startEpochMillis && it.startEpochMillis < x.endEpochMillis } ||
                 start.hiddenPanels.any { it.panel.endEpochMillis > x.startEpochMillis && it.panel.startEpochMillis < x.endEpochMillis }
-            if (!under) {
+            if (!crossed) {
                 val xKey = listOf(xKind, x.startEpochMillis, x.endEpochMillis)
                 val withoutX = line(removed).toMutableList()
-                withoutX[0] = (withoutX[0] as List<*>).filterNot { (it as List<*>).take(3) == xKey }
+                val bKey = listOf(whatOf(newest), x.startEpochMillis, x.endEpochMillis)
+                withoutX[0] = (withoutX[0] as List<*>).filterNot { (it as List<*>).take(3) == xKey || it.take(3) == bKey }
                 assertEquals(before, withoutX, told("add [$from,$to) then remove"))
             }
 
@@ -352,5 +357,26 @@ class ManualEditingTest {
         val old = assertNotNull(SchedulerStateCodec.decode(older))
         assertTrue(old.panels.single().tmLeft.isEmpty())
         assertEquals(3, old.panels.single().tmLevel)
+    }
+
+    /**
+     * When a block was placed and when its percentage was said, which order the edits, survive a restart, a sync and the
+     * history, on the shown and on the hidden pieces; a payload an older build wrote has neither.
+     */
+    @Test
+    fun the_dates_of_a_block_survive_a_round_trip_and_older_payloads_have_none() {
+        val shown = TaskPanel("panel/1", null, "Read", 0, HOUR, pinned = true, pins = PanelPins(existence = true), presence = 0.4, tmLevel = 2, statedAtMillis = 50, saidAtMillis = 90)
+        val hidden = HiddenPanel(shown.copy(id = "panel/2", startEpochMillis = HOUR, endEpochMillis = 2 * HOUR, tmOrigin = "panel/1"))
+        val s = account().copy(panels = listOf(shown), hiddenPanels = listOf(hidden), nextPanelCounter = 3)
+        val text = SchedulerStateCodec.encode(s)
+        for (back in listOf(assertNotNull(SchedulerStateCodec.decode(text)), assertNotNull(SchedulerStateCodec.decodeSnapshot(SchedulerStateCodec.encodeSnapshot(s))))) {
+            assertEquals(50L to 90L, back.panels.single().let { it.statedAtMillis to it.saidAtMillis })
+            assertEquals(50L to 90L, back.hiddenPanels.single().panel.let { it.statedAtMillis to it.saidAtMillis })
+        }
+        val older = text.replace(Regex(""",?\s*"(statedAtMillis|saidAtMillis)"\s*:\s*-?\d+"""), "")
+        assertTrue("AtMillis\":50" !in older && "AtMillis\":90" !in older)
+        val old = assertNotNull(SchedulerStateCodec.decode(older))
+        assertEquals(listOf<Long?>(null, null, null, null), listOf(old.panels.single(), old.hiddenPanels.single().panel).flatMap { listOf(it.statedAtMillis, it.saidAtMillis) })
+        assertEquals(0.4, old.panels.single().presence)
     }
 }

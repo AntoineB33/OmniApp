@@ -79,7 +79,7 @@ object TimeTotals {
 
     /** [line] read as a total, or why it is refused. */
     fun parse(line: String, tz: TimeZone): Result<Total> {
-        val s = line.substringBefore("//").trim()
+        val s = org.example.project.scheduler.ruleline.straightQuotes(line.substringBefore("//").trim())
         val m = LINE.matchEntire(s)
             ?: return Result.failure(IllegalArgumentException("${quote(s)} does not read as: - at least 15h of \"A\" on [YYYY-MM-DD HH:MM, YYYY-MM-DD HH:MM]"))
         val (amountText, elementsText, fromText, toText) = m.destructured
@@ -139,12 +139,17 @@ object TimeTotals {
             // A stretch past is kept as long as the lag replays it (§ *Quantities by a date*: it keeps raising the target
             // there, so the time it took is no surplus); it constrains nothing any more ([ScoreModel.raiseBehind]).
             if (total.toMillis <= nowMillis - SchedulerDomain.SCHEDULE_PAST_LOOKBACK_CAP_MILLIS) return@mapNotNull null
-            val members = memberTasks(state, total).filterTo(LinkedHashSet()) { SchedulerDomain.isLeafTask(state, it) }
+            val all = memberTasks(state, total)
+            val members = all.filterTo(LinkedHashSet()) { SchedulerDomain.isLeafTask(state, it) }
             if (members.isEmpty()) return@mapNotNull null
             val until = minOf(nowMillis, total.toMillis)
+            // What was lived is on the calendar as records and, for what is not banked yet, as blocks — a task's own from before
+            // it had sub-tasks included.
             val lived = union(
-                state.panels.filter { it.taskId in members && it.startEpochMillis < until && it.endEpochMillis > total.fromMillis }
-                    .map { maxOf(it.startEpochMillis, total.fromMillis) to minOf(it.endEpochMillis, until) },
+                (
+                    state.panels.filter { it.taskId in all && !it.isRestrictivePeriod }.map { it.startEpochMillis to it.endEpochMillis } +
+                        all.flatMap { state.tasks[it]?.record.orEmpty() }.map { it.startEpochMillis to it.endEpochMillis }
+                    ).filter { (a, b) -> a < until && b > total.fromMillis }.map { (a, b) -> maxOf(a, total.fromMillis) to minOf(b, until) },
             ).sumOf { (it.second - it.first).coerceAtLeast(0L) }
             PlanQuantity(members, total.amountMillis, total.fromMillis, total.toMillis, nowMillis, lived)
         }

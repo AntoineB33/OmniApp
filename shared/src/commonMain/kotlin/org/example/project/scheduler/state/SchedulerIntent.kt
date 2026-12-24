@@ -60,6 +60,12 @@ sealed interface SchedulerIntent {
     data object EmptySelectedCells : SchedulerIntent
 
     /**
+     * [EmptySelectedCells] on [cells] alone, whatever is selected: "remove from this list" in the menu of a row that is not
+     * among the selected ones (docs/general/window_row.md § *Row selection*: a right-click selects nothing).
+     */
+    data class EmptyCells(val cells: Set<CellId>) : SchedulerIntent
+
+    /**
      * User rule 2026-12-01 (*"deleted would mean the user removed the id of the task from anywhere in the db … completely
      * wiping it out should need some navigations in a tree of rows"*): **[taskIds] wiped out of the account** — every
      * cell holding them, their blocks and recorded time, their links, presses and md associations, and the references
@@ -1390,6 +1396,8 @@ sealed interface SchedulerIntent {
      */
     data class InDefaultSubtree(
         val inner: SchedulerIntent,
+        /** The section of a Search window the template's tree is drawn in: whose selected cells it reads and writes. */
+        val section: String = "",
     ) : SchedulerIntent
 
     /**
@@ -1427,7 +1435,15 @@ sealed interface SchedulerIntent {
         val readOnly: Boolean,
         /** The Search window the sub-tree is drawn in, by id: whose open cells it reads and writes ([SchedulerState.searchExpanded]). */
         val window: String = "",
+        /** The section it is drawn in: whose selected cells it reads and writes ([SchedulerState.searchSelections]). */
+        val section: String = window,
     ) : SchedulerIntent
+
+    /**
+     * docs/general/window_row.md § *Row selection*: no cell of a tree drawn in the section [section] is selected any more — a click in it
+     * but in no row, or on a row that is no such cell ([SchedulerState.searchSelections]). View state: no History Unit.
+     */
+    data class EndSearchSelection(val section: String) : SchedulerIntent
 
     /**
      * Anomaly 2026-11-19: the cells open in the sub-trees of the Search window [window], as that window opens with them —
@@ -1728,21 +1744,33 @@ sealed interface SchedulerIntent {
         val repeatEveryDays: Int? = null,
     ) : SchedulerIntent
 
-    /**
-     * PRD §8 task contextual menu ("Remove"): delete a panel. Recorded as a calendar delta so it can
-     * be undone while the calendar is focused.
-     */
+    /** [RemoveTaskPanels] of one block. */
     data class RemoveTaskPanel(
         val id: String,
     ) : SchedulerIntent
 
     /**
-     * PRD §8 "Remove" on a *merged* calendar block (consecutive same-task panels shown as one): delete
-     * every backing panel at once, as a single undoable calendar delta.
+     * `docs/scheduler/calendar_requirements.md`: *"If the user wants to remove B at [20, 70], under the hood it actually doesn't
+     * remove B but places a period x outlined in blue with 'x -> no B'"* — for each block [ids] name (a panel, or an occurrence
+     * of a repeating one) and each interval of [others], in one undoable unit of the calendar.
      */
     data class RemoveTaskPanels(
         val ids: List<String>,
+        val others: List<LineInterval> = emptyList(),
     ) : SchedulerIntent
+
+    /**
+     * An interval of an element of the line that no panel of the state holds: the work done of [taskId], or a period of [kind]
+     * — a night of the Sleep schedule however far, a screen break taken or to come, an empty stretch. [origin]: the id of the
+     * occurrence it is of a pattern (`sleep/<day>`, `before-bed/<day>`).
+     */
+    data class LineInterval(
+        val taskId: TaskId?,
+        val kind: String,
+        val startEpochMillis: Long,
+        val endEpochMillis: Long,
+        val origin: String = "",
+    )
 
     /**
      * PRD §8 edit / drag / resize commit on a *merged* calendar block (consecutive same-task panels
@@ -1817,11 +1845,7 @@ sealed interface SchedulerIntent {
         val adopt: List<SchedulerIntent> = emptyList(),
     ) : SchedulerIntent
 
-    /**
-     * PRD §8 task contextual menu ("Remove") on an auto task-record block: drop the
-     * `[startEpochMillis, endEpochMillis]` period from [taskId]'s record. The record lives outside the
-     * Undo/Redo history (PRD §8), so this is a side effect, not an undoable delta.
-     */
+    /** [RemoveTaskPanels] of the work done of [taskId] over `[startEpochMillis, endEpochMillis]`. */
     data class RemoveRecordPeriod(
         val taskId: TaskId,
         val startEpochMillis: Long,
@@ -1898,8 +1922,9 @@ sealed interface SchedulerIntent {
     /**
      * `docs/invariants/persistence.md` § *One history, per-device undo*: take in the History Units another device of
      * the account made or changed ([units], per category name) and forget the redo branches it discarded
-     * ([dropped], identities per category name). Nothing is applied to the state — their changes arrive with the
-     * state's own rows. Not a History Unit, never a syncable change.
+     * ([dropped], identities per category name). Their changes arrive with the state's own rows; what those rows cannot say —
+     * which edits of a block still stand where both devices took some back — is read from the history
+     * ([EditsStillMade.readAgain]). Not a History Unit.
      */
     data class MergePeerHistory(
         val units: Map<String, List<HistoryUnit>>,

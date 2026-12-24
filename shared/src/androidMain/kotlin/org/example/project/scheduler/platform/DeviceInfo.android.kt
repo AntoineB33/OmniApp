@@ -23,6 +23,8 @@ actual fun currentDeviceKind(): DeviceKind = DeviceKind.Phone
  */
 actual fun isScreenActive(): Boolean = AndroidUnlockTracker.unlocked
 
+actual val tellsScreenActive: Boolean = true
+
 // No-op: Android wires the unlock/lock poke directly in SchedulerHolder (`AndroidUnlockTracker.onChanged`),
 // because the headless foreground service starts the engine without going through App()'s common seam.
 actual fun installPlatformActivityListener(onChanged: () -> Unit) {}

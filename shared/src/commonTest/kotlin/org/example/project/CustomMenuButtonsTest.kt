@@ -256,7 +256,7 @@ class CustomMenuButtonsTest {
     @Test
     fun only_the_whole_search_window_has_a_background_menu() {
         assertFalse(org.example.project.ui.isSearchSection(actionRows = null, addedList = null))
-        val added = org.example.project.ui.AddedSearchRows(emptyList(), androidx.compose.runtime.mutableStateOf(null), { _, _ -> }, {}, {}, {})
+        val added = org.example.project.ui.AddedSearchRows(emptyList(), { _, _ -> }, {}, {}, {})
         assertTrue(org.example.project.ui.isSearchSection(actionRows = null, addedList = added))
     }
 }

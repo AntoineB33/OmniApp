@@ -29,6 +29,40 @@ class FormalRulesTest {
         assertEquals("(0, 1] U [1+2ε, 2]", where(res, "C"))
     }
 
+    /**
+     * *"The left bound of intervals applied from intervals relative to l in the "right side" of the element rule are open if the
+     * "right side" says it is open or if the intervals that match the "left side" exclude l. Example: A -> B [1, 2] at l, A at
+     * (0, 1] adds B at (1, 2]"* — as the requirements write it, and in their formal syntax.
+     */
+    @Test
+    fun the_left_bound_is_open_where_the_right_side_says_so_or_l_is_not_held() {
+        val held = TimedItem("A", Pos.of(0), Pos.of(1) + Pos.EPS, hundred) // A on [0, 1]
+        val open = TimedItem("A", Pos.of(0) + Pos.EPS, Pos.of(1) + Pos.EPS, hundred) // A on (0, 1]
+        for (rule in listOf("- \"A\" -> \"B\" [1, 2] at l\n", "- \"A\" → \"B\" on [l + 1s, l + 2s]\n", "- \"A\" → \"B\" on [l(\"A\", l) + 1s, l(\"A\", l) + 2s]\n")) {
+            assertEquals("(1, 2]", where(run(rule, listOf(open)), "B"), rule)
+            assertEquals("[1, 2]", where(run(rule, listOf(held)), "B"), rule)
+        }
+        assertEquals("(0, 2)", where(run("- \"A\" → \"B\" [0, 2) at l\n", listOf(open)), "B"))
+        // Written open: open, l held or not.
+        for (rule in listOf("- \"A\" → \"B\" (1, 2] at l\n", "- \"A\" → \"B\" on (l + 1s, l + 2s]\n", "- \"A\" → \"B\" on (l(\"A\", l) + 1s, l(\"A\", l) + 2s]\n")) {
+            assertEquals("(1, 2]", where(run(rule, listOf(held)), "B"), rule)
+            assertEquals("(1, 2]", where(run(rule, listOf(open)), "B"), rule)
+        }
+        // What follows from what followed: C is on (2, 3].
+        assertEquals("(2, 3]", where(run("- \"A\" → \"B\" [1, 2] at l\n- \"B\" → \"C\" [1, 2] at l\n", listOf(open)), "C"))
+    }
+
+    /** The user's default rules write *"1h before bed" [-1h, 0] at l where it is possible*. */
+    @Test
+    fun an_interval_is_written_around_a_position() {
+        fun rhs(right: String) = parseFormalRule("", "\"A\"", right, emptyMap()).rhs.toString()
+        assertEquals(rhs("\"B\" on [l - 1h, l] where possible"), rhs("\"B\" [-1h, 0] at l where it is possible"))
+        assertEquals(rhs("\"B\" on [p, p + 20s)"), rhs("\"B\" [0, 20s)"))
+        assertEquals(rhs("\"B\" on [l + 5min, +∞)"), rhs("\"B\" [5min, +∞) at l"))
+        assertEquals(rhs("no \"B\" on (l, l + 1h]"), rhs("no \"B\" (0, 1h] at l"))
+        assertEquals(true, runCatching { rhs("\"B\" [x, 1h] at l") }.exceptionOrNull() is TimedError)
+    }
+
     /** Where nothing interferes, the leftmost operand holds everywhere. */
     @Test
     fun the_leftmost_operand_where_it_can_be_chosen() {
@@ -95,6 +129,30 @@ class FormalRulesTest {
         assertEquals(IntervalSet.EMPTY.toString(), where(inMode2, "D"))
         val bad = runCatching { parseFormal("- mode 1 → \"D\" on [p, p + 1s]\n") }.exceptionOrNull()
         assertEquals(true, bad is TimedError, "a mode rule placing right of the chip is refused")
+    }
+
+    /** *"A "mode rule" is the same as an element rule"*: its left side is any expression of elements. */
+    @Test
+    fun a_mode_rule_reads_any_expression_of_elements() {
+        fun d(left: String, vararg on: String) =
+            where(evaluateTimed(parseFormal("- $left → \"D\"\n"), lineOf(on.map { TimedItem(it, Pos.of(0), Pos.of(9), hundred) }), emptyList(), Pos.of(5), mode = "1"), "D")
+        assertEquals("{5}", d("mode 1 and \"A\" and \"B\"", "A", "B"))
+        assertEquals("{}", d("mode 1 and \"A\" and \"B\"", "A"))
+        assertEquals("{5}", d("mode 1 and no \"A\" and (\"B\" or \"C\")", "C"))
+        assertEquals("{5}", d("mode 1 and \"A\" for ≥ 9s", "A"))
+        assertEquals("{}", d("mode 1 and \"A\" for ≥ 10s", "A"))
+        // Without parentheses it is "(mode 1 and A) or B", which is no mode rule.
+        assertEquals(true, runCatching { d("mode 1 and \"A\" or \"B\"") }.exceptionOrNull() is TimedError)
+    }
+
+    /** "if C then A else B" with C about p: read at each position where the left side is met. */
+    @Test
+    fun a_condition_on_p_is_read_at_each_position() {
+        val on = listOf(TimedItem("A", Pos.of(0), Pos.of(10), hundred), TimedItem("B", Pos.of(3), Pos.of(5), hundred))
+        val res = run("- \"A\" → if \"B\" at p then \"C\" else \"D\"\n", on)
+        assertEquals("[3, 5)", where(res, "C"))
+        assertEquals("[0, 3) U [5, 10)", where(res, "D"))
+        assertEquals("[2, 4)", where(run("- \"A\" → if \"B\" at p + 1s then \"C\" else nothing\n", on), "C"))
     }
 
     /** R96: "A → B 100% or C 100%", A and B on [1, 2], the user removes B at 1.5: B on [1, 1.5) ∪ (1.5, 2], C at 1.5. */
@@ -182,7 +240,7 @@ class FormalRulesTest {
         assertEquals("(-inf, +inf)", on("inactivity"))
     }
 
-    /** "sleep" can't be removed by a generated script (the English draft, 2026-12-12). */
+    /** *"the placement of "sleep" has a higher priority than the constraints"* (2026-12-23): no generated script removes it. */
     @Test
     fun the_default_rules_keep_sleep() {
         assertEquals(setOf("sleep"), parseFormal(defaultText).kept)

@@ -44,6 +44,9 @@ val TIMED_KEYWORDS = setOf(
     "before",
 )
 private val ANCHORS = listOf("p", "l", "r", "now")
+
+/** Among a rule's positions, l itself where the stretch does not hold it (no name of a rule's is written so). */
+private const val OPEN_EDGE = "l itself"
 private val OPS = mapOf(">=" to ">=", "<=" to "<=", ">" to ">", "<" to "<", "=" to "=", "≥" to ">=", "≤" to "<=")
 private const val STEPS = 100000
 
@@ -218,11 +221,14 @@ fun showPos(a: PosExpr): String = when (a) {
     is Edge -> "${a.side}(${show(a.f)}, ${showPos(a.at)})" + showOff(a.off, a.eps)
 }
 
-// ---------------------------------------------------------------- conditions (formal): E at x, not, and, or
+// ---------------------------------------------------------------- conditions (formal): E at x, E on I, not, and, or
 
 sealed class FCond
 
 data class CAt(val f: Formula, val at: PosExpr) : FCond()
+
+/** "E on I": E at every position of I; "no E on I": at none. */
+data class COn(val on: Window) : FCond()
 
 data class CNot(val c: FCond) : FCond()
 
@@ -232,6 +238,7 @@ data class COr(val parts: List<FCond>) : FCond()
 
 fun showCond(c: FCond, inner: Boolean = false): String = when (c) {
     is CAt -> "${show(c.f, true)} at ${showPos(c.at)}"
+    is COn -> show(c.on, true)
     is CNot -> "not " + showCond(c.c, true)
     is CAnd, is COr -> {
         val parts = if (c is CAnd) c.parts else (c as COr).parts
@@ -242,6 +249,7 @@ fun showCond(c: FCond, inner: Boolean = false): String = when (c) {
 
 fun condRefs(c: FCond): Set<String> = when (c) {
     is CAt -> refs(c.at)
+    is COn -> refs(c.on.lo) + refs(c.on.hi)
     is CNot -> condRefs(c.c)
     is CAnd -> c.parts.flatMapTo(LinkedHashSet()) { condRefs(it) }
     is COr -> c.parts.flatMapTo(LinkedHashSet()) { condRefs(it) }
@@ -742,6 +750,7 @@ private fun checkCond(c: FCond, known: Set<String>) {
 
 private fun condPositions(c: FCond): List<PosExpr> = when (c) {
     is CAt -> listOf(c.at)
+    is COn -> listOf(c.on.lo, c.on.hi)
     is CNot -> condPositions(c.c)
     is CAnd -> c.parts.flatMap { condPositions(it) }
     is COr -> c.parts.flatMap { condPositions(it) }
@@ -873,7 +882,13 @@ private fun document(text: String): Triple<List<Pair<String, String>>, Map<Strin
 
 // ---------------------------------------------------------------- the formal syntax (requirements § Formal syntax)
 
-private fun normalizeFormal(text: String): String = text.replace("−", "-")
+private fun normalizeFormal(text: String): String = straightQuotes(text).replace("−", "-")
+
+private val QUOTED_NAME = Regex("\"[^\"\\n]*\"|[“„]([^”“\"\\n]*)[”“]")
+
+/** [text] with every name between typographic quotation marks (“A”) between straight ones: the same marks to who writes them. */
+fun straightQuotes(text: String): String =
+    if ('“' !in text && '„' !in text) text else QUOTED_NAME.replace(text) { m -> m.groups[1]?.let { "\"${it.value}\"" } ?: m.value }
 
 /**
  * The formal syntax of a set of rules (`docs/scheduler/scheduler_requirements.md` § *Formal syntax*): element types
@@ -982,6 +997,7 @@ private class FormalParser(
             words("just", "before")
             return CAt(f, minusEps(pos()))
         }
+        if (f is Window && peek() != "at") return COn(f)
         expect("at")
         return CAt(f, pos())
     }
@@ -1040,6 +1056,32 @@ private class FormalParser(
         return Ref(if (tok in chips) "now" else tok, off, eps)
     }
 
+    /** `[a, b] at x`, a and b durations with their signs or ±∞ (at p where it does not say): [x + a, x + b], as the requirements' example writes it. */
+    private fun around(): Span {
+        fun distance(): Ref {
+            val tok = peek()
+            if (tok == "+∞" || tok == "∞" || tok == "+inf") return Ref("+inf").also { next() }
+            if (tok == "-∞" || tok == "-inf") return Ref("-inf").also { next() }
+            val first = if (tok != null && FORMAL_DURATION.matches(tok)) duration(next()) else Rational.ZERO
+            if (first.sign == 0 && tok != "0" && tok != "+" && tok != "-" && (tok == null || !FORMAL_DURATION.matches(tok))) throw TimedError("a distance is expected, not ${pyRepr(tok ?: "")}")
+            val (more, eps) = offsets()
+            return Ref("", first + more, eps)
+        }
+        val lc = expect("[", "(") == "["
+        val a = distance()
+        expect(",")
+        val b = distance()
+        val hc = expect("]", ")") == "]"
+        val x = if (peek() == "at") { next(); pos() } else Ref("p")
+        fun end(d: Ref): PosExpr = when {
+            d.name.isNotEmpty() -> d
+            x is Ref -> x.copy(off = x.off + d.off, eps = x.eps + d.eps)
+            x is Edge -> x.copy(off = x.off + d.off, eps = x.eps + d.eps)
+            else -> throw TimedError("an interval is at p, l or a name plus a distance, not ${showPos(x)}")
+        }
+        return Span(end(a), end(b), lc, hc)
+    }
+
     fun offsets(): Pair<Rational, Long> {
         var off = Rational.ZERO
         var eps = 0L
@@ -1075,7 +1117,9 @@ private class FormalParser(
         }
         var out = rhsOr()
         if (peek() == "where") {
-            words("where", "possible")
+            next()
+            if (peek() == "it") words("it", "is")
+            words("possible")
             if (out !is Places) throw TimedError("'where possible' follows placements")
             out = Places(out.items, true, true)
         }
@@ -1163,6 +1207,9 @@ private class FormalParser(
             next()
             at = null
             on = spanParts()
+        } else if (peek() == "[" || peek() == "(") {
+            at = null
+            on = around()
         }
         return toRhs(f, at, on, start)
     }
@@ -1312,9 +1359,10 @@ private val MODE_LEFT = Regex("""mode\s+("[^"]+"|[A-Za-z0-9_]+)\s*(?:(?:and|&)\s
  */
 private fun parseModeRule(label: String, mode: String, left: String, right: String, names: Map<String, Formula>, chips: Collection<String>): TimedRule {
     val base = if (left.isBlank()) TRUE else FormalParser(left, names, chips).let { p ->
-        val f = p.expr()
+        val f = p.conj()
+        if (p.peek() == "or") throw TimedError("mode $mode: what is beside a mode with an 'or' is written between parentheses")
         if (p.peek() != null) throw TimedError("unexpected ${pyRepr(p.peek()!!)} in the left side")
-        if (hasWindow(f) || f !is Atom && !pointwise(f)) throw TimedError("a mode rule reads the line at the chip only")
+        if (hasWindow(f)) throw TimedError("mode $mode: the left side of a mode rule reads no 'on'")
         f
     }
     val q = FormalParser(right, names, chips)
@@ -1374,6 +1422,7 @@ private fun collectOffsets(x: Any?, out: MutableSet<Rational>) {
             collectOffsets(x.f, out)
             collectOffsets(x.at, out)
         }
+        is COn -> collectOffsets(x.on, out)
         is CNot -> collectOffsets(x.c, out)
         is CAnd -> x.parts.forEach { collectOffsets(it, out) }
         is COr -> x.parts.forEach { collectOffsets(it, out) }
@@ -1665,7 +1714,33 @@ data class TimedResult(
      * holds only what is present; an absence on a line that holds nothing there changes no position of [line].
      */
     val absent: List<Placed> = emptyList(),
+    /**
+     * Everything the rules ask of the line, each rule's whole right side, what the line already held of it included
+     * ([placed] leaves that out for a closure rule): what a planner reading the result must keep.
+     */
+    val asked: List<Asked> = emptyList(),
 )
+
+/**
+ * One thing a rule asks of the line: [kind] at [value] (0: absent) on [where], its left side met on [by]. Where the choice
+ * is the plan's ([Planned]), the kind names every operand ([operandsOf]). [lost]: what the user's edits keep out of it.
+ * [place]: the placement it is asked by, null where it is none of the rule's own words.
+ */
+class Asked(
+    val label: String, val kind: String, val value: Rational, val where: IntervalSet, val lost: IntervalSet, val by: Interval, val place: TimedPlace? = null,
+)
+
+/**
+ * **A plan reads the rules** (requirements: *"The or tie-breaker is overridden by optimization goals"*). [elements]: what
+ * it lays itself, so that an "or" of them is its goals' to settle. [made]: whether the line holds the runs it made — an
+ * "or" of whole stretches is settled by what it put in them, and by nothing before.
+ */
+class Planned(val elements: Set<String>, val made: Boolean)
+
+private const val EITHER = '\u0000'
+
+/** The elements [Asked.kind] names: one, or every operand of an "or" left to the plan ([Planned]). */
+fun operandsOf(kind: String): List<String> = kind.split(EITHER)
 
 private data class Instance(val rule: Int, val l: Pos, val r: Pos)
 
@@ -1675,7 +1750,13 @@ private class Out(
     val kind: String, val value: Rational, val where: IntervalSet, val clipped: Boolean,
     /** Nothing meets it on [where]: percentages already on the line that do not add up ([RSum]). */
     val impossible: Boolean = false,
+    /** An operand of an "or" the line holds there already: asked for, and nothing to place ([TimedResult.asked]). */
+    val held: Boolean = false,
+    /** [Asked.place]. */
+    val place: TimedPlace? = null,
 )
+
+private val HUNDRED = Rational.of(100)
 
 /** The instance of a left side at p = -∞ (compared by identity). */
 private val MINUS_INF_COMP = Interval(Pos.NEG_INF, Pos.NEG_INF)
@@ -1695,7 +1776,7 @@ private fun content(vals: TimedLine): List<Triple<String, Rational, String>> =
 
 private class TimedEvaluator(
     val rules: TimedRules, val baseLine: TimedLine, val claims: List<Claim>, val now: Pos, val horizon: Pos, val mode: String? = null,
-    val within: kotlin.time.Duration? = null,
+    val within: kotlin.time.Duration? = null, val planned: Planned? = null,
 ) {
     private val started = kotlin.time.TimeSource.Monotonic.markNow()
 
@@ -1711,8 +1792,8 @@ private class TimedEvaluator(
     var placed = ArrayList<Placement>()
     var contradictions = ArrayList<Contradiction>()
 
-    /** The scheduling rules' `no "B"` requirements ([TimedResult.absent]). */
-    private var absences = ArrayList<Placed>()
+    /** What the scheduling rules ask ([TimedResult.asked]). */
+    private var asked = ArrayList<Asked>()
     var decisions = ArrayList<TimedDecision>()
 
     /** Instances whose reason the whole line does not keep ([run]). */
@@ -1745,12 +1826,31 @@ private class TimedEvaluator(
         return out
     }
 
+    /**
+     * Where [o] is placed. A plan's line gives way to the user's edits (requirements: *"edits from the user win over what
+     * is on the line"*), so nothing follows from what they keep out; read alone, a rule's placement stands and is told
+     * as a contradiction.
+     */
+    private fun there(o: Out): IntervalSet = if (planned == null) o.where else o.where - forbidden(o.kind, o.value)
+
     fun env(comp: Interval): Map<String, Pos> {
         if (comp === MINUS_INF_COMP) return mapOf("l" to Pos.NEG_INF, "r" to Pos.NEG_INF, "p" to Pos.NEG_INF, "now" to now)
         val out = linkedMapOf("l" to comp.lo, "r" to right(comp), "now" to now)
         if (comp.lo == comp.hi) out["p"] = comp.lo // a left side met at points: p is the point
+        openEdge(comp)?.let { out[OPEN_EDGE] = it }
         return out
     }
+
+    /**
+     * The left edge of [iv] where it does not hold it: 0 of (0, 1], whose first position is 0 + ε. *"The left bound of
+     * intervals applied from intervals relative to l in the "right side" of the element rule are open if the "right side" says
+     * it is open or if the intervals that match the "left side" exclude l"* (requirements): one written closed is counted from
+     * that first position, which opens it; one written open, and the right bound, from the edge itself. Null where l is a
+     * position a rule chose ("from t", t = 0 + ε; the requirements' B at 1 + ε): that one is held.
+     */
+    private fun openEdge(iv: Interval): Pos? =
+        if (!iv.lo.isFinite || iv.lo.k <= 0 || iv.lo.x >= iv.hi.x) null
+        else (iv.lo - Pos.EPS).takeIf { placed.none { p -> p.where.intervals.any { it.lo == iv.lo && it.hi == iv.lo } } }
 
     // conditions (formal)
     fun holds(c: FCond, env: Map<String, Pos>, vals: TimedLine): Boolean = when (c) {
@@ -1758,10 +1858,21 @@ private class TimedEvaluator(
             val x = pos(c.at, env, vals)
             x.isFinite && regionOf(c.f, vals).contains(x)
         }
+        is COn -> (from(firstOf(c.on, env, vals)) and upTo(lastOf(c.on, env, vals)) and against(c.on, vals)).isEmpty
         is CNot -> !holds(c.c, env, vals)
         is CAnd -> c.parts.all { holds(it, env, vals) }
         is COr -> c.parts.any { holds(it, env, vals) }
     }
+
+    /** The first and the last position of a condition's interval: ε inside a bound it does not hold. */
+    private fun firstOf(w: Window, env: Map<String, Pos>, vals: TimedLine): Pos = pos(w.lo, env, vals).let { if (it.isFinite && !w.loClosed) it + Pos.EPS else it }
+    private fun lastOf(w: Window, env: Map<String, Pos>, vals: TimedLine): Pos = pos(w.hi, env, vals).let { if (it.isFinite && !w.hiClosed) it - Pos.EPS else it }
+
+    private fun from(x: Pos): IntervalSet = if (x.isFinite) IntervalSet.of(Interval.of(x, Pos.INF, true, false)) else if (x == Pos.INF) NONE_SET else IntervalSet.UNIVERSE
+    private fun upTo(x: Pos): IntervalSet = if (x.isFinite) IntervalSet.upTo(x) else if (x == Pos.NEG_INF) NONE_SET else IntervalSet.UNIVERSE
+
+    /** The positions that, in its interval, make a condition false. */
+    private fun against(w: Window, vals: TimedLine): IntervalSet = regionOf(w.f, vals).let { if (w.present) it.complement() else it }
 
     /** The positions x of [v] where the condition holds. */
     fun condSet(c: FCond, v: String, env: Map<String, Pos>, vals: TimedLine): IntervalSet = when (c) {
@@ -1773,23 +1884,39 @@ private class TimedEvaluator(
                 regionOf(c.f, vals).shift(-Pos(c.at.off, c.at.eps))
             }
         }
+        is COn -> {
+            val at = env + (v to Pos.ZERO)
+            val lo = firstOf(c.on, at, vals)
+            val hi = lastOf(c.on, at, vals)
+            val bad = against(c.on, vals)
+            for (e in listOf(c.on.lo, c.on.hi)) if (v in refs(e) && (e !is Ref || e.name != v)) throw TimedError("a condition on $v reads $v plus a distance, not ${showPos(e)}")
+            // (the x it fails at: those whose interval meets [bad])
+            when {
+                v !in condRefs(c) -> if (holds(c, env, vals)) NONE_SET else IntervalSet.UNIVERSE
+                v !in refs(c.on.hi) -> upTo((bad and upTo(hi)).sup() + -lo)
+                v !in refs(c.on.lo) -> from((bad and from(lo)).inf() + -hi)
+                hi < lo -> NONE_SET
+                else -> bad + IntervalSet.of(Interval.of(-hi, -lo, true, true))
+            }.complement()
+        }
         is CNot -> condSet(c.c, v, env, vals).complement()
         is CAnd -> c.parts.fold(IntervalSet.UNIVERSE) { out, p -> out and condSet(p, v, env, vals) }
         is COr -> c.parts.fold(NONE_SET) { out, p -> out or condSet(p, v, env, vals) }
     }
 
-    fun pos(a: PosExpr, env: Map<String, Pos>, vals: TimedLine): Pos {
+    /** [fromEdge]: l is the left edge itself, held or not ([openEdge]). */
+    fun pos(a: PosExpr, env: Map<String, Pos>, vals: TimedLine, fromEdge: Boolean = false): Pos {
         val x: Pos
         val off: Rational
         val eps: Long
         when (a) {
-            is Max -> return a.parts.map { pos(it, env, vals) }.reduce { m, y -> if (y > m) y else m }
-            is IfPos -> return pos(if (holds(a.cond, env, vals)) a.a else a.b, env, vals)
+            is Max -> return a.parts.map { pos(it, env, vals, fromEdge) }.reduce { m, y -> if (y > m) y else m }
+            is IfPos -> return pos(if (holds(a.cond, env, vals)) a.a else a.b, env, vals, fromEdge)
             is FirstPos -> return earliestFor(a, env, vals) ?: Pos.INF
             is Ref -> {
                 if (a.name == "+inf") return Pos.INF
                 if (a.name == "-inf") return Pos.NEG_INF
-                x = env[a.name] ?: throw TimedError("${a.name} has no value there")
+                x = (if (fromEdge && a.name == "l") env[OPEN_EDGE] else null) ?: env[a.name] ?: throw TimedError("${a.name} has no value there")
                 off = a.off
                 eps = a.eps
             }
@@ -1800,7 +1927,7 @@ private class TimedEvaluator(
                 val before = t + Pos(Rational.ZERO, -1L)
                 val iv = (if (t.isFinite) component(reg, t) ?: (if (reg.contains(before)) component(reg, before) else null) else null)
                     ?: throw TimedError("${show(a.f)} is not met at ${showPos(a.at)}")
-                x = if (a.side == "l") iv.lo else right(iv)
+                x = if (a.side == "l") (if (fromEdge) openEdge(iv) else null) ?: iv.lo else right(iv)
                 off = a.off
                 eps = a.eps
             }
@@ -1809,8 +1936,8 @@ private class TimedEvaluator(
     }
 
     fun span(s: Span, env: Map<String, Pos>, vals: TimedLine): IntervalSet {
-        val lo = pos(s.lo, env, vals)
-        val hi = pos(s.hi, env, vals)
+        val lo = pos(s.lo, env, vals, fromEdge = !s.lc)
+        val hi = pos(s.hi, env, vals, fromEdge = true)
         val iv = Interval.make(lo, hi, s.lc && lo.isFinite, s.hc && hi.isFinite)
         return if (iv != null) IntervalSet.of(iv) else NONE_SET
     }
@@ -1872,11 +1999,13 @@ private class TimedEvaluator(
 
     fun close(start: TimedLine, record: Boolean = false): TimedLine {
         var vals = start
+        val told = HashSet<Triple<String, String, String>>()
         repeat(64) {
             var changed = false
             for (rule in closureRules) {
                 for (comp in closureComps(rule, vals)) {
                     for (o in execute(rule.rhs, env(comp), vals, comp, rule)) {
+                        if (o.held) continue
                         if (o.impossible) {
                             if (o.where.isNotEmpty() && record) contradictions.add(Contradiction(rule.label, o.kind, o.where))
                             continue
@@ -1886,7 +2015,11 @@ private class TimedEvaluator(
                             if (bad.isNotEmpty() && record) contradictions.add(Contradiction(rule.label, o.kind, bad))
                             continue
                         }
-                        val new = o.where - (vals[o.kind]?.get(o.value) ?: NONE_SET)
+                        if (planned != null && record && !o.clipped) {
+                            val lost = o.where and forbidden(o.kind, o.value)
+                            if (lost.isNotEmpty() && told.add(Triple(rule.label, o.kind, lost.toString()))) contradictions.add(Contradiction(rule.label, o.kind, lost))
+                        }
+                        val new = there(o) - (vals[o.kind]?.get(o.value) ?: NONE_SET)
                         if (new.isNotEmpty()) {
                             val (next, refused) = addOn(vals, o.kind, o.value, new)
                             vals = next
@@ -1912,12 +2045,21 @@ private class TimedEvaluator(
             if (node.clip) s = s - forbidden(p.kind, p.value)
             if (node.possible && choosing) return@mapNotNull null
             if (node.possible) s = choosable(p.kind, p.value, s - IntervalSet.upTo(now), vals)
-            Out(p.kind, p.value, s, node.clip)
+            Out(p.kind, p.value, s, node.clip, place = p)
         }
         is RAnd -> node.parts.flatMap { execute(it, env, vals, comp, rule) }
         is RSum -> shares(node, where(TimedPlace(node.kinds[0], node.total, Ref("p"), null), env, vals, comp), vals)
         is ROr -> choose(node, env, vals, comp, rule)
-        is IfC -> execute(if (holds(node.cond, env, vals)) node.then else node.other, env, vals, comp, rule)
+        is IfC ->
+            if (comp != null && spread(comp) && "p" in condRefs(node.cond)) {
+                // (read at each p of the stretch: one side where the condition is met, the other elsewhere)
+                val met = condSet(node.cond, "p", env, vals) and IntervalSet.of(comp)
+                fun at(where: IntervalSet, side: Rhs) =
+                    where.intervals.flatMap { iv -> execute(side, if (spread(iv)) env else env + ("p" to iv.lo), vals, iv, rule) }
+                at(met, node.then) + at(IntervalSet.of(comp) - met, node.other)
+            } else {
+                execute(if (holds(node.cond, env, vals)) node.then else node.other, env, vals, comp, rule)
+            }
         is First -> {
             val t = earliest(node, env, vals, rule!!)
             if (t == null) emptyList() else execute(node.body, env + (node.v to t), vals, comp, rule)
@@ -2028,6 +2170,7 @@ private class TimedEvaluator(
      */
     fun choose(node: ROr, env: Map<String, Pos>, vals: TimedLine, comp: Interval?, rule: TimedRule?): List<Out> {
         if (rule != null && comp != null) fixedChoice[orKey(rule, comp, node)]?.let { return it }
+        planChoice(node, env, vals, comp)?.let { return it }
         if (rule != null && !inSweep && spread(comp)) {
             val items = node.parts.map { pointItems(it) }
             if (items.all { it != null }) {
@@ -2041,6 +2184,7 @@ private class TimedEvaluator(
         var where = NONE_SET
         for (op in ops) for (o in op) where = where or o.where
         var held = NONE_SET
+        val out = ArrayList<Out>()
         // With a sum of percentages, an operand is not one to choose where the line has its element at another percentage.
         val summed = hasSum(node)
         for (op in ops) {
@@ -2049,10 +2193,10 @@ private class TimedEvaluator(
                 val have = if (o.impossible) NONE_SET else if (o.value.sign != 0) vals[o.kind]?.get(o.value) ?: NONE_SET else present(vals, o.kind).complement()
                 ok = ok and (have or o.where.complement())
             }
+            if (planned != null) for (o in op) if (o.value.sign != 0) out.add(Out(o.kind, o.value, o.where and (ok - held), true, held = true, place = o.place))
             held = held or ok
         }
         var left = where - held
-        val out = ArrayList<Out>()
         for (op in ops) {
             if (left.isEmpty) break
             var ok = left
@@ -2063,7 +2207,116 @@ private class TimedEvaluator(
                 }
             }
             if (ok.isNotEmpty()) {
-                for (o in op) out.add(Out(o.kind, o.value, o.where and ok, true))
+                for (o in op) out.add(Out(o.kind, o.value, o.where and ok, true, place = o.place))
+                left = left - ok
+            }
+        }
+        return out
+    }
+
+    /** What an operand places, each alone: null for one that is not placements, or not for all of its positions. */
+    private fun itemsOf(op: Rhs): List<TimedPlace>? = when (op) {
+        is Places -> if (op.clip || op.possible || op.items.any { it.start }) null else op.items
+        is RAnd -> op.parts.flatMap { itemsOf(it) ?: return null }
+        else -> null
+    }
+
+    /**
+     * An "or" a plan has a say in ([Planned]), the tie-breaker overridden by its goals:
+     * - every operand an element the plan lays, at 100 % at the same place: one of them is required there, and which —
+     *   at each position — is the plan's to choose ([either]);
+     * - operands on a stretch: each is met by its element at every position of it (*"E on I" is E at every position of the
+     *   interval I*), so one of them is chosen whole. The one the plan already holds the most of, among those that can be
+     *   chosen, the leftmost on a tie; before there is a plan, one that is held whole or none — unless they share the
+     *   stretch, where one of them is already known to be required.
+     *
+     * Null: the tie-breaker's own ([sweepOr]), as with no plan.
+     */
+    private fun planChoice(node: ROr, env: Map<String, Pos>, vals: TimedLine, comp: Interval?): List<Out>? {
+        val plan = planned ?: return null
+        val ops = node.parts.map { itemsOf(it) ?: return null }
+        if (ops.none { op -> op.any { it.kind in plan.elements } }) return null
+        val single = ops.map { op -> op.singleOrNull()?.takeIf { it.kind in plan.elements && it.value == HUNDRED } }
+        val first = single[0]
+        val together = first != null && single.all { it != null && it.at == first.at && it.on == first.on && it.domains == first.domains }
+        if (together && first!!.at != null) return either(single.map { it!!.kind }, where(first, env, vals, comp), vals)
+        if (spread(comp) && ops.any { op -> op.any { it.at != null && "p" in refs(it.at) } }) return null
+        val outs = node.parts.map { execute(it, env, vals, comp, null) }
+        val share = outs.map { heldShare(it, vals) }
+        outs.indices.firstOrNull { share[it] >= 1.0 }?.let { return outs[it] }
+        if (!plan.made) return if (together) either(single.map { it!!.kind }, where(first!!, env, vals, comp), vals) else emptyList()
+        return outs.indices.filter { canStand(outs[it], vals) }.maxByOrNull { share[it] }?.let { outs[it] }
+    }
+
+    /** How much of what [op] places the line already holds, in [0, 1]. */
+    private fun heldShare(op: List<Out>, vals: TimedLine): Double {
+        var all = Rational.ZERO
+        var held = Rational.ZERO
+        var whole = op.any { it.where.isNotEmpty() }
+        for (o in op) {
+            val have = if (o.value.sign != 0) vals[o.kind]?.get(o.value) ?: NONE_SET else present(vals, o.kind).complement()
+            if (!o.where.isSubsetOf(have)) whole = false
+            if (!o.where.isBounded()) return if (whole) 1.0 else 0.0
+            all += o.where.measure()
+            held += (o.where and have).measure()
+        }
+        if (whole) return 1.0
+        return if (all.sign == 0) 0.0 else (held.num.toDouble() / held.den) / (all.num.toDouble() / all.den) * (1 - 1e-9)
+    }
+
+    /** [vals] without the runs the plan made on [s]: they are its to move, so they keep nothing out there. */
+    private fun cleared(vals: TimedLine, s: IntervalSet): TimedLine {
+        val plan = planned ?: return vals
+        if (!plan.made) return vals
+        fun stated(kind: String, value: Rational) = claims.filter { it.kind == kind && it.value == value }.fold(NONE_SET) { a, c -> a or c.region }
+        return vals.mapValues { (k, by) -> if (k !in plan.elements) by else by.mapValues { (v, on) -> on - (s - stated(k, v)) } }
+    }
+
+    /** Whether all of [op] can be on the line at once: no user edit contradicted, no rule broken that is not already. */
+    private fun canStand(op: List<Out>, vals: TimedLine): Boolean {
+        if (op.any { it.impossible || (it.where and forbidden(it.kind, it.value)).isNotEmpty() }) return false
+        if (choosing || inSweep) return true
+        checkTime()
+        inSweep = true
+        try {
+            var after = cleared(vals, op.fold(NONE_SET) { a, o -> a or o.where })
+            for (o in op) {
+                if (o.value.sign == 0) {
+                    if ((o.where and present(after, o.kind)).isNotEmpty()) return false
+                    continue
+                }
+                val (next, refused) = addOn(after, o.kind, o.value, o.where)
+                if (refused.isNotEmpty()) return false
+                after = next
+            }
+            return (breaks(after) - breaks(vals)).isEmpty
+        } finally {
+            inSweep = false
+        }
+    }
+
+    /**
+     * One of [kinds] on [s], the plan's to choose: at each position among those that can be chosen there — one alone is
+     * that one; none is the leftmost no user edit keeps out, as for the tie-breaker.
+     */
+    private fun either(kinds: List<String>, s: IntervalSet, vals: TimedLine): List<Out> {
+        val names = kinds.distinct()
+        var pieces = listOf(s to emptyList<String>())
+        val free = cleared(vals, s)
+        for (k in names) {
+            val ok = if (choosing || inSweep) s - forbidden(k, HUNDRED) else choosable(k, HUNDRED, s, free)
+            pieces = pieces.flatMap { (at, who) -> listOf((at and ok) to who + k, (at - ok) to who) }.filter { it.first.isNotEmpty() }
+        }
+        val out = ArrayList<Out>()
+        for ((at, who) in pieces) {
+            if (who.isNotEmpty()) {
+                out.add(Out(who.joinToString(EITHER.toString()), HUNDRED, at, false))
+                continue
+            }
+            var left = at
+            for (k in names) {
+                val ok = left - forbidden(k, HUNDRED)
+                if (ok.isNotEmpty()) out.add(Out(k, HUNDRED, ok, false))
                 left = left - ok
             }
         }
@@ -2113,16 +2366,18 @@ private class TimedEvaluator(
     private fun sweepOr(node: ROr, items: List<List<Triple<String, Rational, Pos>>>, vals: TimedLine, comp: Interval, rule: TimedRule): List<Out> {
         val key = orKey(rule, comp, node)
         val whole = IntervalSet.of(comp)
-        fun outs(i: Int, s: IntervalSet): List<Out> = items[i].map { (k, v, d) -> Out(k, v, s.shift(d), false) }
+        fun outs(i: Int, s: IntervalSet): List<Out> = items[i].map { (k, v, d) -> Out(k, v, s.shift(d), false, place = TimedPlace(k, v, Ref("p", d.x, d.k), null)) }
         // the positions p where an operand already holds need no choice
         var held = NONE_SET
-        for (op in items) {
+        val keeps = ArrayList<Out>()
+        for ((i, op) in items.withIndex()) {
             var ok = whole
             for ((k, v, d) in op) ok = ok and (vals[k]?.get(v) ?: NONE_SET).shift(-d)
+            if (planned != null) for (o in outs(i, ok - held)) keeps.add(Out(o.kind, o.value, o.where, false, held = true, place = o.place))
             held = held or ok
         }
         val rest = whole - held
-        if (rest.isEmpty) return emptyList()
+        if (rest.isEmpty) return keeps
         val assigned = ArrayList<Out>()
         fun lineWith(extra: List<Out>): TimedLine {
             var cur = vals
@@ -2157,7 +2412,7 @@ private class TimedEvaluator(
             if (s.isNotEmpty()) assigned.addAll(outs(i, s))
         }
         // one block of the first operand: the answer where nothing interferes
-        if (can(0, rest)) return outs(0, rest)
+        if (can(0, rest)) return outs(0, rest) + keeps
         // the boundaries of the line, moved by the rules' distances: where a choice can change
         fun candidates(): List<Pos> {
             val line = lineWith(emptyList())
@@ -2238,7 +2493,7 @@ private class TimedEvaluator(
             }
             if (todo.isNotEmpty()) throw TimedError("(${rule.label}) the 'or' finds no choice in $STEPS steps")
         }
-        return assigned
+        return assigned + keeps
     }
 
     private fun spread(comp: Interval?): Boolean = comp != null && comp !== MINUS_INF_COMP && comp.lo != comp.hi
@@ -2292,8 +2547,10 @@ private class TimedEvaluator(
         var t = pos(first.bound, env, vals)
         if (t == Pos.NEG_INF || (t.isFinite && t <= now)) t = now + Pos.EPS // nothing placed at or left of the chip
         val kinds = placedKinds(first.rhs).distinct().filter { it.second.sign > 0 }
+        var close = 0
         repeat(STEPS) {
             if (t.isInfinite) return null
+            checkTime()
             val inner = env + (first.v to t)
             if (first.cond != null) {
                 val nxt = (condSet(first.cond, first.v, env, vals) and IntervalSet.of(Interval.of(t, Pos.INF, true, false))).inf()
@@ -2304,7 +2561,7 @@ private class TimedEvaluator(
             }
             var s = NONE_SET
             for (o in execute(first.rhs, inner, vals, null, null)) {
-                if (o.value.sign == 0) continue
+                if (o.value.sign == 0 || o.held) continue
                 val spec = rules.durations[o.kind]
                 for (iv in o.where.intervals) {
                     s = s or (if (spec != null && iv.lo.isFinite) IntervalSet.of(Interval.of(iv.lo, iv.lo + spec.second, true, true)) else IntervalSet.of(iv))
@@ -2312,7 +2569,14 @@ private class TimedEvaluator(
             }
             val nxt = freeFromSet(s, vals, kinds, t)
             if (nxt == t) return t
-            t = nxt
+            close = if (nxt.x == t.x) close + 1 else 0
+            // What keeps it out goes on: up to where these kinds can be at all, or δ further where that tells nothing (R59).
+            if (close > 2) {
+                val can = kinds.fold(IntervalSet.of(Interval.of(nxt, Pos.INF, true, false))) { on, (k, v) -> choosable(k, v, on, vals) }.inf()
+                t = if (can == nxt && close >= MAX_EPS_STEPS) nxt + delta else can
+            } else {
+                t = nxt
+            }
         }
         throw TimedError("first ${first.v} finds no position in $STEPS steps")
     }
@@ -2341,9 +2605,13 @@ private class TimedEvaluator(
             // R can be chosen when, with everything the rules then require because of it, it breaks no rule and no user
             // edit (requirements: "first x ≥ a for R where C")
             val (after, refused) = addOn(vals, kind, value, s)
-            val bad = (breaks(after) - breaks(vals)) or refused or (s and forbidden(kind, value))
+            val no = forbidden(kind, value)
+            val bad = (breaks(after) - breaks(vals)) or refused or (s and no)
             if (bad.isNotEmpty()) {
-                val jump = (bad.sup() + Pos.EPS) - start
+                // (one stretch, moved by less than to the end of the edit that refuses it, still meets it)
+                val end = if (s.intervals.size == 1) component(no, bad.sup())?.hi ?: bad.sup() else bad.sup()
+                if (end.isInfinite) return Pos.INF
+                val jump = (end + Pos.EPS) - start
                 return t + (if (jump > Pos.EPS) jump else Pos.EPS)
             }
         }
@@ -2382,8 +2650,8 @@ private class TimedEvaluator(
             placed = ArrayList()
             contradictions = ArrayList()
             decisions = ArrayList()
-            absences = ArrayList()
-            val instances = sweep()
+            asked = ArrayList()
+            val instances = decided()
             val vals = line()
             val lost = HashSet<Instance>()
             for ((key, ri) in instances) {
@@ -2407,27 +2675,55 @@ private class TimedEvaluator(
         throw TimedError("the rules do not settle on one line")
     }
 
+    /**
+     * The sweep, less what "if C then … else nothing" placed before another rule put on the line what makes C false: C too is
+     * read on the line that meets all the rules, and that one stays where it found what is no longer there (it reads the line
+     * without what is there only because of itself).
+     */
+    private fun decided(): Map<Instance, Pair<TimedRule, Interval>> {
+        val instances = sweep()
+        for ((key, ri) in instances.entries.reversed()) {
+            val (rule, iv) = ri
+            if (!underCondition(rule.rhs) || placed.none { it.owner == key }) continue
+            if (execute(rule.rhs, env(iv), line(without = key), iv, rule).any { it.where.isNotEmpty() }) continue
+            placed.removeAll { it.owner == key }
+            asked.removeAll { it.label == rule.label && it.by == iv }
+        }
+        return instances
+    }
+
+    private fun underCondition(node: Rhs): Boolean = node is IfC || node is Bind && underCondition(node.body)
+
     /** The line the sweep gives with these instances vetoed (the evaluator's own state kept). */
     private fun lineVetoing(veto: Set<Instance>): TimedLine {
-        val kept = listOf(placed, contradictions, decisions, vetoed, absences)
+        val was = listOf(placed, contradictions, decisions, vetoed, asked)
         placed = ArrayList()
-        absences = ArrayList()
+        asked = ArrayList()
         contradictions = ArrayList()
         decisions = ArrayList()
         vetoed = HashSet(veto)
         try {
-            sweep()
+            decided()
             return line()
         } finally {
             @Suppress("UNCHECKED_CAST")
             run {
-                placed = kept[0] as ArrayList<Placement>
-                contradictions = kept[1] as ArrayList<Contradiction>
-                decisions = kept[2] as ArrayList<TimedDecision>
-                vetoed = kept[3] as HashSet<Instance>
-                absences = kept[4] as ArrayList<Placed>
+                placed = was[0] as ArrayList<Placement>
+                contradictions = was[1] as ArrayList<Contradiction>
+                decisions = was[2] as ArrayList<TimedDecision>
+                vetoed = was[3] as HashSet<Instance>
+                asked = was[4] as ArrayList<Asked>
             }
         }
+    }
+
+    /**
+     * What a rule due behind the chip waits for ("no E on I" of its left side) is there by now, after I: it is owed no more
+     * ("t = max(i + d, now)" goes on to the chip only as long as it is not met) — E still going on at the chip included, whose
+     * end, the next position the rule reads, is yet to come.
+     */
+    private fun cameSince(rule: TimedRule, env: Map<String, Pos>, vals: TimedLine): Boolean = rule.windows.any { w ->
+        !w.present && (regionOf(w.f, vals) and from(firstOf(w, env, vals)) and upTo(now)).isNotEmpty()
     }
 
     /** The instances decided, one at a time by increasing decision time: key -> (rule, interval). */
@@ -2465,7 +2761,7 @@ private class TimedEvaluator(
                         if (due.isInfinite || due > horizon) continue
                         if (due < now && i != lastPast) continue
                     }
-                    if (!windowsHold(rule, env, vals, key)) continue
+                    if (!windowsHold(rule, env, vals, key) || due < now && cameSince(rule, env, vals)) continue
                     val cand = Triple(due, n, iv.lo)
                     if (best == null || before(cand, best.first)) best = Triple(cand, n to iv, key to due)
                 }
@@ -2483,17 +2779,18 @@ private class TimedEvaluator(
             decisions.add(TimedDecision(rule.label, if (minus) Pos.NEG_INF else iv.lo, if (minus) Pos.NEG_INF else right(iv), due))
             for (o in execute(rule.rhs, env(iv), vals, iv, rule)) {
                 if (o.where.isEmpty) continue
+                asked.add(asking(rule, o, iv))
+                if (o.held) continue
                 if (o.value.sign == 0) {
                     val bad = o.where and present(vals, o.kind)
                     if (bad.isNotEmpty()) contradictions.add(Contradiction(rule.label, o.kind, bad))
-                    absences.add(Placed(rule.label, o.kind, o.value, o.where))
                     continue
                 }
                 if (!o.clipped) {
                     val bad = o.where and forbidden(o.kind, o.value)
                     if (bad.isNotEmpty()) contradictions.add(Contradiction(rule.label, o.kind, bad))
                 }
-                placed.add(Placement(rule.label, key, o.kind, o.value, o.where))
+                there(o).let { if (it.isNotEmpty()) placed.add(Placement(rule.label, key, o.kind, o.value, it)) }
             }
         }
         if (!ended) throw TimedError("the sweep does not end")
@@ -2505,14 +2802,16 @@ private class TimedEvaluator(
         val out = placed.map { Placed(it.label, it.kind, it.value, it.where) }.toMutableList()
         var base: TimedLine = LinkedHashMap(baseLine)
         for (p in placed) base = addOn(base, p.kind, p.value, p.where).first
-        val absent = ArrayList(absences)
+        val asked = ArrayList(asked)
         for (rule in closureRules) {
             val got = LinkedHashMap<Pair<String, Rational>, IntervalSet>()
             for (comp in closureComps(rule, line)) {
                 for (o in execute(rule.rhs, env(comp), line, comp, rule)) {
-                    if (o.impossible) continue
-                    if (o.value.sign != 0) got[o.kind to o.value] = (got[o.kind to o.value] ?: NONE_SET) or o.where
-                    else if (o.where.isNotEmpty()) absent.add(Placed(rule.label, o.kind, o.value, o.where))
+                    if (o.where.isEmpty) continue
+                    asked.add(asking(rule, o, comp))
+                    if (o.impossible || o.held || o.value.sign == 0) continue
+                    val kv = o.kind to o.value
+                    got[kv] = (got[kv] ?: NONE_SET) or there(o)
                 }
             }
             for ((kv, s0) in got) {
@@ -2520,7 +2819,47 @@ private class TimedEvaluator(
                 if (s.isNotEmpty()) out.add(Placed(rule.label, kv.first, kv.second, s))
             }
         }
-        return TimedResult(line, out, contradictions, decisions, absent)
+        val absent = asked.filter { it.value.sign == 0 && it.where.isNotEmpty() }.map { Placed(it.label, it.kind, it.value, it.where) }
+        return TimedResult(line, out, contradictions, decisions, absent, asked)
+    }
+
+    /** What [o] asks, of a rule whose left side is met on [by] ([TimedResult.asked]). */
+    private fun asking(rule: TimedRule, o: Out, by: Interval): Asked =
+        if (o.impossible) Asked(rule.label, o.kind, o.value, NONE_SET, o.where, by, o.place)
+        else Asked(rule.label, o.kind, o.value, there(o), if (o.clipped) NONE_SET else o.where and forbidden(o.kind, o.value), by, o.place)
+
+    /**
+     * Where all of [set] can be on [on] together, one position at a time ([standing]): each stretch is put on the line with
+     * what the rules then require, and cut where that breaks what [before] did not. With what they bring there.
+     */
+    fun standingOf(set: Set<String>, on: IntervalSet, before: IntervalSet): Standing {
+        fun with(s: IntervalSet): Pair<TimedLine, IntervalSet> {
+            var vals = baseLine
+            var refused = NONE_SET
+            for (k in set) {
+                val (next, no) = addOn(vals, k, HUNDRED, s)
+                vals = next
+                refused = refused or no or (s and forbidden(k, HUNDRED))
+            }
+            return vals to refused
+        }
+        var out = NONE_SET
+        val todo = ArrayDeque(on.intervals)
+        var steps = 0
+        while (todo.isNotEmpty()) {
+            checkTime()
+            if (++steps > STEPS) throw TimedError("no choice in $STEPS steps for ${set.joinToString(" and ") { showKind(it) }}")
+            val piece = IntervalSet.of(todo.removeFirst())
+            val (vals, refused) = with(piece)
+            val bad = (breaks(vals) - before) or refused
+            if (bad.isEmpty) out = out or piece else (piece - bad).let { if (it != piece) todo.addAll(it.intervals) }
+        }
+        val without = close(baseLine)
+        val brings =
+            if (out.isEmpty) emptyMap()
+            else close(with(out).first).filterKeys { it !in set }.mapValues { (k, by) -> by.filterKeys { it.sign > 0 }.values.fold(NONE_SET) { a, s -> a or s } - present(without, k) }
+                .filterValues { it.isNotEmpty() }
+        return Standing(out, brings)
     }
 
     private fun before(a: Triple<Pos, Int, Pos>, b: Triple<Pos, Int, Pos>): Boolean {
@@ -2538,7 +2877,72 @@ fun evaluateTimed(
     mode: String? = null,
     /** R96: the time the evaluation may take; past it, [TimedTooSlow]. Null: no limit. */
     within: kotlin.time.Duration? = null,
-): TimedResult = TimedEvaluator(rules, line, claims, now, horizon ?: Pos.INF, mode, within).run()
+    /** The plan the rules are read for; null: the line alone, every "or" the tie-breaker's. */
+    planned: Planned? = null,
+): TimedResult = TimedEvaluator(rules, line, claims, now, horizon ?: Pos.INF, mode, within, planned).run()
+
+/** Where elements can be together ([where]), and what the rules put on the line with them there ([brings], by kind). */
+class Standing(val where: IntervalSet, val brings: Map<String, IntervalSet>)
+
+/** A rule read at one position: its two sides are about p and nothing else on the line. */
+fun atOnePosition(rule: TimedRule): Boolean {
+    fun left(f: Formula): Boolean = when (f) {
+        is Atom -> true
+        is Not -> left(f.f)
+        is And -> f.parts.all { left(it) }
+        is Or -> f.parts.all { left(it) }
+        else -> false
+    }
+    fun right(node: Rhs): Boolean = when (node) {
+        is Places -> node.items.all { it.at == Ref("p") && it.on == null && it.domains.isEmpty() && !it.start }
+        is RAnd -> node.parts.all { right(it) }
+        is ROr -> node.parts.all { right(it) }
+        is RSum, NoPlacement -> true
+        else -> false
+    }
+    return rule.mode == null && rule.windows.isEmpty() && left(rule.base) && right(rule.rhs)
+}
+
+/** The rules of [rules] read at one position ([atOnePosition]). */
+fun onePositionRules(rules: TimedRules): TimedRules = TimedRules(rules.rules.filter { atOnePosition(it) }, percent = rules.percent)
+
+/** The elements a left side asks for (never what it asks to be absent). */
+fun askedKinds(rule: TimedRule): Set<String> {
+    fun of(f: Formula): List<String> = when (f) {
+        is Not -> emptyList()
+        is And -> f.parts.flatMap { of(it) }
+        is Or -> f.parts.flatMap { of(it) }
+        is Atom -> if (f.test(Rational.ZERO)) emptyList() else listOf(f.kind)
+        is Window -> if (f.present) of(f.f) else emptyList()
+        else -> f.kinds()
+    }
+    return (listOf(rule.base) + rule.windows).flatMapTo(LinkedHashSet()) { of(it) }
+}
+
+private val QUOTED = Regex("\"[^\"]*\"")
+
+/** Which ends of the stretch its left side is met on a rule's requirements move with: "l", "r", both, or neither (read at each p). */
+fun endsRead(rule: TimedRule): Set<String> =
+    WORD.findAll("${rule.windows} ${rule.rhs}".replace(QUOTED, "")).map { it.value }.filterTo(LinkedHashSet()) { it == "l" || it == "r" }
+
+/**
+ * **Where the rules let elements be** (requirements: *"R can be chosen when R, together with everything the rules then
+ * require because of it, can be on the line without breaking a rule and without removing what a generated script must not
+ * remove"*), as far as the rules read at one position say: for each of [sets] — the elements a run of one task puts on the
+ * line, every other of [among] absent with it — the part of [on] where it breaks nothing the line did not break already.
+ */
+fun standing(
+    rules: TimedRules, line: TimedLine, claims: List<Claim>, among: Set<String>, sets: List<Set<String>>, on: IntervalSet,
+    now: Pos = Pos.ZERO, within: kotlin.time.Duration? = null,
+): List<Standing> {
+    val here = onePositionRules(rules)
+    if (here.rules.isEmpty()) return sets.map { Standing(on, emptyMap()) }
+    val before = TimedEvaluator(here, line, claims, now, Pos.INF, null, within).breaks(line)
+    return sets.map { set ->
+        val absent = (among - set).map { Claim(it, on, null) }
+        TimedEvaluator(here, line, claims + absent, now, Pos.INF, null, within).standingOf(set, on, before)
+    }
+}
 
 /** How far ahead of the chip [refusal] looks for a line that breaks no rule. */
 const val REFUSAL_HORIZON_SECONDS = 86_400L
@@ -2548,9 +2952,11 @@ const val REFUSAL_HORIZON_SECONDS = 86_400L
  * the `start:` state, then the empty line, each closed by the rules over a day ahead of the chip, in every mode its
  * mode rules name (and in none). Some possible sets are refused too (R71 allows it): one whose only satisfying lines
  * are neither of those, and one that breaks a rule only beyond the day looked at is accepted by this check alone.
+ * [always]: what is on each of these lines.
  */
-fun refusal(rules: TimedRules): String? {
+fun refusal(rules: TimedRules, always: List<TimedItem> = emptyList()): String? {
     val starts = listOf(startLine(rules), lineOf(emptyList())).distinct()
+        .map { line -> always.fold(line) { on, it -> addOn(on, it.kind, it.value, IntervalSet.of(Interval.of(it.lo, it.hi, true, false))).first } }
     val modes = listOf<String?>(null) + rules.modeRules.mapNotNull { it.mode }.distinct()
     for (mode in modes) {
         var why: String? = null

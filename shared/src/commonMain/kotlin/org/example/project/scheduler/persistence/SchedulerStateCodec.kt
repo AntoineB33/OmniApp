@@ -641,6 +641,7 @@ object SchedulerStateCodec {
                         tmLevel = it.tmLevel,
                         tmOrigin = it.tmOrigin,
                         tmShare = it.tmShare,
+                        saidAtMillis = it.saidAtMillis,
                         tmFill = it.tmFill,
                         patternOrigin = it.patternOrigin,
                         tmLeft = it.tmLeft.map { r -> PersistedTimeRange(r.startEpochMillis, r.endEpochMillis) },
@@ -1011,7 +1012,8 @@ object SchedulerStateCodec {
                 )
             is SetSelectionDelta -> PersistedDelta.SetSelection(before.toPersisted(), after.toPersisted())
             is FocusDelta -> PersistedDelta.Focus(before.name, after.name, beforeInstance, afterInstance)
-            is ViewSelectionDelta -> PersistedDelta.ViewSelection(window.name, before.toPersisted(), after.toPersisted())
+            is ViewSelectionDelta ->
+                PersistedDelta.ViewSelection(window.name, before.toPersisted(), after.toPersisted(), section, beforeList?.value, afterList?.value)
             is WindowSelectionDelta -> PersistedDelta.WindowSelection(window.name, instance, before, after)
             is PanelDelta ->
                 PersistedDelta.Panels(
@@ -1132,6 +1134,7 @@ object SchedulerStateCodec {
             tmLevel = tmLevel,
             tmOrigin = tmOrigin,
             tmShare = tmShare,
+            saidAtMillis = saidAtMillis,
             tmFill = tmFill,
             patternOrigin = patternOrigin,
             tmLeft = tmLeft.map { PersistedTimeRange(it.startEpochMillis, it.endEpochMillis) },
@@ -1405,6 +1408,7 @@ object SchedulerStateCodec {
                         tmLevel = it.tmLevel,
                         tmOrigin = it.tmOrigin,
                         tmShare = it.tmShare,
+                        saidAtMillis = it.saidAtMillis,
                         tmFill = it.tmFill,
                         patternOrigin = it.patternOrigin,
                         tmLeft = it.tmLeft.map { r -> TaskTimeRange(r.start, r.end) },
@@ -1708,7 +1712,10 @@ object SchedulerStateCodec {
                 )
             // A window this build does not know cannot be put back: the unit decodes to a selection of nothing.
             is PersistedDelta.ViewSelection ->
-                ViewSelectionDelta(windowNamed(window) ?: HistoryWindow.Tree, before.toSelection(), after.toSelection())
+                ViewSelectionDelta(
+                    windowNamed(window) ?: HistoryWindow.Tree, before.toSelection(), after.toSelection(),
+                    section, beforeList?.let(::CellListId), afterList?.let(::CellListId),
+                )
             is PersistedDelta.WindowSelection ->
                 WindowSelectionDelta(windowNamed(window) ?: HistoryWindow.Tree, instance, before, after)
             is PersistedDelta.Panels ->
@@ -1856,6 +1863,7 @@ object SchedulerStateCodec {
             tmLevel = tmLevel,
             tmOrigin = tmOrigin,
             tmShare = tmShare,
+            saidAtMillis = saidAtMillis,
             tmFill = tmFill,
             patternOrigin = patternOrigin,
             tmLeft = tmLeft.map { TaskTimeRange(it.start, it.end) },
@@ -2919,10 +2927,20 @@ private sealed interface PersistedDelta {
         val afterInstance: String = "",
     ) : PersistedDelta
 
-    /** New 2026-09-25: the selection of the Default sub-tree or the Search window's sub-trees (or the retired All tasks). */
+    /**
+     * New 2026-09-25: the selection of the Default sub-tree or the Search window's sub-trees (or the retired All tasks). Since
+     * 2026-12-24 the section it is of and the lists holding it ([ViewSelectionDelta]); absent, an older unit, of none.
+     */
     @Serializable
     @SerialName("viewSelection")
-    data class ViewSelection(val window: String, val before: PersistedSelection, val after: PersistedSelection) : PersistedDelta
+    data class ViewSelection(
+        val window: String,
+        val before: PersistedSelection,
+        val after: PersistedSelection,
+        val section: String = "",
+        val beforeList: String? = null,
+        val afterList: String? = null,
+    ) : PersistedDelta
 
     /** New 2026-09-25: the Search window's row, the Task trees window's open entry. */
     @Serializable
@@ -3288,7 +3306,7 @@ private data class PersistedPanel(
     val periodKind: String = "",
     /** `calendar_requirements.md`: the user unpinned this period ([TaskPanel.periodUnpinned]); missing = pinned. */
     val periodUnpinned: Boolean = false,
-    /** When the user last stated this period ([TaskPanel.statedAtMillis]); missing = unknown (an older row). */
+    /** When the user last placed this block or period ([TaskPanel.statedAtMillis]); missing = unknown (an older row). */
     val statedAtMillis: Long? = null,
     /** The categories this interval carries ([TaskPanel.categoryIds]); missing = none (an older row). */
     val panelCategoryIds: List<String> = emptyList(),
@@ -3319,6 +3337,8 @@ private data class PersistedPanel(
     val patternOrigin: String = "",
     /** [org.example.project.scheduler.model.TaskPanel.tmLeft]. New 2026-10-17: absent before, nothing the hole rule filled. */
     val tmLeft: List<PersistedTimeRange> = emptyList(),
+    /** [org.example.project.scheduler.model.TaskPanel.saidAtMillis]. New 2026-12-24: absent before, no percentage whose date is known. */
+    val saidAtMillis: Long? = null,
 )
 
 /**

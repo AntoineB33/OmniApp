@@ -134,9 +134,11 @@ class ScheduleStalenessRuleTest {
         val panelsBefore = h.vm.state.value.panels
         val asksBefore = h.vm.state.value.recordRewrites
         h.vm.dispatch(SchedulerIntent.RemoveRecordPeriod(task.id, worked.startEpochMillis, worked.endEpochMillis))
-        // The edit is the edit: the record is gone, the plan on the calendar is the one that was there, a run is asked.
+        // The edit is the edit: the work is off the record, under the "no A" the removal places; the plan on the calendar is
+        // the one that was there; a run is asked.
         assertTrue(worked !in h.vm.state.value.tasks.getValue(task.id).record)
-        assertTrue(panelsBefore === h.vm.state.value.panels, "the edit planned on the spot")
+        assertEquals(panelsBefore, h.vm.state.value.panels.filter { it.endEpochMillis > worked.endEpochMillis }, "the edit planned on the spot")
+        assertEquals(1, h.vm.state.value.panels.size - panelsBefore.size)
         assertEquals(asksBefore + 1, h.vm.state.value.recordRewrites)
         assertEquals(planned, h.engine.lastRescheduleMillis)
 

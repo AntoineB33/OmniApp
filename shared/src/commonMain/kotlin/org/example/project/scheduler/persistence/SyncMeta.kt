@@ -56,7 +56,8 @@ data class SyncMeta(
     /**
      * When this device made each row edit it has not pushed yet (ADR 0018 stage 6, `account_sync.row_edited_at`): a
      * JSON object `"kind/id"` → epoch ms on this device's clock. The push sends each beside its row, so a merge keeps
-     * the newer edit. Null: none.
+     * the newer edit. The History Units this device deleted for good and has not said so are there too, as
+     * `"history_unit/<category>/<number>"`. Null: none.
      */
     val rowEditedAt: String? = null,
 )

@@ -131,6 +131,33 @@ class UserRulesTest {
         assertEquals(listOf(Triple(now + 2 * h, now + 3 * h, 0.2)), laid.map { Triple(it.startEpochMillis, it.endEpochMillis, it.presence) })
     }
 
+    /** A mode of the user's docs is named in a rule as they name it: "rest". */
+    @Test
+    fun a_mode_rule_names_the_mode_rest() {
+        val rules = "- mode \"rest\" → \"gym\""
+        val state = SchedulerReducer.reduce(account(), SchedulerIntent.SetUserRules(rules))
+        assertNull(state.categoryRuleError)
+        fun placed(mode: Int) = UserRules.outputs(state, emptyList(), now, now + day, mode).periods.map { Triple(it.kind, it.startMillis, it.endMillis) }
+        // Wherever the chip comes as long as the mode lasts.
+        assertEquals(listOf(Triple("gym", now, now + day)), placed(DynamicPeriods.MODE_AWAY))
+        assertEquals(emptyList(), placed(DynamicPeriods.MODE_AT_SCREEN))
+        assertEquals(emptyList(), placed(DynamicPeriods.MODE_ON_BREAK))
+        for (other in listOf("\"asleep\"", "3")) {
+            val why = UserRules.check(state, "- mode $other → \"gym\"")
+            assertTrue(why != null && other.trim('"') in why && "\"rest\"" in why, "$why")
+        }
+        // The rules that name no mode hold with it: the hour after the gym begins is counted from where the mode did.
+        val both = SchedulerReducer.reduce(state, SchedulerIntent.SetUserRules("$rules\n- \"gym\" → \"no screen\" on [l, l + 1h]\n- mode 1 and \"gym\" → no \"Work\""))
+        assertNull(both.categoryRuleError)
+        fun screens(mode: Int, line: List<UserRules.Item>) =
+            UserRules.outputs(both, line, now, now + day, mode).periods.filter { it.kind == org.example.project.scheduler.domain.PeriodKinds.NO_SCREEN }.map { it.startMillis to it.endMillis }
+        assertEquals(listOf(now to now + h), screens(DynamicPeriods.MODE_AWAY, emptyList()))
+        assertEquals(listOf(now to now + h / 2), screens(DynamicPeriods.MODE_AWAY, listOf(UserRules.Item("gym", now - h / 2, now, false))))
+        // A set no line satisfies in one of its modes is refused, with that mode.
+        val why = UserRules.check(state, "- mode \"rest\" → \"gym\"\n- \"gym\" → no \"gym\" on [l + 1h, l + 2h]")
+        assertTrue(why != null && "in mode \"rest\"" in why, "$why")
+    }
+
     @Test
     fun the_rules_are_an_undoable_setting_saved_and_loaded() {
         val state = SchedulerReducer.reduce(account(), SchedulerIntent.SetUserRules("- \"gym\" → no \"Work\""))

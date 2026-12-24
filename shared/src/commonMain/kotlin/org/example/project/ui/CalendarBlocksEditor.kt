@@ -167,7 +167,7 @@ internal fun CalendarBlocksEditor(
                 onNearEnd = if (endless && patternDays < PATTERN_DAYS_MAX) ({ patternDays += PATTERN_DAYS_STEP }) else null,
             )
             FrameButton(if (shown.size > 1) "Remove ${shown.size}" else "Remove", enabled = shown.isNotEmpty()) {
-                SearchDomain.blockRemoveIntents(state, shown, nowMillis(), tz).forEach { run(SearchDomain.AddedCommand.Raw(it)) }
+                SearchDomain.blockRemoveIntents(state, shown).forEach { run(SearchDomain.AddedCommand.Raw(it)) }
                 onConfigChange(config.copy(pickedBlocks = emptySet()))
             }
             // User rule 2026-10-11: the drag is this button — held, the checked blocks follow the pointer over the

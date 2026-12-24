@@ -130,8 +130,8 @@ class RefusedEditsOnRowsTest {
         try {
             w.settle(35) // searched off the UI thread
             var steps = 0
-            while (w.live.searchSelection.main != brother && steps++ < 7) w.key(Key.DirectionDown)
-            assertEquals(brother, w.live.searchSelection.main)
+            while (w.live.cellsOfTheSection.main != brother && steps++ < 7) w.key(Key.DirectionDown)
+            assertEquals(brother, w.live.cellsOfTheSection.main)
             w.key(Key.Delete)
             val shown = assertNotNull(w.refusals.shown, "claimed by the row the sub-tree hangs under")
             assertEquals(ai.value, shown.parentP)

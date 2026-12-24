@@ -1176,21 +1176,19 @@ data class SchedulerState(
      */
     val defaultSubtree: DefaultSubtreeTemplate = DefaultSubtreeTemplate.empty(),
     /**
-     * The "Default sub-tree" window's own selection and in-flight Edit Mode session. They key cells of
-     * [defaultSubtree]'s tree, not of the live one, so they cannot share the live tree's fields.
+     * The template's tree's in-flight Edit Mode session. It keys a cell of [defaultSubtree]'s tree, not of the live one, so
+     * it cannot share the live tree's field (its selected cells are a section's, [searchSelections]).
      *
-     * **Deliberately not persisted and not synced** — a selection is local view state (docs/invariants/persistence.md), and the
-     * template window opening with nothing selected is exactly right. Keeping them out of the payload also
-     * keeps them out of the sync fingerprint for free, so moving the caret in the template can never enqueue
+     * **Deliberately not persisted and not synced** — local view state (docs/invariants/persistence.md). Keeping it out of
+     * the payload also keeps it out of the sync fingerprint for free, so moving the caret in the template can never enqueue
      * a push.
      */
-    val defaultSubtreeSelection: SchedulerSelection = SchedulerSelection(),
     val defaultSubtreeEditSession: SchedulerEditSession? = null,
     /**
      * PRD §7 *Search*: the same three for the sub-trees the Search window's expanded task rows show
      * ([projectSearchSubtree]) — facts about that window, not about the tree, so a cell open or selected there
-     * is not open or selected in the tree. **Deliberately not persisted and not synced**, for the reason
-     * [defaultSubtreeSelection] is not: a selection — and here an expansion — is local view state (docs/invariants/persistence.md).
+     * is not open or selected in the tree. **Deliberately not persisted and not synced**: a selection — and here an
+     * expansion — is local view state (docs/invariants/persistence.md).
      *
      * **The cells open are each Search window's own, by its id** (anomaly 2026-11-19: *"I turned 'Menu keeps open rows'
      * off, expanded some task rows, closed the window and clicked on 'Task trees' again, but the task rows are expanded as
@@ -1198,7 +1196,12 @@ data class SchedulerState(
      * sub-tree drawn in no window with an id. Each window keeps its own with its open rows ([SchedulerIntent.SetSearchExpanded]).
      */
     val searchExpanded: Map<String, Set<CellId>> = emptyMap(),
-    val searchSelection: SchedulerSelection = SchedulerSelection(),
+    /**
+     * docs/general/window_row.md § *Row selection*: **each section of a Search window has its own selected rows** — here those that are
+     * cells of a tree drawn in it, by the section's key ([SearchCells]; the template's tree included). A section with none
+     * has no entry. Rows of its list are the window's own.
+     */
+    val searchSelections: Map<String, SearchCells> = emptyMap(),
     val searchEditSession: SchedulerEditSession? = null,
     /**
      * PRD §5 the selection of a window that is not drawn as a tree — the Search window's selected row (its
@@ -1497,6 +1500,8 @@ data class SchedulerState(
      *  - [notificationLog] — the per-device diagnostic notification log (never synced, never adopted),
      *  - [supabaseUsageLog] — the per-device Supabase-usage diagnostic log (never synced, never adopted).
      * (Calendar *zoom* is likewise local, but it lives only in Compose UI state and is never persisted.)
+     * The counters of the ids minted are the account's, but never go back: of two devices that sent theirs in the same
+     * instant the account keeps the last, and the other would name a new block as one it has already named.
      *
      * [withLocalViewStateFrom] carries these fields from [other] (used when a remote pull replaces the rest
      * of the state), and [withLocalViewStateNeutralized] resets them to canonical constants so
@@ -1522,6 +1527,11 @@ data class SchedulerState(
             categoryRuleError = other.categoryRuleError,
             editRefusal = other.editRefusal,
             recordRewrites = other.recordRewrites,
+            nextTaskCounter = maxOf(nextTaskCounter, other.nextTaskCounter),
+            nextCellCounter = maxOf(nextCellCounter, other.nextCellCounter),
+            nextPanelCounter = maxOf(nextPanelCounter, other.nextPanelCounter),
+            nextTaskTreeCounter = maxOf(nextTaskTreeCounter, other.nextTaskTreeCounter),
+            nextCategoryCounter = maxOf(nextCategoryCounter, other.nextCategoryCounter),
             histories = histories
                 .withCategory(HistoryCategory.WindowNav, other.histories.forCategory(HistoryCategory.WindowNav))
                 .withCategory(HistoryCategory.Selection, other.histories.forCategory(HistoryCategory.Selection))

@@ -84,9 +84,9 @@ class BreakMachineTest {
         assertEquals(s.copy(atMillis = T0 + 11 * MIN), BreakMachine.act(s, T0 + 11 * MIN, night, specs))
     }
 
-    /** The devices' mode is shown and asked by the cues: no rule reads it. */
+    /** What is ahead of a line in mode "rest" is what it will meet once a device is unlocked: it is pushed on as the line goes. */
     @Test
-    fun the_mode_moves_no_break() {
+    fun the_mode_alone_moves_no_break_ahead() {
         val away = BreakMachine.switchMode(morning, MODE_AWAY)
         assertEquals(MODE_AWAY, BreakMachine.effectiveMode(away))
         assertEquals(BreakMachine.predict(morning, T0 + 9 * HOUR, night, specs), BreakMachine.predict(away, T0 + 9 * HOUR, night, specs))
@@ -109,7 +109,10 @@ class BreakMachineTest {
         val events = ArrayList<Event>()
         BreakMachine.advance(morning, T0 + 110 * MIN, night, mine, events)
         assertEquals(listOf(T0 + 40 * MIN to true, T0 + 105 * MIN to false), started(events, LABEL_5MIN).map { it.startMillis to it.byUser })
-        assertTrue(BreakMachine.predict(morning, T0 + 110 * MIN, night, mine).none { it.startMillis == placed.startMillis })
+        val ahead = BreakMachine.predict(morning, T0 + 110 * MIN, night, mine)
+        assertTrue(ahead.none { it.label == LABEL_5MIN && it.startMillis == placed.startMillis })
+        // The 20s break due 20 seconds into it starts with it: the three roll back (the user, 2026-12-23).
+        assertTrue(ahead.any { it.label == LABEL_20S && it.startMillis == placed.startMillis })
     }
 
     @Test
@@ -132,5 +135,6 @@ class BreakMachineTest {
             """{"atMillis":$T0,"baseMode":1,"dues":{"20s":[${T0 + MIN}]},"drag":{"label":"5min","dueMillis":$T0},"stretchStart":$T0}""",
         )
         assertEquals(null, old.lived)
+        assertEquals(emptyList(), old.rests)
     }
 }

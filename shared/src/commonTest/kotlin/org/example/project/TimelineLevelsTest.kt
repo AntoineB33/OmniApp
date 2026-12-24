@@ -87,7 +87,8 @@ class TimelineLevelsTest {
         assertEquals(listOf(h(10) to h(13)), back.spansOf(PeriodKinds.NO_SCREEN))
         val removed = SchedulerReducer.reduce(back, SchedulerIntent.RemoveTaskPanel(back.panels.single { it.taskId != null }.id))
         assertEquals(listOf(h(10) to h(14)), removed.spansOf(PeriodKinds.NO_SCREEN))
-        assertTrue(removed.hiddenPanels.isEmpty())
+        // (`calendar_requirements.md`: *"it actually doesn't remove B but places a period x"* — B alone is hidden, under x.)
+        assertEquals(listOf(task.id), removed.hiddenPanels.map { it.id })
         // One unit each: Ctrl+Z walks the removal, then the drag back, back.
         val undone = SchedulerReducer.reduce(removed, SchedulerIntent.Undo)
         assertEquals(back.panels.toSet(), undone.panels.toSet())
@@ -245,10 +246,10 @@ class TimelineLevelsTest {
             val period = laid.panels.single { it.isRestrictivePeriod }
             val shrunk = SchedulerReducer.reduce(laid, SchedulerIntent.UpdateTaskPanel(period.id, null, period.title, now - 8 * HOUR - 30 * MIN, now - 7 * HOUR, pins))
             assertEquals(listOf(TaskTimeRange(now - 10 * HOUR, now - 8 * HOUR - 30 * MIN), worked[1]), shrunk.tasks.getValue(a).record)
-            // Removed: the record is what it was, and nothing is hidden.
+            // Removed: the record is what it was, and nothing is hidden but the period, under the "x -> no B" its removal is.
             val removed = SchedulerReducer.reduce(laid, SchedulerIntent.RemoveTaskPanel(period.id))
             assertEquals(worked, removed.tasks.getValue(a).record)
-            assertTrue(removed.hiddenPanels.isEmpty())
+            assertEquals(listOf(period.id), removed.hiddenPanels.map { it.id })
             // Laying the period is one unit: Ctrl+Z gives the work back with it.
             val undone = SchedulerReducer.reduce(laid, SchedulerIntent.Undo)
             assertEquals(worked, undone.tasks.getValue(a).record)
@@ -304,9 +305,15 @@ class TimelineLevelsTest {
         assertEquals(0, old.panels.single().tmLevel)
         // Merged piece by piece: a piece one device hid survives the other device's unrelated edit.
         val base = account().period(PeriodKinds.NO_SCREEN, h(10), h(14))
-        val local = base.panel("A", h(11), h(12))
-        val remote = base.period(PeriodKinds.INACTIVITY, h(40), h(41))
-        assertEquals(local.hiddenPanels, SnapshotMerge.mergeStates(base, local, remote).hiddenPanels)
+        fun on(device: String, edit: () -> SchedulerState): SchedulerState {
+            SchedulerReducer.deviceId = { device }
+            return try { edit() } finally { SchedulerReducer.deviceId = { SchedulerReducer.LOCAL_DEVICE_ID } }
+        }
+        val local = on("desk") { base.panel("A", h(11), h(12)) }
+        val remote = on("phone") { base.period(PeriodKinds.INACTIVITY, h(40), h(41)) }
+        val merged = SnapshotMerge.mergeStates(base, local, remote)
+        assertEquals(local.hiddenPanels, merged.hiddenPanels)
+        assertEquals(listOf(h(40) to h(41)), merged.spansOf(PeriodKinds.INACTIVITY))
         // Bounded: a piece wholly more than the kept past behind the line is dropped, and never more than the cap.
         val piece = s.hiddenPanels.single()
         val now = piece.panel.endEpochMillis + TimelineLevels.HIDDEN_KEEP_MILLIS

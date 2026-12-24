@@ -1,27 +1,20 @@
 package org.example.project
 
-import io.ktor.client.HttpClient
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.example.project.quota.FakeSupabase
 import org.example.project.scheduler.model.AlarmEntry
 import org.example.project.scheduler.model.ChoreEntry
-import org.example.project.scheduler.persistence.SchedulerStateCodec
-import org.example.project.scheduler.persistence.SyncMeta
-import org.example.project.scheduler.persistence.SyncMetaStore
 import org.example.project.scheduler.state.HistoryCategory
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
-import org.example.project.scheduler.sync.RemoteSnapshotClient
-import org.example.project.scheduler.sync.SchedulerSyncEngine
-import org.example.project.scheduler.sync.SupabaseConfig
-import org.example.project.time.AppClock
 
 /**
  * `docs/invariants/sync-and-accounts.md` § *Sync by rows*: **the account is synced as one row per entity and one row
@@ -29,7 +22,6 @@ import org.example.project.time.AppClock
  * history trim).
  */
 class RowSyncTest {
-    private val config = SupabaseConfig("https://rows.supabase.co", "anon")
     private val t0 = 1_788_343_200_000L
     private val day = 24L * 60 * 60 * 1_000
 
@@ -37,51 +29,6 @@ class RowSyncTest {
     fun reset() {
         SchedulerReducer.deviceId = { SchedulerReducer.LOCAL_DEVICE_ID }
         SchedulerReducer.clock = org.example.project.time.SystemAppClock
-    }
-
-    private class Meta(private var meta: SyncMeta) : SyncMetaStore {
-        override fun loadSyncMeta(): SyncMeta = meta
-
-        override fun saveSyncMeta(meta: SyncMeta) {
-            this.meta = meta
-        }
-    }
-
-    private inner class Device(val id: String, server: FakeSupabase, test: TestScope, var state: SchedulerState = SchedulerState.empty()) {
-        var now = t0
-        val meta = Meta(SyncMeta(deviceId = id))
-        val sync =
-            SchedulerSyncEngine(
-                RemoteSnapshotClient(config, HttpClient(server.engine(StandardTestDispatcher(test.testScheduler)))),
-                meta,
-                clock = { now },
-            )
-
-        init {
-            // As the ViewModel does: what is applied becomes what this device holds, its own history kept.
-            sync.bind({ SchedulerStateCodec.encodeSnapshot(state) }, { state = SchedulerStateCodec.decodeSnapshot(it)!!.copy(histories = state.histories) })
-            sync.baselineLocalRows(SchedulerStateCodec.encodeSnapshot(state).statePayload)
-            sync.bindHistory(
-                own = { state.histories.all().associate { (category, history) -> category.name to history.units } },
-                mergePeer = { units, dropped ->
-                    SchedulerReducer.deviceId = { id }
-                    state = SchedulerReducer.reduce(state, SchedulerIntent.MergePeerHistory(units, dropped))
-                },
-            )
-        }
-
-        fun edit(change: (SchedulerState) -> SchedulerState) {
-            state = change(state)
-            // As the ViewModel does: the payload the edit left, so the rows it changed are dated.
-            sync.markDirty(SchedulerStateCodec.encodeSnapshot(state).statePayload)
-        }
-
-        fun act(intent: SchedulerIntent) {
-            SchedulerReducer.deviceId = { id }
-            SchedulerReducer.clock = object : AppClock { override fun nowMillis(): Long = now }
-            now += 1_000
-            edit { SchedulerReducer.reduce(it, intent) }
-        }
     }
 
     private val alarm = AlarmEntry(id = "alarm-1", label = "Wake", timeOfDayMinutes = 450)
@@ -92,14 +39,14 @@ class RowSyncTest {
     @Test
     fun the_first_device_writes_one_row_per_entity_and_a_second_device_pulls_them() = runTest {
         val server = FakeSupabase({ t0 })
-        val desk = Device("desk", server, this, SchedulerState.empty().copy(alarms = listOf(alarm)))
+        val desk = SyncedDevice("desk", server, this, SchedulerState.empty().copy(alarms = listOf(alarm)))
         desk.sync.signIn("a@b.c", "pw")
         desk.sync.reconcile()
 
         assertEquals(1, server.rowsOf("alarms").size)
         assertEquals(1, server.table("scheduler_head").rows.size, "a push bumps the one published head row")
 
-        val phone = Device("phone", server, this)
+        val phone = SyncedDevice("phone", server, this)
         phone.sync.signIn("a@b.c", "pw")
         val writes = server.table("scheduler_entity").writes
         phone.sync.reconcile()
@@ -109,18 +56,18 @@ class RowSyncTest {
     }
 
     /** Desk and phone both holding [alarm], synced. */
-    private suspend fun TestScope.twoDevices(server: FakeSupabase): Pair<Device, Device> {
-        val desk = Device("desk", server, this, SchedulerState.empty().copy(alarms = listOf(alarm)))
+    private suspend fun TestScope.twoDevices(server: FakeSupabase): Pair<SyncedDevice, SyncedDevice> {
+        val desk = SyncedDevice("desk", server, this, SchedulerState.empty().copy(alarms = listOf(alarm)))
         desk.sync.signIn("a@b.c", "pw")
         desk.sync.reconcile()
-        val phone = Device("phone", server, this)
+        val phone = SyncedDevice("phone", server, this)
         phone.sync.signIn("a@b.c", "pw")
         phone.sync.reconcile()
         assertEquals(listOf("Wake"), phone.state.alarms.map { it.label })
         return desk to phone
     }
 
-    private fun Device.label(text: String, at: Long) {
+    private fun SyncedDevice.label(text: String, at: Long) {
         now = at
         edit { s -> s.copy(alarms = s.alarms.map { it.copy(label = text) }) }
     }
@@ -202,7 +149,7 @@ class RowSyncTest {
     @Test
     fun an_edit_writes_only_the_rows_it_touched() = runTest {
         val server = FakeSupabase({ t0 })
-        val desk = Device("desk", server, this, QuotaAccount.state)
+        val desk = SyncedDevice("desk", server, this, QuotaAccount.state)
         desk.sync.signIn("a@b.c", "pw")
         desk.sync.reconcile()
         val writes = server.table("scheduler_entity").writes
@@ -217,8 +164,8 @@ class RowSyncTest {
     @Test
     fun a_deletion_is_a_tombstone_that_the_other_device_applies() = runTest {
         val server = FakeSupabase({ t0 })
-        val desk = Device("desk", server, this, SchedulerState.empty().copy(alarms = listOf(alarm)))
-        val phone = Device("phone", server, this)
+        val desk = SyncedDevice("desk", server, this, SchedulerState.empty().copy(alarms = listOf(alarm)))
+        val phone = SyncedDevice("phone", server, this)
         desk.sync.signIn("a@b.c", "pw")
         phone.sync.signIn("a@b.c", "pw")
         desk.sync.reconcile()
@@ -235,8 +182,8 @@ class RowSyncTest {
     @Test
     fun edits_made_on_two_devices_at_once_are_merged_and_both_devices_converge() = runTest {
         val server = FakeSupabase({ t0 })
-        val desk = Device("desk", server, this)
-        val phone = Device("phone", server, this)
+        val desk = SyncedDevice("desk", server, this)
+        val phone = SyncedDevice("phone", server, this)
         desk.sync.signIn("a@b.c", "pw")
         phone.sync.signIn("a@b.c", "pw")
         desk.sync.reconcile()
@@ -254,6 +201,147 @@ class RowSyncTest {
         }
     }
 
+    /**
+     * `docs/scheduler/scheduler_requirements.md`: *"The line is computed from all the user's edits … the newer one wins"*, of two
+     * devices that sync in the same instant too: neither writes over rows it has not read ([FakeSupabase.refusesUnseenRows]).
+     */
+    @Test
+    fun two_devices_that_sync_in_the_same_instant_keep_the_edits_of_both() = runTest {
+        val server = FakeSupabase({ t0 })
+        val (desk, phone) = twoDevices(server)
+        desk.label("Desk", t0 + 10_000)
+        desk.edit { it.copy(chores = listOf(chore)) }
+        phone.label("Phone", t0 + 20_000)
+        phone.edit { it.copy(soundVolume = 0.5) }
+        coroutineScope { for (device in listOf(desk, phone)) launch { device.sync.reconcile() } }
+        assertEquals(1, server.refusedWrites, "each had read the account before the other wrote")
+
+        for (device in listOf(desk, phone)) device.sync.reconcile()
+        for (device in listOf(desk, phone)) {
+            assertEquals(org.example.project.scheduler.sync.SyncState.Idle, device.sync.state.value, device.id)
+            assertEquals(listOf("Phone"), device.state.alarms.map { it.label }, "${device.id}: the newer of two edits of one thing")
+            assertEquals(listOf("reminder-1"), device.state.chores.map { it.id }, device.id)
+            assertEquals(0.5, device.state.soundVolume, device.id)
+        }
+        val writes = server.table("scheduler_entity").writes
+        for (device in listOf(desk, phone)) device.sync.reconcile()
+        assertEquals(writes, server.table("scheduler_entity").writes, "and nothing is left to send")
+    }
+
+    /** The merge takes a moment, and the user goes on editing: that edit is one of those the line is made of too. */
+    @Test
+    fun an_edit_made_while_the_rows_are_merged_is_merged_and_sent_too() = runTest {
+        val server = FakeSupabase({ t0 })
+        val (desk, phone) = twoDevices(server)
+        desk.edit { it.copy(alarms = it.alarms.map { a -> a.copy(label = "Up") }) }
+        desk.sync.reconcile()
+        phone.edit { it.copy(chores = listOf(chore)) }
+        phone.meanwhile = { phone.edit { it.copy(alarms = it.alarms + alarm.copy(id = "alarm-2", label = "Meanwhile")) } }
+        phone.sync.reconcile()
+        desk.sync.reconcile()
+        for (device in listOf(phone, desk)) {
+            assertEquals(listOf("Up", "Meanwhile"), device.state.alarms.map { it.label }, device.id)
+            assertEquals(listOf(chore.title), device.state.chores.map { it.title }, device.id)
+        }
+    }
+
+    /** The history is never behind the rows, which it says how to read. */
+    @Test
+    fun the_unit_of_an_edit_made_while_the_rows_are_merged_is_sent_before_its_rows() = runTest {
+        val server = FakeSupabase({ t0 })
+        val (desk, phone) = twoDevices(server)
+        val hour = 3_600_000L
+        desk.edit { it.copy(chores = listOf(chore)) }
+        desk.sync.reconcile()
+        phone.edit { it.copy(soundVolume = 0.5) }
+        phone.meanwhile = { phone.act(SchedulerIntent.AddRestrictivePeriod(org.example.project.scheduler.domain.PeriodKinds.NO_SCREEN, t0 + 30 * hour, t0 + 31 * hour)) }
+        phone.sync.reconcile()
+        assertEquals(1, server.rowsOf("panels").size)
+        assertEquals(phone.state.histories.calendar.units.map { "${it.deviceSeq}" }, server.table("history_unit").rows.values.map { it["device_seq"].toString() })
+    }
+
+    /** A project `deploy-supabase.bat` was not run against since: the sync works as it did. */
+    @Test
+    fun a_server_that_refuses_no_row_yet_takes_them_all_the_same() = runTest {
+        val server = FakeSupabase({ t0 }).apply { refusesUnseenRows = false }
+        val (desk, phone) = twoDevices(server)
+        desk.edit { it.copy(chores = listOf(chore)) }
+        phone.edit { it.copy(soundVolume = 0.5) }
+        coroutineScope { for (device in listOf(desk, phone)) launch { device.sync.reconcile() } }
+        for (device in listOf(desk, phone)) device.sync.reconcile()
+        for (device in listOf(desk, phone)) {
+            assertEquals(org.example.project.scheduler.sync.SyncState.Idle, device.sync.state.value, device.id)
+            assertEquals(listOf("reminder-1"), device.state.chores.map { it.id }, device.id)
+            assertEquals(0.5, device.state.soundVolume, device.id)
+        }
+    }
+
+    /**
+     * *"minus those the user decided to permanently delete"*: an edit undone, then gone for good under a new one before the device
+     * synced again, is no edit any more on the other device either.
+     */
+    @Test
+    fun an_edit_undone_and_replaced_between_two_syncs_is_one_no_more_on_the_other_device() = runTest {
+        val server = FakeSupabase({ t0 })
+        val (desk, phone) = twoDevices(server)
+        val hour = 3_600_000L
+        fun add(kind: String, hours: Int) = desk.act(SchedulerIntent.AddRestrictivePeriod(kind, t0 + hours * hour, t0 + (hours + 1) * hour))
+        val screen = org.example.project.scheduler.domain.PeriodKinds.NO_SCREEN
+        fun SyncedDevice.periods() = state.panels.filter { it.restrictiveKind == screen }.map { (it.startEpochMillis - t0) / hour }
+        add(screen, 30)
+        desk.sync.reconcile()
+        phone.sync.reconcile()
+        assertEquals(listOf(30L), phone.periods())
+        val first = phone.state.histories.calendar.units.single().deviceSeq
+
+        desk.act(SchedulerIntent.UndoAll)
+        add(screen, 40)
+        desk.sync.reconcile()
+        phone.sync.reconcile()
+        assertEquals(listOf(40L), desk.periods())
+        assertEquals(listOf(40L), phone.periods())
+        val units = phone.state.histories.calendar.units
+        assertEquals(1, units.size)
+        assertTrue(units.none { it.deviceSeq == first }, "the edit deleted for good is told")
+    }
+
+    /**
+     * The same, of an edit the other device had built on, unaware: what it did since taken back, its row says the block is where it
+     * had found it, by an edit that is no more.
+     */
+    @Test
+    fun a_block_put_back_where_an_edit_deleted_for_good_had_it_is_where_the_edits_still_made_put_it() = runTest {
+        val server = FakeSupabase({ t0 })
+        val (desk, phone) = twoDevices(server)
+        val hour = 3_600_000L
+        val screen = org.example.project.scheduler.domain.PeriodKinds.NO_SCREEN
+        fun SyncedDevice.periods() = state.panels.filter { it.restrictiveKind == screen }.map { (it.startEpochMillis - t0) / hour }.sorted()
+        fun SyncedDevice.move(from: Int, to: Int) =
+            state.panels.first { it.startEpochMillis == t0 + from * hour }.let { act(SchedulerIntent.UpdateTaskPanel(it.id, null, it.title, t0 + to * hour, t0 + (to + 1) * hour, org.example.project.scheduler.model.PanelPins(existence = true))) }
+        desk.act(SchedulerIntent.AddRestrictivePeriod(screen, t0 + 30 * hour, t0 + 31 * hour))
+        desk.move(30, 40)
+        for (device in listOf(desk, phone)) device.sync.reconcile()
+        phone.now = desk.now
+        desk.act(SchedulerIntent.UndoAll)
+        desk.act(SchedulerIntent.AddRestrictivePeriod(screen, t0 + 60 * hour, t0 + 61 * hour))
+        phone.now = desk.now
+        phone.move(40, 50)
+        phone.sync.reconcile()
+        phone.act(SchedulerIntent.UndoAll)
+        assertEquals(listOf(40L), phone.periods(), "all the phone knows")
+        for (device in listOf(desk, phone, desk, phone)) device.sync.reconcile()
+        for (device in listOf(desk, phone)) assertEquals(listOf(30L, 60L), device.periods(), device.id)
+    }
+
+    /** An id names one thing for ever: what the account last heard of a device's counters never takes them back. */
+    @Test
+    fun a_pull_never_takes_the_counters_of_ids_back() {
+        val here = SchedulerState.empty().copy(nextPanelCounter = 12, nextTaskCounter = 11, nextCellCounter = 10, nextTaskTreeCounter = 9, nextCategoryCounter = 8)
+        val pulled = SchedulerState.empty().copy(nextPanelCounter = 5, nextTaskCounter = 40)
+        val held = pulled.withLocalViewStateFrom(here)
+        assertEquals(listOf(12, 40, 10, 9, 8), listOf(held.nextPanelCounter, held.nextTaskCounter, held.nextCellCounter, held.nextTaskTreeCounter, held.nextCategoryCounter))
+    }
+
     @Test
     fun a_push_whose_answer_was_lost_is_written_again_and_never_pulled_back_over_a_newer_edit() = runTest {
         // Regression (2026-07-27, whole-document sync): a push applied server-side whose answer never arrived was
@@ -261,7 +349,7 @@ class RowSyncTest {
         // pulled back; but the device must still know what that push may have written, or deleting the entity next
         // would send no tombstone for a row the server does hold.
         val server = FakeSupabase({ t0 })
-        val desk = Device("desk", server, this)
+        val desk = SyncedDevice("desk", server, this)
         desk.sync.signIn("a@b.c", "pw")
         desk.sync.reconcile()
 
@@ -270,7 +358,7 @@ class RowSyncTest {
         desk.sync.reconcile()
         server.dropAnswer = { false }
         assertEquals(1, server.rowsOf("alarms").size, "the push landed")
-        assertEquals(true, desk.meta.loadSyncMeta().dirty, "but the device never heard so")
+        assertEquals(true, desk.meta.loadSyncMeta()?.dirty, "but the device never heard so")
 
         desk.edit { it.copy(alarms = emptyList(), chores = listOf(chore)) }
         desk.sync.reconcile()
@@ -283,8 +371,8 @@ class RowSyncTest {
     @Test
     fun a_device_that_has_not_pulled_for_a_week_reads_the_live_rows_in_full_and_misses_no_deletion() = runTest {
         val server = FakeSupabase({ t0 })
-        val desk = Device("desk", server, this, SchedulerState.empty().copy(alarms = listOf(alarm)))
-        val phone = Device("phone", server, this)
+        val desk = SyncedDevice("desk", server, this, SchedulerState.empty().copy(alarms = listOf(alarm)))
+        val phone = SyncedDevice("phone", server, this)
         desk.sync.signIn("a@b.c", "pw")
         phone.sync.signIn("a@b.c", "pw")
         desk.sync.reconcile()
@@ -304,8 +392,8 @@ class RowSyncTest {
     @Test
     fun history_units_are_rows_every_device_holds_and_undo_stays_with_the_device_that_made_them() = runTest {
         val server = FakeSupabase({ t0 })
-        val desk = Device("desk", server, this)
-        val phone = Device("phone", server, this)
+        val desk = SyncedDevice("desk", server, this)
+        val phone = SyncedDevice("phone", server, this)
         desk.sync.signIn("a@b.c", "pw")
         phone.sync.signIn("a@b.c", "pw")
         desk.sync.reconcile()
@@ -329,7 +417,7 @@ class RowSyncTest {
     @Test
     fun a_batch_of_mixed_history_units_is_accepted_and_a_failed_history_push_never_resends_the_entity_rows() = runTest {
         val server = FakeSupabase({ t0 })
-        val desk = Device("desk", server, this, QuotaAccount.state)
+        val desk = SyncedDevice("desk", server, this, QuotaAccount.state)
         desk.sync.signIn("a@b.c", "pw")
         // Units of every shape in one batch: some undone, some stamped with a window, some not (PGRST102 if the keys differ).
         repeat(3) { i -> desk.act(SchedulerIntent.SetCellTitle(desk.state.lists[desk.state.rootListId]!!.cellIds[0], "Read $i")) }

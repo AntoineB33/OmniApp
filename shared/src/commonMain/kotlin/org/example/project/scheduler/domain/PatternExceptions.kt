@@ -46,7 +46,7 @@ object PatternExceptions {
     private fun dayStart(epochDay: Long, timeZone: TimeZone): Long =
         LocalDate.fromEpochDays(epochDay.toInt()).atStartOfDayIn(timeZone).toEpochMilliseconds()
 
-    /** Where the block a hand made of the occurrence [originId] stands: from its first piece to its last, hidden ones included. */
+    /** Where the block a hand made of the occurrence [originId] stands: from its first piece to its last, hidden ones included but the ones it removed. */
     private fun standing(
         state: SchedulerState,
         originId: String,
@@ -58,7 +58,9 @@ object PatternExceptions {
         legacyKind: String? = null,
         legacyOver: TaskTimeRange? = null,
     ): Standing? {
-        val all = state.panels + state.hiddenPanels.map { it.panel }
+        val all =
+            (state.panels + state.hiddenPanels.map { it.panel }.filterNot { TimelineLevels.isRemoved(it, state.panels, state.hiddenPanels) })
+                .filterNot { PeriodKinds.isRemovalKind(it.restrictiveKind) }
         val pieces =
             all.filter { it.patternOrigin == originId }.ifEmpty {
                 if (legacyKind == null || legacyOver == null) emptyList()
@@ -79,11 +81,12 @@ object PatternExceptions {
     /** The Sleep schedule's exceptions: the nights, then the periods before bed, each in the timeline's order. */
     fun ofSleep(state: SchedulerState, timeZone: TimeZone): List<Entry> {
         val sleep = state.sleep ?: return emptyList()
-        if (sleep.skippedWakeEpochDays.isEmpty() && sleep.skippedBeforeBedEpochDays.isEmpty()) return emptyList()
+        val removed = removedOccurrences(state, timeZone)
+        if (sleep.skippedWakeEpochDays.isEmpty() && sleep.skippedBeforeBedEpochDays.isEmpty() && removed.isEmpty()) return emptyList()
         // The schedule as it lays every occurrence: the one asked about is skipped in the stored one.
         val whole = sleep.copy(skippedWakeEpochDays = emptySet(), skippedBeforeBedEpochDays = emptySet())
         val nights =
-            sleep.skippedWakeEpochDays.sorted().mapNotNull { day ->
+            (sleep.skippedWakeEpochDays + daysOf(removed, "sleep/")).sorted().mapNotNull { day ->
                 val at = dayStart(day, timeZone)
                 val id = "sleep/$day"
                 SchedulerDomain.sleepPanels(whole, at - DAY_MILLIS, at + 2 * DAY_MILLIS, timeZone).firstOrNull { it.id == id }?.let {
@@ -93,7 +96,7 @@ object PatternExceptions {
                 }
             }
         val evenings =
-            sleep.skippedBeforeBedEpochDays.sorted().mapNotNull { day ->
+            (sleep.skippedBeforeBedEpochDays + daysOf(removed, SchedulerDomain.BEFORE_BED_PANEL_ID_PREFIX)).sorted().mapNotNull { day ->
                 val at = dayStart(day, timeZone)
                 val id = SchedulerDomain.BEFORE_BED_PANEL_ID_PREFIX + day
                 SchedulerDomain.beforeBedPanels(whole, at - 2 * DAY_MILLIS, at + 2 * DAY_MILLIS, timeZone).firstOrNull { it.id == id }?.let {
@@ -104,6 +107,29 @@ object PatternExceptions {
             }
         return nights + evenings
     }
+
+    /**
+     * The nights and the periods before bed the user removed (`docs/scheduler/calendar_requirements.md`: a removal places a
+     * period "x -> no B"), by their id: those whose period x stands over all of them still.
+     */
+    private fun removedOccurrences(state: SchedulerState, timeZone: TimeZone): Set<String> {
+        val removals = state.panels.filter { it.patternOrigin.isNotBlank() && PeriodKinds.refusedPeriodOf(it.restrictiveKind) != null }
+        if (removals.isEmpty()) return emptySet()
+        val whole = state.sleep?.copy(skippedWakeEpochDays = emptySet(), skippedBeforeBedEpochDays = emptySet())
+        return removals.groupBy { it.patternOrigin }.filter { (id, xs) ->
+            val from = xs.minOf { it.startEpochMillis }
+            val until = xs.maxOf { it.endEpochMillis }
+            val laid =
+                if (id.startsWith("sleep/")) SchedulerDomain.sleepPanels(whole, from, until, timeZone)
+                else SchedulerDomain.beforeBedPanels(whole, from, until, timeZone)
+            val occurrence = laid.firstOrNull { it.id == id } ?: return@filter false
+            SchedulerDomain.subtractRegions(
+                listOf(TaskTimeRange(occurrence.startEpochMillis, occurrence.endEpochMillis)), xs.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) },
+            ).isEmpty()
+        }.keys
+    }
+
+    private fun daysOf(ids: Set<String>, prefix: String): List<Long> = ids.mapNotNull { if (it.startsWith(prefix)) it.removePrefix(prefix).toLongOrNull() else null }
 
     /** The exceptions of the pattern the panel [panelId] carries — or is an occurrence of. */
     fun ofPanel(state: SchedulerState, panelId: String?, timeZone: TimeZone): List<Entry> {

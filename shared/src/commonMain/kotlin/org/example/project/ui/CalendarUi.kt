@@ -1099,7 +1099,7 @@ private fun overlapLayoutOf(blocks: List<PlacedRecord>): Map<String, List<PanelS
 private class WidthPiece(val block: PlacedRecord, val x: Float, val width: Double, val layer: Int)
 
 /** Rounding only: 0.7 + 0.2 + 0.1 fits. */
-private const val WIDTH_EPS = 1e-6
+private const val WIDTH_EPS = org.example.project.scheduler.domain.WidthShares.EPS
 
 /**
  * `calendar_requirements.md` § *width sharing*: *"the smaller one … is placed above the other one in the z axis"* — the
@@ -1117,17 +1117,15 @@ private fun widthPieces(blocks: List<PlacedRecord>, a: Float, b: Float): List<Wi
         .filter { it.startHour <= a && it.endHour >= b }
         .sortedWith(compareBy({ it.startHour }, { calendarBlockKey(it) }))
     if (active.isEmpty()) return emptyList()
-    val unstated = active.filter { it.presence == null }
-    val weights = unstated.sumOf { it.layoutWeight }.let { if (it <= 0.0) unstated.size.toDouble() else it }
-    val left = (1.0 - active.sumOf { it.presence ?: 0.0 }).takeIf { it > WIDTH_EPS } ?: 1.0
-    fun width(block: PlacedRecord) = block.presence ?: (left * block.layoutWeight / weights)
-    if (active.sumOf(::width) <= 1.0 + WIDTH_EPS) {
+    val widths = org.example.project.scheduler.domain.WidthShares.at(active, { it.presence }, { it.layoutWeight })
+    if (widths.sum() <= 1.0 + WIDTH_EPS) {
         var x = 0f
-        return active.map { block -> WidthPiece(block, x, width(block), 0).also { x += it.width.toFloat() } }
+        return active.mapIndexed { i, block -> WidthPiece(block, x, widths[i], 0).also { x += it.width.toFloat() } }
     }
     val used = ArrayList<Double>()
-    return active.sortedWith(stackOrder).map { block ->
-        val w = width(block)
+    return active.indices.sortedWith { i, j -> stackOrder.compare(active[i], active[j]) }.map { i ->
+        val block = active[i]
+        val w = widths[i]
         val layer = used.indexOfFirst { it + w <= 1.0 + WIDTH_EPS }.let { if (it >= 0) it else { used += 0.0; used.lastIndex } }
         WidthPiece(block, used[layer].toFloat(), w, layer).also { used[layer] += w }
     }

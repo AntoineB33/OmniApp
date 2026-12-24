@@ -8,6 +8,8 @@ actual fun currentDeviceKind(): DeviceKind = DeviceKind.Phone
 // local notification anyway, so this gate mainly affects whether this phone counts as an active *peer*.
 actual fun isScreenActive(): Boolean = false
 
+actual val tellsScreenActive: Boolean = false
+
 // No-op: iOS has no desktop-style session lock signal here, and the pause-end cue is an OS-scheduled local
 // notification regardless of this device's active-peer state.
 actual fun installPlatformActivityListener(onChanged: () -> Unit) {}

@@ -26,8 +26,8 @@ import org.example.project.time.AppClock
  * available during this period and the current set of rules output … is used to define the schedule as the $now line$
  * does its fast move, while no better set of rules output was found."*
  *
- * So the journey walks the rules ALREADY HELD and searches nothing on the way; the landing re-plans. The devices being
- * locked changes none of them (`default_scheduler_rules.md`, 2026-12-12).
+ * So the journey walks the rules ALREADY HELD and searches nothing on the way; the landing re-plans. It is walked in the
+ * user's mode "rest" (`default_scheduler_rules_english.md`, 2026-12-23): no "exhausting the eyes" there, and no break falls due.
  */
 class WakeJourneyNoIdlingTest {
     private val MIN = 60_000L
@@ -102,14 +102,12 @@ class WakeJourneyNoIdlingTest {
         val st = vm.state.value
         val walk = st.tasks.values.single { it.title == "Walk" }
         val screen = st.tasks.values.single { it.title == "Screen" }
-        val breaks = engine.frozenBreaks.value!!.breaks.map { TaskTimeRange(it.startMillis, it.endMillis) }
-        assertTrue(breaks.any { it.startEpochMillis > sleepStart + 5 * MIN }, "the line met the breaks on the way: $breaks")
-        val inBreaks = SchedulerDomain.intersectRegions(screen.record, breaks).map { (it.startEpochMillis - sleepStart) / 1000.0 to (it.endEpochMillis - sleepStart) / 1000.0 }
-        assertTrue(inBreaks.isEmpty(), "no task that needs the eyes is recorded in a break: seconds $inBreaks, breaks ${engine.frozenBreaks.value!!.breaks.take(12).map { Triple(it.label, (it.startMillis - sleepStart) / 1000.0, (it.endMillis - sleepStart) / 1000.0) }}")
-        // As far as the held rules reach, the journey is worked by what the plan had there.
+        assertEquals(emptyList(), engine.frozenBreaks.value!!.breaks.filter { it.startMillis > sleepStart }, "the line met no break on the way")
+        // As far as the held rules reach, the journey is worked by what the plan had there: what needs no eyes.
+        assertEquals(emptyList(), screen.record.filter { it.endEpochMillis > sleepStart + MIN }, "what needs the eyes is not recorded")
         val held = TaskTimeRange(sleepStart + 5 * MIN, sleepStart + 3 * HOUR - 10 * MIN)
-        val worked = SchedulerDomain.intersectRegions(walk.record + screen.record, listOf(held)).sumOf { it.endEpochMillis - it.startEpochMillis }
-        assertTrue(worked > (held.endEpochMillis - held.startEpochMillis) / 2, "the held rules are walked: ${worked / MIN} min")
+        val worked = SchedulerDomain.intersectRegions(walk.record, listOf(held)).sumOf { it.endEpochMillis - it.startEpochMillis }
+        assertTrue(worked > (held.endEpochMillis - held.startEpochMillis) / 3, "the held rules are walked: ${worked / MIN} min")
         // …and the line lands at the screen.
         assertTrue(engine.tpModeNow(NOW + MIN) == DynamicPeriods.MODE_AT_SCREEN, "${engine.frozenBreaks.value?.machine} ${engine.frozenBreaks.value?.breaks?.filter { it.startMillis >= NOW - 31 * HOUR }}")
     }

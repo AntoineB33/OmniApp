@@ -71,6 +71,18 @@ data class PlanBlock(val taskId: TaskId?, val startMillis: Long, val endMillis: 
 }
 
 /**
+ * **One of [tasks] must be there, so nobody else may** (a [PeriodKinds.ONLY_TASKS] period): what the plan reads of an
+ * element that is on the line without being laid itself — a block of a task that has sub-tasks (`docs/general/default
+ * behaviors.md`: *"A -> B or C"*, and a sibling of A can't overlap with A), or what a rule of the user's requires
+ * ([UserRules]). Which of them runs, and in what order, is the score's to choose (`scheduler_requirements.md`: *"The or
+ * tie-breaker is overridden by optimization goals"*).
+ *
+ * [inside]: the kinds of period the rule itself puts them in (`"gym" → "Read"`): said by the user in so many words, so a
+ * task's resilience to them is not asked.
+ */
+data class OnlyTasks(val tasks: Set<TaskId>, val inside: Set<String> = emptySet())
+
+/**
  * A restrictive period, as the walk reads it: `[startMillis, endMillis)` with the per-task **multiplier** the
  * kinds covering it work out to. [endMillis] `null` = FOREVER (it never re-opens).
  *
@@ -112,18 +124,42 @@ data class PlanWindow(
          * multiplier is the product of its resilience to every kind covering the span. A task the kinds leave
          * at `1` is omitted from [multipliers], so an uncovered stretch carries an empty map and costs
          * nothing to ask about.
+         *
+         * [only]: what must be there, each asked in turn ([OnlyTasks]) — it leaves its own tasks as they are and refuses
+         * the others. **Where none of its tasks may run it refuses nobody**: what cannot be met there constrains nothing
+         * there, and *"minimize inactivity"* comes before every other goal (`default_scheduler_rules_english.md`). So it
+         * never decides whether somebody may run, only who.
+         *
+         * [without]: the tasks that may not be there at all ([RestrictivePeriod.without]).
          */
         fun of(
             startMillis: Long,
             endMillis: Long?,
             kinds: Collection<String>,
             tasks: Collection<PlanTask>,
+            only: Collection<OnlyTasks> = emptyList(),
+            without: Set<TaskId> = emptySet(),
         ): PlanWindow {
             if (kinds.isEmpty()) return PlanWindow(startMillis, endMillis)
             val mult = HashMap<TaskId, Double>()
             for (t in tasks) {
-                val m = PeriodKinds.multiplier(t.resilience, kinds, t.id)
+                val m = if (t.id in without) 0.0 else PeriodKinds.multiplier(t.resilience, kinds, t.id)
                 if (m < 1.0) mult[t.id] = m
+            }
+            val refused = HashSet<TaskId>()
+            for (o in only) {
+                val may = HashMap<TaskId, Double>()
+                for (t in tasks) {
+                    if (t.id !in o.tasks || t.id in refused || t.id in without) continue
+                    val m = if (o.inside.isEmpty()) mult[t.id] ?: 1.0 else PeriodKinds.multiplier(t.resilience, kinds - o.inside, t.id)
+                    if (m > 0.0) may[t.id] = m
+                }
+                if (may.isEmpty()) continue
+                for (t in tasks) {
+                    val m = may[t.id]
+                    if (m == null) refused += t.id
+                    if (m == null || m < 1.0) mult[t.id] = m ?: 0.0 else mult.remove(t.id)
+                }
             }
             return PlanWindow(startMillis, endMillis, mult, kinds.toSet())
         }

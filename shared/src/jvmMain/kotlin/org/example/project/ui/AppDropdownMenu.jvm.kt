@@ -869,7 +869,7 @@ private fun MenuSurface(
     handSize: State<IntSize?>,
 ) {
     val said = remember { arrayOfNulls<Pair<IntSize, IntSize?>>(1) }
-    val within = Modifier.givesSelectionBack().layout { measurable, constraints ->
+    val within = Modifier.layout { measurable, constraints ->
         val hand = handSize.value
         val placeable = measurable.measure(popupRoom(constraints, cap.value, hand))
         val laidOut = IntSize(placeable.width, placeable.height) to hand

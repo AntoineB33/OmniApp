@@ -112,7 +112,7 @@ class SearchSubtreeWalkTest {
         /** Down from the bar along the rows ("AI", under a creation row where the list shows one) until the walk goes into the sub-tree. */
         fun walkIntoIt() {
             var steps = 0
-            while (live.searchSelection.main == null && steps < 4) {
+            while (live.cellsOfTheSection.main == null && steps < 4) {
                 key(Key.DirectionDown)
                 steps++
             }
@@ -141,14 +141,14 @@ class SearchSubtreeWalkTest {
             assertTrue(leftOf("Kid") < leftOf("AI"), "Kid at ${leftOf("Kid")}, AI at ${leftOf("AI")}")
             // From the expanded row, its first child, as the tree goes from a cell to its first child.
             walkIntoIt()
-            assertEquals(kidCell, live.searchSelection.main, "↓ on 'AI' selects its first child")
+            assertEquals(kidCell, live.cellsOfTheSection.main, "↓ on 'AI' selects its first child")
             // ↑ on that first child: 'AI' again — a letter typed now renames 'AI', the row holding the keyboard.
             key(Key.DirectionUp)
             // ← and → are the tree's ↑ and ↓, in the list as in the sub-tree (anomaly 2026-11-19).
             key(Key.DirectionRight)
             // In the sub-tree now: → again moves its own selection, off the first child, and ← brings it back.
             key(Key.DirectionRight)
-            assertTrue(live.searchSelection.main != kidCell, "→ walked into the sub-tree and on along it")
+            assertTrue(live.cellsOfTheSection.main != kidCell, "→ walked into the sub-tree and on along it")
             // User rule 2026-11-24: ← goes to the direct parent — for a first-level cell, the row the sub-tree hangs under.
             key(Key.DirectionLeft)
             key(Key.X, 'x'.code)
@@ -172,7 +172,7 @@ class SearchSubtreeWalkTest {
                 listed()
                 assertTrue(frames.keyboardClaimed, "the window is focused, and answers the keyboard")
                 walkIntoIt()
-                assertEquals(kidCell, live.searchSelection.main, "the keys reach its tree")
+                assertEquals(kidCell, live.cellsOfTheSection.main, "the keys reach its tree")
                 key(Key.X, 'x'.code)
                 assertEquals("x", live.searchEditSession?.draftText, "the letter opens the cell's Edit Mode")
                 assertEquals("x", typedIn(), "with the caret in the cell")
@@ -183,7 +183,7 @@ class SearchSubtreeWalkTest {
                 assertEquals("Kid", typedIn(), "Enter edits it, the caret in the cell")
                 key(Key.Enter)
                 assertEquals(null, live.searchEditSession, "Enter keeps the edit and leaves it")
-                assertTrue(live.searchSelection.main != kidCell, "on the next cell")
+                assertTrue(live.cellsOfTheSection.main != kidCell, "on the next cell")
                 key(Key.Y, 'y'.code)
                 assertEquals("y", typedIn(), "where the next letter typed goes")
                 // Another window focused takes the keyboard: the tree hears no more.

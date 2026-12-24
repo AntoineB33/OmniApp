@@ -157,7 +157,7 @@ class ActiveSessionSyncTest {
         )
         val meta = FakeMetaStore(SyncMeta(deviceId = "self"))
         val sync = SchedulerSyncEngine(harness(server), meta, json, activeSessionStore = store)
-            .apply { bind({ snap() }, {}) }
+            .apply { bind({ snap() }, { _, _ -> true }) }
 
         sync.signIn("a@b.c", "pw")
         sync.reconcile()
@@ -204,7 +204,7 @@ class ActiveSessionSyncTest {
             org.example.project.scheduler.persistence.DeviceAccountEntry(1_000, "user-1"),
         )
         val sync = SchedulerSyncEngine(harness(server), LoggedMetaStore(SyncMeta(deviceId = "self"), log), json, activeSessionStore = store)
-            .apply { bind({ snap() }, {}) }
+            .apply { bind({ snap() }, { _, _ -> true }) }
         sync.signIn("a@b.c", "pw")
         sync.reconcile()
         assertEquals(
@@ -226,7 +226,7 @@ class ActiveSessionSyncTest {
             ),
         )
         val sync = SchedulerSyncEngine(harness(server), FakeMetaStore(SyncMeta(deviceId = "self")), json, activeSessionStore = store)
-            .apply { bind({ snap() }, {}) }
+            .apply { bind({ snap() }, { _, _ -> true }) }
         sync.signIn("a@b.c", "pw")
         sync.reconcile()
         assertEquals(
@@ -244,7 +244,7 @@ class ActiveSessionSyncTest {
         val store = FakeSessionStore()
         store.saveActiveSessions((0 until 50).map { ActiveSessionRecord("self", it * 1_000L, it * 1_000L + 500, it * 1_000L + 500, "desktop") })
         val meta = FakeMetaStore(SyncMeta(deviceId = "self"))
-        val sync = SchedulerSyncEngine(harness(server), meta, json, activeSessionStore = store).apply { bind({ snap() }, {}) }
+        val sync = SchedulerSyncEngine(harness(server), meta, json, activeSessionStore = store).apply { bind({ snap() }, { _, _ -> true }) }
         sync.signIn("a@b.c", "pw")
         sync.reconcile()
         assertEquals(50, server.pushedDeviceIds.size, "the first reconcile sends every row")
@@ -271,7 +271,7 @@ class ActiveSessionSyncTest {
         )
         val store = FakeSessionStore()
         val meta = FakeMetaStore(SyncMeta(deviceId = "self"))
-        val sync = SchedulerSyncEngine(harness(server), meta, json, activeSessionStore = store).apply { bind({ snap() }, {}) }
+        val sync = SchedulerSyncEngine(harness(server), meta, json, activeSessionStore = store).apply { bind({ snap() }, { _, _ -> true }) }
         sync.signIn("a@b.c", "pw")
         sync.reconcile()
         assertTrue("end_ms" in server.sessionReads.first() && "revision" !in server.sessionReads.first(), "the first read is the horizon: ${server.sessionReads.first()}")
@@ -293,7 +293,7 @@ class ActiveSessionSyncTest {
         store.saveActiveSessions(listOf(ActiveSessionRecord("self", 10, 30, 35, "desktop")))
         val meta = FakeMetaStore(SyncMeta(deviceId = "self"))
         val sync = SchedulerSyncEngine(harness(server), meta, json, activeSessionStore = store)
-            .apply { bind({ snap() }, {}) }
+            .apply { bind({ snap() }, { _, _ -> true }) }
 
         sync.signIn("a@b.c", "pw")
         server.logoutAtMillis = 5_000L // account emptied after login
@@ -342,11 +342,12 @@ class ActiveSessionSyncTest {
         assertEquals(1_000_000L, extended.startMillis)
         assertEquals(1_120_000L, extended.endMillis)
 
-        // Backgrounding the app finalizes the session at its already-claimed lease end.
+        // A lock the app sees ends the session there: mode "rest" begins (`default_scheduler_rules_english.md`, 2026-12-23).
+        // The lease bounds what an app that was killed can claim.
         clock.now = 1_090_000
         engine.heartbeatSampleForTest(active = false, suspended = false)
-        assertEquals(1_120_000L, store.rows.values.single().endMillis)
-        assertTrue(engine.activeSince.value == null, "no open session while backgrounded")
+        assertEquals(1_090_000L, store.rows.values.single().endMillis)
+        assertTrue(engine.activeSince.value == null, "no open session while locked")
     }
 
     @Test

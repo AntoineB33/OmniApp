@@ -119,8 +119,8 @@ class PastSleepAfterShutdownTest {
         }
     }
 
-    /** A device asleep with the app in it: the wake's fast move, from 22:00 to noon, [atScreen] walked in mode 1. */
-    private fun sleepFrozenByWake(atScreen: List<TaskTimeRange>): List<TaskTimeRange> {
+    /** A device asleep with the app in it: the wake's fast move, from 22:00 to noon. */
+    private fun sleepFrozenByWake(): List<TaskTimeRange> {
         var s = SchedulerState.empty()
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds[0], "Work"))
         s = s.copy(sleep = SleepSchedule(), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
@@ -138,7 +138,7 @@ class PastSleepAfterShutdownTest {
                     postNotification = { _, _, _ -> },
                     clearNotifications = {},
                 )
-            engine.reportTimeGap(NOON - 14 * HOUR, NOON, atScreenSpans = atScreen)
+            engine.reportTimeGap(NOON - 14 * HOUR, NOON)
             return vm.state.value.panels
                 .filter { it.sleep && !it.id.startsWith("sleep/") && it.endEpochMillis <= NOON }
                 .map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
@@ -149,7 +149,7 @@ class PastSleepAfterShutdownTest {
 
     @Test
     fun the_fast_move_of_a_wake_freezes_the_whole_sleep_period_it_crosses() {
-        assertEquals(listOf(TaskTimeRange(NOON - 13 * HOUR, WAKE)), sleepFrozenByWake(emptyList()), "23:00 → 07:30")
+        assertEquals(listOf(TaskTimeRange(NOON - 13 * HOUR, WAKE)), sleepFrozenByWake(), "23:00 → 07:30")
     }
 
 }

@@ -65,16 +65,18 @@ class DrawnFutureIsStableTest {
         // R51: the same input, the same logic: the same drawing (the default rules use no randomness).
         val twice = DrawnLine.of(line.state, t1, t1 + window, TimeZone.UTC, line.record)
         if (breaks(first, t1, t1 + window) != breaks(twice, t1, t1 + window)) return Drift(seed, t1, t1, breaks(first, t1, t1 + window), breaks(twice, t1, t1 + window))
-        // What the drawing says the line is away in: its 5min and 15min breaks, its nights, its no-screen periods.
-        val away =
-            EyesRulesOracle.merge(first.breaks5 + first.breaks15 + first.sleeps)
-                .filter { it.end > t1 }
+        // The line rests in its 5min and 15min breaks and its nights. What is drawn is what a chip at a screen leaves (no break
+        // begins in mode "rest"): the devices are locked well inside each break or night, and unlocked where it, or another, begins.
+        val drawn = (first.breaks5 + first.breaks15 + first.sleeps).filter { it.end > t1 }
+        val resting = EyesRulesOracle.merge(drawn)
+        val away = drawn.map { EyesRulesOracle.Span(it.start + sec, it.end - sec) }
+            .filter { a -> a.end > a.start && (drawn + first.breaks20).none { it.start > a.start && it.start <= a.end + sec } }
         fun awayAt(x: Long) = away.any { it.start <= x && x < it.end }
         var t2 = t1 + (5 + random.nextInt(24 * 60)) * min
-        away.firstOrNull { it.start <= t2 && t2 < it.end }?.let { t2 = it.end }
+        resting.firstOrNull { it.start <= t2 && t2 < it.end }?.let { t2 = it.end }
         if (t2 >= t1 + window - 12 * hour) return null
         // Live it: a step at every edge the drawing has and at most a minute apart between them.
-        val edges = (away.flatMap { listOf(it.start, it.end) } + first.breaks20.flatMap { listOf(it.start, it.end) })
+        val edges = (away + drawn + first.breaks20).flatMap { listOf(it.start, it.end) }
             .filter { it in (t1 + 1) until t2 }.toCollection(java.util.TreeSet())
         var x = t1
         while (x < t2) {

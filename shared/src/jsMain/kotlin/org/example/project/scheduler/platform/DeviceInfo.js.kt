@@ -5,6 +5,8 @@ actual fun currentDeviceKind(): DeviceKind = DeviceKind.Other
 
 actual fun isScreenActive(): Boolean = false
 
+actual val tellsScreenActive: Boolean = false
+
 actual fun installPlatformActivityListener(onChanged: () -> Unit) {}
 
 actual fun deviceCpuCores(): Int =

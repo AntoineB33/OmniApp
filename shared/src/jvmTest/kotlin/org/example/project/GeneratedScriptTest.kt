@@ -83,7 +83,7 @@ class GeneratedScriptTest {
         val reruns = events.filter { e -> e.actions.any { it is RerunAction } }.map { it.trigger }
         assertEquals(1, reruns.count { it is ChipIn })
         assertTrue(reruns.any { it is Edited })
-        assertTrue(reruns.none { it is TransitionCount }, "no default rule reads the devices' mode")
+        assertTrue(reruns.any { it is TransitionCount }, "no break falls due in mode \"rest\"")
         assertEquals(
             setOf(ScriptOfPlan.BREAK_20S, ScriptOfPlan.BREAK_5MIN, ScriptOfPlan.BREAK_15MIN),
             reruns.filterIsInstance<ChipOn>().onEach { assertEquals(ScriptOfPlan.USER_ACTION, it.kind) }.map { it.also }.toSet(),
@@ -148,9 +148,25 @@ class GeneratedScriptTest {
         assertEquals(s.script.waiting, ScriptOfPlan.scriptOf(s, later).events.takeLast(s.script.waiting.size), "what it waits for stays")
     }
 
+    /** *"The chip is excluded if in mode "rest""*: a run of that mode puts no break the chip is not in, and the end of it asks for another. */
     @Test
-    fun a_mode_rule_of_the_user_makes_the_script_ask_for_a_run_at_a_transition() {
-        val s = account().copy(userRules = "x")
-        assertTrue(ScriptOfPlan.standing(s).any { it.trigger is TransitionCount })
+    fun a_script_of_mode_rest_puts_no_break_that_has_not_begun() {
+        val s = planned()
+        val breaks = setOf(ScriptOfPlan.BREAK_20S, ScriptOfPlan.BREAK_5MIN, ScriptOfPlan.BREAK_15MIN)
+        val first = ScriptOfPlan.placements(s.panels, now).first { it.kind == ScriptOfPlan.BREAK_5MIN }
+        val inIt = first.startMillis + MIN
+        val away = s.copy(script = s.script.copy(mode = DynamicPeriods.MODE_AWAY, chipMillis = inIt))
+        assertEquals(listOf(ScriptOfPlan.BREAK_5MIN to first.endMillis), ScriptOfPlan.placed(away, inIt).filter { it.kind in breaks && it.startMillis <= inIt }.map { it.kind to it.endMillis }, "the one it is in goes on")
+        assertTrue(ScriptOfPlan.placed(away, inIt).none { it.kind in breaks && it.startMillis > inIt })
+        assertEquals(ScriptOfPlan.placed(s, inIt).filter { it.kind !in breaks }, ScriptOfPlan.placed(away, inIt).filter { it.kind !in breaks })
+    }
+
+    @Test
+    fun a_mode_transition_asks_for_a_run_where_a_rule_reads_the_mode() {
+        fun asks(s: SchedulerState) = ScriptOfPlan.standing(s).any { it.trigger is TransitionCount }
+        assertTrue(asks(account()), "the breaks'")
+        val off = account().copy(screenBreaks = emptyList())
+        assertTrue(!asks(off))
+        assertTrue(asks(off.copy(userRules = "x")), "the user's own")
     }
 }

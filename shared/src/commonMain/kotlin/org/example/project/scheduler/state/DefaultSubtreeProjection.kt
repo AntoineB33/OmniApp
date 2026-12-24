@@ -110,9 +110,10 @@ fun SchedulerState.isTitledDefaultSubtreeRow(cellId: CellId): Boolean {
 
 /**
  * The state the "Default sub-tree" window draws and dispatches against: the template as the live tree, with
- * the account's real tree merged in underneath so a bound row resolves.
+ * the account's real tree merged in underneath so a bound row resolves. [section]: the section of a Search window its tree is
+ * drawn in, whose selected cells these are ([SchedulerState.searchSelections]).
  */
-fun SchedulerState.projectDefaultSubtree(): SchedulerState {
+fun SchedulerState.projectDefaultSubtree(section: String = ""): SchedulerState {
     val template = defaultSubtree
     val mergedTasks = tasks + template.tree.tasks
     return copy(
@@ -122,7 +123,7 @@ fun SchedulerState.projectDefaultSubtree(): SchedulerState {
         tasks = mergedTasks,
         titleToTaskIds = SchedulerDomain.buildTitleIndex(mergedTasks),
         expanded = template.expanded,
-        selection = defaultSubtreeSelection,
+        selection = cellsSelectedIn(section, DEFAULT_SUBTREE_ROWS),
         editSession = defaultSubtreeEditSession,
         nextTaskCounter = maxOf(nextTaskCounter, template.tree.nextTaskCounter),
         nextCellCounter = maxOf(nextCellCounter, template.tree.nextCellCounter),
@@ -182,7 +183,7 @@ fun SchedulerState.defaultSubtreePriorities(): Map<TaskId, Double> {
  * reached it — the template for a row typed into the template's own structure, the live tree for one typed
  * under a row that points at a live task.
  */
-fun SchedulerState.withDefaultSubtreeCapturedFrom(projected: SchedulerState): SchedulerState {
+fun SchedulerState.withDefaultSubtreeCapturedFrom(projected: SchedulerState, section: String = ""): SchedulerState {
     // "Owned by the live tree" is judged on the state as it was BEFORE the edit: anything minted during it
     // belongs to whichever side of the walk reached it. The root task is shared by every tree, never a mirror.
     val ownedByLive =
@@ -270,7 +271,7 @@ fun SchedulerState.withDefaultSubtreeCapturedFrom(projected: SchedulerState): Sc
                 // receiver, so a switch flipped during the reduction survives the fold either way.
                 boundCells = projected.defaultSubtree.boundCells.filterTo(mutableSetOf()) { it in cells },
             ),
-        defaultSubtreeSelection = projected.selection,
+        searchSelections = withCellsSelectedIn(section, DEFAULT_SUBTREE_ROWS, projected.selection),
         defaultSubtreeEditSession = projected.editSession,
         // Ids are handed out from one counter but live in every tree: the live side must not be able to
         // re-mint what the template just took.

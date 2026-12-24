@@ -308,7 +308,8 @@ Settled (user, 2026-12-12): an action is a point and nothing more. Between two a
 stretch worked through past a due break stays a break on the line, without "exhausting the eyes".
 
 Settled (user, 2026-12-12): `"sleep" can't be removed` by a generated script (`kept: "sleep"`, `TimedRules.kept`; a user
-edit still moves or removes a night). The startup state is no rule any more: it is at the end of
+edit still moves or removes a night). Since 2026-12-23 the user's words are *"the placement of "sleep" has a higher
+priority than the constraints"*: the same for a script, and what a rule asks for in a night yields. The startup state is no rule any more: it is at the end of
 `scheduler_requirements.md`.
 
 **Stage A, the judge: done (2026-12-12).** `jvmTest/.../spec/EyesRulesOracle.kt`, beside `DefaultRulesOracle`, which still

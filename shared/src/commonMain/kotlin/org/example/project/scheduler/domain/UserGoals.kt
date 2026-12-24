@@ -73,7 +73,7 @@ object UserGoals {
     }
 
     fun parse(line: String): Goals {
-        val body = line.substringBefore("//").trim().removePrefix("goals:").replace(">>", "≫").trim()
+        val body = org.example.project.scheduler.ruleline.straightQuotes(line.substringBefore("//").trim()).removePrefix("goals:").replace(">>", "≫").trim()
         require(body.isNotEmpty()) { "the goals line is empty" }
         val tiers = splitTop(body, '≫').map { tier ->
             val inner = if (tier.startsWith("(") && tier.endsWith(")")) tier.substring(1, tier.length - 1) else tier

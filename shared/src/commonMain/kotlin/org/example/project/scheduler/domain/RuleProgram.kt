@@ -9,7 +9,8 @@ import org.example.project.scheduler.model.TaskPanel
  * sequential local branches and the instants they change at:
  *
  * - [segments]: the timeline cut at every boundary of a work panel, each piece naming the panel that holds there
- *   (the first of the rules in their own order, as [SchedulerDomain.panelAt] reads them) and the alternative the
+ *   (the first of the rules in their own order, as [SchedulerDomain.panelAt] reads them; a sub-task's before the block
+ *   of a task it is under, [SchedulerDomain.taskAtNowLine]) and the alternative the
  *   rules name for it (§ *Alternative Schedules*, [SchedulerDomain.alternativeTaskAt]);
  * - [elapseInstants]: where a plan panel ends, the trigger for banking what ran;
  * - [windDowns] and [reminders]: the instants the wind-down hour and the reminder tags fall at;
@@ -51,7 +52,12 @@ class RuleProgram private constructor(
     }
 
     companion object {
-        fun compile(panels: List<TaskPanel>, config: PeriodKindConfig? = null): RuleProgram {
+        fun compile(
+            panels: List<TaskPanel>,
+            config: PeriodKindConfig? = null,
+            /** Whether a task has sub-tasks: its block holds only where none of them is laid. */
+            hasSubTasks: (TaskId) -> Boolean = { false },
+        ): RuleProgram {
             val work =
                 panels.withIndex().filter { (_, p) ->
                     p.taskId != null && !p.chore && !p.isRestrictivePeriod && p.endEpochMillis > p.startEpochMillis
@@ -77,13 +83,14 @@ class RuleProgram private constructor(
             var w = 0
             var ruleIndex = 0
             val byStart = work.sortedBy { it.value.startEpochMillis }
+            val aside = work.mapNotNullTo(HashSet()) { it.value.taskId }.filterTo(HashSet(), hasSubTasks)
             val open = ArrayList<IndexedValue<TaskPanel>>()
             for (k in 0 until cuts.size - 1) {
                 val from = cuts[k]
                 val to = cuts[k + 1]
                 while (w < byStart.size && byStart[w].value.startEpochMillis <= from) open += byStart[w++]
                 open.removeAll { it.value.endEpochMillis <= from }
-                val holding = open.minByOrNull { it.index }?.value
+                val holding = open.minWithOrNull(compareBy({ it.value.taskId in aside }, { it.index }))?.value
                 while (ruleIndex < rules.size && rules[ruleIndex].endEpochMillis <= from) ruleIndex++
                 val alternative =
                     rules.getOrNull(ruleIndex)?.let { r ->

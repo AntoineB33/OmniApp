@@ -7,6 +7,8 @@ import org.example.project.scheduler.model.CellList
 import org.example.project.scheduler.model.CellListId
 import org.example.project.scheduler.model.Task
 import org.example.project.scheduler.model.TaskId
+import org.example.project.scheduler.model.HiddenPanel
+import org.example.project.scheduler.model.TaskTimeRange
 import org.example.project.scheduler.model.TaskTreeId
 
 /**
@@ -451,6 +453,60 @@ data class RecordChanges(
             tasks = tasks + (id to task.copy(record = record))
         }
         return state.copy(tasks = tasks)
+    }
+
+    /**
+     * This change of the work done, with the work it hid under blocks or gave back ([hidden]), undone or made again
+     * ([forward]). Where that work is as the change left it, it is as it was before, stretch by stretch. Where an edit made since
+     * hid some of it, or gave some back — another window's, another device's —, what the change made of it goes and what it took
+     * out comes back, instant by instant, and the rest stays as it is now: hidden or not, it is then settled under the blocks
+     * there are ([org.example.project.scheduler.domain.WorkUnderBlocks]).
+     */
+    fun walk(state: SchedulerState, hidden: EntryChanges<String, HiddenPanel>, forward: Boolean): SchedulerState {
+        val under = (hidden.before.values + hidden.after.values).filter { it.record }
+        val moved = tasks + under.mapNotNull { it.panel.taskId }
+        if (moved.isEmpty()) return state
+        fun rangeOf(h: HiddenPanel) = TaskTimeRange(h.panel.startEpochMillis, h.panel.endEpochMillis)
+        val worksNow = state.hiddenPanels.filter { it.record }
+        val byId = worksNow.associateBy { it.id }
+        val left = if (forward) hidden.before else hidden.after
+        val back = if (forward) hidden.after else hidden.before
+        val asLeft =
+            under.all { h -> byId[h.id] == left[h.id]?.takeIf { it.record } } &&
+                moved.all { id ->
+                    val record = state.tasks[id]?.record ?: return@all true
+                    val gone = (if (forward) removed[id] else added[id]).orEmpty()
+                    val come = (if (forward) added[id] else removed[id]).orEmpty()
+                    val stays = record - gone.toSet()
+                    record.containsAll(gone) && SchedulerDomain.intersectRegions(come, stays + worksNow.filter { it.panel.taskId == id && it.id !in left }.map(::rangeOf)).isEmpty()
+                }
+        if (asLeft) {
+            val works = under.mapTo(HashSet()) { it.id }
+            val kept = state.hiddenPanels.filterNot { it.record && it.id in works } + back.values.filter { it.record }
+            return applyTo(if (under.isEmpty()) state else state.copy(hiddenPanels = kept), forward)
+        }
+        var tasks = state.tasks
+        var works = state.hiddenPanels
+        for (id in moved) {
+            val task = tasks[id] ?: continue
+            fun of(side: Map<String, HiddenPanel>) = side.values.filter { it.record && it.panel.taskId == id }.map(::rangeOf)
+            val from = (if (forward) removed[id] else added[id]).orEmpty() + of(left)
+            val to = (if (forward) added[id] else removed[id]).orEmpty() + of(back)
+            val made = SchedulerDomain.subtractRegions(from, to)
+            val there = task.record + works.filter { it.record && it.panel.taskId == id }.map(::rangeOf)
+            val taken = SchedulerDomain.subtractRegions(SchedulerDomain.mergeOccupied(to), from + there)
+            tasks = tasks + (id to task.copy(record = (SchedulerDomain.subtractRegions(task.record, made) + taken).sortedBy { it.startEpochMillis }))
+            if (made.isNotEmpty()) {
+                works =
+                    works.flatMap { h ->
+                        if (!h.record || h.panel.taskId != id) listOf(h)
+                        else SchedulerDomain.subtractRegions(listOf(rangeOf(h)), made).mapIndexed { i, at ->
+                            HiddenPanel(h.panel.copy(id = if (i == 0) h.id else h.id + "~" + at.startEpochMillis, startEpochMillis = at.startEpochMillis, endEpochMillis = at.endEpochMillis), record = true)
+                        }
+                    }
+            }
+        }
+        return state.copy(tasks = tasks, hiddenPanels = works)
     }
 
     companion object {

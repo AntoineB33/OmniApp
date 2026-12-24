@@ -195,11 +195,15 @@ open class SchedulerSyncEngine(
     // Late-bound by the owner (the ViewModel) to break the engine<->ViewModel construction cycle:
     // [localSnapshot] reads the current state to push, [applyRemote] installs a pulled one.
     private var localSnapshot: (() -> PersistedSnapshot)? = null
-    private var applyRemote: ((PersistedSnapshot) -> Unit)? = null
+    private var applyRemote: ((PersistedSnapshot, PersistedSnapshot?) -> Boolean)? = null
 
-    /** Wires the local-state provider and the pulled-snapshot sink. Call once before [reconcile]. `open` so a
-     * test double can capture the [applyRemote] sink to simulate a pull without a live transport. */
-    open fun bind(localSnapshot: () -> PersistedSnapshot, applyRemote: (PersistedSnapshot) -> Unit) {
+    /**
+     * Wires the local-state provider and the pulled-snapshot sink. Call once before [reconcile]. The sink is given what the
+     * account becomes and what [localSnapshot] said when it was merged with it: where that is no longer so — an edit was made
+     * meanwhile — it changes nothing and answers false, and the edit is merged too. `open` so a test double can capture the
+     * [applyRemote] sink to simulate a pull without a live transport.
+     */
+    open fun bind(localSnapshot: () -> PersistedSnapshot, applyRemote: (pulled: PersistedSnapshot, over: PersistedSnapshot?) -> Boolean) {
         this.localSnapshot = localSnapshot
         this.applyRemote = applyRemote
     }
@@ -510,18 +514,19 @@ open class SchedulerSyncEngine(
             val rows = rowHashes(payload)
             val before = notedRows
             notedRows = rows
-            if (before != null) {
-                val changed = (rows.keys + before.keys).filter { rows[it] != before[it] }
-                if (changed.isNotEmpty()) {
-                    val at = clock()
-                    val dates = rowEditedAt(m)
-                    for (key in changed) dates[dateKey(key)] = at
-                    m = m.copy(rowEditedAt = encodeDates(dates))
-                    metaStore.saveRowEditedAt(m)
-                }
-            }
+            val changed = if (before == null) emptyList() else (rows.keys + before.keys).filter { rows[it] != before[it] }.map(::dateKey)
+            m = dated(m, changed + droppedUnits())
         }
         if (!m.dirty) metaStore.saveSyncMeta(m.copy(dirty = true))
+    }
+
+    /** [m] with [keys] of [SyncMeta.rowEditedAt] dated now, and saved. */
+    private fun dated(m: SyncMeta, keys: List<String>): SyncMeta {
+        if (keys.isEmpty()) return m
+        val at = clock()
+        val dates = rowEditedAt(m)
+        for (key in keys) dates[key] = at
+        return m.copy(rowEditedAt = encodeDates(dates)).also(metaStore::saveRowEditedAt)
     }
 
     /**
@@ -530,11 +535,41 @@ open class SchedulerSyncEngine(
      */
     fun baselineLocalRows(payload: String) {
         notedRows = rowHashes(payload)
+        notedUnits = ownUnits()
     }
 
     // The rows as last seen by [markDirty] / [baselineLocalRows], by hash: what an edit changed is what differs.
     @kotlin.concurrent.Volatile
     private var notedRows: Map<EntityRows.Key, Int>? = null
+
+    // This device's own History Units as last seen there, by category.
+    @kotlin.concurrent.Volatile
+    private var notedUnits: Map<String, List<Long>>? = null
+
+    private fun ownUnits(): Map<String, List<Long>>? {
+        val me = meta().deviceId
+        return ownHistory?.invoke()?.mapValues { (_, units) -> units.filter { it.ownedBy(me) && it.delta.synced }.map { it.deviceSeq } }
+    }
+
+    /**
+     * The units of this device that a new one deleted for good since the last look ([SyncMeta.rowEditedAt]'s keys of them): what
+     * the local history no longer holds, and did not shed for its age as the server's does ([SchedulerReducer.MAX_HISTORY_UNITS]).
+     */
+    private fun droppedUnits(): List<String> {
+        val before = notedUnits
+        val now = ownUnits() ?: return emptyList()
+        notedUnits = now
+        if (before == null) return emptyList()
+        val sizes = ownHistory?.invoke().orEmpty().mapValues { it.value.size }
+        return before.flatMap { (category, seqs) ->
+            val held = now[category].orEmpty().toHashSet()
+            val gone = seqs.filterNot { it in held }
+            if (gone.isEmpty()) return@flatMap emptyList()
+            val oldest = held.minOrNull() ?: Long.MAX_VALUE
+            val full = (sizes[category] ?: 0) >= org.example.project.scheduler.state.SchedulerReducer.MAX_HISTORY_UNITS
+            gone.filterNot { full && it < oldest }.map { "$DROPPED_UNIT$category/$it" }
+        }
+    }
 
     private fun rowHashes(payload: String): Map<EntityRows.Key, Int> = EntityRows.split(payload).mapValues { it.value.hashCode() }
 
@@ -636,6 +671,12 @@ open class SchedulerSyncEngine(
 
         /** Rows per write request. */
         const val WRITE_BATCH: Int = 200
+
+        /** How many times one reconcile sends its rows where another device keeps writing first; the next one goes on. */
+        const val PUSH_TRIES: Int = 8
+
+        /** What a History Unit deleted for good and not told yet is called among the dates of [SyncMeta.rowEditedAt]: this, its category, `/`, its number. */
+        const val DROPPED_UNIT: String = "history_unit/"
 
         const val DAY_MILLIS: Long = 24L * 60 * 60 * 1_000
 
@@ -804,6 +845,9 @@ open class SchedulerSyncEngine(
         }
     }
 
+    /** How far the server's clock, by which every device of the account dates its edits, is from this device's, as far as it knows. */
+    val serverClockOffsetMillis: Long get() = client.serverClockOffsetMillis
+
     /** The instant this device last edited the row [key], where it knows one — what [DeviceForgetting] dates it by. */
     fun editedAtOf(key: EntityRows.Key): Long? = rowEditedAt(meta())[dateKey(key)]
 
@@ -816,8 +860,7 @@ open class SchedulerSyncEngine(
 
     private fun encodeBase(base: RowBase): String = json.encodeToString(RowBase.serializer(), base)
 
-    private fun localPayload(): String =
-        checkNotNull(localSnapshot) { "SchedulerSyncEngine.bind() not called" }().statePayload
+    private fun localAccount(): PersistedSnapshot = checkNotNull(localSnapshot) { "SchedulerSyncEngine.bind() not called" }()
 
     /** The owner's units, per category, and the sink for the units another device has. Wired by the ViewModel. */
     private var ownHistory: (() -> Map<String, List<org.example.project.scheduler.state.HistoryUnit>>)? = null
@@ -834,18 +877,24 @@ open class SchedulerSyncEngine(
     ) {
         ownHistory = own
         mergePeerHistory = mergePeer
+        notedUnits = ownUnits()
     }
 
     /**
      * One reconcile by rows:
      *
-     * 1. **Pull** the entity rows another device wrote since the cursor. When there are any, the account's state is
+     * 1. **History**: push this device's units changed since the last push, and mark dropped those a new one deleted for good.
+     * 2. **Pull** the entity rows another device wrote since the cursor. When there are any, the account's state is
      *    the base with them applied; a device with no edits of its own takes it as is, one with edits MERGES
      *    (`SnapshotMerge` — the same three-way rules the document sync had).
-     * 2. **Push** every entity row that differs from what the server now holds, and a tombstone for every one the
-     *    device no longer has. An edit therefore writes the rows it touched, and nothing else.
-     * 3. **History**: push this device's units changed since the last push (and mark a discarded redo branch
-     *    dropped), pull the units other devices changed.
+     * 3. **Push** every entity row that differs from what the server now holds, and a tombstone for every one the
+     *    device no longer has. An edit therefore writes the rows it touched, and nothing else. The server refuses them
+     *    where another device's landed since the pull ([UnseenRowsException]): two devices that sync in the same instant
+     *    would each write over what it never read. Then 2 and 3 are done again, on what the account now is.
+     * 4. **History**: take in the units other devices changed.
+     *
+     * The units are sent before the rows and read after them, so of every row read here the edits it comes from are known:
+     * the history is never behind the state it says how to read ([org.example.project.scheduler.state.EditsStillMade.readAgain]).
      *
      * Every write is an idempotent upsert keyed by the entity (or the unit), and a pull never returns this device's
      * own rows, so a push whose answer was lost is simply written again — the lost-acknowledgement repair the
@@ -863,131 +912,179 @@ open class SchedulerSyncEngine(
         if (reseal) base = base.copy(historyPushedAt = 0L)
         if (_forgotten.value == null) _forgotten.value = ForgottenRows.marker(base.forgotten)
 
-        val now = clock()
-        // A cursor older than the tombstones the server still keeps cannot be trusted to have seen every deletion.
-        val full = base.entityCursor > 0 && now - base.pulledAtMillis > FULL_PULL_AFTER_MILLIS
-        val pulled = ArrayList<EntityRow>()
-        var cursor = if (full) 0L else base.entityCursor
-        while (true) {
-            val page = withAuth(session) { client.fetchEntities(it, if (full) null else me, cursor, liveOnly = full) }
-            pulled += page
-            if (page.isEmpty()) break
-            cursor = page.maxOf { it.revision }
-            if (page.size < RemoteSnapshotClient.PAGE) break
+        // The history first. A failure there does not keep the rows from being sent, nor leave this device believing it still owes
+        // every one of them (2026-11-21: a history batch refused by the server re-sent the whole account at every retry, one every
+        // three seconds): it is told once they are. `historyPushedAt` keeps what the history still owes.
+        var unsent: Exception? = null
+        suspend fun sendUnits() {
+            try {
+                base = pushHistory(session, me, base)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                unsent = e
+            }
         }
+        sendUnits()
 
-        val baseRows = EntityRows.split(base.rows)
-        var local = EntityRows.split(localPayload())
-        var serverRows = baseRows
-        if (full) cursor = maxOf(cursor, base.entityCursor)
-        if (pulled.isNotEmpty() || full) {
-            // A full read IS the server's rows; an incremental one is the base with what changed applied.
-            val remoteRows = if (full) LinkedHashMap() else LinkedHashMap(baseRows)
-            var forgotten = base.forgotten
-            for (row in pulled) {
-                val key = EntityRows.Key(row.kind, row.entityId)
-                // The server's summary of what it forgot: kept apart, never state, so never pushed nor deleted here.
-                if (ForgottenRows.isMarker(key)) {
-                    if (!row.deleted) forgotten = row.payload
-                    continue
-                }
-                if (row.deleted || row.payload == null) remoteRows.remove(key) else remoteRows[key] = row.payload
+        val now = clock()
+        var refused = 0
+
+        /** Steps 2 and 3: the entity rows of this device once they are the server's; null where the server refused them, to be done [again]. */
+        suspend fun exchanged(again: Boolean): Map<EntityRows.Key, String>? {
+            // A cursor older than the tombstones the server still keeps cannot be trusted to have seen every deletion.
+            val full = !again && base.entityCursor > 0 && now - base.pulledAtMillis > FULL_PULL_AFTER_MILLIS
+            val pulled = ArrayList<EntityRow>()
+            var cursor = if (full) 0L else base.entityCursor
+            while (true) {
+                val page = withAuth(session) { client.fetchEntities(it, if (full) null else me, cursor, liveOnly = full) }
+                pulled += page
+                if (page.isEmpty()) break
+                cursor = page.maxOf { it.revision }
+                if (page.size < RemoteSnapshotClient.PAGE) break
             }
-            // User rule 2026-11-03: what the server forgot is not deleted. A row this device knew on the server, missing
-            // from a full read and covered by the summary, is still there as far as this device is concerned: kept, and
-            // not sent back. (An incremental read never hears of it: the server forgets without a tombstone.)
-            val marker = ForgottenRows.marker(forgotten)
-            if (full && marker != null) {
-                for (key in ForgottenRows.coveredKeys(baseRows, marker)) {
-                    if (key !in remoteRows) remoteRows[key] = baseRows.getValue(key)
+
+            val baseRows = EntityRows.split(base.rows)
+            var here = localAccount()
+            var local = EntityRows.split(here.statePayload)
+            var serverRows = baseRows
+            if (full) cursor = maxOf(cursor, base.entityCursor)
+            if (pulled.isNotEmpty() || full) {
+                // A full read IS the server's rows; an incremental one is the base with what changed applied.
+                val remoteRows = if (full) LinkedHashMap() else LinkedHashMap(baseRows)
+                var forgotten = base.forgotten
+                for (row in pulled) {
+                    val key = EntityRows.Key(row.kind, row.entityId)
+                    // The server's summary of what it forgot: kept apart, never state, so never pushed nor deleted here.
+                    if (ForgottenRows.isMarker(key)) {
+                        if (!row.deleted) forgotten = row.payload
+                        continue
+                    }
+                    if (row.deleted || row.payload == null) remoteRows.remove(key) else remoteRows[key] = row.payload
                 }
-            }
-            _forgotten.value = marker
-            // What THIS device forgot at its own limit ([forgetLocally]) is not taken back by a full read: a row it covers
-            // that this device no longer holds, unchanged since the forget, stays out. An incremental read returns only
-            // what another device changed since the last pull, so what it brings is newer than this device knew: kept,
-            // as is a row a full read shows edited after the forget. (A peer's edit made between this device's last pull
-            // and its forget, first heard of by a full read, stays forgotten here; the server keeps it.)
-            val mine = ForgottenRows.marker(base.deviceForgotten)
-            if (full && mine != null) {
-                val editedAt = HashMap<EntityRows.Key, Long?>()
-                for (row in pulled) editedAt[EntityRows.Key(row.kind, row.entityId)] = row.editedAt
-                for (key in ForgottenRows.coveredKeys(remoteRows, mine)) {
-                    if (key in local || key in baseRows) continue
-                    if ((editedAt[key] ?: Long.MIN_VALUE) <= base.deviceForgottenAt) remoteRows.remove(key)
-                }
-            }
-            base = base.copy(forgotten = forgotten)
-            val remotePayload = EntityRows.join(remoteRows)
-            // ADR 0018 stage 6: where both sides changed a row, the newer edit wins — each side's date, on the server's
-            // clock; the same millisecond is settled by the rows themselves, which both devices compare the same way.
-            val localDates = rowEditedAt(meta())
-            val offset = client.serverClockOffsetMillis
-            val remoteDates = HashMap<EntityRows.Key, EntityRow>()
-            for (row in pulled) remoteDates[EntityRows.Key(row.kind, row.entityId)] = row
-            val newer =
-                RowNewer { kind, id ->
-                    val mine = localDates[kind + "/" + id]?.plus(offset)
-                    val theirs = remoteDates[EntityRows.Key(kind, id)]
-                    val at = theirs?.editedAt
-                    when {
-                        mine == null || at == null -> null
-                        mine != at -> mine > at
-                        else -> local[EntityRows.Key(kind, id)].orEmpty() > theirs.payload.orEmpty()
+                // User rule 2026-11-03: what the server forgot is not deleted. A row this device knew on the server, missing
+                // from a full read and covered by the summary, is still there as far as this device is concerned: kept, and
+                // not sent back. (An incremental read never hears of it: the server forgets without a tombstone.)
+                val marker = ForgottenRows.marker(forgotten)
+                if (full && marker != null) {
+                    for (key in ForgottenRows.coveredKeys(baseRows, marker)) {
+                        if (key !in remoteRows) remoteRows[key] = baseRows.getValue(key)
                     }
                 }
-            val merged =
-                if (local == baseRows || baseRows.isEmpty() && !m.dirty) remotePayload
-                else SnapshotMerge.merge(snapshotOf(base.rows), snapshotOf(EntityRows.join(local)), snapshotOf(remotePayload), newer)?.statePayload
-                    ?: remotePayload
-            if (EntityRows.split(merged) != local) {
-                applyRemote?.invoke(snapshotOf(merged))
-                _remoteApplied.tryEmit(Unit)
-                local = EntityRows.split(localPayload())
-                // What the pull brought is no edit of this device's.
-                notedRows = local.mapValues { it.value.hashCode() }
-            }
-            serverRows = remoteRows
-            base = base.copy(rows = remotePayload, entityCursor = cursor)
-            Diagnostics.log("reconcile: pulled ${pulled.size} entity row(s) up to revision $cursor${if (full) " (full read)" else ""}")
-        }
+                _forgotten.value = marker
+                // What THIS device forgot at its own limit ([forgetLocally]) is not taken back by a full read: a row it covers
+                // that this device no longer holds, unchanged since the forget, stays out. An incremental read returns only
+                // what another device changed since the last pull, so what it brings is newer than this device knew: kept,
+                // as is a row a full read shows edited after the forget. (A peer's edit made between this device's last pull
+                // and its forget, first heard of by a full read, stays forgotten here; the server keeps it.)
+                val mine = ForgottenRows.marker(base.deviceForgotten)
+                if (full && mine != null) {
+                    val editedAt = HashMap<EntityRows.Key, Long?>()
+                    for (row in pulled) editedAt[EntityRows.Key(row.kind, row.entityId)] = row.editedAt
+                    for (key in ForgottenRows.coveredKeys(remoteRows, mine)) {
+                        if (key in local || key in baseRows) continue
+                        if ((editedAt[key] ?: Long.MIN_VALUE) <= base.deviceForgottenAt) remoteRows.remove(key)
+                    }
+                }
+                base = base.copy(forgotten = forgotten)
+                val remotePayload = EntityRows.join(remoteRows)
+                // ADR 0018 stage 6: where both sides changed a row, the newer edit wins — each side's date, on the server's
+                // clock; the same millisecond is settled by the rows themselves, which both devices compare the same way.
+                var localDates = rowEditedAt(meta())
+                val offset = client.serverClockOffsetMillis
+                val remoteDates = HashMap<EntityRows.Key, EntityRow>()
+                for (row in pulled) remoteDates[EntityRows.Key(row.kind, row.entityId)] = row
+                val newer =
+                    object : RowNewer {
+                        override fun localNewer(kind: String, id: String): Boolean? {
+                            val mine = writtenAt(kind, id, onThisDevice = true)
+                            val at = writtenAt(kind, id, onThisDevice = false)
+                            return when {
+                                mine == null || at == null -> null
+                                mine != at -> mine > at
+                                else -> local[EntityRows.Key(kind, id)].orEmpty() > remoteDates[EntityRows.Key(kind, id)]?.payload.orEmpty()
+                            }
+                        }
 
-        val inClear = pulled.filter { !it.sealed && !it.deleted && it.payload != null }.mapTo(HashSet()) { EntityRows.Key(it.kind, it.entityId) }
-        val changed = LinkedHashMap<EntityRows.Key, String?>()
-        for ((key, value) in local) if (reseal || key in inClear || serverRows[key] != value) changed[key] = value
-        for (key in serverRows.keys) if (key !in local) changed[key] = null
-        // A push whose answer never came may still have landed: whatever it wrote is written again, as it is now.
-        for (pending in base.pending) {
-            val key = EntityRows.Key(pending[0], pending[1])
-            if (key !in changed) changed[key] = local[key]
+                        override fun writtenAt(kind: String, id: String, onThisDevice: Boolean): Long? =
+                            if (onThisDevice) localDates["$kind/$id"]?.plus(offset) else remoteDates[EntityRows.Key(kind, id)]?.editedAt
+                    }
+                while (true) {
+                    val merged =
+                        if (local == baseRows || baseRows.isEmpty() && !m.dirty) remotePayload
+                        else SnapshotMerge.merge(snapshotOf(base.rows), snapshotOf(EntityRows.join(local)), snapshotOf(remotePayload), newer, now)?.statePayload
+                            ?: remotePayload
+                    if (EntityRows.split(merged) == local) break
+                    val taken = applyRemote?.invoke(snapshotOf(merged), here) != false
+                    // What the pull brought is no edit of this device's.
+                    if (taken) notedRows = rowHashes(merged)
+                    here = localAccount()
+                    local = EntityRows.split(here.statePayload)
+                    if (taken) {
+                        notedRows = local.mapValues { it.value.hashCode() }
+                        _remoteApplied.tryEmit(Unit)
+                        break
+                    }
+                    // An edit was made here meanwhile: it is merged too. (Each time round is one that was really made.)
+                    localDates = rowEditedAt(meta())
+                }
+                serverRows = remoteRows
+                base = base.copy(rows = remotePayload, entityCursor = cursor)
+                Diagnostics.log("reconcile: pulled ${pulled.size} entity row(s) up to revision $cursor${if (full) " (full read)" else ""}")
+            }
+
+            val inClear = pulled.filter { !it.sealed && !it.deleted && it.payload != null }.mapTo(HashSet()) { EntityRows.Key(it.kind, it.entityId) }
+            val changed = LinkedHashMap<EntityRows.Key, String?>()
+            for ((key, value) in local) if (reseal || key in inClear || serverRows[key] != value) changed[key] = value
+            for (key in serverRows.keys) if (key !in local) changed[key] = null
+            // A push whose answer never came may still have landed: whatever it wrote is written again, as it is now.
+            for (pending in base.pending) {
+                val key = EntityRows.Key(pending[0], pending[1])
+                if (key !in changed) changed[key] = local[key]
+            }
+            if (changed.isNotEmpty()) {
+                // (the unit of an edit made meanwhile goes before its rows too; nothing is asked of the server where there is none)
+                if (unsent == null) sendUnits()
+                // Recorded BEFORE the request: if its answer is lost, the next reconcile knows what it may have written.
+                val pending = changed.keys.map { listOf(it.kind, it.id) }
+                setMeta(meta().copy(baseSnapshot = encodeBase(base.copy(pending = pending))))
+                val dates = rowEditedAt(meta())
+                val offset = client.serverClockOffsetMillis
+                val writes = changed.map { (key, value) -> EntityWrite(key.kind, key.id, value, dates[dateKey(key)]?.plus(offset)) }
+                val onServer = LinkedHashMap(serverRows)
+                try {
+                    for (batch in writes.chunked(WRITE_BATCH)) {
+                        withAuth(session) { client.upsertEntities(it, me, batch, seenRevision = cursor) }
+                        for (row in batch) EntityRows.Key(row.kind, row.entityId).let { if (row.payload == null) onServer.remove(it) else onServer[it] = row.payload }
+                    }
+                } catch (e: UnseenRowsException) {
+                    if (++refused >= PUSH_TRIES) throw e
+                    Diagnostics.log("reconcile: another device wrote first, its rows are read before this one's are sent")
+                    // (those of the batches before this one are there: another device may already have built on them)
+                    base = base.copy(rows = EntityRows.join(onServer), entityCursor = cursor, pulledAtMillis = now)
+                    return null
+                }
+                Diagnostics.log("reconcile: pushed ${writes.size} entity row(s)")
+            }
+            return local
         }
-        if (changed.isNotEmpty()) {
-            // Recorded BEFORE the request: if its answer is lost, the next reconcile knows what it may have written.
-            val pending = changed.keys.map { listOf(it.kind, it.id) }
-            setMeta(meta().copy(baseSnapshot = encodeBase(base.copy(pending = pending))))
-            val dates = rowEditedAt(meta())
-            val offset = client.serverClockOffsetMillis
-            val writes = changed.map { (key, value) -> EntityWrite(key.kind, key.id, value, dates[dateKey(key)]?.plus(offset)) }
-            for (batch in writes.chunked(WRITE_BATCH)) withAuth(session) { client.upsertEntities(it, me, batch) }
-            Diagnostics.log("reconcile: pushed ${writes.size} entity row(s)")
-        }
+        var local = exchanged(again = false)
+        while (local == null) local = exchanged(again = true)
         base = base.copy(rows = EntityRows.join(local), pulledAtMillis = now, pending = emptyList(), sealed = true)
         // The dates went with their rows; an edit made since this reconcile began keeps its own.
-        val kept = rowEditedAt(meta()).filterValues { it > now }
+        val kept = rowEditedAt(meta()).filter { (key, at) -> at > now || key.startsWith(DROPPED_UNIT) }
         setMeta(meta().copy(rowEditedAt = encodeDates(kept)))
-        // The entity rows are on the server, sealed, BEFORE the history is tried: a failure there must not leave this
-        // device believing it still owes every row (2026-11-21: a history batch refused by the server re-sent the whole
-        // account at every retry, one every three seconds). `historyPushedAt` keeps what the history still owes.
         setMeta(meta().copy(lastKnownRevision = base.entityCursor, dirty = false, baseSnapshot = encodeBase(base)))
 
-        base = syncHistory(session, me, base)
+        unsent?.let { throw it }
+        base = pullHistory(session, me, base)
         if (reseal) Diagnostics.log("reconcile: the account's rows are now all end-to-end encrypted on the server")
         setMeta(meta().copy(lastKnownRevision = base.entityCursor, dirty = false, baseSnapshot = encodeBase(base)))
     }
 
     private fun snapshotOf(payload: String) = PersistedSnapshot(payload, emptyList(), emptyList())
 
-    private suspend fun syncHistory(session: SupabaseSession, me: String, start: RowBase): RowBase {
+    private suspend fun pushHistory(session: SupabaseSession, me: String, start: RowBase): RowBase {
         val own = ownHistory ?: return start
         var base = start
         val units = own()
@@ -1016,23 +1113,28 @@ open class SchedulerSyncEngine(
             // send every unit again at the next reconcile (live 2026-11-22, 3 110 units re-sent every six seconds).
             base = base.copy(historyPushedAt = changed.maxOf { it.second.changedAtMillis })
             setMeta(meta().copy(baseSnapshot = encodeBase(base)))
-            // A redo branch a new unit discarded (user rule 2026-11-22): the rows the server holds as this device's undone
-            // units that the local history no longer holds. The reducer's branch rule is read off its answer — the local
-            // history — never derived a second time here. Only a NEW unit discards one, so only a push that committed one
-            // asks.
-            val committedOne = changed.any { it.second.timeMillis > start.historyPushedAt && !it.second.delta.authoredByApp }
-            if (committedOne) {
-                val held = units.flatMap { (category, list) -> list.filter { it.ownedBy(me) }.map { category to it.deviceSeq } }.toSet()
-                val gone = withAuth(session) { client.undoneHistoryRows(it, me) }
-                    .filter { (it.category to it.deviceSeq) !in held }
-                    .groupBy({ it.category }, { it.deviceSeq })
-                for ((category, seqs) in gone) withAuth(session) { client.dropHistoryUnits(it, me, category, seqs) }
-            }
             Diagnostics.log("reconcile: pushed ${rows.size} history unit(s)")
         }
+        // The units a new one deleted for good (user rule 2026-11-22), noted as the local history lost them ([droppedUnits]):
+        // those sent before, whether or not their undo was — the others would go on reading them as edits still made. (Those lost
+        // to one that changed nothing synced are noted here.)
+        val noted = rowEditedAt(dated(meta(), droppedUnits())).keys.filter { it.startsWith(DROPPED_UNIT) }
+        if (noted.isNotEmpty()) {
+            val held = units.flatMap { (category, list) -> list.filter { it.ownedBy(me) }.map { category to it.deviceSeq } }.toSet()
+            val gone =
+                noted.map { it.removePrefix(DROPPED_UNIT) }.map { it.substringBeforeLast('/') to it.substringAfterLast('/').toLong() }
+                    .filter { it !in held && org.example.project.scheduler.state.SchedulerReducer.timeOfDeviceSeq(it.second) <= start.historyPushedAt }
+                    .groupBy({ it.first }, { it.second })
+            for ((category, seqs) in gone) withAuth(session) { client.dropHistoryUnits(it, me, category, seqs) }
+            setMeta(meta().copy(rowEditedAt = encodeDates(rowEditedAt(meta()) - noted.toSet())))
+        }
 
-        val merge = mergePeerHistory ?: return base
-        var cursor = base.historyCursor
+        return base
+    }
+
+    private suspend fun pullHistory(session: SupabaseSession, me: String, start: RowBase): RowBase {
+        val merge = mergePeerHistory?.takeIf { ownHistory != null } ?: return start
+        var cursor = start.historyCursor
         val peers = HashMap<String, MutableList<org.example.project.scheduler.state.HistoryUnit>>()
         val dropped = HashMap<String, MutableSet<Pair<String, Long>>>()
         while (true) {
@@ -1054,7 +1156,7 @@ open class SchedulerSyncEngine(
             merge(peers, dropped)
             Diagnostics.log("reconcile: pulled ${peers.values.sumOf { it.size }} history unit(s), ${dropped.values.sumOf { it.size }} dropped")
         }
-        return base.copy(historyCursor = cursor)
+        return start.copy(historyCursor = cursor)
     }
 
     private fun persistSession(s: SupabaseSession, email: String?) =

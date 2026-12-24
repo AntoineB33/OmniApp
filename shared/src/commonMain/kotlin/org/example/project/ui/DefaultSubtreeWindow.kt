@@ -165,23 +165,30 @@ internal fun DefaultSubtreeTree(
     // shares WITHIN the template, which is why they do not come from the projection (see
     // DefaultSubtreeProjection.kt). Keyed on what they actually read rather than on the whole state, which
     // is replaced by every engine tick.
+    // The section it is drawn in: whose selected rows its cells are (docs/general/window_row.md § Row selection).
+    val held = LocalSectionSelection.current
+    val section = selectionSectionKey()
     val projected =
         remember(
             state.cells,
             state.lists,
             state.tasks,
             state.defaultSubtree,
-            state.defaultSubtreeSelection,
+            state.searchSelections[section],
             state.defaultSubtreeEditSession,
             state.focusedWindow,
-        ) { state.projectDefaultSubtree() }
+            section,
+        ) { state.projectDefaultSubtree(section) }
     val priorities =
         remember(state.tasks, state.defaultSubtree) { state.defaultSubtreePriorities() }
 
     TaskTreeView(
         state = projected,
         priorities = priorities,
-        onIntent = { intent -> onIntent(intent.forDefaultSubtree()) },
+        onIntent = { intent ->
+            if (intent.selectsPressedCell()) held?.took = true
+            onIntent(intent.forDefaultSubtree(section))
+        },
         keyboardActive = keyboardActive,
         modifier = modifier,
         onSetWeightWindow = onSetWeightWindow,
@@ -230,7 +237,7 @@ internal fun DefaultSubtreeTree(
  * are waiting, so wrapping them would replay a template unit against a projection; and window focus is not a
  * fact about any tree.
  */
-private fun SchedulerIntent.forDefaultSubtree(): SchedulerIntent =
+private fun SchedulerIntent.forDefaultSubtree(section: String): SchedulerIntent =
     when (this) {
         is SchedulerIntent.Undo,
         is SchedulerIntent.Redo,
@@ -246,7 +253,7 @@ private fun SchedulerIntent.forDefaultSubtree(): SchedulerIntent =
         // Already about the template, by name.
         is SchedulerIntent.SetDefaultSubtreeCellBound,
         -> this
-        else -> SchedulerIntent.InDefaultSubtree(this)
+        else -> SchedulerIntent.InDefaultSubtree(this, section)
     }
 
 /**

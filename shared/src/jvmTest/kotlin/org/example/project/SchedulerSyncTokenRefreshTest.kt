@@ -129,7 +129,7 @@ class SchedulerSyncTokenRefreshTest {
     fun dirty_reconcile_with_expired_access_token_refreshes_once_and_pushes() = runTest {
         val backend = FakeBackend()
         val meta = FakeMetaStore(SyncMeta(deviceId = "d", dirty = true))
-        val sync = SchedulerSyncEngine(harness(backend), meta, json).apply { bind({ snap("NEW") }, {}) }
+        val sync = SchedulerSyncEngine(harness(backend), meta, json).apply { bind({ snap("NEW") }, { _, _ -> true }) }
 
         sync.signIn("a@b.c", "pw")
         backend.accessExpired = true // the ~1h access token lapsed before this reconcile

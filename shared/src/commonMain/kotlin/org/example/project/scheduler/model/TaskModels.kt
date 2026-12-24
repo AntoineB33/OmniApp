@@ -924,9 +924,11 @@ data class TaskPanel(
      */
     val periodUnpinned: Boolean = false,
     /**
-     * When the user last STATED this period (drew, moved or resized it), on whichever device: what a line of an older build crossed
-     * of it before then is about a period that was not there ([org.example.project.scheduler.state.PeriodCrossing]).
-     * Synced with the panel. Null where no build said (an older row): unknown, read as −∞.
+     * **When the user last PLACED this block** — put, moved or resized it, or set it to share the width — on whichever device
+     * ([org.example.project.scheduler.state.SchedulerReducer.accountClockOffsetMillis]), and after whatever was there. What orders the
+     * edits (`docs/scheduler/scheduler_requirements.md`: *"kept in the order they were made … the newer one wins"*), on one
+     * device as on several ([org.example.project.scheduler.domain.TimelineLevels.Order]). Synced with the panel. Null where no
+     * build said (an older row): its [tmLevel] says where it stands among the others.
      */
     val statedAtMillis: Long? = null,
     /**
@@ -997,11 +999,10 @@ data class TaskPanel(
     val heldAtLine: List<TaskTimeRange> = emptyList(),
     /**
      * The **tm_level** a block the user placed stands on — the timeline is the overlap of the levels applied from top
-     * to bottom ([org.example.project.scheduler.domain.TimelineLevels]). Given ONCE, when the block is placed: above
-     * every block there is, so the levels are the order the blocks were placed in, and moving a block never changes it
-     * (moved and moved back, the line is what it was). `0` on
-     * everything a hand did not place, and on a block placed before the levels existed. Authoritative: persisted and
-     * synced with the panel.
+     * to bottom ([org.example.project.scheduler.domain.TimelineLevels]). Given when a hand places the block, and again whenever
+     * it moves, resizes or shares it: above every block there is. Each device counts its own, so the order of the blocks is
+     * that of their dates ([statedAtMillis]), and this one's only where no build said the date. `0` on everything a hand did
+     * not place, and on a block placed before the levels existed. Authoritative: persisted and synced with the panel.
      */
     val tmLevel: Int = 0,
     /**
@@ -1016,6 +1017,14 @@ data class TaskPanel(
      * task panel under it (PRD §8 Overlap Mode). Said again at every positioning; false on everything else.
      */
     val tmShare: Boolean = false,
+    /**
+     * **When a hand last said something of this block that is not its place** — its percentage ([presence]).
+     * `docs/scheduler/scheduler_requirements.md`: *"Where edits contradict each other, directly or through the rules, the
+     * newer one wins"*: what it says is newer than every block placed before, and the block is over none more than it was, so
+     * what shares the width with it goes on sharing it. Kept when it is put elsewhere: of two percentages given on two devices
+     * the later is its own. Null where none was given, or no build said when. Authoritative: persisted and synced with the panel.
+     */
+    val saidAtMillis: Long? = null,
     /**
      * `docs/scheduler_input_requirements.md`: *"If it still makes a hole after dragging out … then the hole is getting
      * filled with an 'Inactivity' period"* — whether this period was laid by that rule, where a block the user dragged

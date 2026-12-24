@@ -72,17 +72,20 @@ class DynamicPeriodsTest {
 
     // ----- the three bars -----------------------------------------------------------------------
 
+    /** Twenty minutes after the last one, or where the rest those twenty minutes end in begins (*"Check to roll back"*). */
     @Test
     fun after_a_20s_period_there_is_no_20s_period_for_twenty_minutes() {
         val panels = place()
         assertTrue(panels.isNotEmpty(), "the placement must produce something to be about")
+        val rests = panels.filter { it.title != lookAway }
         for (i in panels.indices) {
             for (j in i + 1 until panels.size) {
                 // Only the end of a 20 s period bars the next one (requirements 2026-10-05), not the end of a pose.
                 if (panels[j].title != lookAway || panels[i].title != lookAway) continue
                 val gap = panels[j].startEpochMillis - panels[i].endEpochMillis
+                val due = panels[i].endEpochMillis + DynamicPeriods.BAR_20S_AFTER_20S_MILLIS
                 assertTrue(
-                    gap >= DynamicPeriods.BAR_20S_AFTER_20S_MILLIS || gap < 0,
+                    gap >= DynamicPeriods.BAR_20S_AFTER_20S_MILLIS || gap < 0 || rests.any { it.startEpochMillis == panels[j].startEpochMillis && due <= it.endEpochMillis },
                     "a 20 s period fell ${gap / 1000}s after a 20 s period ending at " +
                         "${(panels[i].endEpochMillis - NOW) / 1000}s",
                 )
@@ -161,12 +164,13 @@ class DynamicPeriodsTest {
 
     // ----- the t_p modes, as the app reads them --------------------------------------------------
 
+    /** *"The chip is excluded if in mode "rest""* (`default_scheduler_rules_english.md`, 2026-12-23). */
     @Test
-    fun a_pose_is_entered_where_it_falls_whatever_the_mode() {
-        for (mode in listOf(DynamicPeriods.MODE_AT_SCREEN, DynamicPeriods.MODE_AWAY)) {
-            val (record, _) = walkLine(NOW, NOW + 70 * MIN, mode = mode)
-            assertEquals(listOf(NOW + HOUR), record!!.breaks.filter { it.label == DynamicPeriods.LABEL_5MIN && it.startMillis >= NOW }.map { it.startMillis })
-        }
+    fun a_pose_is_entered_where_it_falls_but_in_mode_rest() {
+        fun entered(mode: Int) =
+            walkLine(NOW, NOW + 70 * MIN, mode = mode).first!!.breaks.filter { it.label == DynamicPeriods.LABEL_5MIN && it.startMillis >= NOW }.map { it.startMillis }
+        assertEquals(listOf(NOW + HOUR), entered(DynamicPeriods.MODE_AT_SCREEN))
+        assertEquals(emptyList(), entered(DynamicPeriods.MODE_AWAY))
     }
 
     @Test

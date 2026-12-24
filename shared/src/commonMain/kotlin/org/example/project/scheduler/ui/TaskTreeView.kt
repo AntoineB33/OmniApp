@@ -921,10 +921,8 @@ internal fun TaskTreeView(
                 // rows' fillMaxWidth resolves against that natural width instead of the (infinite) scroll
                 // constraint, and every cell border stays aligned to the same right edge.
                 .horizontalScroll(treeHorizontalScroll)
-                // PRD §3: deliberately NO tap handler on the tree's empty space. The selection and Edit
-                // Mode are moved by a press on another task CELL and by nothing else — a press beside the
-                // cells (or in another window) leaves both untouched, so a rename survives reaching for
-                // the calendar and coming back.
+                // No tap handler on the tree's empty space: what ends a selection is the section's the tree is drawn in
+                // (docs/general/window_row.md § *Row selection*, `ui/SectionSelection.kt`), the same for every row of it.
                 .width(IntrinsicSize.Max)
                 .onSizeChanged { treeContentWidthPx = it.width },
         ) {

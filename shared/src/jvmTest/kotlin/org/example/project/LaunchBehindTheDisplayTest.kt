@@ -19,7 +19,6 @@ import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.engine.SchedulerEngine
 import org.example.project.scheduler.model.SleepSchedule
 import org.example.project.scheduler.persistence.FrozenScreenBreakStore
-import org.example.project.scheduler.platform.DeviceSleepGap
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
@@ -48,7 +47,7 @@ class LaunchBehindTheDisplayTest {
         SchedulerReducer.tpMode = { DynamicPeriods.MODE_AT_SCREEN }
     }
 
-    private class MemoryStore(var frozen: FrozenScreenBreaks?) : FrozenScreenBreakStore {
+    private class MemoryStore(var frozen: FrozenScreenBreaks?, val onSave: () -> Unit) : FrozenScreenBreakStore {
         override fun loadFrozenScreenBreaks() = frozen
         override fun saveFrozenScreenBreaks(
             added: List<BankedBreak>,
@@ -57,7 +56,7 @@ class LaunchBehindTheDisplayTest {
             pruneBeforeMillis: Long,
             removed: List<BankedBreak>,
             machine: BreakMachine.State?,
-        ) {}
+        ) = onSave()
     }
 
     private fun waitFor(what: String, seconds: Long = 20, condition: () -> Boolean) {
@@ -75,7 +74,7 @@ class LaunchBehindTheDisplayTest {
         s = s.copy(sleep = SleepSchedule(sleepDurationMinutes = 0), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
         val machine =
             anchoredMachine(CLOSED, SchedulerDomain.dynamicPeriodSpecs(SchedulerDomain.DEFAULT_SCREEN_BREAKS))
-        // The OS answers when the test lets it: the walk waits for that answer, so the hold can be looked at.
+        // The walk's first step is written when the test lets it: the walk waits for that, so the hold can be looked at.
         val answer = CountDownLatch(1)
         val scope = CoroutineScope(Dispatchers.Unconfined)
         try {
@@ -89,11 +88,11 @@ class LaunchBehindTheDisplayTest {
                     speak = {},
                     postNotification = { _, _, _ -> },
                     clearNotifications = {},
-                    lockedIntervalsQuery = { since, until ->
-                        answer.await(20, TimeUnit.SECONDS)
-                        listOf(DeviceSleepGap(since, until))
-                    },
-                    frozenBreakStore = MemoryStore(FrozenScreenBreaks(listOf(BankedBreak(DynamicPeriods.LABEL_20S, CLOSED - 20 * SEC, CLOSED)), CLOSED, CLOSED, machine = machine)),
+                    planDispatcher = Dispatchers.Default,
+                    frozenBreakStore =
+                        MemoryStore(FrozenScreenBreaks(listOf(BankedBreak(DynamicPeriods.LABEL_20S, CLOSED - 20 * SEC, CLOSED)), CLOSED, CLOSED, machine = machine)) {
+                            answer.await(20, TimeUnit.SECONDS)
+                        },
                 )
             engine.start()
             waitFor("the window is never held while the closed stretch is walked") { vm.held.value != null }

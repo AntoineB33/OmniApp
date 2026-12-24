@@ -78,7 +78,7 @@ class PatternExceptionsTest {
         var cut = moved
         val owners = SearchDomain.resolve(moved, listOf("RestrictivePeriod/" + PeriodKinds.SLEEP))
         val listed = SearchDomain.blocksOfAdded(moved, owners, tz, from, from + 10 * day).single { it.id == other.id }
-        SearchDomain.blockRemoveIntents(moved, listOf(listed), from, tz).forEach { cut = r(cut, it) }
+        SearchDomain.blockRemoveIntents(moved, listOf(listed)).forEach { cut = r(cut, it) }
         val two = PatternExceptions.ofSleep(cut, tz)
         assertEquals(2, two.size)
         assertEquals(listOf(true, false), two.map { it.movedTo != null }, "in the timeline's order: the moved night, then the removed one")

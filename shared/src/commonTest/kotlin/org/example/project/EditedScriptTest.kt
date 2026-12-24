@@ -378,7 +378,7 @@ class EditedScriptTest {
     fun a_pull_of_other_rules_keeps_the_user_s_own_instructions() {
         val s = planned().edited { "$it\nif the chip is at or after ${at(now + HOUR)}, then run the generator again.\n" }.accepted()
         val pulled = account(listOf("Read", "Swim"))
-        val kept = SchedulerDomain.withScriptOf(pulled, s)
+        val kept = SchedulerDomain.withScriptOf(pulled, s, now)
         assertTrue(kept.script.isInitial, "the plan was for other rules")
         assertEquals(s.script.nextUsersAtMillis(), kept.script.nextUsersAtMillis())
         assertTrue("Yours" in ScriptInWords.textOf(kept, now))

@@ -369,6 +369,46 @@ class HistoryChordsByWindowTest {
     }
 
     /**
+     * docs/general/window_row.md § *Row selection*: each section of a window has its own selection, so the unit of a selection made in
+     * a tree says which section it is of and which of its trees held it. A unit written before that names none: it reads,
+     * and changes nothing.
+     */
+    @Test
+    fun a_selection_made_in_a_section_round_trips_and_an_older_one_changes_nothing() {
+        var s = SchedulerState.empty()
+        s = r(s, SchedulerIntent.SetCellTitle(firstCell(s), "AI"))
+        val list = s.tasks[s.cells[firstCell(s)]!!.taskId!!]!!.childListId!!
+        s = r(s, SchedulerIntent.SetCellTitle(s.lists[list]!!.cellIds.last(), "Kid"))
+        val kid = s.lists[list]!!.cellIds.first()
+        fun click(state: SchedulerState, section: String) =
+            r(state, SchedulerIntent.InSearchSubtree(SchedulerIntent.ClickCell(kid, false, false, listOf(kid)), list, readOnly = false, window = "Search", section = section))
+        s = click(s, "Search")
+        s = click(s, "Search/added")
+        assertEquals(kid, s.searchSelections["Search"]?.selection?.main)
+        assertEquals(kid, s.searchSelections["Search/added"]?.selection?.main)
+
+        val unit = s.histories.forCategory(HistoryCategory.Selection).units.last()
+        val text = SchedulerStateCodec.encodeUnit(unit)
+        val read = assertNotNull(
+            SchedulerStateCodec.decodeUnit(unit.timeMillis, unit.chronoId, unit.debugTainted, unit.window?.name, "d", 1000L, undone = false, text = text),
+        )
+        assertEquals(unit.delta, read.delta)
+        // Undone, it takes back the selection of its own section and no other's.
+        val undone = read.delta.undo(s)
+        assertEquals(setOf("Search"), undone.searchSelections.keys)
+        assertEquals(s.searchSelections, read.delta.redo(undone).searchSelections)
+
+        val older = assertNotNull(
+            SchedulerStateCodec.decodeUnit(
+                timeMillis = 1L, chronoId = 0L, tainted = false, window = "Search", deviceId = "d", deviceSeq = 1001L, undone = false,
+                text = """{"type":"viewSelection","window":"Search","before":{},"after":{"main":"${kid.value}"}}""",
+            ),
+        )
+        assertSame(s, older.delta.undo(s))
+        assertSame(s, older.delta.redo(s))
+    }
+
+    /**
      * The list of every reminder was removed (2026-09-25): a reminder is opened from the Search window now, and
      * its own window takes no focus, so what the old list recorded reads back as Search's.
      */

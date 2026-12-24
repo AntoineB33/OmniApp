@@ -127,6 +127,10 @@ object PressDomain {
     /** What a click does on an element's row where "A click adds the row" is on ([SearchDomain.Config.clickAdds]). */
     const val CLICK_ADDS: String = "adds it to the window's added elements, or takes it out where it is already"
 
+    /** docs/general/window_row.md § *Row selection*: a right-click selects nothing, and deselects nothing. */
+    const val ROW_MENU: String =
+        "opens the row menu (add, add and remove the others, pin, copy id, copy path…), about it — or about every selected row where it is one of them"
+
     /** Why opening a row of [kind] does nothing — where it is seen instead. */
     private fun notOpened(kind: Kind): String = when (kind) {
         Kind.Notification -> "nothing: a notification is a fact that happened"
@@ -176,7 +180,7 @@ object PressDomain {
         Behaviour(Press.CtrlClick, "adds it to the selection, or takes it out"),
         Behaviour(Press.ShiftClick, "selects every row from the selected one to it"),
         Behaviour(Press.DoubleClick, "opens or closes it"),
-        Behaviour(Press.RightClick, "selects it; it has no menu of its own — its section's background has one"),
+        Behaviour(Press.RightClick, ROW_MENU),
         Behaviour(Press.Enter, "opens or closes it"),
         Behaviour(Press.HeldPress, "selects it, as a click"),
         Behaviour(Press.Hover, "nothing"),
@@ -219,7 +223,7 @@ object PressDomain {
         }
         val ctrl = Behaviour(Press.CtrlClick, "adds it to the selection, or takes it out")
         val shift = Behaviour(Press.ShiftClick, "selects every row from the selected one to it")
-        val menu = Behaviour(Press.RightClick, "selects it and opens the row menu (add, add and remove the others, pin, copy id, copy path…)")
+        val menu = Behaviour(Press.RightClick, ROW_MENU)
         if (arranging) {
             return listOfNotNull(
                 Behaviour(Press.Click, "selects it, nothing more: \"Arrange by dragging\" is on"),

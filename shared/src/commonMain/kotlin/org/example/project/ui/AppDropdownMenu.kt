@@ -181,7 +181,7 @@ internal fun InWindowMenu(
         onDismissRequest = { if (!PopupOpeners.pressAnsweredBy(opener)) dismiss.value() },
         properties = properties,
     ) {
-        val capped = Modifier.recordsPresses().givesSelectionBack().then(if (follows) Modifier else standing.cutToItsPlace()).layout { measurable, constraints ->
+        val capped = Modifier.recordsPresses().then(if (follows) Modifier else standing.cutToItsPlace()).layout { measurable, constraints ->
             val placeable = measurable.measure(standing.within(constraints))
             layout(placeable.width, placeable.height) { placeable.place(0, 0) }
         }

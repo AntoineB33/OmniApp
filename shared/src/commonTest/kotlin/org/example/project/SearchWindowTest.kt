@@ -421,21 +421,25 @@ class SearchWindowTest {
                 SchedulerIntent.ClickCell(pieCell, ctrl = false, shift = false, visibleOrder = emptyList()), subList, readOnly = false,
             ),
         )
-        assertEquals(pieCell, s.searchSelection.main)
-        assertNull(s.searchSelection.renderVia, "the row is drawn under no via: the selection names none")
+        assertEquals(pieCell, s.cellsOfTheSection.main)
+        assertNull(s.cellsOfTheSection.renderVia, "the row is drawn under no via: the selection names none")
         s = r(s, SchedulerIntent.InSearchSubtree(SchedulerIntent.BeginEdit(pieCell), subList, readOnly = false))
         val session = assertNotNull(s.searchEditSession, "Edit Mode is entered")
         assertEquals(pieCell, session.cellId)
         assertNull(session.renderVia, "and it is the drawn row's")
         // A selection an older build left with the wrong via heals at the next press.
-        val stale = s.copy(searchEditSession = null, searchSelection = s.searchSelection.copy(renderVia = s.lists.getValue(subList).parentCellId))
+        val held = s.searchSelections.entries.single()
+        val stale = s.copy(
+            searchEditSession = null,
+            searchSelections = mapOf(held.key to held.value.copy(selection = held.value.selection.copy(renderVia = s.lists.getValue(subList).parentCellId))),
+        )
         val healed = r(
             stale,
             SchedulerIntent.InSearchSubtree(
                 SchedulerIntent.ClickCell(pieCell, ctrl = false, shift = false, visibleOrder = emptyList()), subList, readOnly = false,
             ),
         )
-        assertNull(healed.searchSelection.renderVia)
+        assertNull(healed.cellsOfTheSection.renderVia)
     }
 
     @Test

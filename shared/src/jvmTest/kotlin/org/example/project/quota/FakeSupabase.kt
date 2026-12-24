@@ -468,6 +468,10 @@ class FakeSupabase(
                         return HttpStatusCode.BadRequest to """{"code":"PGRST102","details":null,"hint":null,"message":"All object keys must match"}"""
                     }
                     val incoming = parseRows(body).map { JsonObject(it + ("user_id" to JsonPrimitive(user))) }.map { generated(table, it) }
+                    if (table.name == "scheduler_entity" && unseenRows(table, user, request)) {
+                        refusedWrites++
+                        return HttpStatusCode.Conflict to """{"code":"PT409","details":null,"hint":null,"message":"another device wrote rows this one has not read"}"""
+                    }
                     if (prefer.contains("ignore-duplicates")) {
                         incoming.forEach { table.insert(it, user) }
                         HttpStatusCode.Created to ""
@@ -493,6 +497,20 @@ class FakeSupabase(
             }
         if (request.method == HttpMethod.Post || request.method == HttpMethod.Patch) afterWrite(table, user)
         return result
+    }
+
+    /** False for a project that has not applied migration 20261224000000: it writes a device's rows over ones that device never read. */
+    var refusesUnseenRows = true
+
+    /** How many writes it refused so. */
+    var refusedWrites = 0
+        private set
+
+    /** `take_write_turn` (migration 20261224000000): whether another device wrote a row after the last one the writer says it has read. */
+    private fun unseenRows(table: PgTable, user: String, request: HttpRequestData): Boolean {
+        val seen = request.headers["X-Seen-Revision"]?.toLongOrNull()?.takeIf { refusesUnseenRows } ?: return false
+        val writer = request.headers["X-Device-Id"]
+        return table.rows.values.any { scalarOf(it, "user_id") == user && scalarOf(it, "device_id") != writer && (scalarOf(it, "revision")?.toLongOrNull() ?: 0L) > seen }
     }
 
     /** A table's generated columns, as Postgres computes them on insert (migration 20261019000000's `size_bytes`). */

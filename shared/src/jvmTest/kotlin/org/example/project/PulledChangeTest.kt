@@ -77,9 +77,9 @@ class PulledChangeTest {
             Meta(),
             Json { ignoreUnknownKeys = true },
         ) {
-        var applyRemote: ((PersistedSnapshot) -> Unit)? = null
+        var applyRemote: ((PersistedSnapshot, PersistedSnapshot?) -> Boolean)? = null
 
-        override fun bind(localSnapshot: () -> PersistedSnapshot, applyRemote: (PersistedSnapshot) -> Unit) {
+        override fun bind(localSnapshot: () -> PersistedSnapshot, applyRemote: (pulled: PersistedSnapshot, over: PersistedSnapshot?) -> Boolean) {
             this.applyRemote = applyRemote
             super.bind(localSnapshot, applyRemote)
         }
@@ -113,7 +113,7 @@ class PulledChangeTest {
             // Another device removes Task B from the plan's reach: its minimum time is now zero, and it is done.
             val b = before.tasks.values.first { it.title == "Task B" }
             val elsewhere = SchedulerReducer.reduce(before, SchedulerIntent.SetTaskMinimumTime(b.id, 0))
-            engine.applyRemote!!(SchedulerStateCodec.syncFingerprint(elsewhere))
+            engine.applyRemote!!(SchedulerStateCodec.syncFingerprint(elsewhere), null)
             advanceUntilIdle()
             val pulled = vm.state.value
             assertEquals(SchedulerDomain.schedulingSignature(elsewhere), SchedulerDomain.schedulingSignature(pulled), "the change arrived")
@@ -151,7 +151,7 @@ class PulledChangeTest {
             advanceUntilIdle()
             val before = planned(vm)
             val elsewhere = SchedulerReducer.reduce(before, SchedulerIntent.SetSoundVolume(0.25))
-            engine.applyRemote!!(SchedulerStateCodec.syncFingerprint(elsewhere))
+            engine.applyRemote!!(SchedulerStateCodec.syncFingerprint(elsewhere), null)
             advanceUntilIdle()
             val pulled = vm.state.value
             assertEquals(0.25, pulled.soundVolume, "the change arrived")

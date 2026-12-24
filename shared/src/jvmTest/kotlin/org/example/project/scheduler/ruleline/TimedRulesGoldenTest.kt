@@ -23,6 +23,10 @@ import kotlin.test.assertTrue
  * The golden keeps the document as it was before 2026-12-12 ("no screen", the two devices' elements): it tests the
  * reader. That the file as it is now still read as the golden's is no longer checked, the user having rewritten the rules
  * ("exhausting the eyes", "user action"); `FormalRulesTest` reads the file itself.
+ *
+ * Nine cases were removed on 2026-12-23, their answers wrong by the user's rules: a break due behind the chip was asked for at
+ * the chip in the middle of the rest it was waiting for ("t = max(i + d, now)", as long as it is not met), and one was kept
+ * whose own condition ("if "15min break" at u then nothing") the whole line no longer met. `FormalDefaultRulesTest` holds both.
  */
 class TimedRulesGoldenTest {
 

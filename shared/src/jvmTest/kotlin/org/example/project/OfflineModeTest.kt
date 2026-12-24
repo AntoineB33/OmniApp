@@ -71,7 +71,7 @@ class OfflineModeTest {
         val store = store().also { it.saveSyncMeta(SyncMeta(deviceId = "desk", accessToken = server.tokenFor("u"), refreshToken = "r", userId = "u", email = "me@x.y")); it.keyed() }
         val client = client(server)
         val sync = SchedulerSyncEngine(client, store, networkModeStore = store, startOffline = true)
-        sync.bind({ org.example.project.scheduler.persistence.SchedulerStateCodec.encodeSnapshot(SchedulerState.empty()) }, {})
+        sync.bind({ org.example.project.scheduler.persistence.SchedulerStateCodec.encodeSnapshot(SchedulerState.empty()) }, { _, _ -> true })
         sync.restoreSession()
 
         sync.markDirty()

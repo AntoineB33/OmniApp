@@ -79,7 +79,10 @@ class TaskSchedulerViewModel(
     // `docs/invariants/persistence.md` § *One history, per-device undo*: every unit this device commits is stamped with
     // its sync device id — set BEFORE the state below is loaded, whose units the load claims for this device.
     init {
-        syncEngine?.let { engine -> SchedulerReducer.deviceId = { engine.deviceId } }
+        syncEngine?.let { engine ->
+            SchedulerReducer.deviceId = { engine.deviceId }
+            SchedulerReducer.accountClockOffsetMillis = { engine.serverClockOffsetMillis }
+        }
         // R86: the instantaneous scheduler's code run once while the account below is read from disk, so the first
         // calendar window drawn after the launch is not drawn by code still interpreted
         // ([org.example.project.scheduler.domain.InstantWarmUp]). Only for an app reading an account (a store).
@@ -222,8 +225,9 @@ class TaskSchedulerViewModel(
             // state are recomputed/kept locally by every device, so shipping them would only spend
             // bandwidth on data the puller discards or re-derives (docs/invariants/persistence.md reconstructibility rule).
             engine.bind(
-                localSnapshot = { SchedulerStateCodec.syncFingerprint(_state.value) },
-                applyRemote = { snapshot -> applyRemoteSnapshot(snapshot) },
+                // An edit still within the save's debounce is flagged first: its rows are dated before they are merged or sent.
+                localSnapshot = { flagPendingEdit(); SchedulerStateCodec.syncFingerprint(_state.value) },
+                applyRemote = ::applyRemoteSnapshot,
             )
             // The state loaded is no edit of this device's: only what changes from here on is dated (ADR 0018 stage 6).
             lastSyncedFingerprint?.let { engine.baselineLocalRows(it.statePayload) }
@@ -507,17 +511,20 @@ class TaskSchedulerViewModel(
         // simple name is the intent's own, so a keystroke (UpdateEditText) and a tick (RefreshSchedule) are
         // never averaged together.
         val label = if (Perf.enabled) "reduce." + (intent::class.simpleName ?: "?") else ""
+        // (another device's units never go back as an edit; the calendar read again with them is this device's to send)
+        var readAgain = false
         while (true) {
             val current = _state.value
             val next = Perf.measure(label) { SchedulerReducer.reduce(current, intent) }
             // No-op intents (e.g. a RefreshSchedule tick still within the deadline) return the same
             // instance; skip the state push and persist so the timer doesn't churn storage.
             if (next === current) return
+            readAgain = intent is SchedulerIntent.MergePeerHistory && (next.panels !== current.panels || next.hiddenPanels !== current.hiddenPanels)
             if (_state.compareAndSet(current, next)) break
             Perf.count("reduce.contended")
         }
         // (what the script places in the calendar windows open now is this session's: there is nothing of it to save)
-        if (intent !is SchedulerIntent.PlaceInWindows) scheduleSave(syncable = intent.syncsToServer())
+        if (intent !is SchedulerIntent.PlaceInWindows) scheduleSave(syncable = intent.syncsToServer() || readAgain)
     }
 
     /**
@@ -604,14 +611,18 @@ class TaskSchedulerViewModel(
                 // in this window AND the authoritative projection actually changed (immediately, so a close
                 // before the push still reconciles next launch). The push itself waits out the 10-s user-change
                 // debounce (ARCHITECTURE.md §8); markDirty keeps it durable until it goes out.
-                if (syncPending) {
-                    syncPending = false
-                    markDirtyIfAuthoritativeChanged()
-                }
+                flagPendingEdit()
                 // The write is what can fill this device's database: read how full it is now, at the write's own event —
                 // after the edit it carries is flagged for the push, which the forget never stands in for.
                 forgetAtDeviceLimit()
             }
+    }
+
+    /** Flags what was edited since the last look, where something was ([syncPending]). */
+    private fun flagPendingEdit() {
+        if (!syncPending) return
+        syncPending = false
+        markDirtyIfAuthoritativeChanged()
     }
 
     /**
@@ -899,31 +910,42 @@ class TaskSchedulerViewModel(
     var remoteApplies: Long = 0L
         private set
 
-    /** Decodes a pulled remote snapshot, prepares it like a fresh load, swaps it in, and mirrors it locally. */
-    private fun applyRemoteSnapshot(snapshot: PersistedSnapshot) {
-        val decoded =
-            (SchedulerStateCodec.decodeSnapshot(snapshot) ?: return)
-                // The account's rows carry no history: it syncs unit by unit, so this device's own stays as it is.
-                .let { if (snapshot.history.isEmpty()) it.copy(histories = _state.value.histories) else it }
-        // docs/invariants/persistence.md reconstructibility rule: the per-device view state (focused window, tree selection,
-        // calendar display switches, WindowNav/Selection history) is local-only and must never be adopted
-        // from another device — carry the current local values across the pull. (syncFingerprint likewise
-        // neutralizes them, so pushing them never happens in the first place.)
-        val local = _state.value
-        val pulled = prepareLoadedState(decoded.withLocalViewStateFrom(local))
-        // A reconcile already on its way when the user began typing: the edit session is this device's, and it goes on.
-        val prepared =
-            (local.editSession?.takeIf { it.cellId in pulled.cells }?.let { pulled.copy(editSession = it) }
-                ?: pulled.copy(editSession = null))
-                // The wire carries no generated script and nothing one placed: this device's own stays with the rules it
-                // was found for.
-                .let { SchedulerDomain.withScriptOf(it, local) }
-        if (SchedulerDomain.schedulingSignature(prepared) != SchedulerDomain.schedulingSignature(local)) remoteApplies++
-        _state.value = prepared
-        store?.save(SchedulerStateCodec.encodeSnapshot(prepared))
+    /**
+     * Decodes a pulled remote snapshot, prepares it like a fresh load, swaps it in, and mirrors it locally. It was merged with
+     * [over], this device's part of the account: an edit made since would be lost with the state it changed, so nothing is done
+     * then and the answer is false, for the edit to be merged too. Published as [dispatch] publishes, by compare-and-set.
+     */
+    private fun applyRemoteSnapshot(snapshot: PersistedSnapshot, over: PersistedSnapshot?): Boolean {
+        val decoded = SchedulerStateCodec.decodeSnapshot(snapshot) ?: return true
+        var prepared: SchedulerState
+        while (true) {
+            // docs/invariants/persistence.md reconstructibility rule: the per-device view state (focused window, tree selection,
+            // calendar display switches, WindowNav/Selection history) is local-only and must never be adopted
+            // from another device — carry the current local values across the pull. (syncFingerprint likewise
+            // neutralizes them, so pushing them never happens in the first place.)
+            val local = _state.value
+            if (over != null && SchedulerStateCodec.syncFingerprint(local) != over) return false
+            // The account's rows carry no history: it syncs unit by unit, so this device's own stays as it is.
+            val account = if (snapshot.history.isEmpty()) decoded.copy(histories = local.histories) else decoded
+            val pulled = prepareLoadedState(account.withLocalViewStateFrom(local))
+            // A reconcile already on its way when the user began typing: the edit session is this device's, and it goes on.
+            prepared =
+                (local.editSession?.takeIf { it.cellId in pulled.cells }?.let { pulled.copy(editSession = it) }
+                    ?: pulled.copy(editSession = null))
+                    // The wire carries no generated script and nothing one placed: this device's own stays with the rules it
+                    // was found for.
+                    .let { SchedulerDomain.withScriptOf(it, local, SchedulerReducer.clock.nowMillis()) }
+            val otherRules = SchedulerDomain.schedulingSignature(prepared) != SchedulerDomain.schedulingSignature(local)
+            // (counted before it is seen)
+            if (otherRules) remoteApplies++
+            if (_state.compareAndSet(local, prepared)) break
+            if (otherRules) remoteApplies--
+        }
+        store?.save(SchedulerStateCodec.encodeSnapshot(_state.value))
         // Local state now equals the remote we just pulled — reset the sync baseline so the next tick-only
         // reschedule is (correctly) seen as no authoritative change and does not immediately push back.
         if (syncEngine != null) lastSyncedFingerprint = SchedulerStateCodec.syncFingerprint(prepared)
+        return true
     }
 
     override fun onCleared() {

@@ -15,7 +15,6 @@ import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.engine.SchedulerEngine
 import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.model.TaskPanel
-import org.example.project.scheduler.model.TaskTimeRange
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
@@ -93,17 +92,13 @@ class NowLineSweepTest {
             )
 
         /** Every position the line was seen at, with the mode it was asked in there. */
-        fun walk(
-            fromMillis: Long,
-            toMillis: Long,
-            awaySpans: List<TaskTimeRange> = emptyList(),
-        ): List<Pair<Long, Int>> {
+        fun walk(fromMillis: Long, toMillis: Long): List<Pair<Long, Int>> {
             val seen = mutableListOf<Pair<Long, Int>>()
             val job =
                 CoroutineScope(Dispatchers.Unconfined).launch {
                     engine.nowMillis.collect { seen += it to engine.tpModeNow(it) }
                 }
-            engine.reportTimeGap(fromMillis, toMillis, awaySpans)
+            engine.reportTimeGap(fromMillis, toMillis)
             job.cancel()
             // The flow replays its current value to a fresh collector, so the first entry is where the line
             // already was; the journey is everything after it.
@@ -121,6 +116,8 @@ class NowLineSweepTest {
         val walk = h.walk(sleepStart, NOW)
         assertTrue(walk.size > 1, "the line teleported: one commit for eight hours of ground ($walk)")
         assertEquals(NOW, walk.last().first, "the journey must end at the wake instant")
+        assertEquals(setOf(DynamicPeriods.MODE_AWAY), walk.map { it.second }.toSet(), "caught up in mode \"rest\", a device unlocked at the arrival or not")
+        assertEquals(DynamicPeriods.MODE_AT_SCREEN, h.engine.tpModeNow(NOW), "and out of it once there")
         assertEquals(NOW, h.engine.nowMillis.value)
 
         // Monotone, and no step wider than the minimum execution time in force — the line skipped no slot.

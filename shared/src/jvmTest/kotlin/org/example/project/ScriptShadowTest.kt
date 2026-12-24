@@ -23,8 +23,9 @@ import kotlin.test.assertEquals
  * engine's interpreter ([ScriptShadow]), make the breaks the app's own code makes** on the same path of the devices.
  *
  * The app's answer is the break machine stepped along the path as the engine's runtime steps it; a rerun a script asks for
- * is answered by the app's generator at that instant ([ScriptOfPlan.scriptOf]). The devices' modes move no break; a
- * "user action" in one starts it again right of it, which the scripts say themselves (ADR 0018's stage F, 2026-12-22).
+ * is answered by the app's generator at that instant ([ScriptOfPlan.scriptOf]). No break begins in mode "rest": one due in
+ * it is at the return, where the script asks for a run (2026-12-23). A "user action" in a break starts it again right of it,
+ * which the scripts say themselves (ADR 0018's stage F, 2026-12-22).
  */
 class ScriptShadowTest {
     private val SEC = 1_000L
@@ -45,7 +46,7 @@ class ScriptShadowTest {
     private fun app(firstMode: Int, switches: List<Pair<Long, Int>>, end: Long, chains: List<DynamicPeriods.Span>, at0: Long, actions: List<Long> = emptyList()): App {
         var s = anchoredMachine(at0, specs, firstMode)
         val events = ArrayList<BreakMachine.Event>()
-        val modes = arrayListOf(at0 to BreakMachine.effectiveMode(s))
+        val modes = arrayListOf(at0 to s.baseMode)
         val states = TreeMap<Long, BreakMachine.State>().also { it[at0] = s }
         var t = at0
         var i = 0
@@ -66,8 +67,7 @@ class ScriptShadowTest {
             }
             t = next
             states[t] = s
-            val m = BreakMachine.effectiveMode(s)
-            if (m != modes.last().second) modes += t to m
+            if (s.baseMode != modes.last().second) modes += t to s.baseMode
         }
         // (a break an action cut was on the line up to it)
         val cuts = events.filterIsInstance<BreakMachine.Event.Cut>().associate { (it.label to it.startMillis) to it.atMillis }
@@ -132,8 +132,12 @@ class ScriptShadowTest {
     }
 
     @Test
-    fun a_lock_moves_no_break() {
-        assertEquals(null, compare(MODE_AT_SCREEN, listOf(start + 30 * MIN to MODE_AWAY, start + 50 * MIN to MODE_AT_SCREEN), start + 70 * MIN))
+    fun a_break_due_in_a_lock_is_at_the_return() {
+        val lock = listOf(start + 55 * MIN to MODE_AWAY, start + 65 * MIN to MODE_AT_SCREEN)
+        assertEquals(null, compare(MODE_AT_SCREEN, lock, start + 90 * MIN))
+        assertEquals(start + 65 * MIN, app(MODE_AT_SCREEN, lock, start + 90 * MIN, emptyList(), start).taken.getValue(ScriptOfPlan.BREAK_5MIN).first().first / SEC * SEC)
+        // A break the lock finds the chip in goes on to its end.
+        assertEquals(null, compare(MODE_AT_SCREEN, listOf(start + 61 * MIN to MODE_AWAY, start + 70 * MIN to MODE_AT_SCREEN), start + 90 * MIN))
     }
 
     @Test

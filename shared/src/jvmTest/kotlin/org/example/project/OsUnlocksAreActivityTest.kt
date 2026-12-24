@@ -86,8 +86,9 @@ class OsUnlocksAreActivityTest {
 
     /**
      * Anomaly 2026-12-22: *"tasks needing screens are recorded from 5AM today even though the computer was locked"*. The
-     * app starts in the morning, the line having walked its plan over the night's lock; the OS says the device was locked
-     * until an hour ago, and unlocked — the app closed — three to two hours before that lock.
+     * app first ran here eight hours ago, for an hour. Since, it was closed: caught up in mode "rest", *"no "exhausting the
+     * eyes""*, the device unlocked or not (`default_scheduler_rules_english.md`, 2026-12-23). Before, its record of locks is
+     * all the app has to look at.
      */
     @Test
     fun work_that_needs_a_screen_is_not_recorded_where_no_device_was_unlocked() = kotlinx.coroutines.runBlocking {
@@ -112,8 +113,10 @@ class OsUnlocksAreActivityTest {
                 scope = CoroutineScope(Dispatchers.Unconfined),
                 screenActive = { false },
                 speak = {},
-                // (a session of the app before all of it: what is before the first row is not known)
-                activeSessionStore = MemorySessions().apply { saveActiveSessions(listOf(ActiveSessionRecord("local", now - 200 * hour, now - 199 * hour, now, "desktop"))) },
+                // (another device long before all of it: what is before the first row is not known)
+                activeSessionStore = MemorySessions().apply {
+                    saveActiveSessions(listOf(ActiveSessionRecord("other", now - 200 * hour, now - 199 * hour, now, "desktop"), ActiveSessionRecord("local", now - 8 * hour, now - 7 * hour, now, "desktop")))
+                },
                 lockedIntervalsQuery = { _, _ -> locks },
                 recordOsUnlocks = true,
             )
@@ -121,11 +124,11 @@ class OsUnlocksAreActivityTest {
 
         engine.refreshDerivedPausesAndWait()
         engine.recordOsUnlocksForTest()
-        assertEquals(worked, recordOf(screen.id), "the locks could not be read: nothing says the device was locked")
+        assertEquals(listOf(TaskTimeRange(now - 9 * hour, now - 7 * hour)), recordOf(screen.id), "the locks could not be read: nothing says the device was locked before the app first ran")
 
-        locks = listOf(DeviceSleepGap(now - 160 * hour, now - 7 * hour), DeviceSleepGap(now - 6 * hour, now - hour))
+        locks = listOf(DeviceSleepGap(now - 160 * hour, now - 8 * hour - hour / 2), DeviceSleepGap(now - 6 * hour, now - hour))
         engine.recordOsUnlocksForTest()
-        assertEquals(listOf(TaskTimeRange(now - 7 * hour, now - 6 * hour), TaskTimeRange(now - hour, now)), recordOf(screen.id))
+        assertEquals(listOf(TaskTimeRange(now - 8 * hour - hour / 2, now - 7 * hour)), recordOf(screen.id))
         assertEquals(worked, recordOf(walk.id), "a task that needs no screen is where it was")
     }
 

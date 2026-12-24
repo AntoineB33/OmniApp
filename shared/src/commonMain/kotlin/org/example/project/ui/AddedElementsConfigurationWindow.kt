@@ -325,6 +325,8 @@ internal fun AddedActionsSection(
     reveal: Pair<String, Int>? = null,
     /** User rule 2026-11-06: what stands at the right of the section's bar — the arrow to every search configuration. */
     configurationArrow: @Composable () -> Unit = {},
+    /** What is selected in it, held by the window it is a section of ([SectionSelection]). */
+    section: SectionSelection? = null,
     modifier: Modifier = Modifier,
     /** The room between the section's edges and what it shows — inside the area whose scroll it takes. */
     contentPadding: androidx.compose.foundation.layout.PaddingValues = androidx.compose.foundation.layout.PaddingValues(),
@@ -382,6 +384,7 @@ internal fun AddedActionsSection(
             highlighted = config.actionSearch,
             noneListed = "No action matches.",
             reveal = reveal,
+            section = section,
             onListed = { listedActions = it },
             // Anomaly 2026-11-15 (*"shift+scrolls, so it horizontally scrolls, but not enough to show the scrollbar"*): no
             // cut of its own around the list. The Search window it is cuts its list itself, and scrolls that cut
@@ -427,6 +430,8 @@ private fun AddedActionList(
     reveal: Pair<String, Int>? = null,
     /** Told how many actions the list holds (user rule 2026-11-26: the section's title says it). */
     onListed: ((Int) -> Unit)? = null,
+    /** What is selected in it ([AddedActionsSection]'s); null: its Search window holds its own. */
+    section: SectionSelection? = null,
 ) {
     // User 2026-12-16 (*"even the default value has a default value and so on…"*): a "New …" row of a level past the first
     // is shown and edited as level 1's, through the same actions — the account read with that level in level 1's fields,
@@ -1019,6 +1024,7 @@ private fun AddedActionList(
                     else { { SubRowDeepCopy(remember(row.id, groups, config) { actionRowTree(SearchDomain.actionListRows(groups, config, expandAll = true), row, state) }, state, onIntent) } }
                 },
             ),
+            section = section,
             modifier = modifier,
         )
       }

@@ -345,12 +345,12 @@ internal fun Modifier.taskSheetTitleBounds(bounds: TaskSheetTitleBounds): Modifi
  * User rule 2026-11-16: **a row under the pointer that is not selected wears [SheetColors.hoverFill]** — every list row of
  * the app goes through here (a Search window's row by [selectionLook], a tree cell by [tracksHover] and its own
  * background), so the hover grey is one rule. [rest] is the row's fill when not hovered; a selected row's fill is never
- * changed by a hover.
+ * changed by a hover. [held]: worn with the pointer elsewhere — the row's menu is open, about that row.
  */
-internal fun Modifier.hoverLook(rest: Color, selected: Boolean): Modifier =
+internal fun Modifier.hoverLook(rest: Color, selected: Boolean, held: Boolean = false): Modifier =
     composed {
         val hovered = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-        this.tracksHover(hovered).background(hoverFill(rest, selected, hovered.value))
+        this.tracksHover(hovered).background(hoverFill(rest, selected, hovered.value || held))
     }
 
 /** The fill of a row at rest [rest]: the hover grey while [hovered] and not [selected] ([hoverLook]). */

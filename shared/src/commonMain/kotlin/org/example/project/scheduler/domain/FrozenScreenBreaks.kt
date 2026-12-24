@@ -39,23 +39,34 @@ data class FrozenScreenBreaks(
     val untilMillis: Long,
     /**
      * Where the line last was when this record was banked — the front itself, since the front is the line. An engine that starts finding it far behind the clock was not running in between, which is
-     * the requirements' *"no CPU were available during this period"*: the line is walked there — in mode 2 where the
-     * device was locked or asleep, in mode 1 where the OS says it was unlocked (`SchedulerEngine.catchUpAfterNotRunning`).
+     * the requirements' *"no CPU were available during this period"*: the line is walked there in mode "rest"
+     * (`SchedulerEngine.catchUpAfterNotRunning`).
      */
     val lineMillis: Long = untilMillis,
     /**
      * The break machine at the front ([BreakMachine]) — what the line carries forward: the bars, the break it is in,
-     * the one it drags, the stretch of "no screen" it is in. Null on a record an older build wrote: the machine then
-     * starts rested at the line, its bars raised by what the record holds ([BreakMachine.absorbHistory]).
+     * the user's actions, where it went in mode "rest". Null on a record an older build wrote: the machine then starts where
+     * the record stops, with what it holds ([BreakMachine.absorbHistory]).
      */
     val machine: BreakMachine.State? = null,
     /**
-     * `docs/scheduler/scheduler_requirements.md`: *"for each period no device associated with the account at that time was
-     * unlocked, there is a no "exhausting the eyes" period"* — those stretches behind the line, as the engine last derived
-     * them from the devices' records ([SchedulerDomain.breakEnvironment] reads them). Derived, never persisted.
+     * Where the line went in mode "rest" behind it ([DeviceAssociation.awayStretches]: no device unlocked, or the app asleep),
+     * as the engine last derived it from the devices' records ([SchedulerDomain.breakEnvironment] reads them). Derived, never
+     * persisted.
      */
     val away: List<org.example.project.scheduler.model.TaskTimeRange> = emptyList(),
 ) {
+    /**
+     * Where the line, now at [lineMillis], went in mode "rest": [away], what the machine went through since, and — in that mode
+     * it is moved only where something happens — from there to the line.
+     */
+    fun restedUpTo(lineMillis: Long): List<org.example.project.scheduler.model.TaskTimeRange> {
+        val m = machine ?: return away
+        val own = m.rests.map { org.example.project.scheduler.model.TaskTimeRange(it.startMillis - 1, it.endMillis - 1) }
+        val open = if (m.baseMode == DynamicPeriods.MODE_AWAY && lineMillis > m.atMillis) listOf(org.example.project.scheduler.model.TaskTimeRange(m.atMillis, lineMillis)) else emptyList()
+        return away + own + open
+    }
+
     /**
      * Whether the machine may continue from this record at the line [nowMillis]: its front is not ahead of the line
      * (the front never passes the line, so a record that is ahead was banked on another clock — a clock set back, a

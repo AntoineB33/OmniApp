@@ -99,6 +99,14 @@ rewritten on every edit is what filled the database.
   histories are not entities.** A new top-level collection needs nothing: it splits by the same rule.
 - **Every write takes the next `revision`** from one sequence (a trigger). A pull asks for `revision > cursor` written
   by another device (`device_id <> me`), in pages of 1000.
+- **The devices of an account write one at a time, each only over what it has read** (2026-12-24, `take_write_turn`,
+  migration 20261224000000). A push says the last revision the device has read (`X-Seen-Revision`), and the server refuses
+  its rows (409, `UnseenRowsException`) where another device's is newer: the device pulls again, merges and pushes again,
+  within the same reconcile (`PUSH_TRIES`). Two devices syncing in the same instant (both back online at once) each pulled
+  before the other wrote: the account then held some rows of one and some of the other, a merge of neither. The turn also
+  makes a revision taken first be seen first: a cursor never passes one still on its way. A server without the migration
+  takes the rows all the same, as does any server from a build that sends no header (`RowSyncTest`,
+  `two_devices_that_sync_in_the_same_instant_keep_the_edits_of_both`).
 - **A deletion is a tombstone** (`deleted = true`, no payload), and **a tombstone lives a week**
   (`purge_scheduler_tombstones`, scheduled daily by `pause-cue-setup.sql`). So **a device that last pulled more than
   six days ago does not trust its cursor** (`FULL_PULL_AFTER_MILLIS`): it reads every live row and takes an entity
@@ -114,8 +122,11 @@ rewritten on every edit is what filled the database.
   `scheduler_entity` with the writing device. Never add `scheduler_entity` or `history_unit` to the publication.
 - **`scheduler_snapshot` is emptied, read-only and unpublished.** An older build's push fails there, harmlessly.
 - **History units are rows too** (`history_unit`, `persistence.md` § *One history, per-device undo*): a device
-  pushes its own units changed since its last push (a commit, or an undo/redo flipping `undone`), marks the redo
-  branch a new edit discarded `dropped` (and empties its delta), and pulls the other devices' units by revision.
+  pushes its own units changed since its last push (a commit, or an undo/redo flipping `undone`), marks `dropped` (and
+  empties the delta of) those a new edit deleted for good, and pulls the other devices' units by revision. **Its units go
+  before its rows, and the others' are read after theirs**: of every row read, the edits it comes from are known. A unit
+  deleted for good is told whether or not its undo was (a device can undo and edit again between two pushes): it is noted
+  as the local history loses it, in `SyncMeta.rowEditedAt` under `history_unit/<category>/<number>`, until it is told.
   The server keeps the newest 1000 per category (a trigger), like each device. A unit that is the device's view alone
   is never pushed (`Delta.synced`: a Search bar's keystroke, user rule 2026-11-20) — the bar's TEXT still reaches the
   account, in its window's row (`deviceWindows`, user rule 2026-12-16), at the usual edit push.
@@ -176,8 +187,22 @@ server holds them after the last reconcile).
   on both devices. A write that knows no date (a re-seal, a re-send) keeps the row's (`keep_entity_edited_at`). Where a
   date is unknown — a row an older build wrote — the older rules decide: **remote wins**, and **edit wins** over a
   deletion. `RowSyncTest` (`the_newer_edit_of_a_row_wins_whichever_device_syncs_first`, …).
-- `Task.record` is **unioned**; panels/chores/alarms resolve as **whole objects**; id counters take the
-  **max**; ordered lists merge membership then follow the remote's order.
+- `Task.record` is **unioned**; chores/alarms resolve as **whole objects**; id counters take the
+  **max**, and a pull never takes them back (`withLocalViewStateFrom`: an id names one thing for ever); ordered lists
+  merge membership then follow the remote's order.
+- **The calendar is merged as the edits it is made of, not as rows** (2026-12-24, `EditsOfTwoDevices`, ADR 0018). A block
+  is ONE element, however each device's edits cut it in pieces: where it stands is the later of the two placings
+  (`statedAtMillis`), its percentage the later of the two said (`saidAtMillis`), and a device that only cut it said nothing
+  of it. A block one device took back and the other put elsewhere, unaware, stands where it was put; anything else said of
+  it meanwhile is said of nothing. How the blocks stand together is read again (`TimelineLevels.settle`, with the user's
+  rules). The work each device did is added up, and hidden where the other put a block over it; of two works that cannot be
+  together, each done on a device unaware of the other's, the account's stands.
+- **Then the joined history decides which edits still stand** (`EditsStillMade.readAgain`, from `MergePeerHistory`). The rows
+  a device sends say what it believed: where both took back edits of one block, unaware, neither's rows hold the answer,
+  which is where the last edit still made put it. A unit the other device deleted for good is read as one undone. What a row
+  says that the history does not hold (too old, not here yet) stays. Both devices read the same edits, so both get the same
+  line. Held by `CalendarEditsOnTwoDevicesTest`: random sessions of edits, undos and redos on two devices that meet the
+  account one after the other or in the same instant, checked at each meeting against `docs/scheduler/`.
 - **The result is repaired, not trusted** (`SnapshotMerge.repair` + `pruneDetachedTree`).
 - **A row the server forgot to stay under its limit is not a deletion** (user rule 2026-11-03; `server-quota.md` §
   *Near the limit, the server forgets*; `ForgottenRows`, `ForgottenHistoryTest`): the server deletes it with no tombstone,
@@ -188,7 +213,8 @@ server holds them after the last reconcile).
   it. Known edge: an old row really deleted elsewhere while this device was away six days stays here.
 - **The merge is applied locally AND pushed** — as the rows it changed.
 - **History is not merged, it is shared**: every unit is its device's, and a pulled unit is added beside the local
-  ones (`MergePeerHistory`).
+  ones (`MergePeerHistory`), listed by the instant its device's own clock gave it. Which of two edits of the calendar is the
+  newer is said by their dates, on the server's clock.
 
 ### The server a device syncs with
 

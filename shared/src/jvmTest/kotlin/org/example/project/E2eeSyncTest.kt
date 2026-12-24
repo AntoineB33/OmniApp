@@ -56,7 +56,7 @@ class E2eeSyncTest {
         val sync = SchedulerSyncEngine(RemoteSnapshotClient(config, HttpClient(server.engine(StandardTestDispatcher(test.testScheduler)))), store, clock = { t0 }, guestNeedsServer = true)
 
         init {
-            sync.bind({ SchedulerStateCodec.encodeSnapshot(state) }, { state = SchedulerStateCodec.decodeSnapshot(it)!!.copy(histories = state.histories) })
+            sync.bind({ SchedulerStateCodec.encodeSnapshot(state) }, { pulled, _ -> state = SchedulerStateCodec.decodeSnapshot(pulled)!!.copy(histories = state.histories); true })
         }
     }
 

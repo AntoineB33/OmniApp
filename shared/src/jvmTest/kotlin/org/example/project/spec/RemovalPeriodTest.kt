@@ -4,12 +4,17 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.datetime.TimeZone
+import org.example.project.scheduler.domain.BankedBreak
 import org.example.project.scheduler.domain.DynamicPeriods
+import org.example.project.scheduler.domain.FrozenScreenBreaks
+import org.example.project.scheduler.domain.PatternExceptions
 import org.example.project.scheduler.domain.SchedulerDomain.PanelOutline
 import org.example.project.scheduler.domain.PeriodKinds
 import org.example.project.scheduler.domain.SchedulerDomain
+import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.model.PanelPins
 import org.example.project.scheduler.model.SleepSchedule
+import org.example.project.scheduler.model.TaskTimeRange
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
@@ -92,6 +97,100 @@ class RemovalPeriodTest {
         assertEquals(x.restrictiveKind, back.restrictiveKind)
         assertEquals(PanelOutline.User, SchedulerDomain.panelOutline(back))
         assertTrue(PeriodKinds.noTaskKind(work) !in loaded.allPeriodKinds, "x's kind offered among the kinds the user picks")
+    }
+
+    /**
+     * *"It actually doesn't remove B but places a period x"*, and `scheduler_requirements.md`: *"An older edit gives way only
+     * where, and as long as, it contradicts newer ones: when that contradiction disappears, it applies again."* — B, an edit of
+     * the user's, is where it was once x is removed, moved off it, or taken away by the script, which it may once unpinned.
+     */
+    @Test
+    fun the_users_block_applies_again_where_x_is_no_more() {
+        var state = account()
+        val work = state.tasks.entries.first { it.value.title == "Work" }.key
+        state = SchedulerReducer.reduce(state, SchedulerIntent.AddTaskPanel(work, "Work", now + 2 * h, now + 4 * h, PanelPins(existence = true)))
+        val b = state.panels.single { it.taskId == work }
+        val removed = SchedulerReducer.reduce(state, SchedulerIntent.RemoveTaskPanel(b.id))
+        val x = removed.panels.single { it.periodKind == PeriodKinds.noTaskKind(work) }
+        fun spans(s: SchedulerState) = s.panels.filter { it.id == b.id || it.tmOrigin == b.id }.map { (it.startEpochMillis - now) / h to (it.endEpochMillis - now) / h }
+
+        assertEquals(listOf(b), SchedulerReducer.reduce(removed, SchedulerIntent.RemoveTaskPanel(x.id)).panels.filter { it.taskId == work })
+        val moved = SchedulerReducer.reduce(removed, SchedulerIntent.UpdateTaskPanel(x.id, null, x.title, now + 3 * h, now + 5 * h, x.pins))
+        assertEquals(listOf(2L to 3L), spans(moved), "B is not where x no longer is")
+        // Planned with x, B is nowhere under it; x unpinned, the script may remove it.
+        assertEquals(emptyList(), spans(planned(removed)))
+        val unpinned = SchedulerReducer.reduce(removed, SchedulerIntent.UpdateTaskPanel(x.id, null, x.title, x.startEpochMillis, x.endEpochMillis, x.pins.copy(existence = false)))
+        val after = planned(unpinned)
+        assertTrue(after.panels.none { it.periodKind == PeriodKinds.noTaskKind(work) }, "the script kept x, which the user unpinned")
+        assertEquals(listOf(2L to 4L), spans(after))
+        // And B unpinned leaves the time to the script: neither B nor x.
+        val free = planned(SchedulerReducer.reduce(state, SchedulerIntent.UpdateTaskPanel(b.id, work, "Work", b.startEpochMillis, b.endEpochMillis, b.pins.copy(existence = false))))
+        assertEquals(emptyList(), spans(free))
+        assertTrue(free.panels.none { it.periodKind == PeriodKinds.noTaskKind(work) })
+    }
+
+    /**
+     * The same of every interval the calendar draws, removed the way the app removes one ("Blocks on the calendar", "Remove"):
+     * the work done, a night however far, the hour before it, a break taken or to come, an empty stretch. Each leaves the
+     * calendar for its "x -> no B", over its very span and in one unit, and is back where it was once x goes.
+     */
+    @Test
+    fun whatever_is_on_the_calendar_is_removed_by_its_x_and_back_without_it() {
+        var state = planned(account())
+        val work = state.tasks.entries.first { it.value.title == "Work" }.key
+        state = state.copy(tasks = state.tasks + (work to state.tasks.getValue(work).copy(record = listOf(TaskTimeRange(now - 3 * h, now - 2 * h), TaskTimeRange(now - 90 * 60_000L, now - h)))))
+        val taken = FrozenScreenBreaks(breaks = listOf(BankedBreak(DynamicPeriods.LABEL_5MIN, now - 5 * h, now - 5 * h + 300_000L)), untilMillis = now)
+        val kinds = listOf(PeriodKinds.SLEEP, PeriodKinds.BEFORE_BED, PeriodKinds.BREAK_5MIN, PeriodKinds.INACTIVITY)
+        val owners = SearchDomain.resolve(state, listOf("Task/" + work.value) + kinds.map { "RestrictivePeriod/$it" })
+        assertEquals(5, owners.size)
+        val empty = TaskTimeRange(now - 7 * h, now - 6 * h)
+        fun listed(s: SchedulerState): List<SearchDomain.CalendarBlock> {
+            val zone = java.util.TimeZone.getDefault()
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+            return try {
+                SearchDomain.blocksOfAdded(s, owners, TimeZone.UTC, t0, now + 20 * day, now, taken, inactivityBands = listOf(empty))
+            } finally {
+                java.util.TimeZone.setDefault(zone)
+            }
+        }
+        val before = listed(state)
+        fun first(kind: String, after: Long) = before.first { it.owner == "RestrictivePeriod/$kind" && it.startMillis >= after }
+        val chosen =
+            listOf(
+                before.single { it.startMillis == now - 3 * h }, // the work done
+                first(PeriodKinds.SLEEP, now), first(PeriodKinds.SLEEP, now + 12 * day), first(PeriodKinds.BEFORE_BED, now + 12 * day),
+                first(PeriodKinds.BREAK_5MIN, t0), first(PeriodKinds.BREAK_5MIN, now), first(PeriodKinds.INACTIVITY, t0),
+            )
+        assertEquals(now - 5 * h, chosen[4].startMillis, "the break taken")
+        for (block in chosen) {
+            var removed = state
+            val intents = SearchDomain.blockRemoveIntents(state, listOf(block))
+            for (intent in intents) removed = SchedulerReducer.reduce(removed, intent)
+            assertEquals(1, intents.size, "$block")
+            val x = removed.panels.single { p -> state.panels.none { it.id == p.id } }
+            assertEquals(block.startMillis to block.endMillis, x.startEpochMillis to x.endEpochMillis, "$block")
+            assertTrue(PeriodKinds.isRemovalKind(x.restrictiveKind) && x.title.startsWith("no "), "$block: $x")
+            assertEquals(PanelOutline.User, SchedulerDomain.panelOutline(x), "$block")
+            val inactivity = block.owner.endsWith(PeriodKinds.INACTIVITY)
+            if (!inactivity) assertTrue(listed(removed).none { it.id == block.id }, "$block is still there")
+            // The hour before a night goes with it; every other block of the past is where it was.
+            assertEquals(before.filter { it.endMillis <= now && (it.id != block.id || inactivity) }, listed(removed).filter { it.endMillis <= now }, "$block")
+            val back = SchedulerReducer.reduce(removed, SchedulerIntent.RemoveTaskPanel(x.id))
+            assertEquals(before, listed(back), "$block is not back")
+            assertEquals(state.tasks, back.tasks)
+            val undone = SchedulerReducer.reduce(removed, SchedulerIntent.UndoAll)
+            assertEquals(before, listed(undone), "$block: one Ctrl+Z")
+            assertEquals(state.panels.toSet(), undone.panels.toSet(), "$block")
+        }
+        // A night removed is said among the exceptions of the Sleep schedule, as long as it is.
+        val night = chosen[2]
+        val cut = SearchDomain.blockRemoveIntents(state, listOf(night)).fold(state, SchedulerReducer::reduce)
+        val line = PatternExceptions.texts(PatternExceptions.ofSleep(cut, TimeZone.UTC), TimeZone.UTC).single()
+        assertTrue(line.endsWith("→ removed"), line)
+        val x = cut.panels.single { p -> state.panels.none { it.id == p.id } }
+        val moved = SchedulerReducer.reduce(cut, SchedulerIntent.UpdateTaskPanel(x.id, null, x.title, x.startEpochMillis + 2 * day, x.endEpochMillis + 2 * day, x.pins))
+        assertEquals(emptyList(), PatternExceptions.ofSleep(moved, TimeZone.UTC).filter { it.occurrence.startEpochMillis == night.startMillis })
+        assertTrue(listed(moved).any { it.id == night.id }, "the night is back where x is no more")
     }
 
     /** `consequences.md`: *"If a user edit forbids "20s break" on [now, +∞), then there is no 20s break in the future."* */

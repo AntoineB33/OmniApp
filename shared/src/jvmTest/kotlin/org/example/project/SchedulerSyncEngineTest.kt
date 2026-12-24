@@ -129,7 +129,7 @@ class SchedulerSyncEngineTest {
         local: () -> PersistedSnapshot,
         applied: (PersistedSnapshot) -> Unit,
     ): SchedulerSyncEngine =
-        SchedulerSyncEngine(client, meta, json, guestNeedsServer = true).apply { bind(local, applied) }
+        SchedulerSyncEngine(client, meta, json, guestNeedsServer = true).apply { bind(local) { pulled, _ -> applied(pulled); true } }
 
     @Test
     fun remote_logout_after_login_signs_out_to_a_guest_account_and_does_not_reseed() = runTest {

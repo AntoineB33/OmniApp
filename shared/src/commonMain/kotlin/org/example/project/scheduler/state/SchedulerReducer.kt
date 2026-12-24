@@ -18,8 +18,11 @@ import org.example.project.scheduler.domain.PeriodKindStyle
 import org.example.project.scheduler.domain.PeriodKinds
 import org.example.project.scheduler.domain.NewElementDefaults
 import org.example.project.scheduler.domain.PanelRepeats
+import org.example.project.scheduler.domain.RulesOnEdits
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.TimelineLevels
+import org.example.project.scheduler.domain.WorkUnderBlocks
+import org.example.project.scheduler.domain.TreeConstraints
 import org.example.project.scheduler.model.HiddenPanel
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.domain.SchedulerRunRules
@@ -97,6 +100,26 @@ object SchedulerReducer {
     const val LOCAL_DEVICE_ID: String = "local"
 
     /**
+     * How far the clock the devices of the account date their edits by — the server's, as a synced row is dated — is from this
+     * device's [clock]. The ViewModel injects it; 0 in every test and every build without sync.
+     */
+    var accountClockOffsetMillis: () -> Long = { 0L }
+
+    /**
+     * **When an edit of the calendar made on [state] is made** ([TaskPanel.statedAtMillis]): what says which of two edits, made on
+     * two devices, is the newer (`docs/scheduler/scheduler_requirements.md`: *"Where edits contradict each other … the newer one
+     * wins"*). By the account's clock, and after those the history made at this very instant.
+     */
+    private fun editDate(state: SchedulerState): Long = clock.nowMillis().let { now -> now + accountClockOffsetMillis() + chronoAt(state, now) }
+
+    /**
+     * The number of the next of the changes made at [now] ([HistoryUnit.chronoId]): after the last of them, not their count — one
+     * dropped in the same instant leaves its number unused.
+     */
+    private fun chronoAt(state: SchedulerState, now: Long): Long =
+        state.histories.all().maxOf { (_, history) -> history.units.maxOfOrNull { if (it.timeMillis == now) it.chronoId else -1L } ?: -1L } + 1
+
+    /**
      * PRD §6/§9: where a run of the scheduler is recorded ([SchedulerRunEntry] — the
      * [HistorySource.SchedulerEngine] rows of the History window), including the set of rules it ran.
      *
@@ -133,8 +156,8 @@ object SchedulerReducer {
     var planAbandoned: (Long) -> Boolean = { false }
 
     /**
-     * **The mode the devices report** ([DynamicPeriods.MODE_AT_SCREEN] …), which the engine owns. No default rule reads it;
-     * the user's own rules may.
+     * **The mode the devices report** ([DynamicPeriods.MODE_AT_SCREEN] …), which the engine owns: no break falls due in mode
+     * "rest", and the user's own rules may read it.
      */
     var tpMode: () -> Int = { DynamicPeriods.MODE_AT_SCREEN }
 
@@ -215,12 +238,127 @@ object SchedulerReducer {
      */
     fun reduce(state: SchedulerState, intent: SchedulerIntent): SchedulerState {
         val next =
-            SearchDomain.withLastTreePathsStamped(
-                state,
-                // User 2026-12-16: a new element given its kind's relations ([org.example.project.scheduler.domain.ElementDefaults.settleNew]).
-                org.example.project.scheduler.domain.ElementDefaults.settleNew(state, CategoryRules.settle(state, settleDefaultSubtree(reduceIntent(state, intent)))) { s, intents -> intents.fold(s) { acc, i -> reduceIntent(acc, i) } },
-            )
+            try {
+                reduced(state, intent).let { if (walksHistory(intent)) settledAfterStep(state, it) else settledAgain(state, it) }
+            } catch (e: org.example.project.scheduler.ruleline.TimedTooSlow) {
+                // R96, met while the edit was read with the others ([RulesOnEdits]): what it leads to is not known. Shown as made
+                // all the same, as every refused edit is.
+                org.example.project.scheduler.platform.Diagnostics.log("user rules: ${e.message}: the edit is refused (R96)")
+                val made = reduced(state.copy(userRules = ""), intent)
+                return tooSlow(state, if (made.userRules.isEmpty()) made.copy(userRules = state.userRules) else made)
+            }
         return refusedWhenTooSlow(state, next) ?: next
+    }
+
+    /** [reduceIntent] with what a reduction keeps true of the account ([reduce]). */
+    private fun reduced(state: SchedulerState, intent: SchedulerIntent): SchedulerState =
+        SearchDomain.withLastTreePathsStamped(
+            state,
+            // User 2026-12-16: a new element given its kind's relations ([org.example.project.scheduler.domain.ElementDefaults.settleNew]).
+            org.example.project.scheduler.domain.ElementDefaults.settleNew(state, CategoryRules.settle(state, settleDefaultSubtree(reduceIntent(state, intent)))) { s, intents -> intents.fold(s) { acc, i -> reduceIntent(acc, i) } },
+        )
+
+    /** Whether [intent] is a step along the history: its unit's delta is the whole of what it changes. */
+    private fun walksHistory(intent: SchedulerIntent): Boolean =
+        intent is SchedulerIntent.Undo || intent is SchedulerIntent.Redo ||
+            intent is SchedulerIntent.UndoAll || intent is SchedulerIntent.RedoAll ||
+            intent is SchedulerIntent.UndoSelection || intent is SchedulerIntent.RedoSelection ||
+            intent is SchedulerIntent.UndoPosition || intent is SchedulerIntent.RedoPosition ||
+            intent is SchedulerIntent.UndoFocus || intent is SchedulerIntent.RedoFocus
+
+    /**
+     * [next] — [state] once an edit is made — with the user's blocks from the chip on settled again ([TimelineLevels.settle])
+     * where the constraints no longer say the same of them (the requirements: *"An older edit gives way only where, and as long
+     * as, it contradicts newer ones: when that contradiction disappears, it applies again"*): their rules changed, a task's
+     * resilience, where it is in the tree. In the unit of the edit. Behind the chip, what was is left as it was.
+     */
+    private fun settledAgain(state: SchedulerState, next: SchedulerState): SchedulerState {
+        if (sameConstrainedParts(state, next)) return next
+        val blocks = blocksAhead(next)
+        if (blocks.size < 2) return next
+        if (!saysOtherwise(state, next, blocks)) return next
+        val (settled, panels) =
+            settledBlocks(next, next.panels, next.hiddenPanels, blocks.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }, rulesOnEdits(next))
+        if (panels == next.panels && settled.hiddenPanels == next.hiddenPanels) return next
+        val moved = PanelDelta(next.panels, panels, "Calendar", hidden = EntryChanges.ofList(next.hiddenPanels, settled.hiddenPanels) { it.id })
+        return withInUnitOf(state, next, moved).let { settled.copy(panels = panels, histories = it) }
+    }
+
+    /** What [RulesOnEdits.constraintsOn] reads is the very same in both. */
+    private fun sameConstrainedParts(state: SchedulerState, next: SchedulerState): Boolean =
+        next.tasks === state.tasks && next.lists === state.lists && next.cells === state.cells && next.userRules == state.userRules &&
+            next.periodCombinations == state.periodCombinations && next.periodKindStyles == state.periodKindStyles && next.categories == state.categories
+
+    /** The user's blocks from the chip on, shown or under others. */
+    private fun blocksAhead(state: SchedulerState): List<TaskPanel> {
+        val now = clock.nowMillis()
+        return (state.panels.asSequence().filter(TimelineLevels::participates) + state.hiddenPanels.asSequence().filter { !it.record }.map { it.panel })
+            .filter { it.endEpochMillis > now }.toList()
+    }
+
+    private fun saysOtherwise(state: SchedulerState, next: SchedulerState, blocks: List<TaskPanel>): Boolean {
+        val tasks = blocks.mapNotNullTo(LinkedHashSet()) { it.taskId }
+        return RulesOnEdits.constraintsOn(state, tasks) != RulesOnEdits.constraintsOn(next, tasks)
+    }
+
+    /**
+     * [next], a step along the history from [state], with the user's blocks settled again where the step changed them, and from
+     * the chip on where it changed what the constraints say of them: *"The line is computed from all the user's edits"*. A unit
+     * gives back what it changed itself ([PanelDelta]); how that stands with the edits made since, in other windows or on other
+     * devices, and with the work done, is read here as for an edit: nothing changed since, it all stood together, and is given back
+     * as it was. Outside the history. A step back is never refused: too slow for the rules, it is left as it is.
+     */
+    private fun settledAfterStep(state: SchedulerState, next: SchedulerState): SchedulerState {
+        val sameBlocks = next.panels === state.panels && next.hiddenPanels === state.hiddenPanels
+        val sameParts = sameConstrainedParts(state, next)
+        if (sameBlocks && sameParts || EditsStillMade.walkedBetween(state, next)?.let { EditsStillMade.asLeft(state, it, forward = it.undone) } == true) return next
+        fun spanOf(p: TaskPanel) = TaskTimeRange(p.startEpochMillis, p.endEpochMillis)
+        val windows = ArrayList<TaskTimeRange>()
+        if (!sameParts) blocksAhead(next).let { blocks -> if (blocks.isNotEmpty() && saysOtherwise(state, next, blocks)) blocks.mapTo(windows, ::spanOf) }
+        if (!sameBlocks) {
+            fun blocksOf(s: SchedulerState) =
+                (s.panels.asSequence().filter(TimelineLevels::participates) + s.hiddenPanels.asSequence().filter { !it.record }.map { it.panel }).associateBy { it.id }
+            val was = blocksOf(state)
+            val now = blocksOf(next)
+            for (id in was.keys + now.keys) if (was[id] != now[id]) listOfNotNull(was[id], now[id]).mapTo(windows, ::spanOf)
+        }
+        val works = ArrayList<TaskTimeRange>()
+        if (next.tasks !== state.tasks) {
+            for ((id, task) in next.tasks) {
+                val before = state.tasks[id]?.record.orEmpty()
+                if (task.record !== before && task.record != before) works += SchedulerDomain.subtractRegions(task.record, before)
+            }
+        }
+        if (windows.isEmpty() && works.isEmpty()) return next
+        return try {
+            val rules = rulesOnEdits(next)
+            val (blocks, panels) = if (windows.isEmpty()) next to next.panels else settledBlocks(next, next.panels, next.hiddenPanels, windows, rules)
+            val (settled, shown) =
+                if (rules == null) WorkUnderBlocks.settled(blocks, panels, windows + works, frozenScreenBreaks()?.breaks.orEmpty()) to panels
+                else throughTheRules(state, blocks, panels)
+            if (shown == next.panels && settled.hiddenPanels == next.hiddenPanels && settled.tasks === next.tasks) next else settled.copy(panels = shown)
+        } catch (e: org.example.project.scheduler.ruleline.TimedTooSlow) {
+            org.example.project.scheduler.platform.Diagnostics.log("user rules: ${e.message}: the blocks are left as the step back gives them")
+            next
+        }
+    }
+
+    /**
+     * [next]'s histories with [more] in the unit the change from [state] to it made, so one Ctrl+Z walks both; unchanged where
+     * it made none.
+     */
+    private fun withInUnitOf(state: SchedulerState, next: SchedulerState, more: Delta): SchedulerHistories {
+        val me = deviceId()
+        val before = state.histories.all().toMap()
+        for ((category, history) in next.histories.all()) {
+            val index = history.units.indexOfLast { it.ownedBy(me) }
+            val unit = history.units.getOrNull(index) ?: continue
+            if (before[category]?.units.orEmpty().any { it === unit }) continue
+            val units = history.units.toMutableList()
+            units[index] = unit.copy(delta = CompositeDelta(listOf(unit.delta, more), unit.delta.label))
+            return next.histories.withCategory(category, historyOf(units, me))
+        }
+        return next.histories
     }
 
     /**
@@ -236,8 +374,11 @@ object SchedulerReducer {
         fun usersEdits(s: SchedulerState) = s.panels.filter(SchedulerDomain::isUsersEdit)
         if (usersEdits(next) == usersEdits(state)) return null
         if (SchedulerDomain.userRulesComputeInTime(next, clock.nowMillis(), within = editRulesBudget)) return null
-        return org.example.project.scheduler.domain.EditRefusal.refused(state, next, "Refused: the rules take too long", EDIT_TOO_SLOW_MESSAGE)
+        return tooSlow(state, next)
     }
+
+    private fun tooSlow(state: SchedulerState, next: SchedulerState): SchedulerState =
+        org.example.project.scheduler.domain.EditRefusal.refused(state, next, "Refused: the rules take too long", EDIT_TOO_SLOW_MESSAGE)
 
     /** R96: the time an edit's result may take ([SchedulerDomain.EDIT_RULES_BUDGET]); a seam for the tests. */
     var editRulesBudget: kotlin.time.Duration = SchedulerDomain.EDIT_RULES_BUDGET
@@ -302,6 +443,7 @@ object SchedulerReducer {
             is SchedulerIntent.DragSelectCells -> reduceDragSelect(state, intent)
             is SchedulerIntent.MoveSelectedCells -> reduceMoveSelected(state, intent)
             SchedulerIntent.EmptySelectedCells -> reduceEmptySelected(state)
+            is SchedulerIntent.EmptyCells -> reduceEmptySelected(state, cells = intent.cells)
             is SchedulerIntent.WipeTasks -> reduceWipeTasks(state, intent.taskIds)
             is SchedulerIntent.ExitEdit -> reduceExitEdit(state, intent.navigation)
             is SchedulerIntent.ToggleExpand -> reduceToggleExpand(state, intent.cellId)
@@ -821,8 +963,12 @@ object SchedulerReducer {
                     },
                 )
             is SchedulerIntent.WalkSearchText -> walkSearchText(state, intent.key, intent.back, intent.shown)
-            is SchedulerIntent.InDefaultSubtree -> reduceInDefaultSubtree(state, intent.inner)
-            is SchedulerIntent.InSearchSubtree -> reduceInSearchSubtree(state, intent.inner, intent.listId, intent.readOnly, intent.window)
+            is SchedulerIntent.InDefaultSubtree -> reduceInDefaultSubtree(state, intent.inner, intent.section)
+            is SchedulerIntent.InSearchSubtree ->
+                reduceInSearchSubtree(state, intent.inner, intent.listId, intent.readOnly, intent.window, intent.section)
+            is SchedulerIntent.EndSearchSelection ->
+                if (intent.section !in state.searchSelections) state
+                else state.copy(searchSelections = state.searchSelections - intent.section)
             is SchedulerIntent.SetDefaultLevel ->
                 if (intent.level < 2) state
                 else org.example.project.scheduler.domain.DefaultLevels.withLevel(state.defaultLevels, intent.kind, intent.level, intent.row).let { rows ->
@@ -868,21 +1014,28 @@ object SchedulerReducer {
                 }
             is SchedulerIntent.MaterializePastSleep -> materializePastSleep(state, intent.ranges)
             is SchedulerIntent.RemoveWorkWhereNoDeviceUnlocked ->
-                commitRecordChanges(state, stripRecords(state, intent.ranges, affects = { it.onScreen }))
+                stripRecords(state, intent.ranges, affects = { it.onScreen && !doneWithoutScreen(state, it.id) }).let { stripped ->
+                    if (stripped === state) state
+                    // (what the user's rules put there because of that work goes with it)
+                    else throughTheRules(state, stripped, stripped.panels).let { (s, panels) ->
+                        commitRecordChanges(state, if (panels === s.panels) s else s.copy(panels = panels))
+                    }
+                }
             is SchedulerIntent.AddTaskPanel -> reduceAddTaskPanel(state, intent)
             is SchedulerIntent.AddCalendarElements -> reduceAddCalendarElements(state, intent.drafts)
             is SchedulerIntent.AddRestrictivePeriod -> reduceAddRestrictivePeriod(state, intent)
             is SchedulerIntent.UpdateTaskPanel -> reduceUpdateTaskPanel(state, intent)
             is SchedulerIntent.PinRecordAsPanel -> reducePinRecord(state, intent)
-            is SchedulerIntent.RemoveTaskPanel -> reduceRemoveTaskPanel(state, intent.id)
+            is SchedulerIntent.RemoveTaskPanel -> reduceRemoveBlocks(state, setOf(intent.id), emptyList(), label = "Remove panel")
             is SchedulerIntent.SetPanelWeights -> reduceSetPanelWeights(state, intent)
             is SchedulerIntent.SetPanelPresence -> reduceSetPanelPresence(state, intent)
             is SchedulerIntent.SetPanelsCategory -> reduceSetPanelsCategory(state, intent)
-            is SchedulerIntent.RemoveTaskPanels -> reduceRemoveTaskPanels(state, intent.ids)
+            is SchedulerIntent.RemoveTaskPanels -> reduceRemoveBlocks(state, intent.ids.toSet(), intent.others, label = "Remove block")
             is SchedulerIntent.ReplaceTaskPanels -> reduceReplaceTaskPanels(state, intent)
             is SchedulerIntent.DragBlock -> reduceDragBlock(state, intent)
             is SchedulerIntent.RecordDrag -> reduceRecordDrag(state, intent)
-            is SchedulerIntent.RemoveRecordPeriod -> reduceRemoveRecordPeriod(state, intent)
+            is SchedulerIntent.RemoveRecordPeriod ->
+                reduceRemoveBlocks(state, emptySet(), listOf(SchedulerIntent.LineInterval(intent.taskId, "", intent.startEpochMillis, intent.endEpochMillis)), label = "Remove work")
             is SchedulerIntent.RemovePastTasks -> reduceRemovePastTasks(state, intent.nowMillis)
             is SchedulerIntent.FocusWindow -> reduceFocusWindow(state, intent.window, intent.instance)
             is SchedulerIntent.MadeIn -> reduceMadeIn(state, intent)
@@ -1000,7 +1153,7 @@ object SchedulerReducer {
             is SchedulerIntent.RecordSupabaseUsage -> reduceRecordSupabaseUsage(state, intent)
             is SchedulerIntent.MergePeerHistory -> reduceMergePeerHistory(state, intent)
             is SchedulerIntent.AddDeviceData ->
-                org.example.project.scheduler.sync.DeviceData.into(state, intent.guestPayload, intent.guestId, intent.fresh)
+                org.example.project.scheduler.sync.DeviceData.into(state, intent.guestPayload, intent.guestId, intent.fresh, clock.nowMillis())
             // An Edit Mode session's keystrokes are the one history open while it is: every change walk is its walk then.
             SchedulerIntent.Undo ->
                 if (state.editSession != null) undoIn(state, Pin.Edit) else undoIn(state, Pin.changesOf(state))
@@ -2063,7 +2216,8 @@ object SchedulerReducer {
         inner: SchedulerIntent,
         listId: CellListId,
         readOnly: Boolean,
-        window: String = "",
+        window: String,
+        section: String,
     ): SchedulerState {
         if (inner is SchedulerIntent.InSearchSubtree) return state
         if (
@@ -2077,7 +2231,7 @@ object SchedulerReducer {
         }
         if (readOnly && (inner is SchedulerIntent.BeginEdit || inner is SchedulerIntent.AddSubTask)) return state
         if (state.lists[listId] == null) return state
-        val projected = state.projectSearchSubtree(listId, window)
+        val projected = state.projectSearchSubtree(listId, window, section)
         val reduced = reduceIntent(projected, inner)
         if (reduced === projected) return state
         val before = state.captureTree()
@@ -2086,13 +2240,9 @@ object SchedulerReducer {
             // not the live tree: a projection is a tree of its own (the root's list has its link to the root cell cut,
             // [projectSearchSubtree]), and against the live one every gesture there read as a change (anomaly 2026-11-19).
             if (reduced.captureTree() != projected.captureTree()) return state
-            val looked = state.withSearchViewStateFrom(reduced, window)
-            return withViewSelectionUnit(looked, HistoryWindow.Search, state.searchSelection, looked.searchSelection)
+            return withViewSelectionUnit(state.withSearchViewStateFrom(reduced, window, section), HistoryWindow.Search, section, state)
         }
-        val folded =
-            state.withSearchSubtreeCapturedFrom(reduced, window).let {
-                withViewSelectionUnit(it, HistoryWindow.Search, state.searchSelection, it.searchSelection)
-            }
+        val folded = withViewSelectionUnit(state.withSearchSubtreeCapturedFrom(reduced, window, section), HistoryWindow.Search, section, state)
         val after = folded.captureTree()
         // A gesture that only moved the window's own caret, selection or expansion changes no tree and records
         // no unit — the tree's own rule for a selection-only change.
@@ -2127,7 +2277,7 @@ object SchedulerReducer {
      * unit is waiting. Forwarding one would replay a template unit against a projection and lose the live
      * pointer. The window dispatches them unwrapped.
      */
-    private fun reduceInDefaultSubtree(state: SchedulerState, inner: SchedulerIntent): SchedulerState {
+    private fun reduceInDefaultSubtree(state: SchedulerState, inner: SchedulerIntent, section: String): SchedulerState {
         if (inner is SchedulerIntent.InDefaultSubtree) return state
         if (
             inner is SchedulerIntent.Undo || inner is SchedulerIntent.Redo ||
@@ -2143,13 +2293,10 @@ object SchedulerReducer {
         // edit to the account's tree ([withDefaultSubtreeCapturedFrom]). The unit has to carry both halves or
         // Ctrl+Z would put one of them back and leave the other.
         val liveBefore = state.captureTree()
-        val projected = state.projectDefaultSubtree()
+        val projected = state.projectDefaultSubtree(section)
         val reduced = reduceIntent(projected, inner)
         if (reduced === projected) return state
-        val folded =
-            state.withDefaultSubtreeCapturedFrom(reduced).let {
-                withViewSelectionUnit(it, HistoryWindow.DefaultSubtree, state.defaultSubtreeSelection, it.defaultSubtreeSelection)
-            }
+        val folded = withViewSelectionUnit(state.withDefaultSubtreeCapturedFrom(reduced, section), HistoryWindow.DefaultSubtree, section, state)
         val liveAfter = folded.captureTree()
         // A gesture that only moved the window's own caret/selection changes neither tree and records no unit
         // — the same rule the tree follows for a selection-only change.
@@ -2620,10 +2767,11 @@ object SchedulerReducer {
         return commitDelta(moved, TreeMutationDelta(before = before, after = after, label = "Move cells"))
     }
 
-    private fun reduceEmptySelected(state: SchedulerState, label: String = "Clear cells"): SchedulerState {
+    /** The selected cells — or [cells], whatever is selected ([SchedulerIntent.EmptyCells]) — taken out of their lists. */
+    private fun reduceEmptySelected(state: SchedulerState, label: String = "Clear cells", cells: Set<CellId>? = null): SchedulerState {
         if (state.editSession != null) return state
         val targets =
-            SchedulerDomain.activeSelectionCells(state.selection)
+            (cells ?: SchedulerDomain.activeSelectionCells(state.selection))
                 .filter { SchedulerDomain.isSelectableCell(state, it) }
         if (targets.isEmpty()) return state
         val before = state.captureTree()
@@ -2707,9 +2855,9 @@ object SchedulerReducer {
     /**
      * PRD §7 window navigation. Focus moves and **nothing else does**: the tree's selection and its Edit
      * Mode belong to the tree, not to whichever window the pointer went to next, so reaching for the
-     * calendar and coming back leaves the rename in progress exactly where it was. (A press on another task
-     * CELL is the one thing that moves the selection — [reduceClick] — and Escape is the one thing that
-     * leaves Edit Mode without committing to a neighbour.)
+     * calendar and coming back leaves the rename in progress exactly where it was. (What ends a selection is a
+     * click in its own section — docs/general/window_row.md § *Row selection*, `ui/SectionSelection.kt` — and Escape is the one
+     * thing that leaves Edit Mode without committing to a neighbour.)
      *
      * The navigation is recorded as a WindowNav History Unit (shown in the History Manager but, for now,
      * not walked by any undo/redo command). A no-op when focus does not actually change.
@@ -2757,16 +2905,14 @@ object SchedulerReducer {
     }
 
     /**
-     * PRD §5: the selection unit of a window drawn as a tree ([ViewSelectionDelta]) — committed beside whatever
-     * the gesture did to the tree, when the window's selection moved.
+     * PRD §5: the selection unit of a tree drawn in a section of a Search window ([ViewSelectionDelta]) — committed beside
+     * whatever the gesture did to the tree, when the cells selected in [section] are not those of [was], before it.
      */
-    private fun withViewSelectionUnit(
-        folded: SchedulerState,
-        window: HistoryWindow,
-        before: SchedulerSelection,
-        after: SchedulerSelection,
-    ): SchedulerState =
-        if (before == after) folded else commitDelta(folded, ViewSelectionDelta(window, before, after), HistoryCategory.Selection)
+    private fun withViewSelectionUnit(folded: SchedulerState, window: HistoryWindow, section: String, was: SchedulerState): SchedulerState {
+        val before = was.searchSelections[section]
+        val after = folded.searchSelections[section]
+        return if (before == after) folded else commitDelta(folded, ViewSelectionDelta.of(window, section, before, after), HistoryCategory.Selection)
+    }
 
     private fun reduceExitEdit(
         state: SchedulerState,
@@ -2878,7 +3024,8 @@ object SchedulerReducer {
         val merged = SchedulerDomain.mergeSameTaskPanels(after)
         // `docs/scheduler_input_requirements.md`: the timeline is the overlap of the tm_levels — settled here for
         // every calendar edit, so a block removed or moved away gives back what it stood over.
-        val (settled, normalized) = settleLevels(state.copy(panels = before, hiddenPanels = hidBefore), state, merged, positionedId = null)
+        val (levelled, shown) = settleLevels(state.copy(panels = before, hiddenPanels = hidBefore), state, merged)
+        val (settled, normalized) = throughTheRules(start.copy(panels = before), levelled, shown)
         val hidAfter = TimelineLevels.purged(settled.hiddenPanels, clock.nowMillis())
         // The work the levels hid under a period, or gave back: in the unit too, so one Ctrl+Z walks all of it.
         val moved = settled.tasks.keys.filter { id -> start.tasks[id]?.let { it.record != settled.tasks.getValue(id).record } == true }
@@ -2891,7 +3038,7 @@ object SchedulerReducer {
                 (levelRecords.removed.keys + records.removed.keys).associateWith { levelRecords.removed[it].orEmpty() + records.removed[it].orEmpty() },
             )
         val from =
-            if (before === state.panels && hidBefore == state.hiddenPanels && settled === state) state
+            if (before === state.panels && hidBefore == state.hiddenPanels && settled === state && moved.isEmpty()) state
             else settled.copy(
                 panels = before,
                 hiddenPanels = hidBefore,
@@ -2906,37 +3053,26 @@ object SchedulerReducer {
 
     /**
      * The tm_levels ([TimelineLevels]), for one calendar edit: [panels] — what the edit makes of [origin]'s — once the
-     * levels are applied from top to bottom over the stretches the edit touched ([TimelineLevels.settle]). The block
-     * the hand positioned ([positionedId]) is first put above every block there is if it has just been PLACED
-     * ([TimelineLevels.placed]), and raised there again when it is moved, resized or set to share ([TimelineLevels.raised]). The answer's state carries the hidden levels and the ids
-     * it allocated; its panels are still the caller's to commit.
+     * levels are applied from top to bottom over the stretches the edit touched ([TimelineLevels.settle]). What the hand
+     * [positioned] — a block, or the panels one is drawn as — is first the newest edit there is ([TimelineLevels.stated]).
+     * The answer's state carries the hidden levels and the ids it allocated; its panels are still the caller's to commit.
      */
     private fun settleLevels(
         origin: SchedulerState,
         working: SchedulerState,
         edited: List<TaskPanel>,
-        positionedId: String?,
+        positioned: Collection<String> = emptyList(),
     ): Pair<SchedulerState, List<TaskPanel>> {
         if (edited === origin.panels && working.hiddenPanels === origin.hiddenPanels) return working to edited
         val was = origin.panels.associateBy { it.id }
-        // a block is given the top level when it is PLACED ([TimelineLevels.placed]) and again whenever it is
-        // positioned ([TimelineLevels.raised]); moved, it moves as the one element it is, every piece the levels cut it
-        // into with it ([TimelineLevels.carried]).
-        val before = positionedId?.let { was[it] }?.takeIf(TimelineLevels::participates)
-        val after = positionedId?.let { id -> edited.firstOrNull { it.id == id } }
+        @Suppress("NAME_SHADOWING")
+        var working = working
         val stack =
-            when {
-                positionedId == null || after == null -> TimelineLevels.Settled(edited, working.hiddenPanels)
-                before == null -> TimelineLevels.Settled(TimelineLevels.placed(edited, working.hiddenPanels, positionedId), working.hiddenPanels)
-                else ->
-                    // `docs/scheduler/scheduler_requirements.md`: *"Where edits contradict each other … the newer one
-                    // wins"*: a block moved, resized or set to share is the newest edit, so it is raised above every block.
-                    TimelineLevels.carried(edited, working.hiddenPanels, before, after).let { c ->
-                        val positioned =
-                            before.startEpochMillis != after.startEpochMillis || before.endEpochMillis != after.endEpochMillis ||
-                                before.tmShare != after.tmShare
-                        if (positioned) TimelineLevels.raised(c.panels, c.hidden, before.tmBlockId) else c
-                    }
+            if (positioned.isEmpty()) TimelineLevels.Settled(edited, working.hiddenPanels)
+            else TimelineLevels.stated(edited, working.hiddenPanels, was, positioned, editDate(origin)) {
+                val (id, next) = working.allocatePanelId()
+                working = next
+                id
             }
         val panels = stack.panels
         val now = panels.associateBy { it.id }
@@ -2945,9 +3081,10 @@ object SchedulerReducer {
             if (!TimelineLevels.participates(p)) continue
             val old = was[p.id]
             if (old != null && old.startEpochMillis == p.startEpochMillis && old.endEpochMillis == p.endEpochMillis &&
-                old.taskId == p.taskId && old.restrictiveKind == p.restrictiveKind && old.tmLevel == p.tmLevel &&
-                old.tmShare == p.tmShare &&
-                TimelineLevels.participates(old)
+                old.taskId == p.taskId && old.restrictiveKind == p.restrictiveKind && old.tmLevel == p.tmLevel && old.statedAtMillis == p.statedAtMillis &&
+                old.saidAtMillis == p.saidAtMillis &&
+                old.tmShare == p.tmShare && old.presence == p.presence && old.layoutWeight == p.layoutWeight &&
+                SchedulerDomain.isPinnedByUser(old) == SchedulerDomain.isPinnedByUser(p) && TimelineLevels.participates(old)
             ) continue
             windows += TaskTimeRange(p.startEpochMillis, p.endEpochMillis)
             if (old != null) windows += TaskTimeRange(old.startEpochMillis, old.endEpochMillis)
@@ -2955,148 +3092,87 @@ object SchedulerReducer {
         for (old in origin.panels) {
             if (old.id !in now && TimelineLevels.participates(old)) windows += TaskTimeRange(old.startEpochMillis, old.endEpochMillis)
         }
-        // The hidden pieces a move carried: where they were and where they are now.
-        if (stack.hidden !== working.hiddenPanels) {
-            val hidBefore = working.hiddenPanels.associateBy { it.id }
+        // The hidden pieces a move carried — where they were and where they are now — or given another percentage.
+        if (stack.hidden !== working.hiddenPanels || positioned.isNotEmpty() && working.hiddenPanels !== origin.hiddenPanels) {
+            val hidBefore = origin.hiddenPanels.associateBy { it.id }
             for (h in stack.hidden) {
                 val old = hidBefore[h.id]
-                if (old == h) continue
+                if (old == h || h.record) continue
                 windows += TaskTimeRange(h.panel.startEpochMillis, h.panel.endEpochMillis)
                 if (old != null) windows += TaskTimeRange(old.panel.startEpochMillis, old.panel.endEpochMillis)
             }
         }
         if (windows.isEmpty()) return working to panels
+        val rules = rulesOnEdits(working.copy(panels = panels, hiddenPanels = stack.hidden))
+        val (blocks, settled) = settledBlocks(working, panels, stack.hidden, windows, rules)
+        // (with rules of the user's, once they are read on what the edit leaves: [throughTheRules])
+        if (rules != null) return blocks to settled
+        return WorkUnderBlocks.settled(blocks, settled, windows, frozenScreenBreaks()?.breaks.orEmpty()) to settled
+    }
+
+    /** [panels] and [hidden] over [windows] once the levels are applied ([TimelineLevels.settle]): [working] with what they hide, and what shows. */
+    private fun settledBlocks(
+        working: SchedulerState, panels: List<TaskPanel>, hidden: List<HiddenPanel>, windows: List<TaskTimeRange>, rules: RulesOnEdits?,
+    ): Pair<SchedulerState, List<TaskPanel>> {
         var allocating = working
         val settled =
-            TimelineLevels.settle(panels, stack.hidden, working.tasks, working.periodKindConfig, windows, allocate = {
+            TimelineLevels.settle(panels, hidden, TreeConstraints.tasksInPeriods(working), working.periodKindConfig, windows, rules = rules, allocate = {
                 val (id, next) = allocating.allocatePanelId()
                 allocating = next
                 id
             })
-        val blocks =
-            if (settled.panels === edited && settled.hidden === working.hiddenPanels) working
-            else allocating.copy(hiddenPanels = settled.hidden)
-        return settleRecords(blocks, settled.panels, windows, frozenScreenBreaks()?.breaks.orEmpty()) to settled.panels
+        return (if (settled.hidden === working.hiddenPanels && allocating === working) working else allocating.copy(hiddenPanels = settled.hidden)) to settled.panels
     }
 
+    /** What the rules the user wrote say of [state]'s calendar ([RulesOnEdits]); null where they say nothing of the line. */
+    private fun rulesOnEdits(state: SchedulerState): RulesOnEdits? =
+        RulesOnEdits.of(state, clock.nowMillis(), frozenScreenBreaks(), within = editRulesBudget)
+
     /**
-     * *"The schedule at t < now line never changes"*, with
-     * `docs/scheduler_input_requirements.md` § tm_levels: **the work banked under a period the user laid over the
-     * past is HIDDEN, never stripped.** A record is a claim that the task ran there and the period is the statement
-     * that it could not have ([periodRefuses], the override rule's one question) — so while the period stands the
-     * work is on the level under it ([HiddenPanel.record]) and out of the task's record, and it is back in the record,
-     * as it was, wherever the period no longer stands. Over [windows], the stretches a calendar edit touched.
+     * **What an edit leads to behind the chip through the rules the user wrote** ([RulesOnEdits]): [working]'s work and
+     * [panels] — the calendar once the edit's blocks have settled — with, where [origin]'s line was not theirs,
      *
-     * The periods are read as the line left them ([SchedulerDomain.afterCrossings]): what a mode-1 line crossed of a
-     * period is not the period's any more, so work banked there is not under it.
+     * - the work those blocks keep out by the rules hidden, as the work under a block is ([WorkUnderBlocks.settled]), and given back
+     *   where they no longer do;
+     * - what the rules put there because of what is there now, without what they put because of what was: a change is there as
+     *   long as its reason is.
      *
-     * The banked screen breaks [banked] stand over work the same way (2026-12-04, `docs/scheduler/`): one the user
-     * dragged over recorded work hides what it refuses ([SchedulerDomain.breakRefusedRanges]), and dragged away again
-     * gives it back. Until then that work was deleted, and the place a break left was filled from its edges.
+     * What was lived against the rules, or under others, stays: only what the edit changes is looked at. Ahead of the chip the
+     * plan does all this. The very same where the account has no such rules.
      */
-    private fun settleRecords(
-        state: SchedulerState,
-        panels: List<TaskPanel>,
-        windows: List<TaskTimeRange>,
-        banked: List<org.example.project.scheduler.domain.BankedBreak> = emptyList(),
-    ): SchedulerState {
-        val reach = SchedulerDomain.mergeOccupied(windows)
-        fun inReach(start: Long, end: Long) = reach.any { start < it.endEpochMillis && it.startEpochMillis < end }
-        val periods =
-            SchedulerDomain.afterCrossings(
-                panels.filter { it.isRestrictivePeriod && SchedulerDomain.isUserPlaced(it) && it.endEpochMillis > it.startEpochMillis },
-                state.periodCrossings, state.periodKindConfig,
-            )
-        val works = state.hiddenPanels.filter { it.record && inReach(it.panel.startEpochMillis, it.panel.endEpochMillis) }
-        val laid = periods.filter { inReach(it.startEpochMillis, it.endEpochMillis) }
-        val breaks = banked.filter { it.endMillis > it.startMillis }
-        val breaksInReach = breaks.filter { inReach(it.startMillis, it.endMillis) }
-        if (works.isEmpty() && laid.isEmpty() && breaksInReach.isEmpty()) return state
-        var working = state
-        var tasks = state.tasks
-        fun freshId(): String {
-            val (id, next) = working.allocatePanelId()
-            working = next
-            return id
+    private fun throughTheRules(origin: SchedulerState, working: SchedulerState, panels: List<TaskPanel>): Pair<SchedulerState, List<TaskPanel>> {
+        val then = rulesOnEdits(origin) ?: return working to panels
+        val now = clock.nowMillis()
+        val changed = RulesOnEdits.changedBetween(origin, working.copy(panels = panels), now)
+        if (changed.isEmpty()) return working to panels
+        val banked = frozenScreenBreaks()?.breaks.orEmpty()
+        val windows = changed.filter { it.startEpochMillis - then.reachMillis < now }
+        if (windows.isEmpty()) return WorkUnderBlocks.settled(working, panels, changed, banked) to panels
+        val around = windows.map { TaskTimeRange(it.startEpochMillis - then.reachMillis, it.endEpochMillis + then.reachMillis) }
+        val refusedThen = then.workRefused(windows)
+        val laidThen = then.laidBehind(windows)
+        var state = working
+        var shown = panels
+        for (step in 1..RULES_BEHIND_STEPS) {
+            val there = rulesOnEdits(state.copy(panels = shown)) ?: break
+            val refused = there.workRefused(windows)
+            val fresh =
+                refused.mapValues { (id, spans) ->
+                    val lived = SchedulerDomain.intersectRegions(refusedThen[id].orEmpty(), origin.tasks[id]?.record.orEmpty())
+                    SchedulerDomain.subtractRegions(spans, lived)
+                }
+            val laid = SchedulerDomain.withRuleLaidUnderEdits(state, SchedulerDomain.withRuleLaidBehind(panels, laidThen, there.laidBehind(windows)), around)
+            val known = panels.filterTo(HashSet(), SchedulerDomain::isRuleLaid)
+            val next = WorkUnderBlocks.settled(state, laid, around, banked, refused, fresh, laid.filter { SchedulerDomain.isRuleLaid(it) && it !in known })
+            if (next === state && laid == shown) break
+            state = next
+            shown = laid
         }
-        // Given back: the part of a hidden stretch no period refusing its task stands over any more.
-        var hidden = state.hiddenPanels
-        if (works.isNotEmpty()) {
-            val kept = ArrayList<HiddenPanel>(hidden.size)
-            for (h in hidden) {
-                val task = h.panel.taskId?.let { tasks[it] }
-                if (!h.record || task == null || !inReach(h.panel.startEpochMillis, h.panel.endEpochMillis)) {
-                    kept += h
-                    continue
-                }
-                val span = listOf(TaskTimeRange(h.panel.startEpochMillis, h.panel.endEpochMillis))
-                val covering =
-                    periods.filter { task.resilienceFor(it.restrictiveKind) <= 0.0 }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) } +
-                        breaks.filter { it.startMillis < h.panel.endEpochMillis && h.panel.startEpochMillis < it.endMillis }
-                            .flatMap { SchedulerDomain.breakRefusedRanges(it, task) }
-                val free = SchedulerDomain.subtractRegions(span, covering)
-                if (free.isEmpty()) {
-                    kept += h
-                    continue
-                }
-                var record = task.record
-                for (range in free) {
-                    // Joined back to what it was cut from, and to nothing else.
-                    val touching = record.filter { it.endEpochMillis == range.startEpochMillis || it.startEpochMillis == range.endEpochMillis }
-                    val whole =
-                        TaskTimeRange(
-                            minOf(range.startEpochMillis, touching.minOfOrNull { it.startEpochMillis } ?: range.startEpochMillis),
-                            maxOf(range.endEpochMillis, touching.maxOfOrNull { it.endEpochMillis } ?: range.endEpochMillis),
-                        )
-                    record = (SchedulerDomain.subtractRegions(record, listOf(whole)) + whole).sortedBy { it.startEpochMillis }
-                }
-                tasks = tasks + (task.id to task.copy(record = record))
-                SchedulerDomain.intersectRegions(span, covering).forEachIndexed { i, still ->
-                    kept += HiddenPanel(
-                        h.panel.copy(id = if (i == 0) h.id else freshId(), startEpochMillis = still.startEpochMillis, endEpochMillis = still.endEpochMillis),
-                        record = true,
-                    )
-                }
-            }
-            hidden = kept
-        }
-        // Hidden: the work a period in reach stands over and refuses.
-        for (period in laid) {
-            val over = listOf(TaskTimeRange(period.startEpochMillis, period.endEpochMillis))
-            for ((id, task) in tasks) {
-                if (task.record.none { it.startEpochMillis < period.endEpochMillis && period.startEpochMillis < it.endEpochMillis }) continue
-                if (task.resilienceFor(period.restrictiveKind) > 0.0) continue
-                val cut = SchedulerDomain.intersectRegions(task.record, over)
-                if (cut.isEmpty()) continue
-                tasks = tasks + (id to task.copy(record = SchedulerDomain.subtractRegions(task.record, over)))
-                for (range in cut) {
-                    hidden = hidden +
-                        HiddenPanel(
-                            TaskPanel(id = freshId(), taskId = id, title = task.title, startEpochMillis = range.startEpochMillis, endEpochMillis = range.endEpochMillis),
-                            record = true,
-                        )
-                }
-            }
-        }
-        // Hidden too: the work a banked break in reach stands over and refuses.
-        for (b in breaksInReach) {
-            for ((id, task) in tasks) {
-                if (task.record.none { it.startEpochMillis < b.endMillis && b.startMillis < it.endEpochMillis }) continue
-                val refused = SchedulerDomain.breakRefusedRanges(b, task)
-                val cut = SchedulerDomain.intersectRegions(task.record, refused)
-                if (cut.isEmpty()) continue
-                tasks = tasks + (id to task.copy(record = SchedulerDomain.subtractRegions(task.record, refused)))
-                for (range in cut) {
-                    hidden = hidden +
-                        HiddenPanel(
-                            TaskPanel(id = freshId(), taskId = id, title = task.title, startEpochMillis = range.startEpochMillis, endEpochMillis = range.endEpochMillis),
-                            record = true,
-                        )
-                }
-            }
-        }
-        return if (tasks === state.tasks && hidden === state.hiddenPanels) state else working.copy(tasks = tasks, hiddenPanels = hidden)
+        return state to shown
     }
+
+    /** How many times what the rules put behind the chip and the work it leaves there are read, one after the other ([throughTheRules]). */
+    private const val RULES_BEHIND_STEPS: Int = 4
 
     /**
      * PRD §8 pin switches → the scheduler's single fixed flag ([TaskPanel.pinned]). In this pass only the
@@ -3254,9 +3330,9 @@ object SchedulerReducer {
             val end =
                 if (draft.kind == CalendarElements.Kind.Reminder) draft.startMillis
                 else maxOf(draft.endMillis, draft.startMillis + SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS)
-            // Editing an auto panel makes it user-authored and re-ids it out of the ephemeral `auto/`
-            // namespace — [reduceUpdateTaskPanel]'s rule, asked here for the same reason.
-            val needsFreshId = existing == null || existing.auto
+            // Editing what the script placed makes it user-authored and re-ids it out of the script's own
+            // namespaces — [reduceUpdateTaskPanel]'s rule, asked here for the same reason.
+            val needsFreshId = existing == null || SchedulerDomain.isOfTheScript(existing)
             val (allocatedId, allocated) =
                 if (needsFreshId) working.allocatePanelId() else existing!!.id to working
             working = allocated
@@ -3391,7 +3467,7 @@ object SchedulerReducer {
      * value above zero for anything else.
      */
     private fun periodRefuses(state: SchedulerState, panel: TaskPanel, kind: String): Boolean =
-        SchedulerDomain.periodRefuses(state.tasks, panel.taskId, kind)
+        SchedulerDomain.periodRefuses(TreeConstraints.tasksInPeriods(state), panel.taskId, kind)
 
     /**
      * PRD §8: true for a real (auto or user-authored) TASK panel of either screen kind — what an inactivity
@@ -3431,33 +3507,19 @@ object SchedulerReducer {
      */
     private fun resolveScreenOverrides(
         state: SchedulerState,
-        rawPanels: List<TaskPanel>,
+        panels: List<TaskPanel>,
         changedId: String,
-        /**
-         * Whether [changedId] may be a block placed by this edit, given its level then ([settleLevels]); false where it
-         * stands for blocks that were already on the timeline ([reduceReplaceTaskPanels]) and keeps their level.
-         */
-        placed: Boolean = true,
     ): Pair<SchedulerState, List<TaskPanel>> {
         // (Two overlapping periods of one kind used to be fused here; the lower one is now hidden under the higher by
         // the levels, so it is whole again when the other leaves — [TimelineLevels].)
-        val stated = rawPanels.firstOrNull { it.id == changedId } ?: return state to rawPanels
-        // (when it was stated, on the panel: synced, so every device dates the crossings alike — [TaskPanel.statedAtMillis])
-        val panels =
-            if (SchedulerDomain.retractsAtScreen(stated, state.periodKindConfig)) {
-                val at = clock.nowMillis()
-                rawPanels.map { if (it.id == changedId) it.copy(statedAtMillis = at) else it }
-            } else {
-                rawPanels
-            }
-        val changed = panels.first { it.id == changedId }
+        val changed = panels.firstOrNull { it.id == changedId } ?: return state to panels
         // The user has just STATED this period (drawn, moved or resized it): what a mode-1 line crossed of it before
         // is about a period that is no longer this one, and only what the line crosses from now on is taken from it
         // ([PeriodCrossing.sinceMillis]) — so a period stated over the past, rewriting history, stands whole.
         @Suppress("NAME_SHADOWING")
         val state =
             if (SchedulerDomain.retractsAtScreen(changed, state.periodKindConfig)) {
-                state.copy(periodCrossings = state.periodCrossings + (changedId to PeriodCrossing(sinceMillis = changed.statedAtMillis ?: clock.nowMillis())))
+                state.copy(periodCrossings = state.periodCrossings + (changedId to PeriodCrossing(sinceMillis = clock.nowMillis())))
             } else {
                 state
             }
@@ -3500,7 +3562,7 @@ object SchedulerReducer {
                     out += p.copy(id = id, startEpochMillis = piece.startEpochMillis, endEpochMillis = piece.endEpochMillis)
                 }
         }
-        return settleLevels(state, working, out, positionedId = changedId.takeIf { placed })
+        return settleLevels(state, working, out, positioned = listOf(changedId))
     }
 
     /**
@@ -3527,7 +3589,7 @@ object SchedulerReducer {
                 allocated.panels.filterNot { it.id == occurrenceId }.map {
                     if (it.id == baseId) it.copy(repeat = rule.copy(skipped = rule.skipped + k)) else it
                 } + own,
-                allocated.hiddenPanels, ownId,
+                allocated.hiddenPanels, ownId, editDate(state),
             )
         return allocated.copy(panels = taken) to ownId
     }
@@ -3572,40 +3634,18 @@ object SchedulerReducer {
         val index = panels.indexOfFirst { it.id == intent.id }
         if (index < 0) return state
         val end = maxOf(intent.endEpochMillis, intent.startEpochMillis + SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS)
-        // Editing an auto panel makes it user-authored; re-id it out of the ephemeral `auto/` namespace
-        // so the next reschedule's regenerated auto panels can't collide with the kept (pinned) one.
+        // Editing what the script placed makes it user-authored; re-id it out of the script's own namespaces
+        // (`auto/`, [SchedulerDomain.isRuleLaid]) so what the next plan lays can't collide with the kept (pinned) one.
         val existing = panels[index]
         // Moved back to where its pattern has it, an occurrence is the pattern's again (§ *Manual editing*).
         rejoinedPattern(state, existing, intent, end, gestureOrigin)?.let { return it }
         val (panelId, allocated) =
-            if (existing.auto) state.allocatePanelId() else intent.id to state
-        // PRD §8 Overlap Mode: an armed drag keeps the raw overlapping bounds and re-seeds this panel's
-        // width to 1/n; otherwise its existing width (and the clamped bounds of a resize) carry over.
-        val weight =
-            if (intent.allowOverlap) {
-                SchedulerDomain.seedOverlapWeight(panels.filter { it.id != intent.id }, intent.startEpochMillis, end)
-            } else {
-                existing.layoutWeight
-            }
+            if (SchedulerDomain.isOfTheScript(existing)) state.allocatePanelId() else intent.id to state
         val updated =
-            existing.copy(
-                id = panelId,
-                taskId = intent.taskId,
-                title = intent.title,
-                startEpochMillis = intent.startEpochMillis,
-                endEpochMillis = end,
-                pinned = derivePinned(intent.pins, existing),
-                pins = intent.pins,
-                // `calendar_requirements.md`: a period's existence pin switched off is the generated script's to remove.
-                periodUnpinned = existing.isRestrictivePeriod && !intent.pins.existence,
-                auto = false,
-                // Placed by hand, it holds nowhere "only at the line" any more ([TaskPanel.heldAtLine] is a fill's).
-                heldAtLine = emptyList(),
-                layoutWeight = weight,
-                // Shift held (Overlap Mode): it shares the width with the task panels it is put on, hiding none.
-                tmShare = intent.allowOverlap && !existing.isRestrictivePeriod,
-                // Edited by hand, a period the hole rule laid is the user's from here on.
-                tmFill = false,
+            heldByHand(
+                existing, panelId, intent.taskId, intent.title, TaskTimeRange(intent.startEpochMillis, end), intent.pins, intent.allowOverlap,
+                panels.filter { it.id != intent.id },
+            ).copy(
                 repeat =
                     if (intent.repeatEveryDays == null || intent.repeatEveryDays == existing.repeat?.everyDays) existing.repeat
                     // Another cadence numbers the occurrences anew, so the old exceptions name nothing any more.
@@ -3651,6 +3691,35 @@ object SchedulerReducer {
         }
     }
 
+    /**
+     * [existing] where and as a hand left it — on [span], [taskId]'s, sharing the width or not — as the panel [id] of the
+     * user's: what a block's edit makes of the panel, or of each of the panels, it is drawn as ([reduceUpdateTaskPanel],
+     * [reduceReplaceTaskPanels]). [others]: the panels it may share the width with.
+     */
+    private fun heldByHand(
+        existing: TaskPanel, id: String, taskId: TaskId?, title: String, span: TaskTimeRange, pins: PanelPins, allowOverlap: Boolean, others: List<TaskPanel>,
+    ): TaskPanel =
+        existing.copy(
+            id = id,
+            taskId = taskId,
+            title = title,
+            startEpochMillis = span.startEpochMillis,
+            endEpochMillis = span.endEpochMillis,
+            pinned = derivePinned(pins, existing),
+            pins = pins,
+            // `calendar_requirements.md`: a period's existence pin switched off is the generated script's to remove.
+            periodUnpinned = existing.isRestrictivePeriod && !pins.existence,
+            auto = false,
+            // Placed by hand, it holds nowhere "only at the line" any more ([TaskPanel.heldAtLine] is a fill's).
+            heldAtLine = emptyList(),
+            // PRD §8 Overlap Mode: an armed drag re-seeds this panel's width to 1/n; otherwise its width carries over.
+            layoutWeight = if (allowOverlap) SchedulerDomain.seedOverlapWeight(others, span.startEpochMillis, span.endEpochMillis) else existing.layoutWeight,
+            // Shift held (Overlap Mode): it shares the width with the task panels it is put on, hiding none.
+            tmShare = allowOverlap && !existing.isRestrictivePeriod,
+            // Edited by hand, a period the hole rule laid is the user's from here on.
+            tmFill = false,
+        )
+
     /** PRD §8 (uniform blocks): convert a task-record period into a user panel; drop it from the record. */
     private fun reducePinRecord(
         state: SchedulerState,
@@ -3661,13 +3730,11 @@ object SchedulerReducer {
         val sourceTask = state.tasks[intent.recordTaskId] ?: return state
         val sourceRange = TaskTimeRange(intent.recordStartEpochMillis, intent.recordEndEpochMillis)
         // The record period leaves in the SAME unit the panel arrives in, so one Ctrl+Z puts the block back where it
-        // was. (It used to leave outside the history: undoing the drag removed the panel, and the block was gone.)
-        val records = RecordChanges.of(
-            mapOf(intent.recordTaskId to sourceTask.record),
-            mapOf(intent.recordTaskId to sourceTask.record - sourceRange),
-        )
+        // was. (It used to leave outside the history: undoing the drag removed the panel, and the block was gone.) Before
+        // the block is laid: it is that work, not something over it.
         val end = maxOf(intent.endEpochMillis, intent.startEpochMillis + SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS)
-        val (panelId, allocated) = state.allocatePanelId()
+        val (panelId, allocated) =
+            state.copy(tasks = state.tasks + (intent.recordTaskId to sourceTask.copy(record = sourceTask.record - sourceRange))).allocatePanelId()
         val weight =
             if (intent.allowOverlap) {
                 SchedulerDomain.seedOverlapWeight(allocated.panels, intent.startEpochMillis, end)
@@ -3688,35 +3755,50 @@ object SchedulerReducer {
                 tmShare = intent.allowOverlap,
             )
         // A block placed: above every block there is ([TimelineLevels.placed]).
-        val placed = TimelineLevels.placed(allocated.panels + panel, allocated.hiddenPanels, panelId)
-        return commitPanels(
-            allocated, placed, label = "Pin record", records = records, historyBefore = origin?.panels, levelsBefore = origin,
-        )
+        val placed = TimelineLevels.placed(allocated.panels + panel, allocated.hiddenPanels, panelId, editDate(allocated))
+        return commitPanels(allocated, placed, label = "Pin record", historyBefore = origin?.panels, levelsBefore = origin ?: state)
     }
 
-    /** PRD §8 "Remove": delete a panel (undoable calendar delta). */
-    private fun reduceRemoveTaskPanel(state: SchedulerState, id: String): SchedulerState {
-        val panels = withoutPanels(state.panels, setOf(id))
-        if (panels === state.panels) return state
-        val (minted, periods) = removalPeriods(state, setOf(id))
-        return commitPanels(minted, onTop(panels + periods, periods, state), label = "Remove panel")
+    /**
+     * The blocks [ids] name and the intervals of [others], removed in one unit. `docs/scheduler/calendar_requirements.md`: *"If
+     * the user wants to remove B at [20, 70], under the hood it actually doesn't remove B but places a period x outlined in blue
+     * with 'x -> no B'"* — so a block that is an edit of the user's own stays the edit it is, under x, which is newer
+     * ([TimelineLevels.settle] hides it), and applies again if x goes (`docs/scheduler/scheduler_requirements.md`: *"when that
+     * contradiction disappears, it applies again"*); so does the work done ([WorkUnderBlocks.settled]). What is no edit of
+     * theirs — laid by the plan or a rule, or unpinned — goes, and so does what leaves no x.
+     */
+    private fun reduceRemoveBlocks(state: SchedulerState, ids: Set<String>, others: List<SchedulerIntent.LineInterval>, label: String): SchedulerState {
+        val under =
+            state.panels.filter { it.id in ids && TimelineLevels.participates(it) && SchedulerDomain.isUsersEdit(it) && !it.tmFill && removalOf(state, it) != null }
+                .mapTo(HashSet()) { it.id }
+        val there =
+            others.filter { at ->
+                at.endEpochMillis > at.startEpochMillis &&
+                    (at.taskId == null || state.tasks[at.taskId]?.record.orEmpty().any { it.startEpochMillis < at.endEpochMillis && at.startEpochMillis < it.endEpochMillis })
+            }
+        val panels = withoutPanels(state.panels, ids - under + there.mapNotNull { it.origin.ifBlank { null } })
+        if (under.isEmpty() && there.isEmpty() && panels === state.panels) return state
+        val (minted, periods) = removalPeriods(state, ids, there)
+        return commitPanels(minted, onTop(panels + periods, periods, state), label = label)
+    }
+
+    /** [newest], the blocks an edit placed, each put above every block there is (the tm_levels: the newest edit wins). */
+    private fun onTop(panels: List<TaskPanel>, newest: List<TaskPanel>, state: SchedulerState): List<TaskPanel> {
+        val at = editDate(state)
+        return newest.fold(panels) { acc, x -> TimelineLevels.placed(acc, state.hiddenPanels, x.id, at) }
     }
 
     /**
      * `docs/scheduler/calendar_requirements.md`: *"If the user wants to remove B at [20, 70], under the hood it actually
      * doesn't remove B but places a period x outlined in blue with 'x -> no B'. The generated script can't remove x."*
-     * For each task block [ids] name (a panel, or an occurrence of a repeating one), a period of
-     * [PeriodKinds.noTaskKind] over its span, placed by the user (blue, [SchedulerDomain.isUserPlaced]): the fill lays B
-     * nowhere in it, and any other task where it may. Whoever placed the block — the plan or the user — it is the same
+     * For each task block [ids] name (a panel, or an occurrence of a repeating one) and each task's interval of [others], a
+     * period of [PeriodKinds.noTaskKind] over its span, placed by the user (blue, [SchedulerDomain.isUserPlaced]): the fill
+     * lays B nowhere in it, and any other task where it may. Whoever placed the block — the plan or the user — it is the same
      * edit. For each PERIOD B (2026-12-06: the file names no kind of block), a period of [PeriodKinds.noPeriodKind]: the
      * rules that lay B's kind give way to it. Readings: removing a removal's own period x takes the removal back and
-     * leaves no "no x"; a reminder tag and a record (the past's work, [SchedulerIntent.RemoveRecordPeriod]) leave none.
+     * leaves no "no x"; a reminder tag leaves none.
      */
-    /** [periods], the edit's newest blocks, each put above every block there is (the tm_levels: the newest edit wins). */
-    private fun onTop(panels: List<TaskPanel>, periods: List<TaskPanel>, state: SchedulerState): List<TaskPanel> =
-        periods.fold(panels) { acc, x -> TimelineLevels.placed(acc, state.hiddenPanels, x.id) }
-
-    private fun removalPeriods(state: SchedulerState, ids: Set<String>): Pair<SchedulerState, List<TaskPanel>> {
+    private fun removalPeriods(state: SchedulerState, ids: Set<String>, others: List<SchedulerIntent.LineInterval>): Pair<SchedulerState, List<TaskPanel>> {
         val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
         var s = state
         val out = ArrayList<TaskPanel>()
@@ -3733,6 +3815,13 @@ object SchedulerReducer {
             val (minted, xs) = removalPanels(s, kind, title, listOf(TaskTimeRange(removed.startEpochMillis, removed.endEpochMillis)))
             s = minted
             out += xs
+        }
+        for (at in others) {
+            val removed = TaskPanel(id = "", taskId = at.taskId, title = "", startEpochMillis = at.startEpochMillis, endEpochMillis = at.endEpochMillis, periodKind = at.kind)
+            val (kind, title) = removalOf(state, removed) ?: continue
+            val (minted, xs) = removalPanels(s, kind, title, listOf(TaskTimeRange(at.startEpochMillis, at.endEpochMillis)))
+            s = minted
+            out += xs.map { it.copy(patternOrigin = at.origin) }
         }
         return s to out
     }
@@ -3874,19 +3963,21 @@ object SchedulerReducer {
         if (intent.weights.isEmpty()) return state
         var changed = false
         var working = state
+        val made = ArrayList<TaskPanel>()
         val updated = state.panels.map { panel ->
             val w = intent.weights[panel.id]
             if (w != null && w != panel.layoutWeight) {
                 changed = true
                 // `calendar_requirements.md`: the width is the block's, so an edit of it — the user's from then on.
-                val (panelId, allocated) = if (panel.auto) working.allocatePanelId() else panel.id to working
+                val ofTheScript = SchedulerDomain.isOfTheScript(panel)
+                val (panelId, allocated) = if (ofTheScript) working.allocatePanelId() else panel.id to working
                 working = allocated
-                madeTheUsers(panel).copy(id = panelId, layoutWeight = w)
+                madeTheUsers(panel).copy(id = panelId, layoutWeight = w).also { if (ofTheScript) made += it }
             } else {
                 panel
             }
         }
-        return if (changed) commitPanels(working, updated, label = "Resize widths") else state
+        return if (changed) commitPanels(working, onTop(updated, made, working), label = "Resize widths") else state
     }
 
     /**
@@ -3910,16 +4001,21 @@ object SchedulerReducer {
         fun changes(panel: TaskPanel) = panel.tmBlockId in byBlock && panel.presence != byBlock[panel.tmBlockId]
         if (source.panels.none(::changes)) return state
         var working = source.copy(panels = state.panels)
+        val given = ArrayList<String>()
         val updated = source.panels.map { panel ->
             if (!changes(panel)) return@map panel
-            val (panelId, allocated) = if (panel.auto) working.allocatePanelId() else panel.id to working
+            val (panelId, allocated) = if (SchedulerDomain.isOfTheScript(panel)) working.allocatePanelId() else panel.id to working
             working = allocated
+            if (panel.id in presences) given += panelId
             madeTheUsers(panel).copy(id = panelId, presence = byBlock[panel.tmBlockId])
         }
         val hidden = working.hiddenPanels.map { h ->
             if (h.record || !changes(h.panel)) h else h.copy(panel = h.panel.copy(presence = byBlock[h.panel.tmBlockId]))
         }
-        return commitPanels(working.copy(hiddenPanels = hidden), updated, label = "Set percentage", levelsBefore = state)
+        // The percentage is the newest edit there is ([TaskPanel.saidAtMillis]): what the user's rules say of it goes before what
+        // stood there.
+        val (levelled, shown) = settleLevels(source, working.copy(hiddenPanels = hidden), updated, positioned = given)
+        return commitPanels(levelled, shown, label = "Set percentage", levelsBefore = state)
     }
 
     /**
@@ -3953,6 +4049,7 @@ object SchedulerReducer {
             }
         var working = source.copy(panels = state.panels)
         val panels = source.panels.toMutableList()
+        val made = ArrayList<TaskPanel>()
         for (id in panelIds) {
             val index = panels.indexOfFirst { it.id == id }
             if (index < 0) continue
@@ -3960,13 +4057,15 @@ object SchedulerReducer {
             if (panel.screenBreak || panel.sleep || PanelRepeats.isOccurrence(panel)) continue
             if ((intent.categoryId in panel.categoryIds) == intent.on) continue
             val categories = if (intent.on) panel.categoryIds + intent.categoryId else panel.categoryIds - intent.categoryId
-            // Out of the generated script's `auto/` namespace, as any edit of one of its blocks ([reduceUpdateTaskPanel]).
-            val (panelId, allocated) = if (panel.auto) working.allocatePanelId() else panel.id to working
+            // Out of the generated script's namespaces, as any edit of one of its blocks ([reduceUpdateTaskPanel]).
+            val ofTheScript = SchedulerDomain.isOfTheScript(panel)
+            val (panelId, allocated) = if (ofTheScript) working.allocatePanelId() else panel.id to working
             working = allocated
             panels[index] = madeTheUsers(panel).copy(id = panelId, categoryIds = categories)
+            if (ofTheScript) made += panels[index]
         }
         if (panels == state.panels) return state
-        return commitPanels(working, panels, label = if (intent.on) "Give a category" else "Take a category off")
+        return commitPanels(working, onTop(panels, made, working), label = if (intent.on) "Give a category" else "Take a category off")
     }
 
     /**
@@ -3981,17 +4080,14 @@ object SchedulerReducer {
             else -> panel.copy(auto = false, pins = panel.pins.copy(existence = true), pinned = true, heldAtLine = emptyList())
         }
 
-    /** PRD §8 "Remove" on a merged block: delete all its backing panels in one delta. */
-    private fun reduceRemoveTaskPanels(state: SchedulerState, ids: List<String>): SchedulerState {
-        val panels = withoutPanels(state.panels, ids.toSet())
-        if (panels === state.panels) return state
-        val (minted, periods) = removalPeriods(state, ids.toSet())
-        return commitPanels(minted, onTop(panels + periods, periods, state), label = "Remove block")
-    }
-
     /**
-     * PRD §8 edit/drag/resize commit on a merged block: drop [intent.removeIds] and add one
-     * user-authored panel over the committed bounds, used as-is — as with [reduceAddTaskPanel]. [commitPanels] then re-merges if the result abuts a same-task panel.
+     * PRD §8 edit/drag/resize commit on a merged block: several panels of one task drawn as one.
+     *
+     * Where the plan laid them all, they become one panel of the user's over the committed bounds, used as-is — as with
+     * [reduceAddTaskPanel]. Where the user placed some of them, each is an interval of its own (`calendar_requirements.md`:
+     * *"Any interval of element can be associated with a category"*), with the parts of it newer blocks hide, and is moved as
+     * one held alone would be: all by as much, or the ones at a dragged edge resized and those the block no longer reaches
+     * taken away. An occurrence of a repeating block leaves its pattern first, as it does dragged alone.
      */
     private fun reduceReplaceTaskPanels(
         state: SchedulerState,
@@ -4000,12 +4096,15 @@ object SchedulerReducer {
         origin: SchedulerState? = null,
     ): SchedulerState {
         val end = maxOf(intent.endEpochMillis, intent.startEpochMillis + SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS)
-        val idSet = intent.removeIds.toSet()
+        var source = state
+        val idSet =
+            intent.removeIds.mapTo(HashSet()) { id -> takenOutOfPattern(source, id)?.let { (taken, own) -> source = taken; own } ?: id }
+        val members = source.panels.filter { it.id in idSet }.sortedBy { it.startEpochMillis }
+        if (members.any { !SchedulerDomain.isOfTheScript(it) }) {
+            return reduceMoveDrawnAsOne(source, members, intent, end, origin ?: state)
+        }
         val remaining = state.panels.filterNot { it.id in idSet }
         val (panelId, allocated) = state.copy(panels = remaining).allocatePanelId()
-        // The blocks it replaces are MOVED, not placed anew: it
-        // keeps the highest of their levels. Only where none of them stood on a level is it a block placed now.
-        val replaced = state.panels.filter { it.id in idSet && TimelineLevels.participates(it) }
         val weight =
             if (intent.allowOverlap) {
                 SchedulerDomain.seedOverlapWeight(remaining, intent.startEpochMillis, end)
@@ -4024,13 +4123,45 @@ object SchedulerReducer {
                 auto = false,
                 layoutWeight = weight,
                 tmShare = intent.allowOverlap,
-                tmLevel = replaced.maxOfOrNull { it.tmLevel } ?: 0,
-                presence = state.panels.firstOrNull { it.id in idSet }?.presence,
+                presence = members.firstOrNull()?.presence,
+                categoryIds = members.flatMap { it.categoryIds }.distinct(),
             )
-        val (resolved, resolvedPanels) =
-            resolveScreenOverrides(allocated, allocated.panels + panel, panelId, placed = replaced.isEmpty())
+        val (resolved, resolvedPanels) = resolveScreenOverrides(allocated, allocated.panels + panel, panelId)
         // (The unit starts from the panels the block replaces, so one Ctrl+Z gives them back.)
         return commitPanels(resolved, resolvedPanels, label = "Edit panel", historyBefore = (origin ?: state).panels, levelsBefore = origin ?: state)
+    }
+
+    /** [reduceReplaceTaskPanels] where the user placed some of [members], drawn as one on [intent]'s bounds up to [end]; the unit starts from [origin]. */
+    private fun reduceMoveDrawnAsOne(
+        state: SchedulerState, members: List<TaskPanel>, intent: SchedulerIntent.ReplaceTaskPanels, end: Long, origin: SchedulerState,
+    ): SchedulerState {
+        val from = members.minOf { it.startEpochMillis }
+        val to = members.maxOf { it.endEpochMillis }
+        val shift = intent.startEpochMillis - from
+        // Moved, or put where none of it was; else an edge of it was dragged, and what is between the edges stays.
+        val by = if (end - to == shift || end <= from || intent.startEpochMillis >= to) shift else 0L
+        val there = members.map { it to TaskTimeRange(it.startEpochMillis + by, it.endEpochMillis + by) }
+        val kept =
+            there.filter { (_, span) ->
+                minOf(span.endEpochMillis, end) - maxOf(span.startEpochMillis, intent.startEpochMillis) >= SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS
+            }.ifEmpty { listOf(there.first()) }
+        val ids = members.mapTo(HashSet()) { it.id }
+        val others = state.panels.filterNot { it.id in ids }
+        var working = state
+        val held = HashMap<String, TaskPanel>()
+        kept.forEachIndexed { i, (panel, span) ->
+            val (id, allocated) = if (SchedulerDomain.isOfTheScript(panel)) working.allocatePanelId() else panel.id to working
+            working = allocated
+            val on =
+                TaskTimeRange(
+                    if (i == 0) intent.startEpochMillis else span.startEpochMillis,
+                    if (i == kept.lastIndex) end else span.endEpochMillis,
+                )
+            held[panel.id] = heldByHand(panel, id, intent.taskId, intent.title, on, intent.pins, intent.allowOverlap, others)
+        }
+        val moved = state.panels.mapNotNull { if (it.id in ids) held[it.id] else it }
+        val (settled, panels) = settleLevels(state, working, moved, positioned = kept.map { (panel, _) -> held.getValue(panel.id).id })
+        return commitPanels(settled, panels, label = "Edit panel", historyBefore = origin.panels, levelsBefore = origin)
     }
 
     /**
@@ -4622,10 +4753,13 @@ object SchedulerReducer {
                 else p.copy(id = freshId(p.id), startEpochMillis = piece.startEpochMillis, endEpochMillis = piece.endEpochMillis)
             }
         }
+        // (a period the user's rules laid that the chip is in: what the live line lived of it and what the step gives it ahead
+        // are one block, as the step's own plan has it)
+        val (ruled, others) = (kept + laid).partition(SchedulerDomain::isRuleLaid)
         // In the order of the step's own plan, so a run that met no change of the live line publishes exactly it.
         val order = HashMap<String, Int>(intent.after.panels.size * 2).also { m -> intent.after.panels.forEachIndexed { i, p -> m.getOrPut(p.id) { i } } }
         return state.copy(
-            panels = (kept + laid).sortedBy { order[it.id] ?: Int.MAX_VALUE },
+            panels = (others + SchedulerDomain.joinedRuleLaid(ruled)).sortedBy { order[it.id] ?: Int.MAX_VALUE },
             scheduleCycle = intent.after.scheduleCycle,
             plannedIdle = intent.after.plannedIdle,
             // (the user's own instructions as they are now: one done since the snapshot is done)
@@ -4745,8 +4879,10 @@ object SchedulerReducer {
         gestureOrigin: SchedulerState?,
     ): SchedulerState? {
         val origin = existing.patternOrigin
-        // A piece is not the block; a new cadence is a statement about the pattern; another task is another block.
+        // A piece is not the block; a new cadence is a statement about the pattern; another task is another block; and the
+        // removal of an occurrence is not the occurrence.
         if (origin.isBlank() || existing.tmOrigin.isNotBlank() || existing.taskId != intent.taskId || intent.allowOverlap) return null
+        if (PeriodKinds.isRemovalKind(existing.restrictiveKind)) return null
         if (intent.repeatEveryDays != null) return null
         val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
         val span = TaskTimeRange(intent.startEpochMillis, end)
@@ -4827,32 +4963,6 @@ object SchedulerReducer {
         return commitDelta(state, SleepDelta(state.sleep, anchored))
     }
 
-    /**
-     * PRD §8 "Remove" on a record block: drop the period from the task's record (history-excluded).
-     *
-     * This is the one user-authored change the engine's [SchedulerDomain.schedulingSignature] watcher cannot
-     * see (records are on the derived side of that signature — the schedule-advance banks them continuously,
-     * so watching them would re-plan on every tick), yet it genuinely changes the past service the virtual
-     * clocks are seeded from. So it ASKS the engine for a run ([refilledAfterRecordChange]) — never plans here.
-     */
-    private fun reduceRemoveRecordPeriod(
-        state: SchedulerState,
-        intent: SchedulerIntent.RemoveRecordPeriod,
-    ): SchedulerState {
-        val task = state.tasks[intent.taskId] ?: return state
-        val range = TaskTimeRange(intent.startEpochMillis, intent.endEpochMillis)
-        if (range !in task.record) return state
-        val updated =
-            state.copy(tasks = state.tasks + (intent.taskId to task.copy(record = task.record - range)))
-        return refilledAfterRecordChange(
-            commitDelta(
-                state,
-                RecordDelta(mapOf(intent.taskId to task.record), mapOf(intent.taskId to updated.tasks.getValue(intent.taskId).record), byUser = true),
-                committed = updated,
-            ),
-        )
-    }
-
     /** [SchedulerIntent.RemovePastTasks]. The work hidden under a period goes too, or it would come back with the period's removal. */
     private fun reduceRemovePastTasks(state: SchedulerState, nowMillis: Long): SchedulerState {
         fun past(panel: TaskPanel) =
@@ -4886,9 +4996,13 @@ object SchedulerReducer {
             }
         val hidden = state.hiddenPanels.filterNot { past(it.panel) }
         if (before.isEmpty() && panels == state.panels && hidden.size == state.hiddenPanels.size) return state
+        // (what was there because of them by the user's rules goes with them)
+        val without = state.copy(tasks = state.tasks + after.mapValues { (id, record) -> state.tasks.getValue(id).copy(record = record) }, panels = panels, hiddenPanels = hidden)
+        val laid = panels.filter { SchedulerDomain.isRuleLaid(it) && it.endEpochMillis <= nowMillis }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
+        val left = if (laid.isEmpty()) panels else RulesOnEdits.laidWithout(state, without, laid, nowMillis, frozenScreenBreaks(), editRulesBudget)
         val delta =
             PanelDelta(
-                state.panels, panels, "Remove every past task", RecordChanges.of(before, after),
+                state.panels, left, "Remove every past task", RecordChanges.of(before, after),
                 EntryChanges.ofList(state.hiddenPanels, hidden) { it.id },
             )
         return refilledAfterRecordChange(commitDelta(state, delta, HistoryCategory.Calendar))
@@ -5055,7 +5169,7 @@ object SchedulerReducer {
         val old = id?.let { unitOf(state, it) ?: return state }
         val back =
             if (id == null || old == null || old.undone) state
-            else walkUnit(state, id.category, state.histories.forCategory(id.category).units.indexOf(old), Pin.changesOf(state))
+            else settledAfterStep(state, walkUnit(state, id.category, state.histories.forCategory(id.category).units.indexOf(old), Pin.changesOf(state)))
         fun without(from: SchedulerState, ids: Set<HistoryUnitId>): SchedulerState =
             ids.map { it.category }.distinct().fold(from) { s, category ->
                 val units = s.histories.forCategory(category).units.filterNot { it.ownedBy(me) && HistoryUnitId(category, it.deviceSeq) in ids }
@@ -5091,7 +5205,20 @@ object SchedulerReducer {
             val category = runCatching { HistoryCategory.valueOf(name) }.getOrNull() ?: continue
             next = mergePeerUnits(next, category, intent.units[name].orEmpty(), me, intent.dropped[name].orEmpty())
         }
-        return next
+        if (next === state) return state
+        // What came, and what was here of what went.
+        val was = state.histories.all().flatMap { (_, h) -> h.units }.associateBy { it.deviceId to it.deviceSeq }
+        val gone = intent.dropped.values.flatten().mapNotNull { was[it] }.filter { it.deviceId != me }
+        val arrived = next.histories.all().flatMap { (_, h) -> h.units }.filter { it.deviceId != me && was[it.deviceId to it.deviceSeq] !== it }
+        if (gone.isNotEmpty()) next = next.copy(histories = EditsStillMade.without(next.histories, gone, clock.nowMillis()))
+        val read =
+            try {
+                EditsStillMade.readAgain(next, arrived, gone) { rulesOnEdits(next) }
+            } catch (e: org.example.project.scheduler.ruleline.TimedTooSlow) {
+                org.example.project.scheduler.platform.Diagnostics.log("user rules: ${e.message}: another device's edits are read without them")
+                EditsStillMade.readAgain(next, arrived, gone) { null }
+            }
+        return if (read === next) next else settledAfterStep(next, read)
     }
 
     /** A category's history with its pointer on [me]'s newest applied unit (what the History window marks). */
@@ -5128,6 +5255,9 @@ object SchedulerReducer {
      * for one device — so a number is never handed out twice, even after the unit that had it is evicted.
      */
     internal fun deviceSeqOf(timeMillis: Long, chronoId: Long): Long = timeMillis * 1000 + chronoId
+
+    /** The commit instant a unit's number says ([deviceSeqOf]). */
+    internal fun timeOfDeviceSeq(deviceSeq: Long): Long = deviceSeq / 1000
 
     /**
      * `docs/invariants/persistence.md` § *One history, per-device undo*: [state]'s history of [category] with the
@@ -5208,7 +5338,6 @@ object SchedulerReducer {
         committed: SchedulerState? = null,
     ): SchedulerState {
         val newState = committed ?: forward.commit(state)
-        val history = state.histories.forCategory(category)
         val me = deviceId()
 
         // PRD §5: where the change was made. A merged gesture below keeps the previous unit's window along with its
@@ -5226,7 +5355,11 @@ object SchedulerReducer {
         val probe = HistoryUnit(timeMillis = 0, delta = forward, window = stamp, instance = stampInstance, deviceId = me)
         fun branchKept(of: HistoryCategory, units: List<HistoryUnit>): List<HistoryUnit> =
             units.filterNot { it.ownedBy(me) && dropsRedoOf(of, it, category, probe) }
-        val withoutBranches = state.histories.all().fold(state.histories) { out, (other, h) ->
+        // (an edit deleted for good never was: those made after it, in other windows, are read without it)
+        val dropped = state.histories.all().flatMap { (of, h) -> h.units.filter { it.undone && it.ownedBy(me) && dropsRedoOf(of, it, category, probe) } }
+        val histories = if (dropped.isEmpty()) state.histories else EditsStillMade.without(state.histories, dropped, clock.nowMillis())
+        val history = histories.forCategory(category)
+        val withoutBranches = histories.all().fold(histories) { out, (other, h) ->
             if (other == category) out
             else branchKept(other, h.units).let { kept -> if (kept.size == h.units.size) out else out.withCategory(other, historyOf(kept, me)) }
         }
@@ -5264,7 +5397,7 @@ object SchedulerReducer {
         // stacks at once, and a press that moves the focus and selects commits one unit in each in the same
         // millisecond — which must still be walked back selection first, focus second.
         val now = clock.nowMillis()
-        val chronoId = state.histories.all().sumOf { (_, h) -> h.units.count { it.timeMillis == now } }.toLong()
+        val chronoId = chronoAt(state, now)
         val newUnit =
             HistoryUnit(
                 timeMillis = now,
@@ -5444,7 +5577,13 @@ object SchedulerReducer {
                 compareByDescending<HistoryUnit> { it.timeMillis }.thenByDescending { it.chronoId },
             )
         var reverted = state
-        for (unit in appliedTainted) reverted = unit.delta.undo(reverted)
+        for (unit in appliedTainted) {
+            reverted = unit.delta.undo(reverted)
+            // (undone: the next is read without it)
+            for ((category, history) in reverted.histories.all()) {
+                if (history.units.any { it === unit }) reverted = reverted.copy(histories = reverted.histories.withCategory(category, historyOf(history.units.filterNot { it === unit }, me)))
+            }
+        }
 
         var newHistories = histories
         for ((category, history) in histories.all()) {
@@ -5455,7 +5594,7 @@ object SchedulerReducer {
     }
 
     /** PRD §5: the maximum number of History Units retained per category (oldest dropped beyond this). */
-    private const val MAX_HISTORY_UNITS = 1000
+    internal const val MAX_HISTORY_UNITS = 1000
 }
 
 /**
@@ -6061,18 +6200,25 @@ private fun conductedBreaksOf(state: SchedulerState): List<TaskPanel> = state.pa
 /**
  * PRD §9/§12: every stretch an on-screen task must NOT bank a record over: what the user DREW
  * ([SchedulerDomain.assertedNoScreenRanges]: a period that is or carries "No screen", or a computer-layer period
- * overlapping a phone-layer one), and where no device of the account is known to have been unlocked
- * ([org.example.project.scheduler.domain.FrozenScreenBreaks.away]). A lock not known yet when the work is banked takes
- * it out afterwards ([SchedulerIntent.RemoveWorkWhereNoDeviceUnlocked]).
+ * overlapping a phone-layer one), and where the line went in mode "rest"
+ * ([org.example.project.scheduler.domain.FrozenScreenBreaks.restedUpTo]: no device unlocked, or the app asleep). One not known
+ * yet when the work is banked — another device's — takes it out afterwards
+ * ([SchedulerIntent.RemoveWorkWhereNoDeviceUnlocked]). What the user's rules put there WITH a run
+ * ([SchedulerDomain.isBroughtByRules]) says nothing against that run's work.
  */
 private fun noScreenRangesFor(
     state: SchedulerState,
+    nowMillis: Long,
 ): List<TaskTimeRange> {
     return SchedulerDomain.mergeOccupied(
-        SchedulerDomain.assertedNoScreenRanges(state.panels, state.periodKindConfig) +
-            SchedulerReducer.frozenScreenBreaks()?.away.orEmpty(),
+        SchedulerDomain.assertedNoScreenRanges(state.panels.filterNot(SchedulerDomain::isBroughtByRules), state.periodKindConfig) +
+            SchedulerReducer.frozenScreenBreaks()?.restedUpTo(nowMillis).orEmpty(),
     )
 }
+
+/** Whether the user's rules put [taskId] in "no screen", or it with the task: its work is done without one, whatever its own setting. */
+private fun doneWithoutScreen(state: SchedulerState, taskId: TaskId): Boolean =
+    org.example.project.scheduler.domain.UserRules.periodsOfTasks(state).somewhere[taskId]?.contains(PeriodKinds.NO_SCREEN) == true
 
 /**
  * PRD §9 the frequent tick: advance the schedule to [nowMillis] without refilling. Any non-pinned
@@ -6090,7 +6236,7 @@ private fun advanceSchedule(
     // PRD §9/§12: an elapsed span covered by a no-screen period banks NO record for an on-screen task —
     // the app must not assume the on-screen work happened, so the period reads as past inactivity (the
     // no-screen panel stays on the calendar; the task is still owed that work).
-    val noScreenRanges = noScreenRangesFor(state)
+    val noScreenRanges = noScreenRangesFor(state, nowMillis)
     val conducted = conductedBreaksOf(state)
     // PRD §7 "Switch task": the standing refusal is SPENT as soon as some other task's work is actually
     // banked past the instant it was made — that is what "the plan started something else" means, and it is
@@ -6110,7 +6256,8 @@ private fun advanceSchedule(
         if (start != null && taskId != null && taskId != start.taskId && endMillis > start.atMillis) {
             startSpent = true
         }
-        tasks = appendRecordOutsideNoScreen(tasks, noScreenRanges, taskId, startMillis, endMillis, conducted)
+        val outside = if (taskId != null && doneWithoutScreen(state, taskId)) emptyList() else noScreenRanges
+        tasks = appendRecordOutsideNoScreen(tasks, outside, taskId, startMillis, endMillis, conducted)
     }
     val remaining = ArrayList<TaskPanel>(state.panels.size)
     var changed = false
@@ -7837,29 +7984,41 @@ internal data class FocusDelta(
 }
 
 /**
- * PRD §5: the selection of a window drawn as a tree — the Default sub-tree, the Search window's
- * sub-trees — before and after a gesture there. The tree's own is [SetSelectionDelta].
+ * PRD §5: the cells selected in the section [section] of a Search window — in one of the sub-trees it draws, the Default
+ * sub-tree's included — before and after a gesture there: [before] in the tree of [beforeList], [after] in [afterList]'s;
+ * null, none was ([SchedulerState.searchSelections]). The tree's own is [SetSelectionDelta]. Both null: a unit written before
+ * each section had its own, which names none and changes nothing.
  */
 internal data class ViewSelectionDelta(
     val window: HistoryWindow,
     val before: SchedulerSelection,
     val after: SchedulerSelection,
+    val section: String = "",
+    val beforeList: CellListId? = null,
+    val afterList: CellListId? = null,
 ) : Delta {
     override val label: String = "Selection (${window.label})"
 
     override val details: List<String>
         get() = selectionDiffLines(before, after)
 
-    override fun undo(state: SchedulerState): SchedulerState = apply(state, before)
+    override fun undo(state: SchedulerState): SchedulerState = apply(state, beforeList, before)
 
-    override fun redo(state: SchedulerState): SchedulerState = apply(state, after)
+    override fun redo(state: SchedulerState): SchedulerState = apply(state, afterList, after)
 
-    private fun apply(state: SchedulerState, selection: SchedulerSelection): SchedulerState =
-        when (window) {
-            HistoryWindow.DefaultSubtree -> state.copy(defaultSubtreeSelection = selection)
-            HistoryWindow.Search -> state.copy(searchSelection = selection)
-            else -> state
+    private fun apply(state: SchedulerState, list: CellListId?, selection: SchedulerSelection): SchedulerState =
+        when {
+            beforeList == null && afterList == null -> state
+            list == null -> state.copy(searchSelections = state.searchSelections - section)
+            else -> state.copy(searchSelections = state.searchSelections + (section to SearchCells(list, selection)))
         }
+
+    companion object {
+        fun of(window: HistoryWindow, section: String, before: SearchCells?, after: SearchCells?): ViewSelectionDelta =
+            ViewSelectionDelta(
+                window, before?.selection ?: SchedulerSelection(), after?.selection ?: SchedulerSelection(), section, before?.list, after?.list,
+            )
+    }
 }
 
 /**
@@ -7917,24 +8076,38 @@ internal data class PanelDelta(
         hidden: EntryChanges<String, org.example.project.scheduler.model.HiddenPanel> = EntryChanges(emptyMap(), emptyMap()),
     ) : this(EntryChanges.ofList(before, after) { it.id }, label, records, hidden)
 
-    private fun withHidden(state: SchedulerState, forward: Boolean): SchedulerState =
-        if (hidden.before.isEmpty() && hidden.after.isEmpty()) state
-        else state.copy(hiddenPanels = hidden.applyToList(state.hiddenPanels, forward = forward) { it.id })
+    /**
+     * [state] a step along the history. Nothing changed since this unit: as it was. Else each block it touched as the edits still
+     * made say it ([EditsStillMade]), and the work with it ([RecordChanges.walk]); how all that stands together is settled once the
+     * step is made ([SchedulerReducer.reduce]).
+     */
+    private fun walk(state: SchedulerState, forward: Boolean): SchedulerState {
+        val walked = EditsStillMade.unitOf(state, this)
+        val blocks = EntryChanges(hidden.before.filterValues { !it.record }, hidden.after.filterValues { !it.record })
+        val stepped =
+            if (walked != null && !EditsStillMade.asLeft(state, walked, forward, this)) EditsStillMade.step(state, this, walked, forward)
+            else state.copy(
+                panels = changes.applyToList(state.panels, forward) { it.id },
+                hiddenPanels = if (blocks.isEmpty()) state.hiddenPanels else blocks.applyToList(state.hiddenPanels, forward) { it.id },
+            )
+        return records.walk(stepped, hidden, forward)
+    }
 
     override val details: List<String>
         get() = panelDiffLines(changes) + records.tasks.map { id ->
             "${id.value}: record +${records.added[id].orEmpty().size} −${records.removed[id].orEmpty().size} periods"
         }
 
-    override fun undo(state: SchedulerState): SchedulerState =
-        records.applyTo(withHidden(state.copy(panels = changes.applyToList(state.panels, forward = false) { it.id }), false), forward = false)
+    override fun undo(state: SchedulerState): SchedulerState = walk(state, forward = false)
 
-    override fun redo(state: SchedulerState): SchedulerState =
-        records.applyTo(withHidden(state.copy(panels = changes.applyToList(state.panels, forward = true) { it.id }), true), forward = true)
+    override fun redo(state: SchedulerState): SchedulerState = walk(state, forward = true)
 
     override fun commit(state: SchedulerState): SchedulerState =
         records.applyTo(
-            withHidden(state.copy(panels = changes.applyToList(state.panels, forward = true, exact = true) { it.id }), true),
+            state.copy(
+                panels = changes.applyToList(state.panels, forward = true, exact = true) { it.id },
+                hiddenPanels = if (hidden.isEmpty()) state.hiddenPanels else hidden.applyToList(state.hiddenPanels, forward = true) { it.id },
+            ),
             forward = true,
         )
 }

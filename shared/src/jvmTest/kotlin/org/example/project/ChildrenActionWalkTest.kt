@@ -135,7 +135,7 @@ class ChildrenActionWalkTest {
             assertTrue(childrenRowSelected(), "the click selected the action row")
             // ↓ on it: its first child.
             key(Key.DirectionDown)
-            assertEquals(kidCell, live.searchSelection.main, "↓ on 'Children' selects AI's first child")
+            assertEquals(kidCell, live.cellsOfTheSection.main, "↓ on 'Children' selects AI's first child")
             assertTrue(!childrenRowSelected(), "the row no longer shows as selected")
             // ↑ on the first child: the row above, its parent.
             key(Key.DirectionUp)

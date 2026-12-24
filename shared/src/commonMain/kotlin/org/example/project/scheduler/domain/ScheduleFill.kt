@@ -1004,7 +1004,8 @@ internal object ScheduleFill {
     /**
      * The restrictive periods as multiplier windows for [tasks]: the timeline is cut at every period edge and each
      * stretch carries the SET of kinds covering it, so two overlapping periods of one kind are one restriction and
-     * two of different kinds multiply ([PeriodKinds.multiplier]).
+     * two of different kinds multiply ([PeriodKinds.multiplier]) — and the tasks some of them name: who may not be there
+     * ([RestrictivePeriod.without]), and who must ([RestrictivePeriod.only]), in the order the periods are given in.
      */
     /**
      * *"The timeline is infinite forward
@@ -1069,22 +1070,27 @@ internal object ScheduleFill {
             edges += minOf(p.endMillis, toMillis)
         }
         val sorted = edges.sorted()
-        val byStart = relevant.sortedBy { it.startMillis }
-        val active = ArrayList<RestrictivePeriod>()
+        val byStart = relevant.withIndex().sortedBy { it.value.startMillis }
+        val active = ArrayList<IndexedValue<RestrictivePeriod>>()
         var next = 0
         val out = ArrayList<PlanWindow>()
         // What a window gives each task is a function of the kinds over it alone: read once per set of kinds, not once per
         // stretch — a week of 20s breaks is hundreds of stretches of the same few sets, each read for every task (R86:
         // 17 % of an instant fill on a 336-task account, 2026-12-11).
-        val byKinds = HashMap<Set<String>, PlanWindow>()
+        val byKinds = HashMap<Triple<Set<String>, List<OnlyTasks>, Set<TaskId>>, PlanWindow>()
         for (k in 0 until sorted.size - 1) {
             val a = sorted[k]
             val b = sorted[k + 1]
-            while (next < byStart.size && byStart[next].startMillis <= a) active += byStart[next++]
-            active.removeAll { it.endMillis <= a }
-            val kinds = active.mapTo(HashSet()) { it.kind }
+            while (next < byStart.size && byStart[next].value.startMillis <= a) active += byStart[next++]
+            active.removeAll { it.value.endMillis <= a }
+            val kinds = active.mapTo(HashSet()) { it.value.kind }
             if (kinds.isEmpty()) continue
-            out += byKinds.getOrPut(kinds) { PlanWindow.of(a, b, kinds, tasks) }.copy(startMillis = a, endMillis = b)
+            val only =
+                if (PeriodKinds.ONLY_TASKS !in kinds) emptyList()
+                else active.filter { it.value.only != null }.sortedBy { it.index }.mapNotNull { it.value.only }.distinct()
+            val without =
+                if (PeriodKinds.NO_TASKS !in kinds) emptySet() else active.flatMapTo(HashSet()) { it.value.without }
+            out += byKinds.getOrPut(Triple(kinds, only, without)) { PlanWindow.of(a, b, kinds, tasks, only, without) }.copy(startMillis = a, endMillis = b)
         }
         return out
     }

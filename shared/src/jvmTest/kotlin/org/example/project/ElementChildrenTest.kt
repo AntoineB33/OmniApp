@@ -40,19 +40,15 @@ import org.example.project.ui.SearchWindow
 class ElementChildrenTest {
 
     @Test
-    fun a_child_s_menu_keeps_the_element_to_add_while_it_shows_the_selection() {
+    fun a_child_s_menu_adds_its_element_though_it_is_not_selected() {
         val selection = ElementChildSelection()
         val row = "result/Md/md-life-context>Md/md-deliberate"
         selection.elements[row] = "Md/md-deliberate"
-        selection.secondaryClick(row)
-        assertTrue(selection.draws(row))
-        selection.editor.takenBy(Any())
-        assertFalse(selection.draws(row), "the menu's first row is the one shown selected")
-
         var added = emptyList<String>()
         selection.onAdd = { keys, _ -> added = keys }
-        selection.add(replacing = false)
+        selection.addFrom(row, replacing = false)
         assertEquals(listOf("Md/md-deliberate"), added)
+        assertTrue(selection.selected.isEmpty(), "a right-click selects nothing")
     }
 
     private val account =

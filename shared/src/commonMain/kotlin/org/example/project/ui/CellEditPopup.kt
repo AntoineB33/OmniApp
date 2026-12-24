@@ -282,7 +282,6 @@ internal fun CellEditPopupLayer(
             androidx.compose.foundation.layout.Box(
                 modifier = Modifier
                     .outsidePressPart(request.region)
-                    .givesSelectionBack()
                     .then(standing.cutToItsPlace())
                     .raiseOnPress { cellWindow?.let { frames?.focus(it) } }
                     // The tree's Escape, which the caret being in the rectangle no longer reaches.
@@ -670,7 +669,6 @@ private fun FieldSearchPopup(
                 modifier = regions
                     .fold(Modifier as Modifier) { chain, region -> chain.outsidePressPart(region) }
                     .then(if (drag != null) Modifier.alpha(0f) else Modifier)
-                    .givesSelectionBack()
                     .then(standing.cutToItsPlace())
                     .onGloballyPositioned { shownAt = it.boundsInWindow() }
                     .onPreviewKeyEvent { event ->

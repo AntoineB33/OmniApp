@@ -78,7 +78,7 @@ object ScriptEdit {
         var own = ScriptInWords.linesOf(script.waiting, script.originMillis)
         var mine = ScriptInWords.linesOf(script.users, script.originMillis)
         for (r in removed) {
-            (r.does as? Does.Edit)?.let { if (!ScriptInWords.isTask(it.kind)) throw ScriptRefused(null, reserved(names.nameOf(it.kind))) }
+            (r.does as? Does.Edit)?.let { if (!ScriptInWords.isTask(it.kind)) throw ScriptRefused(null, reserved(names, it.kind)) }
             when {
                 mine.any { it.said == r.said } -> mine = mine.minusFirst { it.said == r.said }
                 own.any { it.said == r.said } -> own = own.minusFirst { it.said == r.said }
@@ -100,7 +100,9 @@ object ScriptEdit {
         return if (i < 0) this else filterIndexed { j, _ -> j != i }
     }
 
-    private fun reserved(name: String) = "the script places $name only where a rule requires it: change the rules, not the script"
+    private fun reserved(names: ScriptInWords.Names, kind: String) =
+        if (kind == ScriptOfPlan.kindOfPeriod(PeriodKinds.SLEEP)) "the script neither adds nor removes ${names.nameOf(kind)}: your settings and the calendar do"
+        else "the script places ${names.nameOf(kind)} only where a rule requires it: change the rules, not the script"
 
     private fun notWhole(name: String) = "the script places a task at 100 % only; where $name is at less, your own rules put it: change them"
 
@@ -111,7 +113,7 @@ object ScriptEdit {
         if (w == When.ProgramStarts) refuse("the program has started already")
         if (w is When.From && w.until != null && w.until <= nowMillis) refuse("the chip is past it already")
         val edit = l.does as? Does.Edit ?: return
-        if (!ScriptInWords.isTask(edit.kind)) refuse(reserved(names.nameOf(edit.kind)))
+        if (!ScriptInWords.isTask(edit.kind)) refuse(reserved(names, edit.kind))
         if (edit.percent != ScriptInWords.PERCENT_100) refuse(notWhole(names.nameOf(edit.kind)))
         if (w == When.RulesEdited) refuse("an edit of the rules runs the generator, and nothing else")
         if (w is When.From && !edit.fromChip && edit.ranges.all { it.endEpochMillis <= w.millis }) {
@@ -138,7 +140,7 @@ object ScriptEdit {
         val was = executed(edits(before), nowMillis)
         val becomes = executed(edits(after), nowMillis)
         for (kind in (was.keys + becomes.keys).filterNot(ScriptInWords::isTask)) {
-            if (was[kind].orEmpty() != becomes[kind].orEmpty()) throw ScriptRefused(lineOf(kind), reserved(names.nameOf(kind)))
+            if (was[kind].orEmpty() != becomes[kind].orEmpty()) throw ScriptRefused(lineOf(kind), reserved(names, kind))
         }
         fun below100(lines: List<Line>) = edits(lines).filter { it.put && it.percent != ScriptInWords.PERCENT_100 }
         val partial = below100(before)

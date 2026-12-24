@@ -173,7 +173,8 @@ class HistoryReachTest {
         val range = s.tasks.getValue(id).record.first()
         val removed = r(s, SchedulerIntent.RemoveRecordPeriod(id, range.startEpochMillis, range.endEpochMillis))
         val backRemoved = assertNotNull(SchedulerStateCodec.decode(SchedulerStateCodec.encode(removed)))
-        assertFalse(main(backRemoved).last().delta.authoredByApp)
+        // (a removal is an edit of the calendar: it places "x -> no B" over the work)
+        assertFalse(backRemoved.histories.forCategory(HistoryCategory.Calendar).units.last().delta.authoredByApp)
         assertTrue(range !in backRemoved.tasks.getValue(id).record)
     }
 

@@ -62,7 +62,7 @@ object DeviceData {
     }
 
     /** [account] with what the guest account [guestId] held ([guestPayload]) added; [fresh] is a new account's state. */
-    fun into(account: SchedulerState, guestPayload: String, guestId: String, fresh: SchedulerState): SchedulerState {
+    fun into(account: SchedulerState, guestPayload: String, guestId: String, fresh: SchedulerState, nowMillis: Long? = null): SchedulerState {
         // A device's windows are its own rows, published again by the device to the account it enters.
         var rows = EntityRows.split(guestPayload).filterKeys { it.kind != "deviceWindows" && it.id != "deviceWindows" }
         if (rows.isEmpty()) return account
@@ -80,7 +80,12 @@ object DeviceData {
         val theirs = decode(root) ?: return account
         val base = decode(before) ?: return account
         // Where both have a row (the root, the categories the app makes), the account's stands.
-        return SnapshotMerge.mergeStates(base, local = account, remote = theirs, newer = { _, _ -> true })
+        val accountsStand =
+            object : RowNewer {
+                override fun localNewer(kind: String, id: String) = true
+                override val localIsTheAccount get() = true
+            }
+        return SnapshotMerge.mergeStates(base, local = account, remote = theirs, newer = accountsStand, nowMillis = nowMillis)
     }
 
     private fun Map<EntityRows.Key, String>.missingTree(): Map<String, JsonElement> =

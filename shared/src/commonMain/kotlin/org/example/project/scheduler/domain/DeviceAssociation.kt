@@ -33,16 +33,27 @@ object DeviceAssociation {
     private const val OS_UNLOCK_SUFFIX = "/os"
 
     /**
-     * *"If the app looks at the records of locks and unlocks of the device, and for each period no device associated with
-     * the account at that time was unlocked, there is a no "exhausting the eyes" period"* — of the account's [pauses] since
-     * [sinceMillis] (the stretches no row of [counted] covers), those its records say: none where all there is are a
-     * phone's app sessions, which say when the app was in front and not when the phone was unlocked; and not one the window
-     * starts inside when nothing is known before it.
+     * **Where the line went in the user's mode "rest"** over `[sinceMillis, untilMillis]`, by the account's rows [counted]:
+     *
+     *  - *"for each period no device associated with the account at that time was unlocked, there is a no "exhausting the eyes"
+     *    period"*;
+     *  - *"when the app wakes up, the now line almost instantly catch up by advancing rapidly in mode "rest""*: a stretch the app
+     *    was asleep or closed is one too, the device unlocked or not. A device's app sessions say when it ran there with the
+     *    device unlocked, so its OS record counts only before the first of them: the app never ran there yet, and only looks at
+     *    the record.
+     *
+     * Not a stretch the window starts inside when nothing is known before it.
      */
-    fun awayStretches(pauses: List<TaskTimeRange>, counted: List<ActiveSessionRecord>, sinceMillis: Long): List<TaskTimeRange> {
-        if (counted.none { it.deviceId.endsWith(OS_UNLOCK_SUFFIX) || !it.kind.equals("phone", ignoreCase = true) }) return emptyList()
-        val knownBefore = counted.any { it.endMillis <= sinceMillis }
-        return pauses.filter { it.startEpochMillis > sinceMillis || knownBefore }
+    fun awayStretches(counted: List<ActiveSessionRecord>, sinceMillis: Long, untilMillis: Long): List<TaskTimeRange> {
+        if (counted.isEmpty()) return emptyList()
+        val firstRun = HashMap<String, Long>()
+        for (r in counted) if (!r.deviceId.endsWith(OS_UNLOCK_SUFFIX)) firstRun[r.deviceId] = minOf(firstRun[r.deviceId] ?: Long.MAX_VALUE, r.startMillis)
+        val awake = counted.mapNotNull { r ->
+            val end = if (r.deviceId.endsWith(OS_UNLOCK_SUFFIX)) minOf(r.endMillis, firstRun[deviceOf(r.deviceId)] ?: Long.MAX_VALUE) else r.endMillis
+            TaskTimeRange(r.startMillis, end).takeIf { end >= r.startMillis }
+        }
+        val knownBefore = awake.any { it.endEpochMillis <= sinceMillis }
+        return SchedulerDomain.derivePauses(awake, sinceMillis, untilMillis).filter { it.startEpochMillis > sinceMillis || knownBefore }
     }
 
     /** The device id a device's "user actions" are kept under ([UserActions]). */

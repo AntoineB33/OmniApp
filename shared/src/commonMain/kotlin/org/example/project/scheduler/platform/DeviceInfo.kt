@@ -17,6 +17,9 @@ expect fun currentDeviceKind(): DeviceKind
  */
 expect fun isScreenActive(): Boolean
 
+/** Whether [isScreenActive] can tell: where it cannot, "not active" does not mean that the device is locked. */
+expect val tellsScreenActive: Boolean
+
 /**
  * PRD §15: register a listener that pokes [onChanged] whenever this device's platform activity signal flips,
  * so the device_heartbeat resumes/closes within moments of the change instead of at the next minute beat.

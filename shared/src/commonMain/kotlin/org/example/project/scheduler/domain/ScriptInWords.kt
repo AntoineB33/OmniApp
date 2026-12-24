@@ -100,13 +100,14 @@ object ScriptInWords {
     private val KINDS: Map<String, String> = NAMES.entries.associate { (k, v) -> v to k }
 
     /** Whether [kind] is a task's. */
-    fun isTask(kind: String): Boolean = kind !in NAMES
+    fun isTask(kind: String): Boolean = kind !in NAMES && !ScriptOfPlan.isRulesPeriod(kind)
 
     // ----- names ------------------------------------------------------------------------------------
 
-    /** The tasks of an account by the names the script gives them, both ways. */
+    /** The tasks and the kinds of period of an account by the names the script gives them, both ways. */
     class Names(private val state: SchedulerState) {
         private val ids: Map<String, TaskId> by lazy { state.tasks.keys.associateBy { ScriptOfPlan.kindOfTask(it.value) } }
+        private val periods: Map<String, String> by lazy { state.allPeriodKinds.associate { ScriptOfPlan.kindOfPeriod(it) to UserRules.elementOfKind(it) } }
 
         fun taskOf(kind: String): TaskId? = ids[kind]
 
@@ -115,14 +116,16 @@ object ScriptInWords {
         private fun titled(title: String): List<TaskId> =
             state.titleToTaskIds[title].orEmpty().filter { it in state.tasks && SchedulerDomain.isPlaceableTask(state, it) }
 
-        /** The element between quotation marks; a title several tasks have, or one of the app's own names, with the task's tag. */
+        private fun quoted(name: String): String = "\"" + name.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+
+        /** The element between quotation marks; a title several tasks have, or that is a period's name, with the task's tag. */
         fun nameOf(kind: String): String {
             NAMES[kind]?.let { return "\"$it\"" }
+            if (ScriptOfPlan.isRulesPeriod(kind)) return quoted(periods[kind].orEmpty())
             val id = ids[kind] ?: return "\"\" #${kind.substringAfterLast('/')}"
             val title = state.tasks[id]?.title.orEmpty()
-            val quoted = "\"" + title.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
-            val alone = title !in KINDS && titled(title).let { it.isEmpty() || it.singleOrNull() == id }
-            return if (alone) quoted else "$quoted #${tag(id)}"
+            val alone = title !in KINDS && UserRules.kindOfElement(state, title) == null && titled(title).let { it.isEmpty() || it.singleOrNull() == id }
+            return if (alone) quoted(title) else "${quoted(title)} #${tag(id)}"
         }
 
         /** The kind the name [title] (with its [tag]) is. */
@@ -133,10 +136,10 @@ object ScriptInWords {
                 return ScriptOfPlan.kindOfTask(id.value)
             }
             KINDS[title]?.let { return it }
+            UserRules.kindOfElement(state, title)?.let { return ScriptOfPlan.kindOfPeriod(it) }
             val found = titled(title)
             return when {
                 found.size == 1 -> ScriptOfPlan.kindOfTask(found[0].value)
-                found.isEmpty() && UserRules.kindOfElement(state, title) != null -> throw ScriptRefused(line, "the script neither adds nor removes \"$title\": your settings and the calendar do")
                 found.isEmpty() && state.titleToTaskIds[title].orEmpty().isNotEmpty() -> throw ScriptRefused(line, "\"$title\" has tasks under it: the script places those")
                 found.isEmpty() -> throw ScriptRefused(line, "no task is named \"$title\"")
                 else -> throw ScriptRefused(line, "several tasks are named \"$title\": write which, " + found.joinToString(" or ") { "\"$title\" #${tag(it)}" })
@@ -283,7 +286,7 @@ object ScriptInWords {
             out.append("if ${whenText(When.From(now), clock, names)}, then\n")
             placed.forEachIndexed { i, does -> out.append("  ").append(doesText(does, clock, names)).append(if (i == placed.size - 1) ".\n" else ";\n") }
         }
-        placedLines(ScriptOfPlan.placements(state.panels, now)).takeIf { it.isNotEmpty() }?.let {
+        placedLines(ScriptOfPlan.placed(state, now)).takeIf { it.isNotEmpty() }?.let {
             out.append('\n')
             put(it)
         }
@@ -292,7 +295,10 @@ object ScriptInWords {
             put(it)
         }
         out.append('\n')
-        for (e in script.waiting) out.append(eventText(e, script.originMillis, clock, names)).append('\n')
+        for (e in script.waiting) {
+            if (e.trigger is TransitionCount) out.append("// The mode is \"rest\" while none of your devices is unlocked: no break falls due then.\n")
+            out.append(eventText(e, script.originMillis, clock, names)).append('\n')
+        }
         out.append(usersText(script, clock, names))
         return out.toString()
     }
@@ -302,11 +308,11 @@ object ScriptInWords {
         else "\n// Yours: the scripts after this one keep it until it is done.\n" +
             script.users.joinToString("") { eventText(it, script.originMillis, clock, names) + "\n" }
 
-    /** [placed] as edits: each break's and "1h before bed"'s places in one, then the tasks in time order, a task no other comes between in one. */
+    /** [placed] as edits: each kind of period's places in one, then the tasks in time order, a task no other comes between in one. */
     private fun placedLines(placed: List<ScriptOfPlan.Placement>): List<Does.Edit> {
         val placements = placed.map { it.copy(startMillis = second(it.startMillis), endMillis = second(it.endMillis)) }.filter { it.endMillis > it.startMillis }
         val out = ArrayList<Does.Edit>()
-        for (kind in NAMES.keys) {
+        for (kind in NAMES.keys + placements.map { it.kind }.filter(ScriptOfPlan::isRulesPeriod).distinct().sorted()) {
             val ranges = placements.filter { it.kind == kind }.map { TaskTimeRange(it.startMillis, it.endMillis) }
             if (ranges.isNotEmpty()) out += Does.Edit(true, kind, ranges)
         }

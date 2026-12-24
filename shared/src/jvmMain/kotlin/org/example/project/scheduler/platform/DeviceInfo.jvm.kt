@@ -25,6 +25,8 @@ actual fun currentDeviceKind(): DeviceKind = DeviceKind.Desktop
  */
 actual fun isScreenActive(): Boolean = DesktopSessionTracker.unlocked
 
+actual val tellsScreenActive: Boolean = true
+
 actual fun installPlatformActivityListener(onChanged: () -> Unit) {
     DesktopSessionTracker.onChanged = onChanged
     DesktopSessionTracker.install()

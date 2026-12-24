@@ -50,6 +50,9 @@ data class SupabaseSession(
  */
 data class RemoteSnapshot(val payload: String, val revision: Long, val writerDeviceId: String? = null)
 
+/** Raised where the server refuses a device's rows because another one wrote some it has not read ([RemoteSnapshotClient.upsertEntities]). */
+class UnseenRowsException : Exception("another device wrote rows this one has not read")
+
 /** Raised when Supabase returns a non-success response we did not specifically handle. */
 class SupabaseException(val status: Int, message: String) : Exception("Supabase $status: $message")
 
@@ -379,10 +382,6 @@ class RemoteSnapshotClient(
     }
 
     /**
-     * Upserts entity rows (a deletion is a row with `deleted = true` and no payload); the answer is minimal. Each payload
-     * goes sealed, with its bare structure beside it in clear ([E2ee.entityMeta]) for the server's own clean-up.
-     */
-    /**
      * How far the server's clock is ahead of this device's (ms), from the `Date` header of the last entity pull — the
      * correction an edit's date takes before it is compared with another device's (the 2026-10-22 decision: edits
      * ordered by the date they were made, device clocks corrected by the server's). 0 until a pull answered with one.
@@ -403,7 +402,13 @@ class RemoteSnapshotClient(
         serverClockOffsetMillis = server + 500 - (sentAt + now) / 2
     }
 
-    suspend fun upsertEntities(session: SupabaseSession, deviceId: String, rows: List<EntityWrite>) {
+    /**
+     * Upserts entity rows (a deletion is a row with `deleted = true` and no payload); the answer is minimal. Each payload goes
+     * sealed, with its bare structure beside it in clear ([E2ee.entityMeta]) for the server's own clean-up. [seenRevision] is
+     * the last revision this device has read of the others' rows: nothing is written, and [UnseenRowsException] raised, where
+     * another device wrote one after it (migration 20261224000000; a server without it writes them all the same).
+     */
+    suspend fun upsertEntities(session: SupabaseSession, deviceId: String, rows: List<EntityWrite>, seenRevision: Long) {
         if (rows.isEmpty()) return
         val sealed =
             rows.map {
@@ -414,9 +419,12 @@ class RemoteSnapshotClient(
             http.post("${config.restUrl}/scheduler_entity") {
                 authHeaders(session)
                 header("Prefer", "resolution=merge-duplicates,return=minimal")
+                header("X-Device-Id", deviceId)
+                header("X-Seen-Revision", seenRevision.toString())
                 contentType(ContentType.Application.Json)
                 setBody(json.encodeToString(sealed))
             }
+        if (response.status.value == 409) response.bodyAsText().let { throw if (UNSEEN_ROWS in it) UnseenRowsException() else SupabaseException(409, it) }
         if (!response.status.isSuccess()) throw response.toException()
     }
 
@@ -487,34 +495,6 @@ class RemoteSnapshotClient(
         if (!response.status.isSuccess()) throw response.toException()
         return json.decodeFromString<List<HistoryUnitRow>>(response.bodyAsText())
             .map { it.copy(delta = opened(it.delta, E2ee.historyPlace(it.deviceId, it.category, it.deviceSeq)).orEmpty()) }
-    }
-
-    /**
-     * User rule 2026-11-22: **this device's rows the server holds as undone and not dropped** — their stack and number
-     * alone. What the local history no longer holds of them is a redo branch a new unit dropped
-     * (`SchedulerReducer.commitDelta`), which [dropHistoryUnits] then marks.
-     */
-    suspend fun undoneHistoryRows(session: SupabaseSession, deviceId: String): List<UndoneHistoryRow> {
-        val out = ArrayList<UndoneHistoryRow>()
-        while (true) {
-            val response =
-                http.get("${config.restUrl}/history_unit") {
-                    authHeaders(session)
-                    url.parameters.append("select", "category,device_seq")
-                    url.parameters.append("user_id", "eq.${session.userId}")
-                    url.parameters.append("device_id", "eq.$deviceId")
-                    url.parameters.append("undone", "is.true")
-                    url.parameters.append("dropped", "is.false")
-                    url.parameters.append("order", "device_seq.asc")
-                    // Keyset paging: after the last number read.
-                    out.lastOrNull()?.let { url.parameters.append("device_seq", "gt.${it.deviceSeq}") }
-                    url.parameters.append("limit", PAGE.toString())
-                }
-            if (!response.status.isSuccess()) throw response.toException()
-            val page = json.decodeFromString<List<UndoneHistoryRow>>(response.bodyAsText())
-            out += page
-            if (page.size < PAGE) return out
-        }
     }
 
     /**
@@ -852,6 +832,9 @@ class RemoteSnapshotClient(
         /** Rows per page of a pull. */
         const val PAGE: Int = 1000
 
+        /** The code of the server's refusal of rows written by a device that has not read the account's last ones. */
+        private const val UNSEEN_ROWS: String = "PT409"
+
         /** How many units one drop names: a URL of numbers, kept well under the gateway's length limit. */
         const val DROP_BATCH: Int = 200
 
@@ -1095,10 +1078,6 @@ private data class ClaudeLogWrite(
     val ordinal: Int,
     val body: String,
 )
-
-/** One of this device's undone rows, by its identity alone ([RemoteSnapshotClient.undoneHistoryRows]). */
-@Serializable
-data class UndoneHistoryRow(val category: String, @SerialName("device_seq") val deviceSeq: Long)
 
 /** One History Unit row, both ways. [delta] is the unit's own row text (`SchedulerStateCodec.encodeUnit`). */
 @Serializable

@@ -6,7 +6,7 @@ import org.example.project.scheduler.model.CellListId
  * PRD §7 *Search*: the seam that lets an expanded task row of the Search window show its sub-tree **as the
  * tree's own cells**, the idea [projectDefaultSubtree] is built on: the sub-tree already has a real root list (the
  * task's own sub-list), so the state is only **re-rooted** there, with the Search window's view state
- * ([SchedulerState.searchExpanded] / [SchedulerState.searchSelection] / [SchedulerState.searchEditSession])
+ * ([SchedulerState.searchExpanded] / [SchedulerState.searchSelections] / [SchedulerState.searchEditSession])
  * swapped in for the tree's. No synthetic list: an edit there is an edit to the live tree with no translation,
  * and a move into the sub-tree's top level is an ordinary move into that list.
  *
@@ -20,15 +20,47 @@ import org.example.project.scheduler.model.CellListId
  *  - the colours ([org.example.project.scheduler.domain.TaskColorSpace]) are read off the **live** state by the
  *    window (`TaskTreeView`'s `colorSource`), so a task is the same colour here, in the tree and on the calendar.
  */
-fun SchedulerState.projectSearchSubtree(listId: CellListId, window: String = ""): SchedulerState =
+fun SchedulerState.projectSearchSubtree(listId: CellListId, window: String = "", section: String = window): SchedulerState =
     copy(
         rootListId = listId,
         // The window's own open cells (anomaly 2026-11-19): never another window's.
         expanded = searchExpanded[window].orEmpty(),
-        selection = searchSelection,
+        selection = cellsSelectedIn(section, listId),
         editSession = searchEditSession,
         lists = withoutRootCellAbove(listId),
     )
+
+/**
+ * docs/general/window_row.md § *Row selection* (*"A row stops being selected if the user clicks on the same section but not in a
+ * row, \[or\] left-clicks on another row in the same section"*): **the cells selected in ONE section of a Search window**
+ * ([SchedulerState.searchSelections]) — [selection], in the drawing of [list], the one of the section's trees the user last
+ * selected in. The section's selected rows are those cells, or rows of its list: one or the other, never both.
+ */
+data class SearchCells(val list: CellListId, val selection: SchedulerSelection)
+
+/** What the "Default sub-tree" template's tree is named by in [SearchCells.list]: it is no list of the account's. */
+val DEFAULT_SUBTREE_ROWS: CellListId = CellListId("default-subtree")
+
+/** The cells selected in the tree of [list] drawn in the section [section]: none while another of its trees holds them. */
+fun SchedulerState.cellsSelectedIn(section: String, list: CellListId): SchedulerSelection =
+    searchSelections[section]?.takeIf { it.list == list }?.selection ?: SchedulerSelection()
+
+/**
+ * [SchedulerState.searchSelections] once the tree of [list] drawn in [section] was left on [selection]: the section's own —
+ * another of its trees loses it —, or none where this tree held it and lost it. A gesture that selects nothing in a tree that
+ * held none (an arrow opening a row) takes it from no other.
+ */
+internal fun SchedulerState.withCellsSelectedIn(section: String, list: CellListId, selection: SchedulerSelection): Map<String, SearchCells> =
+    when {
+        selection.main != null || selection.selected.isNotEmpty() -> searchSelections + (section to SearchCells(list, selection))
+        searchSelections[section]?.list == list -> searchSelections - section
+        else -> searchSelections
+    }
+
+/** The selection [cellId] is one of, whichever section of a window draws it: none, an empty one. [template]: a cell of the template's tree. */
+fun SchedulerState.selectionHolding(cellId: org.example.project.scheduler.model.CellId, template: Boolean = false): SchedulerSelection =
+    (listOfNotNull(selection.takeIf { !template }) + searchSelections.values.filter { (it.list == DEFAULT_SUBTREE_ROWS) == template }.map { it.selection })
+        .firstOrNull { org.example.project.scheduler.domain.SchedulerDomain.isInActiveSelection(it, cellId) } ?: SchedulerSelection()
 
 /**
  * Anomaly 2026-11-16 (*"'root' is the parent of a glitchy task element that is supposed to be the root of a task tree
@@ -49,7 +81,7 @@ private fun SchedulerState.withoutRootCellAbove(listId: CellListId): Map<CellLis
  * state and the histories put back (the caller commits the gesture as one unit), the window's view state taken
  * from where the reduction left it.
  */
-fun SchedulerState.withSearchSubtreeCapturedFrom(projected: SchedulerState, window: String = ""): SchedulerState =
+fun SchedulerState.withSearchSubtreeCapturedFrom(projected: SchedulerState, window: String = "", section: String = window): SchedulerState =
     projected.copy(
         rootListId = rootListId,
         // The root cell's link the projection cut ([withoutRootCellAbove]), put back.
@@ -61,15 +93,15 @@ fun SchedulerState.withSearchSubtreeCapturedFrom(projected: SchedulerState, wind
         selection = selection,
         editSession = editSession,
         searchExpanded = searchExpanded + (window to projected.expanded.filterTo(mutableSetOf()) { it in projected.cells }),
-        searchSelection = projected.selection,
+        searchSelections = withCellsSelectedIn(section, projected.rootListId, projected.selection),
         searchEditSession = projected.editSession,
         histories = histories,
     )
 
 /** [withSearchSubtreeCapturedFrom] keeping ONLY the window's view state — a read-only sub-tree's gesture. */
-fun SchedulerState.withSearchViewStateFrom(projected: SchedulerState, window: String = ""): SchedulerState =
+fun SchedulerState.withSearchViewStateFrom(projected: SchedulerState, window: String = "", section: String = window): SchedulerState =
     copy(
         searchExpanded = searchExpanded + (window to projected.expanded.filterTo(mutableSetOf()) { it in projected.cells }),
-        searchSelection = projected.selection,
+        searchSelections = withCellsSelectedIn(section, projected.rootListId, projected.selection),
         searchEditSession = null,
     )

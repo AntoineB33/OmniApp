@@ -31,23 +31,25 @@ import org.example.project.scheduler.state.SchedulerState
  * generation"*): the fill ([SchedulerDomain.fillSchedule]) and the break machine ([BreakMachine]) decide, and what they
  * decided is the script's instructions:
  *
- * - **What an earlier script placed ahead of the chip** of what this one plans — the three breaks, "1h before bed" and
- *   the tasks it may run — is taken back first (`if the chip is at or after now, then take K off (now, +inf), ….`), the
- *   user's blocks kept.
+ * - **What an earlier script placed ahead of the chip** of what this one plans — the three breaks, "1h before bed", the
+ *   periods the user's rules place and the tasks it may run — is taken back first (`if the chip is at or after now, then
+ *   take K off (now, +inf), ….`), the user's blocks kept.
  * - **What it places**, each an instruction of its own, from the chip on: `if the chip is at or after now, then put K
- *   100% on (a, b].` for each run of a task, each screen break and each "1h before bed" the plan holds
- *   ([SchedulerDomain.isRegeneratedPanel], the nights aside: no script places "sleep").
+ *   100% on (a, b].` for each run of a task, each screen break, each "1h before bed" and each period the user's rules
+ *   require ([SchedulerDomain.isRegeneratedPanel], the nights aside: no script places the Sleep schedule's).
  * - **What it does when the user acts on a break the chip is on**: `if the chip is on UserAction and is on Break5, then
  *   from the chip, put Break5 100% on (0, 300]; run the generator again.` — the break starts again right of the action
  *   (`docs/scheduler/consequences.md`), which is why it is a program and not a schedule.
- * - **When to run the generator again**: an edit of what the rules read ([SchedulerDomain.schedulingSignature]); a change
- *   of the devices' mode where the user's own rules may read it; and the chip reaching the point where what is placed
- *   ahead gets short ([SchedulerDomain.nextRunAfterMillis], later the lower `q` is).
+ * - **When to run the generator again**: an edit of what the rules read ([SchedulerDomain.schedulingSignature]); a mode
+ *   transition — *"The chip is excluded if in mode "rest""*: a break due in one waits for its end, and what is placed
+ *   around it with it. A script published in that mode puts no break ahead that has not begun ([placed]); and the chip
+ *   reaching the point where what is placed ahead gets short ([SchedulerDomain.nextRunAfterMillis], later the lower `q` is).
  *
  * `GeneratedScriptTest` executes the text of [scriptOf] on the line engine and finds the plan the state holds;
  * `ScriptShadowTest` executes such scripts along paths of the devices and holds them to the breaks [BreakMachine] takes.
  *
- * Kinds are one word each: `task:<id>`, `Break20s`, `Break5`, `Break15`, `BeforeBed`; the header names each task.
+ * Kinds are one word each: `task:<id>`, `Break20s`, `Break5`, `Break15`, `BeforeBed`, `period:<its kind>`; the header names
+ * each task and each such period.
  */
 object ScriptOfPlan {
     const val BREAK_20S = "Break20s"
@@ -57,8 +59,19 @@ object ScriptOfPlan {
     const val USER_ACTION = "UserAction"
 
     private const val TASK_PREFIX = "task:"
+    private const val PERIOD_PREFIX = "period:"
 
-    fun kindOfTask(id: String): String = TASK_PREFIX + id.replace(Regex("""[\s,%;"]"""), "_")
+    private fun oneWord(name: String): String = name.replace(Regex("""[\s,%;"]"""), "_")
+
+    fun kindOfTask(id: String): String = TASK_PREFIX + oneWord(id)
+
+    /** The script's kind of a period of the app's [kind]. */
+    fun kindOfPeriod(kind: String): String =
+        if (kind == PeriodKinds.BEFORE_BED) BEFORE_BED
+        else kindOfBreakLabel(SchedulerDomain.breakLabelOfKind(kind)) ?: (PERIOD_PREFIX + oneWord(kind))
+
+    /** Whether the script's [kind] is a period's that is neither a break nor "1h before bed": there because a rule of the user's requires it. */
+    fun isRulesPeriod(kind: String): Boolean = kind.startsWith(PERIOD_PREFIX)
 
     /** The script's kind of a break's label ([DynamicPeriods]); null for any other. */
     fun kindOfBreakLabel(label: String?): String? =
@@ -69,12 +82,12 @@ object ScriptOfPlan {
             else -> null
         }
 
-    /** The script's kind of what [panel] puts on the line; null for what no script places (a night, a reminder's tag, the user's periods). */
+    /** The script's kind of what [panel] puts on the line; null for what no script places (a night of the schedule, a reminder's tag). */
     fun kindOf(panel: TaskPanel): String? =
         when {
             panel.taskId != null && !panel.chore && !panel.isRestrictivePeriod -> kindOfTask(panel.taskId.value)
-            panel.restrictiveKind == PeriodKinds.BEFORE_BED -> BEFORE_BED
-            else -> kindOfBreakLabel(SchedulerDomain.breakLabelOfKind(panel.restrictiveKind))
+            !panel.isRestrictivePeriod -> null
+            else -> kindOfPeriod(panel.restrictiveKind).takeIf { !isRulesPeriod(it) || SchedulerDomain.isRuleLaid(panel) || SchedulerDomain.isUsersEdit(panel) }
         }
 
     /** A script's position 0: the start of the local day of [nowMillis]. */
@@ -99,7 +112,7 @@ object ScriptOfPlan {
                 val again = Region.of(Interval.of(Pos.ZERO, Pos(Rational.of(spec.durationMillis, 1000)), false, true))
                 Event(ChipOn(USER_ACTION, also = kind), listOf(EditAction(listOf(Op.put(kind, again)), fromChip = true), RerunAction()))
             }
-        val modes = if (state.userRules.isBlank()) emptyList() else listOf(Event(TransitionCount(1), RERUN))
+        val modes = if (acted.isEmpty() && state.userRules.isBlank()) emptyList() else listOf(Event(TransitionCount(1), RERUN))
         return acted + modes + Event(Edited(true), RERUN)
     }
 
@@ -148,6 +161,14 @@ object ScriptOfPlan {
         }.sortedWith(compareBy({ it.startMillis }, { it.kind }))
     }
 
+    /** What the script in force on [state] places in its plan: [placements], less — in mode "rest" — the breaks that have not begun. */
+    fun placed(state: SchedulerState, nowMillis: Long): List<Placement> {
+        val script = state.script
+        if (script.mode != DynamicPeriods.MODE_AWAY) return placements(state.panels, nowMillis)
+        val held = setOf(BREAK_20S, BREAK_5MIN, BREAK_15MIN)
+        return placements(state.panels.filterNot { it.startEpochMillis > script.chipMillis && kindOf(it) in held }, nowMillis)
+    }
+
     /** What the script in force on [state] places in the calendar windows open past where its plan ends ([ScriptWindows]), as [placements]. */
     fun windowPlacements(state: SchedulerState, nowMillis: Long): List<Placement> {
         val windows = state.script.windows ?: return emptyList()
@@ -170,7 +191,7 @@ object ScriptOfPlan {
         fun span(a: Long, b: Long) = Region.of(IntervalSet.of(Interval.of(pos(a), pos(b), false, true)))
         val chip = pos(nowMillis)
         val events = ArrayList<Event>()
-        val placed = placements(state.panels, nowMillis) + windowPlacements(state, nowMillis)
+        val placed = placed(state, nowMillis) + windowPlacements(state, nowMillis)
         if (!script.isInitial) {
             // First what an earlier script placed there of what this one plans, the user's own left as they are.
             val users = state.panels.filter { SchedulerDomain.isUsersEdit(it) && it.endEpochMillis > nowMillis }
@@ -178,8 +199,11 @@ object ScriptOfPlan {
                 .groupBy({ it.first }, { it.second })
                 .mapValues { (_, ps) -> Region.of(IntervalSet.of(ps.map { Interval.of(pos(maxOf(it.startEpochMillis, nowMillis)), pos(it.endEpochMillis), false, true) })) }
             val ahead = Region.of(Interval.of(chip, Pos.INF, false, false))
+            // (the nights are the schedule's: "sleep" is never taken off)
+            val ruled = (UserRules.periodsPlaced(state) - PeriodKinds.SLEEP).map(::kindOfPeriod) + placed.map { it.kind }
             val kinds = listOf(BREAK_20S, BREAK_5MIN, BREAK_15MIN, BEFORE_BED) +
-                (SchedulerDomain.schedulableLeaves(state).map { kindOfTask(it.value) } + placed.map { it.kind }.filter { it.startsWith(TASK_PREFIX) }).distinct().sorted()
+                ruled.filter { isRulesPeriod(it) && it != kindOfPeriod(PeriodKinds.SLEEP) }.distinct().sorted() +
+                (SchedulerDomain.schedulableLeaves(state).map { kindOfTask(it.value) } + placed.map { it.kind }.filter(::isTaskKind)).distinct().sorted()
             val takes = kinds.mapNotNull { k -> Op.take(k, users[k]?.let { ahead - it } ?: ahead).takeIf { it.region.isNotEmpty() } }
             events += Event(ChipIn(chip, Pos.INF), listOf(EditAction(takes)))
         }
@@ -210,7 +234,7 @@ object ScriptOfPlan {
             }
             header += "$HEADER_START ${seconds(nowMillis)} (${at(nowMillis)}, $timeZone), published at ${at(script.chipMillis)} $by" + (if (script.runGoesOn) ", whose run goes on" else "")
             header += "Positions are seconds after ${at(origin)} ($timeZone); the script places up to ${seconds(script.untilMillis)} (${at(script.untilMillis)})."
-            header += "An interval (a, b] holds the positions after a up to b. Modes: ${DynamicPeriods.MODE_AT_SCREEN} a device is unlocked, ${DynamicPeriods.MODE_AWAY} every device is locked."
+            header += "An interval (a, b] holds the positions after a up to b. Modes: ${DynamicPeriods.MODE_AT_SCREEN} a device is unlocked, ${DynamicPeriods.MODE_AWAY} \"rest\" (none is, or the app was asleep: no break falls due)."
             val tasks = state.panels.asSequence()
                 .filter { SchedulerDomain.isPlanRun(it) && it.endEpochMillis > nowMillis }
                 .map { kindOfTask(it.taskId!!.value) to (state.tasks[it.taskId]?.title ?: it.title) }
@@ -218,6 +242,11 @@ object ScriptOfPlan {
             header += "Kinds: Break20s, Break5 and Break15 are the three screen breaks, BeforeBed is \"1h before bed\", UserAction is \"user action\";" +
                 if (tasks.isEmpty()) " no task is placed." else " the tasks:"
             tasks.forEach { (kind, title) -> header += "  $kind = $title" }
+            val periods = state.panels.filter { SchedulerDomain.isRuleLaid(it) && it.endEpochMillis > nowMillis }
+                .map { kindOfPeriod(it.restrictiveKind) to UserRules.elementOfKind(it.restrictiveKind) }
+                .filter { isRulesPeriod(it.first) }.distinct().sortedBy { it.first }
+            if (periods.isNotEmpty()) header += "The periods your own rules require:"
+            periods.forEach { (kind, name) -> header += "  $kind = $name" }
         }
         return (header + "" + scriptOf(state, nowMillis).text()).joinToString("\n") + "\n"
     }

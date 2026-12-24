@@ -713,7 +713,7 @@ class SearchAddedElementsTest {
 
         // Removed, the schedule skips those nights; every other one stands.
         var removed = s
-        SearchDomain.blockRemoveIntents(s, month.take(2), from, TimeZone.UTC).forEach { removed = SchedulerReducer.reduce(removed, it) }
+        SearchDomain.blockRemoveIntents(s, month.take(2)).forEach { removed = SchedulerReducer.reduce(removed, it) }
         assertEquals(month.drop(2), SearchDomain.blocksOfAdded(removed, sleep, TimeZone.UTC, from, from + 30 * day))
 
         // A panel the user made repeat: its later occurrences are listed, and one edited or removed is an exception.
@@ -732,7 +732,7 @@ class SearchAddedElementsTest {
         assertEquals(setOf(3L), moved.panels.single { it.id == "panel/7" }.repeat?.skipped)
         assertEquals(third.startMillis + HOUR, moved.panels.single { it.id == SearchDomain.blockIdAfterEdit(r, third) }.startEpochMillis)
         var cut = r
-        SearchDomain.blockRemoveIntents(r, listOf(week[2]), from, TimeZone.UTC).forEach { cut = SchedulerReducer.reduce(cut, it) }
+        SearchDomain.blockRemoveIntents(r, listOf(week[2])).forEach { cut = SchedulerReducer.reduce(cut, it) }
         assertEquals(setOf(2L), cut.panels.single { it.id == "panel/7" }.repeat?.skipped)
         // (and the occurrence removed leaves "x -> no B" over its span, `calendar_requirements.md`)
         assertEquals(week[2].startMillis to week[2].endMillis, cut.panels.single { it.restrictiveKind == PeriodKinds.noPeriodKind(PeriodKinds.NO_SCREEN) }.let { it.startEpochMillis to it.endEpochMillis })

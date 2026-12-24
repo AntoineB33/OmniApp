@@ -39,6 +39,23 @@ block every 20, a minimum-time change every 10. The account is the release accou
 - **A failure prints the per-table, per-call and per-stream breakdown.** Fix the call that costs; do not raise the
   budget or thin the scenario to pass. Changing the scenario needs a reason about real use written next to it.
 
+### What the measure misses — OPEN since 2026-12-24
+
+**The desktop's History Units are not measured.** The reducer's device id is one global (`SchedulerReducer.deviceId`), and the
+two simulated devices share a JVM: every edit of the hour is the phone's (the last one made), and a device sends its own units
+alone (`POST history_unit`: 8 in the hour, 62 with each device's own). Measured with them (`QuotaScenario(ownEdits = true)`):
+the database is unchanged (`history_unit` was projected at its 1000-unit bound), **egress is 671 MB a month, 13 % of the free
+tier: over the tenth**. `ServerQuotaTest` says so where it sets the scenario, and is green without them.
+
+What there is to take, per heavy hour (0.18 MB is needed):
+- a unit's row is 512 bytes for a selection of 197: the columns' names (127 bytes with `user_id`, `time_millis` and `chrono_id`,
+  which its number says; `select` can rename or leave them out), and its owner, number and date a second time inside the sealed
+  text (about 80 bytes): 0.09 MB;
+- each reconcile makes four GETs (`account_logout`, `device_active_session`, `scheduler_entity`, `history_unit`), each counted 300
+  bytes of headers: one function of the server answering the four would save 0.11 MB;
+- asking for gzip on the desktop (its engine, CIO, does not; the phone's OkHttp does) would halve the rows, but whether Supabase
+  counts what is sent compressed is not in its documentation.
+
 ## Near the limit, the server forgets — HISTORY BUILT 2026-11-03/04, NOT DEPLOYED; THE VISIBLE TREE'S SUB-LISTS NOT BUILT
 
 User rules 2026-11-03: *"When there is a new row in the db, it is sent (with a debounce) to the server to be added there

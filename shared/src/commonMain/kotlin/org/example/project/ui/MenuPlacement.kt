@@ -679,8 +679,16 @@ val LocalCallerRows = androidx.compose.runtime.compositionLocalOf<CallerRows?> {
  * "everything is in rows" checks ([ListPart.Row], [RowDepthKey]) AND what a pop-up its callers open sticks to and hides
  * the least of ([CallerRows]) — two markers before, set on different rows, so a lateral-menu item and a row with a drop
  * cross were rows to one rule and not to the other. A row drawn in no list ([LocalCallerRows]) is told to [UiContract].
+ *
+ * And what a click is in, for the selection of its section ([rowOfSection]): whether the row is [selected] in it, and what
+ * leaves it [alone] selected of several.
  */
-internal fun androidx.compose.ui.Modifier.callerRow(depth: Int, id: String): androidx.compose.ui.Modifier = composed {
+internal fun androidx.compose.ui.Modifier.callerRow(
+    depth: Int,
+    id: String,
+    selected: Boolean = false,
+    alone: (() -> Unit)? = null,
+): androidx.compose.ui.Modifier = rowOfSection(selected, alone).composed {
     // Held while the row is the same: a tree's rows are drawn again at every change of the state.
     val marked = androidx.compose.runtime.remember(depth, id) {
         androidx.compose.ui.Modifier.semantics { this[ListPartKey] = ListPart.Row; this[RowDepthKey] = depth; this[RowIdKey] = id }
@@ -708,10 +716,17 @@ internal val LocalRowsLevel = androidx.compose.runtime.compositionLocalOf { 0 }
  * list for the rows of its level, and hid some of the row it was opened from. Outside a list, [content] alone.
  */
 @androidx.compose.runtime.Composable
-internal fun TaskTreeRow(depth: Int, id: String, content: @androidx.compose.runtime.Composable () -> Unit) {
+internal fun TaskTreeRow(
+    depth: Int,
+    id: String,
+    /** As [callerRow]'s. */
+    selected: Boolean = false,
+    alone: (() -> Unit)? = null,
+    content: @androidx.compose.runtime.Composable () -> Unit,
+) {
     if (LocalCallerRows.current == null) return content()
     val level = LocalRowsLevel.current + depth
-    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.callerRow(level, id), propagateMinConstraints = true) {
+    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.callerRow(level, id, selected, alone), propagateMinConstraints = true) {
         androidx.compose.runtime.CompositionLocalProvider(LocalInCallerRow provides true, content = content)
     }
 }

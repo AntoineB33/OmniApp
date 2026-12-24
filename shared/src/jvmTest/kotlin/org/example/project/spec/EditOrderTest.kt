@@ -57,7 +57,8 @@ class EditOrderTest {
                 now, now + day, DynamicPeriods.MODE_AT_SCREEN,
             )
         val noScreen = out.periods.filter { it.kind == PeriodKinds.NO_SCREEN }.map { (it.startMillis - now) / m to (it.endMillis - now) / m }
-        val work = out.blocks.map { (it.startMillis - now) / m to (it.endMillis - now) / m }
+        // (Work required at 100 %: nobody else may be there — `UserRules.Outputs.periods`)
+        val work = out.periods.filter { it.only != null }.map { (it.startMillis - now) / m to (it.endMillis - now) / m }
         // B everywhere but where it was removed (the fewest older elements changed), C only there.
         assertEquals(listOf(0L to 30L, 60L to 120L), noScreen.sortedBy { it.first })
         assertEquals(listOf(30L to 60L), work)

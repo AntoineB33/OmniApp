@@ -44,7 +44,16 @@ import org.example.project.time.AppClock
  * [SchedulerSyncEngine] over the real `RemoteSnapshotClient`, and a real [SchedulerEngine] (plans, presence beats,
  * break publishing, the scheduler peers' channel). Only the sockets are replaced, by [FakeRealtime].
  */
-class QuotaScenario(private val test: TestScope, val server: FakeSupabase, val t0: Millis) {
+class QuotaScenario(
+    private val test: TestScope,
+    val server: FakeSupabase,
+    val t0: Millis,
+    /**
+     * Each device's edits are its own. The reducer's device id is one global and the devices share a JVM here: false, every
+     * edit is the last device's, and no other sends its history.
+     */
+    private val ownEdits: Boolean = true,
+) {
     data class Millis(val value: Long)
 
     private val config = SupabaseConfig("https://quota.supabase.co", "anon")
@@ -118,7 +127,22 @@ class QuotaScenario(private val test: TestScope, val server: FakeSupabase, val t
 
         init {
             realtime.onRemoteChange = { vm.syncNow() }
+            // (as the ViewModel does, under this device's id)
+            sync.bindHistory(
+                own = { state.histories.all().associate { (category, history) -> category.name to history.units } },
+                mergePeer = { units, dropped -> dispatch(SchedulerIntent.MergePeerHistory(units, dropped)) },
+            )
             engine.start()
+        }
+
+        fun <T> asThisDevice(block: () -> T): T {
+            val previous = SchedulerReducer.deviceId
+            SchedulerReducer.deviceId = { id }
+            try {
+                return block()
+            } finally {
+                SchedulerReducer.deviceId = previous
+            }
         }
 
         /** Locked but one minute in every five ([recordOsUnlocks] on the phone). */
@@ -160,7 +184,7 @@ class QuotaScenario(private val test: TestScope, val server: FakeSupabase, val t
             }
         }
 
-        fun dispatch(intent: SchedulerIntent) = vm.dispatch(intent)
+        fun dispatch(intent: SchedulerIntent) = if (ownEdits) asThisDevice { vm.dispatch(intent) } else vm.dispatch(intent)
         val state: SchedulerState get() = vm.state.value
     }
 
@@ -301,17 +325,7 @@ class WindowsUser(private val device: QuotaScenario.Device, private val nowMilli
     private var minute = 0
     private val open = LinkedHashMap<String, org.example.project.scheduler.domain.DeviceWindow>()
 
-    private fun <T> asDevice(block: () -> T): T {
-        val previous = SchedulerReducer.deviceId
-        SchedulerReducer.deviceId = { device.id }
-        try {
-            return block()
-        } finally {
-            SchedulerReducer.deviceId = previous
-        }
-    }
-
-    private val tag: String = asDevice { SchedulerState.deviceIdTag() }
+    private val tag: String = device.asThisDevice { SchedulerState.deviceIdTag() }
 
     private fun row(window: String, x: Float = 0f, visible: Boolean = true, config: String? = null) =
         org.example.project.scheduler.domain.DeviceWindow(
@@ -328,7 +342,7 @@ class WindowsUser(private val device: QuotaScenario.Device, private val nowMilli
 
     private fun publish() {
         val rows = open.values.toList()
-        asDevice { device.dispatch(SchedulerIntent.PublishDeviceWindows(rows, whole = true)) }
+        device.dispatch(SchedulerIntent.PublishDeviceWindows(rows, whole = true))
     }
 
     fun launch() {

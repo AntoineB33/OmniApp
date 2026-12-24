@@ -12,8 +12,9 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * `docs/scheduler/default_scheduler_rules.md` since 2026-12-12 reads no device: locked or unlocked is only shown. The plan
- * is the same in the three modes, and a night keeps its place over a line at a screen.
+ * What is planned ahead is what the chip will live once a device is unlocked (`default_scheduler_rules_english.md`,
+ * 2026-12-23: only the chip is excluded from the breaks in mode "rest"): the plan is the same in the three modes, and a
+ * night keeps its place over a line at a screen.
  */
 class DevicesChangeNoPlanTest {
     private val HOUR = 3_600_000L

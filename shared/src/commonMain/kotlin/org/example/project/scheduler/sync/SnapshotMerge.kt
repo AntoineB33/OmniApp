@@ -76,11 +76,12 @@ object SnapshotMerge {
         local: PersistedSnapshot,
         remote: PersistedSnapshot,
         newer: RowNewer = RowNewer.UNKNOWN,
+        nowMillis: Long? = null,
     ): PersistedSnapshot? {
         val b = SchedulerStateCodec.decodeSnapshot(base) ?: return null
         val l = SchedulerStateCodec.decodeSnapshot(local) ?: return null
         val r = SchedulerStateCodec.decodeSnapshot(remote) ?: return null
-        return SchedulerStateCodec.encodeSnapshot(mergeStates(b, l, r, newer))
+        return SchedulerStateCodec.encodeSnapshot(mergeStates(b, l, r, newer, nowMillis))
     }
 
     /** The merge itself, on decoded states (also the unit-test seam). */
@@ -90,6 +91,8 @@ object SnapshotMerge {
         remote: SchedulerState,
         /** Which side made each row's latest edit ([RowNewer]); unknown everywhere keeps the older rules. */
         newer: RowNewer = RowNewer.UNKNOWN,
+        /** Where the chip is; without it the rules the user wrote are not read ([EditsOfTwoDevices]). */
+        nowMillis: Long? = null,
     ): SchedulerState {
         // A row of [kind] named [id], or the field row holding the whole list when its entries are not rows of their own.
         fun n(kind: String): (String) -> Boolean? = { id -> newer.localNewer(kind, id) ?: newer.localNewer(EntityRows.FIELD_KIND, kind) }
@@ -277,7 +280,8 @@ object SnapshotMerge {
                 // histories / focusedWindow / selection / the display switches / the diagnostic logs stay
                 // LOCAL — see the class KDoc.
             )
-        return repair(merged)
+        // The user's blocks and the work done are no rows one by one: they are read together, as one line.
+        return EditsOfTwoDevices(base, local, remote, newer, nowMillis).on(repair(merged))
     }
 
     // ---- entity merges -------------------------------------------------------------------------
@@ -590,6 +594,12 @@ object SnapshotMerge {
  */
 fun interface RowNewer {
     fun localNewer(kind: String, id: String): Boolean?
+
+    /** When the row was last written, or deleted, on this device ([onThisDevice]) or on the other, by the server's clock; null where that is unknown. */
+    fun writtenAt(kind: String, id: String, onThisDevice: Boolean): Long? = null
+
+    /** Whether it is this side that is the account, and the other one what is added to it ([DeviceData.into]). */
+    val localIsTheAccount: Boolean get() = false
 
     companion object {
         val UNKNOWN: RowNewer = RowNewer { _, _ -> null }
