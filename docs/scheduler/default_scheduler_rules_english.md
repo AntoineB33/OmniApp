@@ -18,21 +18,19 @@
 
 # constraints
 
-- "sleep" can't be removed
+- the placement of "sleep" has a higher priority than the constraints
 - a point in time with a user action on a device also has "exhausting the eyes"
-- a "20s break" lasts 20 seconds
-- a "5min break" lasts 5 minutes
-- a "15min break" lasts 15 minutes
+- a "20s break" -> "20s break" [0, 20s] at l where it is possible, with a bigger priority than optimization; if there is a $a$ where there is not "20s break" for every $b$ such as $a \le b \lt l+20s$, then a "20s break" is placed as close as possible to l at least 20s after it.
+- a "5min break" -> "5min break" [0, 5min] at l where it is possible, with a bigger priority than optimization; if there is a $a$ where there is not "5min break" for every $b$ such as $a \le b \lt l+5min$, then a "5min break" is placed as close as possible to l at least 5min after it.
+- a "15min break" -> "15min break" [0, 15min] at l where it is possible, with a bigger priority than optimization; if there is a $a$ where there is not "15min break" for every $b$ such as $a \le b \lt l+15min$, then a "15min break" is placed as close as possible to l at least 15min after it.
+- when the app wakes up, the now line almost instantly catch up by advancing rapidly in mode "rest" -> no "exhausting the eyes".
 
 **start of rules procedural description:**
 
-- For every i, where i is -infinity or the end of a continuous "20s break" or "sleep" stretch of 20 seconds that doesn't have a continuous "20s break" or "sleep" stretch of 20 seconds overlapping (i, i+20min], a "20s break" appears at t, where t is as close as possible to i at least 20 minutes after it.
-- For every i, where i is the end of a continuous "5min break" stretch of 5 minutes or a continuous no "exhausting the eyes" stretch of 15 minutes that doesn't have a continuous "5min break" stretch of 5 minutes or a continuous no "exhausting the eyes" stretch of 15 minutes overlapping (i, i+1h], a "5min break" appears at t, where t is from the right as close as possible to i at least 1 hour after it.
-- For every i, where i is the end of a continuous no "exhausting the eyes" stretch of 15 minutes that doesn't have a continuous no "exhausting the eyes" stretch of 15 minutes overlapping (i, i+2h], a "15min break" appears at t, where t is from the right as close as possible to $i$ at least 2 hours after it.
-- Check to roll back: In the two previous rules, the 5 or 15 minute break placed at t must do the roll back, once per break to check. If there is an $a$ where no "exhausting the eyes" is true for every b such as $a \le b \lt t$, then the break starts at the start of this no "exhausting the eyes" period. $p$ is the start of the break, excluded or not.
-  If it is a “5min break”:
-  - If there is an $a$ where no "exhausting the eyes" is true for every b such as $a \le b \lt p$, then the now line is excluded from the “5min break”.
-  - If a “15min break” ends up at $p$, then the “5min break” is canceled.
+- For every i, where i is -infinity or has "20s break" or "sleep" that doesn't have a continuous "20s break" or "sleep" stretch of 20 seconds overlapping (i, i+20min], a "20s break" appears at t, with t=max(i+20min, now).
+- For every i, where i has "5min break" or is the end of a continuous no "exhausting the eyes" stretch of 15 minutes that doesn't have a continuous "5min break" stretch of 5 minutes or a continuous no "exhausting the eyes" stretch of 15 minutes overlapping (i, i+1h], a "5min break" appears at t, with t=max(i+1h, now).
+- For every i, where i is the end of a continuous no "exhausting the eyes" stretch of 15 minutes that doesn't have a continuous no "exhausting the eyes" stretch of 15 minutes overlapping (i, i+2h], a "15min break" appears at t, with t=max(i+2h, now).
+- Check to roll back: In the two previous rules, the 3 screen breaks placed at t must do the roll back, once per break to check. If there is an $a$ where no "exhausting the eyes" is true for every b such as $a \le b \lt t$, then the start of the break is $\max(p, now)$, excluded or not, with $p$ the start of this no "exhausting the eyes" period. The chip is excluded if in mode "rest". If a “15min break” ends up at a “5min break”, the “5min break” is removed.
 
 **end of rules procedural description:**
 
@@ -41,7 +39,7 @@
 - “15min break” -> no "exhausting the eyes"
 - "sleep" -> no "exhausting the eyes"
 - "1h before bed" -> no "exhausting the eyes"
-- "sleep" -> "1h before bed" -1h at l where it is possible
+- "sleep" -> "1h before bed" [-1h, 0] at l where it is possible, with a bigger priority than optimization goals
 - the three screen breaks, “1h before bed" and "sleep" are reserved to those rules: the scheduler can’t place them outside of those rules.
 - "Inactivity" is where there is no task.
 - constraints of a task tree, for example:

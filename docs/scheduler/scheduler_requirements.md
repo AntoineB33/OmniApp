@@ -15,12 +15,16 @@ There are "element rules". In an element rules, there are two sides:
 - The left side is a boolean expression manipulating element types and percentages.
 - The right side is an expression with "and", "or" and intervals of elements with percentages. The position of those intervals are relative to either the position p where the left side is met, or the l left edge (bound or unbound) of the largest continuous interval that meets the left side and includes p.
 
+
 Examples:
 - A → B (meaning B 100%)
 - A → no B (meaning B 0% as well)
 - A → A or D and B and A and $p_b + p_a = 1$
 - A & B → C 45% 3 units on the left
 - A or B → C 2 units on the right of l or D 3 units on the left
+
+The left bound of intervals applied from intervals relative to l in the "right side" of the element rule are open if the "right side" says it is open or if the intervals that match the "left side" exclude l.
+Example: A -> B [1, 2] at l, A at (0, 1] adds B at (1, 2]
 
 Formal syntax of a set of rules (E is an element or a boolean expression of elements):
 - An element type is written between quotation marks, a name given by "N = E" or "given:" without them: `no "exhausting the eyes"` is "exhausting the eyes" 0%.
@@ -76,6 +80,8 @@ The "allocated resources quantity" hyperparameter q in [0, 1] balances between r
 # There are two schedulers.
 - **Instantaneous scheduler.** Suppose $i_c = {now} U [c_{s0}, c_{e0}] U [c_{s1}, c_{e1}] U ...$, where $[c_{sn}, c_{en}]$ is the window on the timeline of the nth calendar open on the app, and $i_r = [now, now + 10s] U [c_{s0}, c_{e0} + 10s] U [c_{s1}, c_{e1} + 10s] U ...$. As soon as $i_c$ has a schedule that is obviously wrong or doesn't satisfy docs\scheduler\\, the instantaneous scheduler starts. When it runs, it almost instantly (less than 0.2s I'd say) publishes a generated script so that $i_r$ has a scheduler that is not obviously wrong and satisfies docs\scheduler\\. If the user zoomed out so much, or customized the constraints so that the big scheduler publishes something before the instantaneous scheduler could, then the instantaneous scheduler is cancelled.
 - **Big scheduler.** When it runs, it has a minimum pace to schedule the future. It works on the schedule from now to infinity, depending on q.
+
+The reason for this is that the goal is to get a good idea of what could be the schedule of the week instantly, while having a very optimized schedule as time passes, with a pace that keeps the app lightweight at every moment.
 
 A run of the big scheduler is progressive: it publishes a series of generated scripts, each replacing the previous one, and ends after publishing the last one (or never ends if there is no last one). It has a minimum progressive pace. $t_{def}$ is initialized to $t_{start}$ + 10s, where $t_{start}$ is the moment the big scheduler starts, and when $t_{def}$ gets a value $t_{val}$ at $t_{real}$ in the wall-clock time, then at $t_{real}$ + 10s, $t_{def}$ is >= $t_{val}$ + 10min. If the program gets interrupted, this pace can be adjusted. The big scheduler doesn’t change the schedule in [now; $t_{def}$].
 

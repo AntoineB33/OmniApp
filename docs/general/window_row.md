@@ -51,6 +51,9 @@ The caller defines the search configuration of the window it summons and other a
 # Sections
 When a window is one of the two other sections of a window, the section defines its search configuration. For example, in the default search configuration of a window A that is the added elements list section of the window W, we can find the filter for only the rows the user added from W, and a search bar row at the top.
 
+# Added elements list section
+When a row in the search result section of the window W gets selected, it gets added in the added elements list section of W, in "transparent" mode if it was not already added manually (e.g. via the right-click menu option "add").
+
 # User search navigation
 On the app, the user can get any row they want, displayed the way they want, very easily.
 A new user would find out how to do it easily thanks to search configurations that produce a very intuitive navigation.
@@ -64,3 +67,8 @@ Any element can be associated with any element, as children, parents, or neither
 # Pop-up windows
 The pop-up window must never be bigger than its list.
 If the number of rows in the pop-up changes, the size is adjusted, but doesn't move, except if it is impossible otherwise (e.g. the pop-up is sticking to the caller by its bottom).
+
+# Row selection
+A row stops being selected if the user:
+- clicks on the same section but not in a row,
+- left-clicks on another row in the same section.
