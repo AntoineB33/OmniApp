@@ -28,3 +28,5 @@ This file compiles answers to questions about the requirements. Those answers do
 - After the startup, the two schedulers never place "sleep": it is reserved, and no default rule requires it. So a change of the sleep frequency configuration changes the nights only as a user edit.
 - A generated script can remove the "exhausting the eyes" placed at the first startup, since the user didn't add it and no rule keeps it. So the breaks and "1h before bed" can be placed there.
 - "sleep" can't be removed by a generated script, even to reduce "inactivity". The user can still move or remove a night: the edits from the user win over what is on the line.
+- The scheduler will harass the user with a screen break until it is done completely.
+- Small fragmented screen breaks can get scheduled.

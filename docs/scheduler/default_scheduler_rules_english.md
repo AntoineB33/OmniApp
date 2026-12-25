@@ -16,34 +16,70 @@
 - B with presence ratio target evolution $p_b = |\cos(t^2)|$
 ...
 
-# constraints
+# Constraints
 
 - the placement of "sleep" has a higher priority than the constraints
 - a point in time with a user action on a device also has "exhausting the eyes"
-- a "20s break" -> "20s break" [0, 20s] at l where it is possible, with a bigger priority than optimization; if there is a $a$ where there is not "20s break" for every $b$ such as $a \le b \lt l+20s$, then a "20s break" is placed as close as possible to l at least 20s after it.
-- a "5min break" -> "5min break" [0, 5min] at l where it is possible, with a bigger priority than optimization; if there is a $a$ where there is not "5min break" for every $b$ such as $a \le b \lt l+5min$, then a "5min break" is placed as close as possible to l at least 5min after it.
-- a "15min break" -> "15min break" [0, 15min] at l where it is possible, with a bigger priority than optimization; if there is a $a$ where there is not "15min break" for every $b$ such as $a \le b \lt l+15min$, then a "15min break" is placed as close as possible to l at least 15min after it.
-- when the app wakes up, the now line almost instantly catch up by advancing rapidly in mode "rest" -> no "exhausting the eyes".
+- mode "no break" → "no break"
+- "no break" → "exhausting the eyes"
 
-**start of rules procedural description:**
+**Start of procedural description of the result:**
 
-- For every i, where i is -infinity or has "20s break" or "sleep" that doesn't have a continuous "20s break" or "sleep" stretch of 20 seconds overlapping (i, i+20min], a "20s break" appears at t, with t=max(i+20min, now).
-- For every i, where i has "5min break" or is the end of a continuous no "exhausting the eyes" stretch of 15 minutes that doesn't have a continuous "5min break" stretch of 5 minutes or a continuous no "exhausting the eyes" stretch of 15 minutes overlapping (i, i+1h], a "5min break" appears at t, with t=max(i+1h, now).
-- For every i, where i is the end of a continuous no "exhausting the eyes" stretch of 15 minutes that doesn't have a continuous no "exhausting the eyes" stretch of 15 minutes overlapping (i, i+2h], a "15min break" appears at t, with t=max(i+2h, now).
-- Check to roll back: In the two previous rules, the 3 screen breaks placed at t must do the roll back, once per break to check. If there is an $a$ where no "exhausting the eyes" is true for every b such as $a \le b \lt t$, then the start of the break is $\max(p, now)$, excluded or not, with $p$ the start of this no "exhausting the eyes" period. The chip is excluded if in mode "rest". If a “15min break” ends up at a “5min break”, the “5min break” is removed.
+- **Find the smallest $s$:**
+  - **Choosing i:** 
+    - **Case 1:**
+      - $triggers$ = the end of a continuous ("looking 20 feet away" or "sleep") stretch of 20s,
+      - $obstacles$ = a continuous "looking 20 feet away" or "sleep" stretch of 20 seconds,
+      - $spacing$ = 20 minutes,
+      - $break title$ = "20s break",
+      - $d$ = 20 seconds.
+    - **Case 2:**
+      - $triggers$ = the end of a continuous "5min break" stretch of 5 minutes or the end of a continuous no "exhausting the eyes" stretch of 15 minutes,
+      - $obstacles$ = a continuous "5min break" stretch of 5 minutes or a continuous no "exhausting the eyes" stretch of 15 minutes,
+      - $spacing$ = 1 hour,
+      - $break title$ = "5min break",
+      - $d$ = 5 minutes.
+    - **Case 3:**
+      - $triggers$ = the end of a continuous no "exhausting the eyes" stretch of 15 minutes,
+      - $obstacles$ = a continuous no "exhausting the eyes" stretch of 15 minutes,
+      - $spacing$ = 2 hours,
+      - $break title$ = "15min break",
+      - $d$ = 15 minutes.
+  - For every i, where i is -infinity or anything in $triggers$ that doesn't have anything in $obstacles$ overlapping (i, i+$spacing$], $s \ge max(i+$spaceing$, now)$ as small as possible with no $break title$ and $break title$ is allowed from $s$ with $s$ excluded if necessary. $exclusion$ gets TRUE if $s$ needs to be excluded, FALSE otherwise. If there is anything in $obstacles$ overlapping (i, $s$], go back to choosing i.
+  - If this is the lowest $s$ possible, do the next steps, otherwise go back to choosing i.
+- **Roll back check:** This check ignores screen breaks placed by the constraints. If there is an $a$ where $n$ = (no "exhausting the eyes" and $break title$ is allowed) is true for every b such as:
+  - $a \le b \le s$ if $exclusion$,
+  - $a \le b \lt s$ otherwise,
+  - $break title$ is not "20s break",
 
-**end of rules procedural description:**
+  then:
+    - $exclusion$ gets FALSE.
+    - $s$ becomes $\ge \max(p, now)$ as small as possible where a non-empty continuous $break title$ stretch is allowed from $s$ with $s$ excluded if necessary, and $p$ the smallest start of this continuous $n$ stretch. $s$ is excluded from the break if $p$ is excluded from the continuous $n$ stretch. $exclusion$ gets TRUE if $s$ needs to be excluded. If the screen break ends up completely covered by this continuous $n$ stretch, the break is canceled.
+- From $s$ to $s$+$d$ $break title$ appears everywhere it is allowed, with a bigger priority than the optimization goals, with $s$ excluded if $exclusion$.
+- Repeat from the start of the procedural description.
 
-- "20s break" → no "exhausting the eyes"
-- “5min break” -> no "exhausting the eyes"
-- “15min break” -> no "exhausting the eyes"
-- "sleep" -> no "exhausting the eyes"
-- "1h before bed" -> no "exhausting the eyes"
-- "sleep" -> "1h before bed" [-1h, 0] at l where it is possible, with a bigger priority than optimization goals
+**end of procedural description of the result**
+
+- "20s break" → "looking 20 feet away"
+- "looking 20 feet away" → no "exhausting the eyes"
+- “5min break” → "looking 20 feet away"
+- “15min break” → "looking 20 feet away"
+- "sleep" → "looking 20 feet away"
+- "1h before bed" → "looking 20 feet away"
+- "sleep" → "1h before bed" [-1h, 0] at l where it is possible, with a bigger priority than optimization goals
 - the three screen breaks, “1h before bed" and "sleep" are reserved to those rules: the scheduler can’t place them outside of those rules.
 - "Inactivity" is where there is no task.
-- constraints of a task tree, for example:
-        - task A 100% -> no task B
-        - task A 
-        - task A 80% -> no task B or task B 20%
-        - task A >0% -> "exhausting the eyes"
+- Constraints of a task tree, for example:
+        - task A 100% → no task B
+        - task A 80% → no task B or task B 20%
+        - task A >0% → "exhausting the eyes"
+- When a computer of the account is unlocked → "computer"
+- When a phone of the account is unlocked, but no computer of the account is unlocked → "phone"
+- By default:
+  - mode "not resting when unlocked" is off,
+  - mode "looking 20 feet away when locked" is off,
+  - mode "resting when locked" is on.
+- Mode "unlocked so not resting" → ("computer" or "phone") and ("20s break" or "exhausting the eyes") or no ("computer" or "phone") and (no "exhausting the eyes")
+- Mode "looking 20 feet away when locked" → "computer" or "phone" or "looking 20 feet away when locked"
+- Mode "resting when locked" → "computer" or "phone" or no ("exhausting the eyes" or "looking 20 feet away when locked")
+- Mode "inactivity" → "inactivity"

@@ -48,3 +48,6 @@ User actions on devices of the account are shown as little horizontal lines on t
 
 # Lock calendar window
 Pressing space when the window with a tab that has the calendar is in focus and no input field can intercept it, locks the calendar view to the "now line".
+
+# Colors
+Everything that must appear over a background that has the color of a task must get the color that is the best possible color to be readable over this background.

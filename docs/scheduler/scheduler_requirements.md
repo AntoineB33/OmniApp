@@ -45,15 +45,16 @@ Formal syntax of a set of rules (E is an element or a boolean expression of elem
 
 The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness.
 
-**Or tie-breaker**
-    If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that chooses first is the closest to 0, and the one to the right if two positions are equally close to 0.
+**Or tie-breaker:** If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, then:
+- For a "mode rule", if what is on the chip already satisfies the right side, then it doesn't change it.
+- Otherwise, the leftmost operand (leftmost in the expression) that can be chosen is chosen. The position that chooses first is the closest to 0, and the one to the right if two positions are equally close to 0.
 
-    For this tie-breaker, ε can be used as a positive number so small it must be insignificant in every context that is important for the scheduling. Two ε can have different values.
-    Example: "A → B or C", "B → E", "B → no E on (0, 1] of l", A on [0, 2]: B is at 0 and at 1 + ε.
+  For this tie-breaker, ε can be used as a positive number so small it must be insignificant in every context that is important for the scheduling. Two ε can have different values.
+  Example: "A → B or C", "B → E", "B → no E on (0, 1] of l", A on [0, 2]: B is at 0 and at 1 + ε.
 
-    If the solver hits a repeating cycle OR exceeds $N$ consecutive ε-steps at the same real coordinate, switch to δ as a small value but still significant.
+  If the solver hits a repeating cycle OR exceeds $N$ consecutive ε-steps at the same real coordinate, switch to δ as a small value but still significant.
 
-    The or tie-breaker is overridden by optimization goals.
+  The or tie-breaker is overridden by optimization goals.
 
 
 If an interval that stretches to +infinity must be placed at -infinity and vice versa, then it is placed on the whole line.
@@ -134,12 +135,11 @@ The default q value is automatically adjusted for each device for the app to be 
 Elements placed in the timeline by the program at its first startup:
   - “inactivity” on (−∞, +∞)
   - "sleep", applying the current sleep frequency configuration in the whole timeline
-  - "exhausting the eyes" everywhere else
 
 If the app looks at the records of locks and unlocks of the device, and for each period no device associated with the account at that time was unlocked, there is a no "exhausting the eyes" period.
 A device is associated with the account at t if there exist $t_a$ such that the device was logged to the account at $t_a > t$ and there is no $t_b$ such that the device was logged to another account at $t_b$ and $t < t_b < t_a$.
 
-# expected result from a specific example
+# Expected result from a specific example
 Here is an example with three tasks A, B and C, with the presence ratio target evolution as a constant, 10% for A and 45% for B and C, and every task has the minimum target evolution to 10 minutes constantly. The constraints are just no task can overlap another, and the whole timeline is clear.
 It should be done in a way that the presence ratio targets are matched as much as possible in any windows. That means here starting with 10min of B, then 10min of C.
 If the past already has tasks, we take the result without taking them into account, decide a window [x, inf) of it from the past tasks and place it at the now line.
