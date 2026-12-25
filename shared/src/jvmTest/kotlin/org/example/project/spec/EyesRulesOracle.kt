@@ -17,7 +17,8 @@ package org.example.project.spec
  *  - **Two breaks with the same `s`**: the longest first. The shorter one then finds an obstacle there.
  *  - **The rest that begins at `s` itself** is one the break can be in, like one begun before it.
  *  - **A cancelled break counts as taken**: nothing is drawn, and the next one is due from its end. (By the letter the same `s`
- *    would be found again, for ever.)
+ *    would be found again, for ever.) It is nowhere, so it asks for nothing: a user's rule that asks for a task before the break
+ *    does not say where a cancelled one may begin.
  *  - **A break the chip entered is on the line, for its whole length**, and what was put in it before it was moved over it with it,
  *    until an action, a mode or an edit refuses it where the chip is: then what is ahead is read again from the chip ([live]).
  *  - **What a mode does ends at the chip**: nobody knows ahead of a lock.
@@ -99,8 +100,10 @@ internal object EyesRulesOracle {
         val resting: List<Span> = emptyList(),
         /** Where "looking 20 feet away" is by something else than these rules. */
         val looking: List<Span> = emptyList(),
-        /** What the user's edits refuse: the label of a break, or "1h before bed", and where. */
+        /** What the user's edits and rules refuse: the label of a break, or "1h before bed", and where. */
         val refused: List<Pair<String, Span>> = emptyList(),
+        /** Where a break cannot begin, for what the user's rules would then ask because of it. */
+        val notFrom: List<Pair<Kind, Span>> = emptyList(),
         /** The nights as the first startup and the user's edits left them. Null: not judged. */
         val nights: List<Span>? = null,
         /** The runs of the tasks whose tree rules require "exhausting the eyes". */
@@ -200,6 +203,15 @@ internal object EyesRulesOracle {
             }
         }
 
+        /**
+         * The first position from [x] on where a [kind] may begin: *"R can be chosen when R, together with everything the rules then require because of
+         * it, can be on the line"*.
+         */
+        private fun from(kind: Kind, x: Long): Long {
+            var y = x
+            while (true) y = line.notFrom.filter { it.first == kind && it.second.start <= y && y < it.second.end }.maxOfOrNull { it.second.end } ?: return y
+        }
+
         /** The smallest position from [x] on where there is no [kind] and one is allowed; one a [kind] begins right after (that position excluded from it) is none. */
         private fun free(kind: Kind, x: Long): Long {
             val refused = refused.getValue(kind)
@@ -207,8 +219,20 @@ internal object EyesRulesOracle {
             var y = x
             while (true) {
                 y = (refused + titles).filter { it.start <= y && y < it.end }.maxOfOrNull { it.end }
-                    ?: (refused + titles).filter { it.start > y && it.start - y < TOLERANCE }.maxOfOrNull { it.end } ?: return y
+                    ?: (refused + titles).filter { it.start > y && it.start - y < TOLERANCE }.maxOfOrNull { it.end }
+                    ?: from(kind, y).takeIf { it > y && !(movedBack(kind, y, y > x && excluded(kind, y - 1))?.second ?: false) } ?: return y
             }
+        }
+
+        /** *"Roll back check"* of a [kind] due at [s]: from where it is, before what a user's rule asks because of it, and whether it is cancelled. Null: it stays. */
+        private fun movedBack(kind: Kind, s: Long, exclusion: Boolean): Pair<Long, Boolean>? {
+            if (kind == Kind.B20 || exclusion) return null
+            val n = minus(rests, refused.getValue(kind))
+            // (what a mode leaves at the chip is at that point alone: it does not reach what is due right after it)
+            val point = s == line.now + 1 && line.modes.any { (it.eyes == false || it.looking) && line.now in it.span.start until it.span.end }
+            val stretch = n.firstOrNull { it.start < s && (s < it.end || s == it.end && !point) } ?: n.firstOrNull { it.start == s } ?: return null
+            val p = if (stretch.start < line.now && stretch.start - 1 in line.actions) line.now + 1 else maxOf(stretch.start, line.now)
+            return p to (p + kind.length <= stretch.end)
         }
 
         /** Does the position [x] refuse [kind] all by itself: an action, or a mode where the chip is? */
@@ -235,16 +259,10 @@ internal object EyesRulesOracle {
                 }
             }
             if (s >= until) return null
-            if (kind != Kind.B20 && !exclusion) {
-                val n = minus(rests, refused.getValue(kind))
-                // (what a mode leaves at the chip is at that point alone: it does not reach what is due right after it)
-                val point = s == line.now + 1 && line.modes.any { (it.eyes == false || it.looking) && line.now in it.span.start until it.span.end }
-                val stretch = n.firstOrNull { it.start < s && (s < it.end || s == it.end && !point) } ?: n.firstOrNull { it.start == s }
-                if (stretch != null) {
-                    val afterChip = stretch.start < line.now && stretch.start - 1 in line.actions
-                    s = if (afterChip) line.now + 1 else maxOf(stretch.start, line.now)
-                    return Put(kind, Span(s, s + kind.length), cancelled = s + kind.length <= stretch.end, afterChip)
-                }
+            movedBack(kind, s, exclusion)?.let { (p, cancelled) ->
+                val afterChip = p == line.now + 1 && rests.any { it.start < line.now && it.end > line.now && it.start - 1 in line.actions }
+                val at = if (cancelled || afterChip) p else from(kind, p)
+                return Put(kind, Span(at, at + kind.length), cancelled, afterChip)
             }
             return Put(kind, Span(s, s + kind.length), cancelled = false, afterChip = exclusion && s == line.now + 1 && line.now in line.actions)
         }

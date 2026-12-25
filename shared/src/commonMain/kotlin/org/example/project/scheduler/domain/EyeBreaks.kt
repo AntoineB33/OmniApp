@@ -193,6 +193,9 @@ object EyeBreaks {
         private val atChipAtRest = line.passed.any { it.startMillis <= now && now < it.endMillis && ChipMode.restsEyes(it.mode) }
         private val refused = HashMap<String, Stretches>()
 
+        /** Where one cannot begin ([Spec.notFrom]). */
+        private val notFrom = HashMap<String, Stretches>()
+
         /** Where a break would have somebody in it whose eyes rest ([Spec.filled]): there, it is in a rest. */
         private val filled = HashMap<String, Stretches>()
 
@@ -230,6 +233,7 @@ object EyeBreaks {
                 line.passed.forEach { if (ChipMode.refuses(it.mode, s.label)) r.add(it.startMillis, it.endMillis) }
                 if (s.label in refusedAtChip) r.add(now, now + 1)
                 refused[s.label] = r
+                notFrom[s.label] = of(s.notFrom)
                 filled[s.label] = of(s.filled)
                 pausing[s.label] = of(s.pausing)
                 titles[s.label] = Stretches()
@@ -301,16 +305,28 @@ object EyeBreaks {
         }
 
         /** The first position from [x] on with no break of [label], there nor right after it, and where nothing refuses one. */
-        private fun free(label: String, x: Long): Long {
+        private fun free(spec: Spec, x: Long): Long {
+            val label = spec.label
             val r = refused.getValue(label)
             val t = titles.getValue(label)
             var y = x
             while (y < NEVER) {
                 fun Stretches.near() = (covering(y) ?: after(y)?.takeIf { it.startMillis - y < SLIVER_MILLIS })?.endMillis
-                y = r.near() ?: t.near() ?: return y
+                y = r.near() ?: t.near() ?: from(label, y).takeIf { it > y && !(cancels(spec, y) && !(y > x && excluded(label, y - 1))) } ?: return y
             }
             return NEVER
         }
+
+        /** Where a break due at [s] is moved back to: the start of the rest it is right after or in. Null: it is in none. */
+        private fun movedBack(label: String, s: Long): Long? =
+            rest(label, s)?.let { if (it.startMillis < now && points.covering(it.startMillis - 1) != null) now + 1 else maxOf(it.startMillis, now) }
+
+        /** Is a break due at [s] cancelled, its rest covering it? It is then nowhere, so the user's rules ask nothing because of it. */
+        private fun cancels(spec: Spec, s: Long): Boolean =
+            spec.label != LABEL_20S && movedBack(spec.label, s)?.let { restsAllAlong(spec.label, it, it + spec.durationMillis) } == true
+
+        /** The first position from [x] on where the break of [label] can begin ([Spec.notFrom]). */
+        private fun from(label: String, x: Long): Long = notFrom.getValue(label).covering(x)?.endMillis ?: x
 
         /** The smallest `s` its case gives [spec], and whether the position before it is one that refuses the break by itself. */
         private fun due(spec: Spec): Pair<Long, Boolean> {
@@ -319,7 +335,7 @@ object EyeBreaks {
             while (true) {
                 if (i != null && i >= NEVER) return NEVER to false
                 val from = maxOf(i?.let { it + spec.cadenceMillis } ?: now, now)
-                val s = free(spec.label, from)
+                val s = free(spec, from)
                 if (s >= NEVER) return NEVER to false
                 i = lastEnd(spec, s, i ?: Long.MIN_VALUE) ?: return s to (s > from && excluded(spec.label, s - 1))
                 through += i
@@ -381,7 +397,7 @@ object EyeBreaks {
             val label = (spec ?: return null).label
             var s = due
             if (label != LABEL_20S && !exclusion) {
-                rest(label, s)?.let { s = if (it.startMillis < now && points.covering(it.startMillis - 1) != null) now + 1 else maxOf(it.startMillis, now) }
+                movedBack(label, s)?.let { s = if (it == now + 1 || restsAllAlong(label, it, it + spec.durationMillis)) it else from(label, it) }
             }
             putFrom(s)
             if (label != LABEL_20S && !exclusion) {

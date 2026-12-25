@@ -390,11 +390,19 @@ model exists to prevent.
   that two rules answering each other do not turn for ever. The number of passes is capped; a plan that did not settle is
   published with what it breaks left to nobody, and logged (`user rules: the plan did not settle`).
 - **`stands(plan)` is the one test**: the searched plan, the joined one, a peer's and the repaired one all pass it or are not used.
+- **The breaks and the hour before bed are placed by the rules read without them** (`UserRules.Outputs.underTheBreaks`): what a rule
+  demands keeps them out (`keptOut`), as a block placed by hand does, and what it asks because of a run of the plan never does — the run
+  draws back (`docs/scheduler/consequences.md`: what is proposed for the goals is ignored there). A break whose own demand cannot be begins
+  later (`unfit` → `PeriodKinds.breakNotFromKind` → `Spec.notFrom`, a mark that refuses the START only: the rest a break is moved back
+  to goes through it); of two breaks, the later moves. One its rest cancels is nowhere and asks nothing (a try at asking it made the
+  answer depend on the order the breaks were tried in, and plans with holes).
 - **Read once, told once**: a pass is no plan the app shows; the sinks (the run's report, `idleSink`) hear of the last one alone.
 - **A rule that can never hold is refused when it is written** (R71, `UserRules.check`), and an edit whose rules cannot be read in
   time is refused with it (R96, `SchedulerDomain.userRulesComputeInTime`, `EditRefusal`).
 - **Tests**: `spec/UserRulesTest`, `spec/RulesHoldOnThePlanTest`, `spec/RulesLeaveNoHoleTest`, `spec/EditsThroughTheRulesTest`,
-  `spec/TasksThatNeedNoScreenTest`.
+  `spec/TasksThatNeedNoScreenTest`, `spec/TreeRulesInUserRulesTest`; and accounts drawn at random, with and without rules, each planned,
+  drawn and held against the English text by a judge that shares no code with the app: `spec/RandomAccountsTest`
+  (`-PaccountSeeds=<n>` for more, `-PaccountSeed=<seed>` for one, drawn).
 
 ### What a line crossed of a period, in an older build
 
@@ -692,7 +700,7 @@ mode switched on last holds. A plan is made as if the mode lasted.
   again 2026-12-07 with the answer asked only where the held plan was wrong, which never held one). Until 2026-12-06 only a fillable gap took the ten seconds, and a covered line went
   straight to a first step that re-planned from the line after a search of up to seven seconds: it rewrote
   [now, $t_{start}$ + 10 s] and the seconds the chip had lived during the search. `FirstTenSecondsTest`.
-  **It repairs, it does not plan again** (R86 as the user wrote it 2026-12-11: under 0.1 s; R96: *"The fewest older
+  **It repairs, it does not plan again** (R86: under 0.2 s; R96: *"The fewest older
   elements are changed"*). With a script in force (`adoptedPlacements`) and no total of time to count from the past,
   the instant fill is `InstantSchedule.repair`: the old runs laid as they are wherever the task is still permitted and
   no other task's pre-placed block is entered (`ScoreModel.runLimit`), the rest given by the instant schedule's ruled
@@ -755,7 +763,7 @@ mode switched on last holds. A plan is made as if the mode lasted.
     (*"it must not be an excuse to increase the cpu usage for little gain"*): decided after the press's first stage
     and again after every re-lay — `q ≥ ANTICIPATION_MIN_Q` (0.5, above every automatic `q`) on a device whose
     automatic `q` would be the highest, or a re-lay within `ANTICIPATION_EASY_RELAY_MILLIS` (the instantaneous
-    scheduler's 0.1 s, so it never costs more than the burst of runs it replaces). Otherwise a move starts a run from
+    scheduler's own burst, so it never costs more than the burst of runs it replaces). Otherwise a move starts a run from
     scratch, as above. `FirstTenSecondsTest`. The release is not seeded with the press's rules: it re-plans as any edit.
   - **The limits, and whose they are** (§ *Strict Requirements*, exception 2). They are the SERVER's
     (`server-quota.md`; `ServerQuotaTest` measured each: a run at every change on every device put the month's egress over

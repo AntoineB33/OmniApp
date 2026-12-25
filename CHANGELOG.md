@@ -8,6 +8,16 @@ Newest first within each section.
 
 ---
 
+### The user's rules, the breaks and the hour before bed read each other — 2026-12-25
+
+- **What a rule demands keeps a break and the hour before bed out**, as a block placed by hand does; what it asks because of a run the
+  plan proposes does not (`consequences.md`), and the run draws back. A break or an hour whose own demand cannot be begins later.
+- **A rule that puts a task needing the eyes where they rest is refused with the reason** (`"5min break" → "Read"`).
+- One rule that was met switched others off elsewhere (`"Rest" → "Write"`, with a rule about the gym): fixed in `Timed.kt`.
+- `("A" or "B") on […]` and `"exhausting the eyes" on […]` are read.
+- Tests: `spec/RandomAccountsTest` (accounts drawn at random, four kinds, judged from the English text), `spec/TreeRulesInUserRulesTest`.
+- The client apps need a rebuild; nothing on Supabase.
+
 ### Pop-ups, selection and the keyboard against `docs/general/window_row.md` — 2026-12-23
 
 - **A pop-up is as big as its list, never bigger**, stays where it opened and has its size adjusted in place
@@ -21,7 +31,6 @@ Newest first within each section.
 - **The default sub-tree's weights** are the account's own weights pop-up, in rows (`SearchDomain.actionsOver`).
 - Real windows are checked on a desktop nobody sees (`UnseenDesktop`, `RealWindowPopupsTest`); it cannot show Windows'
   own foreground hand-over nor the real mouse (`popupScreenCheck`, its expectation corrected, not run).
-- Not done yet: `docs/invariants/{popups,shortcuts,task-tree}.md` still describe the behaviour before this entry.
 
 ### The user reads and edits the generated script; a far calendar window is the script's — 2026-12-23
 

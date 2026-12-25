@@ -152,6 +152,15 @@ object PeriodKinds {
     const val BREAK_PAUSED_PREFIX: String = "break paused: "
 
     /**
+     * **Where a screen break of [label] cannot begin, for what the user's rules would then ask because of it**: laid by
+     * `SchedulerDomain.breakEnvironment`, read by the break machine alone ([DynamicPeriods.Spec.notFrom]).
+     */
+    fun breakNotFromKind(label: String): String = "$BREAK_NOT_FROM_PREFIX$label"
+
+    /** The prefix of every [breakNotFromKind]. */
+    const val BREAK_NOT_FROM_PREFIX: String = "no break from: "
+
+    /**
      * `docs/scheduler/calendar_requirements.md`: *"If the user wants to remove B at [20, 70], under the hood it actually
      * doesn't remove B but places a period x outlined in blue with 'x -> no B'. The generated script can't remove x."*
      * The kind of that period for the task B: every task may run in it ([defaultResilience] `1`) except B, whose
@@ -678,7 +687,7 @@ object PeriodKinds {
     /** Whether [kind] is one of the marks `SchedulerDomain.breakEnvironment` lays for the break machine alone. */
     fun isBreakMark(kind: String): Boolean =
         kind == EYES_REST || kind == EYES_MAY_REST || kind.startsWith(BREAK_REFUSED_PREFIX) || kind.startsWith(BREAK_PLACED_PREFIX) || kind.startsWith(BREAK_REMOVED_PREFIX) ||
-            kind.startsWith(BREAK_FILLED_PREFIX) || kind.startsWith(BREAK_PAUSED_PREFIX)
+            kind.startsWith(BREAK_FILLED_PREFIX) || kind.startsWith(BREAK_PAUSED_PREFIX) || kind.startsWith(BREAK_NOT_FROM_PREFIX)
 
     /** A user-defined kind is any that is not one of the two the README names. Blank names are refused. */
     fun isUserDefined(kind: String): Boolean = kind.isNotBlank() && kind !in BUILT_IN && kind !in BREAK_KINDS && !isRemovalKind(kind) && !namesTasks(kind) && !isBreakMark(kind)

@@ -1233,7 +1233,7 @@ private class FormalParser(
             next()
             val r = rhsOr()
             expect(")")
-            return r
+            return position()?.let { (at, on, start) -> placedAt(r, at, on, start) } ?: r
         }
         placing = true
         val f = try {
@@ -1255,21 +1255,26 @@ private class FormalParser(
             }
             return Places(listOf(TimedPlace(g.kind, Rational.ZERO, x, null, emptyList(), false)))
         }
-        var at: PosExpr? = Ref("p")
-        var on: Span? = null
-        var start = false
-        if (peek() == "at" || peek() == "from") {
-            start = next() == "from"
-            at = pos()
-        } else if (peek() == "on") {
-            next()
-            at = null
-            on = spanParts()
-        } else if (peek() == "[" || peek() == "(") {
-            at = null
-            on = around()
-        }
+        val (at, on, start) = position() ?: Triple(Ref("p"), null, false)
         return toRhs(f, at, on, start)
+    }
+
+    /** Where what comes before it is placed: `at x`, `from x`, `on I`, `I at x`; null where nothing says it. */
+    private fun position(): Triple<PosExpr?, Span?, Boolean>? = when (peek()) {
+        "at", "from" -> (next() == "from").let { start -> Triple(pos(), null, start) }
+        "on" -> next().let { Triple(null, spanParts(), false) }
+        "[", "(" -> Triple(null, around(), false)
+        else -> null
+    }
+
+    /** `(E) on I`, E an expression of elements: what it places at p, placed there. */
+    private fun placedAt(r: Rhs, at: PosExpr?, on: Span?, start: Boolean): Rhs = when {
+        r is Places && r.items.all { it.at == Ref("p") && it.on == null && it.domains.isEmpty() && !it.start } ->
+            r.copy(items = r.items.map { it.copy(at = at, on = on, start = start) })
+        r is RAnd -> RAnd(r.parts.map { placedAt(it, at, on, start) })
+        r is ROr -> ROr(r.parts.map { placedAt(it, at, on, start) })
+        r == NoPlacement -> r
+        else -> throw TimedError("a position follows elements, not ${pyRepr(r.toString())}")
     }
 }
 
@@ -3069,7 +3074,8 @@ fun endsRead(rule: TimedRule): Set<String> =
  * **Where the rules let elements be** (requirements: *"R can be chosen when R, together with everything the rules then
  * require because of it, can be on the line without breaking a rule and without removing what a generated script must not
  * remove"*), as far as the rules read at one position say: for each of [sets] — the elements a run of one task puts on the
- * line, every other of [among] absent with it — the part of [on] where it breaks nothing the line did not break already.
+ * line, every other of [among] absent with it — the part of [on] where it breaks nothing the line did not break already
+ * (with those absent: what the rules ask of one of them somewhere else is broken wherever the set is).
  */
 fun standing(
     rules: TimedRules, line: TimedLine, claims: List<Claim>, among: Set<String>, sets: List<Set<String>>, on: IntervalSet,
@@ -3077,10 +3083,9 @@ fun standing(
 ): List<Standing> {
     val here = onePositionRules(rules)
     if (here.rules.isEmpty()) return sets.map { Standing(on, emptyMap()) }
-    val before = TimedEvaluator(here, line, claims, now, Pos.INF, null, within).breaks(line)
     return sets.map { set ->
         val absent = (among - set).map { Claim(it, on, null) }
-        TimedEvaluator(here, line, claims + absent, now, Pos.INF, null, within).standingOf(set, on, before)
+        TimedEvaluator(here, line, claims + absent, now, Pos.INF, null, within).let { it.standingOf(set, on, before = it.breaks(line)) }
     }
 }
 

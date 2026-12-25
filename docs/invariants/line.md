@@ -83,6 +83,8 @@ generator's inputs, the generator, the two schedulers and the simulation); the f
 - **Right sides with "or"**: what is there already is kept; else the leftmost operand that can be chosen, the position closest to 0
   first — an element rule only where no goal settles it, which is the plan's to say (`Asked`, `Planned`: what the rules ask of the
   plan, read back on the plan it made). A mode rule (`choose`) reads what is at the chip.
+- **A stretch may follow a parenthesis or the eyes** on a right side: `("Read" or "Walk") on [l, r]`, `"exhausting the eyes" on […]`.
+- **One rule that is met changes nothing for the others elsewhere** (`standing`: what was there before is read with the same absences).
 - **What a sweep placed and another rule takes back** does not end it: the rest is swept on, and `refusal` alone says no line
   satisfies a set (R71). An evaluation past its time throws `TimedTooSlow`: the edit is refused (R96), a plan keeps the rules' last
   answer.

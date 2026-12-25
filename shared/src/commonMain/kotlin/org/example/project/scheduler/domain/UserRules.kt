@@ -26,6 +26,7 @@ import org.example.project.scheduler.ruleline.TimedItem
 import org.example.project.scheduler.ruleline.TimedLine
 import org.example.project.scheduler.ruleline.TimedPlace
 import org.example.project.scheduler.ruleline.TimedRule
+import org.example.project.scheduler.ruleline.TimedResult
 import org.example.project.scheduler.ruleline.TimedRules
 import org.example.project.scheduler.ruleline.TimedTooSlow
 import org.example.project.scheduler.ruleline.askedKinds
@@ -36,6 +37,7 @@ import org.example.project.scheduler.ruleline.lineOf
 import org.example.project.scheduler.ruleline.onePositionRules
 import org.example.project.scheduler.ruleline.operandsOf
 import org.example.project.scheduler.ruleline.parseFormal
+import org.example.project.scheduler.ruleline.placedKinds
 import org.example.project.scheduler.ruleline.refusal
 import org.example.project.scheduler.ruleline.showKind
 import org.example.project.scheduler.ruleline.standing
@@ -299,7 +301,13 @@ object UserRules {
             } catch (e: IllegalArgumentException) {
                 e.message ?: "the rules cannot be evaluated"
             }
-        return why?.let { "These rules are refused: $it." }
+        if (why != null) return "These rules are refused: $why."
+        // *"A set of rules that is impossible to satisfy is refused"*: one of the kinds of period they are about could be nowhere, whatever the line.
+        for (name in rules.rules.filter { it.mode == null }.flatMap { askedKinds(it) }.distinct()) {
+            val never = kindOfElement(state, name)?.let { whyNever(state, formal, emptyList(), it) } ?: continue
+            return "These rules are refused: with them, ${showKind(name)} could be nowhere: $never."
+        }
+        return null
     }
 
     /**
@@ -338,10 +346,10 @@ object UserRules {
      * **The tasks the rules name, and the names each task puts on the line**: its own (its title, the categories it carries)
      * and those of the tasks it needs there — one of its parents, and one of theirs ([TreeConstraints.waysUp]).
      */
-    private class NamedTasks(val state: SchedulerState, val rules: TimedRules, names: Set<String>) {
+    private class NamedTasks(val state: SchedulerState, val rules: TimedRules, private val named: Set<String>) {
         /** The names that are tasks — a kind of period of that name comes first — each with the tasks it says. */
         val of: Map<String, List<TaskId>> =
-            names.filter { kindOfElement(state, it) == null }.associateWith { tasksOfElement(state, it) }.filterValues { it.isNotEmpty() }
+            named.filter { kindOfElement(state, it) == null }.associateWith { tasksOfElement(state, it) }.filterValues { it.isNotEmpty() }
 
         /** Who stands on the line for each name: its tasks, and for one that has sub-tasks the leaves under it. */
         val leaves: Map<String, Set<TaskId>> = of.mapValues { (_, tasks) -> tasks.flatMapTo(LinkedHashSet()) { TreeConstraints.leavesUnder(state, it) } }
@@ -378,15 +386,43 @@ object UserRules {
         /**
          * The kinds of period the rules put [name]'s task in — on the left side of one that places it (`"gym" → "Read"`), or
          * brought with it (`"Read" → "quiet"`) — with the periods they carry. Said of it in so many words: its resilience to
-         * them is not asked.
+         * them is not asked. But that it needs the eyes (*"task A >0% → "exhausting the eyes""*, a rule like theirs) is not lifted
+         * by its being put where they rest: `"5min break" → "Read"` is for a task that does not need them ([whyNever]).
          */
         fun inside(name: String): Set<String> = insideBy(rules, name)
 
         /** Of these, the kinds they put it in, or put with it, at every position of the period. */
         fun insideAll(name: String): Set<String> = insideBy(onePositionRules(rules), name)
 
-        private fun insideBy(by: TimedRules, name: String): Set<String> =
-            (by.rules.filter { r -> r.places().any { it.first == name } }.flatMap { askedKinds(it) } + broughtBy(setOf(name))).flatMapTo(LinkedHashSet()) { kindsOf(it) }
+        private fun insideBy(by: TimedRules, name: String): Set<String> {
+            val around = by.rules.filter { r -> r.places().any { it.first == name } }.flatMapTo(LinkedHashSet()) { askedKinds(it) }.flatMapTo(LinkedHashSet()) { kindsOf(it) }
+            return (around - NEVER_LIFTED) + broughtBy(setOf(name)).flatMap { kindsOf(it) }
+        }
+
+        private val inPeriods by lazy { TreeConstraints.tasksInPeriods(state) }
+        private val namesOf = HashMap<String, Set<String>>()
+        private val turnedAwayBy = HashMap<String, Set<String>>()
+
+        /** What the rules call a period of [kind], and what it brings. */
+        fun namesOf(kind: String): Set<String> =
+            namesOf.getOrPut(kind) { state.periodKindConfig.kindsOf(kind).let { with -> named.filterTo(LinkedHashSet()) { kindOfElement(state, it) in with } } }
+
+        /** The names nobody could stand for in a period of [kind]: it turns every one of their tasks away. */
+        fun turnedAwayBy(kind: String): Set<String> =
+            turnedAwayBy.getOrPut(kind) {
+                leaves.filter { (name, who) ->
+                    val inside = inside(name)
+                    who.isNotEmpty() && who.all { id -> inPeriods[id]?.let { refuses(it, elementOfKind(kind), inside) } != false }
+                }.keys
+            }
+
+        /** Whether no period of [kind] can be where [ask] is met: it asks for somebody that turns away, for a "no break", or for none of it. */
+        fun against(kind: String, ask: Asked): Boolean = against(kind, ask.kind, ask.value)
+
+        /** [against] of [value] % of [name], an element or the operands of an "or". */
+        fun against(kind: String, name: String, value: Rational): Boolean =
+            if (value.sign == 0) name in namesOf(kind)
+            else operandsOf(name).all { it in turnedAwayBy(kind) || kindOfElement(state, it)?.let { k -> SchedulerDomain.removalRefusesKind(k, kind, state.periodKindConfig) } == true }
 
         /** Whether [task] may not be in a period the rules name [kind]. */
         fun refuses(task: Task, kind: String, inside: Set<String> = emptySet()): Boolean =
@@ -394,6 +430,9 @@ object UserRules {
 
         private companion object {
             val NOTHING: List<Set<String>> = listOf(emptySet())
+
+            /** *"task A >0% → "exhausting the eyes""* and *""Inactivity" is where there is no task"* hold wherever a rule of the user's puts a task. */
+            val NEVER_LIFTED = setOf(PeriodKinds.NO_SCREEN, PeriodKinds.INACTIVITY)
         }
     }
 
@@ -413,10 +452,18 @@ object UserRules {
         /** How long what the plan's runs make the rules ask cannot be. */
         val unmetMillis: Long = 0L,
         /**
-         * What the rules put where a break on the line already brings it: nothing to lay, and there without that break — which is placed
-         * by what the line has without it (*"This check ignores screen breaks placed by the constraints"*).
+         * Where a period of each of the kinds asked for cannot be: *"everywhere it is allowed"*, *"where it is possible"* are where it can
+         * be chosen, with everything the rules then require because of it. They ask there for somebody it turns away — not because of a run of the
+         * plan: *"with a bigger priority than the optimization goals"* —, refuse it or what it brings, or ask because of it what cannot be.
          */
-        val inBreaks: List<RestrictivePeriod> = emptyList(),
+        val keptOut: Map<String, List<TaskTimeRange>> = emptyMap(),
+        /** Of the breaks ahead on the line read, those that cannot be where they are for what they ask at a distance. */
+        val unfit: List<Unfit> = emptyList(),
+        /**
+         * What the breaks are placed by, where they are on the line read: *"This check ignores screen breaks placed by the constraints"*,
+         * so what the rules ask at a position is read there without them, and what they ask at a distance of one is not said of its own time.
+         */
+        val underTheBreaks: Outputs? = null,
     ) {
         /** Of [periods], what the rules put on the line; the others say who may be where. */
         val firm: List<RestrictivePeriod> get() = periods.filter { !PeriodKinds.namesTasks(it.kind) && !PeriodKinds.isRemovalKind(it.kind) }
@@ -424,6 +471,12 @@ object UserRules {
         /** The periods the rules put on the line, whatever asked for them. */
         val laid: List<RestrictivePeriod> get() = firm + brought
     }
+
+    /**
+     * A break of [kind] cannot begin on [startMillis, endMillis): what it asks at a distance is kept out until then — by the line whatever the
+     * other breaks, or ([beforeIt]) by one that comes before it, which the smallest $s$ decided first.
+     */
+    data class Unfit(val kind: String, val startMillis: Long, val endMillis: Long, val beforeIt: Boolean)
 
     /**
      * The line as the rules read it: an element and its span, in milliseconds. [present] false: the element is absent
@@ -445,6 +498,7 @@ object UserRules {
     private data class Key(
         val text: String, val items: List<Item>, val nowMillis: Long, val untilMillis: Long, val modes: List<String>,
         val pulledBack: List<PulledBack> = emptyList(), val unplanned: List<Item>? = null,
+        val withoutBreaks: List<Item>? = null, val kinds: List<String> = emptyList(),
     )
 
     /** The last few answers: the fill and the break machine ask for the same line in turn. */
@@ -465,21 +519,25 @@ object UserRules {
      * one pays a blank check — or when the engine fails on this line (logged; the plan goes on without them).
      * [pulledBack]: the breaks on that line which a rest pulled back. [unplanned]: the periods as they are before the plan
      * lays any run, where they say something else than [items] of the time that is nobody's ([placesPeriodsAfar]).
+     * [withoutBreaks]: [items] less the breaks ahead of the chip, where the breaks are to be placed by the answer
+     * ([Outputs.underTheBreaks]). [kinds]: what is asked where it cannot be ([Outputs.keptOut]).
      */
     fun outputs(
         state: SchedulerState, items: List<Item>, nowMillis: Long, untilMillis: Long, mode: Int, pulledBack: List<PulledBack> = emptyList(),
         unplanned: List<Item>? = null, on: List<LineMode> = LineModes.onAt(state.modeSwitches, nowMillis),
+        withoutBreaks: List<Item>? = null, kinds: List<String> = emptyList(),
     ): Outputs {
         val text = state.userRules
         if (text.isBlank() || untilMillis <= nowMillis) return Outputs()
         val modes = modesRead(text, mode, on)
-        val key = Key(text, items, nowMillis, untilMillis, modes, pulledBack, unplanned)
+        val key = Key(text, items, nowMillis, untilMillis, modes, pulledBack, unplanned, withoutBreaks, kinds)
         recent.firstOrNull { it.first == key }?.let { return it.second }
         val out =
             try {
                 val formal = formalOf(text)
                 // The totals of time are the plan's constraints, kept by the search itself ([TimeTotals.quantitiesOf]).
-                if (formal.isBlank()) Outputs() else evaluate(state, formal, items, nowMillis, untilMillis, modes, pulledBack = pulledBack, unplanned = unplanned)
+                if (formal.isBlank()) Outputs()
+                else evaluate(state, formal, items, nowMillis, untilMillis, modes, pulledBack = pulledBack, unplanned = unplanned, withoutBreaks = withoutBreaks, kinds = kinds)
             } catch (e: IllegalArgumentException) {
                 org.example.project.scheduler.platform.Diagnostics.log("user rules: not evaluated on this line: ${e.message}")
                 Outputs()
@@ -537,14 +595,70 @@ object UserRules {
         return rules.rules.any { r -> (listOf(r.base) + r.windows).any { side -> side.kinds().any { kindOfElement(state, it) in breaks } } }
     }
 
-    /** Whether a rule refuses one of the breaks, or the rest every break is. */
-    fun refusesBreaks(state: SchedulerState): Boolean {
+    /** Whether a rule can keep a period of one of [kinds] out of somewhere ([Outputs.keptOut]). */
+    fun canKeepOut(state: SchedulerState, kinds: List<String>): Boolean {
         if (!readTheLine(state)) return false
-        val rules = runCatching { parse(formalOf(state.userRules)) }.getOrNull() ?: return false
-        return rules.rules.any { r ->
-            org.example.project.scheduler.ruleline.placedKinds(r.rhs)
-                .any { (name, value) -> value.sign == 0 && kindOfElement(state, name).let { it in PeriodKinds.BREAK_KINDS || it == PeriodKinds.NO_SCREEN } }
-        }
+        val formal = formalOf(state.userRules)
+        val rules = runCatching { parse(formal) }.getOrNull() ?: return false
+        return answered(state, listOf("keeps out", formal, kinds)) { NamedTasks(state, rules, namesIn(formal)).let { tasks -> kinds.any { canKeepOut(rules, tasks, it) } } }
+    }
+
+    /** Whether one of [rules] asks what no period of [kind] can be with, or something because of one. */
+    private fun canKeepOut(rules: TimedRules, tasks: NamedTasks, kind: String): Boolean {
+        val its = tasks.namesOf(kind)
+        return rules.rules.any { r -> askedKinds(r).any { it in its } || placedKinds(r.rhs).any { (name, value) -> tasks.against(kind, name, value) } }
+    }
+
+    /** What was answered of the tasks and the kinds of a state, by what was asked: [read] is what of it was read. */
+    private class Answered(val read: List<Any?>, val answers: Map<List<Any?>, Any?>)
+
+    @kotlin.concurrent.Volatile
+    private var answered = Answered(emptyList(), emptyMap())
+
+    /** [answer] to [asked], read of the tree, the kinds and the settings of [state] alone: kept while they are the same. */
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> answered(state: SchedulerState, asked: List<Any?>, answer: () -> T): T {
+        val read =
+            listOf<Any?>(
+                state.tasks, state.cells, state.lists, state.categories, state.periodKinds, state.periodKindStyles, state.periodCombinations,
+                state.screenBreaks, state.sleep,
+            )
+        val known = answered.takeIf { it.read.size == read.size && it.read.indices.all { i -> it.read[i] === read[i] } && it.answers.size < ANSWERS_KEPT }?.answers.orEmpty()
+        if (asked in known) return known[asked] as T
+        return answer().also { answered = Answered(read, known + (asked to it)) }
+    }
+
+    /**
+     * Why a period of [kind] could be nowhere with the rules [formal], the chip in [modes]: what they ask in it wherever it is, no such period can
+     * be with (`"5min break" → "Read"`, which needs the eyes). Null: nothing they ask by themselves keeps it out of every place.
+     */
+    private fun whyNever(state: SchedulerState, formal: String, modes: List<String>, kind: String): String? =
+        answered(state, listOf("never", formal, modes, kind)) { whyNeverUncached(state, formal, modes, kind) }
+
+    private fun whyNeverUncached(state: SchedulerState, formal: String, modes: List<String>, kind: String): String? {
+        val rules = rulesIn(state, formal, modes)
+        val tasks = NamedTasks(state, rules, namesIn(formal))
+        val length = Pos(Rational.of(maxOf(lengthOf(state, kind), 1_000L), 1000L))
+        val its = tasks.namesOf(kind)
+        val there = IntervalSet.of(Interval.of(Pos.ZERO, length, true, false))
+        val alone = lineOf(its.map { TimedItem(it, Pos.ZERO, length, PERCENT_100) } + TimedItem(IN_MODE, Pos.ZERO, Pos.of(PAST_MILLIS / 1000L), PERCENT_100))
+        val claims = its.map { Claim(it, there, PERCENT_100) } + tasks.turnedAwayBy(kind).map { Claim(it, there, null) }
+        val result = evaluateTimed(withPeriodRules(withTreeRules(rules, tasks), tasks), alone, claims, Pos.ZERO, Pos.of(PAST_MILLIS / 1000L))
+        // (at more than an edge: `"5min break" → "Read" on [l - 10min, l]` is before it)
+        val ask = result.asked.firstOrNull { tasks.against(kind, it) && lengthMillis((it.where or it.lost) and there) > 0L }
+        if (ask == null) return result.contradictions.firstOrNull { lengthMillis(it.where) > 0L }?.let { "what they then ask of ${showKind(it.kind)} cannot be" }
+        val name = operandsOf(ask.kind).joinToString(" or ") { showKind(it) }
+        if (ask.value.sign == 0) return "they ask for no $name in it"
+        val needsEyes = PeriodKinds.NO_SCREEN in state.periodKindConfig.kindsOf(kind) && kindOfElement(state, operandsOf(ask.kind).first()) == null
+        return "they ask for $name in it, which " + if (needsEyes) "needs the eyes" else "cannot be there"
+    }
+
+    /** How long a period of [kind] is where the default rules place it; 0 for one of the user's own. */
+    private fun lengthOf(state: SchedulerState, kind: String): Long = when (kind) {
+        in PeriodKinds.BREAK_KINDS -> SchedulerDomain.dynamicPeriodSpecs(state.screenBreaks).firstOrNull { DynamicPeriods.breakKind(it.label) == kind }?.durationMillis ?: 0L
+        PeriodKinds.BEFORE_BED -> SchedulerDomain.beforeBedMillis(state.sleep)
+        PeriodKinds.SLEEP -> (state.sleep?.sleepDurationMinutes ?: 0) * 60_000L
+        else -> 0L
     }
 
     /** Whether a rule puts a period somewhere else than where its left side is met: what that costs is read where the time is nobody's anyway ([outputs]). */
@@ -644,9 +758,12 @@ object UserRules {
 
     /**
      * The line of [items] in the rules' names, and what the user's edits claim of it (R96: *"the user's edits win"*). [lived]:
-     * no plan is on it, and what is no edit is there all the same.
+     * no plan is on it, and what is no edit is there all the same. [deciding]: the kinds of period the rules are read to place
+     * ([outputs]), which keep nothing out.
      */
-    private class Line(val tasks: NamedTasks, items: List<Item>, val nowMillis: Long, val until: Pos, lived: Boolean = false) {
+    private class Line(
+        val tasks: NamedTasks, items: List<Item>, val nowMillis: Long, val until: Pos, lived: Boolean = false, deciding: List<String> = emptyList(),
+    ) {
         private val state = tasks.state
 
         private fun spanOf(item: Item): IntervalSet = spanOf(item.startMillis, item.endMillis)
@@ -722,6 +839,10 @@ object UserRules {
 
         val claims: List<Claim>
 
+        /** Where [claims] keep [name] out at [value]. */
+        fun keptOut(name: String, value: Rational): IntervalSet =
+            claims.filter { it.kind == name && (if (value.sign == 0) it.value != null else it.value != value) }.fold(IntervalSet.EMPTY) { a, it -> a or it.region }
+
         init {
             val given = ArrayList<TimedItem>()
             val runs = ArrayList<Run>()
@@ -762,7 +883,7 @@ object UserRules {
                     // A period the user stated, or one no rule removes (*"the placement of "sleep" has a higher priority than the
                     // constraints"*), that every task of a name refuses.
                     val kind = kindOfElement(state, item.element) ?: continue
-                    if (!item.usersEdit && kind != PeriodKinds.SLEEP && kind != PeriodKinds.BEFORE_BED) continue
+                    if (!item.usersEdit && (kind != PeriodKinds.SLEEP && kind != PeriodKinds.BEFORE_BED || kind in deciding)) continue
                     for ((name, leaves) in tasks.leaves) {
                         val inside = tasks.inside(name)
                         if (leaves.isNotEmpty() && leaves.all { id -> state.tasks[id]?.let { tasks.refuses(it, item.element, inside) } != false }) absent += name to span
@@ -924,6 +1045,9 @@ object UserRules {
     /** The last answers of [Edits]: one edit has the same blocks read several times. */
     private var readings: List<Pair<ReadingKey, Reading>> = emptyList()
     private const val READINGS_KEPT: Int = 64
+
+    /** How many answers [answered] keeps of one state: more are the rules of an editor being typed. */
+    private const val ANSWERS_KEPT: Int = 200
 
     /**
      * **The user's edits, read one after the other from the newest** (requirements: *"Where edits contradict each other,
@@ -1103,12 +1227,13 @@ object UserRules {
     private fun evaluate(
         state: SchedulerState, formal: String, items: List<Item>, nowMillis: Long, untilMillis: Long, modes: List<String>,
         within: kotlin.time.Duration? = null, pulledBack: List<PulledBack> = emptyList(), unplanned: List<Item>? = null,
+        withoutBreaks: List<Item>? = null, kinds: List<String> = emptyList(),
     ): Outputs {
         val rules = rulesIn(state, formal, modes)
         val tasks = NamedTasks(state, rules, namesIn(formal))
         val until = seconds(untilMillis, nowMillis)
+        val ahead = IntervalSet.of(Interval.of(Pos.ZERO, until, true, false))
         val lasting = if (parse(formal).modeRules.isEmpty()) emptyList() else listOf(TimedItem(IN_MODE, Pos.ZERO, until, PERCENT_100))
-        val line = Line(tasks, items, nowMillis, until)
         val names = tasks.of.keys
         fun isPeriod(name: String) = kindOfElement(state, name) != null
         fun on(where: IntervalSet): List<Pair<Long, Long>> =
@@ -1117,110 +1242,198 @@ object UserRules {
                 val b = millis(iv.hi, nowMillis, untilMillis)
                 if (b > a) a to b else null
             }
+        /** The periods [asked] puts on the line. */
+        fun periodsOf(asked: List<Asked>): List<TimedItem> =
+            asked.filter { isPeriod(it.kind) && it.value.sign > 0 }
+                .flatMap { p -> p.where.intervals.map { TimedItem(p.kind, it.lo, if (it.hi.isFinite) it.hi + Pos.EPS else it.hi, p.value) } }
 
+        val wholeLine = Line(tasks, items, nowMillis, until, deciding = kinds)
         // **Read on the whole line** (R43), the runs the plan made included.
-        val whole = evaluateTimed(rules, lineOf(line.given + line.runItems + lasting), line.claims, Pos.ZERO, until, null, within, Planned(names, line.runs.isNotEmpty()))
+        val whole = evaluateTimed(rules, lineOf(wholeLine.given + wholeLine.runItems + lasting), wholeLine.claims, Pos.ZERO, until, null, within, Planned(names, wholeLine.runs.isNotEmpty()))
         // **The rules read at one position**: what a run of the plan asks there of itself is no demand on the plan — where the
         // run is not, nothing asks — but says who may run there at all. So what they demand is read on the line without its
         // runs, with what the other rules put there because of them.
         val here = onePositionRules(rules)
         val hereLabels = here.rules.mapTo(HashSet()) { it.label }
-        val afar = whole.asked.filter { it.label !in hereLabels }
-        val afarPeriods =
-            afar.filter { isPeriod(it.kind) && it.value.sign > 0 }.flatMap { p -> p.where.intervals.map { TimedItem(p.kind, it.lo, if (it.hi.isFinite) it.hi + Pos.EPS else it.hi, p.value) } }
-        val lineHere = lineOf(line.given + afarPeriods + lasting)
-        val at =
-            when {
-                here.rules.isEmpty() -> null
-                line.runs.isEmpty() && afar.all { it.value.sign == 0 || isPeriod(it.kind) } -> whole
-                else -> evaluateTimed(here, lineHere, line.claims, Pos.ZERO, until, null, within, Planned(names, made = false))
-            }
-        val given = lineOf(line.given)
-        val nobodys =
-            if (unplanned == null) given
-            else lineOf(unplanned.filter { it.present && it.taskId == null }.map { TimedItem(it.element, seconds(it.startMillis, nowMillis), seconds(it.endMillis, nowMillis), PERCENT_100) })
-        val asks = Asks(tasks, line, given, nobodys, rules, isPeriod = ::isPeriod)
-        for (ask in at?.asked.orEmpty()) if (ask.label in hereLabels) asks.take(ask)
-        asks.settle(afar)
-        val (required, refused) = asks.taken.partition { it.value.sign > 0 }
+        val afarOnIt = whole.asked.filter { it.label !in hereLabels }
+        // What the runs of the plan bring at their own place.
+        val byRuns = HashMap<String, IntervalSet>()
+        val breaks = BreaksRead(tasks, if (withoutBreaks == null) emptyList() else items - withoutBreaks.toSet(), nowMillis, kinds)
 
-        val periods = ArrayList<RestrictivePeriod>()
-        val blocks = ArrayList<PlanBlock>()
-        val brought = ArrayList<RestrictivePeriod>()
-        val breaks = PeriodKinds.BREAK_KINDS.fold(IntervalSet.EMPTY) { a, kind -> a or all(given[elementOfKind(kind)]) }
-        val inBreaks = ArrayList<RestrictivePeriod>()
-        fun inABreak(name: String, asked: IntervalSet) {
-            val kind = kindOfElement(state, name)!!
-            if (kind !in PeriodKinds.BREAK_KINDS) for ((a, b) in on(asked and breaks and all(given[name]))) inBreaks += RestrictivePeriod(a, b, kind, name)
-        }
-        for (name in required.map { it.kind }.filter(::isPeriod).distinct()) {
-            val kind = kindOfElement(state, name)!!
-            val asked = required.where(name)
-            inABreak(name, asked)
-            val missing = asked - all(given[name])
-            // (a break is there whole or it is none: a piece of one would bring another onto it)
-            val laid = if (kind in PeriodKinds.BREAK_KINDS) IntervalSet.of(asked.intervals.filter { (IntervalSet.of(it) and missing).isNotEmpty() }) else missing
-            for ((a, b) in on(laid)) periods += RestrictivePeriod(a, b, kind, name)
-        }
-        asks.keepWhatTheBreaksRead(pulledBack.map { b -> Triple(seconds(b.startMillis, nowMillis), seconds(b.endMillis, nowMillis), seconds(b.dueMillis, nowMillis)) })
-        val ofRuns = whole.asked.filter { it.label in hereLabels && it.value.sign > 0 }
-        for (name in ofRuns.map { it.kind }.filter(::isPeriod).distinct()) {
-            inABreak(name, ofRuns.where(name) - required.where(name))
-            for ((a, b) in on(ofRuns.where(name) - required.where(name) - all(given[name]))) brought += RestrictivePeriod(a, b, kindOfElement(state, name)!!, name)
-        }
-        for (name in refused.map { it.kind }.distinct()) {
-            // `no "B"`: the same period a removal leaves (`calendar_requirements.md`), refusing B alone.
-            val kinds = kindOfElement(state, name)?.let { listOf(PeriodKinds.noPeriodKind(it)) } ?: tasks.of[name].orEmpty().map(PeriodKinds::noTaskKind)
-            for ((a, b) in on(refused.where(name))) for (k in kinds) periods += RestrictivePeriod(a, b, k, "no $name")
-        }
-        // Who may run where a task is required: whoever stands for it, whatever the period the rule itself puts it in.
-        val demanded = ArrayList<Pair<Set<TaskId>, IntervalSet>>()
-        for ((key, asked) in required.filter { !isPeriod(it.kind) }.groupBy { it.kind to it.value }) {
-            val (kind, value) = key
-            val where = asked.fold(IntervalSet.EMPTY) { a, p -> a or p.where }
-            val operands = operandsOf(kind).filter { it in names }
-            val members = operands.flatMapTo(LinkedHashSet()) { tasks.leaves.getValue(it) }
-            demanded += members to where
-            val planned = members.filterTo(LinkedHashSet()) { SchedulerDomain.isPlaceableTask(state, it) }
-            if (value == PERCENT_100 && planned.isNotEmpty()) {
-                val only = OnlyTasks(planned, operands.flatMapTo(LinkedHashSet()) { tasks.inside(it) })
-                for ((a, b) in on(where)) periods += RestrictivePeriod(a, b, PeriodKinds.ONLY_TASKS, operands.joinToString(" or "), only = only)
-                continue
+        fun readHere(line: Line, lineHere: TimedLine) = evaluateTimed(here, lineHere, line.claims, Pos.ZERO, until, null, within, Planned(names, made = false))
+
+        /** Where a period of each of [kinds] cannot be ([Outputs.keptOut]) on [line], [asks] being what is asked at a distance of it, and [at] what is of [lineHere]. */
+        fun keptOut(line: Line, asks: Asks, lineHere: TimedLine, at: TimedResult?): Map<String, List<TaskTimeRange>> {
+            val able = kinds.filter { canKeepOut(rules, tasks, it) }
+            if (able.isEmpty()) return emptyMap()
+            // (what a run of the plan asks is no reason)
+            val firm = asks.firm.map { it.ask }
+            val same = periodsOf(asks.ofRuns).isEmpty()
+            val firmLine = if (same) lineHere else lineOf(line.given + periodsOf(firm) + lasting)
+            val firmAt = if (same || here.rules.isEmpty()) at else readHere(line, firmLine)
+            val may = HashMap<Pair<Set<String>, Set<String>>, IntervalSet>()
+            return able.associateWith { kind ->
+                val its = tasks.namesOf(kind)
+                var no = if (whyNever(state, formal, modes, kind) != null) ahead else IntervalSet.EMPTY
+                if (its.isNotEmpty() && here.rules.isNotEmpty()) {
+                    val turned = tasks.turnedAwayBy(kind)
+                    no = no or (ahead - may.getOrPut(its to turned) { standing(here, firmLine, line.claims, turned, listOf(its), ahead, within = within).single().where })
+                }
+                for (ask in firmAt?.asked.orEmpty()) if (ask.label in hereLabels && tasks.against(kind, ask)) no = no or (ask.where - ask.lost)
+                for (f in asks.firm) if (tasks.against(kind, f.ask)) no = no or (f.ask.where - f.lost - breaks.before(f.cause, f.ask))
+                spansOf(no and ahead, nowMillis, untilMillis)
             }
-            val task = planned.firstOrNull() ?: members.firstOrNull() ?: operands.firstNotNullOfOrNull { tasks.of.getValue(it).firstOrNull() } ?: continue
-            val missing = where - (operands.firstOrNull()?.let { given[it]?.get(value) } ?: IntervalSet.EMPTY)
-            for ((a, b) in on(missing)) blocks += PlanBlock(task, a, b, (value.num.toDouble() / value.den / 100.0).coerceIn(0.0, 1.0))
         }
-        // R44: *"'reserved: E' means the generated script places E only where the right side of a rule requires it"*. A
-        // task is otherwise the plan's to lay wherever it may run, so a reserved one is refused everywhere the rules do not
-        // require it — the same period a removal leaves, "no B". A reserved period kind needs nothing: the plan lays a
-        // period only where a rule or the user does.
-        val ahead = IntervalSet.of(Interval.of(Pos.ZERO, until, true, false))
-        for (name in rules.restricted.keys) {
-            val leaves = tasks.leaves[name] ?: continue
-            val asked = demanded.filter { (members, _) -> members.any { it in leaves } }.fold(IntervalSet.EMPTY) { a, d -> a or d.second }
-            for ((a, b) in on(ahead - asked)) for (task in tasks.of.getValue(name)) periods += RestrictivePeriod(a, b, PeriodKinds.noTaskKind(task), "reserved \"$name\"")
-        }
-        if (here.rules.isNotEmpty() && names.isNotEmpty()) {
-            // *"R can be chosen when R, together with everything the rules then require because of it, can be on the line without
-            // breaking a rule"*: where a run of each task may be, against where one of a task the rules do not name may.
-            val leaves = SchedulerDomain.schedulableLeaves(state).associateWith { tasks.namesWith(it) }.filterValues { ways -> ways.none { it.isEmpty() } }
-            val sets = listOf(emptySet<String>()) + leaves.values.flatten().distinct()
-            val stands = sets.zip(standing(here, lineHere, line.claims, names, sets, ahead, within = within)).toMap()
-            val free = stands.getValue(emptySet()).where
-            val out = LinkedHashMap<IntervalSet, MutableSet<TaskId>>()
-            for ((task, ways) in leaves) {
-                val no = free - ways.fold(IntervalSet.EMPTY) { a, way -> a or stands.getValue(way).where }
-                if (no.isNotEmpty()) out.getOrPut(no) { LinkedHashSet() } += task
+
+        /** What the rules ask of [line], [afar] being what they do at a distance of it; [breaksAside]: the line without the breaks ahead ([Outputs.underTheBreaks]). */
+        fun answer(line: Line, afar: List<Asked>, breaksAside: Boolean): Outputs {
+            val lineHere = lineOf(line.given + periodsOf(afar) + lasting)
+            val at =
+                when {
+                    here.rules.isEmpty() -> null
+                    !breaksAside && line.runs.isEmpty() && afar.all { it.value.sign == 0 || isPeriod(it.kind) } -> whole
+                    else -> readHere(line, lineHere)
+                }
+            val given = lineOf(line.given)
+            val nobodys =
+                if (unplanned == null) given
+                else lineOf(unplanned.filter { it.present && it.taskId == null }.map { TimedItem(it.element, seconds(it.startMillis, nowMillis), seconds(it.endMillis, nowMillis), PERCENT_100) })
+            val asks = Asks(tasks, line, given, nobodys, rules, breaks, isPeriod = ::isPeriod)
+            for (ask in at?.asked.orEmpty()) if (ask.label in hereLabels) asks.take(ask)
+            asks.settle(afar)
+            val (required, refused) = asks.taken.partition { it.value.sign > 0 }
+
+            val periods = ArrayList<RestrictivePeriod>()
+            val blocks = ArrayList<PlanBlock>()
+            val brought = ArrayList<RestrictivePeriod>()
+            for (name in required.map { it.kind }.filter(::isPeriod).distinct()) {
+                val kind = kindOfElement(state, name)!!
+                val asked = required.where(name)
+                val missing = asked - all(given[name])
+                // (a break is there whole or it is none: a piece of one would bring another onto it)
+                val laid = if (kind in PeriodKinds.BREAK_KINDS) IntervalSet.of(asked.intervals.filter { (IntervalSet.of(it) and missing).isNotEmpty() }) else missing
+                for ((a, b) in on(laid)) periods += RestrictivePeriod(a, b, kind, name)
             }
-            for ((where, who) in out) for ((a, b) in on(where)) periods += RestrictivePeriod(a, b, PeriodKinds.NO_TASKS, "the rules", without = who)
+            asks.keepWhatTheBreaksRead(pulledBack.map { b -> Triple(seconds(b.startMillis, nowMillis), seconds(b.endMillis, nowMillis), seconds(b.dueMillis, nowMillis)) })
+            if (!breaksAside) {
+                val ofRuns = whole.asked.filter { it.label in hereLabels && it.value.sign > 0 && isPeriod(it.kind) }
+                for (name in ofRuns.map { it.kind }.distinct()) byRuns[name] = ofRuns.where(name) - required.where(name)
+            }
+            for ((name, where) in byRuns) for ((a, b) in on(where - required.where(name) - all(given[name]))) brought += RestrictivePeriod(a, b, kindOfElement(state, name)!!, name)
+            for (name in refused.map { it.kind }.distinct()) {
+                // `no "B"`: the same period a removal leaves (`calendar_requirements.md`), refusing B alone.
+                val kinds = kindOfElement(state, name)?.let { listOf(PeriodKinds.noPeriodKind(it)) } ?: tasks.of[name].orEmpty().map(PeriodKinds::noTaskKind)
+                for ((a, b) in on(refused.where(name))) for (k in kinds) periods += RestrictivePeriod(a, b, k, "no $name")
+            }
+            // Who may run where a task is required: whoever stands for it, whatever the period the rule itself puts it in.
+            val demanded = ArrayList<Pair<Set<TaskId>, IntervalSet>>()
+            for ((key, asked) in required.filter { !isPeriod(it.kind) }.groupBy { it.kind to it.value }) {
+                val (kind, value) = key
+                val where = asked.fold(IntervalSet.EMPTY) { a, p -> a or p.where }
+                val operands = operandsOf(kind).filter { it in names }
+                val members = operands.flatMapTo(LinkedHashSet()) { tasks.leaves.getValue(it) }
+                demanded += members to where
+                val planned = members.filterTo(LinkedHashSet()) { SchedulerDomain.isPlaceableTask(state, it) }
+                if (value == PERCENT_100 && planned.isNotEmpty()) {
+                    val only = OnlyTasks(planned, operands.flatMapTo(LinkedHashSet()) { tasks.inside(it) })
+                    for ((a, b) in on(where)) periods += RestrictivePeriod(a, b, PeriodKinds.ONLY_TASKS, operands.joinToString(" or "), only = only)
+                    continue
+                }
+                val task = planned.firstOrNull() ?: members.firstOrNull() ?: operands.firstNotNullOfOrNull { tasks.of.getValue(it).firstOrNull() } ?: continue
+                val missing = where - (operands.firstOrNull()?.let { given[it]?.get(value) } ?: IntervalSet.EMPTY)
+                for ((a, b) in on(missing)) blocks += PlanBlock(task, a, b, (value.num.toDouble() / value.den / 100.0).coerceIn(0.0, 1.0))
+            }
+            // R44: *"'reserved: E' means the generated script places E only where the right side of a rule requires it"*. A
+            // task is otherwise the plan's to lay wherever it may run, so a reserved one is refused everywhere the rules do not
+            // require it — the same period a removal leaves, "no B". A reserved period kind needs nothing: the plan lays a
+            // period only where a rule or the user does.
+            for (name in rules.restricted.keys) {
+                val leaves = tasks.leaves[name] ?: continue
+                val asked = demanded.filter { (members, _) -> members.any { it in leaves } }.fold(IntervalSet.EMPTY) { a, d -> a or d.second }
+                for ((a, b) in on(ahead - asked)) for (task in tasks.of.getValue(name)) periods += RestrictivePeriod(a, b, PeriodKinds.noTaskKind(task), "reserved \"$name\"")
+            }
+            if (here.rules.isNotEmpty() && names.isNotEmpty()) {
+                // *"R can be chosen when R, together with everything the rules then require because of it, can be on the line without
+                // breaking a rule"*: where a run of each task may be, against where one of a task the rules do not name may.
+                val leaves = SchedulerDomain.schedulableLeaves(state).associateWith { tasks.namesWith(it) }.filterValues { ways -> ways.none { it.isEmpty() } }
+                val sets = listOf(emptySet<String>()) + leaves.values.flatten().distinct()
+                val stands = sets.zip(standing(here, lineHere, line.claims, names, sets, ahead, within = within)).toMap()
+                val free = stands.getValue(emptySet()).where
+                val out = LinkedHashMap<IntervalSet, MutableSet<TaskId>>()
+                for ((task, ways) in leaves) {
+                    val no = free - ways.fold(IntervalSet.EMPTY) { a, way -> a or stands.getValue(way).where }
+                    if (no.isNotEmpty()) out.getOrPut(no) { LinkedHashSet() } += task
+                }
+                for ((where, who) in out) for ((a, b) in on(where)) periods += RestrictivePeriod(a, b, PeriodKinds.NO_TASKS, "the rules", without = who)
+            }
+            fun naming(zones: List<Pair<Set<TaskId>, IntervalSet>>, label: String) =
+                zones.flatMap { (who, where) -> on(where).map { (a, b) -> RestrictivePeriod(a, b, PeriodKinds.NO_TASKS, label, without = who) } }
+            for ((who, where) in asks.standing) for ((a, b) in on(where)) periods += RestrictivePeriod(a, b, PeriodKinds.ONLY_TASKS, "the rules", only = OnlyTasks(who))
+            periods += naming(asks.edges, "the rules")
+            val withdrawn = naming(asks.withdrawn, "the rules")
+            // (asked of the line the breaks are placed on; what they ask themselves, of the one they are on)
+            val readForThem = breaksAside || breaks.all.isEmpty()
+            return Outputs(
+                periods + withdrawn, blocks, brought, withdrawn, asks.unmetMillis,
+                keptOut = if (readForThem) keptOut(line, asks, lineHere, at) else emptyMap(),
+                unfit =
+                    if (readForThem) emptyList()
+                    else asks.firm.mapNotNull { f -> breaks.unfit(f, asks)?.let { Unfit(it.kind, millis(it.lo, nowMillis, untilMillis), millis(it.hi, nowMillis, untilMillis), beforeIt = lengthMillis(f.lost) == 0L) } }
+                        .filter { it.endMillis > it.startMillis },
+            )
         }
-        fun naming(zones: List<Pair<Set<TaskId>, IntervalSet>>, label: String) =
-            zones.flatMap { (who, where) -> on(where).map { (a, b) -> RestrictivePeriod(a, b, PeriodKinds.NO_TASKS, label, without = who) } }
-        for ((who, where) in asks.standing) for ((a, b) in on(where)) periods += RestrictivePeriod(a, b, PeriodKinds.ONLY_TASKS, "the rules", only = OnlyTasks(who))
-        periods += naming(asks.edges, "the rules")
-        val withdrawn = naming(asks.withdrawn, "the rules")
-        return Outputs(periods + withdrawn, blocks, brought, withdrawn, asks.unmetMillis, inBreaks)
+
+        val onIt = answer(wholeLine, afarOnIt, breaksAside = false)
+        if (breaks.all.isEmpty()) return onIt
+        val besidesThem = afarOnIt.mapNotNull { ask ->
+            val its = breaks.causeOf(ask) ?: return@mapNotNull ask
+            val where = ask.where - (breaks.theirs and IntervalSet.of(ask.by))
+            if (where.isEmpty && ask.lost.isEmpty) null else Asked(ask.label, ask.kind, ask.value, where, ask.lost, ask.by, ask.place)
+        }
+        return onIt.copy(underTheBreaks = answer(Line(tasks, withoutBreaks!!, nowMillis, until, deciding = kinds), besidesThem, breaksAside = true))
+    }
+
+    /**
+     * The breaks ahead of the chip on the line the rules are read on, which are to be placed by what they say ([Outputs.underTheBreaks]), or what else the
+     * default rules place where it can be: the periods of [kinds] in [items].
+     */
+    private class BreaksRead(private val tasks: NamedTasks, items: List<Item>, nowMillis: Long, kinds: List<String>) {
+        class Break(val kind: String, val lo: Pos, val hi: Pos)
+
+        private val config = tasks.state.periodKindConfig
+        val all: List<Break> =
+            items.mapNotNull { i ->
+                val kind = if (i.taskId == null) kindOfElement(tasks.state, i.element) else null
+                if (kind in kinds) Break(kind!!, seconds(i.startMillis, nowMillis), seconds(i.endMillis, nowMillis)) else null
+            }
+        val theirs: IntervalSet = all.fold(IntervalSet.EMPTY) { a, b -> a or b.on }
+        private val Break.on: IntervalSet get() = IntervalSet.of(Interval.of(lo, hi, true, false))
+        private val about: Map<String, Set<String>> = if (all.isEmpty()) emptyMap() else tasks.rules.rules.associate { r -> r.label to askedKinds(r).mapNotNullTo(HashSet()) { kindOfElement(tasks.state, it) } }
+
+        /** The break [ask] is asked because of. */
+        fun causeOf(ask: Asked): Break? {
+            if (all.isEmpty()) return null
+            val kinds = about.getValue(ask.label)
+            return all.firstOrNull { b -> ask.by.lo <= b.lo && b.lo < ask.by.hi && config.kindsOf(b.kind).any { it in kinds } }
+        }
+
+        /** The breaks that come before [cause] where what [ask] asks because of it is, and that it would keep out. */
+        private fun first(cause: Break?, ask: Asked): List<Break> =
+            if (cause == null) emptyList()
+            else all.filter { b -> (b.lo < cause.lo || b.lo == cause.lo && b.hi > cause.hi) && tasks.against(b.kind, ask) && lengthMillis(b.on and ask.where) > 0L }
+
+        /** Where they are in it. */
+        fun before(cause: Break?, ask: Asked): IntervalSet = first(cause, ask).fold(IntervalSet.EMPTY) { a, b -> a or (b.on and ask.where) }
+
+        /** Where the break [firm] is asked because of cannot begin: from there on, until what keeps out of the line what it asks is passed ([Asks.endOf]). */
+        fun unfit(firm: Asks.Firm, asks: Asks): Break? {
+            val cause = firm.cause ?: return null
+            val first = first(cause, firm.ask)
+            val lost = lengthMillis(firm.lost) > 0L
+            if (!lost && first.isEmpty()) return null
+            val passed = listOfNotNull(if (lost) asks.endOf(firm) else null, first.maxOfOrNull { it.hi }).max()
+            return Break(cause.kind, cause.lo, if (passed.isFinite) cause.lo + (passed - (firm.ask.where or firm.lost).inf()) else Pos.INF)
+        }
     }
 
     /**
@@ -1238,7 +1451,7 @@ object UserRules {
         val tasks: NamedTasks, val line: Line, val given: TimedLine,
         /** The periods before the plan lays any run ([outputs]). */
         val unplanned: TimedLine,
-        rules: TimedRules, val isPeriod: (String) -> Boolean,
+        rules: TimedRules, val breaks: BreaksRead, val isPeriod: (String) -> Boolean,
     ) {
         /** A rule, the kinds its left side reads, and the ends of the stretch it is met on that its right side does. */
         private inner class Read(val rule: TimedRule) {
@@ -1255,6 +1468,14 @@ object UserRules {
 
         /** What the plan is to be made for. */
         val taken = ArrayList<Asked>()
+
+        /** What is asked at a distance whatever the plan is, what of it cannot be, and the break ahead it is asked because of. */
+        class Firm(val ask: Asked, val lost: IntervalSet, val cause: BreaksRead.Break?)
+
+        val firm = ArrayList<Firm>()
+
+        /** What is asked at a distance because of a run of the plan. */
+        val ofRuns = ArrayList<Asked>()
 
         /** Who stands where: the runs what was taken comes from, whoever of the name the rule reads. */
         val standing = ArrayList<Pair<Set<TaskId>, IntervalSet>>()
@@ -1319,13 +1540,13 @@ object UserRules {
             return run.names.filter { it in asks }.flatMapTo(LinkedHashSet()) { tasks.leaves.getValue(it) }.ifEmpty { setOf(run.task) }
         }
 
-        /** What of [ask] cannot be. */
-        private fun outOfReach(ask: Asked): IntervalSet {
+        /** What of [ask] cannot be: [ofARun] of the plan, it takes nothing off the line, a break included (*"with a bigger priority than the optimization goals"*). */
+        private fun outOfReach(ask: Asked, ofARun: Boolean = false): IntervalSet {
             val who = leaves(ask.kind)
             var no = ask.lost
             fun and(where: IntervalSet) { no = no or (ask.where and where) }
             if (ask.value.sign == 0) {
-                and(past and all(given[ask.kind]))
+                and(all(given[ask.kind]).let { if (ofARun) it else past and it })
                 periods[ask.kind]?.let(::and)
                 for (m in must) if (m.meets(ask.where) && who.containsAll(m.who)) and(m.on)
                 return no
@@ -1338,6 +1559,15 @@ object UserRules {
                 if (ask.value == PERCENT_100) for (m in must) if (m.meets(ask.where) && m.who.none { it in who }) and(m.on)
             }
             return no
+        }
+
+        /** Where what keeps out the last of what [firm] asks ends, past the end of it too. */
+        fun endOf(firm: Firm): Pos {
+            val last = firm.lost.sup()
+            if (!last.isFinite || last < firm.ask.where.sup() || last >= line.until) return last + Pos.EPS
+            val beyond = IntervalSet.of(Interval.of(last, line.until, true, false))
+            val more = firm.ask.let { outOfReach(Asked(it.label, it.kind, it.value, beyond, beyond and line.keptOut(it.kind, it.value), it.by, it.place)) }
+            return (more.intervals.firstOrNull { it.lo <= last + Pos.EPS }?.hi ?: last) + Pos.EPS
         }
 
         private val planned by lazy { SchedulerDomain.schedulableLeaves(tasks.state) }
@@ -1489,9 +1719,13 @@ object UserRules {
 
         fun settle(all: List<Asked>) {
             val (firm, ofRuns) = all.map { it to runsOf(it) }.partition { it.second.isEmpty() }
-            for ((ask, _) in firm) {
+            ofRuns.mapTo(this.ofRuns) { it.first }
+            // (what the breaks ask, one after the other: the smallest $s$ is decided first)
+            for ((ask, cause) in firm.map { it.first to breaks.causeOf(it.first) }.sortedBy { it.second?.lo ?: Pos.NEG_INF }) {
+                val lost = outOfReach(ask)
+                this.firm += Firm(ask, lost, cause)
                 // (behind the chip, nothing is a script's to put right)
-                val no = outOfReach(ask) and AHEAD
+                val no = lost and AHEAD
                 if (lengthMillis(no) > 0L) tell(ask, no)
                 take(ask)
             }
@@ -1505,7 +1739,7 @@ object UserRules {
                     continue
                 }
                 val rule = byLabel.getValue(ask.label)
-                val no = outOfReach(ask)
+                val no = outOfReach(ask, ofARun = true)
                 val lost = lengthMillis(no)
                 // A run of a few seconds is not worth what it makes the rules ask: not one that goes on from what was lived.
                 val sliver = ask.value.sign > 0 && ask.by.lo >= Pos.ZERO && lengthMillis(IntervalSet.of(ask.by)) < SLIVER_MILLIS && ask.by.hi < line.planEnd

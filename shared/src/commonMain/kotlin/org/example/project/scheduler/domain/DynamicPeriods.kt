@@ -84,6 +84,8 @@ object DynamicPeriods {
         val durationMillis: Long,
         val cadenceMillis: Long,
         val refused: List<Span> = emptyList(),
+        /** Where this label's break cannot begin, for what the user's rules would then ask because of it ([PeriodKinds.breakNotFromKind]), merged and sorted. */
+        val notFrom: List<Span> = emptyList(),
         /** The breaks of this label the user placed ([PeriodKinds.breakPlacedKind]), merged and sorted: the line enters each. */
         val placed: List<Span> = emptyList(),
         /** Where the user removed this label's break ([PeriodKinds.breakRemovedKind]), merged and sorted. */

@@ -5,6 +5,26 @@ Global rules that always apply: `AGENTS.md`.
 
 ---
 
+## What holds today (2026-12-23) — where a passage below says otherwise, this does
+
+`docs/general/window_row.md` is the user's text; the rest of this file grew one anomaly at a time and keeps its history, names of code
+that is gone included.
+
+- **Placed by its caller, then left where it is** (`StandingPopup`, `ui/MenuPlacement.kt`): while it opens and for `POPUP_SETTLES`
+  (600 ms) after, every change places it by the text's priorities (`placeByGeneralMd`). Then it stays, and a change of its rows adjusts its
+  size there (`resizedInPlace`). Only its caller's row or the app's window moving places it by its caller again.
+- **Never bigger than its list** (`fitsList`), with a least size (`popupLeast`, `LocalPopupLeastWidth`), so its entries wrap. Resized by
+  the user, it is as wide and at most as tall as they made it. A width AND a height given by default are for framed windows alone.
+- **Every pop-up can be moved by its head and resized by its edges**, the task picker too: it is a pop-up window like the others, only
+  drawn in an OS window of its own, because its chord is struck while another program is in front.
+- **The info bubble** cannot be touched, is as wide as its text (`LocalInfoBubble`) and never moves once shown but with the pointer.
+- **A right-click on a window's strips, edges or background** opens that window's own menu.
+- **A menu goes with the window it belongs to**; opening one takes no row's selection away (`givesSelectionBack` and `heldForMenu` are gone).
+- **The keyboard**: the one going to a pop-up is a position of the history (`PopupFocus`, `ExternalKeys.POPUP`). A window claims the keys
+  for its own frame (`LocalFrameId`, `keyboardClaimedFrom`), so a tree drawn inside a window hears what is typed there.
+- **Checked** on a desktop nobody sees (`RealWindowPopupsTest`, `UnseenDesktop`), which shows neither Windows' own foreground hand-over nor
+  the real mouse: `popupScreenCheck` does, and takes the screen.
+
 ## Vocabulary: a pop-up window
 
 User rule 2026-12-01 (*"Make sure that in the vocabulary of the project, a pop-up window is a window with the header
@@ -134,43 +154,10 @@ window, a period's, a category's, a notice — is the same thing with the same m
   pop-up comes from (`excludedElements`) as a filter of the user's; a drop-down's "create “…”" row
   (`SearchDomain.optionResults`) leads its list, before "Select all".
 
-## The task tree is a window — removed 2026-11-11
+## The task tree is no window
 
-**User rule 2026-11-11: there is no task tree window any more.** `TaskTreeWindow`, `FloatingWindow.TaskTree` and the
-lateral menu's "Task tree" button are gone (`CustomMenuButtons.decode` drops a kept button for it, `TaskTree` or a copy);
-the tree is looked through in Search windows — a task row and its sub-tree. **"Go to task tree" opens the task's own
-Search window** (`goToTaskTreeAt` → `openElementSearch`), and **the Default sub-tree window is opened from a task
-element's actions** (`AddedAction.TaskDefaultSubtree`), where the tree window's configuration section opened it.
-`TaskSchedulerScreen` is no longer composed by `App`; its keyboard went with it, so no key reaches a tree nobody sees.
-What follows is the window as it was, kept for its history.
-
-Since 2026-09-24 the tree (`TaskSchedulerScreen`) is not the app's background but a lateral-menu window
-(`TaskTreeWindow`, `FloatingWindow.TaskTree`, a "Task tree" button in the lateral menu). It opens **maximized**
-the first time (`rememberWindowFrameState(defaultChrome = …)`), and as it was left after that. `App` draws it
-FIRST, so the windows restored with it come back over it.
-
-- **It does not `claimsKeyboard`**: the tree reads its own keys under its own rule (`keyboardOwned`, below), and a
-  press in its window focuses it and dispatches the `Tree` focus, as a press in the bare tree did. The content
-  Box behind every window claims NO scheduler focus (it only blurs the frames): it is every window's ancestor,
-  so claiming one there recorded a move to the tree and back on every press in another window.
-- **Reduced, it is deaf** (`TaskSchedulerScreen(keyboardEnabled = false)`): a reduced window stays composed, and a
-  keystroke would otherwise rename a cell nobody can see.
-- **Not duplicable**: its selection, edit session and scroll are `SchedulerState` view state; a copy would be a
-  mirror. The content area behind every window is bare once the tree window is closed.
-
-## The one surface that is NOT drawn inside the app
-
-**The task picker** (`ui/TaskPickerOverlay.kt`, `shortcuts.md`) is an OS window of its own — undecorated,
-always on top, at the pointer, holding the keyboard. It is the single exception to everything above, and it
-is one because the chord that opens it (`Ctrl+Shift+Alt+T`) is struck while OmniApp is **not** the focused
-window: a surface drawn in our window would appear behind whatever the user is looking at, far from their
-pointer, and could not be typed into.
-
-It is a **menu** by the rule below, not a window: no frame, no head, nothing reduces or maximizes it, no
-place in `WindowFrameHost.stackOrder` (it is over every window of every application, ours included), and it
-leaves on the first press outside it — which, for a window of its own, is the moment it loses the focus.
-Nothing else may follow it out of the app: every other surface, per-object window included, is drawn inside
-`App` where the stacking order can see it.
+**User rule 2026-11-11: there is no task tree window any more.** The tree is looked through in Search windows — a task row and its
+sub-tree. "Go to task tree" opens the task's own Search window (`goToTaskTreeAt` → `openElementSearch`).
 
 ## The frame every window wears
 

@@ -406,3 +406,17 @@ a run publishes every fifth of a second, so the text read a minute ago is never 
 requirements have the instantaneous scheduler publish one for *"each open calendar window"*. `GeneratedScript.windows` holds
 it, the calendar draws what it finds there, and both texts of the script say it. It is not saved (made again in under 0.1 s,
 and it changes with every scroll) nor the user's to edit: the big scheduler lays that stretch as it comes to it.
+
+## What the edits and the rules became, 2026-12-25
+
+Names above that the code no longer has belong to the steps they describe. What stands:
+
+- **The order of the edits is their dates** (`editDate`, `TimelineLevels`): the newest wins, an older one shows again when what covered it goes.
+  A repeating block is ONE block on its level, its occurrences derived and cut by what is newer, never stored in pieces.
+- **Two devices' edits are one reduction** (`sync/EditsOfTwoDevices.kt`): merged by date, then read through the rules. Devices write in turn
+  (`supabase/migrations/20261224000000_account_write_turn.sql`), so the second to push is the one that merges.
+- **A record under a block stays whole and is hidden** (`WorkUnderBlocks`), so that removing the block gives it back.
+- **The formal document's three break rules are applied in turn**, one position after the other, as the user's procedure is: read all at once,
+  one past in 2,000 differed.
+- **A break and a user's rule**: the breaks are placed on the line as the rules make it without them. Asking a cancelled break what it would
+  have asked was tried and dropped: the answer then depended on the order the breaks were tried in, and plans had holes.

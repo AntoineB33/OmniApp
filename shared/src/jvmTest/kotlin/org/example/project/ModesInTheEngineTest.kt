@@ -182,7 +182,7 @@ class ModesInTheEngineTest {
         assertEquals(setOf("Read"), who())
         h.goTo(40 * MIN)
         assertEquals(emptyList(), h.breaks(DynamicPeriods.LABEL_5MIN), "due at 30 min, and refused in this mode")
-        assertTrue(h.breaks(DynamicPeriods.LABEL_20S).isNotEmpty())
+        assertEquals(emptyList(), h.breaks(DynamicPeriods.LABEL_20S), "Read, which the rule wants wherever the chip is in this mode, needs the eyes")
         h.lock(true)
         assertEquals(setOf("Read", "Write", "Walk"), who(), "every device locked, the rule asks nothing")
     }
@@ -206,6 +206,8 @@ class ModesInTheEngineTest {
     fun a_break_refused_until_the_rule_was_removed_comes_then() = runTest {
         val h = run(account("- mode 1 → no \"5min break\""))
         h.goTo(40 * MIN + 30 * SEC)
+        assertEquals(emptyList(), h.breaks(DynamicPeriods.LABEL_5MIN))
+        assertTrue(h.breaks(DynamicPeriods.LABEL_20S).isNotEmpty(), "the rule says nothing of the others")
         h.vm.dispatch(SchedulerIntent.SetUserRules(""))
         h.settle()
         h.goTo(42 * MIN)

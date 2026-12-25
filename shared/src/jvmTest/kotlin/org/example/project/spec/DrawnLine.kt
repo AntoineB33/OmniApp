@@ -36,10 +36,18 @@ internal class DrawnLine private constructor(
     val sleeps get() = line.sleeps
     val beforeBeds get() = line.beforeBeds
 
-    /** The constraints, and the first goal where it leaves no choice: "inactivity" only where no task may run. */
-    fun check(): List<EyesRulesOracle.Violation> =
-        (EyesRulesOracle.check(line) + idle.map { EyesRulesOracle.Violation("inactivity where a task may run", it.start) })
+    /**
+     * What rules the user wrote say of this line beside the default ones, read from their words by the test that wrote them: what cannot be, and
+     * where; where "exhausting the eyes" is; and where a break cannot begin.
+     */
+    class Ruled(val refused: List<Pair<String, Span>> = emptyList(), val eyes: List<Span> = emptyList(), val notFrom: List<Pair<Kind, Span>> = emptyList())
+
+    /** The constraints, [ruled] with them, and the first goal where it leaves no choice: "inactivity" only where no task may run. */
+    fun check(ruled: Ruled = Ruled()): List<EyesRulesOracle.Violation> {
+        val with = line.copy(refused = line.refused + ruled.refused, notFrom = ruled.notFrom, resting = EyesRulesOracle.minus(line.resting, ruled.eyes))
+        return (EyesRulesOracle.check(with) + idle.map { EyesRulesOracle.Violation("inactivity where a task may run", it.start) })
             .filter { it.at < judgedUntil }.sortedBy { it.at }
+    }
 
     fun report(violations: List<EyesRulesOracle.Violation>): String =
         if (violations.isEmpty()) "  every rule kept"

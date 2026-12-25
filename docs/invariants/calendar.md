@@ -1161,8 +1161,12 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   graduation lines — are drawn UNDER the panels (`zIndex(-1f)`) in their own colour, and each panel redraws the parts
   that cross it in the contrast colour, its tiles aligned on the column so a line crossing the panel's edge does not
   break. A block with no task colour (a period-only no-screen / inactivity block, an orphan panel) has the wash as an
-  opaque colour. Not redrawn: the day boundaries and the now-line / alarm / reminder markers, which stay
-  above everything.
+  opaque colour.
+- **What the column draws OVER the blocks is in their ink too** (`calendar_requirements.md` § *Colors*; `TaskBackgrounds`, 2026-12-25): the
+  now line and its knob, the user-action lines, the names of the periods and of the breaks, the breaks' grey outlines, the midnight line
+  — black or white over a task's colour, whichever reads best, and their own colour elsewhere. A blue or an orange outline says
+  something: it keeps its colour. What has a background of its own (the date badge, a reminder, ticked or not) is opaque and is not over
+  the block's. `CalendarOverTaskColorsTest`.
 
 ### The add and edit windows
 
@@ -1228,8 +1232,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
 
 - **A SCREEN BREAK'S BUBBLE NAMES THE "NO SCREEN" IT IS ACCOMPANIED BY** (2026-10-02, `contextOverlays`): over
   each break band's own span, its kind's companions (`companionBubbleSections(breakKind)`) and always "No screen"
-  — the requirements' *"always accompanied by the 'no screen' period"*, the 20 s look-away included, whose kind
-  (`inactivity`) carries nothing by rule.
+  — the requirements' *"always accompanied by the 'no screen' period"*, the 20 s look-away included.
 - **NO PERIOD DRAWING IN A BLOCK TITLE'S TEXT AREA** (2026-10-02, `CalendarBlockBody`): what a task panel redraws
   over itself (`panelDecor` — patterns, outlines, layer hatches, hour lines) stops at its title: the title's box, as
   wide as the words and not the block, is painted the block's own colour. Only where the block is opaque and carries

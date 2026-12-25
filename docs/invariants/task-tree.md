@@ -519,14 +519,8 @@ the menu's "deep copy") and the bare **task-id reference** `taskIdReferenceText`
   menus (the row's and the percentage column's) pass `PopupProperties(focusable = false)` and register with
   the host instead. They publish no bounds: a press inside a `Popup` never reaches the observer, so every
   press it sees is already a press outside the menu.
-- **A right-click SELECTS, through the ordinary `ClickCell`** (no ctrl, no shift, no `forceClearMulti`) — one
-  rule, so the outside-the-selection case collapses onto the clicked cell and the inside-a-multi-selection case
-  keeps the block, with no second selection path to drift. It fires from `contextMenuModifier` (the one handler
-  that certainly sees the press: it is dispatched first and CONSUMES it), **before** `onOpen` — the menu's
-  entries read the selection as they are built, so a menu opened over a stale one offers the wrong block. The
-  percentage column consumes the press itself, so it carries its own `onSelect`; and `selectionPointerModifier`
-  must **return on a secondary press** — its deferred single-click reset would otherwise collapse, 300 ms later,
-  the very multi-selection the menu was opened to act on.
+- **A right-click selects nothing and deselects nothing** (`docs/general/window_row.md` § *Row selection*, 2026-12-23): its menu acts on
+  the row it is on, or on the whole selection when that row is in it.
 - **The menu and Ctrl+C must agree about what "the cell" is**: a right-click INSIDE a multi-selection copies the
   whole block (`contextMenuCopyTargets`), exactly as Ctrl+C does; outside one, that cell alone. Copying only the
   cell under the cursor while a dozen sat selected is what shipped and was wrong.
@@ -637,9 +631,10 @@ the menu's "deep copy") and the bare **task-id reference** `taskIdReferenceText`
 
 → PRD §3/§4/§7. `reduceClick` and `reduceFocusWindow` (`state/SchedulerReducer.kt`).
 
-- **A press on another task CELL is the only thing that moves the selection.** There is no "deselect"
-  gesture: no tap handler on the tree's empty space, and `reduceFocusWindow` moves focus and nothing else. The
-  old `ClearSelection` intent and the three call sites that raised it are gone — do not reintroduce one.
+- **One selection per section of each window** (`SectionSelection`), and two clicks alone end a row's (`docs/general/window_row.md` § *Row
+  selection*): one in the same section but not in a row, and a left-click on another row of that section. Ctrl and Shift add to it.
+  A click elsewhere, a chord or `reduceFocusWindow` leaves it. A window closed, or a pop-up made a window, forgets it; a search
+  keeps it. The rows of a ▾ configuration window cannot be selected.
 - **A press anywhere outside the edited field and its Edit Mode menus COMMITS and ends the session**
   (`ExitEdit(Stay)`, PRD §4 *Forced Exit*, user spec 2026-09-30 — it reversed "a click elsewhere keeps the
   rename open"). Decided by the ONE root press observer (`TransientMenuHost`, `ui/PopupWindows.kt`): `TaskRow`
@@ -1445,17 +1440,9 @@ suggestions before it was ever entered.
   the Search window whose bar it becomes. It stands for no element: "add" and Ctrl+C take nothing from it.
 - **Every row's selection is the tree's** — the outline (`taskCellOutline`), no fill — and moving it scrolls the
   list only when it would leave what is shown, by just enough to bring it to the nearer edge.
-- **A press anywhere but on a row takes the selection away**, in the result list and in the added elements (anomaly
-  2026-11-03: *"When the user clicks elsewhere, the selected element should stop being selected."*). The rows are the
-  parts of one outside-press edit (`rememberOutsidePressEditor`). Until a row is selected again, none is — not the first
-  one the list otherwise falls back to (`deselected`). The task tree keeps its own rule: there, only a press on another
-  cell moves the selection.
-- **Two windows never show a selection of rows each** (anomaly 2026-11-16: *"there should not be two rows selected in
-  two different windows"*; `TransientMenuHost.takeRowSelection`, `OutsidePressEditor.rowSelection`): rows selected in a
-  pop-up's own window — a row's menu or its list of paths opening on its first row — take the selection from every
-  other window's rows, and a press in a pop-up does too. A row's menu still acts on the rows selected when it opened
-  (`heldForMenu`): it was "inside" their selection until then. The sections of ONE window keep their rule
-  (`LocalSectionTakesSelection`), and so does the task tree.
+- **What ends a row's selection is said above** (§ on the tree: two clicks, one selection per section; `docs/general/window_row.md`). It
+  replaces what was asked on 2026-11-03 and 2026-11-16: rows can be selected in several windows and sections at once. Until a row is
+  selected again, none is — not the first one the list otherwise falls back to (`deselected`).
 - **"A click adds the row"** (user 2026-12-05, `Config.clickAdds`, on in the calendar's "add…" alone): a left click on
   an element's row — a result row or a child row under a node — adds it to the added elements, a second click takes it
   out, a Shift+click adds the range (`SearchDomain.withClicked`); a right-click and a tree cell's first press never do.
@@ -1473,9 +1460,8 @@ suggestions before it was ever entered.
   `selectionShowsAdded`, `shownAddedRows`, `AddedListSearchTest`). The added elements shown — the list, its count and the
   actions over them — are those added (`Config.added`), then the result rows selected, each once; selecting writes
   nothing to the configuration, and only "add" / "add and remove the others" keeps a row once it is no longer selected.
-  Only rows the user selected (a click, the keys), never the row a new question starts at. **A press in the window's
-  actions section or added elements list keeps the result rows selected** (they are what those sections show and act
-  on: `outsidePressPart(resultRows)`); a press anywhere else takes them away, as above. Not in the added list itself, the
+  Only rows the user selected (a click, the keys), never the row a new question starts at. A press in another section
+  keeps them selected. Not in the added list itself, the
   actions section, a drop-down's options, the left-side menu nor a cell's picker, whose rows add nowhere or elsewhere.
   **A row is any row of the list** (anomaly 2026-11-19: *"I select a task element, but nothing happens in the action
   section and 'added elements' list section"*): a result row, a cell of an open row's sub-tree (its task, while that

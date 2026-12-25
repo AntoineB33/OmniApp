@@ -196,6 +196,9 @@ tasks.withType<Test>().configureEach {
     // `DefaultRulesFuzzTest` on one seed, its whole drawing printed (`-PspecSeed=<n>`).
     providers.gradleProperty("specSeed").orNull?.let { systemProperty("omniapp.specSeed", it) }
     providers.gradleProperty("specSeeds").orNull?.let { systemProperty("omniapp.specSeeds", it) }
+    // `RandomAccountsTest`: more accounts of each family, or one alone, its whole drawing printed.
+    providers.gradleProperty("accountSeeds").orNull?.let { systemProperty("omniapp.accountSeeds", it) }
+    providers.gradleProperty("accountSeed").orNull?.let { systemProperty("omniapp.accountSeed", it) }
 }
 
 // `checkChange`'s longest step: the suite in several test JVMs at once — a quarter of the cores, at most four

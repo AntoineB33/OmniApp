@@ -253,7 +253,8 @@ by ctrl+z, ctrl+y, ctrl+shift+z and alt+arrow keys act only for the history unit
   across **every** category: a press moves the focus and selects in one millisecond, and the two must still be walked
   in the order made.
 - **Every window's selection is a unit** — the tree's (`SetSelectionDelta`), the projected windows'
-  (`ViewSelectionDelta`, committed by `reduceInSearchSubtree` / `reduceInDefaultSubtree`),
+  (`ViewSelectionDelta`, committed by `reduceInSearchSubtree` / `reduceInDefaultSubtree`; since 2026-12-23 each names its `section` and
+  the list selected before and after, a unit written before that naming none and changing nothing),
   and `SchedulerState.windowSelections` (`WindowSelectionDelta`: the Search window's row, the Task trees window's
   open entry, per copy). A window's own reset (`SelectInWindow(record = false)`) is not one.
 - **The server learns what a new unit dropped from the local history, never from a second copy of the rule**

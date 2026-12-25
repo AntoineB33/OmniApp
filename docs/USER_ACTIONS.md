@@ -129,6 +129,7 @@ Open **Calendar**. The planner has already filled the week; nothing is pressed.
 | Chrono | Search → *chrono* → New → **Run** | How long the tax form takes |
 | Quota | Search → *quota* → New: amount, loop, restarts, resilience; read the target progression | 100 km of running per month |
 | Workplace setup | Search → *workplace setup*: which windows to arrange → **Apply** | "Coding" layout on the laptop |
+| Change what the now-line does (a mode) | Search → *mode* → one of the five: no break, not resting when unlocked, looking 20 feet away when locked, resting when locked (on by default), inactivity | A film: *no break* on, then off |
 | Life context | **Life context** button: her md elements, laid out by category | "Moving to Valencia in March", under *Home* |
 
 ## 9. Windows and the menu
@@ -151,7 +152,7 @@ Open **Calendar**. The planner has already filled the week; nothing is pressed.
 | Deleted a task by emptying its title | `Ctrl+Z`; much later, type its title and pick its `[dead]` row in the Tasks menu (it lives while its past does); Search shows it with its **last path** |
 | Picked the wrong task in the Tasks menu | Re-enter Edit Mode and pick the right row; "New task" gives a fresh id |
 | Dragged a block wrongly | `Ctrl+Z` in the calendar; mid-drag the menu offers **cancel** |
-| Laid a period over the past by mistake | `Ctrl+Z` in the calendar (a period over the past also clears the work recorded under it, so undo rather than delete) |
+| Laid a period over the past by mistake | `Ctrl+Z` in the calendar, or remove the period: the work recorded under it was only hidden, and shows again |
 | Bad formula | Refused as typed, with the reason under the field |
 | Closed a window | `Shift+Alt+←` brings a closed pop-up back; the menu button reopens it |
 | Lost the window layout | Window bar **Reset** |

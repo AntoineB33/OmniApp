@@ -2565,7 +2565,7 @@ object SchedulerDomain {
     private fun withoutLaidAgain(panels: List<TaskPanel>, nowMillis: Long): List<TaskPanel> =
         panels.mapNotNull { p ->
             when {
-                (p.sleep && p.id.startsWith("sleep/")) || p.id.startsWith(BEFORE_BED_PANEL_ID_PREFIX) -> null
+                isDerivedNight(p) -> null
                 isRuleLaid(p) -> livedOf(p, nowMillis)
                 else -> p
             }
@@ -2865,8 +2865,78 @@ object SchedulerDomain {
      * ([placedRefusing], R96: *"edits from the user win over what is on the line"*), so where it resumes is a left
      * edge `l` of "sleep" like its bedtime is. Where the block itself stands the hour cannot be chosen; the readers
      * cut it there as they cut the night ([projectedSleepPeriods], the calendar's [giveWayToPlacedTasks]).
+     *
+     * Nor where the user's rules leave no place for it ([hoursKeptOut], the chip in [mode]): cut there, its pieces keep its id.
      */
-    fun beforeBedPanels(state: SchedulerState, fromMillis: Long, toMillis: Long, timeZone: TimeZone): List<TaskPanel> {
+    fun beforeBedPanels(state: SchedulerState, fromMillis: Long, toMillis: Long, timeZone: TimeZone, mode: Int = DynamicPeriods.MODE_AT_SCREEN): List<TaskPanel> {
+        val hours = beforeBedPanelsUnderTheRules(state, fromMillis, toMillis, timeZone)
+        if (hours.isEmpty() || !UserRules.canKeepOut(state, listOf(PeriodKinds.BEFORE_BED))) return hours
+        val keptOut = hoursKeptOut(state, hours.minOf { it.startEpochMillis }, hours.maxOf { it.endEpochMillis }, timeZone, mode)
+        if (keptOut.isEmpty()) return hours
+        return hours.flatMap { hour ->
+            subtractRegions(listOf(TaskTimeRange(hour.startEpochMillis, hour.endEpochMillis)), keptOut).map { hour.copy(startEpochMillis = it.startEpochMillis, endEpochMillis = it.endEpochMillis) }
+        }
+    }
+
+    private class HoursKeptOut(val read: List<Any?>, val fromMillis: Long, val untilMillis: Long, val keptOut: List<TaskTimeRange>)
+
+    /** The last few answers of [hoursKeptOut]: the plan, the breaks and the calendar ask for the same nights in turn. */
+    @kotlin.concurrent.Volatile
+    private var hoursKeptOut: List<HoursKeptOut> = emptyList()
+
+    /**
+     * Where the user's rules leave no place for the hour before bed between [fromMillis] and [toMillis] (*""sleep" → "1h before bed" [-1h, 0] at l where it
+     * is possible, with a bigger priority than optimization goals"*): read on what the user put there and the nights, whatever the plan and its breaks.
+     */
+    private fun hoursKeptOut(state: SchedulerState, fromMillis: Long, toMillis: Long, timeZone: TimeZone, mode: Int): List<TaskTimeRange> {
+        // (whole days, so that a chip moving on asks for the same)
+        val from = fromMillis / MILLIS_PER_DAY * MILLIS_PER_DAY
+        val until = (toMillis / MILLIS_PER_DAY + 1) * MILLIS_PER_DAY
+        val users = state.panels.filter { it.isRestrictivePeriod && !it.screenBreak && !isRuleLaid(it) && !isDerivedNight(it) || !it.isRestrictivePeriod && isUsersEdit(it) }
+        val on = LineModes.onAt(state.modeSwitches, Long.MAX_VALUE)
+        val read =
+            listOf(
+                users, on, mode, timeZone, state.userRules, state.hiddenPanels, state.periodCrossings, state.sleep, state.tasks, state.lists, state.cells, state.categories,
+                state.periodKinds, state.periodKindStyles, state.periodCombinations,
+            )
+        hoursKeptOut.firstOrNull { it.fromMillis <= from && it.untilMillis >= until && it.read == read }?.let { return it.keptOut }
+        val panels = PanelRepeats.expand(state.copy(panels = users), from - MILLIS_PER_DAY, until, timeZone, afterCrossings(users, state.periodCrossings, state.periodKindConfig))
+        val standing = restrictivePeriodsOf(panels, state.periodKindConfig) + nightPeriods(state, from - MILLIS_PER_DAY, until, timeZone)
+        val hours =
+            subtractRegions(
+                beforeBedPanelsUnderTheRules(state, from, until, timeZone).map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) },
+                placedRefusing(state, PeriodKinds.BEFORE_BED, from - MILLIS_PER_DAY, until, timeZone),
+            )
+        fun items(periods: List<RestrictivePeriod>) = userRulesItems(state, panels, periods, from, until)
+        val without = items(standing)
+        // (as the breaks: one that would ask what cannot be begins later, and asks again from there)
+        var unfit = emptyList<TaskTimeRange>()
+        var keptOut: List<TaskTimeRange>
+        var left = HOURS_READ_AGAIN
+        while (true) {
+            val there = subtractRegions(hours, unfit)
+            val asked =
+                UserRules.outputs(
+                    state, if (there.isEmpty()) without else items(standing + there.map { RestrictivePeriod(it.startEpochMillis, it.endEpochMillis, PeriodKinds.BEFORE_BED) }),
+                    from, until, mode, on = on, withoutBreaks = if (there.isEmpty()) null else without, kinds = listOf(PeriodKinds.BEFORE_BED),
+                )
+            keptOut = mergeOccupied((asked.underTheBreaks ?: asked).keptOut[PeriodKinds.BEFORE_BED].orEmpty() + unfit)
+            if (asked.unfit.isEmpty() || there.isEmpty()) break
+            // (still none that fits: there is no hour)
+            val more = if (--left == 0) there else asked.unfit.map { TaskTimeRange(it.startMillis, it.endMillis) }
+            unfit = mergeOccupied(unfit + more)
+        }
+        hoursKeptOut = (listOf(HoursKeptOut(read, from, until, keptOut)) + hoursKeptOut).take(4)
+        return keptOut
+    }
+
+    /** How many times the rules are read again for an hour before bed that begins later ([hoursKeptOut]). */
+    private const val HOURS_READ_AGAIN: Int = 20
+
+    /** Whether [panel] is a night of the schedule, or the hour before one: what it lays again wherever it is asked. */
+    private fun isDerivedNight(panel: TaskPanel): Boolean = (panel.sleep && panel.id.startsWith("sleep/")) || panel.id.startsWith(BEFORE_BED_PANEL_ID_PREFIX)
+
+    private fun beforeBedPanelsUnderTheRules(state: SchedulerState, fromMillis: Long, toMillis: Long, timeZone: TimeZone): List<TaskPanel> {
         val hours = beforeBedPanels(state.sleep, fromMillis, toMillis, timeZone, movedSleepWindowStarts(state))
         val length = beforeBedMillis(state.sleep)
         if (length <= 0L || toMillis <= fromMillis) return hours
@@ -3111,26 +3181,29 @@ object SchedulerDomain {
         val panels = PanelRepeats.expand(state, nowMillis - DYNAMIC_PLACEMENT_LOOKBACK_MILLIS, seenUntil, timeZone, statedPanels(state))
         // (from where the machine stands: a line that leaps over a night, or over its hour, meets no break in it)
         val machineAt = minOf(nowMillis, frozen?.machine?.atMillis ?: nowMillis)
-        val base = periodsUnderTheBreaks(state, withoutLaidAgain(panels, nowMillis), nowMillis, machineAt, seenUntil, timeZone, frozen)
+        val base = periodsUnderTheBreaks(state, withoutLaidAgain(panels, nowMillis), nowMillis, machineAt, seenUntil, timeZone, frozen, mode)
         fun withRests(periods: List<RestrictivePeriod>, whoMayBe: List<RestrictivePeriod> = emptyList()) =
             periods + eyesRests(state, panels, periods, whoMayBe, planned, frozen, machineAt - DYNAMIC_PLACEMENT_LOOKBACK_MILLIS, nowMillis, seenUntil, mode)
         // What the rules say is read from the chip on: on the way the machine has still to go to it, what they refused there.
         var onTheWay = emptyList<RestrictivePeriod>()
         // The user's rules hold with the default ones (R43): what they place is on the line the machine reads, with the
-        // companions its kind carries, as a period drawn there would be; and where they want no break, none is chosen.
-        fun periodsWith(ruled: UserRules.Outputs): List<RestrictivePeriod> {
-            val laid = ruled.laid + ruled.inBreaks
-            val refused = breaksRefusedBy(state, ruled) + onTheWay
+        // companions its kind carries, as a period drawn there would be; and where they leave no place for a break, none is chosen.
+        // It is read without the breaks ahead: *"This check ignores screen breaks placed by the constraints"*.
+        fun periodsWith(read: RuledBreaks): List<RestrictivePeriod> {
+            val laid = read.under.laid
+            val refused = breaksKeptOut(read.under.keptOut) + read.unfit + onTheWay
             // (one of a break's own kind is that break: the machine enters it there, as it does the user's, [breakRefusals])
             val placed = laid.mapNotNull { p -> breakLabelOfKind(p.kind)?.let { RestrictivePeriod(p.startMillis, p.endMillis, PeriodKinds.breakPlacedKind(it), p.label) } }
-            return if (laid.isEmpty() && refused.isEmpty()) base else base + laid + companionPeriods(laid, state.periodKindConfig) + placed + refused
+            return withRests(
+                if (laid.isEmpty() && refused.isEmpty()) base else base + laid + companionPeriods(laid, state.periodKindConfig) + placed + refused,
+                read.under.periods - laid.toSet() + held + read.paused,
+            )
         }
         if (state.userRules.isBlank()) return BreakEnvironment(withRests(base, held), preplacedBlocks(panels), tasks, frozen)
         onTheWay = if (frozen?.continuesAt(nowMillis) == true) refusedBehind(state, panels, base, frozen, machineAt, nowMillis, mode) else emptyList()
         val readsBreaks = UserRules.readsBreaks(state)
-        fun breaksOn(ruled: UserRules.Outputs, paused: List<RestrictivePeriod> = emptyList()) =
-            screenBreakPanels(state.screenBreaks, nowMillis, untilMillis, withRests(periodsWith(ruled), ruled.periods - ruled.laid.toSet() + held + paused), mode, frozen)
-                .filterNot(::isDraggedScreenBreak)
+        fun breaksOn(read: RuledBreaks) =
+            screenBreakPanels(state.screenBreaks, nowMillis, untilMillis, periodsWith(read), mode, frozen).filterNot(::isDraggedScreenBreak)
         // The first break that is in one of two readings only — a 20s one comes after what the others do — as a pause: [BreakEnvironment.paused].
         fun pauseAt(a: List<TaskPanel>, b: List<TaskPanel>): RestrictivePeriod? {
             fun said(breaks: List<TaskPanel>) = breaks.filter { it.restrictiveKind != PeriodKinds.BREAK_KINDS.first() }.map { Triple(it.restrictiveKind, it.startEpochMillis, it.endEpochMillis) }
@@ -3138,53 +3211,86 @@ object SchedulerDomain {
             val length = dynamicPeriodSpecs(state.screenBreaks).firstOrNull { DynamicPeriods.breakKind(it.label) == kind }?.durationMillis ?: return null
             return RestrictivePeriod(start, start + length, PeriodKinds.NO_TASKS, "the rules", without = leavesOnScreen(state).mapTo(LinkedHashSet()) { it.id })
         }
-        // The rules read on [line], and — asked for, or read by one of them — the breaks that fall with what they ask, and the pauses.
-        fun readOn(line: List<TaskPanel>, unplanned: List<RestrictivePeriod>?): Triple<UserRules.Outputs, List<TaskPanel>, List<RestrictivePeriod>> {
+        // The rules read on [line], and — asked for, or read by one of them — the breaks that fall with what they ask.
+        fun readOn(line: List<TaskPanel>, unplanned: List<RestrictivePeriod>?): RuledBreaks {
             val (breaks, others) = line.partition { it.screenBreak }
             val (lived, ahead) = breaks.filterNot(::isDraggedScreenBreak).partition { it.endEpochMillis <= nowMillis }
+            fun itemsWith(ahead: List<TaskPanel>) = userRulesItems(state, others, base + (lived + ahead).map(::screenBreakPeriod), nowMillis, untilMillis, frozen)
             fun read(ahead: List<TaskPanel>) =
                 UserRules.outputs(
-                    state, userRulesItems(state, others, base + (lived + ahead).map(::screenBreakPeriod), nowMillis, untilMillis, frozen), nowMillis, untilMillis, mode,
+                    state, itemsWith(ahead), nowMillis, untilMillis, mode,
                     unplanned = unplanned?.let { userRulesItems(state, emptyList(), it, nowMillis, untilMillis) },
+                    withoutBreaks = if (ahead.isEmpty()) null else itemsWith(emptyList()), kinds = PeriodKinds.BREAK_KINDS,
                 )
             // Where a rule reads the breaks, what it asks because of them is what they are placed by: each is read with
             // the other until they agree, from the breaks known — a reading settles at least the first one that moved. Breaks read
             // before would come back for ever: nobody is left where the first of them turns.
             var on = if (readsBreaks) ahead else emptyList()
-            var out = read(on)
-            val paused = ArrayList<RestrictivePeriod>()
+            val out = RuledBreaks(read(on), lived)
             if (readsBreaks) {
                 val seen = HashSet<List<Triple<String, Long, Long>>>()
                 var left = BREAKS_READ_AGAIN
                 while (true) {
-                    val next = breaksOn(out, paused)
-                    if (sameBreaks(next, on)) break
-                    val pause = if (seen.add(next.map { Triple(it.restrictiveKind, it.startEpochMillis, it.endEpochMillis) })) null else pauseAt(on, next)
-                    if (pause != null && pause !in paused) {
-                        paused += pause
+                    if (out.moreUnfit(settled = false)) seen.clear()
+                    val next = breaksOn(out)
+                    if (sameBreaks(next, on)) {
+                        if (!out.moreUnfit(settled = true)) break
                         seen.clear()
+                    } else {
+                        val pause = if (seen.add(next.map { Triple(it.restrictiveKind, it.startEpochMillis, it.endEpochMillis) })) null else pauseAt(on, next)
+                        if (pause != null && pause !in out.paused) {
+                            out.paused += pause
+                            seen.clear()
+                        }
+                        on = next
+                        out.ruled = read(on)
                     }
-                    on = next
-                    out = read(on)
                     if (--left == 0) {
                         org.example.project.scheduler.platform.Diagnostics.log("user rules: they and the breaks did not agree in $BREAKS_READ_AGAIN readings")
                         break
                     }
                 }
             }
-            return Triple(out, lived + on, paused)
+            out.breaks = lived + on
+            return out
         }
         val settled = panels.filterNot { (isPlanRun(it) || it.screenBreak) && it.endEpochMillis > nowMillis }
         // (the same for every plan made at this instant: what a run would make them ask is weighed against it)
         val unplanned =
             if (!UserRules.placesPeriodsAfar(state)) null
             else {
-                val (ruled, breaks, _) = readOn(settled + panels.filter { it.screenBreak && it.endEpochMillis > nowMillis && readsBreaks }, null)
-                base + ruled.laid + companionPeriods(ruled.laid, state.periodKindConfig) + (if (readsBreaks) breaks else breaks + breaksOn(ruled)).map(::screenBreakPeriod)
+                val read = readOn(settled + panels.filter { it.screenBreak && it.endEpochMillis > nowMillis && readsBreaks }, null)
+                val laid = read.ruled.laid
+                base + laid + companionPeriods(laid, state.periodKindConfig) + (if (readsBreaks) read.breaks else read.breaks + breaksOn(read)).map(::screenBreakPeriod)
             }
-        val (ruled, _, paused) = readOn(if (planned == null) panels else settled + planned, unplanned)
-        val whoMayBe = ruled.periods - ruled.laid.toSet() + paused
-        return BreakEnvironment(withRests(periodsWith(ruled), whoMayBe + held), preplacedBlocks(panels), tasks, frozen, whoMayBe = whoMayBe, unplanned = unplanned, paused = paused)
+        val read = readOn(if (planned == null) panels else settled + planned, unplanned)
+        return BreakEnvironment(
+            periodsWith(read), preplacedBlocks(panels), tasks, frozen,
+            whoMayBe = read.ruled.periods - read.ruled.laid.toSet() + read.paused, unplanned = unplanned, paused = read.paused,
+        )
+    }
+
+    /** What the user's rules say of a line ([ruled]), with the breaks that fall with it ([breakEnvironment]). */
+    private class RuledBreaks(var ruled: UserRules.Outputs, var breaks: List<TaskPanel>) {
+        /** What the breaks are placed by. */
+        val under: UserRules.Outputs get() = ruled.underTheBreaks ?: ruled
+
+        /** [BreakEnvironment.paused]. */
+        val paused = ArrayList<RestrictivePeriod>()
+
+        /** Where a break cannot begin, for what it would ask from there: as the machine reads it. */
+        val unfit = ArrayList<RestrictivePeriod>()
+
+        /**
+         * Whether [ruled] says more of that. What is kept out by another break is said of the first of them alone, where they are [settled]: one that
+         * comes before it moves no more.
+         */
+        fun moreUnfit(settled: Boolean): Boolean {
+            val told = if (settled) listOfNotNull(ruled.unfit.minByOrNull { it.startMillis }) else ruled.unfit.filter { !it.beforeIt }
+            return unfit.addAll(
+                told.mapNotNull { u -> breakLabelOfKind(u.kind)?.let { RestrictivePeriod(u.startMillis, u.endMillis, PeriodKinds.breakNotFromKind(it), "the rules") } }.filter { it !in unfit },
+            )
+        }
     }
 
     /**
@@ -3383,7 +3489,7 @@ object SchedulerDomain {
                 eyes += subtractRegions(listOf(TaskTimeRange(nowMillis, until)), mergeOccupied(others))
             }
         }
-        for (p in periods) if (p.kind == PeriodKinds.NO_BREAK || PeriodKinds.refusedPeriodOf(p.kind) == PeriodKinds.NO_SCREEN) put(maxOf(p.startMillis, fromMillis), minOf(p.endMillis, until))
+        for (p in periods + whoMayBe) if (p.kind == PeriodKinds.NO_BREAK || PeriodKinds.refusedPeriodOf(p.kind) == PeriodKinds.NO_SCREEN) put(maxOf(p.startMillis, fromMillis), minOf(p.endMillis, until))
         return marks + subtractRegions(listOf(TaskTimeRange(fromMillis, until)), mergeOccupied(eyes)).map { RestrictivePeriod(it.startEpochMillis, it.endEpochMillis, PeriodKinds.EYES_REST) }
     }
 
@@ -3423,9 +3529,10 @@ object SchedulerDomain {
     /** What the breaks from [nowMillis] on are placed by, but the user's rules: [panels], the nights from [nightsFrom] on, the locks. */
     private fun periodsUnderTheBreaks(
         state: SchedulerState, panels: List<TaskPanel>, nowMillis: Long, nightsFrom: Long, untilMillis: Long, timeZone: TimeZone, frozen: FrozenScreenBreaks?,
+        mode: Int = DynamicPeriods.MODE_AT_SCREEN,
     ): List<RestrictivePeriod> =
         restrictivePeriodsOf(panels, state.periodKindConfig) +
-            projectedSleepPeriods(state, nightsFrom, maxOf(nowMillis, untilMillis), timeZone) +
+            projectedSleepPeriods(state, nightsFrom, maxOf(nowMillis, untilMillis), timeZone, mode) +
             breakRefusals(panels, TreeConstraints.tasksInPeriods(state), state.periodKindConfig) +
             // Where the eyes rested behind the chip by the modes and the locks: for the user's rules (the break machine has its own).
             frozen?.passed.orEmpty().filter { it.endMillis > nowMillis - DYNAMIC_PLACEMENT_LOOKBACK_MILLIS && ChipMode.restsEyes(it.mode) }
@@ -3445,20 +3552,24 @@ object SchedulerDomain {
             eyesRests(state, panels, base, emptyList(), null, frozen, fromMillis - DYNAMIC_PLACEMENT_LOOKBACK_MILLIS, chipMillis, chipMillis)
     }
 
-    private fun breaksRefusedBy(state: SchedulerState, rules: UserRules.Outputs): List<RestrictivePeriod> =
-        rules.periods.flatMap { p -> PeriodKinds.refusedPeriodOf(p.kind)?.let { breaksRefusing(it, p.startMillis, p.endMillis, p.label, state.periodKindConfig) }.orEmpty() }
+    /** Where the user's rules leave no place for each of the breaks ([UserRules.Outputs.keptOut]), as the machine reads it. */
+    private fun breaksKeptOut(keptOut: Map<String, List<TaskTimeRange>>): List<RestrictivePeriod> =
+        keptOut.flatMap { (kind, where) ->
+            val label = breakLabelOfKind(kind) ?: return@flatMap emptyList()
+            where.map { RestrictivePeriod(it.startEpochMillis, it.endEpochMillis, PeriodKinds.breakRefusedKind(label), "the rules") }
+        }
 
     /**
-     * The breaks the user's rules refuse between [fromMillis] and the chip at [chipMillis], read on what was lived there: in
+     * The breaks the user's rules leave no place for between [fromMillis] and the chip at [chipMillis], read on what was lived there: in
      * [mode], or — null — in the ones the line was in ([FrozenScreenBreaks.passed], [SchedulerState.modeSwitches]).
      */
     private fun refusedBehind(
         state: SchedulerState, panels: List<TaskPanel>, periods: List<RestrictivePeriod>, frozen: FrozenScreenBreaks?,
         fromMillis: Long, chipMillis: Long, mode: Int?,
     ): List<RestrictivePeriod> {
-        if (fromMillis >= chipMillis || !UserRules.refusesBreaks(state)) return emptyList()
+        if (fromMillis >= chipMillis || !UserRules.canKeepOut(state, PeriodKinds.BREAK_KINDS)) return emptyList()
         val items = userRulesItems(state, panels.filterNot { it.screenBreak }, periods, fromMillis, chipMillis, frozen, livedUntilMillis = chipMillis)
-        fun refusedIn(mode: Int, on: List<LineMode>) = breaksRefusedBy(state, UserRules.outputs(state, items, fromMillis, chipMillis, mode, on = on))
+        fun refusedIn(mode: Int, on: List<LineMode>) = breaksKeptOut(UserRules.outputs(state, items, fromMillis, chipMillis, mode, on = on, kinds = PeriodKinds.BREAK_KINDS).keptOut)
         if (mode != null || !UserRules.readTheMode(state)) return refusedIn(mode ?: DynamicPeriods.MODE_AT_SCREEN, LineModes.onAt(state.modeSwitches, chipMillis))
         val passed = frozen?.passed.orEmpty().filter { it.endMillis > fromMillis && it.startMillis < chipMillis }
         val edges =
@@ -3531,7 +3642,7 @@ object SchedulerDomain {
         // (what the rules put there for a run that is not there keeps nobody out)
         val standingPanels =
             statedPanels(state).filterNot {
-                it.screenBreak || (it.sleep && it.id.startsWith("sleep/")) || it.id.startsWith(BEFORE_BED_PANEL_ID_PREFIX) || isBroughtByRules(it)
+                it.screenBreak || isDerivedNight(it) || isBroughtByRules(it)
             }
         val standing =
             restrictivePeriodsOf(standingPanels, state.periodKindConfig) +
@@ -4326,25 +4437,32 @@ object SchedulerDomain {
         fromMillis: Long,
         toMillis: Long,
         timeZone: TimeZone,
+        /** The mode at the chip, for the user's rules that say where the hour cannot be ([beforeBedPanels]). */
+        mode: Int = DynamicPeriods.MODE_AT_SCREEN,
     ): List<RestrictivePeriod> {
-        // Each cut where a block the user placed refuses it ([placedRefusing], R96): the night is a rule's, the block
-        // the user's edit. With its companions taken from what is left, the "no screen" goes with it.
-        fun givenWay(spans: List<TaskTimeRange>, kind: String): List<TaskTimeRange> {
-            val placed = placedRefusing(state, kind, fromMillis - MILLIS_PER_DAY, toMillis + MILLIS_PER_DAY, timeZone)
-            return if (placed.isEmpty()) spans else subtractRegions(spans, placed)
-        }
+        val placed = placedRefusing(state, PeriodKinds.BEFORE_BED, fromMillis - MILLIS_PER_DAY, toMillis + MILLIS_PER_DAY, timeZone)
         val own =
-            givenWay(sleepRegions(state.sleep, fromMillis, toMillis, timeZone), PeriodKinds.SLEEP).map {
-                // The user's Sleep schedule, so `manual` ([isUserStated]: orange).
-                RestrictivePeriod(it.startEpochMillis, it.endEpochMillis, PeriodKinds.SLEEP, SLEEP_PANEL_TITLE, manual = true)
-            } +
-                beforeBedPanels(state, fromMillis, toMillis, timeZone).flatMap { hour ->
-                    givenWay(listOf(TaskTimeRange(hour.startEpochMillis, hour.endEpochMillis)), hour.restrictiveKind).map {
+            nightPeriods(state, fromMillis, toMillis, timeZone) +
+                beforeBedPanels(state, fromMillis, toMillis, timeZone, mode).flatMap { hour ->
+                    subtractRegions(listOf(TaskTimeRange(hour.startEpochMillis, hour.endEpochMillis)), placed).map {
                         RestrictivePeriod(it.startEpochMillis, it.endEpochMillis, hour.restrictiveKind, hour.title, manual = true)
                     }
                 }
         return own + companionPeriods(own, state.periodKindConfig)
     }
+
+    /**
+     * The nights of [projectedSleepPeriods], each cut where a block the user placed refuses it ([placedRefusing], R96): the night is a rule's, the block
+     * the user's edit. With its companions taken from what is left, the "no screen" goes with it.
+     */
+    private fun nightPeriods(state: SchedulerState, fromMillis: Long, toMillis: Long, timeZone: TimeZone): List<RestrictivePeriod> =
+        subtractRegions(
+            sleepRegions(state.sleep, fromMillis, toMillis, timeZone),
+            placedRefusing(state, PeriodKinds.SLEEP, fromMillis - MILLIS_PER_DAY, toMillis + MILLIS_PER_DAY, timeZone),
+        ).map {
+            // The user's Sleep schedule, so `manual` ([isUserStated]: orange).
+            RestrictivePeriod(it.startEpochMillis, it.endEpochMillis, PeriodKinds.SLEEP, SLEEP_PANEL_TITLE, manual = true)
+        }
 
     /**
      * The schedulable leaves of [state] as the plan layer sees them at [nowMillis] — priority, minimum time
@@ -4841,6 +4959,9 @@ object SchedulerDomain {
                 cadenceMillis = side.intervalMillis,
                 // Where it cannot be chosen ([breakRefusals]), merged and sorted.
                 refused = BreakMachine.merged(periods.filter { it.kind == kind || it.kind == PeriodKinds.NO_BREAK }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) }),
+                notFrom = PeriodKinds.breakNotFromKind(label).let { notFromKind ->
+                    BreakMachine.merged(periods.filter { it.kind == notFromKind }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) })
+                },
                 // Where the user placed it, and removed it ([breakRefusals] too), merged and sorted.
                 placed = PeriodKinds.breakPlacedKind(label).let { placedKind ->
                     BreakMachine.merged(periods.filter { it.kind == placedKind }.map { DynamicPeriods.Span(it.startMillis, it.endMillis) })
@@ -7286,7 +7407,7 @@ object SchedulerDomain {
         // restrictive period of its own kind ([PeriodKinds.BEFORE_BED]) — the hour stays empty because every
         // task's default resilience to that kind is `0`, and a task given a value above zero works through it.
         // Derived from the same schedule the sleep windows are, and regenerated with them.
-        val envBeforeBedPanels = beforeBedPanels(state, nowMillis, searchEnd, timeZone)
+        val envBeforeBedPanels = beforeBedPanels(state, nowMillis, searchEnd, timeZone, tpMode)
         val beforeBedPanels = envBeforeBedPanels.filter { it.startEpochMillis < horizon }
         // User rule 2026-11-16: the rule state at `now` — each weight and minimum given as a formula read at the line.
         // User 2026-12-09 (replacing 2026-12-05's "ignored"): an incoherent goal is read at its version before, the others as they are

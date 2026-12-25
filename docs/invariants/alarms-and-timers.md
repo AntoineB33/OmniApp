@@ -267,8 +267,7 @@ arming loop, a second sweep, a second ring path or a second notification funnel.
   it an undone deletion stays on screen and is pushed back at the next keystroke.
 - **The window catches Ctrl+Z / Ctrl+Y itself and claims `AppWindow.Alarms`.** The chord lives on the tree's
   and the calendar's key handlers, and there is no app-level one — a keystroke aimed at a floating window
-  reaches nobody. And `contentCategory` only lands on `Main` while the focus is on neither an Edit session nor
-  the calendar, so the window has to own the app-wide focus or its units are skipped.
+  reaches nobody. And a unit of the main history is only walked from the window it was made in, so the window has to own the app-wide focus or its units are skipped.
 - **It claims the keyboard when it opens and RECLAIMS IT ON EVERY PRESS INSIDE IT** — the calendar's rule,
   through the same `raiseOnPress` that raises the window, and unconditionally focusable like the calendar is.
   Claiming it once is not enough, **and the bin is the proof**: a press on a row's bin destroys the row and

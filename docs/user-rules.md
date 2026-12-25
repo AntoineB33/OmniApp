@@ -22,6 +22,7 @@ syntax does not say. It is the app's interpretation, not the spec: `docs/schedul
 ## Written otherwise than in the spec's syntax
 
 - `[l − 1h, l]`, `[−1h, 0] at l` and `on [l − 1h, l]` are one thing; `where possible` and `where it is possible` too.
+- `("A" or "B") on [l, r]` is `"A" on [l, r] or "B" on [l, r]`, and `"exhausting the eyes" on […]` is `no "no screen" on […]`.
 - `docs/scheduler/default_scheduler_rules.md` is written with three words more — `allowed`, `ignoring`, `in turn:` — defined at its
   head. They are the default rules' alone: one of these rules saying one is refused.
 
@@ -44,9 +45,18 @@ syntax does not say. It is the app's interpretation, not the spec: `docs/schedul
   for it, and the plan is made again until it does (`docs/invariants/scheduler.md` § *The plan is held to the rules…*).
 - **A break is on the line too.** A rule may read one, keep one out or place one. One that empties the time before the very break
   it reads has a plan that holds: that break's own time is then left without a task needing the screen.
+- **What a rule demands keeps the breaks and the hour before bed out, as a block of yours does**: with `"gym" → "Read"`, no break is
+  in the gym where Read needs the eyes. What it demands because of a run of the plan does not: that run draws back instead
+  (`docs/scheduler/consequences.md`: what is proposed for the goals is ignored when a break is placed).
+- **A break is a pause** in a run, and in what a rule asks after a run of the plan: with `"Read" → "Write" on [r, r + 30min]`, the
+  20s breaks stay inside those 30 minutes. By the letter such a plan is invalid, but Read could then never be planned.
+- **What a break itself asks for** (`"5min break" → "Read" on [l − 10min, l]`): where an earlier break, a night, the hour before one
+  or the now-line keeps it out, the break begins later; the hour before bed likewise. A break its rest cancels is nowhere, and asks for nothing.
+- **A task that needs the eyes is never asked for where they rest**: `"5min break" → "Read"`, `"no screen" → "Read"`, `"1h before bed" →
+  "Read"`, `"sleep" → "Read"` are refused with the reason. One that needs no screen may be asked for there, in a night too.
 - **An "or" no goal settles** takes what the plan already holds, and else its leftmost operand that can be there.
-- **A task whose rule would leave time to nobody** is laid only where that time is nobody's anyway; a rule never puts a task in a
-  night.
+- **A task whose rule would leave time to nobody** is laid only where that time is nobody's anyway. A night stays: a rule can put a
+  task that needs no screen in it, and none takes a piece of it.
 - **What was lived stays**: a change of the rules does not rewrite it.
 - **An occurrence of a block that repeats only stands**: a rule read at a distance keeps other blocks away from it, and never
   takes a piece of it.
