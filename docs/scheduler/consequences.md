@@ -4,13 +4,10 @@ This file compiles answers to questions about the requirements. Those answers do
 - In default_scheduler_rules.md, the and clauses must not be read as or clauses.
 - If a user edit forbids "20s break" on [now, +∞), then there is no 20s break in the future.
 - If the user is still on the computer but bed time is in 10 minutes, then with the default set of rules the next 10 minutes are scheduled with "1h before bed" where possible, except at the points where the user does an action on a device.
-- In default_scheduler_rules.md, a "5min break" whose i + 1h is already left of the "now line" chip isn't placed there: it takes the first position it can from the chip on, unless a "15min break" cancels it.
+- In default_scheduler_rules.md, a "5min break" whose i + 1h is already left of the "now line" chip isn't placed there.
 - In default_scheduler_rules.md, i = −∞ places the first "20s break" at the first position it can take from the "now line" chip on.
 - A "5min break" the user placed at p stays: a generated script never removes what the user added.
-- The 5min break's now line exclusion can only apply when the break couldn't start at the start of the stretch without "exhausting the eyes", for example because that stretch started left of the chip.
-- Take a 5-minute break whose due time t is inside a stretch without "exhausting the eyes" that started at i + 55 min, lasts less than 15 min and is still ahead of the chip. The check moves the break to the start of that stretch, which is inside (i, i+1h]. That break now "overlaps (i, i+1h]", but a rule reads the line without the break it places itself, so it isn't cancelled for that.
 - Only goal 1 is said to come before the others. The English doesn't say how 2 and 3 compare, so the formal version groups them in parentheses.
-- If the scheduler places a 20s break starting at t, then [t, t+20s] is 20s break.
 - The startup state is not a user edit.
 - A "user action" at a point where a 20s, 5min or 15min break was puts "exhausting the eyes" at that point. If the break wasn't finished, it isn't a continuous stretch of its duration, so it doesn't count as taken. If nothing else meets the rule that placed it, that rule places it again at the first position it can take right of the action: (now, now + 5min] for a 5min break. This happens at each action, so the break is pushed forward as long as the user keeps acting. The "now line" still goes through the break between two actions, so the line keeps the break there, without "exhausting the eyes".
 - If a "5min break" has to move back to a stretch without "exhausting the eyes" that started left of the chip and reaches it, it isn't cancelled for that: it takes the first position it can right of the chip, and the now line is excluded from it.
@@ -26,7 +23,8 @@ This file compiles answers to questions about the requirements. Those answers do
 - The pace of the big scheduler (10 minutes of schedule per 10 seconds) is a minimum, and the default rules have to keep it while the app stays lightweight most of the time.
 - If the syncing mechanism sees there was actually a "5min break", it doesn't need to see anything else to know that "exhausting the eyes" was absent there. If it sees there was a "user action", it knows "exhausting the eyes" was present at that point.
 - After the startup, the two schedulers never place "sleep": it is reserved, and no default rule requires it. So a change of the sleep frequency configuration changes the nights only as a user edit.
-- A generated script can remove the "exhausting the eyes" placed at the first startup, since the user didn't add it and no rule keeps it. So the breaks and "1h before bed" can be placed there.
 - "sleep" can't be removed by a generated script, even to reduce "inactivity". The user can still move or remove a night: the edits from the user win over what is on the line.
 - The scheduler will harass the user with a screen break until it is done completely.
 - Small fragmented screen breaks can get scheduled.
+- Sometimes it says: ... where $break title$ is allowed with a bigger priority than the optimization goals. That means what in the elements proposed to satisfy the optimization goals are ignored when checking where $break title$ is allowed, and if it leads to placing something that contradicts with something proposed to satisfy the optimization goals, then the proposed schedule is invalid.
+- In the default constraints, the English version uses a procedural description that never ends. The actual project must reach the same result, without necessarily using the same procedural method.
