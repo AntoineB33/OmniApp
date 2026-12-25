@@ -30,3 +30,4 @@ This file compiles affirmations that directly derive from other docs in docs\sch
 - "sleep" can't be removed by a generated script, even to reduce "inactivity". The user can still move or remove a night: the edits from the user win over what is on the line.
 - The scheduler will harass the user with a screen break until it is done completely.
 - Small fragmented screen breaks can get scheduled.
+- Sometimes it says: ... where $break title$ is allowed with a bigger priority than the optimization goals. So if the optimization does something that doesn't allow $break title$ somewhere but the constraint wonders if it can place it here, it does, and the optimization reverts or changes it.
