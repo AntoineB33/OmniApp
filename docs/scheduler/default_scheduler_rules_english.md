@@ -46,23 +46,17 @@
       - $break title$ = "15min break",
       - $d$ = 15 minutes.
   - For every i, where i is -infinity or anything in $triggers$ that doesn't have anything in $obstacles$ overlapping (i, i+$spacing$], $s$ is:
-    - $\ge max(i+$spaceing$, now)$,
+    - $\ge max(i+$spacing$, now)$,
     - as small as possible,
-    - with no $break title$ starting from $s$, $s$ excluded,
-    - $break title$ is allowed from $s$ with $s$ excluded if necessary, with a bigger priority than the optimization goals.
+    - with a non-empty (no $break title$) stretch starting from $s$, $s$ excluded,
+    - a non-empty continuous $break title$ stretch is allowed from $s$ with $s$ excluded if necessary, with a bigger priority than the optimization goals.
     
   - $exclusion$ gets TRUE if $s$ needs to be excluded, FALSE otherwise.
   - If there is anything in $obstacles$ overlapping (i, $s$], go back to choosing i.
-- **Roll back check:** This check ignores screen breaks placed by the constraints. If there is an $a$ where $n$ = (no "exhausting the eyes" and $break title$ is allowed with a bigger priority than the optimization goals) is true for every b such as:
-  - $a \le b \lt s$,
-  - $a \lt s$,
-  - $exclusion$ is FALSE,
-  - $break title$ is not "20s break",
-
-  then:
-    - $exclusion$ gets FALSE.
-    - $s$ becomes $\ge \max(p, now)$ as small as possible where a non-empty continuous $break title$ stretch is allowed from $s$ with a bigger priority than the optimization goals and $s$ excluded if necessary. $p$ is the smallest start of this continuous $n$ stretch. $s$ is excluded from the break if $p$ is excluded from the continuous $n$ stretch. $exclusion$ gets TRUE if $s$ needs to be excluded.
-- If this is the i with the final lowest $s$, do the next steps, otherwise go back to choosing i.
+- **Roll back check:** This check ignores screen breaks placed by the constraints. If $exclusion$ is FALSE, $break title$ is not "20s break", and there is an $a \lt s$ where $n$ = (no "exhausting the eyes" and $break title$ is allowed with a bigger priority than the optimization goals) is true for every b such as $a \le b \lt s$, then:
+  - $exclusion$ gets FALSE.
+  - $s$ becomes $\ge \max(p, now)$ as small as possible where a non-empty continuous $break title$ stretch is allowed from $s$ with a bigger priority than the optimization goals and $s$ excluded if necessary. $p$ is the smallest start of this continuous $n$ stretch. If $s=p$ and $p$ is excluded from the continuous $n$ stretch, then $s$ is excluded. $exclusion$ gets TRUE if $s$ is excluded.
+- If this is the (Case, i) pair with the final lowest $s$, do the next steps, otherwise go back to choosing i. Tie-breakers: $exclusion$ = FALSE first, then longest $d$ first
 - From $s$ to $s$+$d$ $break title$ appears everywhere it is allowed, with a bigger priority than the optimization goals, with $s$ excluded if $exclusion$.
 - Repeat from the start of the procedural description.
 
