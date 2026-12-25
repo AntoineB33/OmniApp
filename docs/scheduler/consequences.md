@@ -1,4 +1,4 @@
-This file compiles answers to questions about the requirements. Those answers don’t bring any more information, as they directly derive from them. It helps AI agents to not hallucinate when reading the requirements.
+This file compiles affirmations that directly derive from other docs in docs\schedulers\. No other information is give, this is solely to prevent confusion from misreading them.
 
 - Undefined optimization concepts: if the requirements don’t define the optimization concepts, then it doesn’t limit how the program defines it.
 - In default_scheduler_rules.md, the and clauses must not be read as or clauses.
