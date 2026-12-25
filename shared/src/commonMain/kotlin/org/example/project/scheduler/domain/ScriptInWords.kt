@@ -296,7 +296,7 @@ object ScriptInWords {
         }
         out.append('\n')
         for (e in script.waiting) {
-            if (e.trigger is TransitionCount) out.append("// The mode is \"rest\" while none of your devices is unlocked: no break falls due then.\n")
+            if (e.trigger is TransitionCount) out.append("// The mode changes where your devices are locked or unlocked, and where you switch one on or off.\n")
             out.append(eventText(e, script.originMillis, clock, names)).append('\n')
         }
         out.append(usersText(script, clock, names))

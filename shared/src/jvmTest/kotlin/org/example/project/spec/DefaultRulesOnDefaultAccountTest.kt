@@ -12,12 +12,20 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * **Does a fresh account's calendar obey `docs/scheduler/default_scheduler_rules.md`?** — the default rules alone (the
+ * **Does a fresh account's calendar obey `docs/scheduler/default_scheduler_rules_english.md`?** — the default rules alone (the
  * three production screen breaks, the default Sleep schedule and its hour before bed), the line drawn ahead of now over
  * three days ([DrawnLine]), judged by [EyesRulesOracle]. The real-account half is `DefaultRulesOnRealAccountTest`.
+ *
+ * With no task, nothing puts "exhausting the eyes" anywhere: the whole line is a rest, which every longer break due falls in.
  */
 class DefaultRulesOnDefaultAccountTest {
     private val day = 86_400_000L
+
+    /** A fresh account, with one task that needs the eyes. */
+    private fun withWork(state: SchedulerState): Pair<SchedulerState, org.example.project.scheduler.model.TaskId> {
+        val out = SchedulerReducer.reduce(state, SchedulerIntent.SetCellTitle(state.lists[state.rootListId]!!.cellIds[0], "Work"))
+        return out to out.tasks.entries.first { it.value.title == "Work" }.key
+    }
 
     private fun check(nowOffsetMillis: Long, withTask: Boolean = false) {
         DrawnLine.zone = java.time.ZoneOffset.UTC
@@ -67,23 +75,19 @@ class DefaultRulesOnDefaultAccountTest {
     private fun checkInside(kind: String, intoMillis: Long) {
         DrawnLine.zone = java.time.ZoneOffset.UTC
         val t0 = 1_900_800_000_000L / day * day
-        val state = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
+        val (state, work) = withWork(SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS))
+        val lived = org.example.project.LivedLine(state, work = work)
         var t = t0 + 9 * 3_600_000L
-        fun step(now: Long, record: org.example.project.scheduler.domain.FrozenScreenBreaks?) =
-            SchedulerDomain.stepScreenBreaks(
-                state.screenBreaks, record, now, SchedulerDomain.breakEnvironment(state, now, now + 3 * day, TimeZone.UTC, frozen = record).periods,
-                DynamicPeriods.MODE_AT_SCREEN,
-            ).record
-        var record = step(t, null)
-        val first = DrawnLine.of(state, t, t + 3 * day, TimeZone.UTC, record).let {
+        lived.to(t)
+        val first = DrawnLine.of(state, t, t + 3 * day, TimeZone.UTC, lived.record).let {
             when (kind) { "20s" -> it.breaks20; "5min" -> it.breaks5; else -> it.breaks15 }
         }.first()
         val now = first.start + intoMillis
         while (t < now) {
             t = minOf(now, t + 30_000L)
-            record = step(t, record)
+            lived.to(t)
         }
-        val line = DrawnLine.of(state, now, now + 3 * day, TimeZone.UTC, record)
+        val line = DrawnLine.of(lived.state, now, now + 3 * day, TimeZone.UTC, lived.record)
         val violations = line.check()
         println("default account, the chip ${intoMillis / 1000} s into the $kind break of ${DrawnLine.clock(first.start)} UTC:\n" + line.report(violations))
         violations.firstOrNull()?.let { println("  around the first one:\n" + line.dump(it.at - 90 * 60_000, it.at + 30 * 60_000)) }
@@ -177,7 +181,7 @@ class DefaultRulesOnDefaultAccountTest {
         }
         val now = t0 + 9 * h
         // (lived from inside the night before, whose end the breaks count from)
-        val lived = org.example.project.LivedLine(state)
+        val lived = org.example.project.LivedLine(state, work = work)
         for (t in t0 + 4 * h..now step 60_000L) lived.to(t)
         val line = DrawnLine.of(lived.state, now, now + 3 * day, TimeZone.UTC, lived.record)
         println(line.dump(blockStart - 4 * h, blockEnd + 2 * h))
@@ -218,17 +222,17 @@ class DefaultRulesOnDefaultAccountTest {
      * The record ends where the app was closed; ahead of a later chip the machine places its breaks from there, through
      * the stretch nothing banked. Judged on that record the next 20s break looks owed since its due, and the one drawn
      * after it has no anchor the record shows. The app never draws that: it walks the line there first
-     * (`catchUpAfterNotRunning`), in mode "rest": no break falls due there, and after 50 minutes of it the 5min and the 15min
-     * ones are counted from the launch.
+     * (`catchUpAfterNotRunning`), with the devices locked as they were: here all along, so no break is in it, and after 50
+     * minutes of no "exhausting the eyes" the 5min and the 15min ones are counted from the launch.
      */
     @Test
     fun an_app_closed_for_a_while_is_judged_after_the_walk_to_the_chip() {
         DrawnLine.zone = java.time.ZoneOffset.UTC
         val t0 = 1_900_800_000_000L / day * day
-        val state = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
+        val (state, work) = withWork(SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS))
         val closed = t0 + 9 * 3_600_000L + 30 * 60_000L
         // Lived at a screen from 9:00 to 9:30, the app closed there.
-        val lived = org.example.project.LivedLine(state, tz = TimeZone.UTC)
+        val lived = org.example.project.LivedLine(state, tz = TimeZone.UTC, work = work)
         var t = t0 + 9 * 3_600_000L
         while (t < closed) { lived.to(t); t = minOf(closed, t + 30_000L) }
         lived.to(closed)

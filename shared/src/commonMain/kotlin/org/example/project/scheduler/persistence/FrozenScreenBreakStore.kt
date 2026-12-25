@@ -20,8 +20,7 @@ interface FrozenScreenBreakStore {
     fun loadFrozenScreenBreaks(): FrozenScreenBreaks?
 
     /**
-     * Adds [added], deletes [removed] (the requirements' one exception to the frozen past: a pose the line is inside
-     * when it switches to mode 1, and a break the chain rule re-banked as a longer one), drops every break that ended
+     * Adds [added], deletes [removed] (a break cut at the line, banked again as what was taken of it), drops every break that ended
      * at or before [pruneBeforeMillis], and stores the front, where the line was ([FrozenScreenBreaks.lineMillis]) and
      * the break machine at the front ([FrozenScreenBreaks.machine]).
      */

@@ -1,11 +1,14 @@
 package org.example.project.scheduler.state
 
+import kotlinx.datetime.TimeZone
+import org.example.project.scheduler.domain.PanelRepeats
 import org.example.project.scheduler.domain.RulesOnEdits
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.TimelineLevels
 import org.example.project.scheduler.domain.TreeConstraints
 import org.example.project.scheduler.model.HiddenPanel
 import org.example.project.scheduler.model.PanelPins
+import org.example.project.scheduler.model.PanelRepeat
 import org.example.project.scheduler.model.TaskPanel
 import org.example.project.scheduler.model.TaskTimeRange
 
@@ -20,8 +23,10 @@ import org.example.project.scheduler.model.TaskTimeRange
 internal object EditsStillMade {
     private val CHANGES = listOf(HistoryCategory.Calendar, HistoryCategory.Main)
 
-    /** A block as the edits say it: [said], a panel of it, and where it is. */
-    private class Block(val said: TaskPanel, val region: List<TaskTimeRange>)
+    /** A block as the edits say it: [said], a panel of it, and where it is — in one stretch where it repeats ([TimelineLevels.isPattern]). */
+    private class Block(said: TaskPanel, val region: List<TaskTimeRange>) {
+        val said: TaskPanel = if (region.size > 1 && said.repeat != null) said.copy(repeat = null) else said
+    }
 
     /** What one unit changed of one block: the pieces it touched, before and after. */
     private class Change(val unit: HistoryUnit, val before: List<TaskPanel>, val after: List<TaskPanel>) {
@@ -77,7 +82,7 @@ internal object EditsStillMade {
         val from = if (forward) delta.changes.before else delta.changes.after
         val to = if (forward) delta.changes.after else delta.changes.before
 
-        // What is no block — a repeating pattern, a night, a tag — is as it was where nothing else was said of it since.
+        // What is no block — a night, a tag — is as it was where nothing else was said of it since.
         fun notBlock(p: TaskPanel?) = p?.takeUnless(TimelineLevels::participates)
         val others = HashMap<String, TaskPanel?>()
         val shownNow = state.panels.associateBy { it.id }
@@ -144,7 +149,7 @@ internal object EditsStillMade {
             windows += region
             put?.region?.let(windows::addAll)
             val ids = pieces.mapTo(HashSet()) { it.id }
-            if (put != null && put.region == region) {
+            if (put != null && put.standsAs(pieces)) {
                 fun of(p: TaskPanel) = put.said.copy(id = p.id, startEpochMillis = p.startEpochMillis, endEpochMillis = p.endEpochMillis, tmOrigin = p.tmOrigin)
                 shown.indices.forEach { i -> if (shown[i].id in ids) shown[i] = of(shown[i]) }
                 hidden = hidden.map { if (it.id in ids) HiddenPanel(of(it.panel)) else it }
@@ -178,10 +183,14 @@ internal object EditsStillMade {
             others.values.filterNotNull().filterNotTo(panels) { it.id in ids }
             next = next.copy(panels = panels, hiddenPanels = hidden)
             if (windows.isEmpty()) return next
+            val now = SchedulerReducer.clock.nowMillis()
+            val timeZone = TimeZone.currentSystemDefault()
+            val repeated = TimelineLevels.changedPatterns(TimelineLevels.Settled(state.panels, state.hiddenPanels), TimelineLevels.Settled(panels, hidden), timeZone)
             val settled =
                 TimelineLevels.settle(
-                    panels, hidden, TreeConstraints.tasksInPeriods(next), next.periodKindConfig, windows,
-                    allocate = { freshId(it.tmBlockId, it.startEpochMillis) }, rules = rules(),
+                    panels, hidden, TreeConstraints.tasksInPeriods(next), next.periodKindConfig,
+                    windows + TimelineLevels.windowsOf(repeated, panels, hidden, now, timeZone),
+                    allocate = { freshId(it.tmBlockId, it.startEpochMillis) }, rules = rules(), nowMillis = now, timeZone = timeZone,
                 )
             return next.copy(panels = settled.panels, hiddenPanels = settled.hidden)
         }
@@ -248,8 +257,8 @@ internal object EditsStillMade {
                         val percentage = outdated { it.saidAtMillis }
                         if (!placed && !percentage) now
                         else {
-                            // (its pins, its categories… stay as the rows have them)
-                            val words = now.said.with(now.said, then.said, spans = false) { part, _, _ -> part is TaskPanel && placed }
+                            // (its pins stay as the rows have them; its categories, and which occurrences are its own, are what the edits say)
+                            val words = now.said.with(now.said, then.said, spans = false) { part, _, to -> placed && (part is TaskPanel || part is PanelRepeat || to is PanelRepeat) }
                             Block(if (percentage) words.copy(presence = then.said.presence, saidAtMillis = then.said.saidAtMillis) else words, if (placed) then.region else now.region)
                         }
                     }
@@ -287,17 +296,17 @@ internal object EditsStillMade {
             val calendar = calendarOf(deleted.delta) ?: continue
             val was = of(calendar.changes.before, calendar.hidden.before)
             val then = of(calendar.changes.after, calendar.hidden.after)
-            /** One side of a later unit, [shown] and [under], without what [deleted] had said of its blocks. */
-            fun rewritten(shown: Map<String, TaskPanel>, under: Map<String, HiddenPanel>): Pair<Map<String, TaskPanel>, Map<String, HiddenPanel>> {
+            /** One side of a later unit, [shown] and [under], each of the blocks [deleted] had changed as [without] it. */
+            fun rewritten(shown: Map<String, TaskPanel>, under: Map<String, HiddenPanel>, without: (String, Block) -> Block?): Pair<Map<String, TaskPanel>, Map<String, HiddenPanel>> {
                 var panels = shown
                 var hidden = under
                 for ((block, pieces) in of(shown, under)) {
                     if (block !in was && block !in then) continue
                     val now = Block(pieces.first(), regionOf(pieces))
-                    val put = threeWay(now, then[block].orEmpty(), was[block].orEmpty())
+                    val put = without(block, now)
                     if (same(put, now)) continue
                     val ids = pieces.mapTo(HashSet()) { it.id }
-                    if (put != null && put.region == now.region) {
+                    if (put != null && put.standsAs(pieces)) {
                         fun said(p: TaskPanel) = put.said.copy(id = p.id, startEpochMillis = p.startEpochMillis, endEpochMillis = p.endEpochMillis, tmOrigin = p.tmOrigin)
                         panels = panels.mapValues { (id, p) -> if (id in ids) said(p) else p }
                         hidden = hidden.mapValues { (id, h) -> if (id in ids) HiddenPanel(said(h.panel)) else h }
@@ -315,8 +324,17 @@ internal object EditsStillMade {
             fun rewritten(delta: Delta): Delta =
                 when (delta) {
                     is PanelDelta -> {
-                        val before = rewritten(delta.changes.before, delta.hidden.before)
-                        val after = rewritten(delta.changes.after, delta.hidden.after)
+                        val found = HashMap<String, Pair<Block, Block?>>()
+                        val before = rewritten(delta.changes.before, delta.hidden.before) { block, now -> threeWay(now, then[block].orEmpty(), was[block].orEmpty()).also { found[block] = now to it } }
+                        val after =
+                            rewritten(delta.changes.after, delta.hidden.after) { block, now ->
+                                // (what that unit says of the block itself stands, though it be what the deleted one had said)
+                                val (had, has) = found[block] ?: return@rewritten now
+                                val put = threeWay(now, then[block].orEmpty(), was[block].orEmpty())
+                                if (put == null || has == null) return@rewritten put
+                                val said = now.said.with(had.said, has.said, spans = false) { n, f, _ -> n == f }
+                                if (isAllOut(now.said, said, had.said, has.said)) null else Block(said, put.region)
+                            }
                         if (before.first === delta.changes.before && before.second === delta.hidden.before && after.first === delta.changes.after && after.second === delta.hidden.after) delta
                         else delta.copy(changes = EntryChanges.of(before.first, after.first), hidden = EntryChanges.of(before.second, after.second))
                     }
@@ -384,6 +402,8 @@ internal object EditsStillMade {
         // Where it was as each of them was made, whatever is undone of the others since.
         var there = region
         var placing = base.firstOrNull()?.let(TimelineLevels::placingOf)
+        // Whether its first occurrence is a block of its own: of one that stands once, for what is undone since, that is all of it.
+        var firstOut = base.firstOrNull()?.firstIsOut() == true
         for (c in changes) {
             val was = c.before.firstOrNull()
             val then = c.after.firstOrNull()
@@ -394,13 +414,29 @@ internal object EditsStillMade {
             (then ?: was)?.let { placing = TimelineLevels.placingOf(it) }
             if (!made(c.unit)) continue
             if (then != null) {
-                if (was != null) said = said.with(was, then, spans = false) { _, f, t -> f != t }
-                else if (region.isEmpty()) said = then
+                if (was != null) {
+                    said = said.with(was, then, spans = false, after = true) { _, f, t -> f != t }
+                    if (was.firstIsOut() != then.firstIsOut()) firstOut = then.firstIsOut()
+                } else if (region.isEmpty()) {
+                    said = then
+                    firstOut = then.firstIsOut()
+                }
             }
             region = if (gone) emptyList() else moved(region, c.before, c.after)
         }
-        return if (region.isEmpty()) null else Block(said, region)
+        if (region.isEmpty() || firstOut && said.repeat == null) return null
+        return Block(if (firstOut && !said.firstIsOut()) said.copy(repeat = said.repeat?.let { it.copy(skipped = it.skipped + 0L) }) else said, region)
     }
+
+    /** Whether the first occurrence of this block, which repeats, was taken out of it ([PanelRepeat.skipped]). */
+    private fun TaskPanel.firstIsOut(): Boolean = 0L in repeat?.skipped.orEmpty()
+
+    /**
+     * Whether nothing is left of this block, [changed] by what is said of it from [from] to [to]: it stands once, and its one
+     * occurrence was taken out of it when it repeated.
+     */
+    fun isAllOut(block: TaskPanel, changed: TaskPanel, from: TaskPanel, to: TaskPanel): Boolean =
+        changed.repeat == null && (if (from.firstIsOut() != to.firstIsOut()) to else block).firstIsOut()
 
     /**
      * [region] once a block had [before] of it changed into [after]: put somewhere, there whole — where it gains ground it was, even
@@ -427,15 +463,20 @@ internal object EditsStillMade {
                 (SchedulerDomain.subtractRegions(then, now.region).isEmpty() || SchedulerDomain.subtractRegions(now.region, then).isEmpty())
         val region = if (there) moved(now.region, from, to) else now.region
         val was = from.firstOrNull()
-        val said = if (was == null || to.isEmpty()) now.said else now.said.with(was, to.first(), spans = false) { n, f, _ -> n == f }
-        return if (region.isEmpty()) null else Block(said, region)
+        if (region.isEmpty()) return null
+        if (was == null || to.isEmpty()) return Block(now.said, region)
+        val said = now.said.with(was, to.first(), spans = false) { n, f, _ -> n == f }
+        return if (isAllOut(now.said, said, was, to.first())) null else Block(said, region)
     }
 
     /** [now] with each part of it — where it was put, its pins, its categories… — as [to] has it where [takes] says so. */
     fun merged(now: TaskPanel, from: TaskPanel, to: TaskPanel, takes: (now: Any?, from: Any?, to: Any?) -> Boolean): TaskPanel =
-        now.with(from, to, spans = false, takes)
+        now.with(from, to, spans = false, takes = takes)
 
     private fun blockOf(pieces: List<TaskPanel>): Block? = pieces.firstOrNull()?.let { Block(it, regionOf(pieces)) }
+
+    /** Whether this block can be in the [pieces] it was in: it is where they are, and one that repeats is in none ([TimelineLevels.isPattern]). */
+    private fun Block.standsAs(pieces: List<TaskPanel>): Boolean = region == regionOf(pieces) && (said.repeat == null || pieces.size == 1)
 
     private fun regionOf(pieces: List<TaskPanel>): List<TaskTimeRange> =
         SchedulerDomain.mergeOccupied(pieces.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) })
@@ -455,14 +496,16 @@ internal object EditsStillMade {
 
     /**
      * This panel with each part of it [takes] says so of — given what the part is here, in [from] and in [to] — as [to] has it:
-     * where it was put ([spans]: its place itself with that), its percentage, its pins, its categories…
+     * where it was put ([spans]: its place itself with that), how it repeats from there, its percentage, its pins, its categories…
+     * [after]: that change was made after all this panel has, and not before some of it.
      */
-    private fun TaskPanel.with(from: TaskPanel, to: TaskPanel, spans: Boolean, takes: (now: Any?, from: Any?, to: Any?) -> Boolean): TaskPanel {
+    private fun TaskPanel.with(from: TaskPanel, to: TaskPanel, spans: Boolean, after: Boolean = false, takes: (now: Any?, from: Any?, to: Any?) -> Boolean): TaskPanel {
         fun put(p: TaskPanel): TaskPanel {
             val placed =
                 p.copy(
                     title = "", presence = null, saidAtMillis = null, pinned = false, pins = PanelPins(), periodUnpinned = false, categoryIds = emptyList(),
-                    layoutWeight = 1.0, checked = false, checkedAtMillis = null, repeat = null, alternativeTaskId = null, alternativeSpans = emptyList(),
+                    layoutWeight = 1.0, checked = false, checkedAtMillis = null, repeat = null,
+                    alternativeTaskId = null, alternativeSpans = emptyList(),
                 )
             return if (spans) placed else placed.copy(id = "", startEpochMillis = 0, endEpochMillis = 0, tmOrigin = "")
         }
@@ -470,13 +513,27 @@ internal object EditsStillMade {
         val said = part { it.presence to it.saidAtMillis }
         val pin = part { Triple(it.pinned, it.pins, it.periodUnpinned) }
         val check = part { it.checked to it.checkedAtMillis }
-        return (if (takes(put(this), put(from), put(to))) to else this).copy(
+        val rule = part { it.repeat?.copy(skipped = emptySet()) }
+        val placed = if (takes(put(this), put(from), put(to))) to else this
+        return placed.copy(
             title = part { it.title }, presence = said.first, saidAtMillis = said.second,
             pinned = pin.first, pins = pin.second, periodUnpinned = pin.third,
             categoryIds =
                 if (categoryIds == from.categoryIds) to.categoryIds
                 else (categoryIds - (from.categoryIds - to.categoryIds.toSet()).toSet()).let { left -> left + (to.categoryIds - from.categoryIds.toSet() - left.toSet()) },
-            layoutWeight = part { it.layoutWeight }, checked = check.first, checkedAtMillis = check.second, repeat = part { it.repeat },
+            layoutWeight = part { it.layoutWeight }, checked = check.first, checkedAtMillis = check.second,
+            repeat = rule?.let { it.copy(skipped = exceptions(it, from, to, after)) },
         )
+    }
+
+    /**
+     * The occurrences that are no more of the pattern [rule], this panel's, once those a change of it from [from] to [to] took out are
+     * out too, and those it gave back are back. Made after them ([after]), another cadence has other occurrences, but the first; one
+     * taken back under them leaves them out.
+     */
+    private fun TaskPanel.exceptions(rule: PanelRepeat, from: TaskPanel, to: TaskPanel, after: Boolean): Set<Long> {
+        fun of(p: TaskPanel): Set<Long> = p.repeat?.let { PanelRepeats.renumbered(it.skipped, it.everyDays, rule.everyDays) }.orEmpty()
+        val here = if (!after || repeat?.everyDays == rule.everyDays) of(this) else of(this).filterTo(HashSet()) { it == 0L }
+        return here - (of(from) - of(to)) + (of(to) - of(from))
     }
 }

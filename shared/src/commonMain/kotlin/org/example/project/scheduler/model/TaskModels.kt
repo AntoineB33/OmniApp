@@ -58,8 +58,8 @@ data class Task(
      * lasts. `0` forbids the task there, `1` leaves it untouched, and anything between scales its share.
      *
      * It is stored as **overrides only**: a kind absent from the map takes
-     * [org.example.project.scheduler.domain.PeriodKinds.defaultResilience], which is `0` for every kind
-     * except [org.example.project.scheduler.domain.PeriodKinds.NO_SCREEN]. Two things follow, and they are
+     * [org.example.project.scheduler.domain.PeriodKinds.defaultResilience], which is `0` for "inactivity", "sleep" and every
+     * kind the user defined, and `1` for the others, which turn nobody away by themselves. Two things follow, and they are
      * the whole reason for that shape:
      * - **a kind the user has only just defined is added to every task at `0`** — a restrictive period
      *   restricts, so a new one turns everybody away until the period's own edit window gives somebody a
@@ -68,9 +68,9 @@ data class Task(
      *   answer as the ones that were already there;
      * - **there is no "on screen" flag any more.** An on-screen task is one with a `0` against
      *   [org.example.project.scheduler.domain.PeriodKinds.NO_SCREEN] — read through [onScreen], which is a
-     *   *derivation*, never a second piece of state. The old *doable during a screen break* switch is gone
-     *   with it: the three dynamic periods are "no task allowed" end to end (`side-dev/README.md` § *3
-     *   Dynamic Restrictive Period*), so there is nothing there to be resilient to.
+     *   *derivation*, never a second piece of state. So is who may be in a screen break or in the hour before bed: whoever
+     *   does not need the eyes, which rest there
+     *   ([org.example.project.scheduler.domain.SchedulerDomain.periodRefuses]).
      *
      * Authoritative — nothing re-derives it — so it is persisted and synced with the rest of the task.
      */
@@ -794,16 +794,17 @@ data class HiddenPanel(
  * and, with no [untilMillis], for ever. Weekly is `7`.
  *
  * The panel carrying it is the first occurrence; the others are derived wherever they are asked for
- * (`SchedulerDomain.withRepeats`), never stored. Authoritative — the user set it — so persisted and synced with the
- * panel.
+ * ([org.example.project.scheduler.domain.PanelRepeats]), never stored. Where a newer block takes any of the first, the panel is
+ * among the hidden ones ([HiddenPanel]) and that occurrence is derived like the others. Authoritative — the user set it — so
+ * persisted and synced with the panel.
  */
 data class PanelRepeat(
     val everyDays: Int,
     val untilMillis: Long? = null,
     /**
-     * `docs/scheduler_input_requirements.md`: the pattern's **exceptions** — the occurrence numbers (`k >= 1`, the
-     * panel itself being 0) the user dragged or edited by hand. Each left the pattern and is a panel of its own, so
-     * the pattern lays nothing there; every other occurrence stands where it did. An alarm's `skippedEpochDays`, for
+     * `docs/scheduler_input_requirements.md`: the pattern's **exceptions** — the occurrence numbers (`k >= 0`, the
+     * first, which is the panel, being 0) the user dragged or edited by hand. Each left the pattern and is a panel of its own,
+     * so the pattern lays nothing there; every other occurrence stands where it did. An alarm's `skippedEpochDays`, for
      * a repeating panel.
      */
     val skipped: Set<Long> = emptySet(),
@@ -987,14 +988,11 @@ data class TaskPanel(
      */
     val repeat: PanelRepeat? = null,
     /**
-     * **mode 1**: the stretches of this run that hold only AT
-     * THE LINE — *"if $now line$ mode = 1, then … task B at $now line$"* — where a "no screen" period or a screen break
-     * ahead gives way to a line still at a screen. There the run's extent is the line's: nothing of a stretch the line
-     * has not reached, its start up to the line while the line is in it, the whole of it once passed
-     * ([org.example.project.scheduler.domain.SchedulerDomain.atLine]). The line pushing the period forward is on this
-     * task because the rules SAY so (the forward cursor reads the run whole); it is never a task laid inside the
-     * period and hidden there. ONE run, not pieces: a run cut wherever a period crosses it is no longer the run the
-     * rules returned. Derived: only a fill lays these.
+     * The stretches of this run that hold only AT THE LINE: where a break ahead refuses its task, which is there only if the
+     * line comes with no break at it — one the mode or an action keeps out of the chip. There the run's extent is the line's:
+     * nothing of a stretch the line has not reached, its start up to the line while the line is in it, the whole of it once
+     * passed ([org.example.project.scheduler.domain.SchedulerDomain.atLine]). ONE run, not pieces: a run cut wherever a
+     * break crosses it is no longer the run the rules returned. Derived: only a fill lays these.
      */
     val heldAtLine: List<TaskTimeRange> = emptyList(),
     /**

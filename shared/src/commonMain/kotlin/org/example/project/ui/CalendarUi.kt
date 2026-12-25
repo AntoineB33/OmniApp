@@ -82,6 +82,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.zIndex
@@ -224,6 +225,13 @@ internal object CalColors {
  */
 private val USER_PLACED_BORDER_DP = 2.dp
 
+/** The knob at the left of the now line, which the line's top runs through the middle of. */
+private val NOW_KNOB_RADIUS = 4.dp
+
+/** The line between two days, and half its height: what each of the two draws of it. */
+private val DAY_SEAM = CalColors.muted.copy(alpha = 0.55f)
+private val DAY_SEAM_HALF = 0.75.dp
+
 /**
  * PRD §8: **the colour an outline is drawn in**, or `null` for a block that wears none of its own (it then
  * keeps the plain 1 dp border in its own colour). The one reading of
@@ -348,14 +356,12 @@ data class CalendarRecord(
      *
      * [noScreen] and [inactivity] beside it are the two DRAWINGS — no fill and hatched, or grey — and a
      * kind maps onto one of them ([org.example.project.App] does that mapping once, where the record is
-     * built). This field is the period's identity rather than its paint: it is what the contextual menu's
-     * "Edit" hands [PeriodEditWindow] so the window can name the period the user is editing, and a kind
+     * built). This field is the period's identity rather than its paint: a kind
      * the account defined has no flag of its own to be recognised by.
      */
     val restrictiveKind: String = "",
     /**
-     * PRD §15: for a [screenBreak] band, the period kind the break IS (`inactivity` for the 20-second look-away,
-     * the 5-/15-minute break kinds for the rest poses) — what a task must have no resilience to for the break
+     * PRD §15: for a [screenBreak] band, the period kind the break IS — what a task must have no resilience to for the break
      * to cut a hole in its panel ([layoutWithBreakHoles]). Kept apart from [restrictiveKind], which is the
      * identity of a period the "edit…" chooser can open; a break is not one. Blank on everything else.
      */
@@ -434,8 +440,7 @@ data class PlacedRecord(
     /** `side-dev/README.md`: which KIND of restrictive period this block is, blank if it is not one. */
     val restrictiveKind: String = "",
     /**
-     * PRD §15: for a [screenBreak] band, the period kind the break IS (`inactivity` for the 20-second look-away,
-     * the 5-/15-minute break kinds for the rest poses) — what a task must have no resilience to for the break
+     * PRD §15: for a [screenBreak] band, the period kind the break IS — what a task must have no resilience to for the break
      * to cut a hole in its panel ([layoutWithBreakHoles]). Kept apart from [restrictiveKind], which is the
      * identity of a period the "edit…" chooser can open; a break is not one. Blank on everything else.
      */
@@ -643,7 +648,7 @@ val LocalPeriodRefusal = compositionLocalOf<(TaskId?, String) -> Boolean> { { _,
  * PRD §8: **where a period of a kind being put at a span stands, the now-line being where it is** (null = nowhere).
  * Asked at each step of a period's drag and at its release, so the box is drawn as the release would leave it.
  * Since 2026-10-08 the answer is the span itself — a held block remembers its length, and the line takes only its own
- * instant out of it (until then a period that is or carries "no screen" was ]line; its end] over a mode-1 line).
+ * instant out of it (until then a period that is or carries "no screen" was ]line; its end] while somebody was at a screen).
  * Provided by `App`; the default leaves a period where it is put.
  */
 val LocalPeriodAtLine = compositionLocalOf<(kind: String, range: TaskTimeRange) -> TaskTimeRange?> { { _, range -> range } }
@@ -1134,7 +1139,7 @@ private fun widthPieces(blocks: List<PlacedRecord>, a: Float, b: Float): List<Wi
 private fun PanelSlice.acrossWith(other: PanelSlice): Boolean =
     xFraction < other.xFraction + other.widthFraction - 1e-4f && other.xFraction < xFraction + widthFraction - 1e-4f
 
-private fun PanelSlice.over(other: PanelSlice): Boolean =
+internal fun PanelSlice.over(other: PanelSlice): Boolean =
     topHour < other.bottomHour && other.topHour < bottomHour && acrossWith(other)
 
 private fun Map<String, List<PanelSlice>>.isStacked(): Boolean = values.any { slices -> slices.any { it.layer > 0 } }
@@ -2124,6 +2129,8 @@ class MenuControlHost(
     val onSetSoundMuted: (Boolean) -> Unit = {},
     /** Whether pop-ups keep away from the bottom right ([MenuControl.PopupsFarFromBottomRight]). */
     val onSetPopupsFarFromBottomRight: (Boolean) -> Unit = {},
+    /** One of the user's modes switched ([MenuControl.mode]). */
+    val onSetLineMode: (org.example.project.scheduler.domain.LineMode, Boolean) -> Unit = { _, _ -> },
     /** The Claude Code logs as last read, the directory they are read from set, and read again. */
     val claudeLogs: org.example.project.claudelogs.ClaudeLogCatalog = org.example.project.claudelogs.ClaudeLogCatalog.EMPTY,
     val onSetClaudeLogsDirectory: (String) -> Unit = {},
@@ -2179,6 +2186,14 @@ internal fun MenuControlItem(control: MenuControl, title: String?, host: MenuCon
         MenuControl.MuteAll -> switchRow(title ?: control.title, host.state.soundMuted, onChange = host.onSetSoundMuted)
         MenuControl.PopupsFarFromBottomRight ->
             switchRow(title ?: control.title, host.state.popupsFarFromBottomRight, onChange = host.onSetPopupsFarFromBottomRight)
+        MenuControl.ModeNoBreak, MenuControl.ModeNotRestingWhenUnlocked, MenuControl.ModeLookingWhenLocked,
+        MenuControl.ModeRestingWhenLocked, MenuControl.ModeInactivity,
+        -> control.mode?.let { mode ->
+            switchRow(
+                title ?: control.title, org.example.project.scheduler.domain.LineModes.isOn(host.state.modeSwitches, mode),
+                onChange = { host.onSetLineMode(mode, it) },
+            )
+        }
         MenuControl.Notifications ->
             switchRow(
                 title ?: control.title, host.state.notificationsEnabled,
@@ -3770,10 +3785,7 @@ internal fun historyEntryInfos(entry: FilteredHistoryEntry): List<HistoryInfo> =
                 // (`docs/scheduler/scheduler_requirements.md`): the same instruction list read at another position of
                 // the line, or at another mode, is a different schedule.
                 HistoryInfo("Now line", formatHistoryTime(entry.entry.nowMillis)),
-                HistoryInfo(
-                    "Now-line mode",
-                    "${entry.entry.tpMode} — ${DynamicPeriods.modeLabel(entry.entry.tpMode)}",
-                ),
+                HistoryInfo("Now-line mode", DynamicPeriods.modeLabel(entry.entry.tpMode)),
                 HistoryInfo("Horizon", formatHistoryTime(entry.entry.horizonMillis)),
                 HistoryInfo("Panels", entry.entry.panelCount.toString()),
                 // The answer BEFORE the question (2026-10-06): the rule state is one line per task of the account,
@@ -5495,8 +5507,8 @@ private fun WeekView(
      * — the display's own temporal resolution, reported up because the zoom is Compose-only state that lives
      * in here.
      *
-     * It is what bounds how often the app re-derives whatever is pinned to the line (a pose the line drags in
-     * mode 1, the panel growing behind it, a live band ending at it). Those follow the line affinely, so the
+     * It is what bounds how often the app re-derives whatever is pinned to the line (a break the mode keeps right
+     * after it, the panel growing behind it, a live band ending at it). Those follow the line affinely, so the
      * only reason to redraw one is that it has moved far enough to see: ~75 s per pixel at the default zoom,
      * ~0.6 s at the ceiling. Everything else waits for a boundary the rules named
      * ([SchedulerDomain.displayResampleDelayMillis]).
@@ -6398,50 +6410,22 @@ private fun WeekView(
                                                 (row * dayHeightPx - columnOffset(column, columnShift)).roundToInt() + 2,
                                             )
                                         }
-                                        .background(
-                                            CalColors.menuBackground.copy(alpha = 0.85f),
-                                            RoundedCornerShape(4.dp),
-                                        )
+                                        .background(CalColors.menuBackground, RoundedCornerShape(4.dp))
                                         .padding(horizontal = 4.dp),
                                 )
                             }
-                        }
-                        // Day mode: each column crosses midnight at its own height, so each draws its own
-                        // day boundaries (over its rows, like the shared ones week mode draws below).
-                        if (dayMode) {
-                            Box(
-                                Modifier.fillMaxSize().drawBehind {
-                                    var row = 0
-                                    while (row <= rowCount) {
-                                        val y = row * dayHeightPx - columnOffset(column, columnShift)
-                                        drawLine(
-                                            color = CalColors.muted.copy(alpha = 0.55f),
-                                            start = Offset(0f, y),
-                                            end = Offset(size.width, y),
-                                            strokeWidth = 1.5.dp.toPx(),
-                                        )
-                                        row++
-                                    }
-                                },
-                            )
                         }
                     }
                 }
             }
             if (!dayMode) Box(
-                Modifier.fillMaxSize().drawBehind {
-                    // The day boundaries, drawn over the columns (a block crossing midnight must not hide
-                    // the seam) and at one height for the whole grid — every column crosses into its own
-                    // next day at the same pixel.
+                Modifier.width(gutterWidth).fillMaxHeight().drawBehind {
+                    // The day boundaries, across the gutter: every column crosses into its own next day at the same
+                    // pixel, and draws its own half of each ([DayColumn]).
                     var row = 0
                     while (row <= rowCount) {
                         val y = row * dayHeightPx - offsetPx
-                        drawLine(
-                            color = CalColors.muted.copy(alpha = 0.55f),
-                            start = Offset(0f, y),
-                            end = Offset(size.width, y),
-                            strokeWidth = 1.5.dp.toPx(),
-                        )
+                        drawLine(DAY_SEAM, Offset(0f, y), Offset(size.width, y), strokeWidth = DAY_SEAM_HALF.toPx() * 2)
                         row++
                     }
                 },
@@ -7204,7 +7188,7 @@ private fun DayColumn(
             val hourPx = with(density) { hourHeight.toPx() }
             val deltaMillis = if (hourPx > 0f) ((drag.deltaPx / hourPx) * 3_600_000f).toLong() else 0L
             heldPeriods.firstOrNull { periodSegmentKey(it) == drag.key }?.records?.mapNotNull { period ->
-                // Where the line leaves it ([LocalPeriodAtLine]): cut at a mode-1 line, gone as its end reaches it.
+                // Where the line leaves it ([LocalPeriodAtLine]).
                 periodDragBounds(period, drag.edge, deltaMillis)
                     ?.let { periodAtLine(period.restrictiveKind, it) }
                     ?.let { period to it }
@@ -7443,7 +7427,11 @@ private fun DayColumn(
             .onGloballyPositioned { columnCoords = it }
             .fillMaxHeight()
             .background(if (isToday) CalColors.today.copy(alpha = 0.4f) else Color.Transparent)
-            .border(width = 0.5.dp, color = CalColors.grid)
+            // The grid's lines round it, under everything it holds: a border would be over a block that crosses midnight.
+            .drawBehind {
+                val line = ceil(0.5.dp.toPx())
+                drawRect(CalColors.grid, Offset(line / 2, line / 2), Size(size.width - line, size.height - line), style = Stroke(line))
+            }
             // PRD §8: right-click (desktop) or a touch double-tap-and-release (phone) opens the
             // contextual menu. On a task block it offers "Edit"/"Remove" (+ "move" and the panel info on
             // touch); on empty space it offers the "add" actions. The whole column owns this so the menu
@@ -8061,6 +8049,10 @@ private fun DayColumn(
             } else {
                 layout
             }
+        // calendar_requirements.md § Colors: the blocks as the background of what this column draws over them.
+        val backgrounds =
+            if (previewActive) remember(liveRecords, liveLayout, taskColors) { TaskBackgrounds.of(liveRecords, liveLayout) { r -> r.taskId?.let { taskColors[it] } } }
+            else remember(effRecords, layout, taskColors) { TaskBackgrounds.of(effRecords, layout) { r -> r.taskId?.let { taskColors[it] } } }
         val sideLayout = remember(screenBreakMarkers) { overlapLayout(screenBreakMarkers) }
         // The band labels — "Sleep", and every period in force over a drawn box ([periodSegmentLabel]).
         val bandLabels =
@@ -8448,6 +8440,30 @@ private fun DayColumn(
             )
         }
 
+        // The day's boundaries, the half of each that is this day's: over its blocks, so that one crossing midnight does
+        // not hide it, and in their ink ([overBlocks]).
+        if (slice.originHour == 0f && onScreenDp(0.dp, DAY_SEAM_HALF)) {
+            Box(
+                Modifier.fillMaxWidth().height(DAY_SEAM_HALF).drawBehind {
+                    val half = Size(size.width, DAY_SEAM_HALF.toPx())
+                    overBlocks(backgrounds, hourPx = hourHeight.toPx(), columnPx = size.width, topPx = 0f, heightPx = half.height) { ink ->
+                        drawRect(ink ?: DAY_SEAM, Offset.Zero, half)
+                    }
+                },
+            )
+        }
+        if (slice.endHour == 24f && onScreenDp(hourHeight * slice.lengthHours - DAY_SEAM_HALF, hourHeight * slice.lengthHours)) {
+            Box(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().height(DAY_SEAM_HALF).drawBehind {
+                    val half = Size(size.width, DAY_SEAM_HALF.toPx())
+                    val topPx = hourHeight.toPx() * slice.lengthHours - half.height
+                    overBlocks(backgrounds, hourPx = hourHeight.toPx(), columnPx = size.width, topPx = topPx, heightPx = half.height) { ink ->
+                        drawRect(ink ?: DAY_SEAM, Offset(0f, size.height - half.height), half)
+                    }
+                },
+            )
+        }
+
         // Current-time indicator (only on today's column, and only while it is scrolled into view — the
         // frame sampler behind [nowLineHour] runs for exactly as long as this is true, so a calendar looking
         // at next week asks for no frames at all).
@@ -8456,7 +8472,7 @@ private fun DayColumn(
         // the second one is the one that was missing:
         //
         //  • sampled per frame ([rememberFrameNowMillis]) and read from a `graphicsLayer` block, so a new
-        //    position re-draws two nodes and recomposes, re-measures and re-places nothing — the answer to
+        //    position re-draws one node and recomposes, re-measures and re-places nothing — the answer to
         //    "can the line move continuously without burning energy": the frame motion costs is unavoidable,
         //    everything above it is not;
         //  • placed at a FRACTIONAL pixel. `offset { IntOffset(...) }` cannot express one — `IntOffset` is
@@ -8470,22 +8486,23 @@ private fun DayColumn(
         //
         // The multiply stays in `Double` to the last step: the offset at the zoom ceiling is ~150 000 px, and
         // a `Float` hour-of-day around 24 would quantize the product at ~7 ms of travel all by itself.
+        //
+        // The line and its knob, in one node, and over a block in the ink of that block ([overBlocks]).
         if (nowLineOnScreen) {
             Box(
                 modifier = Modifier
-                    .graphicsLayer { translationY = nowLineOffsetPx(hourHeight, nowLineHour()) }
+                    .graphicsLayer { translationY = nowLineOffsetPx(hourHeight, nowLineHour()) - NOW_KNOB_RADIUS.toPx() }
                     .fillMaxWidth()
-                    .height(2.dp)
-                    .background(CalColors.now),
-            )
-            Box(
-                modifier = Modifier
-                    .graphicsLayer {
-                        translationY = nowLineOffsetPx(hourHeight, nowLineHour()) - 4.dp.toPx()
-                    }
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(CalColors.now),
+                    .height(NOW_KNOB_RADIUS * 2)
+                    .drawBehind {
+                        val radius = NOW_KNOB_RADIUS.toPx()
+                        val topPx = nowLineOffsetPx(hourHeight, nowLineHour()) - radius
+                        overBlocks(backgrounds, hourPx = hourHeight.toPx(), columnPx = size.width, topPx = topPx, heightPx = size.height) { ink ->
+                            val color = ink ?: CalColors.now
+                            drawRect(color, Offset(0f, radius), Size(size.width, 2.dp.toPx()))
+                            drawCircle(color, radius, Offset(radius, radius))
+                        }
+                    },
             )
         }
 
@@ -8520,6 +8537,7 @@ private fun DayColumn(
                         ScreenBreakBand(
                             marker, slice, hourHeight, colWidth, tz, hoverScope,
                             underBreakOverlays, labelSlots[Triple("break", key, i)]?.inset?.dp,
+                            backgrounds = backgrounds,
                             topFollowsLine = followsLine(slice.topHour),
                             bottomFollowsLine = followsLine(slice.bottomHour),
                             lineDriftHours = lineDriftHours,
@@ -8642,6 +8660,7 @@ private fun DayColumn(
                     color = CalColors.muted,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .inkedOver(backgrounds, hourHeight, top = bandStart)
                         .padding(horizontal = 3.dp)
                         .padding(top = inset + 2.dp),
                 )
@@ -8688,13 +8707,18 @@ private fun DayColumn(
                         val untilSecond = (midnightMillis + (bottom * 3_600_000.0).toLong()) / 1000 + 1
                         val topPx = top * hourPx
                         val length = USER_ACTION_LINE_LENGTH.toPx().coerceAtMost(size.width)
+                        val under = if (backgrounds.isEmpty) emptyList() else backgrounds.between(top, bottom)
                         var lastRow = Int.MIN_VALUE
                         actions.forEachSecond(fromSecond, untilSecond) { second ->
                             val y = ((second * 1000 - midnightMillis) / 3_600_000.0 * hourPx).toFloat() - topPx
                             val row = y.toInt()
                             if (row != lastRow) {
                                 lastRow = row
-                                drawLine(lineColor, Offset(0f, y), Offset(length, y), strokeWidth = 1f)
+                                val hour = (y + topPx) / hourPx
+                                val ink = under.firstOrNull { it.isAtLeft(hour) }?.ink
+                                val block = if (ink == null) length else 1.dp.toPx()
+                                drawLine(lineColor, Offset(0f, y), Offset(block, y), strokeWidth = 1f)
+                                if (ink != null) drawLine(ink, Offset(block, y), Offset(length, y), strokeWidth = 1f)
                             }
                         }
                     },
@@ -8742,7 +8766,7 @@ private fun DayColumn(
         // It is the one marker the user has to be able to HIT — every other element here is decorative
         // (the layers, the grey marks, the band labels) or reports only hover (a screen-break band's tiles,
         // an alarm/timer ring's). Drawn earlier, the tag was covered by two of them at exactly the position it matters
-        // most: the now-line, where the overdue stack accumulates and where mode 1 parks an owed pose. An
+        // most: the now-line, where the overdue stack accumulates and where an owed break may be kept. An
         // opaque alarm marker hid it, and — worse — the break band's hover tiles are pointer-input nodes, so
         // they won the hit test against the tag underneath and the click that would check the reminder off
         // never reached it (the same "a lid over the tile" mistake [CalendarHoverTiles] exists to prevent).
@@ -9135,6 +9159,8 @@ private fun ScreenBreakBand(
     underOverlays: List<BubbleOverlay>,
     /** PRD §8: how far below the band's top its name is written; null = no room, no name ([calendarLabelSlots]). */
     labelInset: Dp?,
+    /** The blocks it is drawn over ([TaskBackgrounds]). */
+    backgrounds: TaskBackgrounds = TaskBackgrounds.None,
     /** ADR 0009: whether this slice's top / bottom follows the now-line — see [timelineSpan]. */
     topFollowsLine: Boolean = false,
     bottomFollowsLine: Boolean = false,
@@ -9194,6 +9220,7 @@ private fun ScreenBreakBand(
             titleTopInset = labelInset ?: 0.dp,
             outline = marker.outline,
             modifier = Modifier.fillMaxWidth().height(height).graphicsLayer { alpha = if (isHeld) 0f else 1f },
+            ink = Modifier.inkedOver(backgrounds, hourHeight, top = slice.topHour, left = colWidth * slice.xFraction, columnWidth = colWidth),
         )
         // PRD §8: tiled by whatever else covers each sub-range (see [bubbleHoverZones]), so the bubble
         // stacks those sections below this screen break's own. The zones are mapped onto the RENDERED
@@ -9253,15 +9280,20 @@ private fun ScreenBreakSegment(
     /** PRD §8: who placed this period — grey for the three dynamic ones. See [outlineColor]. */
     outline: SchedulerDomain.PanelOutline,
     modifier: Modifier,
+    /** What gives it the ink of the blocks it is over ([inkedOver]): its name, and an outline that says nothing by its colour. */
+    ink: Modifier = Modifier,
 ) {
+    val coloured = outlineOnTop(outline)
     Box(
         modifier = modifier
             .clipToBounds()
+            .then(if (coloured) Modifier else ink)
             .then(
                 outlineColor(outline)?.let {
                     Modifier.border(USER_PLACED_BORDER_DP, it, RoundedCornerShape(3.dp))
                 } ?: Modifier,
-            ),
+            )
+            .then(if (coloured) ink else Modifier),
         contentAlignment = Alignment.TopCenter,
     ) {
         if (showTitle) {
@@ -9736,6 +9768,9 @@ private fun ReminderTag(
     val currentHourHeightPx = rememberUpdatedState(with(LocalDensity.current) { hourHeight.toPx() })
     val currentOnMoveBy = rememberUpdatedState(onMoveBy)
     val currentOnClick = rememberUpdatedState(onClick)
+    // Opaque, checked or not: what is written on it is over this, not over the block it stands on.
+    val fill = if (tag.checked) CalColors.muted.copy(alpha = 0.3f).compositeOver(MaterialTheme.colorScheme.background) else CalColors.accent
+    val onFill = if (tag.checked) TaskPalette.foreground(fill) else Color.White
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -9743,7 +9778,7 @@ private fun ReminderTag(
             .graphicsLayer { translationY = dragPx ?: 0f }
             .padding(horizontal = 2.dp)
             .clip(RoundedCornerShape(4.dp))
-            .background(if (tag.checked) CalColors.muted.copy(alpha = 0.3f) else CalColors.accent)
+            .background(fill)
             // PRD §8: the outline, from the same [outlineColor] funnel every other block reads — blue for a
             // tag, which is added from the calendar's own menu ([SchedulerDomain.reminderTagOutline], asked
             // in App.kt like every other record's). The colour is NOT picked here: picking it here is how
@@ -9768,12 +9803,12 @@ private fun ReminderTag(
             Text(
                 text = if (tag.checked) "☑" else "☐",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
+                color = onFill,
             )
             Text(
                 text = tag.title,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
+                color = onFill,
                 maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
@@ -11066,9 +11101,6 @@ internal fun PinSwitchRow(label: String, checked: Boolean, onCheckedChange: (Boo
  *    (or the title currently picked from the suggestions);
  *  - a **Title suggestions** menu reusing an existing task's title.
  * Two fields edit the begin/end times. Rendered by [org.example.project.App] over everything.
- *
- * A no-screen / inactivity PERIOD has no task behind it and can run to "∞", so it is not edited here but in
- * [PeriodEditWindow] — the one editor both of the §8 periods share.
  */
 @Composable
 fun ManualEntryEditWindow(
@@ -11355,182 +11387,6 @@ private const val NEW_TASK_ROW_KEY = "(new task)"
 private val PERIOD_KIND_CELL = CellId("calendar/period-kind")
 
 /**
- * One line saying what a period of [kind] will DO, written out of the model rather than out of a list of
- * special cases: a period multiplies every covered task's priority by that task's resilience to the kind, and
- * the only thing that differs between kinds is the resilience the tasks that were never told about it carry
- * ([PeriodKinds.defaultResilience]). The kinds that speak about a SCREEN rather than about the timeline are
- * the ones whose default is `1` ([PeriodKinds.isLayerKind]), which is exactly why `no on-screen task`
- * reads as "only the tasks that need no screen" — and why each of the two one-sided LAYER kinds, being half
- * of that sentence, restricts nothing until the other half is drawn over the same hours.
- */
-internal fun periodKindBlurb(kind: String): String =
-    when (kind) {
-        PeriodKinds.NO_SCREEN ->
-            "Only tasks that need no screen are scheduled here. On-screen task panels and the work banked " +
-                "inside it are removed."
-        PeriodKinds.INACTIVITY, PeriodKinds.SLEEP ->
-            "The scheduler places nothing here at all, and no task can be given a resilience to it. Every " +
-                "task panel and every hour of work banked inside it are removed."
-        PeriodKinds.BEFORE_BED ->
-            "Always also a no-screen period. Each task is scheduled here at its resilience to \"before bed\" " +
-                "— 0 by default — and only if it needs no screen."
-        PeriodKinds.NO_COMPUTER_UNLOCKED, PeriodKinds.NO_PHONE_UNLOCKED ->
-            "Hatches the \"" + PeriodKinds.periodTitle(kind) + "\" layer here. On its own it schedules " +
-                "nothing away — one locked screen is not \"no screen\" — but where it overlaps a period of " +
-                "the other layer, both fall and that stretch is a no-screen period."
-        else ->
-            "Each task is scheduled here at its resilience to \"" + kind + "\" — 0 by default, so nothing " +
-                "is placed until a task is given a value above zero in the period's own window."
-    }
-
-
-/**
- * PRD §8: **the period editor** — the one-element case of a restrictive period, reached from a
- * period's own "Edit". The right-click time only pre-fills it — nothing is laid on the calendar until Save —
- * so a period can be given any span, including the open-ended ones the grid cannot express by dragging:
- * **∞ → now** wipes the recorded past (every task panel and every banked record the period covers is removed,
- * §9), and **now → ∞** keeps the scheduler out of the rest of the timeline.
- *
- * **EVERY kind shares this one window**, [kind] being the only thing that differs between two periods —
- * `side-dev/README.md`: a period is a start, an end and a kind. It used to take an enum of the two kinds the
- * menu named, which made the window itself a place a third kind could not be edited; now the kind is a name
- * like any other and the window says what it means ([periodKindBlurb]) rather than branching on it. A second
- * editor per kind is how two things that must agree drift apart.
- *
- * The kind is **shown, not changed**: re-kinding an existing period would be a different edit from moving
- * its bounds (it changes who may run inside it, and what its elapsed part says about the work banked there),
- * and "Remove" plus a fresh add is the one way to say it today.
- */
-@Composable
-fun PeriodEditWindow(
-    kind: String,
-    isNew: Boolean,
-    startMillis: Long,
-    endMillis: Long,
-    nowMillis: Long,
-    tz: TimeZone,
-    onSave: (startMillis: Long, endMillis: Long, repeatEveryDays: Int) -> Unit,
-    onDismiss: () -> Unit,
-    /** PRD §8: the bin — see [EditorBinButton]. Null while ADDING, and on a period the app derived. */
-    onRemove: (() -> Unit)? = null,
-    /** `docs/scheduler/scheduler_requirements.md`: how often the period recurs, in days (0: once) — [RepeatEveryField]. */
-    initialRepeatDays: Int = 0,
-    /** The pattern's exceptions, said under the field that states it ([PatternExceptionsNote]). */
-    repeatExceptions: List<org.example.project.scheduler.domain.PatternExceptions.Entry> = emptyList(),
-) {
-    var repeatText by remember { mutableStateOf(repeatDaysText(initialRepeatDays)) }
-    // An already-open bound has no wall-clock time to show, so its (hidden) fields are seeded from `now`
-    // rather than from the sentinel instant — switching the bound back to "date & time" then offers today,
-    // not the year 1900.
-    val startSeed = if (SchedulerDomain.isOpenPast(startMillis)) nowMillis else startMillis
-    val endSeed = if (SchedulerDomain.isOpenFuture(endMillis)) nowMillis else endMillis
-    var startBound by remember {
-        mutableStateOf(if (SchedulerDomain.isOpenPast(startMillis)) CalendarElements.Bound.Infinite else CalendarElements.Bound.At)
-    }
-    var endBound by remember {
-        mutableStateOf(if (SchedulerDomain.isOpenFuture(endMillis)) CalendarElements.Bound.Infinite else CalendarElements.Bound.At)
-    }
-    var startDateText by remember { mutableStateOf(formatDate(startSeed, tz)) }
-    var startTimeText by remember { mutableStateOf(formatHms(startSeed, tz)) }
-    var endDateText by remember { mutableStateOf(formatDate(endSeed, tz)) }
-    var endTimeText by remember { mutableStateOf(formatHms(endSeed, tz)) }
-
-    val label = PeriodKinds.periodTitle(kind)
-    val resolvedStart =
-        when (startBound) {
-            CalendarElements.Bound.Infinite -> SchedulerDomain.OPEN_PAST_MILLIS
-            CalendarElements.Bound.Now -> nowMillis
-            CalendarElements.Bound.At -> parseDateTime(startDateText, startTimeText, tz)
-        }
-    val resolvedEnd =
-        when (endBound) {
-            CalendarElements.Bound.Infinite -> SchedulerDomain.OPEN_FUTURE_MILLIS
-            CalendarElements.Bound.Now -> nowMillis
-            CalendarElements.Bound.At -> parseDateTime(endDateText, endTimeText, tz)
-        }
-    // Save stays disabled while a field is half-typed or the period runs backwards, so a malformed entry can
-    // never be silently rounded into a panel the user did not ask for.
-    val saveable = resolvedStart != null && resolvedEnd != null && resolvedEnd > resolvedStart
-    val frame = rememberWindowFrameState("CalendarPeriodEdit")
-
-    TransientPopupLayer(frame.id) {
-        AppWindowFrame(
-            title = (if (isNew) "Add period: " else "Edit period: ") + label,
-            state = frame,
-            onClose = onDismiss,
-            sizeContext = org.example.project.scheduler.domain.ContextDomain.frameContextId("Period"),
-            claimsKeyboard = true,
-            modifier = Modifier.align(Alignment.Center),
-            // docs/general/window_row.md: its content is rows of its Search window, a row per field.
-            rows = listOf(
-                org.example.project.ui.WindowRow("kind", "What this period is") {
-                Text(
-                    text = periodKindBlurb(kind),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                },
-                org.example.project.ui.WindowRow("begins", "Begins") {
-                PeriodBoundEditor(
-                    label = "Begins",
-                    bound = startBound,
-                    onBoundChange = { startBound = it },
-                    infiniteLabel = "∞ (always)",
-                    dateText = startDateText,
-                    onDateChange = { startDateText = it },
-                    timeText = startTimeText,
-                    onTimeChange = { startTimeText = it },
-                    valid = resolvedStart != null,
-                    tz = tz,
-                )
-                },
-                org.example.project.ui.WindowRow("ends", "Ends") {
-                PeriodBoundEditor(
-                    label = "Ends",
-                    bound = endBound,
-                    onBoundChange = { endBound = it },
-                    infiniteLabel = "∞ (never)",
-                    dateText = endDateText,
-                    onDateChange = { endDateText = it },
-                    timeText = endTimeText,
-                    onTimeChange = { endTimeText = it },
-                    valid = resolvedEnd != null,
-                    tz = tz,
-                )
-
-                },
-                org.example.project.ui.WindowRow("repeat", "Repeat every") {
-                RepeatEveryField(repeatText) { repeatText = it }
-                PatternExceptionsNote(repeatExceptions)
-
-                },
-                org.example.project.ui.WindowRow("save", "Save") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    EditorBinButton(onRemove)
-                    Row {
-                    TextButton(onClick = onDismiss) { Text("Cancel") }
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        enabled = saveable,
-                        onClick = {
-                            val start = resolvedStart
-                            val end = resolvedEnd
-                            if (start != null && end != null && end > start) onSave(start, end, parseRepeatDays(repeatText))
-                        },
-                    ) { Text("Save") }
-                    }
-                }
-            },
-            ),
-        )
-    }
-}
-
-/**
  * *"the pre-placed tasks and restrictive
  * periods can be in infinite patterns"* — **how often the thing this window edits recurs**, in days. Blank or 0 is
  * once; 1 every day, 7 every week. It recurs at the same local time for ever; every occurrence of it is the same
@@ -11570,63 +11426,6 @@ internal fun EditorBinButton(onRemove: (() -> Unit)?) {
     if (onRemove == null) return
     TextButton(onClick = onRemove) {
         Text("Delete", color = MaterialTheme.colorScheme.error)
-    }
-}
-
-/** One bound of [PeriodEditWindow]: the three [CalendarElements.Bound] choices, plus the date/time fields "At" uses. */
-@Composable
-private fun PeriodBoundEditor(
-    label: String,
-    bound: CalendarElements.Bound,
-    onBoundChange: (CalendarElements.Bound) -> Unit,
-    infiniteLabel: String,
-    dateText: String,
-    onDateChange: (String) -> Unit,
-    timeText: String,
-    onTimeChange: (String) -> Unit,
-    valid: Boolean,
-    tz: TimeZone,
-) {
-    EditMenuSectionLabel(label)
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        PeriodBoundChip("date & time", bound == CalendarElements.Bound.At) { onBoundChange(CalendarElements.Bound.At) }
-        PeriodBoundChip("now", bound == CalendarElements.Bound.Now) { onBoundChange(CalendarElements.Bound.Now) }
-        PeriodBoundChip(infiniteLabel, bound == CalendarElements.Bound.Infinite) { onBoundChange(CalendarElements.Bound.Infinite) }
-    }
-    if (bound == CalendarElements.Bound.At) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = dateText,
-                onValueChange = onDateChange,
-                label = { Text("YYYY-MM-DD") },
-                isError = !valid,
-                singleLine = true,
-                modifier = Modifier.weight(1.6f),
-            )
-            // The right-click steps (user rule 2026-10-14): the instant moved, its date carried along past midnight.
-            val at = parseDateTime(dateText, timeText, tz)
-            Box(Modifier.weight(1f)) {
-                NudgeMenu(
-                    enabled = at != null,
-                    stepsMillis = LENGTH_NUDGE_MILLIS,
-                    onNudge = { delta ->
-                        at?.let {
-                            onDateChange(formatDate(it + delta, tz))
-                            onTimeChange(formatHms(it + delta, tz))
-                        }
-                    },
-                ) {
-                    OutlinedTextField(
-                        value = timeText,
-                        onValueChange = onTimeChange,
-                        label = { Text("HH:mm:ss") },
-                        isError = !valid,
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        }
     }
 }
 

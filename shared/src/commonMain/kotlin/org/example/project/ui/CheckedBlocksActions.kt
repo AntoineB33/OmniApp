@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,6 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.TimeZone
+import org.example.project.scheduler.domain.PanelRepeats
+import org.example.project.scheduler.domain.PatternExceptions
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.model.PanelPins
@@ -41,7 +44,7 @@ internal fun CheckedBlocksActionEditor(
     val patternsFrom = remember { instantOf(localOf(nowMillis(), tz).date, 0, tz) }
     val bands = drawnInactivityBands(LocalCalendarElementDrag.current.columns.values.flatMap { it.records() })
     val blocks =
-        remember(state.panels, state.sleep, state.tasks, added, config.pickedBlocks, bands) {
+        remember(state.panels, state.hiddenPanels, state.sleep, state.tasks, added, config.pickedBlocks, bands) {
             SearchDomain.pickedBlocks(state, added, config.pickedBlocks, patternsFrom, tz, nowMillis(), org.example.project.scheduler.state.SchedulerReducer.frozenScreenBreaks(), bands)
         }
     val panels = blocks.mapNotNull { block -> SearchDomain.blockPanel(state, block)?.let { block to it } }
@@ -108,6 +111,12 @@ internal fun CheckedBlocksActionEditor(
                     val days = parseRepeatDays(typed)
                     each(repeated) { block -> SearchDomain.blockPanelIntent(state, block, repeatEveryDays = days) }
                 }
+                // (the occurrences that left the pattern, where the pattern is said)
+                val exceptions =
+                    remember(state.panels, state.hiddenPanels, state.tasks, blocks) {
+                        repeated.mapNotNull { (block, _) -> PanelRepeats.patternOf(state, block.id)?.id }.distinct().flatMap { PatternExceptions.ofPanel(state, it, tz) }
+                    }
+                PatternExceptionsNote(exceptions, Modifier.padding(top = 6.dp))
             }
         }
         SearchDomain.AddedAction.BlockOpenBounds -> {

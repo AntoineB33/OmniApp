@@ -6,6 +6,8 @@ import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.FrozenScreenBreaks
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.model.ScreenBreak
+import org.example.project.scheduler.model.TaskTimeRange
+import org.example.project.scheduler.state.SchedulerState
 
 /**
  * A machine at [atMillis] that has just lived one break of each kind, all ending there: each comes next one cadence on
@@ -21,3 +23,9 @@ fun anchoredRecord(atMillis: Long, screenBreaks: List<ScreenBreak> = SchedulerDo
         atMillis,
         atMillis,
     )
+
+/** The task titled [title] was done over `[fromMillis, toMillis)`: at work there, the eyes in use, unless it needs none. */
+fun SchedulerState.worked(title: String, fromMillis: Long, toMillis: Long): SchedulerState {
+    val task = tasks.values.single { it.title == title }
+    return copy(tasks = tasks + (task.id to task.copy(record = task.record + TaskTimeRange(fromMillis, toMillis))))
+}

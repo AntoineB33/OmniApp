@@ -6,7 +6,8 @@ package org.example.project.scheduler.ruleline
  * requirements define (names, `↔`, `end of E`, `E for ≥ d`, `-∞`, `first x ≥ a for R where C`, `(if C then a else b)`,
  * ε offsets, `E from x`, `or` on a right side, `where possible`, `reserved:`, `start:`, `given:`; since 2026-12-04
  * `chip` — a name of the anchor now —, `E just before x` in a condition — E at x − ε —, `end of "K" at x` placed — no
- * K at x + ε —, and `l(E, x)` of an E that ends at x), onto the constructs below.
+ * K at x + ε —, and `l(E, x)` of an E that ends at x), onto the constructs below; with the two words that document says of
+ * itself (2026-12-25), `"K" allowed` ([Allowed]) and `E ignoring F` ([Ignoring]).
  *
  * Left side: rules.py's atoms, `not`, `&`, `or`, plus `(E, duration >= 15min)` (the maximal intervals of E as long
  * as that) and window predicates `no (E) in (r, r + 1h) [excluding self-placed]` / `(E) in [l - 5min, l)`, read for
@@ -41,7 +42,7 @@ private val NAME = Regex("[A-Za-z_][A-Za-z0-9_']*")
 val TIMED_KEYWORDS = setOf(
     "no", "not", "and", "or", "in", "at", "on", "of", "if", "then", "else", "let", "first", "where", "for",
     "duration", "max", "excluding", "self-placed", "non-contradicting", "user", "edits", "mode", "nothing", "just",
-    "before",
+    "before", "allowed", "ignoring",
 )
 private val ANCHORS = listOf("p", "l", "r", "now")
 
@@ -157,6 +158,48 @@ data object MinusInf : Formula() {
     override fun toString() = "-∞"
 }
 
+/** "K" allowed (formal, `default_scheduler_rules.md`): where K could be, as it is said of "R can be chosen". */
+data class Allowed(val kind: String) : Formula() {
+    override fun kinds() = listOf(kind)
+
+    override fun region(vals: Map<String, Map<Rational, Region>>, universe: Region, empty: Region): Region =
+        throw UnsupportedOperationException("what is allowed is read by the evaluation")
+
+    override fun region2(pos: View, neg: View, universe: Region, empty: Region): Region =
+        throw UnsupportedOperationException("what is allowed is read by the evaluation")
+
+    override fun holds(valueOf: (String) -> Rational): Boolean = throw UnsupportedOperationException("what is allowed is read by the evaluation")
+
+    override fun toString() = show(this)
+}
+
+/** f ignoring [left] (formal, `default_scheduler_rules.md`): f on the line as it would be if no rule placed these elements. */
+data class Ignoring(val f: Formula, val left: Set<String>) : Formula() {
+    override fun kinds() = f.kinds()
+
+    override fun region(vals: Map<String, Map<Rational, Region>>, universe: Region, empty: Region): Region =
+        throw UnsupportedOperationException("what would be there is read by the evaluation")
+
+    override fun region2(pos: View, neg: View, universe: Region, empty: Region): Region =
+        throw UnsupportedOperationException("what would be there is read by the evaluation")
+
+    override fun holds(valueOf: (String) -> Rational): Boolean = throw UnsupportedOperationException("what would be there is read by the evaluation")
+
+    override fun toString() = show(this)
+}
+
+/** Whether f says more than what is on the line: what could be there ([Allowed]), or what would be ([Ignoring]). */
+fun readsBeyond(f: Formula): Boolean = when (f) {
+    is Allowed, is Ignoring -> true
+    is Not -> readsBeyond(f.f)
+    is Dur -> readsBeyond(f.f)
+    is EndOf -> readsBeyond(f.f)
+    is Window -> readsBeyond(f.f)
+    is And -> f.parts.any { readsBeyond(it) }
+    is Or -> f.parts.any { readsBeyond(it) }
+    is Atom, MinusInf -> false
+}
+
 fun show(f: Formula, inner: Boolean = false): String = when (f) {
     is Atom -> {
         val k = showKind(f.kind)
@@ -169,6 +212,8 @@ fun show(f: Formula, inner: Boolean = false): String = when (f) {
     is Not -> "not " + show(f.f, true)
     is Dur -> "(${show(f.f)}, duration ${f.op} ${showDuration(f.d)})"
     is EndOf -> "end of " + (if (f.f is Dur) show(f.f) else "(${show(f.f)})")
+    is Allowed -> "${showKind(f.kind)} allowed"
+    is Ignoring -> "${show(f.f, true)} ignoring (${f.left.joinToString(" or ") { showKind(it) }})"
     MinusInf -> "-∞"
     is Window -> {
         val e = if (f.f is Dur) show(f.f) else "(${show(f.f)})"
@@ -385,14 +430,16 @@ data class TimedRule(
     val label: String, val base: Formula, val windows: List<Window>, val rhs: Rhs, val text: String = "",
     /** A mode rule (R66): read only at the chip, while the mode given from outside is this one. */
     val mode: String? = null,
+    /** A rule under "in turn:" (formal, `default_scheduler_rules.md`): what its left side says of p ([base] is empty). */
+    val turn: FCond? = null,
 ) {
-    val scheduling: Boolean get() = mode == null && (windows.isNotEmpty() || !closureRhs(rhs))
+    val scheduling: Boolean get() = mode == null && turn == null && (windows.isNotEmpty() || !closureRhs(rhs))
 
     fun places(): List<Pair<String, Rational>> = placedKinds(rhs).distinct().filter { it.second.sign > 0 }
 
     override fun toString(): String {
         val left = And((if (base is And && base.parts.isEmpty()) emptyList() else listOf(base)) + windows)
-        val shown = if (left.parts.isEmpty()) "" else show(if (left.parts.size != 1) left else left.parts[0])
+        val shown = if (turn != null) showCond(turn) else if (left.parts.isEmpty()) "" else show(if (left.parts.size != 1) left else left.parts[0])
         val written = if (mode == null) shown else "mode $mode" + (if (shown.isEmpty()) "" else " and $shown")
         return (if (label.isNotEmpty()) "($label) " else "") + written + " → $rhs"
     }
@@ -695,7 +742,7 @@ private fun hasWindow(f: Formula): Boolean = when (f) {
     is Dur -> hasWindow(f.f)
     is And -> f.parts.any { hasWindow(it) }
     is Or -> f.parts.any { hasWindow(it) }
-    is Atom, is EndOf, MinusInf -> false
+    is Atom, is EndOf, is Allowed, is Ignoring, MinusInf -> false
 }
 
 private fun checkNames(node: Rhs?, known: Set<String>) {
@@ -801,6 +848,9 @@ class TimedRules(
     /** The mode rules (R66): acting only at the chip. */
     val modeRules: List<TimedRule>
 
+    /** The rules applied one position after the other ([TimedRule.turn]), in the order they are written. */
+    val turns: List<TimedRule>
+
     init {
         val labels = rules.map { it.label }.filter { it.isNotEmpty() }
         if (labels.toSet().size != labels.size) throw TimedError("two rules have the same label")
@@ -816,7 +866,8 @@ class TimedRules(
                 )
             }
         }
-        closure = rules.filter { !it.scheduling && it.mode == null }
+        closure = rules.filter { !it.scheduling && it.mode == null && it.turn == null }
+        turns = rules.filter { it.turn != null }
         scheduling = rules.filter { it.scheduling }
         modeRules = rules.filter { it.mode != null }
     }
@@ -949,6 +1000,13 @@ private class FormalParser(
                 next()
                 val op = FORMAL_OPS.getValue(next())
                 f = Dur(f, op, duration(next()))
+            } else if (peek() == "allowed" && !placing) {
+                next()
+                if (f !is Atom || f.op != "present") throw TimedError("an element type is allowed, not ${show(f)}")
+                f = Allowed(f.kind)
+            } else if (peek() == "ignoring" && !placing) {
+                next()
+                f = Ignoring(f, unary().kinds().toSet())
             } else if (peek() == "on" && (peek(1) == "[" || peek(1) == "(") && !placing) {
                 next()
                 val s = spanParts()
@@ -1273,9 +1331,10 @@ private fun deepMinusInf(f: Formula): Boolean = when (f) {
     is Dur -> deepMinusInf(f.f)
     is EndOf -> deepMinusInf(f.f)
     is Window -> deepMinusInf(f.f)
+    is Ignoring -> deepMinusInf(f.f)
     is And -> f.parts.any { deepMinusInf(it) }
     is Or -> f.parts.any { deepMinusInf(it) }
-    is Atom -> false
+    is Atom, is Allowed -> false
 }
 
 private fun minusInfOperand(f: Formula): Boolean = f is MinusInf || (f is Or && f.parts.any { it is MinusInf })
@@ -1374,6 +1433,20 @@ private fun parseModeRule(label: String, mode: String, left: String, right: Stri
     return TimedRule(label, base, emptyList(), rhs, text.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" "), mode)
 }
 
+/** A rule under "in turn:" ([TimedRule.turn]): its left side is what a condition says, of p. */
+private fun parseTurnRule(label: String, left: String, right: String, names: Map<String, Formula>, chips: Collection<String>): TimedRule {
+    val p = FormalParser(left, names, chips)
+    val turn = p.cond()
+    if (p.peek() != null) throw TimedError("unexpected ${pyRepr(p.peek()!!)} in the left side")
+    checkCond(turn, setOf("p", "now"))
+    val q = FormalParser(right, names, chips)
+    val rhs = q.rhs()
+    if (q.peek() != null) throw TimedError("unexpected ${pyRepr(q.peek()!!)} in the right side")
+    checkNames(rhs, setOf("p", "now"))
+    val text = "$left → $right".split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+    return TimedRule(label, TRUE, emptyList(), rhs, text, turn = turn)
+}
+
 /** An operand of an "or" as placements at p plus a distance: (kind, value, distance) each, or null if it is not one. */
 private fun pointItems(op: Rhs): List<Triple<String, Rational, Pos>>? {
     val places = when (op) {
@@ -1468,6 +1541,7 @@ private fun collectOffsets(x: Any?, out: MutableSet<Rational>) {
             collectOffsets(x.hi, out)
         }
         is EndOf -> collectOffsets(x.f, out)
+        is Ignoring -> collectOffsets(x.f, out)
         is Not -> collectOffsets(x.f, out)
         is And -> x.parts.forEach { collectOffsets(it, out) }
         is Or -> x.parts.forEach { collectOffsets(it, out) }
@@ -1546,8 +1620,11 @@ fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List
     val kept = LinkedHashSet<String>()
     val start = ArrayList<Triple<String, String, Boolean>>()
     val items = ArrayList<String>()
+    /** Those of [items] under "in turn:". */
+    val turns = HashSet<Int>()
     val chips = ArrayList<String>()
     var inStart = false
+    var inTurn = false
     val percents = LinkedHashMap<String, Pair<String, MutableList<String>>>()
     var inPercent: String? = null
     for (raw in normalizeFormal(text).lines()) {
@@ -1557,6 +1634,7 @@ fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List
         val indented = line[0].isWhitespace()
         if (!indented) {
             inStart = false
+            inTurn = false
             inPercent = null
         }
         if (s.startsWith("given:")) {
@@ -1596,10 +1674,19 @@ fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List
             }
             continue
         }
+        if (indented && s.startsWith("- ") && inTurn) {
+            turns.add(items.size)
+            items.add(s.substring(2).trim())
+            continue
+        }
         if (s.startsWith("- ")) {
             val body = s.substring(2).trim()
             if (body == "start:") {
                 inStart = true
+                continue
+            }
+            if (body == "in turn:") {
+                inTurn = true
                 continue
             }
             val pm = PERCENT_LINE.matchEntire(body)
@@ -1641,10 +1728,13 @@ fun parseFormal(text: String, tasks: List<String> = emptyList(), treeRules: List
         throw TimedError("the document takes no rules of the user")
     }
     val rules = ArrayList<TimedRule>()
-    for (body in items) {
+    for ((n, body) in items.withIndex()) {
         val (arrow, a, b) = splitFormalRule(body)
         val pairs = if (arrow != "↔") listOf(a to b) else listOf(a to b, b to a)
-        for ((left, right) in pairs) rules.add(parseFormalRule("R${rules.size + 1}", left, right, names, chips))
+        for ((left, right) in pairs) {
+            val label = "R${rules.size + 1}"
+            rules.add(if (n in turns) parseTurnRule(label, left, right, names, chips) else parseFormalRule(label, left, right, names, chips))
+        }
     }
     val durations = LinkedHashMap<String, Pair<String, Rational>>()
     for (r in rules) exactDuration(r)?.let { durations[it.first] = "exact" to it.second }
@@ -1811,11 +1901,36 @@ private class TimedEvaluator(
 
     fun regionOf(f: Formula, vals: TimedLine): IntervalSet {
         for ((g, v, s) in memo) if (v === vals && g == f) return s
-        val out = f.region(timedRegions(vals), Region.UNIVERSE, Region.EMPTY).on(Pos.NEG_INF, Pos.INF)
+        val out = if (readsBeyond(f)) beyond(f, vals) else f.region(timedRegions(vals), Region.UNIVERSE, Region.EMPTY).on(Pos.NEG_INF, Pos.INF)
         if (memo.size > 64) memo.clear()
         memo.add(Triple(f, vals, out))
         return out
     }
+
+    /** [regionOf] of what says more than what is on the line ([readsBeyond]). */
+    private fun beyond(f: Formula, vals: TimedLine): IntervalSet = when (f) {
+        is Allowed -> choosable(f.kind, HUNDRED, IntervalSet.UNIVERSE, vals)
+        is Ignoring -> regionOf(f.f, ignoring(f.left))
+        is Not -> regionOf(f.f, vals).complement()
+        is And -> f.parts.fold(IntervalSet.UNIVERSE) { on, it -> on and regionOf(it, vals) }
+        is Or -> f.parts.fold(NONE_SET) { on, it -> on or regionOf(it, vals) }
+        is Dur -> IntervalSet.of(regionOf(f.f, vals).intervals.filter { cmp(f.op, it.length, f.d) })
+        is EndOf -> IntervalSet.of(regionOf(f.f, vals).intervals.filter { it.hi.isFinite }.map { Interval.point(it.hi) })
+        is Window -> throw UnsupportedOperationException("a window is read for an interval")
+        is Atom, MinusInf -> regionOf(f, vals)
+    }
+
+    private val ignored = HashMap<List<Any>, TimedLine>()
+
+    /** The line as it would be if no rule placed [kinds]: what the user's edits state of them is there. */
+    private fun ignoring(kinds: Set<String>): TimedLine {
+        var vals: TimedLine = baseLine.mapValues { (k, by) -> if (k !in kinds) by else by.mapValues { (v, on) -> on and stated(k, v) } }
+        for (p in placed) if (p.kind !in kinds) vals = addOn(vals, p.kind, p.value, p.where).first
+        return ignored.getOrPut(listOf(choosing, content(vals))) { close(vals) }
+    }
+
+    /** Where a user edit puts [kind] at [value]. */
+    private fun stated(kind: String, value: Rational): IntervalSet = claims.filter { it.kind == kind && it.value == value }.fold(NONE_SET) { a, c -> a or c.region }
 
     fun forbidden(kind: String, value: Rational): IntervalSet {
         var out = NONE_SET
@@ -1855,7 +1970,8 @@ private class TimedEvaluator(
     // conditions (formal)
     fun holds(c: FCond, env: Map<String, Pos>, vals: TimedLine): Boolean = when (c) {
         is CAt -> {
-            val x = pos(c.at, env, vals)
+            // (l(E, x) "is the left edge": that position itself, where E leaves it out too)
+            val x = pos(c.at, env, vals, fromEdge = c.at is Edge)
             x.isFinite && regionOf(c.f, vals).contains(x)
         }
         is COn -> (from(firstOf(c.on, env, vals)) and upTo(lastOf(c.on, env, vals)) and against(c.on, vals)).isEmpty
@@ -2268,7 +2384,6 @@ private class TimedEvaluator(
     private fun cleared(vals: TimedLine, s: IntervalSet): TimedLine {
         val plan = planned ?: return vals
         if (!plan.made) return vals
-        fun stated(kind: String, value: Rational) = claims.filter { it.kind == kind && it.value == value }.fold(NONE_SET) { a, c -> a or c.region }
         return vals.mapValues { (k, by) -> if (k !in plan.elements) by else by.mapValues { (v, on) -> on - (s - stated(k, v)) } }
     }
 
@@ -2540,12 +2655,16 @@ private class TimedEvaluator(
     }
 
     /**
-     * first x >= bound for R where C: the leftmost x, right of the chip, where C holds and R can be chosen
-     * ([freeFromSet]); null if there is none.
+     * first x >= bound for R where C: the leftmost x where C holds and R can be chosen ([freeFromSet]), all of it right of
+     * the chip; null if there is none.
      */
     fun earliestFor(first: FirstPos, env: Map<String, Pos>, vals: TimedLine): Pos? {
-        var t = pos(first.bound, env, vals)
-        if (t == Pos.NEG_INF || (t.isFinite && t <= now)) t = now + Pos.EPS // nothing placed at or left of the chip
+        var t = pos(first.bound, env, vals, fromEdge = first.bound is Edge)
+        if (t == Pos.NEG_INF || (t.isFinite && t <= now)) {
+            // nothing placed at or left of the chip: at the chip itself only what begins right after it
+            t = now
+            if (now.isInfinite || execute(first.rhs, env + (first.v to t), vals, null, null).any { it.where.isNotEmpty() && it.where.inf() <= now }) t = now + Pos.EPS
+        }
         val kinds = placedKinds(first.rhs).distinct().filter { it.second.sign > 0 }
         var close = 0
         repeat(STEPS) {
@@ -2553,7 +2672,7 @@ private class TimedEvaluator(
             checkTime()
             val inner = env + (first.v to t)
             if (first.cond != null) {
-                val nxt = (condSet(first.cond, first.v, env, vals) and IntervalSet.of(Interval.of(t, Pos.INF, true, false))).inf()
+                val nxt = real((condSet(first.cond, first.v, env, vals) and IntervalSet.of(Interval.of(t, Pos.INF, true, false))).inf(), t)
                 if (nxt != t) {
                     t = nxt
                     return@repeat
@@ -2567,7 +2686,7 @@ private class TimedEvaluator(
                     s = s or (if (spec != null && iv.lo.isFinite) IntervalSet.of(Interval.of(iv.lo, iv.lo + spec.second, true, true)) else IntervalSet.of(iv))
                 }
             }
-            val nxt = freeFromSet(s, vals, kinds, t)
+            val nxt = real(freeFromSet(s, vals, kinds, t), t)
             if (nxt == t) return t
             close = if (nxt.x == t.x) close + 1 else 0
             // What keeps it out goes on: up to where these kinds can be at all, or δ further where that tells nothing (R59).
@@ -2580,6 +2699,9 @@ private class TimedEvaluator(
         }
         throw TimedError("first ${first.v} finds no position in $STEPS steps")
     }
+
+    /** [x], found after [from]: b for b − ε — "K on (x, …]" cannot be there: between that x and b are positions still refused. */
+    private fun real(x: Pos, from: Pos): Pos = if (x.isFinite && x.k < 0 && x > from) Pos(x.x) else x
 
     fun freeFrom(span: Span, env: Map<String, Pos>, vals: TimedLine, kinds: List<Pair<String, Rational>>, t: Pos): Pos =
         freeFromSet(span(span, env, vals), vals, kinds, t)
@@ -2656,7 +2778,8 @@ private class TimedEvaluator(
             val lost = HashSet<Instance>()
             for ((key, ri) in instances) {
                 val (rule, iv) = ri
-                if (placed.none { it.owner == key }) continue
+                // (one applied in turn read the line as it was then)
+                if (rule.turn != null || placed.none { it.owner == key }) continue
                 val comps = regionOf(rule.base, vals).intervals
                 if (iv === MINUS_INF_COMP) {
                     if (comps.any { it.lo < now }) lost.add(key)
@@ -2678,18 +2801,25 @@ private class TimedEvaluator(
     /**
      * The sweep, less what "if C then … else nothing" placed before another rule put on the line what makes C false: C too is
      * read on the line that meets all the rules, and that one stays where it found what is no longer there (it reads the line
-     * without what is there only because of itself).
+     * without what is there only because of itself). What was taken off may have kept another out: the sweep goes on without it.
      */
     private fun decided(): Map<Instance, Pair<TimedRule, Interval>> {
-        val instances = sweep()
-        for ((key, ri) in instances.entries.reversed()) {
-            val (rule, iv) = ri
-            if (!underCondition(rule.rhs) || placed.none { it.owner == key }) continue
-            if (execute(rule.rhs, env(iv), line(without = key), iv, rule).any { it.where.isNotEmpty() }) continue
-            placed.removeAll { it.owner == key }
-            asked.removeAll { it.label == rule.label && it.by == iv }
+        val done = HashSet<Instance>()
+        val turned = HashMap<Int, Pos>()
+        val instances = LinkedHashMap<Instance, Pair<TimedRule, Interval>>()
+        while (true) {
+            sweep(done, turned, instances)
+            var gone = false
+            for ((key, ri) in instances.entries.reversed()) {
+                val (rule, iv) = ri
+                if (rule.turn != null || !underCondition(rule.rhs) || placed.none { it.owner == key }) continue
+                if (execute(rule.rhs, env(iv), line(without = key), iv, rule).any { it.where.isNotEmpty() }) continue
+                placed.removeAll { it.owner == key }
+                asked.removeAll { it.label == rule.label && it.by == iv }
+                gone = true
+            }
+            if (!gone) return instances
         }
-        return instances
     }
 
     private fun underCondition(node: Rhs): Boolean = node is IfC || node is Bind && underCondition(node.body)
@@ -2726,10 +2856,11 @@ private class TimedEvaluator(
         !w.present && (regionOf(w.f, vals) and from(firstOf(w, env, vals)) and upTo(now)).isNotEmpty()
     }
 
-    /** The instances decided, one at a time by increasing decision time: key -> (rule, interval). */
-    private fun sweep(): Map<Instance, Pair<TimedRule, Interval>> {
-        val done = HashSet<Instance>()
-        val instances = LinkedHashMap<Instance, Pair<TimedRule, Interval>>()
+    /**
+     * The instances not [done] yet, decided one at a time by increasing decision time, into [instances]: key -> (rule, interval).
+     * A rule applied in turn ([TimedRule.turn]) is, at the next position right of where it last was ([turned]).
+     */
+    private fun sweep(done: HashSet<Instance>, turned: HashMap<Int, Pos>, instances: LinkedHashMap<Instance, Pair<TimedRule, Interval>>) {
         var ended = false
         for (step in 0 until STEPS) {
             checkTime()
@@ -2766,13 +2897,23 @@ private class TimedEvaluator(
                     if (best == null || before(cand, best.first)) best = Triple(cand, n to iv, key to due)
                 }
             }
+            for ((k, rule) in rules.turns.withIndex()) {
+                val n = rules.scheduling.size + k
+                val met = condSet(rule.turn!!, "p", mapOf("now" to now), vals)
+                val last = turned[n]
+                if (last != null && met.contains(last)) throw TimedError("(${rule.label}) is still to be applied where it was, at $last")
+                val p = real((met and from(last ?: now)).inf(), last ?: now)
+                if (p.isInfinite || p > horizon) continue
+                val cand = Triple(p, n, p)
+                if (best == null || before(cand, best.first)) best = Triple(cand, n to Interval.point(p), Instance(n, p, p) to p)
+            }
             if (best == null) {
                 ended = true
                 break
             }
             val (n, iv) = best.second
             val (key, due) = best.third
-            val rule = rules.scheduling[n]
+            val rule = if (n < rules.scheduling.size) rules.scheduling[n] else rules.turns[n - rules.scheduling.size].also { turned[n] = iv.lo }
             done.add(key)
             instances[key] = rule to iv
             val minus = iv === MINUS_INF_COMP
@@ -2794,7 +2935,6 @@ private class TimedEvaluator(
             }
         }
         if (!ended) throw TimedError("the sweep does not end")
-        return instances
     }
 
     private fun result(): TimedResult {
@@ -2900,7 +3040,7 @@ fun atOnePosition(rule: TimedRule): Boolean {
         is RSum, NoPlacement -> true
         else -> false
     }
-    return rule.mode == null && rule.windows.isEmpty() && left(rule.base) && right(rule.rhs)
+    return rule.mode == null && rule.turn == null && rule.windows.isEmpty() && left(rule.base) && right(rule.rhs)
 }
 
 /** The rules of [rules] read at one position ([atOnePosition]). */
@@ -2992,7 +3132,7 @@ fun startLine(rules: TimedRules, intervals: Map<String, IntervalSet> = emptyMap(
     val (possible, plain) = rules.start.partition { it.second.endsWith(WHERE_POSSIBLE) }
     val placed = plain.flatMap { (kind, text, _) -> items(kind, where(text)) }
     if (possible.isEmpty()) return lineOf(placed)
-    val still = TimedRules(rules.rules.filter { !it.scheduling }, rules.durations)
+    val still = TimedRules(rules.rules.filter { !it.scheduling && it.turn == null }, rules.durations)
     val line = evaluateTimed(still, lineOf(placed)).line
     return lineOf(placed + possible.flatMap { (kind, text, _) ->
         val refused = rules.rules.filter { r -> r.mode == null && r.windows.isEmpty() && placedKinds(r.rhs).any { it.first == kind && it.second.sign == 0 } }

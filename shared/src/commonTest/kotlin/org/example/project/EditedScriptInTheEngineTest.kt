@@ -74,7 +74,7 @@ class EditedScriptInTheEngineTest {
         for ((i, title) in listOf("Read", "Write", "Walk").withIndex()) {
             s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds[i], title))
         }
-        return s
+        return s.worked("Read", T0 - 58 * MIN, T0)
     }
 
     private fun TestScope.harness(initial: SchedulerState = account(), atStage: Harness.() -> Unit = {}): Harness {

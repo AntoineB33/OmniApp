@@ -164,9 +164,9 @@ class DynamicPeriodsTest {
 
     // ----- the t_p modes, as the app reads them --------------------------------------------------
 
-    /** *"The chip is excluded if in mode "rest""* (`default_scheduler_rules_english.md`, 2026-12-23). */
+    /** *Mode "resting when locked" → … no "looking 20 feet away …"* (`default_scheduler_rules_english.md`, 2026-12-25). */
     @Test
-    fun a_pose_is_entered_where_it_falls_but_in_mode_rest() {
+    fun a_pose_is_entered_where_it_falls_but_in_a_lock() {
         fun entered(mode: Int) =
             walkLine(NOW, NOW + 70 * MIN, mode = mode).first!!.breaks.filter { it.label == DynamicPeriods.LABEL_5MIN && it.startMillis >= NOW }.map { it.startMillis }
         assertEquals(listOf(NOW + HOUR), entered(DynamicPeriods.MODE_AT_SCREEN))
@@ -254,28 +254,20 @@ class DynamicPeriodsTest {
     fun the_mode_follows_whether_any_device_is_unlocked() {
         val unlocked = SchedulerDomain.anyDeviceUnlockedAt(emptyList(), null, null, NOW)
         assertTrue(unlocked, "no pause anywhere means somebody is at a screen")
-        assertEquals(DynamicPeriods.MODE_AT_SCREEN, SchedulerDomain.tpMode(unlocked))
+        assertEquals(DynamicPeriods.MODE_AT_SCREEN, SchedulerDomain.tpMode(SchedulerState.empty(), unlocked, NOW))
         val locked = SchedulerDomain.anyDeviceUnlockedAt(emptyList(), NOW - 10 * MIN, null, NOW)
         assertTrue(!locked, "an ongoing pause covers the line, so no device is unlocked")
-        assertEquals(DynamicPeriods.MODE_AWAY, SchedulerDomain.tpMode(locked))
+        assertEquals(DynamicPeriods.MODE_AWAY, SchedulerDomain.tpMode(SchedulerState.empty(), locked, NOW))
         assertTrue(SchedulerDomain.anyDeviceUnlockedAt(emptyList(), NOW - 10 * MIN, NOW - MIN, NOW))
         val banked = listOf(TaskTimeRange(NOW - HOUR, NOW - 30 * MIN))
         assertTrue(SchedulerDomain.anyDeviceUnlockedAt(banked, null, null, NOW))
     }
 
     @Test
-    fun the_line_in_a_20s_break_it_entered_at_a_screen_is_in_mode_3() {
-        // § *Mode switching*: "can't go in mode 1 during a '20s screen break'".
-        val (record, _) = walkLine(NOW, NOW + 20 * MIN + 10 * SEC)
-        assertEquals(
-            DynamicPeriods.MODE_ON_BREAK,
-            SchedulerDomain.effectiveTpMode(record, DynamicPeriods.MODE_AT_SCREEN, NOW + 20 * MIN + 10 * SEC),
-        )
-        assertEquals(
-            DynamicPeriods.MODE_AT_SCREEN,
-            SchedulerDomain.effectiveTpMode(record, DynamicPeriods.MODE_AT_SCREEN, NOW + 21 * MIN),
-            "and back in mode 1 once it has left it",
-        )
+    fun the_line_in_a_20s_break_it_entered_is_on_a_break_until_it_leaves_it() {
+        fun at(millis: Long) = BreakMachine.effectiveMode(walkLine(NOW, millis).first!!.machine!!)
+        assertEquals(DynamicPeriods.MODE_ON_BREAK, at(NOW + 20 * MIN + 10 * SEC))
+        assertEquals(DynamicPeriods.MODE_AT_SCREEN, at(NOW + 21 * MIN))
     }
 
     // ----- a break the app CONDUCTED is a dynamic period, and bars like one -----------------------
@@ -288,16 +280,15 @@ class DynamicPeriodsTest {
         val earlier =
             SchedulerReducer.reduce(SchedulerState.empty(), SchedulerIntent.RecordConductedBreak(lookAway, NOW - 10 * MIN - 20 * SEC, NOW - 10 * MIN)).panels
         val earlierRest = SchedulerDomain.restrictivePeriodsOf(earlier, PeriodKindConfig.DEFAULT)
-        assertTrue(
-            starts(place(periods = earlierRest, frozen = null), lookAway).any { it in 0 until DynamicPeriods.BAR_20S_AFTER_20S_MILLIS },
-            "the scenario must be one where a 20 s period falls due inside the next twenty minutes",
-        )
+        // (that break alone: with no history either of the longer ones is at the chip at once, and is "looking 20 feet away" too)
+        val alone = breaks.filter { it.title == lookAway }
+        assertEquals(10 * MIN, starts(place(periods = earlierRest, sides = alone, frozen = null), lookAway).minOrNull(), "twenty minutes after the one of ten minutes ago")
         val conducted =
             SchedulerReducer.reduce(SchedulerState.empty(), SchedulerIntent.RecordConductedBreak(lookAway, NOW - 20 * SEC, NOW)).panels
         assertTrue(conducted.single().conductedBreak, "the recorded break must say it was one of the three")
         val periods = SchedulerDomain.restrictivePeriodsOf(conducted, PeriodKindConfig.DEFAULT)
         assertTrue(periods.any { it.dynamic }, "…and reach the machine as a DYNAMIC period")
-        val offending = starts(place(periods = earlierRest + periods, frozen = null), lookAway).filter { it < DynamicPeriods.BAR_20S_AFTER_20S_MILLIS }
+        val offending = starts(place(periods = earlierRest + periods, sides = alone, frozen = null), lookAway).filter { it < DynamicPeriods.BAR_20S_AFTER_20S_MILLIS }
         assertTrue(offending.isEmpty(), "a 20 s period fell ${offending.firstOrNull()?.div(1000)}s after a conducted look-away")
     }
 

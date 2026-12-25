@@ -57,14 +57,9 @@ fun minimumTimeWeightOf(value: Double): Double =
     if (value.isNaN()) DEFAULT_MINIMUM_TIME_WEIGHT else value.coerceIn(MIN_MINIMUM_TIME_WEIGHT, MAX_MINIMUM_TIME_WEIGHT)
 
 /**
- * and its examples: **what a mode-1 line has crossed of ONE
- * period the user stated** — *"When the $now line$ is in mode 1 and reaches a 'no screen' period that extends to
- * [t1;t2], I want the 'no screen' period to become ]$now line$;t2] … When $now line$ >= t2, then this 'no screen'
- * period is removed."*
- *
- * The period itself is the user's statement and is never rewritten by the line: a trimmed panel would be a changed
- * rule, and time passing must never re-plan. What the line crossed at a screen is kept beside it, here, and the
- * period every reader sees is the statement less that ([SchedulerDomain.statedPanels]).
+ * **What the line of an earlier build crossed at a screen of ONE period the user stated**: that build took it off the
+ * period, and what it took stays off ([SchedulerDomain.statedPanels]). The line crosses no period any more: what the
+ * user's modes and actions ask at the chip is read beside it (`docs/invariants/screen-breaks.md`).
  *
  * [sinceMillis] is when the user last stated the period (drew it, moved it, resized it): a crossing before that is
  * about a period that was not there, so stating a period over the past — rewriting history, which the requirements
@@ -1072,9 +1067,9 @@ data class SchedulerState(
      */
     val popupsFarFromBottomRight: Boolean = true,
     /**
-     * What a mode-1 line has crossed of each period the user stated that is or carries "no screen", by panel id
-     * ([PeriodCrossing]). The line's own history on THIS device, like the screen breaks it banked: persisted locally,
-     * never synced, and outside `schedulingSignature` — the line crossing a period is not a change of the rules.
+     * What the line of a build before 2026-12-25 crossed, with somebody at a screen, of each period the user stated that is or
+     * carries "no screen", by panel id ([PeriodCrossing]): no line crosses one any more. The line's own history on THIS device:
+     * persisted locally, never synced, and outside `schedulingSignature`.
      */
     val periodCrossings: Map<String, PeriodCrossing> = emptyMap(),
     /**
@@ -1167,6 +1162,12 @@ data class SchedulerState(
      * a payload written before this field decodes to null.
      */
     val sleepingSinceMillis: Long? = null,
+    /**
+     * `docs/scheduler/default_scheduler_rules_english.md`: the user's five modes ([org.example.project.scheduler.domain.LineMode]) as they
+     * were switched on and off, each switch at its instant: what is behind the chip was lived in the modes that were on there. Empty:
+     * those on by default. Persisted and synced; each switch is undone on its own.
+     */
+    val modeSwitches: List<org.example.project.scheduler.domain.ModeSwitch> = emptyList(),
     /**
      * PRD §4 **Default sub-tree**: the template grafted under every task the user creates by typing into an
      * empty cell — a tree of titles, each either minting a fresh task id or bound to one existing task (see

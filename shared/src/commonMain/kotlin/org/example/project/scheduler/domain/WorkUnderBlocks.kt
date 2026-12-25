@@ -1,5 +1,6 @@
 package org.example.project.scheduler.domain
 
+import kotlinx.datetime.TimeZone
 import org.example.project.scheduler.model.HiddenPanel
 import org.example.project.scheduler.model.Task
 import org.example.project.scheduler.model.TaskId
@@ -9,11 +10,19 @@ import org.example.project.scheduler.state.SchedulerState
 
 /** The work done ([Task.record]) under what the user laid over it: hidden while it stands there, never lost. */
 object WorkUnderBlocks {
-    /** What of [panels] keeps work out of where it stands: the user's periods and blocks, and what their rules put there. */
+    /** [panels], [state]'s or what an edit makes of them, with the occurrences of what repeats [around] the stretches asked about ([PanelRepeats.expand]). */
+    fun standing(state: SchedulerState, panels: List<TaskPanel>, around: List<TaskTimeRange>): List<TaskPanel> =
+        if (around.isEmpty()) panels
+        else PanelRepeats.expand(state, around.minOf { it.startEpochMillis }, around.maxOf { it.endEpochMillis }, TimeZone.currentSystemDefault(), panels)
+
+    /**
+     * What of [panels], as [standing] gives them, keeps work out of where it stands: the user's periods and blocks, each occurrence of
+     * what repeats as one, and what their rules put there.
+     */
     class Over(private val state: SchedulerState, panels: List<TaskPanel>) {
         internal val stated: List<TaskPanel> =
             SchedulerDomain.afterCrossings(
-                panels.filter { it.isRestrictivePeriod && SchedulerDomain.isUserPlaced(it) && it.endEpochMillis > it.startEpochMillis },
+                panels.filter { it.isRestrictivePeriod && (SchedulerDomain.isUserPlaced(it) || PanelRepeats.isOccurrence(it)) && it.endEpochMillis > it.startEpochMillis },
                 state.periodCrossings, state.periodKindConfig,
             )
 
@@ -22,7 +31,8 @@ object WorkUnderBlocks {
 
         internal val blocks: List<TaskPanel> =
             panels.filter { p ->
-                p.taskId != null && !p.chore && !p.isRestrictivePeriod && SchedulerDomain.takesTheWidth(p) && (TimelineLevels.participates(p) || SchedulerDomain.isRuleLaid(p))
+                p.taskId != null && !p.chore && !p.isRestrictivePeriod && SchedulerDomain.takesTheWidth(p) &&
+                    (TimelineLevels.participates(p) || PanelRepeats.isOccurrence(p) || SchedulerDomain.isRuleLaid(p))
             }
 
         /** A task that needs its parents is under a removal of theirs too ([TreeConstraints.refusalsUnder]). */
@@ -36,7 +46,7 @@ object WorkUnderBlocks {
 
         /** Where the work of [task] cannot be, around [span]. */
         fun keepOut(task: Task, span: TaskTimeRange): List<TaskTimeRange> =
-            periods.filter { task.resilienceFor(it.restrictiveKind) <= 0.0 }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) } +
+            periods.filter { SchedulerDomain.periodRefuses(task, it.restrictiveKind, state.periodKindConfig) }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) } +
                 gone.filter { task.id in it.without }.map { TaskTimeRange(it.startMillis, it.endMillis) } +
                 blocks.filter { it.startEpochMillis < span.endEpochMillis && span.startEpochMillis < it.endEpochMillis && !together(it, task.id) }
                     .map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
@@ -61,7 +71,7 @@ object WorkUnderBlocks {
      * work is on the level under it ([HiddenPanel.record]) and out of the task's record, and it is back in the record,
      * as it was, wherever the period no longer stands. Over [windows], the stretches a calendar edit touched.
      *
-     * The periods are read as the line left them ([SchedulerDomain.afterCrossings]): what a mode-1 line crossed of a
+     * The periods are read as the line left them ([SchedulerDomain.afterCrossings]): what an older build's line crossed of a
      * period is not the period's any more, so work banked there is not under it.
      *
      * The banked screen breaks [banked] stand over work the same way (2026-12-04, `docs/scheduler/`): one the user
@@ -85,7 +95,7 @@ object WorkUnderBlocks {
     ): SchedulerState {
         val reach = SchedulerDomain.mergeOccupied(windows)
         fun inReach(start: Long, end: Long) = reach.any { start < it.endEpochMillis && it.startEpochMillis < end }
-        val standing = Over(state, panels)
+        val standing = Over(state, standing(state, panels, reach))
         val stated = standing.stated
         val blocks = standing.blocks
         val works = state.hiddenPanels.filter { it.record && inReach(it.panel.startEpochMillis, it.panel.endEpochMillis) }
@@ -116,7 +126,7 @@ object WorkUnderBlocks {
                 fun meets(start: Long, end: Long) = start < h.panel.endEpochMillis && h.panel.startEpochMillis < end
                 val covering =
                     standing.keepOut(task, span.single()) +
-                        breaks.filter { meets(it.startMillis, it.endMillis) }.flatMap { SchedulerDomain.breakRefusedRanges(it, task) } +
+                        breaks.filter { meets(it.startMillis, it.endMillis) }.flatMap { SchedulerDomain.breakRefusedRanges(it, task, state.periodKindConfig) } +
                         refused[task.id].orEmpty()
                 val free = SchedulerDomain.subtractRegions(span, covering)
                 if (free.isEmpty()) {
@@ -151,7 +161,7 @@ object WorkUnderBlocks {
         // a block of another task stands over.
         for (p in laid) {
             hide(p.startEpochMillis, p.endEpochMillis) {
-                if (it.resilienceFor(p.restrictiveKind) > 0.0) emptyList() else listOf(TaskTimeRange(p.startEpochMillis, p.endEpochMillis))
+                if (SchedulerDomain.periodRefuses(it, p.restrictiveKind, state.periodKindConfig)) listOf(TaskTimeRange(p.startEpochMillis, p.endEpochMillis)) else emptyList()
             }
         }
         for (g in gone) if (inReach(g.startMillis, g.endMillis)) hide(g.startMillis, g.endMillis) { if (it.id in g.without) listOf(TaskTimeRange(g.startMillis, g.endMillis)) else emptyList() }
@@ -159,7 +169,7 @@ object WorkUnderBlocks {
             hide(b.startEpochMillis, b.endEpochMillis) { if (standing.together(b, it.id)) emptyList() else listOf(TaskTimeRange(b.startEpochMillis, b.endEpochMillis)) }
         }
         // Hidden too: the work a banked break in reach stands over and refuses.
-        for (b in breaksInReach) hide(b.startMillis, b.endMillis) { SchedulerDomain.breakRefusedRanges(b, it) }
+        for (b in breaksInReach) hide(b.startMillis, b.endMillis) { SchedulerDomain.breakRefusedRanges(b, it, state.periodKindConfig) }
         for ((id, spans) in fresh) for (span in spans) hide(span.startEpochMillis, span.endEpochMillis) { if (it.id == id) listOf(span) else emptyList() }
         return if (tasks === state.tasks && hidden === state.hiddenPanels) state else working.copy(tasks = tasks, hiddenPanels = hidden)
     }

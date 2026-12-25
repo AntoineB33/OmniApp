@@ -28,7 +28,8 @@ import org.example.project.time.SystemAppClock
  *
  * The first sweep of a loop has no previous sweep: every boundary already crossed by then predates the
  * engine (or the loop's re-key at startup) and is reported [Long.MAX_VALUE]-old, so an app launch never
- * replays cues for boundaries it slept through.
+ * replays cues for boundaries it slept through. A loop told where its line starts ([startAt]) tells those from the ones
+ * crossed since: a break due right at the launch begins there, and is as fresh as any.
  */
 internal class BoundarySweep(private val realNow: () -> Long = SystemAppClock::nowMillis) {
     private var hasPreviousSweep = false
@@ -40,6 +41,13 @@ internal class BoundarySweep(private val realNow: () -> Long = SystemAppClock::n
     private var sweepSpeed = 1.0
     private var continuousSincePreviousSweep = false
     private var realGapMillis = Long.MAX_VALUE
+    private var startedAtSim = Long.MIN_VALUE
+
+    /** The line starts at [simNow]: what is before it was never crossed here, what is from there on is. */
+    fun startAt(simNow: Long, speed: Double, clockGeneration: Long) {
+        beginSweep(simNow, speed, clockGeneration)
+        startedAtSim = simNow
+    }
 
     /**
      * Start a sweep at sim instant [simNow], with the clock's current [speed] and reconfiguration
@@ -70,7 +78,9 @@ internal class BoundarySweep(private val realNow: () -> Long = SystemAppClock::n
      * exact under a continuous clock, else the (tight) real gap since the previous sweep.
      */
     fun realLatenessMillis(boundarySimMillis: Long): Long =
-        if (continuousSincePreviousSweep && sweepSpeed > 0.0) {
+        if (boundarySimMillis < startedAtSim) {
+            Long.MAX_VALUE
+        } else if (continuousSincePreviousSweep && sweepSpeed > 0.0) {
             ((sweepSimNow - boundarySimMillis).toDouble() / sweepSpeed).toLong()
         } else {
             realGapMillis

@@ -328,16 +328,16 @@ class QuotaTest {
     }
 
     @Test
-    fun a_quota_can_be_given_a_value_for_the_20s_break_which_a_task_cannot() {
-        // Anomaly 2026-10-04: the 20 s break was not among the periods a quota could be given a resilience for. It
-        // "allows no task" — a rule about tasks; a quota's progression through it is the user's to say.
+    fun a_quota_can_be_given_a_value_for_the_20s_break_of_its_own() {
+        // Anomaly 2026-10-04: the 20 s break was not among the periods a quota could be given a resilience for. Who may be in it is
+        // a rule about tasks; a quota's progression through it is the user's to say, and stands still until they do.
         val kind = PeriodKinds.BREAK_20S
         val untouched = weekly()
         assertNear(0.0, QuotaDomain.resilienceFor(untouched, kind), "untouched, the progression stands still there, as before")
         val through = weekly(resilience = mapOf(kind to 1.0, PeriodKinds.INACTIVITY to 0.5))
         assertNear(1.0, QuotaDomain.resilienceFor(through, kind), "the value the quota was given")
         assertNear(0.5, QuotaDomain.resilienceFor(through, PeriodKinds.INACTIVITY), "inactivity too")
-        assertNear(0.0, PeriodKinds.resilienceFor(through.resilience, kind), "a task still has none, whatever a map holds")
+        assertNear(1.0, PeriodKinds.resilienceFor(emptyMap(), kind), "a task may be in it, if it needs no screen (2026-12-25)")
 
         // And the progression reads it: a day of the week under a 20 s-break period no longer stops the quota.
         val covered = listOf(period(kind, T0, T0 + DAY))

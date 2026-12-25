@@ -16,7 +16,7 @@ import org.example.project.scheduler.state.SchedulerState
 import org.example.project.scheduler.ui.TaskSchedulerViewModel
 
 /**
- * **Does the calendar on a real account obey `docs/scheduler/default_scheduler_rules.md`?** — the line the app draws
+ * **Does the calendar on a real account obey `docs/scheduler/default_scheduler_rules_english.md`?** — the line the app draws
  * ahead of now ([DrawnLine]) on a COPY of a real database, judged by [EyesRulesOracle].
  *
  * Opt-in: nothing unless `omniapp.specCheckDir` names the directory holding the copy, which `./gradlew :shared:specCheck`
@@ -79,8 +79,8 @@ class DefaultRulesOnRealAccountTest {
     companion object {
         /**
          * The state and record as the app holds them once it has walked the line from where [record] left it to [now]
-         * (`SchedulerEngine.catchUpAfterNotRunning`), in mode "rest" (*"the now line almost instantly catch up by advancing
-         * rapidly in mode "rest""*): the nights ended on the way recorded, no break begun there.
+         * (`SchedulerEngine.catchUpAfterNotRunning`), no device unlocked on the way (the copy does not say; in the modes on by
+         * default no break is there): the nights ended on it recorded.
          */
         internal fun walkedTo(now: Long, state: SchedulerState, record: FrozenScreenBreaks?, tz: TimeZone = TimeZone.currentSystemDefault()): Pair<SchedulerState, FrozenScreenBreaks?> {
             if (record == null || record.untilMillis >= now) return state to record

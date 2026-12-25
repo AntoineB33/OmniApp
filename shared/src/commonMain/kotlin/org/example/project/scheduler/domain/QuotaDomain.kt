@@ -109,11 +109,12 @@ object QuotaDomain {
      * Not [PeriodKinds.resilienceFor]: that one refuses every value for the kinds that *"allow no task"* (the 20 s
      * break, `inactivity`), which is a rule about TASKS the scheduler places. A quota is not a task — whether its
      * progression goes on through a 20 s break is the user's to say (anomaly 2026-10-04: the 20 s break was not among
-     * the periods a quota could be given a value for). Untouched, those two stay at 0: the progression stands still
-     * there, exactly as before.
+     * the periods a quota could be given a value for). Untouched, the progression stands still in every break and in the
+     * hour before bed.
      */
     fun resilienceFor(quota: QuotaEntry, kind: String): Double =
-        quota.resilience[kind]?.let(PeriodKinds::clamp) ?: PeriodKinds.resilienceFor(emptyMap(), kind)
+        quota.resilience[kind]?.let(PeriodKinds::clamp)
+            ?: if (kind == PeriodKinds.BEFORE_BED || kind in PeriodKinds.BREAK_KINDS) 0.0 else PeriodKinds.resilienceFor(emptyMap(), kind)
 
     /** The product of [quota]'s resilience to every one of [kinds]: overlapping periods multiply, as a task's do. */
     fun multiplier(quota: QuotaEntry, kinds: Collection<String>): Double {

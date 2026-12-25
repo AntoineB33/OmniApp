@@ -46,7 +46,7 @@ class RulesOnEdits private constructor(
      * rules aside. Two share it where the upper one was set to, where their percentages fit, or where neither was placed last.
      */
     private val shares: Map<List<Any?>, List<WidthShares.Share>> by lazy {
-        val blocks = state.panels.filter(TimelineLevels::participates) + state.hiddenPanels.filterNot { it.record }.map { it.panel }
+        val blocks = (state.panels + state.hiddenPanels.filterNot { it.record }.map { it.panel }).filter(TimelineLevels::isSingle)
         val sharing = blocks.filter { it.taskId != null && (it.tmShare || it.tmLevel == 0 || it.presence != null) }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
         if (sharing.isEmpty()) return@lazy emptyMap()
         var fresh = 0
@@ -54,7 +54,7 @@ class RulesOnEdits private constructor(
             TimelineLevels.settle(
                 state.panels, state.hiddenPanels, TreeConstraints.tasksInPeriods(state), state.periodKindConfig, SchedulerDomain.mergeOccupied(sharing),
                 allocate = { "share/${fresh++}" },
-            ).panels.filter { TimelineLevels.participates(it) && it.taskId != null }
+            ).panels.filter { TimelineLevels.isSingle(it) && it.taskId != null }
         val at = WidthShares.of(shown)
         shown.filter { it.id in at }.groupBy(TimelineLevels::statementOf) { at.getValue(it.id) }.mapValues { (_, spans) -> spans.flatten() }
     }
@@ -90,7 +90,7 @@ class RulesOnEdits private constructor(
         val from = fromMillis - 2 * MILLIS_PER_DAY
         val until = untilMillis + MILLIS_PER_DAY
         val panels =
-            PanelRepeats.expand(SchedulerDomain.statedPanels(state), from, until, timeZone).mapNotNull { p ->
+            PanelRepeats.expand(state, from, until, timeZone, SchedulerDomain.statedPanels(state)).mapNotNull { p ->
                 when {
                     p.endEpochMillis <= from || p.startEpochMillis >= until || SchedulerDomain.isRuleLaid(p) || p.screenBreak -> null
                     !SchedulerDomain.isPlanRun(p) || p.endEpochMillis <= nowMillis -> p
@@ -102,9 +102,12 @@ class RulesOnEdits private constructor(
         return panels
     }
 
-    /** What is on [fromMillis, untilMillis] besides the user's blocks: the nights, what repeats, the breaks taken and the work done, but [without]'s. */
+    /**
+     * What is on [fromMillis, untilMillis] besides the user's blocks that stand once: the nights, what repeats, the breaks taken and
+     * the work done, but [without]'s.
+     */
     private fun others(fromMillis: Long, untilMillis: Long, without: TaskId?): List<UserRules.Item> {
-        val beside = standing(fromMillis, untilMillis).filterNot(TimelineLevels::participates)
+        val beside = standing(fromMillis, untilMillis).filterNot(TimelineLevels::isSingle)
         return SchedulerDomain.userRulesItems(
             state, beside, SchedulerDomain.periodsStanding(state, beside, fromMillis, untilMillis, nowMillis, timeZone, frozen), fromMillis, untilMillis, frozen,
             livedUntilMillis = minOf(untilMillis, nowMillis), works = { it != without },
@@ -120,7 +123,7 @@ class RulesOnEdits private constructor(
             val out = HashMap<TaskId, List<TaskTimeRange>>()
             val works = UserRules.tasksRead(state).associateWith(::workOf).filterValues { it.isNotEmpty() }
             if (works.isEmpty()) return@read out
-            val blocks = state.panels.filter(TimelineLevels::participates)
+            val blocks = state.panels.filter(TimelineLevels::isSingle)
             for (span in SchedulerDomain.mergeOccupied(spans.map { TaskTimeRange(it.startEpochMillis - reachMillis, it.endEpochMillis + reachMillis) })) {
                 val near = works.mapValues { (_, work) -> work.filter { meet(it, span) } }.filterValues { it.isNotEmpty() }
                 if (near.isEmpty()) continue
@@ -167,7 +170,7 @@ class RulesOnEdits private constructor(
                 fun lay(who: Collection<TaskId>, start: Long, end: Long, presence: Double?) {
                     val inPeriods = TreeConstraints.tasksInPeriods(state)
                     val there = periods.filter { it.startMillis < end && start < it.endMillis }
-                    val task = who.firstOrNull { id -> there.none { SchedulerDomain.periodRefuses(inPeriods, id, it.kind) } } ?: who.firstOrNull() ?: return
+                    val task = who.firstOrNull { id -> there.none { SchedulerDomain.periodRefuses(inPeriods, id, it.kind, state.periodKindConfig) } } ?: who.firstOrNull() ?: return
                     out += SchedulerDomain.ruleLaidRun(task, state.tasks[task]?.title.orEmpty(), start, end, presence)
                 }
                 for (p in asked.periods) p.only?.let { lay(it.tasks, p.startMillis, p.endMillis, null) }
@@ -208,21 +211,21 @@ class RulesOnEdits private constructor(
         /** Where the line is not the same on [before] and [after]: what stands there and the work done, the generated script's runs and periods aside. */
         fun changedBetween(before: SchedulerState, after: SchedulerState, nowMillis: Long, timeZone: TimeZone = TimeZone.currentSystemDefault()): List<TaskTimeRange> {
             val out = ArrayList<TaskTimeRange>()
-            if (before.panels !== after.panels) {
+            if (before.panels !== after.panels || before.hiddenPanels !== after.hiddenPanels) {
                 fun stands(p: TaskPanel) =
                     !p.chore && !p.screenBreak && !SchedulerDomain.isPlanRun(p) && !SchedulerDomain.isRuleLaid(p) && p.endEpochMillis > p.startEpochMillis
                 fun said(p: TaskPanel) =
-                    listOf(p.startEpochMillis, p.endEpochMillis, p.taskId, p.restrictiveKind, p.presence, p.layoutWeight, p.tmShare, SchedulerDomain.isPinnedByUser(p), p.repeat)
-                val was = before.panels.filter(::stands).associateBy { it.id }
-                val now = after.panels.filter(::stands).associateBy { it.id }
+                    listOf(p.startEpochMillis, p.endEpochMillis, p.taskId, p.restrictiveKind, p.presence, p.layoutWeight, p.tmShare, SchedulerDomain.isPinnedByUser(p))
+                // (an occurrence of what repeats, as far behind the chip as [PATTERN_READ_MILLIS], is one more of them)
+                fun standing(state: SchedulerState) =
+                    PanelRepeats.expand(state, nowMillis - PATTERN_READ_MILLIS, nowMillis, timeZone).filter(::stands).associateBy { it.id }
+                val was = standing(before)
+                val now = standing(after)
                 for (id in was.keys + now.keys) {
                     val a = was[id]
                     val b = now[id]
                     if (a != null && b != null && (a === b || said(a) == said(b))) continue
-                    for (p in listOfNotNull(a, b)) {
-                        if (p.repeat == null) out += TaskTimeRange(p.startEpochMillis, p.endEpochMillis)
-                        else PanelRepeats.occurrences(p, nowMillis - PATTERN_READ_MILLIS, nowMillis, timeZone).mapTo(out) { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
-                    }
+                    for (p in listOfNotNull(a, b)) out += TaskTimeRange(p.startEpochMillis, p.endEpochMillis)
                 }
             }
             if (before.tasks !== after.tasks) {

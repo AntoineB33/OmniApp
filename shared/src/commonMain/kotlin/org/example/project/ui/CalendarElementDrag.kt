@@ -41,7 +41,7 @@ import org.example.project.scheduler.model.TaskTimeRange
  *
  * **While held, the calendar is drawn the way a release would leave it** — `App` reads [targets] and draws the state
  * the release's own moves make of the stored one, nothing saved: the blocks stand where the pointer has them (cut
- * where a mode-1 line leaves them, [atLine]), what comes with them stands there too, and what they make disappear
+ * where the line leaves them, [atLine]), what comes with them stands there too, and what they make disappear
  * disappears — and is back as soon as they move on, because every step starts again from the stored state.
  *
  * *"Period A and period B follow the mouse such that the mouse is always 30 minutes after the start of period A, and
@@ -257,7 +257,7 @@ class CalendarElementDrag {
     }
 
     /**
-     * Where each held block is put: moved by [deltaMillis], and — a period — over what a mode-1 line leaves of it
+     * Where each held block is put: moved by [deltaMillis], and — a period — over what the line leaves of it
      * there. A period the line leaves nothing of is not in the list: it stays where it was.
      */
     fun targets(): List<Pair<PlacedRecord, TaskTimeRange>> {

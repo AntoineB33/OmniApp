@@ -512,7 +512,7 @@ sealed interface SchedulerIntent {
     data class AddPeriodKind(val kind: String) : SchedulerIntent
 
     /**
-     * Remove a user-defined kind, with every task's override for it and every panel laid with it. The two
+     * Remove a user-defined kind, with every task's override for it and every panel laid with it. The
      * built-in kinds cannot be removed. Raised by the **period edit window's** delete button — the one place
      * a period is deleted, since that window is the one place a period is an object in its own right.
      */
@@ -1249,6 +1249,15 @@ sealed interface SchedulerIntent {
     ) : SchedulerIntent
 
     /**
+     * `docs/scheduler/default_scheduler_rules_english.md`: one of the user's modes switched on or off, from now on. An edit of the
+     * user's like any other: *"Edits from the user (including mode switches) win over what is on the line."* Persisted; one History Unit.
+     */
+    data class SetLineMode(
+        val mode: org.example.project.scheduler.domain.LineMode,
+        val on: Boolean,
+    ) : SchedulerIntent
+
+    /**
      * PRD §7 **"Switch task"** — the lateral-menu button and its system-wide `Ctrl+Shift+Alt+Z` chord: the
      * task the now-line sits on at [nowMillis] is refused there, so the plan starts a *different* one from
      * [nowMillis] on.
@@ -1511,13 +1520,14 @@ sealed interface SchedulerIntent {
     ) : SchedulerIntent
 
     /**
-     * `docs/scheduler/`: where no device of the account was unlocked there is no "exhausting the eyes", and a task that
-     * needs a screen is only where there is. The work recorded over [ranges] for such a task goes: the line walked its
-     * plan there before the lock was known (the engine dispatches this with what it derived). Not undoable, like the
-     * record bank; it asks for a new plan where it removed something.
+     * `docs/scheduler/`: what the modes and the locks left behind the chip, learnt after the line went there (another device's
+     * locks, its switches). A task that needs a screen is only where there is "exhausting the eyes": the work recorded for one over
+     * [withoutEyes] goes, and any over [withoutTask]. Not undoable, like the record bank; it asks for a new plan where it removed
+     * something.
      */
-    data class RemoveWorkWhereNoDeviceUnlocked(
-        val ranges: List<org.example.project.scheduler.model.TaskTimeRange>,
+    data class RemoveWorkTheModesRefused(
+        val withoutEyes: List<org.example.project.scheduler.model.TaskTimeRange>,
+        val withoutTask: List<org.example.project.scheduler.model.TaskTimeRange> = emptyList(),
     ) : SchedulerIntent
 
     /**

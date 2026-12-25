@@ -65,6 +65,11 @@ class ScoreModel(
      * integrated over it ([integrateWindows]).
      */
     val evolution: Evolution? = null,
+    /**
+     * Who is where nobody is scheduled ([InTheBreaks]): a stretch off the schedulable clock, which every window over it counts all the
+     * same. Each task's error jumps there by what it has of the stretch less its share of it.
+     */
+    given: List<PlanBlock> = emptyList(),
 ) {
     /**
      * The priorities along the wall timeline: [at] is right-continuous and changes only at [edges] (a moving stretch is
@@ -266,6 +271,8 @@ class ScoreModel(
     private val compA: Array<DoubleArray>
     private val compB: Array<DoubleArray>
     private val pieceHasComp: BooleanArray
+    /** What each task's error jumps by where a piece begins ([given]); null where nobody is given anything. */
+    private val pieceJump: Array<DoubleArray?>?
 
     /** Total schedulable time the model describes. */
     val uEnd: Double
@@ -393,17 +400,32 @@ class ScoreModel(
         val pFixed = ArrayList<Int>()
         val pQ = ArrayList<Long>()
         val pPriority = ArrayList<DoubleArray>()
+        val sortedGiven = given.filter { it.endMillis > it.startMillis && indexOf.containsKey(it.taskId) }.sortedBy { it.startMillis }
+        val pJump = if (sortedGiven.isEmpty()) null else ArrayList<DoubleArray?>()
+        var jump: DoubleArray? = null
+        var gi = 0
         var u = 0.0
         for (s in 0 until segCount) {
             wallU0[s] = u
-            if (!wallSchedulable[s]) continue
+            if (!wallSchedulable[s]) {
+                while (gi < sortedGiven.size && sortedGiven[gi].endMillis <= wallStart[s]) gi++
+                for (k in gi until sortedGiven.size) {
+                    val g = sortedGiven[k]
+                    if (g.startMillis >= wallEnd[s]) break
+                    val had = (minOf(g.endMillis, wallEnd[s]) - maxOf(g.startMillis, wallStart[s])).toDouble()
+                    if (had > 0.0) jump = (jump ?: DoubleArray(n)).also { addGiven(it, indexOf.getValue(g.taskId!!), had, segPriority[s]) }
+                }
+                continue
+            }
             val len = (wallEnd[s] - wallStart[s]).toDouble()
             val last = pMult.size - 1
-            if (last >= 0 && pFixed[last] == segFixed[s] && pMult[last].contentEquals(segMult[s]) && pQ[last] == segQ[s] &&
+            if (last >= 0 && jump == null && pFixed[last] == segFixed[s] && pMult[last].contentEquals(segMult[s]) && pQ[last] == segQ[s] &&
                 pPriority[last] === segPriority[s]
             ) {
                 pLen[last] = pLen[last] + len
             } else {
+                pJump?.add(jump)
+                jump = null
                 pStart += u
                 pLen += len
                 pMult += segMult[s]
@@ -414,6 +436,7 @@ class ScoreModel(
             u += len
         }
         uEnd = u
+        pieceJump = pJump?.toTypedArray()
         pieceCount = pStart.size
         pieceUStart = pStart.toDoubleArray()
         pieceULen = pLen.toDoubleArray()
@@ -495,6 +518,12 @@ class ScoreModel(
             }
         }
         return need
+    }
+
+    /** Adds to [jump] what [had] given to [owner] moves each error by: the tasks its set serves have it too, at their rate. */
+    private fun addGiven(jump: DoubleArray, owner: Int, had: Double, priority: DoubleArray) {
+        val total = priority.sum()
+        for (i in 0 until n) jump[i] += had * ((if (i == owner) 1.0 else creditRate(owner, i)) - (if (total > 0.0) priority[i] / total else 1.0 / n))
     }
 
     private fun localShares(mult: DoubleArray, fixed: Int, priority: DoubleArray = this.priority): DoubleArray {
@@ -964,10 +993,14 @@ class ScoreModel(
         DoubleArray(pieceCount) { p -> if (pieceHasComp[p]) minOf(pieceULen[p], COMPENSATION_LENGTH_MILLIS / COMP_STEPS_PER_LENGTH).coerceAtLeast(1.0) else Double.POSITIVE_INFINITY }
     private val cellTotal = arrayOfNulls<DoubleArray>(pieceCount)
 
-    /** `∫ q_i` from the model's start to each piece's start — what the base policy's quick lag estimate reads. */
+    /** `∫ q_i` from the model's start to each piece's start, less what [given] gave there — what the base policy's quick lag estimate reads. */
     private val shareIntegral: Array<DoubleArray> = Array(pieceCount + 1) { DoubleArray(n) }.also { acc ->
-        for (p in 0 until pieceCount) for (i in 0 until n) acc[p + 1][i] = acc[p][i] + pieceShare[p][i] * pieceULen[p]
+        for (i in 0 until n) acc[0][i] = -jumpAt(i, 0)
+        for (p in 0 until pieceCount) for (i in 0 until n) acc[p + 1][i] = acc[p][i] + pieceShare[p][i] * pieceULen[p] - jumpAt(i, p + 1)
     }
+
+    /** What task [i]'s error jumps by where piece [p] begins ([given]). */
+    private fun jumpAt(i: Int, p: Int): Double = pieceJump?.getOrNull(p)?.get(i) ?: 0.0
 
     private fun compOf(i: Int, p: Int, v: Double): Double {
         val t = compLength[i]
@@ -1058,7 +1091,7 @@ class ScoreModel(
 
     /** Task [i]'s lag at [u] without integrating it — a quick estimate for the base policy (forgetting ignored). */
     fun estimateLag(cursor: ScoreCursor, i: Int, u: Double): Double =
-        cursor.lag[i] - (shareIntegralAt(i, u) - shareIntegralAt(i, cursor.lagU[i]))
+        cursor.lag[i] - (shareIntegralAt(i, u) - shareIntegralAt(i, cursor.lagU[i], jumped = false))
 
     /** Whether a goal of the user's names any task: the base policies read [goalTierOfTask] only then. */
     val hasGoals: Boolean get() = goalSlots > 0
@@ -1079,10 +1112,12 @@ class ScoreModel(
         return if (goalMaximize[i]) g - (u - cursor.lagU[slot]).coerceAtLeast(0.0) else g
     }
 
-    private fun shareIntegralAt(i: Int, u: Double): Double {
+    /** [jumped]: where a piece begins, with what [given] gave there — an error integrated up to there ([advance]) is without it. */
+    private fun shareIntegralAt(i: Int, u: Double, jumped: Boolean = true): Double {
         val p = pieceAt(u)
         if (p < 0) return 0.0
-        return shareIntegral[p][i] + pieceShare[p][i] * (u - pieceUStart[p])
+        val at = shareIntegral[p][i] + pieceShare[p][i] * (u - pieceUStart[p])
+        return if (jumped || u > pieceUStart[p] + EPS) at else at + jumpAt(i, p)
     }
 
     /**
@@ -1114,6 +1149,8 @@ class ScoreModel(
                 p++
                 continue
             }
+            // (once: what an error is integrated from is past a piece's start from then on)
+            if (pieceJump != null && u <= pStart + EPS) cursor.lag[i] += jumpAt(i, p)
             if (!pieceHasComp[p]) {
                 step(pieceShare[p][i], u, stop - u)
                 u = stop

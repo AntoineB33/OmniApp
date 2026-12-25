@@ -59,7 +59,7 @@ object InstantWarmUp {
             // A week from the line, drawn with nothing before it, then repaired: the two paths a window takes.
             val at = now + k * 60_000L
             val drawn = SchedulerDomain.instantDisplayPlan(state, at, at, at, at + 7 * day, tz, previous = previous)
-            previous = drawn.filter { SchedulerDomain.isPlanRun(it) }.map { RulePlacement(it.taskId!!, it.startEpochMillis, it.endEpochMillis, it.alternativeTaskId, it.alternativeSpans) }
+            previous = SchedulerDomain.placementsOf(drawn)
             if (k % 2 == 1) previous = emptyList()
             // …and the reducer's own instant act: the next ten seconds, the plan in force kept where it is legal — what a launch
             // publishes first, before the walk (`SchedulerEngine.catchUpBehindTheDisplay`). Its classes were ~40 % of that

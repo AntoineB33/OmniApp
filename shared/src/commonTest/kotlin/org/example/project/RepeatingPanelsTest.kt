@@ -56,8 +56,9 @@ class RepeatingPanelsTest {
             assertEquals("panel/7", PanelRepeats.baseIdOf(o.id))
         }
         // Asking again over a list that already holds some never doubles them.
-        val once = PanelRepeats.expand(listOf(base), start, start + 30 * DAY, paris)
-        assertEquals(once, PanelRepeats.expand(once, start, start + 30 * DAY, paris))
+        val holding = org.example.project.scheduler.state.SchedulerState.empty().copy(panels = listOf(base))
+        val once = PanelRepeats.expand(holding, start, start + 30 * DAY, paris)
+        assertEquals(once, PanelRepeats.expand(holding.copy(panels = once), start, start + 30 * DAY, paris))
     }
 
     @Test
@@ -220,20 +221,22 @@ class RepeatingPanelsTest {
             ).panels.single { it.id == "panel/0" }
         assertNull(once.repeat)
         // Deleting an occurrence is a removal exception: that one is gone, the pattern and every other one stay
-        // (user rule 2026-10-10). Deleting the panel that carries the pattern deletes the pattern.
+        // (user rule 2026-10-10), the first as any other. `calendar_requirements.md`: under the hood nothing is removed, a period
+        // "x -> no B" stands over it — so it is back if that goes, and the pattern itself is not touched.
+        val tz = TimeZone.currentSystemDefault()
+        fun gone(state: SchedulerState): Set<Long> {
+            val base = assertNotNull(PanelRepeats.patternOf(state, "panel/0"))
+            assertEquals(PanelRepeat(1), base.repeat)
+            assertEquals(NOW, base.startEpochMillis)
+            return (0L..6L).filterTo(HashSet()) { k -> PanelRepeats.piecesOf(state, assertNotNull(PanelRepeats.occurrence(base, k, tz)), tz).isEmpty() }
+        }
         val removed = SchedulerReducer.reduce(s, SchedulerIntent.RemoveTaskPanel(third.id))
-        val kept = removed.panels.single { it.id == "panel/0" }
-        assertEquals(PanelRepeat(1, skipped = setOf(3L)), kept.repeat)
-        assertEquals(NOW, kept.startEpochMillis)
-        assertNull(PanelRepeats.occurrence(kept, 3, TimeZone.currentSystemDefault()))
-        assertNotNull(PanelRepeats.occurrence(kept, 2, TimeZone.currentSystemDefault()))
-        assertNotNull(PanelRepeats.occurrence(kept, 4, TimeZone.currentSystemDefault()))
-        assertEquals(
-            setOf(3L, 5L),
-            SchedulerReducer.reduce(removed, SchedulerIntent.RemoveTaskPanels(listOf("repeat/panel/0/5"))).panels.single { it.id == "panel/0" }.repeat?.skipped,
-        )
-        // (each removal leaves its "x -> no B" over the span removed, `calendar_requirements.md`)
-        assertTrue(SchedulerReducer.reduce(removed, SchedulerIntent.RemoveTaskPanel("panel/0")).panels.all { PeriodKinds.refusedPeriodOf(it.restrictiveKind) != null })
+        assertEquals(setOf(3L), gone(removed))
+        val x = removed.panels.single { PeriodKinds.refusedPeriodOf(it.restrictiveKind) == PeriodKinds.NO_SCREEN }
+        assertEquals(third.startEpochMillis to third.endEpochMillis, x.startEpochMillis to x.endEpochMillis)
+        assertEquals(setOf(3L, 5L), gone(SchedulerReducer.reduce(removed, SchedulerIntent.RemoveTaskPanels(listOf("repeat/panel/0/5")))))
+        assertEquals(setOf(0L, 3L), gone(SchedulerReducer.reduce(removed, SchedulerIntent.RemoveTaskPanel("panel/0"))))
+        assertEquals(emptySet(), gone(SchedulerReducer.reduce(removed, SchedulerIntent.RemoveTaskPanel(x.id))))
         // A period laid with a pattern carries it.
         val laid = SchedulerReducer.reduce(twoTasks(), SchedulerIntent.AddRestrictivePeriod(PeriodKinds.NO_SCREEN, NOW, NOW + HOUR, 7))
         assertEquals(PanelRepeat(7), laid.panels.single { it.isRestrictivePeriod }.repeat)

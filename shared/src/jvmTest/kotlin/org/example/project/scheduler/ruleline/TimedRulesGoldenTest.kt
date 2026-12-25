@@ -27,6 +27,9 @@ import kotlin.test.assertTrue
  * Nine cases were removed on 2026-12-23, their answers wrong by the user's rules: a break due behind the chip was asked for at
  * the chip in the middle of the rest it was waiting for ("t = max(i + d, now)", as long as it is not met), and one was kept
  * whose own condition ("if "15min break" at u then nothing") the whole line no longer met. `FormalDefaultRulesTest` holds both.
+ *
+ * Two more on 2026-12-25: `first x ≥ l(E, x)` looked from the first position E holds, where E leaves its left edge out; "l(E, x)
+ * is the left edge", which can be that x (`FormalRulesTest.the_left_edge_is_that_position`). They were ε off.
  */
 class TimedRulesGoldenTest {
 

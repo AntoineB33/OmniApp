@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.example.project.scheduler.domain.BreakMachine
+import org.example.project.scheduler.domain.EyeBreaks
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.model.ScreenBreak
 
@@ -23,7 +24,7 @@ class ScreenBreakWindowTest {
     @Test
     fun a_week_ahead_holds_at_most_what_the_bars_allow() {
         val specs = SchedulerDomain.dynamicPeriodSpecs(listOf(lookAway, pose5))
-        val placed = BreakMachine.predict(anchoredMachine(0L, specs), WEEK, emptyList(), specs)
+        val placed = BreakMachine.predict(anchoredMachine(0L, specs), WEEK, EyeBreaks.Around(), specs)
         assertTrue(placed.isNotEmpty())
         // No 20 s break within 20 minutes of another break, and no 5 min one within an hour of a 5-minute stretch: at
         // most three look-aways and one pose an hour.
@@ -35,7 +36,7 @@ class ScreenBreakWindowTest {
         // With nothing but the bars in play the machine settles into one rhythm: a week a hundred weeks out holds the
         // same number of breaks as the next one.
         val specs = SchedulerDomain.dynamicPeriodSpecs(listOf(lookAway, pose5))
-        val far = BreakMachine.predict(anchoredMachine(0L, specs), 101 * WEEK, emptyList(), specs)
+        val far = BreakMachine.predict(anchoredMachine(0L, specs), 101 * WEEK, EyeBreaks.Around(), specs)
         fun inWeek(k: Int) = far.count { it.startMillis >= k * WEEK && it.startMillis < (k + 1) * WEEK }
         // A week's edges cut the rhythm at different phases, so one break either side is the same pattern.
         assertTrue(kotlin.math.abs(inWeek(1) - inWeek(100)) <= 1, "week 1: ${inWeek(1)}, week 100: ${inWeek(100)}")

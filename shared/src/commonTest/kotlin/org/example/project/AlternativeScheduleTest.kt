@@ -1,5 +1,7 @@
 package org.example.project
 
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -32,6 +34,13 @@ class AlternativeScheduleTest {
     private val MIN = 60_000L
     private val T0 = 1_700_000_000_000L
 
+    /** The three breaks were just taken: none is at the line, which stands on a task. */
+    @BeforeTest
+    fun rested() { SchedulerReducer.frozenScreenBreaks = { anchoredRecord(T0) } }
+
+    @AfterTest
+    fun releaseTheRecord() { SchedulerReducer.frozenScreenBreaks = { null } }
+
     /**
      * Three equal-priority siblings, so "who instead?" is a real choice and not the only other task.
      *
@@ -53,7 +62,7 @@ class AlternativeScheduleTest {
     }
 
     private fun filled(state: SchedulerState, hours: Long = 12): List<TaskPanel> =
-        SchedulerDomain.fillSchedule(state, T0, horizonMillis = T0 + hours * 60 * MIN)
+        SchedulerDomain.fillSchedule(state, T0, horizonMillis = T0 + hours * 60 * MIN, frozenBreaks = anchoredRecord(T0))
 
     private fun rules(panels: List<TaskPanel>) =
         panels.filter { it.auto && it.taskId != null }.sortedBy { it.startEpochMillis }

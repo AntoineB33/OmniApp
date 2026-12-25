@@ -194,8 +194,9 @@ server holds them after the last reconcile).
   is ONE element, however each device's edits cut it in pieces: where it stands is the later of the two placings
   (`statedAtMillis`), its percentage the later of the two said (`saidAtMillis`), and a device that only cut it said nothing
   of it. A block one device took back and the other put elsewhere, unaware, stands where it was put; anything else said of
-  it meanwhile is said of nothing. How the blocks stand together is read again (`TimelineLevels.settle`, with the user's
-  rules). The work each device did is added up, and hidden where the other put a block over it; of two works that cannot be
+  it meanwhile is said of nothing. An occurrence of a repeating block (or a night) both devices took out of its pattern is one
+  block too. How the blocks stand together is read again (`TimelineLevels.settle`, with the user's rules, for at most 5 s:
+  past that they stand as without them, until the next edit there). The work each device did is added up, and hidden where the other put a block over it; of two works that cannot be
   together, each done on a device unaware of the other's, the account's stands.
 - **Then the joined history decides which edits still stand** (`EditsStillMade.readAgain`, from `MergePeerHistory`). The rows
   a device sends say what it believed: where both took back edits of one block, unaware, neither's rows hold the answer,
@@ -211,7 +212,8 @@ server holds them after the last reconcile).
   older than six days), a row the device knew on the server, missing and covered by it, is read as still there: kept,
   and not sent back. The server no longer holds the whole account: a device that never held a forgotten row cannot get
   it. Known edge: an old row really deleted elsewhere while this device was away six days stays here.
-- **The merge is applied locally AND pushed** — as the rows it changed.
+- **The merge is applied locally AND pushed** — as the rows it changed. An edit made here while it was being computed is not
+  lost: the merge is made again with it, never applied over it (`SchedulerSyncEngine.reconcile`).
 - **History is not merged, it is shared**: every unit is its device's, and a pulled unit is added beside the local
   ones (`MergePeerHistory`), listed by the instant its device's own clock gave it. Which of two edits of the calendar is the
   newer is said by their dates, on the server's clock.

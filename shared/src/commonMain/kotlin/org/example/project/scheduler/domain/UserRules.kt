@@ -108,12 +108,10 @@ object UserRules {
     /**
      * [text] in the names of the app's line. `docs/scheduler/`'s **"exhausting the eyes"** is there wherever its period is
      * not ([PeriodKinds.NO_SCREEN], the app's name for `no "exhausting the eyes"`): `task A >0% → "exhausting the eyes"` is
-     * `"A" → no "no screen"`. Its mode **"rest"** is the app's 2 ([DynamicPeriods.MODE_AWAY]).
+     * `"A" → no "no screen"`.
      */
     private fun spelled(text: String): String {
         val plain = straightQuotes(text)
-            .replace(Regex("\\bmode\\s+\"rest\"|\\bmode\\s+rest\\b"), "mode ${DynamicPeriods.MODE_AWAY}")
-            .replace(Regex("\\bmode\\s+\"(\\w+)\""), "mode $1")
         if (EYES !in plain) return plain
         return plain
             .replace(Regex("\\bno\\s+\"$EYES\"|\"$EYES\"\\s*0\\s*%"), "\"${PeriodKinds.NO_SCREEN}\"")
@@ -122,29 +120,76 @@ object UserRules {
 
     private const val EYES = "exhausting the eyes"
 
-    /** The modes of the chip: what the devices report. (Being in a break is none: a rule names the break.) */
-    private val MODES = listOf(DynamicPeriods.MODE_AT_SCREEN, DynamicPeriods.MODE_AWAY)
+    /** The modes the devices report, as a rule names them: one of the account is unlocked, or none is. */
+    private const val UNLOCKED = "1"
+    private const val LOCKED = "rest"
+    private val DEVICES = listOf(UNLOCKED, LOCKED)
+
+    /** What `default_scheduler_rules_english.md` puts where a device of the account is unlocked. */
+    private val DEVICE_ELEMENTS = listOf("computer", "phone")
+
+    /** What a rule may call a mode: those, and the user's own ([LineMode]). (Being in a break is none: a rule names the break.) */
+    private val MODE_NAMES: Map<String, String> =
+        LineMode.entries.associate { it.title to it.title } +
+            mapOf("unlocked so not resting" to LineMode.NotRestingWhenUnlocked.title, UNLOCKED to UNLOCKED, LOCKED to LOCKED, "${DynamicPeriods.MODE_AWAY}" to LOCKED)
+
+    /** The modes [rules] name. */
+    private fun modesNamed(rules: TimedRules): List<String> = rules.modeRules.mapNotNull { it.mode }.map { MODE_NAMES[it] ?: it }.distinct()
+
+    /** Of the modes [rules] name, those at a chip in [mode] with the user's [on], the one switched on last at the end. */
+    private fun modesAt(rules: TimedRules, mode: Int, on: List<LineMode>): List<String> =
+        (listOf(if (ChipMode.locked(mode)) LOCKED else UNLOCKED) + on.map { it.title }).filter(modesNamed(rules)::contains)
+
+    private fun modeText(mode: String): String = if (mode == UNLOCKED) mode else showKind(mode)
 
     /** Where the chip is in the mode at hand, as an element (no name of a rule's can be written so). */
     private const val IN_MODE = "\n"
 
     /**
-     * [rules] with the mode rules of [mode] as rules about every position where the chip is in it ([IN_MODE]). *"A 'mode rule'
+     * [rules] with the mode rules of [modes] as rules about every position where the chip is in them ([IN_MODE]). *"A 'mode rule'
      * is the same as an element rule, but can add or remove elements only at the position of the chip"*: a plan is what the
      * chip finds where it comes, so it is made as if the mode lasted, and again when it changes (*"if 1 mode transition
      * happened, then run the generator again"*) — each position is as the mode the chip was in there says.
      */
-    private fun inMode(rules: TimedRules, mode: Int): TimedRules {
+    private fun inModes(rules: TimedRules, modes: List<String>, without: Set<TimedRule> = emptySet()): TimedRules {
         if (rules.modeRules.isEmpty()) return rules
-        val now = (if (mode == DynamicPeriods.MODE_AWAY) mode else DynamicPeriods.MODE_AT_SCREEN).toString()
         val read = rules.rules.mapNotNull { r ->
-            when (r.mode) {
-                null -> r
-                now -> r.copy(base = And(listOf(Atom(IN_MODE), r.base)), mode = null)
+            val mode = r.mode
+            when {
+                mode == null -> r
+                MODE_NAMES[mode] in modes && r !in without -> r.copy(base = And(listOf(Atom(IN_MODE), r.base)), mode = null)
                 else -> null
             }
         }
         return TimedRules(read, rules.durations, rules.restricted, rules.goals, rules.start, rules.given, rules.percent, rules.kept)
+    }
+
+    /** Why no line satisfies [rules] with the chip in the modes they were read in ([inModes]); null: one does. */
+    private fun refusedIn(state: SchedulerState, rules: TimedRules, names: Set<String>): String? =
+        refusal(withTreeRules(rules, NamedTasks(state, rules, names)), listOf(TimedItem(IN_MODE, Pos.ZERO, Pos.INF, PERCENT_100)))
+
+    private class Together(val formal: String, val modes: List<String>, val tasks: Any, val cells: Any, val rules: TimedRules)
+
+    private var together: Together? = null
+
+    /**
+     * The rules [formal] at a chip in [modes], the one switched on last at the end. Where what two of the user's modes ask cannot
+     * both be, the one switched on last is, and of the others what it leaves possible ([LineModes.atChip]).
+     */
+    private fun rulesIn(state: SchedulerState, formal: String, modes: List<String>): TimedRules {
+        val written = parse(formal)
+        val own = modes - DEVICES
+        if (own.size < 2) return inModes(written, modes)
+        together?.takeIf { it.formal == formal && it.modes == modes && it.tasks === state.tasks && it.cells === state.cells }?.let { return it.rules }
+        val names = namesIn(formal)
+        val without = LinkedHashSet<TimedRule>()
+        if (refusedIn(state, inModes(written, modes), names) != null) {
+            without += written.modeRules.filter { MODE_NAMES[it.mode] in own }
+            for (mode in own.asReversed()) for (r in written.modeRules) {
+                if (MODE_NAMES[r.mode] == mode && refusedIn(state, inModes(written, modes, without - r), names) == null) without -= r
+            }
+        }
+        return inModes(written, modes, without).also { together = Together(formal, modes, state.tasks, state.cells, it) }
     }
 
     /** Whether a rule reads the mode at the chip. */
@@ -159,8 +204,15 @@ object UserRules {
 
     private var parsed: Pair<String, TimedRules>? = null
 
+    /** What only `docs/scheduler/default_scheduler_rules.md` says, and defines at its head: no word of the syntax the user writes in. */
+    private val DEFAULT_RULES_WORDS = Regex("""\b(allowed|ignoring|in\s+turn)\b""")
+
     private fun parse(formal: String): TimedRules =
-        parsed?.takeIf { it.first == formal }?.second ?: parseFormal(formal).also { parsed = formal to it }
+        parsed?.takeIf { it.first == formal }?.second ?: run {
+            val said = formal.lines().joinToString("\n") { it.substringBefore("//").replace(QUOTED, "\"\"") }
+            DEFAULT_RULES_WORDS.find(said)?.let { throw TimedError("${showKind(it.value)} is no word of the rules you write") }
+            parseFormal(formal).also { parsed = formal to it }
+        }
 
     private val PERCENT_100: Rational = Rational.of(100)
 
@@ -204,14 +256,21 @@ object UserRules {
             } catch (e: IllegalArgumentException) {
                 return "These rules are refused: ${e.message}"
             }
-        val modes = rules?.modeRules.orEmpty().mapNotNull { it.mode }.filter { m -> MODES.none { it.toString() == m } }.distinct()
+        val modes = rules?.modeRules.orEmpty().mapNotNull { it.mode }.filter { it !in MODE_NAMES }.distinct()
         if (modes.isNotEmpty()) {
-            return "These rules are refused: there is no mode ${modes.joinToString(", ")}. The modes are ${DynamicPeriods.MODE_AT_SCREEN} (a device is unlocked) " +
-                "and \"rest\" (none is, or the app was asleep)."
+            return "These rules are refused: there is no mode ${modes.joinToString(", ") { showKind(it) }}. The modes are $UNLOCKED (a device is unlocked), " +
+                "${showKind(LOCKED)} (none is), and those you switch: ${LineMode.entries.joinToString(", ") { showKind(it.title) }}."
+        }
+        fun unknown(name: String) = kindOfElement(state, name) == null && tasksOfElement(state, name).isEmpty()
+        // R71 (*"Some possible sets of rules are refused too"*): which device it is, no rule of the user's is told.
+        val device = DEVICE_ELEMENTS.firstOrNull { it in namesIn(formal) && unknown(it) }
+        if (device != null) {
+            return "These rules are refused: ${showKind(device)} is where one of your devices is unlocked, which your own rules cannot read. " +
+                "mode $UNLOCKED is with a device unlocked, whichever it is, and mode ${showKind(LOCKED)} with none."
         }
         val unknown =
             (rules?.rules.orEmpty().flatMap { it.places() }.map { it.first } + totals.flatMap { it.elements } + goals.goals.flatMap { it.elements }).distinct()
-                .filter { kindOfElement(state, it) == null && tasksOfElement(state, it).isEmpty() }
+                .filter(::unknown)
         if (unknown.isNotEmpty()) {
             return "These rules are refused: the app cannot place ${unknown.joinToString(", ") { showKind(it) }}. " +
                 "An element is a task's title, a category of tasks or a kind of period (add the kind in a period's edit window first)."
@@ -227,11 +286,15 @@ object UserRules {
         }
         val why =
             try {
-                val all = withTreeRules(rules, NamedTasks(state, rules, namesIn(formal)))
-                if (all.modeRules.isEmpty()) refusal(all)
-                else MODES.firstNotNullOfOrNull { mode ->
-                    refusal(inMode(all, mode), listOf(TimedItem(IN_MODE, Pos.ZERO, Pos.INF, PERCENT_100)))
-                        ?.let { (if (mode == DynamicPeriods.MODE_AWAY) "in mode \"rest\", " else "in mode $mode, ") + it.replaceFirstChar(Char::lowercase) }
+                val names = namesIn(formal)
+                if (rules.modeRules.isEmpty()) refusal(withTreeRules(rules, NamedTasks(state, rules, names)))
+                else {
+                    // (each of the user's own on its own: of two that cannot both be, the one switched on last is ([rulesIn]))
+                    val named = modesNamed(rules)
+                    DEVICES.flatMap { d -> listOf(listOf(d)) + (named - DEVICES).map { listOf(d, it) } }.map { it.filter(named::contains) }.distinct().firstNotNullOfOrNull { modes ->
+                        refusedIn(state, inModes(rules, modes), names)
+                            ?.let { if (modes.isEmpty()) it else "in mode ${modes.joinToString(" and ") { modeText(it) }}, " + it.replaceFirstChar(Char::lowercase) }
+                    }
                 }
             } catch (e: IllegalArgumentException) {
                 e.message ?: "the rules cannot be evaluated"
@@ -349,6 +412,11 @@ object UserRules {
         val withdrawn: List<RestrictivePeriod> = emptyList(),
         /** How long what the plan's runs make the rules ask cannot be. */
         val unmetMillis: Long = 0L,
+        /**
+         * What the rules put where a break on the line already brings it: nothing to lay, and there without that break — which is placed
+         * by what the line has without it (*"This check ignores screen breaks placed by the constraints"*).
+         */
+        val inBreaks: List<RestrictivePeriod> = emptyList(),
     ) {
         /** Of [periods], what the rules put on the line; the others say who may be where. */
         val firm: List<RestrictivePeriod> get() = periods.filter { !PeriodKinds.namesTasks(it.kind) && !PeriodKinds.isRemovalKind(it.kind) }
@@ -375,7 +443,7 @@ object UserRules {
     data class PulledBack(val startMillis: Long, val endMillis: Long, val dueMillis: Long)
 
     private data class Key(
-        val text: String, val items: List<Item>, val nowMillis: Long, val untilMillis: Long, val mode: Int,
+        val text: String, val items: List<Item>, val nowMillis: Long, val untilMillis: Long, val modes: List<String>,
         val pulledBack: List<PulledBack> = emptyList(), val unplanned: List<Item>? = null,
     )
 
@@ -393,24 +461,25 @@ object UserRules {
 
     /**
      * What [state]'s rules require on [nowMillis, untilMillis], read on [items] (the line: the user's blocks and the
-     * periods), with the chip in mode [mode]. Empty when the account has no rules — every account that never wrote
+     * periods), with the chip in mode [mode] ([ChipMode]) and the user's modes [on]. Empty when the account has no rules — every account that never wrote
      * one pays a blank check — or when the engine fails on this line (logged; the plan goes on without them).
      * [pulledBack]: the breaks on that line which a rest pulled back. [unplanned]: the periods as they are before the plan
      * lays any run, where they say something else than [items] of the time that is nobody's ([placesPeriodsAfar]).
      */
     fun outputs(
         state: SchedulerState, items: List<Item>, nowMillis: Long, untilMillis: Long, mode: Int, pulledBack: List<PulledBack> = emptyList(),
-        unplanned: List<Item>? = null,
+        unplanned: List<Item>? = null, on: List<LineMode> = LineModes.onAt(state.modeSwitches, nowMillis),
     ): Outputs {
         val text = state.userRules
         if (text.isBlank() || untilMillis <= nowMillis) return Outputs()
-        val key = Key(text, items, nowMillis, untilMillis, mode, pulledBack, unplanned)
+        val modes = modesRead(text, mode, on)
+        val key = Key(text, items, nowMillis, untilMillis, modes, pulledBack, unplanned)
         recent.firstOrNull { it.first == key }?.let { return it.second }
         val out =
             try {
                 val formal = formalOf(text)
                 // The totals of time are the plan's constraints, kept by the search itself ([TimeTotals.quantitiesOf]).
-                if (formal.isBlank()) Outputs() else evaluate(state, formal, items, nowMillis, untilMillis, mode, pulledBack = pulledBack, unplanned = unplanned)
+                if (formal.isBlank()) Outputs() else evaluate(state, formal, items, nowMillis, untilMillis, modes, pulledBack = pulledBack, unplanned = unplanned)
             } catch (e: IllegalArgumentException) {
                 org.example.project.scheduler.platform.Diagnostics.log("user rules: not evaluated on this line: ${e.message}")
                 Outputs()
@@ -431,12 +500,13 @@ object UserRules {
     fun computesWithin(state: SchedulerState, items: List<Item>, nowMillis: Long, untilMillis: Long, mode: Int, within: kotlin.time.Duration): Boolean {
         val text = state.userRules
         if (text.isBlank() || untilMillis <= nowMillis) return true
-        val key = Key(text, items, nowMillis, untilMillis, mode)
+        val modes = modesRead(text, mode, LineModes.onAt(state.modeSwitches, nowMillis))
+        val key = Key(text, items, nowMillis, untilMillis, modes)
         if (recent.any { it.first == key }) return true
         val formal = formalOf(text)
         if (formal.isBlank()) return true
         return try {
-            val out = evaluate(state, formal, items, nowMillis, untilMillis, mode, within)
+            val out = evaluate(state, formal, items, nowMillis, untilMillis, modes, within)
             recent = (listOf(key to out) + recent).take(4)
             true
         } catch (e: org.example.project.scheduler.ruleline.TimedTooSlow) {
@@ -448,6 +518,10 @@ object UserRules {
             true
         }
     }
+
+    /** The modes that make a difference to what the rules [text] ask: at a chip in [mode], the user's [on]. */
+    private fun modesRead(text: String, mode: Int, on: List<LineMode>): List<String> =
+        formalOf(text).takeIf { it.isNotBlank() }?.let { runCatching { parse(it) }.getOrNull() }?.let { modesAt(it, mode, on) }.orEmpty()
 
     /** Whether [state]'s rules read the line at all: totals of time and goals alone ask nothing of it. */
     fun readTheLine(state: SchedulerState): Boolean = state.userRules.isNotBlank() && formalOf(state.userRules).isNotBlank()
@@ -1027,14 +1101,13 @@ object UserRules {
     private var told: String? = null
 
     private fun evaluate(
-        state: SchedulerState, formal: String, items: List<Item>, nowMillis: Long, untilMillis: Long, mode: Int,
+        state: SchedulerState, formal: String, items: List<Item>, nowMillis: Long, untilMillis: Long, modes: List<String>,
         within: kotlin.time.Duration? = null, pulledBack: List<PulledBack> = emptyList(), unplanned: List<Item>? = null,
     ): Outputs {
-        val written = parse(formal)
-        val rules = inMode(written, mode)
+        val rules = rulesIn(state, formal, modes)
         val tasks = NamedTasks(state, rules, namesIn(formal))
         val until = seconds(untilMillis, nowMillis)
-        val lasting = if (rules === written) emptyList() else listOf(TimedItem(IN_MODE, Pos.ZERO, until, PERCENT_100))
+        val lasting = if (parse(formal).modeRules.isEmpty()) emptyList() else listOf(TimedItem(IN_MODE, Pos.ZERO, until, PERCENT_100))
         val line = Line(tasks, items, nowMillis, until)
         val names = tasks.of.keys
         fun isPeriod(name: String) = kindOfElement(state, name) != null
@@ -1074,9 +1147,16 @@ object UserRules {
         val periods = ArrayList<RestrictivePeriod>()
         val blocks = ArrayList<PlanBlock>()
         val brought = ArrayList<RestrictivePeriod>()
+        val breaks = PeriodKinds.BREAK_KINDS.fold(IntervalSet.EMPTY) { a, kind -> a or all(given[elementOfKind(kind)]) }
+        val inBreaks = ArrayList<RestrictivePeriod>()
+        fun inABreak(name: String, asked: IntervalSet) {
+            val kind = kindOfElement(state, name)!!
+            if (kind !in PeriodKinds.BREAK_KINDS) for ((a, b) in on(asked and breaks and all(given[name]))) inBreaks += RestrictivePeriod(a, b, kind, name)
+        }
         for (name in required.map { it.kind }.filter(::isPeriod).distinct()) {
             val kind = kindOfElement(state, name)!!
             val asked = required.where(name)
+            inABreak(name, asked)
             val missing = asked - all(given[name])
             // (a break is there whole or it is none: a piece of one would bring another onto it)
             val laid = if (kind in PeriodKinds.BREAK_KINDS) IntervalSet.of(asked.intervals.filter { (IntervalSet.of(it) and missing).isNotEmpty() }) else missing
@@ -1085,6 +1165,7 @@ object UserRules {
         asks.keepWhatTheBreaksRead(pulledBack.map { b -> Triple(seconds(b.startMillis, nowMillis), seconds(b.endMillis, nowMillis), seconds(b.dueMillis, nowMillis)) })
         val ofRuns = whole.asked.filter { it.label in hereLabels && it.value.sign > 0 }
         for (name in ofRuns.map { it.kind }.filter(::isPeriod).distinct()) {
+            inABreak(name, ofRuns.where(name) - required.where(name))
             for ((a, b) in on(ofRuns.where(name) - required.where(name) - all(given[name]))) brought += RestrictivePeriod(a, b, kindOfElement(state, name)!!, name)
         }
         for (name in refused.map { it.kind }.distinct()) {
@@ -1139,7 +1220,7 @@ object UserRules {
         for ((who, where) in asks.standing) for ((a, b) in on(where)) periods += RestrictivePeriod(a, b, PeriodKinds.ONLY_TASKS, "the rules", only = OnlyTasks(who))
         periods += naming(asks.edges, "the rules")
         val withdrawn = naming(asks.withdrawn, "the rules")
-        return Outputs(periods + withdrawn, blocks, brought, withdrawn, asks.unmetMillis)
+        return Outputs(periods + withdrawn, blocks, brought, withdrawn, asks.unmetMillis, inBreaks)
     }
 
     /**

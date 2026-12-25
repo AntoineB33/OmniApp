@@ -1,31 +1,27 @@
 package org.example.project.spec
 
 /**
- * **An independent reading of `docs/scheduler/default_scheduler_rules_english.md` as the user rewrote it on 2026-12-23**: a
- * judge of a line, with no code of the app's scheduler in it. The breaks' rules are a procedure, so it is run to the letter,
- * the chip moved from one position where something changes to the next ([plan]), and the line is held against what comes out.
+ * **An independent reading of `docs/scheduler/default_scheduler_rules_english.md` as the user rewrote it on 2026-12-25**: a judge
+ * of a line, with no code of the app's scheduler in it. The breaks are given there by a procedure, so it is run to the letter
+ * ([puts]: find the smallest `s`, roll back, put the break, start again) and the line is held against what comes out ([check]).
  *
- * It judges what is ahead of the chip; what is behind only gives the anchors (`consequences.md`: an interval in the past
- * always satisfies the constraints). [Line] must reach back past the last night, or the anchors are missing.
+ * It judges what is ahead of the chip; what is behind only gives the `i`s (`consequences.md`: a generated script can't correct a
+ * constraint broken on the left of the now line). A position is a millisecond, and a stretch `[start, end)`.
  *
  * Readings, so the user can overrule them:
- *  - **What is drawn ahead is what the chip will leave as it moves on**, a device unlocked and nobody acting: `t = max(i + d,
- *    now)` read at each of its positions. So a break that cannot be where it is due is at the first position it can.
- *  - **`i` is the latest one**, a piece of a break as good as a whole one (*"i … has "20s break" or "sleep""*): every older one
- *    has it behind it, and would ask for a break for ever.
- *  - **Resting** (no "exhausting the eyes") is where "sleep", "1h before bed", a break, a lock or [Line.resting] is, less the
- *    points of [Line.actions]: an action cuts the stretch it is in.
- *  - **Rolled back, "once per break to check"**: due in or right after a rest, a break starts where the rest started or at the
- *    chip. A 20s break due later in a rest that has had one is that one: the next is at the rest's end.
- *  - **"[0, d] at l where it is possible"** is asked at each position: a break is cut where something refuses it.
- *  - **"placed as close as possible to l at least d after it"** ([owed]): what a piece is owed is at the first position, from where
- *    it stops, that nothing refuses — from the chip on where that one is behind it (the past stays as it is), unless what the
- *    rule is for was had since.
- *  - **"If a “15min break” ends up at a “5min break”, the “5min break” is removed"**, whichever of its five minutes the 15min one
- *    begins in: none of it is there, and it is owed none. The 15min one alone finds it there, to roll back ([Line.walk]).
- *  - **Where no device is unlocked (mode "rest") none of those "placed at t" starts**: the chip is excluded from them, and
- *    pushes them on ([live]). That is said of these alone: what a piece is owed starts there too. Nobody knows of a lock before
- *    it: a break is not rolled back into one still ahead.
+ *  - **"exhausting the eyes" is where something puts it** — a task that needs it, a "user action", a mode, the user —, and is
+ *    nowhere else: every other place is a rest ([Line.resting]).
+ *  - **`s` excluded** is the position right after the one that refuses the break: `(now, now + 5min]` begins a millisecond after
+ *    the action. An edit refuses `[a, b)`, so nothing is excluded at `b`. Moved back to a stretch that began left of the chip, right
+ *    after an action (`p` is excluded from it), the break is `(now, now + 5min]` too.
+ *  - **Two breaks with the same `s`**: the longest first. The shorter one then finds an obstacle there.
+ *  - **The rest that begins at `s` itself** is one the break can be in, like one begun before it.
+ *  - **A cancelled break counts as taken**: nothing is drawn, and the next one is due from its end. (By the letter the same `s`
+ *    would be found again, for ever.)
+ *  - **A break the chip entered is on the line, for its whole length**, and what was put in it before it was moved over it with it,
+ *    until an action, a mode or an edit refuses it where the chip is: then what is ahead is read again from the chip ([live]).
+ *  - **What a mode does ends at the chip**: nobody knows ahead of a lock.
+ *  - **Less than a second is no place** for a break to begin, nor a piece of one: the line is seen in discrete points.
  *  - The goals (least "inactivity" first) are not judged here: only the constraints are.
  */
 internal object EyesRulesOracle {
@@ -35,7 +31,12 @@ internal object EyesRulesOracle {
     const val HOUR = 60 * MIN
     private const val FAR = Long.MIN_VALUE / 4
 
-    enum class Kind(val label: String, val length: Long) { B20("20s break", S20), B5("5min break", 5 * MIN), B15("15min break", 15 * MIN) }
+    /** "[break title]", "$d$" and "$spacing$" of the three cases. */
+    enum class Kind(val label: String, val length: Long, val spacing: Long) {
+        B20("20s break", S20, 20 * MIN),
+        B5("5min break", 5 * MIN, HOUR),
+        B15("15min break", 15 * MIN, 2 * HOUR),
+    }
 
     /** A half-open stretch `[start, end)`. */
     data class Span(val start: Long, val end: Long) {
@@ -44,35 +45,77 @@ internal object EyesRulesOracle {
 
     data class Break(val kind: Kind, val span: Span)
 
+    /** What the modes put where the chip is, over [span]: "exhausting the eyes" (false: none), "looking 20 feet away", and the breaks they refuse. */
+    data class AtChip(val span: Span, val eyes: Boolean? = null, val looking: Boolean = false, val refuses: Set<Kind> = emptySet())
+
+    enum class Mode { NO_BREAK, NOT_RESTING_WHEN_UNLOCKED, LOOKING_WHEN_LOCKED, RESTING_WHEN_LOCKED, INACTIVITY }
+
+    /**
+     * What the modes [on], in the order they were switched on, ask of the chip over [span], a device [unlocked] or none: each what
+     * those switched on after it leave possible. In mode "not resting when unlocked", a 20s break may be there, no longer one. "no break"
+     * is "exhausting the eyes": where those after it have the eyes rest, it is not there.
+     *
+     * Where they leave the eyes unsaid there is no "exhausting the eyes" with no device unlocked (`scheduler_requirements.md`: *"for
+     * each period no device … was unlocked, there is a no "exhausting the eyes" period"*), nor in mode "inactivity" (no task is there).
+     */
+    fun atChip(on: List<Mode>, unlocked: Boolean, span: Span): AtChip {
+        var eyes: Boolean? = null
+        var looking: Boolean? = null
+        val refuses = HashSet<Kind>()
+        fun eyes(there: Boolean, but: Set<Kind> = emptySet()) {
+            if (eyes != null || there && looking == true) return
+            eyes = there
+            if (there) { looking = false; refuses += Kind.entries - but }
+        }
+        fun looking(there: Boolean) {
+            if (looking != null || there && eyes == true) return
+            looking = there
+            if (there) eyes = false else refuses += Kind.entries
+        }
+        for (mode in on.asReversed()) when (mode) {
+            Mode.NO_BREAK -> { eyes(true); if (eyes == true) refuses += Kind.entries }
+            Mode.NOT_RESTING_WHEN_UNLOCKED -> eyes(unlocked, but = setOf(Kind.B20))
+            Mode.LOOKING_WHEN_LOCKED -> if (!unlocked) looking(true)
+            Mode.RESTING_WHEN_LOCKED -> if (!unlocked) { eyes(false); looking(false) }
+            Mode.INACTIVITY -> Unit
+        }
+        if (!unlocked || Mode.INACTIVITY in on) eyes(false)
+        return AtChip(span, eyes, looking == true, refuses)
+    }
+
+    /** No device unlocked in the default modes: the eyes rest, and are not on something 20 feet away: no break is there. */
+    fun locked(span: Span) = AtChip(span, eyes = false, refuses = Kind.entries.toSet())
+
     data class Line(
         val now: Long,
         val until: Long,
+        /** The breaks the chip left or is in, to where they were put; for [check], those drawn ahead of it too. */
         val breaks: List<Break> = emptyList(),
         val sleeps: List<Span> = emptyList(),
         val beforeBeds: List<Span> = emptyList(),
         /** The "user action" points, at or behind the chip. */
         val actions: List<Long> = emptyList(),
-        /** Where the user took "exhausting the eyes" away otherwise. */
+        /** Where nothing puts "exhausting the eyes", the breaks of these rules left aside. */
         val resting: List<Span> = emptyList(),
+        /** Where "looking 20 feet away" is by something else than these rules. */
+        val looking: List<Span> = emptyList(),
         /** What the user's edits refuse: the label of a break, or "1h before bed", and where. */
         val refused: List<Pair<String, Span>> = emptyList(),
-        /** `kept: "sleep"`: the nights as the first startup and the user's edits left them. Null: not judged. */
+        /** The nights as the first startup and the user's edits left them. Null: not judged. */
         val nights: List<Span>? = null,
         /** The runs of the tasks whose tree rules require "exhausting the eyes". */
         val eyeTasks: List<Pair<String, Span>> = emptyList(),
         /** The breaks the user placed, ahead or behind: given, not judged. */
         val placed: List<Break> = emptyList(),
-        /** Where no device was unlocked, or the app was asleep (mode "rest"): behind the chip. */
-        val locks: List<Span> = emptyList(),
-    ) {
-        /** [actions] in order. */
-        internal val points by lazy { actions.distinct().sorted() }
-    }
+        /** What the modes put behind the chip, and at it (a stretch ending at `now + 1`). */
+        val modes: List<AtChip> = emptyList(),
+        /** The cancelled breaks behind the chip, and the one it is in. */
+        val cancelled: List<Break> = emptyList(),
+        /** What a break the chip is in goes on with: its other pieces, and what was put in it before it was moved over it. */
+        val begun: List<Break> = emptyList(),
+    )
 
     data class Violation(val rule: String, val at: Long, val kind: Kind? = null)
-
-    /** 15 minutes, less the two positions of a millisecond an open interval of that length does not hold. */
-    private const val LONG_REST = 15 * MIN - 2
 
     fun merge(spans: List<Span>): List<Span> {
         val out = ArrayList<Span>()
@@ -83,194 +126,200 @@ internal object EyesRulesOracle {
         return out
     }
 
+    /** [spans] without what [holes] cover. */
+    fun minus(spans: List<Span>, holes: List<Span>): List<Span> {
+        val cut = merge(holes)
+        val out = ArrayList<Span>()
+        var k = 0
+        for (s in merge(spans)) {
+            while (k < cut.size && cut[k].end <= s.start) k++
+            var from = s.start
+            var j = k
+            while (j < cut.size && cut[j].start < s.end) {
+                if (cut[j].start > from) out += Span(from, cut[j].start)
+                from = maxOf(from, cut[j].end)
+                j++
+            }
+            if (from < s.end) out += Span(from, s.end)
+        }
+        return out
+    }
+
     private fun near(a: Long, b: Long) = kotlin.math.abs(a - b) <= TOLERANCE
 
-    /** The stretches of [spans] with the user's actions taken out of them. */
-    private fun Line.cut(spans: List<Span>): List<Span> = merge(spans).flatMap { s ->
-        val first = points.binarySearch(s.start).let { if (it < 0) -it - 1 else it }
-        if (first >= points.size || points[first] >= s.end) return@flatMap listOf(s)
-        val points = points.subList(first, points.size).takeWhile { it < s.end }
-        val out = ArrayList<Span>()
-        var from = s.start
-        for (p in points) { out += Span(from, p); from = p + 1 }
-        out += Span(from, s.end)
-        out.filter { it.length > 0 }
-    }
+    /**
+     * What the procedure put: [span] is `[s, s + d)`, whatever refuses it there; [cancelled]: the rest it is in covers it; [afterChip]: right
+     * after the chip, whose own position is excluded from it (an action, or it was moved back to there).
+     */
+    data class Put(val kind: Kind, val span: Span, val cancelled: Boolean, val afterChip: Boolean = false)
 
-    /** The rests with the breaks [of] on the line. */
-    private fun Line.restsWith(of: List<Break>) = cut(sleeps + beforeBeds + resting + locks + of.map { it.span })
+    /** Where [put] appears: "everywhere it is allowed". */
+    fun pieces(line: Line, put: Put): List<Span> = Reading(line).pieces(put)
 
-    private fun Line.refusedAt(kind: Kind, x: Long) = refused.any { (label, s) -> label == kind.label && s.start <= x && x < s.end }
+    /** An open stretch holds a millisecond or two less than its length. */
+    private fun Span.lasts(length: Long) = this.length >= length - 2
 
-    /** `[0, d] at l where it is possible`: where a break of [kind] from [x] on, meant to end at [end], is cut. */
-    private fun Line.lastsTo(kind: Kind, x: Long, end: Long) =
-        minOf(end, refused.filter { (label, s) -> label == kind.label && s.start > x }.minOfOrNull { it.second.start } ?: Long.MAX_VALUE)
+    private class Reading(val line: Line) {
+        private val points = line.actions.map { Span(it, it + 1) }
+        private val withEyes = points + line.modes.filter { it.eyes == true }.map { it.span }
+        private val placed = line.placed.map { it.span }
 
-    /** The stretches the rule of [kind] counts from, with the breaks [of] on the line: each of their positions is an `i`. */
-    private fun Line.counted(kind: Kind, of: List<Break>, rests: List<Span>): List<Span> = when (kind) {
-        Kind.B20 -> cut(of.filter { it.kind == Kind.B20 }.map { it.span } + sleeps)
-        Kind.B5 -> cut(of.filter { it.kind == Kind.B5 }.map { it.span }) + rests.filter { it.length >= LONG_REST }
-        Kind.B15 -> rests.filter { it.length >= LONG_REST }
-    }
-
-    /** The first position from [x] on that neither an edit nor an action refuses to [kind]. */
-    private fun Line.free(kind: Kind, x: Long): Long {
-        var y = x
-        while (true) {
-            y = refused.filter { (label, s) -> label == kind.label && s.start <= y && y < s.end }.maxOfOrNull { it.second.end }
-                ?: if (points.binarySearch(y) >= 0) y + 1 else return y
+        val refused: Map<Kind, List<Span>> = Kind.entries.associateWith { kind ->
+            merge(points + line.refused.filter { it.first == kind.label }.map { it.second } + line.modes.filter { kind in it.refuses }.map { it.span })
         }
-    }
 
-    /** Is what the rule of [kind] is for behind the chip, after [x]? */
-    private fun Line.hadSince(kind: Kind, x: Long, there: List<Break>): Boolean {
-        val had = if (kind == Kind.B20) counted(kind, there, emptyList()) to S20 else restsWith(there) to LONG_REST
-        return had.first.any { it.end > x && minOf(it.end, now + 1) - it.start >= had.second }
-    }
+        /** No "exhausting the eyes", the breaks of these rules ignored. */
+        val rests: List<Span> =
+            minus(line.resting + line.looking + line.sleeps + line.beforeBeds + placed + line.modes.filter { it.eyes == false || it.looking }.map { it.span }, withEyes)
 
-    /**
-     * *"a "5min break" → "5min break" [0, 5min] at l where it is possible …; if there is a a where there is not "5min break" for every
-     * b such as a ≤ b < l + 5min, then a "5min break" is placed as close as possible to l at least 5min after it"*: what the pieces
-     * of [there] lead to from [from] on, with the 15min breaks of [known] to come.
-     */
-    private fun Line.owed(from: Long, there: List<Break>, known: List<Break>): List<Break> {
-        val out = ArrayList<Break>()
-        for (kind in Kind.entries.reversed()) while (true) {
-            fun removed(x: Long) = kind == Kind.B5 && removedAt(x, there + known + out)
-            val pieces = cut((there + out).filter { it.kind == kind }.map { it.span })
-            out += pieces.withIndex().firstNotNullOfOrNull { (k, p) ->
-                if (p.length >= kind.length || removed(p.start)) return@firstNotNullOfOrNull null
-                // (one that goes on right at its end began where it did)
-                fun start(x: Long) = if (x == p.end) p.start else x
-                val place = free(kind, p.end)
-                if (removed(start(place))) return@firstNotNullOfOrNull null
-                val at = if (place > now) place else free(kind, now + 1)
-                if (at < from || removed(start(at)) || pieces.getOrNull(k + 1)?.let { it.start <= at } == true || place <= now && hadSince(kind, p.end, there)) null
-                else Break(kind, Span(at, lastsTo(kind, at, start(at) + kind.length)))
-            } ?: break
+        /** "looking 20 feet away" or "sleep", the breaks of these rules left aside. */
+        private val away: List<Span> =
+            merge(minus(line.looking + line.beforeBeds + placed + line.modes.filter { it.looking }.map { it.span }, withEyes) + line.sleeps)
+
+        private val onLine = line.breaks + line.begun
+        val puts = ArrayList<Put>()
+
+        fun pieces(put: Put): List<Span> =
+            if (put.cancelled) emptyList() else minus(listOf(put.span), refused.getValue(put.kind)).filter { it.length >= TOLERANCE || it.start == put.span.start }
+
+        private fun there(): List<Span> = onLine.map { it.span } + puts.flatMap(::pieces)
+
+        private fun titles(kind: Kind): List<Span> =
+            merge(
+                onLine.filter { it.kind == kind }.map { it.span } + minus(line.placed.filter { it.kind == kind }.map { it.span }, points) +
+                    line.cancelled.filter { it.kind == kind }.map { it.span } + puts.filter { it.kind == kind }.flatMap { if (it.cancelled) listOf(it.span) else pieces(it) },
+            )
+
+        /** The stretches of "$triggers$" and "$obstacles$": the same in the three cases. */
+        private fun stretches(kind: Kind): List<Span> {
+            fun rests() = merge(rests + there()).filter { it.lasts(15 * MIN) }
+            return when (kind) {
+                Kind.B20 -> merge(away + there()).filter { it.lasts(S20) }
+                Kind.B5 -> titles(Kind.B5).filter { it.lasts(5 * MIN) } + rests()
+                Kind.B15 -> rests()
+            }
         }
-        return out
-    }
 
-    /** Is a 15min break of [of] at a 5min one from [x] on? */
-    private fun removedAt(x: Long, of: List<Break>) = of.any { it.kind == Kind.B15 && it.span.start < x + Kind.B5.length && x < it.span.end }
+        /** The smallest position from [x] on where there is no [kind] and one is allowed; one a [kind] begins right after (that position excluded from it) is none. */
+        private fun free(kind: Kind, x: Long): Long {
+            val refused = refused.getValue(kind)
+            val titles = titles(kind)
+            var y = x
+            while (true) {
+                y = (refused + titles).filter { it.start <= y && y < it.end }.maxOfOrNull { it.end }
+                    ?: (refused + titles).filter { it.start > y && it.start - y < TOLERANCE }.maxOfOrNull { it.end } ?: return y
+            }
+        }
 
-    private fun every(kind: Kind) = when (kind) { Kind.B20 -> 20 * MIN; Kind.B5 -> HOUR; Kind.B15 -> 2 * HOUR }
+        /** Does the position [x] refuse [kind] all by itself: an action, or a mode where the chip is? */
+        private fun excluded(kind: Kind, x: Long) =
+            x in line.actions || x == line.now && line.modes.any { kind in it.refuses && it.span.start <= x && x < it.span.end }
 
-    /**
-     * Does the rule of [kind] put its break at the chip [c], the breaks [of] on the line? The `t` it gives it, or null. [of]
-     * holds those begun before [c], those found to begin at it, the user's, and those known to come — but the ones this very
-     * rule asks for: that is what it is looking for the place of.
-     */
-    private fun Line.dueAt(kind: Kind, c: Long, of: List<Break>, rests: List<Span>): Long? {
-        if (refusedAt(kind, c) || of.any { it.kind == kind && it.span.start <= c && c < it.span.end }) return null
-        if (kind == Kind.B5 && of.any { it.kind == Kind.B15 && it.span.start <= c && c < it.span.end }) return null
-        val counted = counted(kind, of, rests)
-        val i = counted.filter { it.start <= c }.maxOfOrNull { it.end } ?: if (kind == Kind.B20) FAR else return null
-        val due = i + every(kind)
-        if (counted.any { it.start > c && it.start <= due }) return null
-        val rest = rests.firstOrNull { it.start <= c && c < it.end }
-        if (kind == Kind.B20 && rest != null && i > rest.start) return null
-        return if (due <= c) c else due.takeIf { rest != null && it <= rest.end }
-    }
-
-    /**
-     * What begins at the chip [c]: in the order it was due, each reading what the ones before it put there. [removed]: the 5min
-     * breaks that would have, but for a 15min one that the rules put in them.
-     */
-    private fun Line.beginsAt(c: Long, begun: List<Break>, known: List<Break>, removed: MutableList<Break>): List<Break> {
-        val out = ArrayList(owed(c, begun, known).filter { it.span.start == c })
-        fun remove(five: Break) { if (!removedAt(c, placed) && removed.none { it.span.start <= c && c < it.span.end }) removed += five }
-        owed(c, begun, known.filter { it.kind != Kind.B15 }).filter { it.kind == Kind.B5 && it.span.start == c && it !in out }.forEach(::remove)
-        val gone = HashSet<Kind>()
-        val later = known.filter { it.span.start > c }
-        while (true) {
-            // What a piece is owed is there as soon as the piece is: the 15min break that will take its place finds it there.
-            fun with(others: List<Break>) = begun + out + owed(c + 1, begun + out, others).let { it + (others - it.toSet()) }
-            val all = with(later)
-            val rests = restsWith(all)
-            val (kind, _) = Kind.entries.filter { k -> k !in gone && out.none { it.kind == k } }
-                .mapNotNull { k ->
-                    // (one after the longest a rule waits is in no rest that holds now)
-                    val others = later.filter { it.kind != k || it.span.start > c + every(k) }
-                    val of = if (others.size == later.size) all else with(others)
-                    dueAt(k, c, of, if (k == Kind.B15 && removed.isNotEmpty()) restsWith(of + removed) else if (of === all) rests else restsWith(of))?.let { k to it }
+        /** *"Find the smallest s"*, then *"Roll back check"*. Null: none before [until]. */
+        fun next(until: Long): Put? {
+            var kind = Kind.B20
+            var s = Long.MAX_VALUE
+            var exclusion = false
+            for (k in Kind.entries.reversed()) {
+                val stretches = stretches(k)
+                for (i in listOf(FAR) + stretches.map { it.end }) {
+                    fun overlapped(to: Long) = stretches.any { it.end > i && it.start <= to }
+                    if (overlapped(i + k.spacing)) continue
+                    val from = maxOf(i + k.spacing, line.now)
+                    // "with no $break title$ and $break title$ is allowed from $s$"
+                    val at = free(k, from)
+                    if (at >= s || overlapped(at)) continue
+                    kind = k
+                    s = at
+                    exclusion = at > from && excluded(k, at - 1)
                 }
-                .minWithOrNull(compareBy({ it.second }, { -it.first.length })) ?: return out
-            if (kind == Kind.B5 && removedAt(c, all)) {
-                remove(Break(kind, Span(c, lastsTo(kind, c, c + kind.length))))
-                gone += kind
-                continue
             }
-            out += Break(kind, Span(c, lastsTo(kind, c, c + kind.length)))
-            if (kind == Kind.B15) { out.removeAll { it.kind == Kind.B5 }; gone += Kind.B5 }
+            if (s >= until) return null
+            if (kind != Kind.B20 && !exclusion) {
+                val n = minus(rests, refused.getValue(kind))
+                // (what a mode leaves at the chip is at that point alone: it does not reach what is due right after it)
+                val point = s == line.now + 1 && line.modes.any { (it.eyes == false || it.looking) && line.now in it.span.start until it.span.end }
+                val stretch = n.firstOrNull { it.start < s && (s < it.end || s == it.end && !point) } ?: n.firstOrNull { it.start == s }
+                if (stretch != null) {
+                    val afterChip = stretch.start < line.now && stretch.start - 1 in line.actions
+                    s = if (afterChip) line.now + 1 else maxOf(stretch.start, line.now)
+                    return Put(kind, Span(s, s + kind.length), cancelled = s + kind.length <= stretch.end, afterChip)
+                }
+            }
+            return Put(kind, Span(s, s + kind.length), cancelled = false, afterChip = exclusion && s == line.now + 1 && line.now in line.actions)
         }
     }
 
-    /** The breaks from right of the chip on, as it will leave them: [Line.breaks] behind it and [Line.placed] are read. */
-    fun plan(line: Line): List<Break> = plans(line).first()
+    /** What the procedure gives from the chip on, in its order: [Line.breaks] and [Line.begun] are what is on the line already. */
+    fun puts(line: Line): List<Put> {
+        val reading = Reading(line)
+        // (one due past the window can be moved back into it, less than a long rest)
+        while (true) reading.puts += reading.next(line.until + 15 * MIN) ?: return reading.puts.filter { it.span.start < line.until }
+    }
+
+    /** The breaks from the chip on, as it will leave them. */
+    fun plan(line: Line): List<Break> {
+        val reading = Reading(line)
+        return puts(line).flatMap { put -> reading.pieces(put).map { Break(put.kind, it) } }.sortedWith(compareBy({ it.span.start }, { it.kind }))
+    }
+
+    /** [spans] up to [at], which is in none of them any more. */
+    private fun cutAt(breaks: List<Break>, at: Long, of: Set<Kind>) =
+        breaks.map { if (it.kind in of && it.span.end > at) Break(it.kind, Span(it.span.start, at)) else it }.filter { it.span.length > 0 }
 
     /**
-     * One, but where a break is due in a rest only because of another that is there only if the first is not: each of them is
-     * then what the rules give, read after the other.
+     * **The line lived from its chip to [to]**: the user acting at [acts], the modes putting [modes] where the chip is. What is ahead
+     * is read again wherever something happens, and wherever what a mode leaves behind the chip can change it.
      */
-    private fun plans(line: Line): List<List<Break>> {
-        // (a break to come can be what a rest goes on through: read again until they agree)
-        val read = arrayListOf(emptyList<Break>())
-        while (true) {
-            val again = line.walk(read.last())
-            val i = read.indexOf(again)
-            if (i >= 0) return read.drop(i)
-            read += again
-        }
-    }
-
-    private fun Line.walk(known: List<Break>): List<Break> {
-        val behind = breaks.filter { it.span.start <= now } + placed
-        val out = ArrayList<Break>()
-        val removed = ArrayList<Break>()
-        val still = sleeps + beforeBeds + resting + locks + refused.map { it.second }
-        var c = now + 1
-        while (c < until) {
-            // (a 5min break the chip is in ends where a 15min one begins, the user's too: read again, it is not there)
-            val new = beginsAt(c, behind + out, known, removed)
-            if ((new + placed).any { it.kind == Kind.B15 && it.span.start == c }) for ((n, b) in out.withIndex()) if (b.kind == Kind.B5 && b.span.end > c) out[n] = Break(b.kind, Span(b.span.start, c))
-            out += new
-            val on = behind + out + owed(c + 1, behind + out, known) + known.filter { it.span.start > c }
-            val rests = restsWith(on)
-            c = (
-                still.flatMap { listOf(it.start, it.end) } + on.flatMap { listOf(it.span.start, it.span.end) } +
-                    Kind.entries.flatMap { k -> counted(k, on, rests).map { it.end + every(k) } }
-                ).filter { it > c }.minOrNull() ?: return out
-        }
-        return out
-    }
-
-    /**
-     * **The line lived from its chip to [to]**: the user acting at [acts], no device unlocked over [locked], the app asleep there or
-     * not. What is there when the chip comes is what [plan] says right of it, but that in a lock only what a piece is owed begins.
-     */
-    fun live(line: Line, to: Long, acts: List<Long> = emptyList(), locked: List<Span> = emptyList()): Line {
+    fun live(line: Line, to: Long, acts: List<Long> = emptyList(), modes: List<AtChip> = emptyList()): Line {
         var l = line
+        fun inForce(at: Long) = modes.filter { it.span.start <= at && at < it.span.end }
+        fun Line.with(at: Long): Line {
+            val known = modes.filter { it.span.start <= at }.map { it.copy(span = Span(it.span.start, minOf(it.span.end, at + 1))) }
+            return copy(modes = line.modes.filter { m -> modes.none { it.span.start == m.span.start } } + known)
+        }
+        l = l.with(l.now)
         while (l.now < to) {
-            val c = l.now + 1
-            val act = acts.filter { it >= c }.minOrNull() ?: Long.MAX_VALUE
-            val lock = locked.firstOrNull { it.start <= c && c < it.end }
-            val stop = minOf(if (lock != null) lock.end - 1 else (locked.filter { it.start > c }.minOfOrNull { it.start } ?: Long.MAX_VALUE) - 1, act, to)
-            // (read past [stop]: a rest now can go on to where the longest cadence falls)
-            val next = (if (lock != null) l.owed(c, l.breaks + l.placed, emptyList()) else plan(l.copy(until = stop + 2 * HOUR + 20 * MIN))).filter { it.span.start <= stop }
-            val fifteens = (next + l.placed).filter { it.kind == Kind.B15 && it.span.start in c..stop }.map { it.span.start }
-            val before = l.breaks.map { b ->
-                val at = if (b.kind == Kind.B5) fifteens.filter { b.span.start < it && it < b.span.end }.minOrNull() else null
-                if (at == null) b else Break(b.kind, Span(b.span.start, at))
+            val mode = inForce(l.now)
+            val stops = ArrayList(acts + modes.flatMap { listOf(it.span.start, it.span.end) } + to)
+            if (mode.isNotEmpty()) {
+                val edges = (l.resting + l.looking + l.sleeps + l.beforeBeds + (line.modes + modes).map { it.span } + l.breaks.map { it.span } + l.begun.map { it.span } + l.cancelled.map { it.span } + l.placed.map { it.span } + l.refused.map { it.second })
+                    .flatMap { listOf(it.start, it.end) } + l.actions
+                // (what the mode leaves goes on with the chip: nothing is due by where it ends now)
+                stops += l.now + 20 * MIN
+                if (l.now in l.actions && mode.any { it.eyes == true }) stops += l.now + 1
+                for (e in edges) stops += listOf(e - 15 * MIN + 2, e - S20 + 2, e, e + S20 - 2, e + S20, e + 15 * MIN - 2, e + 15 * MIN, e + 20 * MIN, e + HOUR, e + 2 * HOUR)
             }
-            l = l.copy(now = stop, breaks = before + next, locks = if (lock != null) merge(l.locks + Span(c, stop + 1)) else l.locks)
-            if (l.now == act) {
+            val at = stops.filter { it > l.now }.min()
+            // (a mode refuses a break wherever the chip goes on in it)
+            val going = l.copy(until = at + 15 * MIN, modes = l.modes + mode.map { AtChip(Span(l.now, at), refuses = it.refuses) })
+            val put = puts(going)
+            // (what is right after the chip is there as soon as the chip goes on)
+            val begun = put.filter { !it.cancelled && (it.span.start < at || it.afterChip) }
+            val within = put.filter { p -> !p.cancelled && p.span.start >= at && begun.any { p.span.start < it.span.end } && begun.any { b -> put.indexOf(b) > put.indexOf(p) } }
+            val pieces = begun.flatMap { p -> pieces(going, p).map { Break(p.kind, it) } } + within.flatMap { p -> pieces(going, p).map { Break(p.kind, it) } }
+            val all = l.breaks + l.begun + pieces
+            l = l.copy(
+                now = at,
+                breaks = all.filter { it.span.start < at },
+                begun = all.filter { it.span.start >= at },
+                cancelled = l.cancelled + put.filter { it.cancelled && it.span.start < at }.map { Break(it.kind, it.span) },
+            )
+            // Something the breaks could not know of: what the chip is in and may not be there any more ends, and what it was to go on with goes.
+            val stopped = HashSet<Kind>()
+            if (at in acts) {
+                stopped += Kind.entries
+                l = l.copy(actions = l.actions + at)
+            }
+            for (m in inForce(at)) stopped += m.refuses
+            if (stopped.isNotEmpty()) {
                 l = l.copy(
-                    actions = l.actions + act,
-                    breaks = l.breaks.map { b -> if (b.span.start <= act && act < b.span.end) Break(b.kind, Span(b.span.start, act)) else b }.filter { it.span.length > 0 },
+                    breaks = cutAt(l.breaks, at, stopped),
+                    begun = l.begun.filter { it.kind !in stopped },
+                    cancelled = l.cancelled.filter { it.kind !in stopped || it.span.end <= at },
                 )
             }
+            l = l.with(at)
         }
         return l
     }
@@ -279,14 +328,13 @@ internal object EyesRulesOracle {
 
     fun check(line: Line): List<Violation> {
         val out = ArrayList<Violation>()
-        val drawn = line.breaks.filter { it.span.start > line.now }
-        // (one due past the window can roll back into it)
-        out += plans(line.copy(until = line.until + 20 * MIN)).map { wanted ->
-            wanted.filter { w -> w.span.end <= line.until && drawn.none { same(it, w) } }.map { Violation("${it.kind.label} due", it.span.start, it.kind) } +
-                drawn.filter { d -> d.span.end <= line.until && wanted.none { same(it, d) } }.map { Violation("${it.kind.label} placed by no rule (reserved)", it.span.start, it.kind) }
-        }.minBy { it.size }
+        val (behind, drawn) = line.breaks.partition { it.span.start <= line.now }
+        val wanted = plan(line.copy(breaks = behind)).filter { it.span.start > line.now || it.span.length > TOLERANCE } + line.begun
+        out += wanted.filter { w -> w.span.end <= line.until && w.span.length > TOLERANCE && drawn.none { same(it, w) } }.map { Violation("${it.kind.label} due", it.span.start, it.kind) }
+        out += drawn.filter { d -> d.span.end <= line.until && d.span.length > TOLERANCE && wanted.none { same(it, d) } }
+            .map { Violation("${it.kind.label} placed by no rule (reserved)", it.span.start, it.kind) }
 
-        // `"sleep" → "1h before bed" on [l − 1h, l) where possible`, "1h before bed" reserved
+        // `"sleep" → "1h before bed" [-1h, 0] at l where it is possible`, "1h before bed" reserved
         val bed = merge(line.beforeBeds)
         val hours = merge(merge(line.sleeps).map { Span(it.start - HOUR, it.start) })
         fun covered(by: List<Span>, s: Span) = by.sumOf { maxOf(0L, minOf(it.end, s.end) - maxOf(it.start, s.start)) }
@@ -301,7 +349,7 @@ internal object EyesRulesOracle {
             if (s.length > 0 && s.end < line.until && covered(hours, s) < s.length - TOLERANCE) out += Violation("1h before bed placed by no rule (reserved)", s.start)
         }
 
-        // `kept: "sleep"`, and "sleep" reserved with no rule requiring it: the nights are exactly those given.
+        // "sleep" is reserved, and no rule requires it: the nights are exactly those given.
         line.nights?.let { given ->
             val sleeps = merge(line.sleeps)
             for (n in merge(given)) {
@@ -314,8 +362,9 @@ internal object EyesRulesOracle {
             }
         }
 
-        // `task >0% → "exhausting the eyes"`
-        for ((_, s) in line.eyeTasks) for (r in line.restsWith(line.breaks + line.placed)) {
+        // `task >0% → "exhausting the eyes"`, and none of it where the eyes are 20 feet away
+        val away = merge(line.sleeps + line.beforeBeds + line.looking + (line.breaks + line.begun + line.placed).map { it.span })
+        for ((_, s) in line.eyeTasks) for (r in away) {
             val a = maxOf(s.start, r.start, line.now + 1)
             if (minOf(s.end, r.end, line.until) - a > TOLERANCE) out += Violation("a task needing the eyes where they rest", a)
         }

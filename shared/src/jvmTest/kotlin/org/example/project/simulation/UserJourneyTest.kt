@@ -286,7 +286,11 @@ class UserJourneyTest {
         assertTrue(pose5 <= 60 * MIN + MIN, "${pose5 / MIN}min of screen without a 5-min pose from +${(pose5At - T0) / MIN}min\n$report")
         val (pose15, pose15At) = longestScreenBetweenRests(screen, 15 * MIN, from, until)
         assertTrue(pose15 <= 2 * HOUR + MIN, "${pose15 / MIN}min of screen without 15min away from +${(pose15At - T0) / MIN}min\n$report")
-        assertTrue(lived.poses >= (days - 1) * 10, "the user must have been asked for poses, got ${lived.poses}\n$report")
+        // Not an empty case: the eyes rested 5 minutes or more many times a day, in a pose or — since the text of 2026-12-25 gives a
+        // rest its break's place — while a task that does not need them ran.
+        val rests = merged(screen).filter { it.startEpochMillis >= from }.zipWithNext { a, b -> b.startEpochMillis - a.endEpochMillis }.count { it in 5 * MIN until HOUR }
+        println("  $rests rests of 5 minutes or more, ${lived.poses} of them poses")
+        assertTrue(rests >= (days - 1) * 10, "the eyes rested $rests times only\n$report")
 
         // --- 3. no screen task ever ran inside a pose the user took.
         val poses = lived.away.filter { it.endEpochMillis - it.startEpochMillis < HOUR }

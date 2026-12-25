@@ -3870,11 +3870,11 @@ internal fun TaskEditWindow(
     isLeaf: Boolean,
     /**
      * `side-dev/README.md` § *Restrictive Period*: every kind of restrictive period the account knows —
-     * the two the README names plus the ones the user has defined
+     * the app's own plus the ones the user has defined
      * ([org.example.project.scheduler.state.SchedulerState.periodKinds]).
      *
-     * All but one of them gets a row: **"no task allowed" has no resilience to choose**, because by its own
-     * name it accepts nobody and its multiplier is always `0` ([PeriodKinds.isResilienceEditable]). The list
+     * All but one of them gets a row: **"inactivity" has no resilience to choose**, because it is where there is no
+     * task ([PeriodKinds.isResilienceEditable]). The list
      * arrives whole so the *filter* lives here, next to the rows it governs, rather than at the call site.
      */
     periodKinds: List<String>,
@@ -3942,27 +3942,25 @@ internal fun TaskEditWindow(
                 // scales its priority percentage for as long as the period lasts. A kind the task has never
                 // been given a value for shows that KIND's default, which is exactly what the absent override
                 // means — nothing is written until the user moves it. That default is 0 % for a kind the user
-                // defined (a restrictive period restricts) and 100 % for "no on-screen task", which is the
-                // one kind an on-screen task is the one to override.
+                // defined (a restrictive period restricts), and 100 % for those that turn nobody away by themselves.
                 //
                 // Each row also carries a ✎ onto the PERIOD's own window: this section is one task and every
                 // kind, that window is one kind and every task — which is the question you have the moment a
                 // period is defined, since defining one turns everybody away. It is where a period is
                 // deleted, too, the row's old × having said "remove this from this task".
                 //
-                // "no task allowed" is NOT among them: it is the one kind whose value is not the task's to
-                // pick — it accepts nobody, always, which is what its name says — so offering a field there
+                // "inactivity" is NOT among them: it is where there is no task, so offering a field there
                 // would be offering to write a number the app then ignores.
                 //
-                // The old pair of switches is gone: "on screen" is a 0 % against "no on-screen task", and
-                // "doable during a screen break" has nothing left to say now that all three dynamic periods
-                // are "no task allowed" end to end.
+                // "On screen" is a 0 % against "no screen", and that alone keeps a task out of the screen breaks, the hour
+                // before bed and the night too, which all bring it ([SchedulerDomain.periodRefuses]): said under the rows.
                 if (isLeaf) {
                     HorizontalDivider()
                     Text("Resilience to restrictive periods", style = MaterialTheme.typography.labelMedium)
                     Text(
                         "A multiplier on this task\u2019s priority inside a period of that kind: " +
-                            "0 % forbids it there, 100 % leaves it untouched.",
+                            "0 % forbids it there, 100 % leaves it untouched. A period also counts as the ones it brings: " +
+                            "by default, 0 % to \u201cno screen\u201d forbids the screen breaks, the hour before bed and the night too.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

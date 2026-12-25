@@ -39,16 +39,16 @@ class SearchCalendarFilterTest {
         assertEquals(listOf(lookAway), SearchDomain.calendarBreaksAt(breaks, 1_001 * minute), "still inside it")
         assertEquals(emptyList(), SearchDomain.calendarBreaksAt(breaks, 998 * minute))
         assertEquals(listOf(pose), SearchDomain.calendarBreaksAt(breaks, 2_007 * minute))
-        // What it lists: the break's own kind and "no screen" — the 20 s break is a kind like any other, and the one
-        // the machine gives a 20 s break; nobody is resilient to it.
-        assertEquals(setOf(kinds.BREAK_20S, kinds.NO_SCREEN), SearchDomain.calendarBreakKinds(kinds.BREAK_20S, config))
+        // What it lists: the break's own kind and what goes with it (`20s break → looking 20 feet away → no "exhausting the
+        // eyes"`) — the 20 s break is a kind like any other, and the one the machine gives a 20 s break.
+        assertEquals(setOf(kinds.BREAK_20S, kinds.LOOKING_AWAY, kinds.NO_SCREEN), SearchDomain.calendarBreakKinds(kinds.BREAK_20S, config))
         assertEquals(
             kinds.BREAK_20S,
             org.example.project.scheduler.domain.DynamicPeriods.breakKind(org.example.project.scheduler.domain.DynamicPeriods.LABEL_20S),
         )
         assertTrue(kinds.BREAK_20S in org.example.project.scheduler.state.SchedulerState.empty().allPeriodKinds)
-        assertEquals(0.0, kinds.resilienceFor(mapOf(kinds.BREAK_20S to 1.0), kinds.BREAK_20S), "allows no task")
-        assertEquals(setOf(kinds.BREAK_15MIN, kinds.NO_SCREEN), SearchDomain.calendarBreakKinds(kinds.BREAK_15MIN, config))
+        assertEquals(1.0, kinds.resilienceFor(emptyMap(), kinds.BREAK_20S), "it refuses who needs the eyes, by the \"no screen\" it brings")
+        assertEquals(setOf(kinds.BREAK_15MIN, kinds.LOOKING_AWAY, kinds.NO_SCREEN), SearchDomain.calendarBreakKinds(kinds.BREAK_15MIN, config))
     }
     private fun r(state: SchedulerState, intent: SchedulerIntent) = SchedulerReducer.reduce(state, intent)
 

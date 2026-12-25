@@ -65,29 +65,29 @@ generator's inputs, the generator, the two schedulers and the simulation); the f
 - Its instants are whole seconds, the plan's are milliseconds: an edit is matched to the plan's own instants within a
   second (`ScriptEdit`), never laid as the text says it where the text did not change.
 
-### Timed rules: the default rules as written (`Timed.kt` = `timed.py`)
+### Timed rules: the rules as they are written (`Timed.kt`)
 
-- `docs/scheduler/default_scheduler_rules.md` is read by `parseDocument` (durations, placement restrictions, R1–R7;
-  an "(examples)" section is skipped). Editing that file means regenerating `timed-rules-golden.json`
-  (`python -I scripts/ruleline-golden.py --timed`), which keeps the old file and says "NOT WRITTEN" while the
-  document holds a rule `timed.py` does not read. Since the user rewrote the rules (2026-12-12) the golden keeps the
-  former document, as a test of the reader only; `FormalRulesTest` reads the file as it is. The generator stores the document with the rule
-  blocks after R7 left out (`_first_rules`): (R8)–(R9) are examples.
-- The formal syntax since 2026-12-04 (`parseFormal`, `parse_formal`): a line `chip` names the anchor `now`;
-  `E just before x` is read in a condition as `E at x − ε`; `end of "K" at x` on a right side places `"K" 0% at x + ε`;
-  `l(E, x)` with E not at x but just before it is the edge of the interval ending at x. The reference reads the end of
-  a half-open `[a, b)` as `b − ε`, so a break anchored on it falls due ε early (`test_timed.py`,
-  `test_a_lock_starting_exactly_at_t_leaves_the_break_at_t`): insignificant, the requirements' own ε.
-- A right side may branch on a variable already bound (`if E at t then P else P`, nesting as `else if`), bind one to a
-  position written (`let t' = max(l(E, t), now); P`) and place `nothing` (`NoPlacement` in the port: `Nothing` is
-  Kotlin's). `(E, duration > 5min) at t` tests the length of E's interval containing t: (R5)/(R6)'s cancelled branch.
-- A window predicate is a conjunct of the whole left side; the rest (the base) gives the instances i = [l, r).
-  Scheduling rules are decided once per instance by increasing decision time (the windows' end, else r) on the line
-  the earlier decisions left; the others are a closure. Of the instances whose decision time is before the chip,
-  only the last of its rule is still owed. `first` jumps to the next candidate (a region's next point, the end of a
-  contradicted user edit, past a touching interval of an exact-duration kind with a one-point gap): never a scan.
-- A rule placing a kind with a placement restriction it is not designated for is refused when the set is built.
-- Not wired into the generator, the line state or the app; `BreakMachine` stays the runtime placement.
+- **`parseFormal` reads the formal syntax** of `docs/scheduler/scheduler_requirements.md`: `docs/scheduler/default_scheduler_rules.md`
+  and the user's own rules. The user's run in the app, before every plan (`domain/UserRules.kt`, `docs/user-rules.md`); the default
+  document is run by the tests alone, against a judge written from the English text (`FormalDefaultRulesTest`,
+  `spec/EyesRulesOracle.kt`): `BreakMachine` and the fill stay what places the breaks, held to the same judge.
+- **Three words the requirements' syntax does not have**, defined at that document's head and refused in the user's rules: `"K"
+  allowed` (`Allowed`: what the rules forbid there, read without what is being placed), `E ignoring F` (`Ignoring`), and a block `- in
+  turn:` whose rules place one element after the other, each on the line as the one before left it — the English text is a
+  procedure (*"Repeat from the start"*); read all at once, one past in 2,000 differed.
+- **Read to the point, open bounds included** (`Pos` = x + kε). A stretch counted from l is open on its left where the left side
+  excludes l (*"A -> B [1, 2] at l, A at (0, 1] adds B at (1, 2]"*). `l(E, x)` IS the left edge, also where E leaves it out: "at l(E,
+  x)" and "first x ≥ l(E, x)" read that position, not the next. `E just before x` is read at p, l, a name, and those plus a distance.
+- **`first x ≥ a for R where C`** jumps from one bound of what it reads to the next, never scans, and may answer the chip itself.
+  In a closure rule, what it places changes what it reads: the position is held by a `let`, or it runs for ever.
+- **Right sides with "or"**: what is there already is kept; else the leftmost operand that can be chosen, the position closest to 0
+  first — an element rule only where no goal settles it, which is the plan's to say (`Asked`, `Planned`: what the rules ask of the
+  plan, read back on the plan it made). A mode rule (`choose`) reads what is at the chip.
+- **What a sweep placed and another rule takes back** does not end it: the rest is swept on, and `refusal` alone says no line
+  satisfies a set (R71). An evaluation past its time throws `TimedTooSlow`: the edit is refused (R96), a plan keeps the rules' last
+  answer.
+- **The golden file** keeps the document as it was before 2026-12-12: a test of the reader, no longer regenerable. Eleven cases were
+  removed, each with its reason at the head of `TimedRulesGoldenTest`.
 
 ### The line is a function of the ordered edits
 
@@ -109,10 +109,14 @@ the frozen past the generator's, every task's resilience written for every perio
 rule state changing over the fill, PRD §7 / §13's first run. `RuleEngineShadowTest` runs both schedulers on a copy of
 a real account (`OMNIAPP_SHADOW_DB`, never the live file).
 
+### Built for the calendar's blocks (2026-12-06 to 12-25)
+
+The blocks, periods and nights the user places are that function in the app: by the date of their edits, on every device of the
+account, an undo taking out one edit, a repeating block being one edit, the user's rules read among them (`calendar.md` § *The
+timeline levels*, `sync-and-accounts.md` § *Conflicts are MERGED*).
+
 ### Decided, not yet built (ADR 0018 phases 3–5)
 
-- The merge orders edits by creation date (server-corrected clocks, ties by device id).
-- A moved block lands on top (a move is a new edit) — replaces the 2026-10-17 `tm_level`-kept rule once it ships.
 - Undoing an edit another device's edit requires is refused with a notice.
 - Live line edits are never evicted by `MAX_HISTORY_UNITS`.
 - The fold point, when the line is wired to the app, is quantized (midnight UTC, 30 days back) so every device

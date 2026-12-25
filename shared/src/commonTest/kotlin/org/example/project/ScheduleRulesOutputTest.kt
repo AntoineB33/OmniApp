@@ -3,6 +3,7 @@ package org.example.project
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.PeriodKinds
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.model.TaskId
@@ -54,17 +55,22 @@ class ScheduleRulesOutputTest {
     }
 
     @Test
-    fun a_line_standing_in_a_20s_break_is_said_to_be_in_mode_3() {
+    fun a_line_standing_in_a_20s_break_is_said_to_be_on_a_break() {
         val lookAway = pause(PeriodKinds.BREAK_20S, "look 20 feet away", -18_500L, 1_500L)
         val panels = listOf(lookAway, run("auto/0", a, "Write", 1_500L, 30 * MIN, alternative = null))
-        val rules = SchedulerDomain.describeScheduleRules(panels, NOW, tpMode = 1)
-        assertTrue(rules[0].startsWith("now-line mode 3"), rules[0])
+        // The modes have names, no numbers (`default_scheduler_rules_english.md`, 2026-12-25): the head says them in words.
+        fun saidOf(mode: Int) = "now-line mode: ${DynamicPeriods.modeLabel(mode)};"
+        val rules = SchedulerDomain.describeScheduleRules(panels, NOW, tpMode = DynamicPeriods.MODE_AT_SCREEN)
+        assertTrue(rules[0].startsWith(saidOf(DynamicPeriods.MODE_ON_BREAK)), rules[0])
         // Twenty seconds read twenty seconds: both offsets are floored.
         assertEquals(-19L to 1L, spans(rules).first())
         // Outside a 20s break the mode is the one the rules were found in.
         val ahead = listOf(pause(PeriodKinds.BREAK_20S, "look 20 feet away", 10 * MIN, 10 * MIN + 20_000L))
-        assertTrue(SchedulerDomain.describeScheduleRules(ahead, NOW, tpMode = 1)[0].startsWith("now-line mode 1"))
-        assertTrue(SchedulerDomain.describeScheduleRules(listOf(lookAway), NOW, tpMode = 2)[0].startsWith("now-line mode 2"))
+        assertTrue(SchedulerDomain.describeScheduleRules(ahead, NOW, tpMode = DynamicPeriods.MODE_AT_SCREEN)[0].startsWith(saidOf(DynamicPeriods.MODE_AT_SCREEN)))
+        assertTrue(SchedulerDomain.describeScheduleRules(listOf(lookAway), NOW, tpMode = DynamicPeriods.MODE_AWAY)[0].startsWith(saidOf(DynamicPeriods.MODE_AWAY)))
+        // …and no two of them read the same.
+        val said = listOf(DynamicPeriods.MODE_AT_SCREEN, DynamicPeriods.MODE_AWAY, DynamicPeriods.MODE_ON_BREAK).map(::saidOf)
+        assertEquals(said.size, said.toSet().size)
     }
 
     @Test

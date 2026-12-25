@@ -45,46 +45,33 @@ object DynamicPeriods {
     private val DEFAULT_TASK_RESILIENCE: Map<String, Double> = mapOf(PeriodKinds.NO_SCREEN to 0.0)
 
     /**
-     * The devices' modes. The default rules read one (`default_scheduler_rules_english.md`, 2026-12-23): mode "rest". They are
-     * shown, they decide whether a break is announced ([breaksAreNotifiedAt]), and the user's own mode rules may read them
-     * ([UserRules]).
-     *
-     * Mode 1: a device of the account is unlocked.
+     * What is asked of the chip, as the app wrote it before the user's five modes ([ChipMode], which holds them all): nothing,
+     * a device being unlocked ([ChipMode.NOTHING]).
      */
-    const val MODE_AT_SCREEN: Int = 1
+    const val MODE_AT_SCREEN: Int = ChipMode.NOTHING
+
+    /** No device unlocked, in the modes on by default ([ChipMode.RESTING]): no "exhausting the eyes", and none of the three breaks. */
+    const val MODE_AWAY: Int = ChipMode.RESTING
+
+    /** The line is in a screen break ([BreakMachine.effectiveMode]). */
+    const val MODE_ON_BREAK: Int = ChipMode.ON_BREAK
 
     /**
-     * Mode 2, **the user's mode "rest"**: no device of the account is unlocked, or the app was asleep and the line is catching
-     * up. No "exhausting the eyes" there, and *"the chip is excluded"* from the three breaks: none falls due, only what a break
-     * cut short is owed begins ([BreakMachine]).
+     * **Is a screen break ANNOUNCED in this mode?** Not where it says every device of the account is locked: there is nobody at
+     * a screen to tell. It is not a second reading of the lock: `SchedulerEngine.deviceUnlocked()` answers whether THIS device
+     * may say anything.
      */
-    const val MODE_AWAY: Int = 2
-
-    /** Mode 3: the line is in a screen break while a device is unlocked ([BreakMachine.effectiveMode]). */
-    const val MODE_ON_BREAK: Int = 3
+    fun breaksAreNotifiedAt(mode: Int): Boolean = !ChipMode.locked(mode)
 
     /**
-     * **Is a screen break ANNOUNCED in this mode?** With every device of the account locked there is nobody at a screen to
-     * tell. It is not a second reading of the lock: `SchedulerEngine.deviceUnlocked()` answers whether THIS device may say
-     * anything.
-     */
-    fun breaksAreNotifiedAt(mode: Int): Boolean = mode != MODE_AWAY
-
-    /**
-     * The mode, in words — one phrase each.
+     * What is asked of the chip, in words — one phrase each.
      *
      * The set of rules the scheduler returns is parameterized by the mode as well as by the line, so anything
      * that reports a rule list has to say which mode it was drawn at (the History window's scheduler rows do,
      * through [org.example.project.scheduler.domain.SchedulerDomain.describeScheduleRules]). Here rather than
      * in the UI so there is one wording of the three.
      */
-    fun modeLabel(mode: Int): String =
-        when (mode) {
-            MODE_AT_SCREEN -> "at a screen"
-            MODE_AWAY -> "rest: no device unlocked, or the app asleep"
-            MODE_ON_BREAK -> "on a break"
-            else -> "unknown"
-        }
+    fun modeLabel(mode: Int): String = ChipMode.label(mode)
 
     /**
      * One of the three: a label, how long it lasts, its own recurrence bar, and the spans where it cannot be chosen
@@ -101,11 +88,10 @@ object DynamicPeriods {
         val placed: List<Span> = emptyList(),
         /** Where the user removed this label's break ([PeriodKinds.breakRemovedKind]), merged and sorted. */
         val removed: List<Span> = emptyList(),
-        /**
-         * What anchors and answers this break's rule as the break itself does, merged and sorted: "sleep" for the 20s one
-         * (`default_scheduler_rules.md`: *("20s break" or "sleep") for ≥ 20s*), nothing for the two others.
-         */
-        val sameAs: List<Span> = emptyList(),
+        /** Where a task that does not need the eyes will be in this label's break, were it there ([PeriodKinds.breakFilledKind]), merged and sorted. */
+        val filled: List<Span> = emptyList(),
+        /** Where one is planned who will pause for this label's break ([PeriodKinds.breakPausedKind]), merged and sorted. */
+        val pausing: List<Span> = emptyList(),
     )
 
     /** A half-open `[startMillis, endMillis)` span of the timeline. */
@@ -144,12 +130,7 @@ object DynamicPeriods {
         }
     }
 
-    /**
-     * **the kind a break in this role is** — the 20 s *"allows no
-     * task"* ([PeriodKinds.INACTIVITY], which nobody may be resilient to); the 5 min and the 15 min are kinds of their
-     * own ([PeriodKinds.BREAK_5MIN], [PeriodKinds.BREAK_15MIN]), with the 5 min's first minute allowing no task
-     * ([BREAK_5MIN_NO_TASK_MILLIS], `SchedulerDomain.screenBreakPeriods`). All three are accompanied by "no screen".
-     */
+    /** **the kind a break in this role is** ([PeriodKinds.BREAK_KINDS]). */
     fun breakKind(label: String): String =
         when (label) {
             LABEL_5MIN -> PeriodKinds.BREAK_5MIN
@@ -157,9 +138,6 @@ object DynamicPeriods {
             LABEL_20S -> PeriodKinds.BREAK_20S
             else -> PeriodKinds.INACTIVITY
         }
-
-    /** *"The 5min break is accompanied by two periods: the first minute that allow no tasks and the 4 next minutes."* */
-    const val BREAK_5MIN_NO_TASK_MILLIS: Long = 60_000L
 }
 
 /**

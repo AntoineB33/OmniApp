@@ -17,6 +17,16 @@ class BoundarySweepTest {
     private var real = 0L
     private val sweep = BoundarySweep(realNow = { real })
 
+    /** What is due right where the line starts is crossed there; what is before it never was. */
+    @Test
+    fun a_boundary_at_the_launch_is_fresh_and_one_before_it_is_not() {
+        sweep.startAt(simNow = 1_000_000, speed = 1.0, clockGeneration = 0)
+        real += 40
+        sweep.beginSweep(simNow = 1_000_040, speed = 1.0, clockGeneration = 0)
+        assertEquals(40, sweep.realLatenessMillis(1_000_000))
+        assertEquals(Long.MAX_VALUE, sweep.realLatenessMillis(999_999))
+    }
+
     @Test
     fun continuous_clock_at_1x_lateness_is_exact_sim_distance() {
         sweep.beginSweep(simNow = 1_000L, speed = 1.0, clockGeneration = 0L)

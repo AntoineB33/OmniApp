@@ -17,11 +17,17 @@ import org.example.project.scheduler.state.SchedulerState
  * example: `"A → B"`, add A, remove A, *"Now the line is empty again"*. Here A is a "no screen" period the user draws:
  * through the default rules it moves every 5min and 15min break after it (a stretch of 15 minutes of "no screen" ends
  * their windows). The edit taken back (Ctrl+Z: the edit no longer exists, not a "x -> no …" placed over it), the
- * drawing is the one before it, to the minute.
+ * drawing is the one before it, to the minute. The account has a task that needs the eyes: with nothing to rest from, no
+ * longer break stands.
  */
 class ConsequenceLeavesWithItsReasonTest {
     private val day = 86_400_000L
     private val h = 3_600_000L
+
+    private fun account(t0: Long): SchedulerState =
+        SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
+            .let { SchedulerReducer.reduce(it, SchedulerIntent.SetCellTitle(it.lists[it.rootListId]!!.cellIds[0], "Work")) }
+            .copy(focusedWindow = org.example.project.scheduler.state.HistoryWindow.Calendar)
 
     private fun breaks(line: DrawnLine) =
         (line.breaks20.map { "20s" to it } + line.breaks5.map { "5min" to it } + line.breaks15.map { "15min" to it })
@@ -34,7 +40,7 @@ class ConsequenceLeavesWithItsReasonTest {
         try {
             val t0 = 1_900_800_000_000L / day * day
             val now = t0 + 9 * h
-            val state = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS, focusedWindow = org.example.project.scheduler.state.HistoryWindow.Calendar)
+            val state = account(t0)
             fun drawn(s: SchedulerState) = breaks(DrawnLine.of(s, now, now + day, TimeZone.UTC))
             val before = drawn(state)
             val edited = SchedulerReducer.reduce(state, SchedulerIntent.AddRestrictivePeriod(PeriodKinds.NO_SCREEN, now + 2 * h, now + 2 * h + 30 * 60_000L))
@@ -60,7 +66,7 @@ class ConsequenceLeavesWithItsReasonTest {
         try {
             val t0 = 1_900_800_000_000L / day * day
             val now = t0 + 9 * h
-            var base = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS, focusedWindow = org.example.project.scheduler.state.HistoryWindow.Calendar)
+            var base = account(t0)
             base = SchedulerReducer.reduce(base, SchedulerIntent.AddPeriodKind("gym"))
             base = SchedulerReducer.reduce(base, SchedulerIntent.SetUserRules("- \"gym\" → \"no screen\" on [r, r + 1h]\n- \"gym\" → no \"20s break\" on [l - 30min, l]"))
             kotlin.test.assertNull(base.categoryRuleError)

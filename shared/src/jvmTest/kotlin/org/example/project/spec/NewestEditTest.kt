@@ -172,11 +172,14 @@ class NewestEditTest {
         assertEquals(setOf(1L), moved.panels.single { it.repeat != null }.repeat?.skipped, "the occurrence is still where the pattern has it")
         assertEquals(pattern.startEpochMillis, moved.panels.single { it.repeat != null }.startEpochMillis)
         assertEquals(listOf(from + 2 to from + 4), moved.copy(panels = moved.panels.filter { it.repeat == null }).on("Read"))
-        // The first occurrence carries the pattern: dragged with a block, the pattern goes with it, as dragged alone.
+        // The first occurrence is one as any other (user rule 2026-10-10: *"leaving the rest of the pattern intact"*): held with a
+        // block, it alone goes along.
         val first = SchedulerReducer.reduce(account().add("Read", 10, 11), SchedulerIntent.UpdateTaskPanel(base.id, base.taskId, base.title, base.startEpochMillis, base.endEpochMillis, pin, repeatEveryDays = 1)).add("Read", 11, 12)
         val both = first.drag("Read", 10, 14L to 16L)
-        val still = assertNotNull(both.panels.singleOrNull { it.repeat != null }, "the pattern is gone")
-        assertEquals(t0 + 14 * h, still.startEpochMillis)
+        val still = assertNotNull(PanelRepeats.patternOf(both, base.id), "the pattern is gone")
+        assertEquals(t0 + 10 * h, still.startEpochMillis)
+        assertEquals(setOf(0L), still.repeat?.skipped)
+        assertEquals(listOf(14L to 16L), both.on("Read"), "the first occurrence is where it was dragged, and nowhere else")
     }
 
     @Test

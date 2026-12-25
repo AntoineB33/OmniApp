@@ -12,8 +12,7 @@ import org.example.project.scheduler.state.SchedulerState
 
 /**
  * A fresh account at its first moment, judged by [EyesRulesOracle]: the elements of the startup (`scheduler_requirements.md`)
- * and the rules, nothing behind the line. `(−∞ or end of "20s break")` places the first 20s break right of the chip. None
- * of it is the user's edit.
+ * and the rules, nothing behind the line. *"i is −infinity"* places the first 20s break at the chip. None of it is the user's edit.
  */
 class StartStateTest {
     private val day = 86_400_000L
@@ -45,8 +44,9 @@ class StartStateTest {
             val violations = line.check()
             println("fresh account at ${DrawnLine.clock(now)}${if (withTask) ", one task" else ""}:\n" + line.report(violations))
             assertTrue(violations.isEmpty(), "${violations.size} places where a fresh account breaks default_scheduler_rules.md (printed above)")
-            // The first 20s break is right of the chip, or 20 minutes after the night it is in.
-            val from = line.sleeps.firstOrNull { it.start <= now && now < it.end }?.let { it.end + 20 * 60_000L } ?: now
+            // The first 20s break is at the chip, or 20 minutes after the night it is in, its hour before included: both are
+            // "looking 20 feet away".
+            val from = EyesRulesOracle.merge(line.sleeps + line.beforeBeds).firstOrNull { it.start <= now && now < it.end }?.let { it.end + 20 * 60_000L } ?: now
             assertTrue(line.breaks20.firstOrNull()?.start?.let { it - from in 0..1 } == true, "the first 20s break is not at the chip: ${line.breaks20.firstOrNull()}")
         } finally {
             java.util.TimeZone.setDefault(zone)

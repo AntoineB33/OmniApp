@@ -139,20 +139,13 @@ kept head on an extension) and **restrictive periods**. Nothing else, by any oth
   reading the block as served, found it as far ahead and left time to nobody to bring it back (136 min).
 
 
-- **Pre-placed tasks and restrictive periods can repeat for ever** (`TaskPanel.repeat`, `PanelRepeat`, requirements
-  § *Priority, Granularity and Compensation*: *"can be in infinite patterns"*, 2026-09-27): every N days at the same
-  local time, optionally until an instant. The panel is the first occurrence; the others are derived by ONE funnel,
-  `PanelRepeats.expand`, wherever they are asked for — the fill (over the lags' replay window and past its search
-  horizon, keeping in its answer only the occurrences around the line), the break funnel (over the walk), the
-  calendar (over the visible span). Occurrences (`repeat/{base}/{k}`) are `isRegeneratedPanel`: never synced, never in
-  the signature — the pattern is, on its panel. **An occurrence dragged or edited by hand LEAVES the pattern**
-  (the input requirements, removed 2026-10-17: the configuration *"gets an exception"*; `PanelRepeat.skipped`,
-  2026-10-10): the pattern skips that occurrence and keeps every other where it was, and the occurrence is a panel
-  of its own, the user's — an alarm's `skippedEpochDays`, for a repeating panel. Only another cadence said in the
-  edit window is a statement about the pattern (it moves by as much, and its exceptions are dropped: they numbered
-  the old occurrences). Moving the FIRST occurrence — the panel that carries the pattern — still moves the pattern.
-  **Deleting an occurrence is a removal exception** (user rule 2026-10-10; `SchedulerReducer.withoutPanels`): that
-  one is skipped and every other stays; deleting the panel that carries the pattern deletes the pattern. Set from both editors ("Repeat every (days)"). `RepeatingPanelsTest`.
+- **Pre-placed tasks and restrictive periods can repeat for ever** (`TaskPanel.repeat`, `PanelRepeat`; the user, 2026-09-27:
+  *"can be in infinite patterns"*): every N days at the same local time, optionally until an instant. The occurrences
+  (`repeat/{base}/{k}`) are derived by ONE funnel, `PanelRepeats.expand`, wherever they are asked for — the fill (over the
+  lags' replay window and past its search horizon, keeping in its answer only those around the line), the break funnel (over
+  the walk), the calendar (over the visible span) —, each less what newer blocks take of it. They are `isRegeneratedPanel`:
+  never synced, never in the signature — the pattern is, on its panel. What an edit of one says, and how a pattern stands among the
+  other blocks: `calendar.md` § *The timeline levels*. `RepeatingPanelsTest`, `spec/RepeatingBlocksTest`.
 
 - **A pre-placed block is a block OWNED BY A TASK, and a period reaches the walk by its KIND** — the two
   slots are not interchangeable, and a panel must never take both. `isSchedulerFixed` (= `TaskPanel.pinned`)
@@ -210,26 +203,27 @@ it there, `1` leaves it untouched, and anything between scales its share. Overla
 so the strictest still forbids. There is no other mechanism, and adding a second one is the mistake this
 model exists to prevent.
 
-- **`Task.resilience` holds OVERRIDES ONLY.** An absent kind takes `PeriodKinds.defaultResilience`, which is
-  `0` for every kind except `no screen`. Two things follow, and both are load-bearing: **a kind the
+- **`Task.resilience` holds OVERRIDES ONLY.** An absent kind takes `PeriodKinds.defaultResilience`: `0`, except for the
+  kinds that turn away only who needs the eyes — "no screen" and the layers, "looking 20 feet away", the hour before bed, the
+  three breaks, "no break" — which are `1`. Two things follow, and both are load-bearing: **a kind the
   user has just defined is added to every task at `0`** — a restrictive period restricts, so a new one turns
   everybody away until its own edit window hands somebody a value above zero, and it is why defining one
   still writes nothing to any task (absence *is* the default, which is also what makes a task created *later*
   carry the same answer) — and **"on screen" is not a flag**: it is exactly a `0` against `no screen`,
   read through the derived `Task.onScreen`, which is the one kind whose default has to be `1` or the
-  off-screen task would be the one that has to say so. `doableDuringBreak` is gone: all three dynamic periods
-  are `inactivity` end to end, so there is nothing there to be resilient to.
-- **SIX kinds are built in** (`PeriodKinds.BUILT_IN`): `inactivity` and `sleep` — the README's one
-  `no task allowed`, split in two on 2026-09-12 because the calendar has always drawn and named them apart —
-  `no screen` (the README's `no on-screen task`), `before bed`, which PRD §17's sleep schedule lays by itself
-  (below), and PRD §8's two layer sentences `no computer unlocked` and `no phone unlocked`.
+  off-screen task would be the one that has to say so. `doableDuringBreak` is gone: a break is a period of its own kind,
+  like any other.
+- **The built-in kinds** (`PeriodKinds.BUILT_IN`): `inactivity` and `sleep`; `no screen`, the app's name for `no "exhausting the
+  eyes"`; `before bed`, which PRD §17's sleep schedule lays by itself (below); PRD §8's layer sentences `no computer
+  unlocked`, `no phone unlocked` and the two said by hand; `looking 20 feet away` and `no break`
+  (`docs/scheduler/default_scheduler_rules_english.md`). The three breaks are kinds beside them (`BREAK_KINDS`).
   **The stored name is the USER'S word**: the kinds were renamed out of the README's vocabulary so that the
   picker, the "edit…" chooser's row and the editor's heading are one word and cannot drift. The spellings a
   payload written before that holds are migrated on load, and the clipboard's are too
   (`PeriodKinds.migrateStoredKind`, the single reading of a stored kind name).
-- **`inactivity` and `sleep` are the two kinds a task has NO resilience to define**
+- **`inactivity` is the one kind a task has NO resilience to define**
   (`PeriodKinds.isResilienceEditable` — the single predicate, applied by the edit window's row loop and by
-  nothing else). Each accepts nobody by its own name, so its multiplier is always `0` and there is nothing
+  nothing else). It accepts nobody by its own name, so its multiplier is always `0` and there is nothing
   there for a task to choose; the window shows
   no row for it and writes no override. That is a rule about the **window**, not about the model:
   `resilienceFor` still answers for it everywhere (that is how a grey period refuses everybody), and an
@@ -253,8 +247,9 @@ model exists to prevent.
   `PeriodKinds.legacyNoScreenFlag` / `legacyInactivityFlag` (written only for the two kinds that HAVE one:
   setting a flag that stands for another kind is a second, disagreeing statement of what the period is), and
   what the period DOES is its refusal (below).
-- **"MAY THESE TWO SHARE A STRETCH" IS ONE QUESTION: does the period refuse the task** (resilience `0`,
-  `SchedulerReducer.periodRefuses`). It is what `resolveScreenOverrides` trims by in both directions and what
+- **"MAY THESE TWO SHARE A STRETCH" IS ONE QUESTION: does the period refuse the task** (`SchedulerDomain.periodRefuses`:
+  resilience `0` to its kind, or to one it brings, `PeriodKindConfig.kindsOf`: the hour before bed turns away who needs the eyes
+  through "looking 20 feet away" and "no screen"). It is what `resolveScreenOverrides` trims by in both directions and what
   `stripRecordsUnderPeriod` clears the record by, so the four cases the code used to enumerate ("an on-screen
   task panel overrides no-screen periods", "a grey period overrides every task panel", …) are one sentence
   that also answers for the kinds that have no flag. Do not re-spell them.
@@ -263,13 +258,13 @@ model exists to prevent.
   period of one written without it decoded as a block of **work**. A payload that predates the field decodes
   to blank and `restrictiveKind` heals it out of the flags exactly as before. It is in `schedulingSignature`
   too, in place of the two flags: read off those, re-kinding a period re-planned nothing.
-- **No device moves a period, a plan or a record** (2026-12-12, `default_scheduler_rules.md` rewritten on "exhausting the
-  eyes"). A night, the hour before bed and a "no screen" period stand whole over a line at a screen: a task that needs
-  the eyes is neither planned, drawn nor recorded there, and outside them work is planned and recorded whether the
-  devices are locked or not. Gone with it: the mode-1 retraction, the branch of runs held for a line reaching bedtime at
-  a screen (`line/` panels, dropped by `decode`), the away cover, the policy laid at a flip and the run asked after it.
-  Do not bring one back: a device's state is an input of no default rule. `DevicesChangeNoPlanTest`. The stretches no
-  device was unlocked over are rests behind the line (`screen-breaks.md`), which can move the breaks ahead.
+- **What a device's lock or a mode changes is at the chip** (the text of 2026-12-25; `PlanInEachModeTest`,
+  `screen-breaks.md` § *The user's modes*). A night, the hour before bed and a "no screen" period stand whole over a line at a
+  screen: a task that needs the eyes is neither planned, drawn nor recorded there. The plan is made as if the mode at the chip
+  lasted (`SchedulerDomain.plannedWithoutEyes`): where it leaves nobody's eyes to use — every device locked, by default — a task
+  that needs no screen takes the place of one that does; an account with none keeps its plan through a lock. Gone since 2026-12-12
+  and not to come back: the mode-1 retraction, the branch of runs held for a line reaching bedtime at a screen (`line/`
+  panels, dropped by `decode`), the away cover, the policy laid at a flip.
   - **A rule-laid period does give way to a task panel the USER placed** that refuses it (`giveWayToPlacedTasks`).
   - **A run laid across a break that refuses its task stays ONE panel** (`TaskPanel.heldAtLine`): the fill records on it
     the stretches a break ahead refuses, and ONE funnel reads them — `SchedulerDomain.atLine` — for what is drawn and
@@ -310,11 +305,12 @@ model exists to prevent.
   `0`); and it is **not** the
   user's, so it cannot be defined again or deleted (`isUserDefined` gates both, and an older payload's
   user-defined kind of that name collapses into it on decode, overrides intact).
-- **EVERY `before bed` PERIOD, AND EVERY §17 SLEEP WINDOW, CARRIES A `no screen` PERIOD BY DEFAULT** (user
-  rule, 2026-09-13; the sleep half added 2026-09-18). A night is the plainest stretch there is of nobody being
-  at a screen, and the hour of wind-down running into it already said so. Since 2026-09-18 this is a **COMPANION** — the period edit window's
-  *"periods always present when this period is present"* — since 2026-10-01 the combination rule `when sleep then
-  no screen` (`PeriodKinds.DEFAULT_COMBINATIONS`, read through `PeriodKindConfig`), transitive, editable — and **`no screen` no longer carries the two layer periods** by default, so
+- **A NIGHT, THE HOUR BEFORE IT AND EACH SCREEN BREAK BRING "looking 20 feet away", WHICH BRINGS "no screen"** (the text of
+  2026-12-25; the night and the hour brought "no screen" by themselves since 2026-09). Each is a **COMPANION** — *"periods
+  always present when this period is present"* — a combination rule (`PeriodKinds.DEFAULT_COMPANIONS`,
+  `DEFAULT_COMBINATIONS`, read through `PeriodKindConfig`), transitive, editable. A list an older build saved is read with the
+  rules of now where it held the defaults of then, and as it is where the user changed one (`healedCombinations`,
+  `PeriodCombinationsTest`). **`no screen` no longer carries the two layer periods** by default, so
   neither the night nor the hour hatches a layer unless the account says so. Companions reach everything
   through ONE funnel, `SchedulerDomain.companionPeriods`: the scheduler and the recurrence bars (via
   `restrictivePeriodsOf`, the fill's `dynamicBase`/`restrictions`), the record bank
@@ -377,12 +373,28 @@ model exists to prevent.
   run in holds, and nothing else: `ScoreModel.IDLE` is still a run (a stretch every task is barred from), reported as
   `ScheduleFill.Result.idle` → `SchedulerState.plannedIdle`, and a seed with a gap where a task may run is cut there
   (`legalPrefix`). `IdleDecisionFillTest`.
-- **The one panel shorter than a minute is at `t_p` itself**, and it is the README's: modes 1 and 2 push the swept
-  period onto the line as the half-open `(t_p, t_p + d]`, so the line's own instant is uncovered and *"the
-  passing of the $now line$ creates task panels not covered by the period"*.
-- A period nobody may run in (every dynamic period, every grey period) **suspends** a panel rather than cutting it
-  (PRD §15/§17) — it is not on the schedulable clock — where a stretch somebody ELSE may run in cuts it. That is
-  about the panel's length, never about whether anything is placed.
+- The screen breaks and a period nobody may run in **suspend** a panel rather than cutting it (PRD §15/§17) — they are not on
+  the schedulable clock — where a stretch somebody ELSE may run in cuts it. That is about the panel's length, never about
+  whether anything is placed: who may be in a break is given it afterwards (`InTheBreaks`, `screen-breaks.md`).
+
+### The plan is held to the rules, the task tree and the breaks
+
+`fillSchedule` makes a plan, reads what it leads to, and makes it again until it stands. Nothing published breaks a rule.
+
+- **What the plan is held to**: the user's rules read on the plan itself (`UserRules.outputs`, `heldToUserRules`; `docs/user-rules.md`),
+  the breaks its runs give (`heldToItsBreaks`, `screen-breaks.md` § *The breaks and the plan read each other*), and the task tree
+  (`TreeConstraints`; `docs/general/default behaviors.md`: siblings that cannot overlap, a parent with one of its children, a task
+  with one of its parents). Only an account that has such a thing pays for it: `UserRules.readTheLine`, `hasLeafOffScreen`.
+- **A pass is a whole plan** (`Making.plan`). What the rules ask of the plan so far (`UserRules.Asks`: settled, taken, withdrawn) is
+  given to the next one as periods; after a few passes the plan is held to what it was asked already (`USER_RULES_HOLD_FROM…`), so
+  that two rules answering each other do not turn for ever. The number of passes is capped; a plan that did not settle is
+  published with what it breaks left to nobody, and logged (`user rules: the plan did not settle`).
+- **`stands(plan)` is the one test**: the searched plan, the joined one, a peer's and the repaired one all pass it or are not used.
+- **Read once, told once**: a pass is no plan the app shows; the sinks (the run's report, `idleSink`) hear of the last one alone.
+- **A rule that can never hold is refused when it is written** (R71, `UserRules.check`), and an edit whose rules cannot be read in
+  time is refused with it (R96, `SchedulerDomain.userRulesComputeInTime`, `EditRefusal`).
+- **Tests**: `spec/UserRulesTest`, `spec/RulesHoldOnThePlanTest`, `spec/RulesLeaveNoHoleTest`, `spec/EditsThroughTheRulesTest`,
+  `spec/TasksThatNeedNoScreenTest`.
 
 ### What a line crossed of a period, in an older build
 
@@ -508,7 +520,7 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   later state adds; minimums and units are read at the start. Until 2026-12-19 each stretch was planned under the state
   in force there ALONE and a new state caught up on its frozen past (§ *Rule state input evolution*, removed from the
   requirements on 2026-11-12).
-  - The timeline is **right-continuous** (`SchedulerDomain.taskTreeBlendAt`): of several keyframes on ONE date the
+  - The timeline is **right-continuous** (`ScheduleFill.RuleStates`): of several keyframes on ONE date the
     last is in force from that instant — a discrete switch. Distinct dates blend linearly.
 
 ### One device plans
@@ -518,15 +530,16 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
 - **A RULE re-plan goes through `ScheduleCoordinator`, never straight to `dispatchProgressivePlan`**
   (`SchedulerEngine.replan`). The rule-change watcher, the task-tree boundary and the §7 switch turning on funnel
   there. Extensions (the horizon rolling, the calendar scrolling) stay local: they are cheap, and with a cycle they are
-  an unroll. A journey plans nothing at all: it unrolls the
-  repetition of the rules held (`screen-breaks.md`). A change of the devices' mode asks for no run, except where a rule of
-  the USER's reads the mode (`SchedulerEngine`, § *The rules are parameterized by the mode*).
+  an unroll. A journey unrolls the repetition of the rules held, and is planned by the instantaneous scheduler alone where
+  what is planned reads the mode (`planJourney`, `screen-breaks.md`). A change of the mode asks for a run where who may be at the
+  chip, or a 5min or 15min break, changed (`answerModeChange`), or where a rule of the USER's reads it.
 - **A run the program slept in RESUMES at the landing** (`docs/scheduler/scheduler_requirements.md`: *"The rules
   generator must be able to resume its run after a program sleep"*, 2026-12-06). `reportTimeGap` first holds the run
   in flight (`holdRunThroughSleep`): it gets a new generation, so the step it was in — asked for a line the chip has
   since left — is abandoned by the reducer and writes nothing behind the chip, and it waits at `wakeGate`. At the
-  landing (`resumeAfterSleep`) the run goes on: it redoes the dropped step from the line
-  and steps on at its pace, reach and work budget. Only a landing with no run in flight re-plans from scratch.
+  landing (`resumeAfterSleep`) the run goes on: what it had placed is held to where the breaks are now
+  (`StoredPlan.land`), it redoes the dropped step from the line and steps on at its pace, reach and work budget. Only a
+  landing with no run in flight re-plans from scratch.
   `RunResumesAfterSleepTest`.
 - **"Who is present" is asked when a re-plan is due, and at no other time.** No presence timer, no poll: the probe,
   the one-second reply window and the ten-second rules deadline are one-shot waits after that event. Adding a
@@ -583,12 +596,12 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   `q = 0`** (2026-11-30, `ScheduleCoordinator.following`: a device's `q` is spent only where the account elects it).
 - **The in-reducer presses stay local** (§7 switch, §13 start, sleep-schedule edit, record removal).
 
-### The rules are parameterized by the mode — the user's own only
+### The rules are parameterized by the mode
 
-No default rule reads a mode (2026-12-12), so locking, unlocking or a break changes no plan. `SchedulerReducer.tpMode` is
-still given to every fill because a rule the USER wrote may read it ("mode rules", `domain/UserRules.kt`): only then does
-a change of the mode change what the scheduler answers, and only then does it ask for a run. Until 2026-12-12 the plan
-had two classes, at a screen and away, with a policy laid at each flip (ADR 0017, ADR 0018).
+`SchedulerReducer.tpMode` (`LineModes.atChip`: the switches that are on, and whether a device is unlocked) is given to every fill.
+The default rules read it at the chip (`screen-breaks.md` § *The user's modes*); a rule the USER wrote may read it by name ("mode
+rules", `domain/UserRules.kt`: the five switches, `1` a device unlocked, `"rest"` none). Of two that cannot both be, the one of the
+mode switched on last holds. A plan is made as if the mode lasted.
 
 ### The rules repeat
 
@@ -645,8 +658,7 @@ had two classes, at a screen and away, with a policy laid at each flip (ADR 0017
     0.36 %, and a day planned at 0.25 measured like one planned at 0. Now 1.5 min, the same quality (`DefaultQCostTest`).
     **Never make the default spend its grant whole again without measuring what the search buys on a real tree.** Until then (2026-09-18 →
   2026-11-18) the goal was the latest of the week's end, the calendar's end and `now + 10 min`, the 168 h ceiling capped
-  a far calendar, and a run stopped at a calculation time limit (`planCalculationLimitSeconds`, latched by
-  `extensionStoodDown`): all removed. Each extension keeps the head, so a run the line is in continues to its minimum
+  a far calendar, and a run stopped at a calculation time limit: all removed. Each extension keeps the head, so a run the line is in continues to its minimum
   across them.
 - **The engine fills in TEN-MINUTE STEPS** (requirements § *Two paces*, user choice 2026-11-11;
   `SchedulerEngine.runProgressiveStages`, `progressiveStageCapMillis`): after the first 10 s (below), each step extends
@@ -848,7 +860,7 @@ generator run"*; *"the generated script may react by triggering a new run of bot
   | the chip is at or after X | `launchScriptRuns`, from the published script; X is `nextRunAfterMillis(covered, q)` on: `1 h / q`, at most 12 h and half of what is placed, never under ten seconds |
   | the user edits what the rules read | `launchRuleChangeReschedule` (`runsAgainOnEdit`) |
   | the chip is on UserAction and is on a break | `answerActionsInBreaks` (`runsAgainOnActionIn`) |
-  | a mode transition happened (only where the user has rules of their own) | `launchTpModeReschedule` |
+  | a mode transition happened | `turnMode` → `answerModeChange`, and `launchTpModeReschedule` where the user has rules that read it |
 - **A script must ask for its next run in the future**, or the run it causes asks for the next at once: the 2026-07-28 hot
   loop, when the due instant was read off panels a refill could not always move (`NextRunRuleTest`). The one that asks at
   once is a run's that goes on (`runGoesOn`): the run itself answers it, and a program that stopped there resumes it.
@@ -902,10 +914,10 @@ generator run"*; *"the generated script may react by triggering a new run of bot
   with it, and asks for its next run where it said it would.
   Every launch used to re-plan. This makes `schedulingSignature` a PERSISTED value: it may hash only
   process-stable values — never an enum, whose hash is its identity.
-- **No exception.** The task-tree transition's re-plan at every run start the line reached (`taskTreeBlendDecisionKey`,
-  ADR 0008) was removed on 2026-10-04: the fill now decides every run of a transition under the rule state at its own
+- **No exception.** The task-tree transition's re-plan at every run start the line reached (ADR 0008) was removed on 2026-10-04: the fill now decides every run of a transition under the rule state at its own
   instant ahead of time, so the re-plan could only rewrite a definitive schedule.
-- The signature excludes records deliberately, so `RemoveRecordPeriod` refills inside its own reducer.
+- The signature excludes the records and the modes deliberately: an edit of the records is counted
+  (`SchedulerState.recordRewrites`), a mode switched is answered where the machine goes over to it (`launchModeSwitches`).
 - **A RE-PLAN NOBODY IS WAITING FOR ANY MORE STOPS WHERE IT STANDS** (user rule, 2026-09-23: *"if the
   scheduler was already running, then it stops abruptly and runs again with the new data"*). A fill is
   straight-line CPU — tens of milliseconds on a small account, seconds on a real one — so `Job.cancel()`
@@ -926,8 +938,8 @@ generator run"*; *"the generated script may react by triggering a new run of bot
 - **The engine's re-plans are dispatched ASYNCHRONOUSLY** (`SchedulerEngine.dispatchProgressivePlan` →
   `runPlan` → `planDispatcher`): the fill is 25-80 ms and the engine's scope is the main thread on both hosts. The rule
   does not move — same intent, same reducer — but nothing may read the new plan straight off
-  `vm.state.value` after asking for one. The in-reducer re-plans (`ForceTaskSwitch`, `ForceTaskStart`,
-  `SetSleepSchedule`, `RemoveRecordPeriod`, the no-screen strip) stay synchronous: they answer a press.
+  `vm.state.value` after asking for one. The in-reducer re-plans (`ForceTaskSwitch`, `ForceTaskStart`) stay synchronous:
+  they answer a press.
   **The big scheduler's steps run on `stepDispatcher`** (2026-12-11, R86): threads of a lower priority on the JVM and
   Android (`platform.bigSchedulerDispatcher`), so the instantaneous scheduler — a run's first act (an instant
   `RefreshSchedule`, kept on `planDispatcher` by `dispatcherFor`) and every calendar window's fill — wins the cores

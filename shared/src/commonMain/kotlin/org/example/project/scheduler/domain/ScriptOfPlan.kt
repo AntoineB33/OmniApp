@@ -41,9 +41,9 @@ import org.example.project.scheduler.state.SchedulerState
  *   from the chip, put Break5 100% on (0, 300]; run the generator again.` — the break starts again right of the action
  *   (`docs/scheduler/consequences.md`), which is why it is a program and not a schedule.
  * - **When to run the generator again**: an edit of what the rules read ([SchedulerDomain.schedulingSignature]); a mode
- *   transition — *"The chip is excluded if in mode "rest""*: a break due in one waits for its end, and what is placed
- *   around it with it. A script published in that mode puts no break ahead that has not begun ([placed]); and the chip
- *   reaching the point where what is placed ahead gets short ([SchedulerDomain.nextRunAfterMillis], later the lower `q` is).
+ *   transition — a mode that refuses a break where the chip is ends the one it is in and pushes on the one due, and what is
+ *   placed around it with it. A script published in such a mode puts none of those ahead that has not begun ([placed]); and the
+ *   chip reaching the point where what is placed ahead gets short ([SchedulerDomain.nextRunAfterMillis], later the lower `q` is).
  *
  * `GeneratedScriptTest` executes the text of [scriptOf] on the line engine and finds the plan the state holds;
  * `ScriptShadowTest` executes such scripts along paths of the devices and holds them to the breaks [BreakMachine] takes.
@@ -161,11 +161,11 @@ object ScriptOfPlan {
         }.sortedWith(compareBy({ it.startMillis }, { it.kind }))
     }
 
-    /** What the script in force on [state] places in its plan: [placements], less — in mode "rest" — the breaks that have not begun. */
+    /** What the script in force on [state] places in its plan: [placements], less the breaks its mode refuses where the chip is that have not begun. */
     fun placed(state: SchedulerState, nowMillis: Long): List<Placement> {
         val script = state.script
-        if (script.mode != DynamicPeriods.MODE_AWAY) return placements(state.panels, nowMillis)
-        val held = setOf(BREAK_20S, BREAK_5MIN, BREAK_15MIN)
+        val held = listOf(DynamicPeriods.LABEL_20S, DynamicPeriods.LABEL_5MIN, DynamicPeriods.LABEL_15MIN).filter { ChipMode.refuses(script.mode, it) }.map(::kindOfBreakLabel)
+        if (held.isEmpty()) return placements(state.panels, nowMillis)
         return placements(state.panels.filterNot { it.startEpochMillis > script.chipMillis && kindOf(it) in held }, nowMillis)
     }
 
@@ -194,17 +194,21 @@ object ScriptOfPlan {
         val placed = placed(state, nowMillis) + windowPlacements(state, nowMillis)
         if (!script.isInitial) {
             // First what an earlier script placed there of what this one plans, the user's own left as they are.
-            val users = state.panels.filter { SchedulerDomain.isUsersEdit(it) && it.endEpochMillis > nowMillis }
+            val until = maxOf(script.untilMillis, placed.maxOfOrNull { it.endMillis } ?: nowMillis)
+            val users = PanelRepeats.expand(state, nowMillis, until, TimeZone.currentSystemDefault()).filter { SchedulerDomain.isUsersEdit(it) && it.endEpochMillis > nowMillis }
                 .mapNotNull { p -> kindOf(p)?.let { it to p } }
                 .groupBy({ it.first }, { it.second })
                 .mapValues { (_, ps) -> Region.of(IntervalSet.of(ps.map { Interval.of(pos(maxOf(it.startEpochMillis, nowMillis)), pos(it.endEpochMillis), false, true) })) }
             val ahead = Region.of(Interval.of(chip, Pos.INF, false, false))
+            // (what the user set repeating is there for ever: of its kind, nothing is taken off past where a script places)
+            val repeated = TimelineLevels.patternsOf(state.panels, state.hiddenPanels).filter(SchedulerDomain::isUsersEdit).mapNotNullTo(HashSet(), ::kindOf)
+            fun aheadOf(kind: String) = if (kind in repeated) span(nowMillis, maxOf(until, nowMillis + 1)) else ahead
             // (the nights are the schedule's: "sleep" is never taken off)
             val ruled = (UserRules.periodsPlaced(state) - PeriodKinds.SLEEP).map(::kindOfPeriod) + placed.map { it.kind }
             val kinds = listOf(BREAK_20S, BREAK_5MIN, BREAK_15MIN, BEFORE_BED) +
                 ruled.filter { isRulesPeriod(it) && it != kindOfPeriod(PeriodKinds.SLEEP) }.distinct().sorted() +
                 (SchedulerDomain.schedulableLeaves(state).map { kindOfTask(it.value) } + placed.map { it.kind }.filter(::isTaskKind)).distinct().sorted()
-            val takes = kinds.mapNotNull { k -> Op.take(k, users[k]?.let { ahead - it } ?: ahead).takeIf { it.region.isNotEmpty() } }
+            val takes = kinds.mapNotNull { k -> Op.take(k, users[k]?.let { aheadOf(k) - it } ?: aheadOf(k)).takeIf { it.region.isNotEmpty() } }
             events += Event(ChipIn(chip, Pos.INF), listOf(EditAction(takes)))
         }
         for (p in placed) {
@@ -234,7 +238,7 @@ object ScriptOfPlan {
             }
             header += "$HEADER_START ${seconds(nowMillis)} (${at(nowMillis)}, $timeZone), published at ${at(script.chipMillis)} $by" + (if (script.runGoesOn) ", whose run goes on" else "")
             header += "Positions are seconds after ${at(origin)} ($timeZone); the script places up to ${seconds(script.untilMillis)} (${at(script.untilMillis)})."
-            header += "An interval (a, b] holds the positions after a up to b. Modes: ${DynamicPeriods.MODE_AT_SCREEN} a device is unlocked, ${DynamicPeriods.MODE_AWAY} \"rest\" (none is, or the app was asleep: no break falls due)."
+            header += "An interval (a, b] holds the positions after a up to b. The mode at the chip then: ${ChipMode.label(script.mode)}."
             val tasks = state.panels.asSequence()
                 .filter { SchedulerDomain.isPlanRun(it) && it.endEpochMillis > nowMillis }
                 .map { kindOfTask(it.taskId!!.value) to (state.tasks[it.taskId]?.title ?: it.title) }

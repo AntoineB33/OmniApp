@@ -126,6 +126,8 @@ internal object ScheduleFill {
         val sameRules: Boolean = false,
         /** Where the user left the plan in force empty ([GeneratedScript.leftEmpty]): [sameRules] keeps it so. */
         val leftEmpty: List<TaskTimeRange> = emptyList(),
+        /** Who is in the stretches of [periods] nobody is scheduled in ([ScoreModel], [InTheBreaks]). */
+        val given: List<PlanBlock> = emptyList(),
         /**
          * Where the now line is, at or before [startMillis] (null: at [startMillis]). The result without the past is
          * joined THERE ([joinFromScratch]); what [history] holds between it and [startMillis] — the head an extension
@@ -387,8 +389,7 @@ internal object ScheduleFill {
         val repairable = input.adopted
         if (input.instant && repairable != null && (quantities.isEmpty() || input.sameRules)) {
             org.example.project.perf.InstantTrace.mark("fill: repair")
-            val model =
-                ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, input.startMillis, to), input.startMillis, to, input.minimumWeight, quantities, input.minimumTierOffset, evolution = input.evolution)
+            val model = modelOf(input, quantities, input.startMillis, to)
             val emitU = model.uAt(emitEnd)
             val empty = input.leftEmpty.mapNotNull { r ->
                 val a = model.uAt(maxOf(r.startEpochMillis, input.startMillis))
@@ -416,7 +417,7 @@ internal object ScheduleFill {
         // runs competing as a seed, exactly as a device with no rules does.
         var adoptedSeed: List<RulePlacement>? = null
         input.adopted?.let { adopted ->
-            val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, from, to), from, to, input.minimumWeight, quantities, input.minimumTierOffset, evolution = input.evolution)
+            val model = modelOf(input, quantities, from, to)
             val cursor = replay(model, input.history, input.startMillis)
             val among = firstAmong(input, model)
             if (ScheduleOptimizer(model).isLegalContinuation(cursor, adoptedRuns(model, adopted, input.startMillis), model.uAt(emitEnd), among)) {
@@ -433,7 +434,7 @@ internal object ScheduleFill {
             input.refusedFirst == null && linePoints(input).isEmpty() && cycle.anchorMillis <= input.startMillis
         ) {
             val modelFrom = minOf(from, cycle.anchorMillis)
-            val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, modelFrom, to), modelFrom, to, input.minimumWeight, quantities, input.minimumTierOffset, evolution = input.evolution)
+            val model = modelOf(input, quantities, modelFrom, to)
             val unrolled = unroll(model, cycle, model.uAt(input.startMillis), model.uAt(emitEnd))
             if (unrolled != null) {
                 emit(model, unrolled.first, raw, model.uAt(emitEnd))
@@ -444,11 +445,10 @@ internal object ScheduleFill {
 
         if (input.unrollOnly) return Result(emptyList(), input.cycle)
 
-        val model = ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, from, to), from, to, input.minimumWeight, quantities, input.minimumTierOffset, evolution = input.evolution)
+        val model = modelOf(input, quantities, from, to)
         val line = (input.nowMillis ?: input.startMillis).coerceIn(from, input.startMillis)
         val joinTo = line + joinSpanMillis(model)
-        val scratch =
-            ScoreModel(tasks, input.blocks, windowsFor(input.periods, tasks, line, joinTo), line, joinTo, input.minimumWeight, quantities, input.minimumTierOffset, evolution = input.evolution)
+        val scratch = modelOf(input, quantities, line, joinTo)
         val joined = org.example.project.perf.Perf.measure("fill.join") { join(model, input.history, line, scratch, joinPlanner(scratch)) }
         val cursor = carryOn(model, joined.cursor, input.history, line, input.startMillis)
         // The result's own continuation from x competes as a seed where this fill starts at the line (an extension
@@ -490,6 +490,13 @@ internal object ScheduleFill {
         return Result(laid, settled.second, plan.report, plan.cost, idleSpans(model, laid, input.startMillis, emitEnd))
     }
 
+    /** The score of [input] over `[fromMillis, toMillis)`. */
+    private fun modelOf(input: Input, quantities: List<PlanQuantity>, fromMillis: Long, toMillis: Long): ScoreModel =
+        ScoreModel(
+            input.ruleState, input.blocks, windowsFor(input.periods, input.ruleState, fromMillis, toMillis), fromMillis, toMillis,
+            input.minimumWeight, quantities, input.minimumTierOffset, evolution = input.evolution, given = input.given,
+        )
+
     /**
      * `docs/scheduler/scheduler_requirements.md`: *"A set of rules that is impossible to satisfy is refused."* The most
      * each of [input]'s quantities can have, read off the model the search itself builds ([ScoreModel.quantityMost]) —
@@ -500,10 +507,7 @@ internal object ScheduleFill {
         if (quantities.isEmpty() || input.ruleState.isEmpty()) return quantities.map { it.servedMillis }
         val from = input.startMillis - input.lookbackMillis
         val to = maxOf(input.horizonMillis, input.startMillis + 1)
-        val model = ScoreModel(
-            input.ruleState, input.blocks, windowsFor(input.periods, input.ruleState, from, to), from, to,
-            input.minimumWeight, quantities, input.minimumTierOffset, evolution = input.evolution,
-        )
+        val model = modelOf(input, quantities, from, to)
         return quantities.indices.map { model.quantityMost(it).toLong() }
     }
 

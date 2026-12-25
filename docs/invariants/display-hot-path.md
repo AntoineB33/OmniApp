@@ -213,7 +213,7 @@ Global rules that always apply: `AGENTS.md`.
   140 s on account 3 (2026-11-12) and was drawn empty all along (`InstantDisplayPlanTest`). A chunk
   is keyed on its place, the rules and the mode only — the front moving and the line's live inputs do not re-run it.
 - **A window past the front repairs what it drew** (R86, 2026-12-11). App.kt keeps the plan runs it last drew
-  (`drawnRuns`, written once per new list) and hands them to `instantDisplayPlan(previous = …)`, which gives each
+  (`drawnPlan`, written once per new list) and hands them to `instantDisplayPlan(previous = …)`, which gives each
   segment's fill the ones over it as `adoptedPlacements`: `InstantSchedule.repair` lays them again where the new rules
   let them stand. While the next fill computes, those runs past the front are what the window shows. A segment with
   nothing drawn before is repaired from nothing (`adoptedPlacements = emptyList()`): the instant schedule's ruled

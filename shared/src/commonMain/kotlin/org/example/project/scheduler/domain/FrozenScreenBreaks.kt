@@ -1,5 +1,7 @@
 package org.example.project.scheduler.domain
 
+import org.example.project.scheduler.model.TaskTimeRange
+
 /**
  * One of the three dynamic restrictive periods, **banked as the now-line reached it** — `[startMillis, endMillis)`,
  * in the role [label] names ([DynamicPeriods.LABEL_20S] / [DynamicPeriods.LABEL_5MIN] / [DynamicPeriods.LABEL_15MIN]).
@@ -26,8 +28,8 @@ data class BankedBreak(
  *
  * The front is the line ([SchedulerDomain.stepScreenBreaks]): no rule of the requirements moves a break behind the
  * line, so nothing there waits to be decided. A break the line is inside is banked whole, from the instant it
- * started; the one thing that removes a banked break is the requirements' own exception (a pose the line is inside
- * when it switches to mode 1). **The calendar draws the past from this record and nothing else**
+ * started; what refuses it at the line (a "user action", a mode, an edit) cuts what was still ahead of it there.
+ * **The calendar draws the past from this record and nothing else**
  * ([SchedulerDomain.takenScreenBreakPanels]).
  *
  * Kept per device and never synced (`docs/invariants/screen-breaks.md`); pruned past
@@ -38,34 +40,53 @@ data class FrozenScreenBreaks(
     val breaks: List<BankedBreak>,
     val untilMillis: Long,
     /**
-     * Where the line last was when this record was banked — the front itself, since the front is the line. An engine that starts finding it far behind the clock was not running in between, which is
-     * the requirements' *"no CPU were available during this period"*: the line is walked there in mode "rest"
-     * (`SchedulerEngine.catchUpAfterNotRunning`).
+     * Where the line last was when this record was banked — the front itself, since the front is the line. An engine that starts finding it far behind the clock was not running in between: the
+     * line is walked there as it would have been (`SchedulerEngine.catchUpAfterNotRunning`).
      */
     val lineMillis: Long = untilMillis,
     /**
      * The break machine at the front ([BreakMachine]) — what the line carries forward: the bars, the break it is in,
-     * the user's actions, where it went in mode "rest". Null on a record an older build wrote: the machine then starts where
-     * the record stops, with what it holds ([BreakMachine.absorbHistory]).
+     * the user's actions, what the modes left. Null on a record an older build wrote: the machine then starts from what the
+     * record holds ([BreakMachine.absorbHistory]).
      */
     val machine: BreakMachine.State? = null,
     /**
-     * Where the line went in mode "rest" behind it ([DeviceAssociation.awayStretches]: no device unlocked, or the app asleep),
-     * as the engine last derived it from the devices' records ([SchedulerDomain.breakEnvironment] reads them). Derived, never
-     * persisted.
+     * Where no device of the account was unlocked behind the line ([DeviceAssociation.awayStretches]), as the engine last derived
+     * it from the devices' records. Derived, never persisted.
      */
-    val away: List<org.example.project.scheduler.model.TaskTimeRange> = emptyList(),
+    val away: List<TaskTimeRange> = emptyList(),
+    /** What the modes left behind the line, by the switches of the account and [away] ([LineModes.passed]). Derived too. */
+    val passed: List<BreakMachine.Rest> = emptyList(),
 ) {
     /**
-     * Where the line, now at [lineMillis], went in mode "rest": [away], what the machine went through since, and — in that mode
-     * it is moved only where something happens — from there to the line.
+     * Where the chip, now at [lineMillis], was asked something [asked] says yes to ([ChipMode]): [passed], what the machine went
+     * through since, and — it is moved only where something happens — from there to the line.
      */
-    fun restedUpTo(lineMillis: Long): List<org.example.project.scheduler.model.TaskTimeRange> {
-        val m = machine ?: return away
-        val own = m.rests.map { org.example.project.scheduler.model.TaskTimeRange(it.startMillis - 1, it.endMillis - 1) }
-        val open = if (m.baseMode == DynamicPeriods.MODE_AWAY && lineMillis > m.atMillis) listOf(org.example.project.scheduler.model.TaskTimeRange(m.atMillis, lineMillis)) else emptyList()
-        return away + own + open
+    private fun lived(lineMillis: Long, asked: (Int) -> Boolean): List<TaskTimeRange> {
+        val open = machine?.takeIf { lineMillis > it.atMillis }?.let { BreakMachine.Rest(it.atMillis, lineMillis, it.baseMode) }
+        return (passed + machine?.rests.orEmpty() + listOfNotNull(open)).filter { asked(it.mode) }.map { TaskTimeRange(it.startMillis, it.endMillis) }
     }
+
+    /** [passed] with what the machine went through since it was derived: the machine forgets it as it goes on, the line does not. */
+    fun remembering(): FrozenScreenBreaks {
+        val since = machine?.rests.orEmpty()
+        if (since.isEmpty()) return this
+        val all = ArrayList(passed)
+        for (r in since) {
+            val last = all.lastOrNull()
+            val from = maxOf(r.startMillis, last?.endMillis ?: Long.MIN_VALUE)
+            if (r.endMillis <= from) continue
+            if (last != null && last.endMillis == from && last.mode == r.mode) all[all.size - 1] = last.copy(endMillis = r.endMillis) else all += r.copy(startMillis = from)
+        }
+        val floor = since.last().endMillis - PASSED_KEPT_MILLIS
+        return if (all == passed) this else copy(passed = all.filter { it.endMillis > floor })
+    }
+
+    /** Where the modes left no "exhausting the eyes" behind the line at [lineMillis]. */
+    fun withoutEyesUpTo(lineMillis: Long): List<TaskTimeRange> = lived(lineMillis, ChipMode::restsEyes)
+
+    /** Where mode "inactivity" left no task behind the line at [lineMillis]. */
+    fun withoutTaskUpTo(lineMillis: Long): List<TaskTimeRange> = lived(lineMillis, ChipMode::noTask)
 
     /**
      * Whether the machine may continue from this record at the line [nowMillis]: its front is not ahead of the line
@@ -100,6 +121,9 @@ data class FrozenScreenBreaks(
     companion object {
         /** How far back a break covering an instant may have started: none lasts anywhere near a day. */
         private const val COVERING_REACH_MILLIS: Long = 24L * 60L * 60L * 1000L
+
+        /** How far back what the modes left is remembered with no derive to say it ([remembering]). */
+        private const val PASSED_KEPT_MILLIS: Long = 15L * 24L * 60L * 60L * 1000L
 
         /** How far behind the line a front may be for the machine to continue from it ([continuesAt]). */
         const val STALE_AFTER_MILLIS: Long = 2L * 24L * 60L * 60L * 1000L

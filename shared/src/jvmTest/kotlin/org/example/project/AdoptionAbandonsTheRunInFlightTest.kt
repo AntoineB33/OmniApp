@@ -33,7 +33,8 @@ class AdoptionAbandonsTheRunInFlightTest {
 
     @Test
     fun rules_taken_in_are_not_planned_over_by_the_run_they_replaced() = runTest {
-        val pool = Executors.newFixedThreadPool(2)
+        val planners = java.util.concurrent.ConcurrentHashMap.newKeySet<Thread>()
+        val pool = Executors.newFixedThreadPool(2) { run -> Thread(run).also { planners += it } }
         val scheduler = testScheduler
         val vm = TaskSchedulerViewModel(store = null, saveDispatcher = Dispatchers.Default)
         val engine =
@@ -63,7 +64,8 @@ class AdoptionAbandonsTheRunInFlightTest {
             val engineSeam = SchedulerReducer.frozenScreenBreaks
             val log = java.util.Collections.synchronizedList(ArrayList<String>())
             SchedulerReducer.frozenScreenBreaks = {
-                if (calls.incrementAndGet() == 1) {
+                // (the engine's own steps ask it too, on this thread)
+                if (Thread.currentThread() in planners && calls.incrementAndGet() == 1) {
                     inside.countDown()
                     release.await(20, TimeUnit.SECONDS)
                 }

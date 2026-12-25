@@ -8,6 +8,8 @@ import org.example.project.LivedLine
 import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.model.SleepSchedule
+import org.example.project.scheduler.state.SchedulerIntent
+import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
 /**
@@ -16,8 +18,8 @@ import org.example.project.scheduler.state.SchedulerState
  * property): what the calendar draws at t₁ is a script the line will follow. So when the line LIVES exactly what was drawn up to t₂, the drawing made again at
  * t₂ is the same after t₂. A drawing that moved would be a script changed with no new run and no edit.
  *
- * Random pasts (no task: the breaks are the default rules' own, the devices locked and unlocked, the user acting now and
- * then), then t₂ a few minutes to a day after t₁.
+ * Random pasts (one task that needs the eyes, at work wherever it may be, the devices locked and unlocked, the user acting now
+ * and then), then t₂ a few minutes to a day after t₁.
  */
 class DrawnFutureIsStableTest {
     private val sec = 1_000L
@@ -38,7 +40,9 @@ class DrawnFutureIsStableTest {
     private fun live(seed: Int): Drift? {
         val random = Random(seed)
         val t0 = 1_900_800_000_000L / day * day
-        val line = LivedLine(SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS))
+        val account = SchedulerState.empty().copy(sleep = SleepSchedule(anchorEpochDay = t0 / day), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
+            .let { SchedulerReducer.reduce(it, SchedulerIntent.SetCellTitle(it.lists[it.rootListId]!!.cellIds[0], "Work")) }
+        val line = LivedLine(account, work = account.tasks.entries.first { it.value.title == "Work" }.key)
         fun step(now: Long, mode: Int) = line.to(now, mode)
         // The past: screen sessions and locks, as the fuzz lives them.
         var t = t0 + day + random.nextLong(day) / min * min
@@ -65,12 +69,11 @@ class DrawnFutureIsStableTest {
         // R51: the same input, the same logic: the same drawing (the default rules use no randomness).
         val twice = DrawnLine.of(line.state, t1, t1 + window, TimeZone.UTC, line.record)
         if (breaks(first, t1, t1 + window) != breaks(twice, t1, t1 + window)) return Drift(seed, t1, t1, breaks(first, t1, t1 + window), breaks(twice, t1, t1 + window))
-        // The line rests in its 5min and 15min breaks and its nights. What is drawn is what a chip at a screen leaves (no break
-        // begins in mode "rest"): the devices are locked well inside each break or night, and unlocked where it, or another, begins.
+        // What is drawn is what a chip at a screen leaves: in the modes on by default a lock ends the break it finds the chip in,
+        // so the devices are locked well inside the nights, where none is.
         val drawn = (first.breaks5 + first.breaks15 + first.sleeps).filter { it.end > t1 }
         val resting = EyesRulesOracle.merge(drawn)
-        val away = drawn.map { EyesRulesOracle.Span(it.start + sec, it.end - sec) }
-            .filter { a -> a.end > a.start && (drawn + first.breaks20).none { it.start > a.start && it.start <= a.end + sec } }
+        val away = first.sleeps.filter { it.end > t1 }.map { EyesRulesOracle.Span(it.start + sec, it.end - sec) }.filter { it.end > it.start }
         fun awayAt(x: Long) = away.any { it.start <= x && x < it.end }
         var t2 = t1 + (5 + random.nextInt(24 * 60)) * min
         resting.firstOrNull { it.start <= t2 && t2 < it.end }?.let { t2 = it.end }

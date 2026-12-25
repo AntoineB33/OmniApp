@@ -102,10 +102,10 @@ private fun percent(fraction: Double): String = SearchDomain.formatQuotaNumber(k
  */
 @Composable
 internal fun rememberQuotaProfile(state: SchedulerState, quota: QuotaEntry, loop: QuotaDomain.Loop, tz: TimeZone): QuotaDomain.Profile {
-    val periods = remember(state.panels, state.sleep, loop.startMillis, loop.endMillis) {
+    val periods = remember(state.panels, state.hiddenPanels, state.sleep, loop.startMillis, loop.endMillis) {
         SchedulerDomain.quotaPeriods(state, loop.startMillis, loop.endMillis, tz)
     }
-    val spans = remember(state.tasks, state.panels, state.categories, state.elementLinks, quota.id, loop.startMillis, loop.endMillis) {
+    val spans = remember(state.tasks, state.panels, state.hiddenPanels, state.categories, state.elementLinks, quota.id, loop.startMillis, loop.endMillis) {
         org.example.project.scheduler.domain.TokenLimits.progressSpans(state, quota.id, loop.startMillis, loop.endMillis, tz)
     }
     return remember(quota, loop, periods, spans) { QuotaDomain.profile(quota, loop, periods, spans) }

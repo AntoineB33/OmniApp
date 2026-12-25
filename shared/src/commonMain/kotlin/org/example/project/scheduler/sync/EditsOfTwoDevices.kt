@@ -1,5 +1,8 @@
 package org.example.project.scheduler.sync
 
+import kotlinx.datetime.TimeZone
+import org.example.project.scheduler.domain.PanelRepeats
+import org.example.project.scheduler.domain.PeriodKinds
 import org.example.project.scheduler.domain.RulesOnEdits
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.TimelineLevels
@@ -23,7 +26,8 @@ import org.example.project.scheduler.state.SchedulerState
  *
  * - **The blocks.** One is ONE element however each device's levels cut it ([TimelineLevels]), so it is merged as one: where
  *   it was put is the later of the two placings, its percentage the later of what was said of it, and each other thing of it
- *   goes by itself. A device that only cut it, under a block of its own, said nothing of it.
+ *   goes by itself. A device that only cut it, under a block of its own, said nothing of it. One that repeats is one block, and
+ *   an occurrence each device took out of it another: what each said of that one is said of the same.
  * - **How they stand together** is no edit: it is read again where either device changed the line ([TimelineLevels.settle]),
  *   with the rules the user wrote ([RulesOnEdits]) once [nowMillis] says where the chip is.
  * - **The work done** on each device is added up, instant by instant, and what the other device put over it hides it, as it
@@ -59,7 +63,7 @@ internal class EditsOfTwoDevices(
         val place: List<Any?> = listOf(TimelineLevels.placingOf(said), region)
     }
 
-    /** One device's line: its blocks by their name, and by their id the panels that are no block (what repeats, a tag, a break). */
+    /** One device's line: its blocks by their name, and by their id the panels that are no block (a tag, a break). */
     private class Side(state: SchedulerState) {
         val blocks: Map<String, Block> =
             (state.panels.filter(TimelineLevels::participates).map { Piece(it, true) } + state.hiddenPanels.filterNot { it.record }.map { Piece(it.panel, false) })
@@ -85,6 +89,8 @@ internal class EditsOfTwoDevices(
         val spans: List<TaskTimeRange> get() = was.spans + here.spans + there.spans
     }
 
+    private val timeZone = TimeZone.currentSystemDefault()
+
     /** What a device holds of the work done of a task: in its record, and hidden ([HiddenPanel.record]). */
     private class Work(val record: List<TaskTimeRange>, val hidden: List<HiddenPanel>) {
         val under: List<TaskTimeRange> = hidden.map { spanOf(it.panel) }
@@ -108,14 +114,18 @@ internal class EditsOfTwoDevices(
         if (!editedThere && workedThere.isEmpty() && asHere) return with(merged, families) { it.here }
 
         val blocks = with(merged, families, ::merged)
-        val changed = families.filter { it.movedHere || it.movedThere }.flatMap { it.spans }
+        fun blocksOf(line: SchedulerState) = TimelineLevels.Settled(line.panels, line.hiddenPanels)
+        val repeated = listOf(local, remote, blocks).flatMap { TimelineLevels.changedPatterns(blocksOf(base), blocksOf(it), timeZone) }
+        val changed = families.filter { it.movedHere || it.movedThere }.flatMap { it.spans } + TimelineLevels.windowsOf(repeated, blocks.panels, blocks.hiddenPanels, nowMillis, timeZone)
         val ahead =
             if (asHere && asThere) emptyList()
-            else (blocks.panels.filter(TimelineLevels::participates) + blocks.hiddenPanels.filterNot { it.record }.map { it.panel })
-                .filter { it.endEpochMillis > (nowMillis ?: Long.MIN_VALUE) }.map(::spanOf)
+            else (blocks.panels + blocks.hiddenPanels.filterNot { it.record }.map { it.panel })
+                .filter { TimelineLevels.isSingle(it) && it.endEpochMillis > (nowMillis ?: Long.MIN_VALUE) }.map(::spanOf)
+        // (where the work of the past is under an occurrence)
+        val lived = repeated.flatMap { p -> TimelineLevels.spansOf(p, p.startEpochMillis, nowMillis ?: p.startEpochMillis, timeZone) }
         fun line(rules: Boolean): SchedulerState {
             val settled = settled(blocks, changed + ahead, if (rules) rulesOf(blocks) else null)
-            return withWorks(settled, works, SchedulerDomain.mergeOccupied(changed + workedHere + workedThere), rules)
+            return withWorks(settled, works, SchedulerDomain.mergeOccupied(changed + lived + workedHere + workedThere), rules)
         }
         return try {
             line(rules = true)
@@ -140,10 +150,18 @@ internal class EditsOfTwoDevices(
             while (from != at) from = up.put(from, at) ?: at
             return at
         }
+        fun join(a: String, b: String) = root(a).let { x -> root(b).let { y -> if (x != y) up[x] = y } }
         for (side in sides) for ((name, block) in side.blocks) {
             up.getOrPut(name) { name }
-            for (piece in block.pieces) root(piece.panel.id).let { a -> root(name).let { b -> if (a != b) up[a] = b } }
+            for (piece in block.pieces) join(piece.panel.id, name)
         }
+        // What each took out of a pattern unaware of the other: one occurrence of it, whatever each calls it.
+        val (was, here, there) = sides
+        fun taken(side: Side) =
+            side.blocks.filter { (name, block) -> name !in was.blocks && block.said.patternOrigin.isNotBlank() && PeriodKinds.refusedPeriodOf(block.said.restrictiveKind) == null && PeriodKinds.refusedTaskOf(block.said.restrictiveKind) == null }
+                .entries.groupBy({ it.value.said.patternOrigin }, { it.key })
+        val takenThere = taken(there)
+        for ((origin, names) in taken(here)) takenThere[origin]?.let { others -> (names + others).zipWithNext(::join) }
         val names = LinkedHashMap<String, LinkedHashSet<String>>()
         for (side in sides) for (name in side.blocks.keys) names.getOrPut(root(name)) { LinkedHashSet() } += name
         val ids = up.keys.toList().groupBy(::root)
@@ -165,12 +183,27 @@ internal class EditsOfTwoDevices(
         if (name != null && listOf(was, here, there).all { it.others.isEmpty() }) {
             return Part(listOfNotNull(merged(was.blocks[name], here.blocks[name], there.blocks[name])).associateBy { name }, emptyList())
         }
-        // Cut in blocks of its own, or no block any more (it repeats): as the later of the two devices has it.
+        if (was.blocks.isEmpty()) taken(here, there)?.let { return it }
+        // Cut in blocks of its own, or no block any more: as the later of the two devices has it.
         fun last(part: Part, onThisDevice: Boolean): Long? =
             if (part.others.isNotEmpty() || part.blocks.isEmpty()) (was.blocks.values + part.blocks.values).mapNotNull { writtenAt(it, onThisDevice) }.maxOrNull()
             else part.blocks.filter { (name, block) -> was.blocks[name]?.same(block) != true }.values.mapNotNull { it.lastSaid }.maxOrNull()
         val hereIsLater = later(last(here, onThisDevice = true), last(there, onThisDevice = false)) ?: (was.blocks.values + here.blocks.values).firstNotNullOfOrNull(::localNewer)
         return if (hereIsLater == true) here else there
+    }
+
+    /** An occurrence each device took out of its pattern: what both said of it, over what it was in that pattern; null where that is not what [here] and [there] are. */
+    private fun taken(here: Part, there: Part): Part? {
+        val (name, block) = here.blocks.entries.singleOrNull() ?: return null
+        val (otherName, other) = there.blocks.entries.singleOrNull() ?: return null
+        val origin = block.said.patternOrigin
+        val pattern = PanelRepeats.baseOf(base, origin) ?: return null
+        val occurrence = PanelRepeats.occurrence(pattern, PanelRepeats.indexOf(origin) ?: return null, timeZone) ?: return null
+        if (here.others.isNotEmpty() || there.others.isNotEmpty()) return null
+        fun of(origin: String, pieces: List<Piece>) = Block(pieces.map { Piece(it.panel.copy(tmOrigin = origin, patternOrigin = origin), it.shown) })
+        val one = merged(of(origin, listOf(Piece(occurrence, true))), of(origin, block.pieces), of(origin, other.pieces)) ?: return null
+        val called = if (block.pieces.any { it.panel.id == one.pieces.first().panel.id }) name else otherName
+        return Part(mapOf(called to Block(one.pieces.map { Piece(it.panel.copy(tmOrigin = if (it.panel.id == called) "" else called), it.shown) })), emptyList())
     }
 
     /** The same of a block that has one name on both; null where it is no more. */
@@ -209,8 +242,15 @@ internal class EditsOfTwoDevices(
         val said =
             EditsStillMade.merged(place.said, was.said, other.said) { now, from, to -> now !is TaskPanel && from != to && (now == from || otherIsLater) }
                 .copy(presence = percentage.said.presence, saidAtMillis = percentage.said.saidAtMillis)
+        // (its first occurrence taken out by one, the repetition stopped by the other)
+        if (EditsStillMade.isAllOut(place.said, said, was.said, other.said)) return null
         val words = setOf(wordsOf(said))
         listOf(there, here).firstOrNull { it.region == place.region && it.words == words }?.let { return it }
+        if (said.repeat != null && place.pieces.size > 1) {
+            // (made to repeat on one device, put here in pieces by the other: a block that repeats is in none, and one with holes repeats nowhere)
+            val whole = place.region.singleOrNull() ?: return Block(place.pieces.map { p -> Piece(p.panel.copy(presence = said.presence, saidAtMillis = said.saidAtMillis), p.shown) })
+            return Block(listOf(Piece(said.copy(id = said.tmBlockId, startEpochMillis = whole.startEpochMillis, endEpochMillis = whole.endEpochMillis, tmOrigin = ""), true)))
+        }
         return Block(
             place.pieces.map { p ->
                 Piece(said.copy(id = p.panel.id, startEpochMillis = p.panel.startEpochMillis, endEpochMillis = p.panel.endEpochMillis, tmOrigin = p.panel.tmOrigin), p.shown)
@@ -249,7 +289,7 @@ internal class EditsOfTwoDevices(
         val settled =
             TimelineLevels.settle(
                 state.panels, state.hiddenPanels, TreeConstraints.tasksInPeriods(state), state.periodKindConfig, windows,
-                allocate = { names.at(it.tmBlockId, it.startEpochMillis) }, rules = rules,
+                allocate = { names.at(it.tmBlockId, it.startEpochMillis) }, rules = rules, nowMillis = nowMillis, timeZone = timeZone,
             )
         return if (settled.panels === state.panels && settled.hidden === state.hiddenPanels) state else state.copy(panels = settled.panels, hiddenPanels = settled.hidden)
     }
@@ -331,11 +371,14 @@ internal class EditsOfTwoDevices(
         state: SchedulerState, works: List<Map<TaskId, Work>>, around: List<TaskTimeRange>, lost: Map<TaskId, List<TaskTimeRange>>, now: Reading, here: Reading, there: Reading,
     ): SchedulerState {
         val (worksWere, worksHere, worksThere) = works
-        val over = WorkUnderBlocks.Over(state, state.panels + now.laid)
-        val overHere = WorkUnderBlocks.Over(local, local.panels + here.laid)
-        val overThere = WorkUnderBlocks.Over(remote, remote.panels + there.laid)
-        val newHere = WorkUnderBlocks.Over(state, notOn(local.panels + here.laid, state.panels + now.laid, around))
-        val newThere = WorkUnderBlocks.Over(state, notOn(remote.panels + there.laid, state.panels + now.laid, around))
+        val standing = WorkUnderBlocks.standing(state, state.panels + now.laid, around)
+        val standingHere = WorkUnderBlocks.standing(local, local.panels + here.laid, around)
+        val standingThere = WorkUnderBlocks.standing(remote, remote.panels + there.laid, around)
+        val over = WorkUnderBlocks.Over(state, standing)
+        val overHere = WorkUnderBlocks.Over(local, standingHere)
+        val overThere = WorkUnderBlocks.Over(remote, standingThere)
+        val newHere = WorkUnderBlocks.Over(state, notOn(standingHere, standing, around))
+        val newThere = WorkUnderBlocks.Over(state, notOn(standingThere, standing, around))
         fun under(over: WorkUnderBlocks.Over, task: Task, spans: List<TaskTimeRange>, refused: List<TaskTimeRange>): List<TaskTimeRange> =
             SchedulerDomain.intersectRegions(spans, spans.flatMap { over.keepOut(task, it) } + refused)
         fun minus(a: List<TaskTimeRange>, vararg b: List<TaskTimeRange>) = SchedulerDomain.subtractRegions(a, b.asList().flatten())
@@ -401,8 +444,15 @@ internal class EditsOfTwoDevices(
 
     /** Of [panels], over [around], what a device whose line has [there] does not have there: another edit's, or put by the rules since. */
     private fun notOn(there: List<TaskPanel>, panels: List<TaskPanel>, around: List<TaskTimeRange>): List<TaskPanel> {
-        fun saidOf(p: TaskPanel): List<Any?> = if (SchedulerDomain.isRuleLaid(p)) listOf(p.id.substringBefore('/'), p.taskId, p.restrictiveKind) else TimelineLevels.statementOf(p)
-        fun stands(p: TaskPanel) = (TimelineLevels.participates(p) || SchedulerDomain.isRuleLaid(p)) && near(listOf(spanOf(p)), around).isNotEmpty()
+        fun saidOf(p: TaskPanel): List<Any?> {
+            if (SchedulerDomain.isRuleLaid(p)) return listOf(p.id.substringBefore('/'), p.taskId, p.restrictiveKind)
+            val said = TimelineLevels.statementOf(p.copy(repeat = null))
+            // (an occurrence by the pattern it is of and its number there, the panel that carries it being the first)
+            val pattern = PanelRepeats.baseIdOf(p.id) ?: p.id.takeIf { p.repeat != null } ?: return said
+            return said.drop(1) + pattern + (PanelRepeats.indexOf(p.id) ?: 0L)
+        }
+        fun stands(p: TaskPanel) =
+            (TimelineLevels.participates(p) || PanelRepeats.isOccurrence(p) || SchedulerDomain.isRuleLaid(p)) && near(listOf(spanOf(p)), around).isNotEmpty()
         val known = there.filter(::stands).groupBy(::saidOf) { spanOf(it) }
         return panels.filter(::stands).flatMap { p -> SchedulerDomain.subtractRegions(listOf(spanOf(p)), known[saidOf(p)].orEmpty()).map { piece(p, p.id, it) } }
     }

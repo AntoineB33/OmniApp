@@ -67,7 +67,9 @@ class DisplayModeIsTheEnginesTest {
         assertEquals(
             DynamicPeriods.MODE_AWAY,
             SchedulerDomain.tpMode(
+                vm.state.value,
                 SchedulerDomain.anyDeviceUnlockedAt(engine.inactivityGaps.value, engine.inactiveSince.value, engine.activeSince.value, displayInstant),
+                displayInstant,
             ),
             "the premise: read at the stale display instant, the derived pause covers it",
         )

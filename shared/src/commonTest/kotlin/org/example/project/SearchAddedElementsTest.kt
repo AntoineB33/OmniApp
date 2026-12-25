@@ -258,9 +258,10 @@ class SearchAddedElementsTest {
         var s = account()
         val apple = taskWithTitle(s, "Apple")
         val banana = taskWithTitle(s, "Banana")
-        // Banana may run in a 15-minute break; Apple, like every task by default, may not.
+        // Banana, which does not need the eyes, may run in a break, the user's 20 seconds excepted; Apple, like every task by
+        // default, needs them.
         s = s.copy(
-            tasks = s.tasks + (banana to s.tasks.getValue(banana).let { it.copy(resilience = it.resilience + (PeriodKinds.BREAK_15MIN to 1.0)) }),
+            tasks = s.tasks + (banana to s.tasks.getValue(banana).let { it.copy(resilience = it.resilience + mapOf(PeriodKinds.NO_SCREEN to 1.0, PeriodKinds.BREAK_20S to 0.0)) }),
             panels = listOf(panel("a1", apple, "2026-09-10"), panel("b1", banana, "2026-09-10")),
         )
         val at = s.panels.first().let { it.startEpochMillis + (it.endEpochMillis - it.startEpochMillis) / 2 }
@@ -277,7 +278,7 @@ class SearchAddedElementsTest {
             // Work banked there is no more "there" than a panel is.
             val worked = s.copy(panels = emptyList(), tasks = s.tasks + (apple to s.tasks.getValue(apple).copy(record = listOf(TaskTimeRange(at - HOUR, at + HOUR)))))
             assertEquals(emptySet(), tasksAt(worked))
-            // A 20-second break refuses everybody.
+            // The 20-second one refuses both.
             SearchDomain.drawnPeriodKindsAt = { setOf(PeriodKinds.BREAK_20S) }
             assertEquals(emptySet(), tasksAt(s))
             // A period that is not a break says nothing here: what stands under it is the levels' answer, in the state.
@@ -733,9 +734,14 @@ class SearchAddedElementsTest {
         assertEquals(third.startMillis + HOUR, moved.panels.single { it.id == SearchDomain.blockIdAfterEdit(r, third) }.startEpochMillis)
         var cut = r
         SearchDomain.blockRemoveIntents(r, listOf(week[2])).forEach { cut = SchedulerReducer.reduce(cut, it) }
-        assertEquals(setOf(2L), cut.panels.single { it.id == "panel/7" }.repeat?.skipped)
-        // (and the occurrence removed leaves "x -> no B" over its span, `calendar_requirements.md`)
-        assertEquals(week[2].startMillis to week[2].endMillis, cut.panels.single { it.restrictiveKind == PeriodKinds.noPeriodKind(PeriodKinds.NO_SCREEN) }.let { it.startEpochMillis to it.endEpochMillis })
+        // `calendar_requirements.md`: "it actually doesn't remove B but places a period x … with 'x -> no B'": over its span, and
+        // the pattern is as it was; that occurrence alone is not on the calendar, and is again once x is taken back.
+        val x = cut.panels.single { it.restrictiveKind == PeriodKinds.noPeriodKind(PeriodKinds.NO_SCREEN) }
+        assertEquals(week[2].startMillis to week[2].endMillis, x.startEpochMillis to x.endEpochMillis)
+        assertEquals(base.repeat, cut.panels.single { it.id == "panel/7" }.repeat)
+        fun listedIn(state: SchedulerState) = SearchDomain.blocksOfAdded(state, noScreen, TimeZone.UTC, from, from + 7 * day)
+        assertEquals(week - week[2], listedIn(cut))
+        assertEquals(week, listedIn(SchedulerReducer.reduce(cut, SchedulerIntent.RemoveTaskPanel(x.id))))
 
         // Anomaly 2026-10-11: "The date/time of the start/end of a block doesn't update as it gets changed in the
         // calendar." Dragged ON THE CALENDAR, the checked night is a period of the user's under another id: the

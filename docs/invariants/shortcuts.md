@@ -65,7 +65,7 @@ as Ctrl + Z but only on history units about change of focus between windows."* F
   takes the keyboard when the window becomes the focused one, unless something inside holds it already (a field the
   press landed in keeps its caret). Without it, a Search window focused when the calendar holding the keyboard closed
   left the keyboard with nobody.
-- **Page Up / Down walk the WindowNav units alone** (`FOCUS_MOVES`), this device's, as Ctrl+Z / Ctrl+Y walk the
+- **Page Up / Down walk the WindowNav units alone** (`Pin.FocusMoves`), this device's, as Ctrl+Z / Ctrl+Y walk the
   changes: a selection or a change made between two moves is not walked (`Shift+Alt+arrows` walks the moves AND the
   selections). The state's focus moves, and the focus walk's effect in `App` brings the window it names to the user —
   opened again if it was a lateral-menu window closed since; a copy closed since cannot come back. Page Down is the
@@ -284,8 +284,7 @@ when, never for how long — see `scheduler.md` for why it does not grow on its 
   a selection to walk.
 - `Shift + Alt + ← / →` walk every window's positions (`UndoPosition`/`RedoPosition`), read in `undoRedoIntentFor`
   like the rest. `Ctrl + Alt + ← / →` did too from 2026-11-11; the user replaced it by `Shift + Alt` on 2026-11-12, and
-  it is no history chord now. Back first brings back a hover pop-up
-  the pointer closed since the last position (`HoverClosedPopups`, `popups.md`). `Ctrl + Shift + Alt` stays the
-  system-wide chords'.
+  it is no history chord now. The keyboard going to a pop-up, and back to its window, is one of those positions
+  (`PopupFocus`, `ExternalKeys.POPUP`). `Ctrl + Shift + Alt` stays the system-wide chords'.
 
 ---

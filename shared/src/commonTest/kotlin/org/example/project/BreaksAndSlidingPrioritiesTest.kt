@@ -148,11 +148,9 @@ class BreaksAndSlidingPrioritiesTest {
         val s = keyframes().let { it.copy(panels = it.panels + restBefore(now)) }
         val stretch = taskId(s, "Stretch")
         val panels = SchedulerDomain.fillSchedule(s, now, horizonMillis = now + DAY, frozenBreaks = anchoredRecord(now))
-        // The breaks the line WILL meet ([SchedulerDomain.breaksTheLineWillMeet]) — what a plan is built around. In
-        // mode 1 a pose the line reaches is dragged and never happens, and while one is owed it bars every look-away
-        // behind it, so the plan runs straight through those (the calendar clips them out of what it draws). The rest
-        // that ended just before the line leaves no pose owed, so the look-aways ahead are real stretches.
-        val bands = metBy(s, now, now + DAY, frozen = anchoredRecord(now))
+        // The breaks the line WILL meet ([SchedulerDomain.breaksTheLineWillMeet]), over this plan: a run of a task that does not
+        // need the eyes is a rest they are placed by.
+        val bands = metBy(s.copy(panels = s.panels + panels), now, now + DAY, frozen = anchoredRecord(now))
         assertTrue(bands.isNotEmpty(), "the break grid must be materialized")
         // A run held at the line under a pose ([SchedulerDomain.isLineBranch]) names the task at the chip; it is not laid.
         val work = panels.filter(SchedulerDomain::isPlanRun)
@@ -165,18 +163,11 @@ class BreaksAndSlidingPrioritiesTest {
                 "a task needing a screen was placed inside a break: ${p.title} at ${p.startEpochMillis}",
             )
         }
-        // `side-dev/README.md`: a task's resilience is what decides where it may run, and this one declares
-        // none to "no task allowed" — so it is kept out of every break exactly like the others, and runs
-        // freely everywhere else. (It used to be CONFINED to the breaks and the no-screen periods; a period
-        // can only multiply what it covers, so the model has no way to say that any more.)
+        // The one that does not need them is laid too, and fills every break: `docs/scheduler/default_scheduler_rules_english.md`
+        // puts "Minimize "inactivity"" first, and its breaks only take "exhausting the eyes" away.
         val stretchPanels = work.filter { it.taskId == stretch }
         assertTrue(stretchPanels.isNotEmpty(), "the task must still be scheduled")
-        for (p in stretchPanels) {
-            assertTrue(
-                bands.none { overlaps(p, it) },
-                "no task without a resilience to \"no task allowed\" may be inside a break",
-            )
-        }
+        for (b in bands) assertTrue(stretchPanels.any { overlaps(it, b) }, "nobody is in the ${b.title} at ${b.startEpochMillis}")
     }
 
     @Test

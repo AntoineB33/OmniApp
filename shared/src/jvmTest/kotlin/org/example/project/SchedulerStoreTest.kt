@@ -1596,7 +1596,7 @@ class SchedulerStoreTest {
             )
             val machine =
                 org.example.project.scheduler.domain.BreakMachine.advance(
-                    anchoredMachine(500_000, specs), 600_000, emptyList(), specs,
+                    anchoredMachine(500_000, specs), 600_000, org.example.project.scheduler.domain.EyeBreaks.Around(), specs,
                 )
             store.saveFrozenScreenBreaks(emptyList(), 600_000, 600_000, pruneBeforeMillis = 0, machine = machine)
             assertEquals(FrozenScreenBreaks(banked, 600_000, 600_000, machine), store.loadFrozenScreenBreaks(), "the machine round-trips")

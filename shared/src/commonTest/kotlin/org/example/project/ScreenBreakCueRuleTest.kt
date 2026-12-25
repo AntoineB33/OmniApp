@@ -5,6 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.example.project.scheduler.domain.BreakMachine
 import org.example.project.scheduler.domain.DynamicPeriods
+import org.example.project.scheduler.domain.EyeBreaks
 import org.example.project.scheduler.domain.FrozenScreenBreaks
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.model.ScreenBreak
@@ -37,9 +38,9 @@ class ScreenBreakCueRuleTest {
     /** The transitions a line at a screen crosses over `(from, to]`, from a machine rested at [NOW]. */
     private fun events(from: Long, to: Long): List<BreakMachine.Event> {
         val specs = SchedulerDomain.dynamicPeriodSpecs(breaks)
-        val s = BreakMachine.advance(anchoredMachine(NOW, specs), from, emptyList(), specs)
+        val s = BreakMachine.advance(anchoredMachine(NOW, specs), from, EyeBreaks.Around(), specs)
         val out = ArrayList<BreakMachine.Event>()
-        BreakMachine.advance(s, to, emptyList(), specs, out)
+        BreakMachine.advance(s, to, EyeBreaks.Around(), specs, out)
         return out
     }
 
@@ -70,13 +71,13 @@ class ScreenBreakCueRuleTest {
             t += 7 * SEC
         }
         val longer = record!!.breaks.filter { it.label != DynamicPeriods.LABEL_20S }
-        val (inside, alone) = record.breaks.filter { it.label == DynamicPeriods.LABEL_20S && it.startMillis >= NOW }
-            .partition { b -> longer.any { it.startMillis <= b.startMillis && it.endMillis > b.endMillis } }
-        assertTrue(inside.isNotEmpty(), "the case needs a look-away due during a longer break")
+        val alone = record.breaks.filter { it.label == DynamicPeriods.LABEL_20S && it.startMillis >= NOW }
+        // (a longer break is looking 20 feet away for more than 20 seconds: none is due in it)
+        assertTrue(alone.none { b -> longer.any { it.startMillis <= b.startMillis && b.startMillis < it.endMillis } })
         val banked = alone.map { it.startMillis }
         val fired = crossings(NOW, to).filter { it.kind == SchedulerDomain.CueKind.LookAwayStart }.map { it.instant }
         assertTrue(banked.isNotEmpty(), "the case needs look-aways to be about")
-        assertEquals(banked, fired, "every look-away the line entered is announced but those inside a longer break, and every one announced was entered")
+        assertEquals(banked, fired, "every look-away the line entered is announced, and every one announced was entered")
     }
 
     @Test

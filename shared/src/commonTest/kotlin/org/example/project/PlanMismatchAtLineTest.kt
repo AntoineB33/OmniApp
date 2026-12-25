@@ -5,6 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.datetime.TimeZone
 import org.example.project.scheduler.domain.DynamicPeriods
+import org.example.project.scheduler.domain.PeriodKinds
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.model.TaskPanel
 import org.example.project.scheduler.state.SchedulerIntent
@@ -33,7 +34,8 @@ class PlanMismatchAtLineTest {
     private fun auto(id: String, start: Long, end: Long) =
         TaskPanel(id, org.example.project.scheduler.model.TaskId("placeholder"), "Work", start, end, auto = true)
 
-    private fun rest(endMillis: Long) = TaskPanel("rest/0", null, "No screen", endMillis - 25 * MIN, endMillis, noScreen = true)
+    /** Twenty-five minutes of looking 20 feet away: what the three breaks are counted from. */
+    private fun rest(endMillis: Long) = TaskPanel("rest/0", null, "looking 20 feet away", endMillis - 25 * MIN, endMillis, periodKind = PeriodKinds.LOOKING_AWAY)
 
     private fun mismatch(s: SchedulerState, mode: Int = DynamicPeriods.MODE_AT_SCREEN) =
         SchedulerDomain.planMismatchAtLine(s, NOW, mode, SchedulerDomain.breakEnvironment(s, NOW, NOW + 1, tz, mode = mode), tz)

@@ -1,5 +1,7 @@
 package org.example.project
 
+import org.example.project.scheduler.domain.BreakMachine
+import org.example.project.scheduler.domain.ChipMode
 import org.example.project.scheduler.domain.FrozenScreenBreaks
 import org.example.project.scheduler.domain.PeriodKinds
 import kotlin.test.Test
@@ -60,7 +62,8 @@ class RecordedWorkTest {
     fun nothing_that_needs_a_screen_is_recorded_where_no_device_was_unlocked() {
         val (s0, solo) = oneTask()
         val away = listOf(TaskTimeRange(NOW - 2 * HOUR, NOW - HOUR))
-        SchedulerReducer.frozenScreenBreaks = { FrozenScreenBreaks(emptyList(), NOW, away = away) }
+        val locked = away.map { BreakMachine.Rest(it.startEpochMillis, it.endEpochMillis, ChipMode.RESTING) }
+        SchedulerReducer.frozenScreenBreaks = { FrozenScreenBreaks(emptyList(), NOW, away = away, passed = locked) }
         try {
             fun banked(s: SchedulerState) =
                 sortedRecord(SchedulerReducer.reduce(elapsedPanel(s, solo), SchedulerIntent.AdvanceSchedule(NOW)), solo)

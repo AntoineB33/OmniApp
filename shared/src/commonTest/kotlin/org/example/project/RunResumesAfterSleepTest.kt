@@ -92,15 +92,18 @@ class RunResumesAfterSleepTest {
         leap += 2 * HOUR
         val landing = now()
         engine.reportTimeGap(sleepStart, landing)
-        val afterWake = vm.state.value.panels.filter { it.startEpochMillis < landing }.sortedBy { it.id }
+        // (what a plan says of the breaks ahead of it is not on the line: those behind the chip are the record's)
+        fun behind() = vm.state.value.panels.filter { it.startEpochMillis < landing && !it.screenBreak }.sortedBy { it.id }.map { Triple(it.id, it.startEpochMillis, it.endEpochMillis) } to
+            engine.frozenBreaks.value?.breaks.orEmpty().filter { it.startMillis < landing }
+        val afterWake = behind()
 
         // The step that slept is answered now, and the run goes on.
         plan.release()
         repeat(40) { runCurrent() }
 
         assertEquals(
-            afterWake.map { Triple(it.id, it.startEpochMillis, it.endEpochMillis) },
-            vm.state.value.panels.filter { it.startEpochMillis < landing }.sortedBy { it.id }.map { Triple(it.id, it.startEpochMillis, it.endEpochMillis) },
+            afterWake,
+            behind(),
             "the step asked before the sleep changed nothing behind the chip",
         )
         val resumed = stages.drop(before)

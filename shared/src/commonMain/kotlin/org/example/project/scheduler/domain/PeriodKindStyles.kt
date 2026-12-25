@@ -313,7 +313,7 @@ data class PeriodKindStyle(
  * defaults ([PeriodKinds.defaultStyle]), and its combination rules.
  *
  * The one reading of the rules in the whole app: the scheduler's companion periods
- * ([SchedulerDomain.companionPeriods]), the mode-1 retraction, the layers a period hatches
+ * ([SchedulerDomain.companionPeriods]), what a period gives way to at the line, the layers a period hatches
  * ([assertedLayers]), the record bank's no-screen ranges and the calendar's drawings all ask through here, so
  * none of them can hold a second list.
  *

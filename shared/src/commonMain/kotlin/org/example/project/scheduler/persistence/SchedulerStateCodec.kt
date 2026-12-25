@@ -68,6 +68,8 @@ import org.example.project.scheduler.model.ScheduleUnitEntry
 import org.example.project.scheduler.model.SleepSchedule
 import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.GeneratedScript
+import org.example.project.scheduler.domain.LineMode
+import org.example.project.scheduler.domain.LineModes
 import org.example.project.scheduler.domain.PeriodDrawing
 import org.example.project.scheduler.domain.PeriodFormula
 import org.example.project.scheduler.domain.PeriodFormulaToken
@@ -804,7 +806,7 @@ object SchedulerStateCodec {
             // never edited them writes nothing (and one row, a field, once it has: an emptied list included).
             periodCombinations =
                 periodCombinations.takeIf { it != PeriodKinds.DEFAULT_COMBINATIONS }?.let { rules ->
-                    PersistedPeriodCombinations(rules.map { it.toPersisted() }, folded = true)
+                    PersistedPeriodCombinations(rules.map { it.toPersisted() }, folded = true, lookingAway = true)
                 },
             // PRD §5: the account's categories and the rules they impose. The tasks carrying each one are
             // written on the TASKS (`categoryIds`), so nothing here is a second copy of that; what lives
@@ -849,6 +851,7 @@ object SchedulerStateCodec {
             sleep = sleep?.toPersistedSleep(),
             sleepingUntilMillis = sleepingUntilMillis,
             sleepingSinceMillis = sleepingSinceMillis,
+            modeSwitches = modeSwitches,
             // PRD §7 "Switch task": the outstanding refusal, flattened to its two scalars.
             forcedSwitchTaskId = forcedSwitch?.taskId?.value,
             forcedSwitchAtMillis = forcedSwitch?.atMillis,
@@ -1625,6 +1628,7 @@ object SchedulerStateCodec {
             sleep = sleep?.toSleepSchedule(),
             sleepingUntilMillis = sleepingUntilMillis,
             sleepingSinceMillis = sleepingSinceMillis,
+            modeSwitches = modeSwitches,
             // PRD §7 "Switch task": both halves are needed for a refusal to mean anything, so a payload
             // written before the button existed — or a half-written one — decodes to "nothing outstanding".
             forcedSwitch =
@@ -2054,7 +2058,7 @@ private data class PersistedState(
     val soundMuted: Boolean = false,
     // Absent (written before 2026-12-22): on, which is how every pop-up was placed.
     val popupsFarFromBottomRight: Boolean = true,
-    // New 2026-10-06: what a mode-1 line crossed of the user's "no screen" periods; absent = nothing crossed.
+    // New 2026-10-06, written by no build since 2026-12-25: what the line crossed of the user's "no screen" periods; absent = nothing crossed.
     val periodCrossings: List<PersistedPeriodCrossing> = emptyList(),
     // PRD §14: default on keeps reminders visible for payloads written before the display toggle existed.
     val showReminders: Boolean = true,
@@ -2154,6 +2158,9 @@ private data class PersistedState(
     // The instant the current sleep session began (see [SchedulerState.sleepingSinceMillis]); a missing value
     // decodes to null (payloads written before past-sleep materialization existed decode with no live band).
     val sleepingSinceMillis: Long? = null,
+    // The user's modes as they were switched ([SchedulerState.modeSwitches]); none in a payload written before 2026-12-25: those
+    // on by default, which is what the app did.
+    val modeSwitches: List<org.example.project.scheduler.domain.ModeSwitch> = emptyList(),
     // PRD §7 "Switch task" (see [org.example.project.scheduler.model.ForcedTaskSwitch]): the task the user
     // refused and the instant they refused it. Missing values decode to no outstanding refusal — which is
     // what every payload written before the button existed says.
@@ -3199,7 +3206,7 @@ private fun PersistedPeriodKindStyle.toStyle(): PeriodKindStyle =
 
 /**
  * A combination rule read back exactly as a settings unit wrote it — no healing against the account's kinds: a unit
- * puts back what was there, a rule still being filled in (nothing on one side) included.
+ * puts back what was there, a rule still being filled in (nothing on one side) included. A kind's default is its default.
  */
 private fun PersistedPeriodCombination.toCombinationAsWritten(): org.example.project.scheduler.domain.PeriodCombination {
     fun formula(tokens: List<PersistedFormulaToken>) =
@@ -3213,10 +3220,12 @@ private fun PersistedPeriodCombination.toCombinationAsWritten(): org.example.pro
                 else -> PeriodFormulaToken.Kinds(t.kinds.toCollection(LinkedHashSet()))
             }
         }
-    return org.example.project.scheduler.domain.PeriodCombination(
-        id,
-        condition?.let(::formula) ?: PeriodFormula.of(kinds.toSet()),
-        thenFormula?.let(::formula) ?: then?.let { fields -> PeriodFormula.allOf(fields.map { it.toSet() }) } ?: PeriodFormula.of(implies.toSet()),
+    return PeriodKinds.healedCombination(
+        org.example.project.scheduler.domain.PeriodCombination(
+            id,
+            condition?.let(::formula) ?: PeriodFormula.of(kinds.toSet()),
+            thenFormula?.let(::formula) ?: then?.let { fields -> PeriodFormula.allOf(fields.map { it.toSet() }) } ?: PeriodFormula.of(implies.toSet()),
+        ),
     )
 }
 
@@ -3581,12 +3590,14 @@ private fun List<PersistedPeriodKindStyle>.toPeriodKindStyles(kinds: List<String
 /**
  * The period edit window's combination rules, as stored: ONE object (so one sync row of kind `field`), present only
  * once the account edited them — an emptied list still says "no rule", where an absent one says "the defaults".
- * [folded] is written since 2026-10-01, when the kinds' "always present with it" sets became rules.
+ * [folded] is written since 2026-10-01, when the kinds' "always present with it" sets became rules; [lookingAway] since
+ * 2026-12-25, when the breaks, the night and its hour came to bring "looking 20 feet away" ([PeriodKinds.healedCombinations]).
  */
 @Serializable
 private data class PersistedPeriodCombinations(
     val rules: List<PersistedPeriodCombination> = emptyList(),
     val folded: Boolean = false,
+    val lookingAway: Boolean = false,
 )
 
 /**
@@ -3676,15 +3687,16 @@ private fun PersistedPeriodCombinations.toPeriodCombinations(
  * The account's combination rules. A payload written before 2026-10-01 kept, per kind, an "always present with it" set
  * beside the rules: each becomes the rule `when <kind> then <set>` ([PeriodKinds.companionRule]) — the stored set where
  * the kind's style held one, else the kind's default one ([PeriodKinds.LEGACY_DEFAULT_COMPANIONS]); and its four layer
- * rules become [PeriodKinds.LAYERS_RULE] ([collapseLegacyLayerRules]). An account that never edited either therefore
- * decodes to exactly [PeriodKinds.DEFAULT_COMBINATIONS].
+ * rules become [PeriodKinds.LAYERS_RULE] ([collapseLegacyLayerRules]). What was a kind's default until 2026-12-25 is its
+ * default since ([PeriodKinds.healedCombinations]). An account that never edited either therefore decodes to exactly
+ * [PeriodKinds.DEFAULT_COMBINATIONS].
  */
 private fun decodePeriodCombinations(
     stored: PersistedPeriodCombinations?,
     styles: List<PersistedPeriodKindStyle>,
     known: List<String>,
 ): List<org.example.project.scheduler.domain.PeriodCombination> {
-    if (stored?.folded == true) return stored.toPeriodCombinations(known)
+    if (stored?.folded == true) return stored.toPeriodCombinations(known).let { if (stored.lookingAway) it else PeriodKinds.healedCombinations(it) }
     val knownSet = known.toSet()
     val legacyStyles =
         styles.filterNot { it.folded }.associateBy { PeriodKinds.migrateStoredKind(it.id) }
@@ -3701,7 +3713,7 @@ private fun decodePeriodCombinations(
         }
     val rules = stored?.toPeriodCombinations(known)?.let(::collapseLegacyLayerRules)
             ?: listOf(PeriodKinds.LAYERS_RULE, PeriodKinds.NO_SCREEN_LAYERS_RULE)
-    return (rules + folded).distinctBy { it.id }
+    return PeriodKinds.healedCombinations((rules + folded).distinctBy { it.id })
 }
 
 /**
@@ -3909,6 +3921,7 @@ internal object SettingEntries {
             put("copyExcludeTitle", s.copyExcludeTitle)
             s.sleepingUntilMillis?.let { put("sleepingUntilMillis", it.toString()) }
             s.sleepingSinceMillis?.let { put("sleepingSinceMillis", it.toString()) }
+            for (mode in LineMode.entries) LineModes.textOf(s.modeSwitches, mode)?.let { put("mode|" + mode.name, it) }
             put("newAlarmDefaults", json.encodeToString(PersistedAlarm.serializer(), s.newAlarmDefaults.toPersisted()))
             put("newTimerDefaults", json.encodeToString(PersistedTimer.serializer(), s.newTimerDefaults.toPersisted()))
             put("newQuotaDefaults", json.encodeToString(PersistedQuota.serializer(), s.newQuotaDefaults.toPersisted()))
@@ -3930,7 +3943,7 @@ internal object SettingEntries {
             for (link in s.taskLinks) put("link|" + link.taskId.value, link.linkedTo.value)
         }
 
-    /** [s] with the entry [key] set to [value] — null removes a pin, a mark, a link, or clears a sleeping instant. */
+    /** [s] with the entry [key] set to [value] — null removes a pin, a mark, a link, a mode's switches, or clears a sleeping instant. */
     fun with(s: SchedulerState, key: String, value: String?): SchedulerState {
         val parts = key.split('|', limit = 3)
         return when (parts[0]) {
@@ -3963,6 +3976,7 @@ internal object SettingEntries {
             }
             "sleepingUntilMillis" -> s.copy(sleepingUntilMillis = value?.toLong())
             "sleepingSinceMillis" -> s.copy(sleepingSinceMillis = value?.toLong())
+            "mode" -> LineMode.entries.firstOrNull { it.name == parts[1] }?.let { s.copy(modeSwitches = LineModes.withText(s.modeSwitches, it, value)) } ?: s
             else -> if (value == null) s else withScalar(s, key, value)
         }
     }

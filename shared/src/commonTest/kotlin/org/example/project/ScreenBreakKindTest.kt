@@ -3,7 +3,7 @@ package org.example.project
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import org.example.project.scheduler.domain.DynamicPeriods
+import org.example.project.scheduler.domain.PeriodKindConfig
 import org.example.project.scheduler.domain.PeriodKinds
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.model.Task
@@ -14,14 +14,12 @@ import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * *"There are the 20s, 5min and 15min screen break periods, always
- * accompanied by the 'no screen' period. The 20s screen break allows no task. The 5min break is accompanied by two
- * periods: the first minute that allow no tasks and the 4 next minutes."*
+ * **Who may be in a screen break** (`docs/scheduler/default_scheduler_rules_english.md`, 2026-12-25): *""20s break" → "looking 20 feet
+ * away""*, *"“5min break” → "looking 20 feet away""*, *"“15min break” → "looking 20 feet away""* and *""looking 20 feet away" → no
+ * "exhausting the eyes""*. A break refuses who needs the eyes, all along, and nobody else: a task that needs none is in it, and
+ * *"Minimize "inactivity" as much as possible"* puts it there.
  *
- * So the 20 s is [PeriodKinds.INACTIVITY] (nobody may be resilient to it), the 5 min and the 15 min are kinds of their
- * own a task may be given a resilience to ([PeriodKinds.BREAK_5MIN], [PeriodKinds.BREAK_15MIN]), and the 5 min's first
- * minute allows nobody whatever their resilience ([SchedulerDomain.screenBreakPeriods]). Until 2026-09-29 all three
- * were "no task allowed" end to end, from an older README.
+ * Until then (the user's text before 2026-11-12) the 20s break and the first minute of the 5min one allowed no task at all.
  */
 class ScreenBreakKindTest {
 
@@ -49,106 +47,101 @@ class ScreenBreakKindTest {
         assertEquals(PeriodKinds.BREAK_20S, kinds[byDuration[0].title], "the 20 s is a kind like any other (2026-10-03)")
         assertEquals(PeriodKinds.BREAK_5MIN, kinds[byDuration[1].title])
         assertEquals(PeriodKinds.BREAK_15MIN, kinds[byDuration[2].title])
-        // Each is one span of its own length, accompanied by "no screen" through its kind.
+        // Each is one span of its own length, and brings "looking 20 feet away", which brings "no screen".
         for (side in SchedulerDomain.DEFAULT_SCREEN_BREAKS) {
             assertTrue(panels.filter { it.title == side.title }.all { it.endEpochMillis - it.startEpochMillis == side.durationMillis })
         }
-        // The 20 s carries "no screen" by no rule (a rule would make a line at a screen retract it — the line ENTERS it).
-        for (kind in PeriodKinds.BREAK_KINDS - PeriodKinds.BREAK_20S) {
-            assertTrue(PeriodKinds.NO_SCREEN in org.example.project.scheduler.domain.PeriodKindConfig.DEFAULT.kindsOf(kind), "$kind comes with no screen")
+        for (kind in PeriodKinds.BREAK_KINDS) {
+            assertEquals(setOf(kind, PeriodKinds.LOOKING_AWAY, PeriodKinds.NO_SCREEN), PeriodKindConfig.DEFAULT.kindsOf(kind))
         }
     }
 
     @Test
-    fun the_20s_and_the_5min_first_minute_allow_no_task_whatever_the_resilience() {
-        val everything = Task(
-            id = TaskId("t"), title = "t",
-            resilience = mapOf(
-                PeriodKinds.INACTIVITY to 1.0, PeriodKinds.BREAK_20S to 1.0, PeriodKinds.BREAK_5MIN to 1.0, PeriodKinds.BREAK_15MIN to 1.0,
-            ),
+    fun a_break_refuses_who_needs_the_eyes_all_along_and_nobody_else() {
+        val bands = listOf(
+            panel(NOW, NOW + 20_000, "20s", PeriodKinds.BREAK_20S),
+            panel(NOW, NOW + 5 * MIN, "5min", PeriodKinds.BREAK_5MIN),
+            panel(NOW, NOW + 15 * MIN, "15min", PeriodKinds.BREAK_15MIN),
         )
-        val lookAway = panel(NOW, NOW + 20_000, "20s", PeriodKinds.BREAK_20S)
-        assertEquals(
-            listOf(NOW to NOW + 20_000),
-            SchedulerDomain.breakRefusedRanges(lookAway, everything).map { it.startEpochMillis to it.endEpochMillis },
-        )
-        val pose5 = panel(NOW, NOW + 5 * MIN, "5min", PeriodKinds.BREAK_5MIN)
-        assertEquals(
-            listOf(NOW to NOW + MIN),
-            SchedulerDomain.breakRefusedRanges(pose5, everything).map { it.startEpochMillis to it.endEpochMillis },
-            "the first minute refuses even a task resilient to the 5 min break",
-        )
-        val pose15 = panel(NOW, NOW + 15 * MIN, "15min", PeriodKinds.BREAK_15MIN)
-        assertTrue(SchedulerDomain.breakRefusedRanges(pose15, everything).isEmpty(), "the 15 min admits whom its kind admits")
-        // And by default every break refuses everybody, as a new kind does.
-        val plain = Task(id = TaskId("p"), title = "p")
-        for (band in listOf(lookAway, pose5, pose15)) {
+        val screen = Task(id = TaskId("screen"), title = "screen", resilience = mapOf(PeriodKinds.NO_SCREEN to 0.0))
+        val walk = Task(id = TaskId("walk"), title = "walk", resilience = mapOf(PeriodKinds.NO_SCREEN to 1.0))
+        for (band in bands) {
+            val whole = listOf(band.startEpochMillis to band.endEpochMillis)
+            fun refused(task: Task?) = SchedulerDomain.breakRefusedRanges(band, task).map { it.startEpochMillis to it.endEpochMillis }
+            assertEquals(whole, refused(screen), "${band.title}: it needs the eyes")
+            assertEquals(emptyList(), refused(walk), "${band.title}: it does not, from the first second on")
+            // The user may still say a task has no place in one: "task >0% → no 5min break".
+            assertEquals(whole, refused(walk.copy(resilience = walk.resilience + (band.restrictiveKind to 0.0))), "${band.title}: the user's word")
+            // ... and what they say of the kind opens nothing to a task that needs the eyes.
+            assertEquals(whole, refused(screen.copy(resilience = screen.resilience + (band.restrictiveKind to 1.0))), band.title)
+        }
+    }
+
+    @Test
+    fun the_plan_puts_in_each_break_the_task_that_needs_no_screen_and_only_it() {
+        val state = screenWorkAndStretch()
+        val stretch = state.tasks.values.single { it.title == "Stretch" }.id
+        val panels = SchedulerDomain.fillSchedule(state, NOW, horizonMillis = NOW + 8 * HOUR, frozenBreaks = anchoredRecord(NOW))
+        val bands = panels.filter { it.screenBreak && it.endEpochMillis <= NOW + 8 * HOUR }
+        assertTrue(bands.count { it.restrictiveKind == PeriodKinds.BREAK_20S } > 5, "the case needs 20s breaks: ${bands.map { it.title }}")
+        for (band in bands) {
+            val inside = panels.filter { it.auto && it.taskId != null && it.startEpochMillis < band.endEpochMillis && it.endEpochMillis > band.startEpochMillis }
+            assertEquals(setOf(stretch), inside.map { it.taskId!! }.toSet(), "in the ${band.title} at +${(band.startEpochMillis - NOW) / MIN}min")
             assertEquals(
-                listOf(band.startEpochMillis to band.endEpochMillis),
-                SchedulerDomain.breakRefusedRanges(band, plain).map { it.startEpochMillis to it.endEpochMillis },
+                band.endEpochMillis - band.startEpochMillis,
+                inside.sumOf { minOf(it.endEpochMillis, band.endEpochMillis) - maxOf(it.startEpochMillis, band.startEpochMillis) },
+                "all along the ${band.title}",
             )
         }
     }
 
     @Test
-    fun the_fill_puts_a_resilient_task_in_a_pose_and_never_in_what_allows_no_task() {
-        val (state, resilient) = stateWithResilientTask()
-        val rest = TaskPanel("rest/0", null, "No screen", NOW - 30 * MIN, NOW - 5 * MIN, noScreen = true)
-        val panels = SchedulerDomain.fillSchedule(state.copy(panels = listOf(rest)), NOW, horizonMillis = NOW + 8 * HOUR, frozenBreaks = anchoredRecord(NOW))
-        val bands = metBy(state.copy(panels = listOf(rest)), NOW, NOW + 8 * HOUR, frozen = anchoredRecord(NOW))
-        // What is LAID there: a run held at the line under a pose ([TaskPanel.heldAtLine], the task a line still at a screen
-        // is on while it holds the pose) is never drawn ahead of the line inside it.
-        fun workIn(from: Long, to: Long) =
-            SchedulerDomain.atLine(panels, NOW).filter { it.auto && it.taskId != null && it.startEpochMillis < to && it.endEpochMillis > from }
-        val noTask =
-            bands.flatMap { SchedulerDomain.screenBreakPeriods(it) }
-                .filter { it.kind == PeriodKinds.INACTIVITY || it.kind == PeriodKinds.BREAK_20S }
-        assertTrue(noTask.isNotEmpty(), "the case needs a look-away or a 5 min first minute")
-        for (r in noTask) assertTrue(workIn(r.startMillis, r.endMillis).isEmpty(), "work inside what allows no task: $r")
-        // Inside the rest of the breaks the plan meets, only the task resilient to their kinds works.
-        val open = bands.filter { it.restrictiveKind != PeriodKinds.INACTIVITY && it.restrictiveKind != PeriodKinds.BREAK_20S }
-        for (band in open) {
-            val from = if (band.restrictiveKind == PeriodKinds.BREAK_5MIN) band.startEpochMillis + MIN else band.startEpochMillis
-            assertTrue(workIn(from, band.endEpochMillis).all { it.taskId == resilient }, "only the resilient task works in $band")
+    fun a_task_told_to_keep_out_of_a_break_does() {
+        var state = screenWorkAndStretch()
+        val stretch = state.tasks.values.single { it.title == "Stretch" }.id
+        state = SchedulerReducer.reduce(state, SchedulerIntent.SetTaskResilience(stretch, PeriodKinds.BREAK_20S, 0.0))
+        val panels = SchedulerDomain.fillSchedule(state, NOW, horizonMillis = NOW + 8 * HOUR, frozenBreaks = anchoredRecord(NOW))
+        val lookAways = panels.filter { it.restrictiveKind == PeriodKinds.BREAK_20S }
+        assertTrue(lookAways.isNotEmpty())
+        for (band in lookAways) {
+            assertTrue(
+                panels.none { it.auto && it.taskId != null && it.startEpochMillis < band.endEpochMillis && it.endEpochMillis > band.startEpochMillis },
+                "nobody may be in the 20s break at +${(band.startEpochMillis - NOW) / MIN}min",
+            )
         }
     }
 
-    /** An account with one on-screen task and one resilient to the two pose kinds. */
-    private fun stateWithResilientTask(): Pair<SchedulerState, TaskId> {
+    /** An account with a task that needs the eyes and one that does not. */
+    private fun screenWorkAndStretch(): SchedulerState {
         var s = SchedulerState.empty()
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds[0], "Screen work"))
         s = SchedulerReducer.reduce(s, SchedulerIntent.SetCellTitle(s.lists[s.rootListId]!!.cellIds[1], "Stretch"))
-        val resilient = s.tasks.keys.first { s.tasks[it]!!.title == "Stretch" }
-        s = SchedulerReducer.reduce(s, SchedulerIntent.SetTaskMinimumTime(resilient, 3))
-        s = SchedulerReducer.reduce(s, SchedulerIntent.SetTaskResilience(resilient, PeriodKinds.BREAK_5MIN, 1.0))
-        s = SchedulerReducer.reduce(s, SchedulerIntent.SetTaskResilience(resilient, PeriodKinds.BREAK_15MIN, 1.0))
-        return s.copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS) to resilient
+        val stretch = s.tasks.values.single { it.title == "Stretch" }.id
+        s = SchedulerReducer.reduce(s, SchedulerIntent.SetTaskMinimumTime(stretch, 3))
+        s = SchedulerReducer.reduce(s, SchedulerIntent.SetTaskResilience(stretch, PeriodKinds.NO_SCREEN, 1.0))
+        return s.copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
     }
 
     @Test
     fun a_break_over_the_plan_cuts_exactly_what_it_refuses_each_task() {
         // The display clip asks the same question the fill does ([SchedulerDomain.breakRefusedRanges]).
         val screen = TaskId("screen")
-        val resilient = TaskId("resilient")
+        val walk = TaskId("walk")
         val tasks =
             mapOf(
                 screen to Task(id = screen, title = "Screen work", resilience = mapOf(PeriodKinds.NO_SCREEN to 0.0)),
-                resilient to Task(id = resilient, title = "Stretch", minimumMinutes = 3, resilience = mapOf(PeriodKinds.BREAK_5MIN to 1.0)),
+                walk to Task(id = walk, title = "Walk", minimumMinutes = 3, resilience = mapOf(PeriodKinds.NO_SCREEN to 1.0)),
             )
         val band = panel(NOW, NOW + 5 * MIN, "take a 5min pose and blink hard", PeriodKinds.BREAK_5MIN)
         fun auto(id: String, taskId: TaskId, start: Long, end: Long) =
             TaskPanel(id = id, taskId = taskId, title = tasks.getValue(taskId).title, startEpochMillis = start, endEpochMillis = end, auto = true)
-        val plan = listOf(auto("s", screen, NOW - 10 * MIN, NOW + 30 * MIN), auto("o", resilient, NOW, NOW + 5 * MIN))
+        val plan = listOf(auto("s", screen, NOW - 10 * MIN, NOW + 30 * MIN), auto("o", walk, NOW, NOW + 5 * MIN))
         val out = SchedulerDomain.atLine(plan, listOf(band), NOW, tasks = tasks)
         // The screen task keeps its elapsed head and resumes past the break: the break refuses it throughout.
         assertEquals(
             listOf(NOW - 10 * MIN to NOW, NOW + 5 * MIN to NOW + 30 * MIN),
             out.filter { it.taskId == screen }.map { it.startEpochMillis to it.endEpochMillis },
         )
-        // The resilient task loses the first minute only.
-        assertEquals(
-            listOf(NOW + MIN to NOW + 5 * MIN),
-            out.filter { it.taskId == resilient }.map { it.startEpochMillis to it.endEpochMillis },
-        )
+        assertEquals(listOf(NOW to NOW + 5 * MIN), out.filter { it.taskId == walk }.map { it.startEpochMillis to it.endEpochMillis }, "the walk goes on through it")
     }
 }

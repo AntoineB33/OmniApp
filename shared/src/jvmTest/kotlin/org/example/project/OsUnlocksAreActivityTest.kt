@@ -86,9 +86,8 @@ class OsUnlocksAreActivityTest {
 
     /**
      * Anomaly 2026-12-22: *"tasks needing screens are recorded from 5AM today even though the computer was locked"*. The
-     * app first ran here eight hours ago, for an hour. Since, it was closed: caught up in mode "rest", *"no "exhausting the
-     * eyes""*, the device unlocked or not (`default_scheduler_rules_english.md`, 2026-12-23). Before, its record of locks is
-     * all the app has to look at.
+     * app first ran here eight hours ago, for an hour. Before that, and since, its record of locks is all the app has to look
+     * at. Where it cannot be read, nothing says the device was locked before the app ever ran, nor that it was unlocked since.
      */
     @Test
     fun work_that_needs_a_screen_is_not_recorded_where_no_device_was_unlocked() = kotlinx.coroutines.runBlocking {

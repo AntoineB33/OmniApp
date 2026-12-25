@@ -854,7 +854,7 @@ fun SearchWindow(
             }
         } else
         remember(
-            config.added, state.tasks, state.categories, state.periodKinds, state.panels, state.alarms,
+            config.added, state.tasks, state.categories, state.periodKinds, state.panels, state.hiddenPanels, state.alarms,
             state.timers, state.chronos, state.quotas, state.chores, state.histories, state.taskRelations, state.shortcutBindings,
             state.cells, state.lists, windows, state.notificationLog, schedulerRuns, claudeLogs,
         ) {
@@ -908,7 +908,7 @@ fun SearchWindow(
         } else
         remember(
             kinds, query, filters, sorts, allPaths, state.tasks, state.categories, state.periodKinds,
-            state.panels, state.alarms, state.timers, state.chronos, state.quotas, state.chores, state.histories, state.taskRelations,
+            state.panels, state.hiddenPanels, state.alarms, state.timers, state.chronos, state.quotas, state.chores, state.histories, state.taskRelations,
             state.shortcutBindings, state.cells, state.lists, windows, state.notificationLog, schedulerRuns,
             // The parents of an element ([SearchDomain.Filters.parentsOf]) that are links come and go with them.
             state.elementLinks,

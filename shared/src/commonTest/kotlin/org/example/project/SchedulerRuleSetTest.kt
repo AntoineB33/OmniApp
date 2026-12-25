@@ -63,6 +63,8 @@ class SchedulerRuleSetTest {
                 horizonMillis = T0 + hours * 60 * MIN,
                 tpMode = mode,
                 rulesSink = { reported = it },
+                // (the three breaks just taken: the line stands on a task)
+                frozenBreaks = anchoredRecord(T0),
             )
         return panels to reported
     }
@@ -162,11 +164,8 @@ class SchedulerRuleSetTest {
         val atScreen = run(state, DynamicPeriods.MODE_AT_SCREEN).second.rules
         val onBreak = run(state, DynamicPeriods.MODE_ON_BREAK).second.rules
 
-        assertTrue(atScreen.first().startsWith("now-line mode 1"), atScreen.first())
-        assertTrue(onBreak.first().startsWith("now-line mode 3"), onBreak.first())
-        assertTrue(DynamicPeriods.modeLabel(DynamicPeriods.MODE_AT_SCREEN) in atScreen.first())
-        // Mode 1 may not be covered by one of the three, mode 3 is: the two modes really do return two
-        // different sets of rules for one rule state, which is the whole reason the parameter is recorded.
+        assertTrue(atScreen.first().startsWith("now-line mode: ${DynamicPeriods.modeLabel(DynamicPeriods.MODE_AT_SCREEN)};"), atScreen.first())
+        assertTrue(onBreak.first().startsWith("now-line mode: ${DynamicPeriods.modeLabel(DynamicPeriods.MODE_ON_BREAK)};"), onBreak.first())
         assertTrue(atScreen != onBreak, "the mode changed nothing in the returned rules")
     }
 
@@ -185,6 +184,7 @@ class SchedulerRuleSetTest {
                 laterLine,
                 horizonMillis = laterLine + 8 * 60 * MIN,
                 rulesSink = { later = it },
+                frozenBreaks = anchoredRecord(laterLine),
             )
         val (herePanels, here) = run(state)
 
@@ -206,7 +206,7 @@ class SchedulerRuleSetTest {
         val (_, reported) = run(SchedulerState.empty().copy(screenBreaks = emptyList()))
         assertEquals(emptyList(), reported.ruleState)
         assertEquals(1, reported.rules.size, reported.rules.toString())
-        assertTrue(reported.rules.single().startsWith("now-line mode"))
+        assertTrue(reported.rules.single().startsWith("now-line mode: "))
     }
 
     // ----- what a recorded run carries ------------------------------------------------------------
@@ -231,7 +231,7 @@ class SchedulerRuleSetTest {
         assertEquals(T0, entry.nowMillis)
         assertEquals(DynamicPeriods.MODE_AWAY, entry.tpMode)
         assertEquals(3, entry.ruleState.size)
-        assertTrue(entry.rules.first().startsWith("now-line mode 2"), entry.rules.first())
+        assertTrue(entry.rules.first().startsWith("now-line mode: ${DynamicPeriods.modeLabel(DynamicPeriods.MODE_AWAY)};"), entry.rules.first())
         // The information window's two sections are two different texts; that is the anomaly's regression.
         assertTrue(entry.ruleState != entry.rules)
     }

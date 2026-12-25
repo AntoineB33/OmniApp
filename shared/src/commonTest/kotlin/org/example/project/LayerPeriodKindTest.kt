@@ -273,8 +273,10 @@ class LayerPeriodKindTest {
         assertEquals(1.0, PeriodKinds.defaultResilience(PeriodKinds.NO_SCREEN))
         // Everything that speaks about the TIMELINE rather than about a screen still refuses everybody.
         assertEquals(0.0, PeriodKinds.defaultResilience(PeriodKinds.INACTIVITY))
-        assertEquals(0.0, PeriodKinds.defaultResilience(PeriodKinds.BEFORE_BED))
+        assertEquals(0.0, PeriodKinds.defaultResilience(PeriodKinds.SLEEP))
         assertEquals(0.0, PeriodKinds.defaultResilience("deep focus"))
+        // (the breaks and the hour before bed are "looking 20 feet away": the "no screen" they bring refuses who needs the eyes)
+        for (kind in PeriodKinds.BREAK_KINDS + PeriodKinds.BEFORE_BED + PeriodKinds.LOOKING_AWAY) assertEquals(1.0, PeriodKinds.defaultResilience(kind), kind)
     }
 
     @Test

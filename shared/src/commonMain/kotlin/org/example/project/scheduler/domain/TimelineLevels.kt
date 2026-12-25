@@ -1,5 +1,6 @@
 package org.example.project.scheduler.domain
 
+import kotlinx.datetime.TimeZone
 import org.example.project.scheduler.model.HiddenPanel
 import org.example.project.scheduler.model.Task
 import org.example.project.scheduler.model.TaskId
@@ -34,6 +35,9 @@ import org.example.project.scheduler.model.TaskTimeRange
  * order of the edits that positioned them: a task panel dragged onto another goes over it (`docs/scheduler/`: *"the newer
  * one wins"*). A percentage said later is a newer edit too, and moves nobody ([TaskPanel.saidAtMillis]).
  *
+ * A block that REPEATS ([isPattern]) is one block, on one level, whose occurrences are all there: each is derived where it is
+ * asked for, less what the newer blocks take of it ([occurrences]), and hides what it covers of the older ones as any block does.
+ *
  * The bottom level is the scheduler's: what it lays is derived around the timeline this leaves, by every fill, so it
  * needs no piece kept here. Pure — the reducer's calendar commit is the one caller.
  */
@@ -43,6 +47,12 @@ object TimelineLevels {
 
     /** No account keeps more hidden pieces than this ([purged]); the ones ending earliest go first. */
     const val MAX_HIDDEN_PANELS: Int = 500
+
+    /** A block longer than this is cut by the occurrences of a pattern no further than [AHEAD_MILLIS] from now: one without an end would be cut for ever. */
+    private const val LONG_MILLIS: Long = 31L * 24L * 60L * 60L * 1000L
+
+    /** How far from now the occurrences of a pattern are cut out of a block of [LONG_MILLIS] or more ([settle]). */
+    const val AHEAD_MILLIS: Long = 60L * 24L * 60L * 60L * 1000L
 
     class Settled(val panels: List<TaskPanel>, val hidden: List<HiddenPanel>)
 
@@ -66,13 +76,49 @@ object TimelineLevels {
     }
 
     /**
-     * Whether [panel] is a block that stands on a level: one a hand placed, with a length. A repeating panel is a
-     * pattern, not a block — its occurrences are derived wherever they are asked for — and a break the app conducted
-     * is the line's history, so neither is cut by a level nor cuts one.
+     * Whether [panel] is a block that stands on a level: one a hand placed, with a length. A break the app conducted is the
+     * line's history: it is neither cut by a level nor cuts one.
      */
     fun participates(panel: TaskPanel): Boolean =
-        SchedulerDomain.isUserPlaced(panel) && panel.repeat == null && !panel.conductedBreak && !panel.screenBreak &&
-            panel.endEpochMillis > panel.startEpochMillis
+        SchedulerDomain.isUserPlaced(panel) && !panel.conductedBreak && !panel.screenBreak && panel.endEpochMillis > panel.startEpochMillis
+
+    /**
+     * Whether [panel] is a block that repeats. It is never stored in pieces: its occurrences are derived ([occurrences]), and
+     * the panel that carries it, which is the first of them, is among the panels while that one shows whole and among the
+     * hidden ones while it does not ([settle]).
+     */
+    fun isPattern(panel: TaskPanel): Boolean = panel.repeat != null && participates(panel)
+
+    /** Whether [panel] is, whole or a piece of it, a block that stands once: what the levels store in pieces. */
+    fun isSingle(panel: TaskPanel): Boolean = panel.repeat == null && participates(panel)
+
+    /** The blocks that repeat, wherever the panel that carries each is ([isPattern]). */
+    fun patternsOf(panels: List<TaskPanel>, hidden: List<HiddenPanel>): List<TaskPanel> =
+        panels.filter(::isPattern) + hidden.mapNotNull { h -> h.panel.takeIf { !h.record && isPattern(it) } }
+
+    /**
+     * What is not the same of the blocks that repeat in [was] and in [now]: one said otherwise, as it was and as it is; of another,
+     * the occurrences that left it or came back to it, each whole. What is to be settled again is where these stand ([windowsOf]).
+     */
+    fun changedPatterns(was: Settled, now: Settled, timeZone: TimeZone): List<TaskPanel> {
+        val before = patternsOf(was.panels, was.hidden).associateBy { it.id }
+        val after = patternsOf(now.panels, now.hidden).associateBy { it.id }
+        fun said(p: TaskPanel) = statementOf(p) + listOf(p.startEpochMillis, p.endEpochMillis, p.layoutWeight, SchedulerDomain.isPinnedByUser(p), p.repeat?.copy(skipped = emptySet()))
+        return (before.keys + after.keys).flatMap { id ->
+            val a = before[id]
+            val b = after[id]
+            if (a == null || b == null || said(a) != said(b)) return@flatMap listOfNotNull(a, b)
+            val out = a.repeat?.skipped.orEmpty()
+            val outNow = b.repeat?.skipped.orEmpty()
+            val whole = b.copy(repeat = b.repeat?.copy(skipped = emptySet()))
+            ((out - outNow) + (outNow - out)).mapNotNull { PanelRepeats.occurrence(whole, it, timeZone) }
+        }
+    }
+
+    /** Where [block] stands over `[fromMillis, toMillis)`: once, or each of its occurrences where it repeats. */
+    fun spansOf(block: TaskPanel, fromMillis: Long, toMillis: Long, timeZone: TimeZone): List<TaskTimeRange> =
+        if (block.repeat != null) PanelRepeats.occurrences(block, fromMillis, toMillis, timeZone, first = 0).map(::spanOf)
+        else listOf(spanOf(block)).filter { it.startEpochMillis < toMillis && fromMillis < it.endEpochMillis }
 
     /** Where an edit is in the order they were made: by its date, then by the level it was given. */
     data class Turn(val at: Long, val level: Int) : Comparable<Turn> {
@@ -154,6 +200,8 @@ object TimelineLevels {
      *   ([TaskPanel.saidAtMillis]), its whole block with it: what shares the width with it goes on sharing it, and gives way
      *   to it where the rules say so;
      * - one the user pins or unpins ([SchedulerDomain.isPinnedByUser]) is so whole, and stands where it stood;
+     * - one that is to repeat, or to repeat otherwise, is a pattern from there, above the rest; one that repeats no more is its
+     *   first occurrence alone, where it stood. An occurrence taken out of a pattern says nothing of the others;
      * - one that stands where and as it was is no edit of the line.
      *
      * Several of them are one gesture — the panels a block is drawn as — and keep their order. [allocate]: the id of a
@@ -176,6 +224,7 @@ object TimelineLevels {
                     before == null ->
                         Settled(placed(out.panels, out.hidden, id, at).map { if (it.id == id && it.presence != was[id]?.presence) it.copy(saidAtMillis = it.statedAtMillis) else it }, out.hidden)
                     after.taskId != before.taskId || after.restrictiveKind != before.restrictiveKind -> alone(out, after, at, allocate)
+                    after.repeat != null && after.repeat.copy(skipped = emptySet()) != before.repeat?.copy(skipped = emptySet()) -> alone(out, after, at, allocate)
                     after.endEpochMillis - before.endEpochMillis != shift -> alone(out, after, at, allocate)
                     shift != 0L || after.tmShare != before.tmShare -> if (whole.add(before.tmBlockId)) carried(out, before.tmBlockId, after, shift, held, at) else out
                     after.presence != before.presence -> {
@@ -234,8 +283,8 @@ object TimelineLevels {
                     .filter { it.endEpochMillis - it.startEpochMillis >= SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS }
                     .mapIndexed { i, range -> p.copy(id = if (i == 0) p.id else allocate(), startEpochMillis = range.startEpochMillis, endEpochMillis = range.endEpochMillis) }
             }
-        // (nothing is left of it: what the hand holds is the block it was)
-        val own = if (cut.values.all { it.isEmpty() }) placed else placed.copy(tmOrigin = "")
+        // (nothing is left of it: what the hand holds is the block it was; one that repeats is no piece of another)
+        val own = if (cut.values.all { it.isEmpty() } && piece.repeat == null) placed else placed.copy(tmOrigin = "")
         val restId = if (block != piece.id) block else cut.values.firstNotNullOfOrNull { it.firstOrNull() }?.id
         fun named(p: TaskPanel) = p.copy(tmOrigin = if (p.id == restId) "" else restId.orEmpty())
         return Settled(
@@ -251,6 +300,10 @@ object TimelineLevels {
      *
      * [allocate] hands out the id of a piece that needs a new one (a block cut in two), given that piece without its id; a
      * piece keeps the id it has wherever it can, so settling again writes nothing. [rules]: what the account's own rules say of the blocks.
+     *
+     * The occurrences of the patterns stand among those blocks, each on its pattern's level, and are not written: what one hides
+     * of an older block is hidden in that block, what a newer block takes of one is read again where it is asked for ([occurrences]).
+     * Of a pattern, only where the panel that carries it goes is written, whatever [windows] are ([isPattern]).
      */
     fun settle(
         panels: List<TaskPanel>,
@@ -261,14 +314,36 @@ object TimelineLevels {
         allocate: (TaskPanel) -> String,
         minLength: Long = SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS,
         rules: Rules? = null,
+        nowMillis: Long? = null,
+        timeZone: TimeZone = TimeZone.currentSystemDefault(),
+    ): Settled {
+        val patterns = patternsOf(panels, hidden)
+        val blocks = settledSingles(panels, hidden, tasks, config, windows, allocate, minLength, rules, patterns, nowMillis, timeZone)
+        if (patterns.isEmpty()) return blocks
+        val whole =
+            patterns.filter { p ->
+                val first = PanelRepeats.idOf(p.id, 0)
+                occurrences(blocks.panels, blocks.hidden, tasks, config, p.startEpochMillis, p.endEpochMillis, timeZone)
+                    .any { it.panel.id == first && it.shown == listOf(spanOf(p)) }
+            }.mapTo(HashSet()) { it.id }
+        val covered = blocks.panels.filter { isPattern(it) && it.id !in whole }
+        val back = blocks.hidden.filter { !it.record && isPattern(it.panel) && it.id in whole }
+        if (covered.isEmpty() && back.isEmpty()) return blocks
+        return Settled(blocks.panels - covered.toSet() + back.map { it.panel }, blocks.hidden - back.toSet() + covered.map { HiddenPanel(it) })
+    }
+
+    /** [settle] for the blocks that stand once, under and over the occurrences of [patterns]. */
+    private fun settledSingles(
+        panels: List<TaskPanel>, hidden: List<HiddenPanel>, tasks: Map<TaskId, Task>, config: PeriodKindConfig, windows: List<TaskTimeRange>,
+        allocate: (TaskPanel) -> String, minLength: Long, rules: Rules?, patterns: List<TaskPanel>, nowMillis: Long?, timeZone: TimeZone,
     ): Settled {
         val same = Settled(panels, hidden)
         if (windows.isEmpty()) return same
-        val shown = panels.filter(::participates)
-        // A hidden stretch of WORK is no block: the reducer's record pass moves those, and they pass through here.
+        val shown = panels.filter(::isSingle)
+        // A hidden stretch of WORK is no block: the reducer's record pass moves those, and they pass through here, as a pattern does.
         @Suppress("NAME_SHADOWING")
-        val hidden = hidden.filterNot { it.record }.let { blocks -> if (blocks.size == hidden.size) hidden else blocks }
-        val works = same.hidden.filter { it.record }
+        val hidden = hidden.filter { !it.record && it.panel.repeat == null }.let { blocks -> if (blocks.size == hidden.size) hidden else blocks }
+        val others = same.hidden.filter { it.record || it.panel.repeat != null }
         if (shown.isEmpty() && hidden.isEmpty()) return same
 
         val order = Order(panels, hidden)
@@ -280,7 +355,7 @@ object TimelineLevels {
         while (true) {
             reached = Reached.of(shown, hidden, seeds)
             if (reached.isEmpty()) return same
-            overlap = overlapOf(reached, shown, tasks, config, minLength, rules, order)
+            overlap = overlapOf(reached, meeting(reached.blocks, patterns, nowMillis, timeZone), shown, tasks, config, minLength, rules, order)
             if (far == 0L) break
             // A block that shows more or less of itself is as an edit of it for those its rules reach.
             val moved = overlap.flatMap { it.moved() }.map { widened(it, far) }
@@ -341,13 +416,86 @@ object TimelineLevels {
             else hiddenById[h.id]?.let { outHidden += if (it == h.panel) h else HiddenPanel(it); placed += it.id }
         }
         newHidden.forEach { if (it.id !in placed) outHidden += HiddenPanel(it) }
-        return if (outPanels == panels && outHidden == hidden) same else Settled(outPanels, outHidden + works)
+        return if (outPanels == panels && outHidden == hidden) same else Settled(outPanels, outHidden + others)
+    }
+
+    /** An occurrence of a pattern, whole ([PanelRepeats.occurrences]), and the stretches of it the newer blocks leave. */
+    class Occurrence(val panel: TaskPanel, val shown: List<TaskTimeRange>)
+
+    /**
+     * **The occurrences of the patterns among [panels] and [hidden] that meet `[fromMillis, toMillis)`**, the first of each included,
+     * as the levels leave them: each less what the blocks newer than it take, those of [panels] and the occurrences of the newer
+     * patterns, as [settle] would. The older blocks were stored cut by it, so they take nothing. The one reading of where a
+     * repeating block is ([PanelRepeats.expand]).
+     */
+    fun occurrences(
+        panels: List<TaskPanel>, hidden: List<HiddenPanel>, tasks: Map<TaskId, Task>, config: PeriodKindConfig,
+        fromMillis: Long, toMillis: Long, timeZone: TimeZone,
+    ): List<Occurrence> {
+        val patterns = patternsOf(panels, hidden)
+        val asked = patterns.flatMap { PanelRepeats.occurrences(it, fromMillis, toMillis, timeZone, first = 0) }
+        if (asked.isEmpty()) return emptyList()
+        // (one that reaches out of what is asked is read where it reaches)
+        val all =
+            if (patterns.size == 1) asked
+            else patterns.flatMap { PanelRepeats.occurrences(it, asked.minOf { o -> o.startEpochMillis }, asked.maxOf { o -> o.endEpochMillis }, timeZone, first = 0) }
+        val regions = SchedulerDomain.mergeOccupied(all.map(::spanOf))
+        val there = Array(regions.size) { ArrayList<Stated>() }
+        fun put(s: Stated) {
+            var i = regions.binarySearch { r -> if (r.endEpochMillis <= s.range.startEpochMillis) -1 else if (r.startEpochMillis > s.range.startEpochMillis) 1 else 0 }
+            if (i < 0) i = -i - 1
+            while (i < regions.size && regions[i].startEpochMillis < s.range.endEpochMillis) there[i++].add(s)
+        }
+        all.forEach { put(Stated(it, spanOf(it), emptyList())) }
+        val alone = there.all { it.size == 1 }
+        panels.forEach { if (isSingle(it)) put(Stated(it, spanOf(it), listOf(Member(it, true)))) }
+        val shown = HashMap<String, List<TaskTimeRange>>()
+        val order = if (alone && there.all { it.size == 1 }) null else Order(panels, hidden)
+        for (blocks in there) {
+            if (order == null) { shown[blocks[0].template.id] = listOf(blocks[0].range); continue }
+            val overlap = Overlap(tasks, config, order)
+            for (s in blocks.sortedWith(fromTheTop(order))) {
+                val left = if (s.members.isEmpty()) overlap.left(s.template, s.range) else listOf(s.range)
+                if (s.members.isEmpty()) shown[s.template.id] = left
+                overlap.take(s.template, left)
+            }
+        }
+        return asked.map { Occurrence(it, shown.getValue(it.id)) }
+    }
+
+    /** The occurrences of [patterns] over what [blocks] take: those they are cut by, or cut. */
+    private fun meeting(blocks: List<Stated>, patterns: List<TaskPanel>, nowMillis: Long?, timeZone: TimeZone): List<Stated> {
+        if (patterns.isEmpty()) return emptyList()
+        val out = LinkedHashMap<String, Stated>()
+        for (p in patterns) for (b in blocks) {
+            for (range in readOver(p, b.range, nowMillis) + b.members.filterNot { it.isShown }.map { spanOf(it.panel) }) {
+                PanelRepeats.occurrences(p, range.startEpochMillis, range.endEpochMillis, timeZone, first = 0).forEach { o -> if (o.id !in out) out[o.id] = Stated(o, spanOf(o), emptyList()) }
+            }
+        }
+        return out.values.toList()
+    }
+
+    /** Of [block], where it is cut by the occurrences of [pattern]: all of it, or, of one that long, up to [AHEAD_MILLIS] from now. */
+    private fun readOver(pattern: TaskPanel, block: TaskTimeRange, nowMillis: Long?): List<TaskTimeRange> {
+        if (block.endEpochMillis <= pattern.startEpochMillis) return emptyList()
+        if (block.endEpochMillis - block.startEpochMillis <= LONG_MILLIS) return listOf(block)
+        val until = minOf(block.endEpochMillis, maxOf(nowMillis ?: pattern.startEpochMillis, pattern.startEpochMillis) + AHEAD_MILLIS)
+        return if (until <= block.startEpochMillis) emptyList() else listOf(TaskTimeRange(block.startEpochMillis, until))
+    }
+
+    /** Where [changed] ([changedPatterns]) meet the blocks of [panels] and [hidden] that stand once: what that change is settled over ([settle]). */
+    fun windowsOf(changed: List<TaskPanel>, panels: List<TaskPanel>, hidden: List<HiddenPanel>, nowMillis: Long?, timeZone: TimeZone): List<TaskTimeRange> {
+        if (changed.isEmpty()) return emptyList()
+        val blocks = panels.filter(::isSingle) + hidden.filter { !it.record && isSingle(it.panel) }.map { it.panel }
+        val met = ArrayList<TaskTimeRange>()
+        for (p in changed) for (b in blocks) for (range in readOver(p, spanOf(b), nowMillis)) met += spansOf(p, range.startEpochMillis, range.endEpochMillis, timeZone)
+        return SchedulerDomain.mergeOccupied(met)
     }
 
     /** A piece of a block, shown or hidden. */
     private class Member(val panel: TaskPanel, val isShown: Boolean)
 
-    /** A block as the user stated it: its pieces, shown and hidden, joined back where they touch. */
+    /** A block as the user stated it: its pieces, shown and hidden, joined back where they touch; or, with none, an occurrence of a pattern. */
     private class Stated(val template: TaskPanel, val range: TaskTimeRange, val members: List<Member>)
 
     /** A block, and what of it the levels above leave [visible] and what they have [covered]. */
@@ -404,24 +552,24 @@ object TimelineLevels {
      * Whether a hand removed [piece], one of the [hidden]: `docs/scheduler/calendar_requirements.md`, *"it actually doesn't remove B
      * but places a period x … 'x -> no B'"* — it is wholly under such periods, newer than it.
      */
-    fun isRemoved(piece: TaskPanel, panels: List<TaskPanel>, hidden: List<HiddenPanel>): Boolean {
+    fun isRemoved(piece: TaskPanel, panels: List<TaskPanel>, hidden: List<HiddenPanel>, timeZone: TimeZone = TimeZone.currentSystemDefault()): Boolean {
         val removal = piece.taskId?.let(PeriodKinds::noTaskKind) ?: PeriodKinds.noPeriodKind(piece.restrictiveKind)
         val order = Order(panels, hidden)
         val removals =
             (panels.filter(::participates) + hidden.filterNot { it.record }.map { it.panel })
                 .filter { it.restrictiveKind == removal && order.placed(it) > order.newest(piece) }
+                .flatMap { if (it.repeat == null) listOf(it) else PanelRepeats.occurrences(it, piece.startEpochMillis, piece.endEpochMillis, timeZone, first = 0) }
         return removals.isNotEmpty() && SchedulerDomain.subtractRegions(listOf(spanOf(piece)), removals.map(::spanOf)).isEmpty()
     }
 
     /** What a hand said of the block [panel] is a piece of, but where: pieces that touch and say the same are one stretch of it. */
-    fun statementOf(panel: TaskPanel): List<Any?> =
-        listOf(
-            panel.tmBlockId, panel.tmLevel, panel.statedAtMillis, panel.saidAtMillis, panel.taskId?.value, panel.restrictiveKind, panel.tmShare, panel.presence,
-        )
+    fun statementOf(panel: TaskPanel): List<Any?> = placingOf(panel) + listOf(panel.saidAtMillis, panel.presence)
 
-    /** Where a hand put the block [panel] is a piece of: the pieces of one placing, however the levels cut it. */
-    fun placingOf(panel: TaskPanel): List<Any?> =
-        listOf(panel.tmBlockId, panel.tmLevel, panel.statedAtMillis, panel.taskId?.value, panel.restrictiveKind, panel.tmShare)
+    /**
+     * Where a hand put the block [panel] is a piece of: the pieces of one placing, however the levels cut it. (To repeat no more is no
+     * placing; to repeat, or to repeat otherwise, is one of its own date.)
+     */
+    fun placingOf(panel: TaskPanel): List<Any?> = listOf(panel.tmBlockId, panel.tmLevel, panel.statedAtMillis, panel.taskId?.value, panel.restrictiveKind, panel.tmShare)
 
     /**
      * From the newest edit to the oldest; of one turn, what is shown today first, then by start. One the user unpinned is the
@@ -431,7 +579,7 @@ object TimelineLevels {
         compareByDescending<Stated> { SchedulerDomain.isPinnedByUser(it.template) }
             .thenByDescending { order.newest(it.template) }
             .thenByDescending { order.placed(it.template) }
-            .thenByDescending { s -> s.members.any { it.isShown } }
+            .thenByDescending { s -> s.members.isEmpty() || s.members.any { it.isShown } }
             .thenBy { it.range.startEpochMillis }
             .thenBy { it.template.tmBlockId }
 
@@ -446,13 +594,62 @@ object TimelineLevels {
         return above != 0 && !(if (above > 0) newer else older).tmShare && (newer.presence ?: 1.0) + (older.presence ?: 1.0) > 1.0 + WidthShares.EPS
     }
 
-    /** What each block of [reached] shows once they are applied from the newest edit to the oldest ([settle]). */
+    /** The blocks applied one after the other, from the newest edit to the oldest: what those taken leave of the next one. */
+    private class Overlap(private val tasks: Map<TaskId, Task>, private val config: PeriodKindConfig, private val order: Order) {
+        private class TaskRun(val panel: TaskPanel, val span: TaskTimeRange)
+
+        private val periods = HashMap<String, List<TaskTimeRange>>()
+        private val taskRuns = ArrayList<TaskRun>()
+
+        fun take(block: TaskPanel, shown: List<TaskTimeRange>) {
+            val kind = block.restrictiveKind
+            if (kind.isBlank()) shown.forEach { taskRuns += TaskRun(block, it) }
+            else if (shown.isNotEmpty()) periods[kind] = SchedulerDomain.mergeOccupied(periods[kind].orEmpty() + shown)
+        }
+
+        /** Of [range], where [block] stands with those taken. */
+        fun left(block: TaskPanel, range: TaskTimeRange): List<TaskTimeRange> {
+            val whole = listOf(range)
+            val kind = block.restrictiveKind
+            if (kind.isBlank()) {
+                // A task panel: hidden wherever a period in force above it refuses its task, and where another
+                // task's panel leaves it no room ([keepsOut]).
+                val closed = if (periods.isEmpty()) emptyMap() else config.closeRegions(periods)
+                val refusing = closed.filterKeys { SchedulerDomain.periodRefuses(tasks, block.taskId, it, config) }.values.flatten()
+                // (Under a panel of its OWN task it says nothing new, as a period under one of its kind.)
+                val over = taskRuns.filter { it.panel.taskId == block.taskId || keepsOut(it.panel, block, order) }.map { it.span }
+                return SchedulerDomain.subtractRegions(whole, refusing + over)
+            }
+            // A period: hidden under a period of its own kind, and wherever it would refuse a task above it.
+            // Also under a removal "x -> no B" that refuses it, and, being such a removal, under a newer period it
+            // refuses (`calendar_requirements.md`: the newer edit wins, [SchedulerDomain.removalRefusesKind]).
+            val above =
+                periods.filterKeys { k ->
+                    k == kind || SchedulerDomain.removalRefusesKind(k, kind, config) || SchedulerDomain.removalRefusesKind(kind, k, config)
+                }.values.flatten()
+            val own = SchedulerDomain.subtractRegions(whole, above)
+            val over = taskRuns.filter { run -> own.any { it.startEpochMillis < run.span.endEpochMillis && run.span.startEpochMillis < it.endEpochMillis } }
+            if (own.isEmpty() || over.isEmpty()) return own
+            val closed = config.closeRegions(periods + (kind to SchedulerDomain.mergeOccupied(periods[kind].orEmpty() + own)))
+            val bad = ArrayList<TaskTimeRange>()
+            for (run in over) {
+                for ((k, where) in closed) {
+                    if (SchedulerDomain.periodRefuses(tasks, run.panel.taskId, k, config)) bad += SchedulerDomain.intersectRegions(listOf(run.span), where)
+                }
+            }
+            return SchedulerDomain.subtractRegions(own, bad)
+        }
+    }
+
+    /**
+     * What each block of [reached] shows once they, and the occurrences of the patterns there ([repeated]), are applied from the
+     * newest edit to the oldest ([settle]).
+     */
     private fun overlapOf(
-        reached: Reached, shown: List<TaskPanel>, tasks: Map<TaskId, Task>, config: PeriodKindConfig, minLength: Long, rules: Rules?, order: Order,
+        reached: Reached, repeated: List<Stated>, shown: List<TaskPanel>, tasks: Map<TaskId, Task>, config: PeriodKindConfig, minLength: Long,
+        rules: Rules?, order: Order,
     ): List<Laid> {
-        val periods = HashMap<String, List<TaskTimeRange>>()
-        class TaskRun(val panel: TaskPanel, val span: TaskTimeRange)
-        val taskRuns = ArrayList<TaskRun>()
+        val overlap = Overlap(tasks, config, order)
         val out = ArrayList<Laid>()
         // What stands further than the edit reaches, and within reach of the rules: read with the others, and left as it is.
         val beside =
@@ -462,50 +659,23 @@ object TimelineLevels {
                 shown.filter { it.id !in reached.shown && touches(it, near) }.map { Stated(it, spanOf(it), listOf(Member(it, true))) }
             }
         rules?.start()
-        for (s in (reached.blocks + beside).sortedWith(fromTheTop(order))) {
+        for (s in (reached.blocks + beside + repeated).sortedWith(fromTheTop(order))) {
             if (s.members.singleOrNull()?.panel?.let { it.id !in reached.shown && it.id !in reached.hidden } == true) {
                 rules?.take(s.template, listOf(s.range))
                 continue
             }
             val whole = listOf(s.range)
-            val kind = s.template.restrictiveKind
-            var visible: List<TaskTimeRange> =
-                if (kind.isBlank()) {
-                    // A task panel: hidden wherever a period in force above it refuses its task, and where another
-                    // task's panel leaves it no room ([keepsOut]).
-                    val closed = if (periods.isEmpty()) emptyMap() else config.closeRegions(periods)
-                    val refusing = closed.filterKeys { SchedulerDomain.periodRefuses(tasks, s.template.taskId, it) }.values.flatten()
-                    // (Under a panel of its OWN task it says nothing new, as a period under one of its kind.)
-                    val over = taskRuns.filter { it.panel.taskId == s.template.taskId || keepsOut(it.panel, s.template, order) }.map { it.span }
-                    SchedulerDomain.subtractRegions(whole, refusing + over)
-                } else {
-                    // A period: hidden under a period of its own kind, and wherever it would refuse a task above it.
-                    // Also under a removal "x -> no B" that refuses it, and, being such a removal, under a newer period it
-                    // refuses (`calendar_requirements.md`: the newer edit wins, [SchedulerDomain.removalRefusesKind]).
-                    val above =
-                        periods.filterKeys { k ->
-                            k == kind || SchedulerDomain.removalRefusesKind(k, kind, config) || SchedulerDomain.removalRefusesKind(kind, k, config)
-                        }.values.flatten()
-                    val own = SchedulerDomain.subtractRegions(whole, above)
-                    val over = taskRuns.filter { run -> own.any { it.startEpochMillis < run.span.endEpochMillis && run.span.startEpochMillis < it.endEpochMillis } }
-                    if (own.isEmpty() || over.isEmpty()) own
-                    else {
-                        val closed = config.closeRegions(periods + (kind to SchedulerDomain.mergeOccupied(periods[kind].orEmpty() + own)))
-                        val bad = ArrayList<TaskTimeRange>()
-                        for (run in over) {
-                            for ((k, where) in closed) {
-                                if (SchedulerDomain.periodRefuses(tasks, run.panel.taskId, k)) bad += SchedulerDomain.intersectRegions(listOf(run.span), where)
-                            }
-                        }
-                        SchedulerDomain.subtractRegions(own, bad)
-                    }
-                }
+            var visible = overlap.left(s.template, s.range)
+            // (an occurrence of a pattern: the rules know it as one of the blocks that only stand, [RulesOnEdits])
+            if (s.members.isEmpty()) {
+                overlap.take(s.template, visible)
+                continue
+            }
             if (rules != null && visible.isNotEmpty()) visible = SchedulerDomain.subtractRegions(visible, rules.against(s.template, visible))
             // A sliver left standing by a cut is no block: it waits with the rest of what is hidden.
             if (visible != whole) visible = visible.filter { it.endEpochMillis - it.startEpochMillis >= minLength }
             rules?.take(s.template, visible)
-            if (kind.isBlank()) visible.forEach { taskRuns += TaskRun(s.template, it) }
-            else if (visible.isNotEmpty()) periods[kind] = SchedulerDomain.mergeOccupied(periods[kind].orEmpty() + visible)
+            overlap.take(s.template, visible)
             out += Laid(s, visible, SchedulerDomain.subtractRegions(whole, visible))
         }
         return out
@@ -520,19 +690,22 @@ object TimelineLevels {
      * task's record and no larger than it was there, so it grows with what was worked, not with editing.
      *
      * What is ahead of a block the user unpinned is the generated script's to remove, and nothing shows it: it goes at once.
+     *
+     * The panel of a pattern whose first occurrence is covered ([isPattern]) is the whole pattern: it stays as long as that goes on.
      */
     fun purged(hidden: List<HiddenPanel>, nowMillis: Long): List<HiddenPanel> {
         if (hidden.isEmpty()) return hidden
+        fun goesOn(h: HiddenPanel): Boolean = h.record || h.panel.repeat?.let { (it.untilMillis ?: Long.MAX_VALUE) > nowMillis - HIDDEN_KEEP_MILLIS } == true
         val recent =
             hidden.filter {
-                it.record || it.panel.endEpochMillis > nowMillis - HIDDEN_KEEP_MILLIS && (it.panel.endEpochMillis <= nowMillis || SchedulerDomain.isPinnedByUser(it.panel))
+                goesOn(it) || it.panel.endEpochMillis > nowMillis - HIDDEN_KEEP_MILLIS && (it.panel.endEpochMillis <= nowMillis || SchedulerDomain.isPinnedByUser(it.panel))
             }
-        val blocks = recent.count { !it.record }
+        val blocks = recent.count { !goesOn(it) }
         val kept =
             if (blocks <= MAX_HIDDEN_PANELS) recent
             else {
                 val drop =
-                    recent.filterNot { it.record }.sortedBy { it.panel.endEpochMillis }.take(blocks - MAX_HIDDEN_PANELS).mapTo(HashSet()) { it.id }
+                    recent.filterNot(::goesOn).sortedBy { it.panel.endEpochMillis }.take(blocks - MAX_HIDDEN_PANELS).mapTo(HashSet()) { it.id }
                 recent.filterNot { it.id in drop }
             }
         return if (kept.size == hidden.size) hidden else kept

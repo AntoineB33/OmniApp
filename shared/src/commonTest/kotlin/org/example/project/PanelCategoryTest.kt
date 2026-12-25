@@ -195,7 +195,8 @@ class PanelCategoryTest {
     @Test
     fun a_screen_break_ahead_can_be_given_a_category() {
         val (base, category) = account()
-        val s = base.copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
+        // (planned from what the user wrote: with nothing planned that needs the eyes, there is nothing to take a break from)
+        val s = base.copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS, automaticSchedule = true)
         val tz = kotlinx.datetime.TimeZone.UTC
         val frozen = anchoredRecord(T0)
         val search = org.example.project.scheduler.domain.SearchDomain

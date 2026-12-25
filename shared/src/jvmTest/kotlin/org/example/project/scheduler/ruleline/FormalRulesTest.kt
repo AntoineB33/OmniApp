@@ -10,8 +10,8 @@ import kotlin.test.assertEquals
 class FormalRulesTest {
     private val hundred = Rational.of(100)
 
-    private fun run(doc: String, items: List<TimedItem>, claims: List<Claim> = emptyList()): TimedResult =
-        evaluateTimed(parseFormal(doc), lineOf(items), claims, Pos.of(0))
+    private fun run(doc: String, items: List<TimedItem>, claims: List<Claim> = emptyList(), until: Pos? = null): TimedResult =
+        evaluateTimed(parseFormal(doc), lineOf(items), claims, Pos.of(0), until)
 
     private fun where(res: TimedResult, kind: String): String =
         res.line[kind].orEmpty().values.fold(IntervalSet.EMPTY) { a, b -> a or b }.toString()
@@ -131,6 +131,27 @@ class FormalRulesTest {
         assertEquals(true, bad is TimedError, "a mode rule placing right of the chip is refused")
     }
 
+    /**
+     * *"For a "mode rule", if what is on the chip already satisfies the right side, then it doesn't change it. Otherwise, the leftmost
+     * operand (leftmost in the expression) that can be chosen is chosen."*
+     */
+    @Test
+    fun an_or_of_a_mode_rule_leaves_what_satisfies_it() {
+        val rules = parseFormal("- mode 1 → \"D\" or \"E\" or no \"F\"\n")
+        fun item(kind: String) = TimedItem(kind, Pos.of(0), Pos.of(9), hundred)
+        fun on(claims: List<Claim>, vararg kinds: String): List<String> {
+            val res = evaluateTimed(rules, lineOf(kinds.map(::item)), claims, Pos.of(5), mode = "1")
+            return listOf("D", "E", "F").map { where(res, it) }
+        }
+        val none = IntervalSet.EMPTY.toString()
+        assertEquals(listOf(none, "[0, 9)", "[0, 9)"), on(emptyList(), "E", "F"), "E is there: nothing changes")
+        assertEquals(listOf(none, none, none), on(emptyList()), "no F there: nothing changes")
+        assertEquals(listOf("{5}", none, "[0, 9)"), on(emptyList(), "F"), "nothing satisfies it: the leftmost")
+        // The user removed D there: the next one that can be chosen.
+        val noD = Claim("D", IntervalSet.of(Interval.of(Pos.of(0), Pos.of(9), true, false)), Rational.ZERO)
+        assertEquals(listOf(none, "{5}", "[0, 9)"), on(listOf(noD), "F"), "D can't be chosen")
+    }
+
     /** *"A "mode rule" is the same as an element rule"*: its left side is any expression of elements. */
     @Test
     fun a_mode_rule_reads_any_expression_of_elements() {
@@ -226,18 +247,99 @@ class FormalRulesTest {
         java.io.File(repo, "docs/scheduler/default_scheduler_rules.md").readText()
     }
 
-    /** The first startup (end of `scheduler_requirements.md`) under the default rules: the nights, "exhausting the eyes" elsewhere. */
+    private val nights = mapOf("Nights" to IntervalSet.of(Interval.make(Pos.of(22 * 3_600), Pos.of(30 * 3_600), true, false)!!))
+
+    private fun on(line: TimedLine, kind: String) = line[kind].orEmpty().values.fold(IntervalSet.EMPTY) { a, b -> a or b }
+
+    /** *"Elements placed in the timeline by the program at its first startup: "inactivity" on (−∞, +∞); "sleep", …"*: nothing else, under the default rules. */
     @Test
-    fun the_first_startup_exhausts_the_eyes_outside_the_nights_and_the_hour_before() {
-        val h = 3_600L
-        val night = IntervalSet.of(Interval.make(Pos.of(22 * h), Pos.of(30 * h), true, false)!!)
-        val start = "\n- start:\n  - not user edit: \"inactivity\" on (−∞, +∞), \"sleep\" on Nights, \"exhausting the eyes\" on (−∞, +∞) where possible\n"
-        val rules = parseFormal("given: Nights, periodic intervals\n" + defaultText + start)
-        val line = startLine(rules, mapOf("Nights" to night))
-        fun on(kind: String) = line[kind].orEmpty().values.fold(IntervalSet.EMPTY) { a, b -> a or b }.toString()
-        assertEquals("[79200, 108000)", on("sleep"))
-        assertEquals("(-inf, 75600) U [108000, +inf)", on("exhausting the eyes"))
-        assertEquals("(-inf, +inf)", on("inactivity"))
+    fun the_first_startup_places_inactivity_and_the_nights() {
+        val start = "\n- start:\n  - not user edit: \"inactivity\" on (−∞, +∞), \"sleep\" on Nights\n"
+        val line = startLine(parseFormal("given: Nights, periodic intervals\n" + defaultText + start), nights)
+        assertEquals("[79200, 108000)", on(line, "sleep").toString())
+        assertEquals("(-inf, +inf)", on(line, "inactivity").toString())
+        assertEquals(setOf("sleep", "inactivity"), line.filter { (kind, _) -> on(line, kind).isNotEmpty() }.keys)
+    }
+
+    /** "start:" with "where possible": the rest is placed first, with what it brings. */
+    @Test
+    fun a_start_where_possible_leaves_what_the_rest_refuses() {
+        val line = startLine(
+            parseFormal(
+                "given: Nights, periodic intervals\n- \"sleep\" → no \"up\"\n- \"evening\" → no \"up\"\n- \"sleep\" → \"evening\" on [l − 1h, l] where possible\n" +
+                    "- start:\n  - not user edit: \"sleep\" on Nights, \"up\" on (−∞, +∞) where possible\n",
+            ),
+            nights,
+        )
+        assertEquals("(-inf, 75600) U [108000, +inf)", on(line, "up").toString())
+    }
+
+    /** "E allowed" (head of `default_scheduler_rules.md`): what the user keeps out, and what would break a rule, cannot be chosen. */
+    @Test
+    fun what_is_allowed_is_what_can_be_chosen() {
+        val rule = "- \"A\" → if \"B\" allowed at p then \"C\" else \"D\"\n- \"B\" → no \"E\"\n"
+        val res = run(rule, listOf(TimedItem("A", Pos.of(0), Pos.of(10), hundred), TimedItem("E", Pos.of(7), Pos.of(9), hundred)), listOf(Claim("B", IntervalSet.of(Interval.make(Pos.of(2), Pos.of(4), true, false)!!))))
+        assertEquals("[2, 4) U [7, 9)", where(res, "D"))
+        assertEquals("[0, 2) U [4, 7) U [9, 10)", where(res, "C"))
+    }
+
+    /** "E ignoring F" (there too): what a rule placed, and what follows from it, is not read; what the user placed is. */
+    @Test
+    fun what_is_ignored_is_what_no_user_placed() {
+        val rule = "- \"F\" → \"E\"\n- \"A\" → if (\"E\" ignoring \"F\") at p then \"C\" else \"D\"\n"
+        val line = listOf(TimedItem("A", Pos.of(0), Pos.of(10), hundred), TimedItem("F", Pos.of(1), Pos.of(5), hundred), TimedItem("E", Pos.of(7), Pos.of(8), hundred))
+        assertEquals("[7, 8)", where(run(rule, line), "C"))
+        val stated = Claim("F", IntervalSet.of(Interval.make(Pos.of(2), Pos.of(3), true, false)!!), hundred)
+        assertEquals("[2, 3) U [7, 8)", where(run(rule, line, listOf(stated)), "C"))
+    }
+
+    /** "in turn:" (there too): from the chip on, one position after the other, in the order written, each on the line those before it left. */
+    @Test
+    fun rules_applied_in_turn_read_the_line_as_it_was_left() {
+        val a = "  - no \"A\" on (p − 10s, p] and no \"B\" on (p − 5s, p] → \"A\" at p\n"
+        val b = "  - no \"B\" on (p − 4s, p] → \"B\" at p\n"
+        // "A" is there before "B" is, at the chip; from then on, a "B" is always within 5 s.
+        val first = run("- in turn:\n$a$b", emptyList(), until = Pos.of(13))
+        assertEquals("{0}", where(first, "A"))
+        assertEquals("{0} U {4} U {8} U {12}", where(first, "B"))
+        assertEquals("{}", where(run("- in turn:\n$b$a", emptyList(), until = Pos.of(13)), "A"))
+        // What is behind the chip is read, and nothing is placed there.
+        assertEquals("{-1} U {3} U {7} U {11}", where(run("- in turn:\n$b", listOf(TimedItem("B", Pos.of(-1), Pos.of(-1) + Pos.EPS, hundred)), until = Pos.of(13)), "B"))
+        // One that changes nothing where it is applied would be for ever.
+        assertEquals(true, runCatching { run("- in turn:\n  - no \"A\" at p → \"B\" at p\n", emptyList(), until = Pos.of(13)) }.exceptionOrNull() is TimedError)
+    }
+
+    /** *"l(E, x) is the left edge of the largest continuous interval that meets E"*: that position itself, where E leaves it out too. */
+    @Test
+    fun the_left_edge_is_that_position() {
+        for (open in listOf(false, true)) {
+            val a = TimedItem("A", if (open) Pos.of(5) + Pos.EPS else Pos.of(5), Pos.of(9), hundred)
+            val b = TimedItem("B", Pos.of(7), Pos.of(8), hundred)
+            fun put(rule: String) = where(run("- \"B\" → $rule\n", listOf(a, b)), "C")
+            assertEquals(put(if (open) "\"C\" at l" else "nothing"), put("if no \"A\" at l(\"A\", l) then \"C\" at l else nothing"))
+            assertEquals(put("\"C\" on (l - 2s, l]"), put("let t = first x ≥ l(\"A\", l) for \"C\" on (x, x + 1s]; \"C\" on (t, t + 2s]"))
+        }
+    }
+
+    /** "first x ≥ a": the chip itself where all of it is right of it, the position after it otherwise; and the end of a refusal, not just before. */
+    @Test
+    fun the_first_position_is_one_of_the_line() {
+        val here = listOf(TimedItem("A", Pos.of(0), Pos.of(0) + Pos.EPS, hundred))
+        fun first(x: String, claims: List<Claim> = emptyList()) = where(run("- \"A\" → let t = first x ≥ $x; \"C\" at t\n", here, claims), "C")
+        assertEquals("{0}", first("−∞ for \"B\" on (x, x + 1s]"))
+        assertEquals("{ε}", first("−∞ for \"B\" on [x, x + 1s]"))
+        assertEquals("{4}", first("p + 2s for \"B\" on (x, x + 1s]", listOf(Claim("B", IntervalSet.of(Interval.make(Pos.of(1), Pos.of(4), true, false)!!)))))
+    }
+
+    /** What a false "if C" took back had kept another rule from placing something: that one is read again. */
+    @Test
+    fun what_is_taken_back_keeps_nothing_out() {
+        val res = run(
+            "- end of \"A\" → if no \"C\" on [p, p + 10s] then \"B\" at p + 1s else nothing\n- end of \"A\" and no \"B\" on (p, p + 2s] → \"D\" at p + 3s\n" +
+                "- end of \"A\" and no \"Z\" on (p, p + 5s) → \"C\" at p + 5s\n",
+            listOf(TimedItem("A", Pos.of(0), Pos.of(0) + Pos.EPS, hundred)),
+        )
+        assertEquals(listOf("{}", "{5}", "{3}"), listOf("B", "C", "D").map { where(res, it) })
     }
 
     /** *"the placement of "sleep" has a higher priority than the constraints"* (2026-12-23): no generated script removes it. */

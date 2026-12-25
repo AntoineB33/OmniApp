@@ -76,14 +76,15 @@ class BankedBreaksAndRecordsTest {
 
     @Test
     fun a_first_banking_invents_no_past() {
-        // The line's first moment has nothing to continue from: the break machine starts rested at the line and banks
-        // nothing behind it — a break there would be a break nobody placed, and could lie over work already recorded.
+        // The line's first moment has nothing to continue from, but for the rest the eyes had before it: nothing was done
+        // there. Nothing is banked behind it — a break there would be a break nobody placed, and could lie over work already
+        // recorded — and the 20s break of i = −∞ takes the first position it can from the line on.
+        val s = oneTask()
         val banked =
-            SchedulerDomain.stepScreenBreaks(SchedulerDomain.DEFAULT_SCREEN_BREAKS, null, NOW, emptyList(), DynamicPeriods.MODE_AT_SCREEN)
-        assertEquals(emptyList(), banked.record.breaks, "nothing is banked behind the line")
-        // (the 20s break of i = −∞ takes the first position it can right of the line)
-        val next = SchedulerDomain.stepScreenBreaks(SchedulerDomain.DEFAULT_SCREEN_BREAKS, banked.record, NOW + 1, emptyList(), DynamicPeriods.MODE_AT_SCREEN)
-        assertEquals(listOf(DynamicPeriods.LABEL_20S to NOW + 1), next.record.breaks.map { it.label to it.startMillis })
+            SchedulerDomain.stepScreenBreaks(
+                s.screenBreaks, null, NOW, SchedulerDomain.breakEnvironment(s, NOW, NOW + HOUR, kotlinx.datetime.TimeZone.UTC).periods, DynamicPeriods.MODE_AT_SCREEN,
+            )
+        assertEquals(listOf(DynamicPeriods.LABEL_20S to NOW), banked.record.breaks.map { it.label to it.startMillis })
         assertEquals(NOW, banked.record.untilMillis, "the front is the line")
         assertTrue(banked.record.machine != null, "and the machine it carries on from starts there")
     }

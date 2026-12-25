@@ -144,10 +144,11 @@ object TimeTotals {
             if (members.isEmpty()) return@mapNotNull null
             val until = minOf(nowMillis, total.toMillis)
             // What was lived is on the calendar as records and, for what is not banked yet, as blocks — a task's own from before
-            // it had sub-tasks included.
+            // it had sub-tasks included, and each occurrence of one that repeats.
+            val blocks = if (until <= total.fromMillis) emptyList() else PanelRepeats.expand(state, total.fromMillis, until, tz)
             val lived = union(
                 (
-                    state.panels.filter { it.taskId in all && !it.isRestrictivePeriod }.map { it.startEpochMillis to it.endEpochMillis } +
+                    blocks.filter { it.taskId in all && !it.isRestrictivePeriod }.map { it.startEpochMillis to it.endEpochMillis } +
                         all.flatMap { state.tasks[it]?.record.orEmpty() }.map { it.startEpochMillis to it.endEpochMillis }
                     ).filter { (a, b) -> a < until && b > total.fromMillis }.map { (a, b) -> maxOf(a, total.fromMillis) to minOf(b, until) },
             ).sumOf { (it.second - it.first).coerceAtLeast(0L) }

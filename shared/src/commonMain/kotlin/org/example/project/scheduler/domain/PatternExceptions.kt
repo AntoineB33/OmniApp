@@ -109,14 +109,19 @@ object PatternExceptions {
     }
 
     /**
-     * The nights and the periods before bed the user removed (`docs/scheduler/calendar_requirements.md`: a removal places a
-     * period "x -> no B"), by their id: those whose period x stands over all of them still.
+     * The occurrences the user removed (`docs/scheduler/calendar_requirements.md`: a removal places a period "x -> no B"), by
+     * their id: the nights and the periods before bed whose period x stands over all of them still, and the occurrences of what
+     * repeats nothing shows of any more, one x of theirs at least being there.
      */
     private fun removedOccurrences(state: SchedulerState, timeZone: TimeZone): Set<String> {
-        val removals = state.panels.filter { it.patternOrigin.isNotBlank() && PeriodKinds.refusedPeriodOf(it.restrictiveKind) != null }
+        val removals = state.panels.filter { it.patternOrigin.isNotBlank() && PeriodKinds.isRemovalKind(it.restrictiveKind) }
         if (removals.isEmpty()) return emptySet()
         val whole = state.sleep?.copy(skippedWakeEpochDays = emptySet(), skippedBeforeBedEpochDays = emptySet())
         return removals.groupBy { it.patternOrigin }.filter { (id, xs) ->
+            if (PanelRepeats.baseIdOf(id) != null) {
+                val removed = PanelRepeats.baseOf(state, id)?.let { PanelRepeats.occurrence(it, PanelRepeats.indexOf(id) ?: return@filter false, timeZone) }
+                return@filter removed != null && PanelRepeats.piecesOf(state, removed, timeZone).isEmpty()
+            }
             val from = xs.minOf { it.startEpochMillis }
             val until = xs.maxOf { it.endEpochMillis }
             val laid =
@@ -133,12 +138,11 @@ object PatternExceptions {
 
     /** The exceptions of the pattern the panel [panelId] carries — or is an occurrence of. */
     fun ofPanel(state: SchedulerState, panelId: String?, timeZone: TimeZone): List<Entry> {
-        val baseId = panelId?.let { PanelRepeats.baseIdOf(it) ?: it } ?: return emptyList()
-        val base = state.panels.firstOrNull { it.id == baseId } ?: return emptyList()
+        val base = panelId?.let { PanelRepeats.patternOf(state, it) } ?: return emptyList()
         val rule = base.repeat ?: return emptyList()
-        if (rule.skipped.isEmpty()) return emptyList()
+        val removed = removedOccurrences(state, timeZone).mapNotNull { id -> PanelRepeats.indexOf(id)?.takeIf { PanelRepeats.baseIdOf(id) == base.id } }
         val whole = base.copy(repeat = rule.copy(skipped = emptySet()))
-        return rule.skipped.sorted().mapNotNull { k ->
+        return (rule.skipped + removed).sorted().mapNotNull { k ->
             PanelRepeats.occurrence(whole, k, timeZone)?.let {
                 val now = standing(state, it.id)
                 Entry(TaskTimeRange(it.startEpochMillis, it.endEpochMillis), now?.range, blockId = now?.blockId)

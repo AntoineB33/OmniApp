@@ -5,6 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.example.project.scheduler.domain.BreakMachine
 import org.example.project.scheduler.domain.DynamicPeriods
+import org.example.project.scheduler.domain.EyeBreaks
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.model.ScreenBreak
 
@@ -28,7 +29,7 @@ class CueSweepOrderingTest {
     private fun events(sides: List<ScreenBreak>, to: Long): List<BreakMachine.Event> {
         val specs = SchedulerDomain.dynamicPeriodSpecs(sides)
         val out = ArrayList<BreakMachine.Event>()
-        BreakMachine.advance(anchoredMachine(0L, specs), to, emptyList(), specs, out)
+        BreakMachine.advance(anchoredMachine(0L, specs), to, EyeBreaks.Around(), specs, out)
         return out
     }
 
@@ -91,9 +92,9 @@ class CueSweepOrderingTest {
         val sides = listOf(lookAway, pose5)
         val specs = SchedulerDomain.dynamicPeriodSpecs(sides)
         val out = ArrayList<BreakMachine.Event>()
-        var s = BreakMachine.advance(anchoredMachine(0L, specs), HOUR + MIN, emptyList(), specs, out)
-        s = BreakMachine.act(s, HOUR + 2 * MIN, emptyList(), specs, out)
-        BreakMachine.advance(s, HOUR + 10 * MIN, emptyList(), specs, out)
+        var s = BreakMachine.advance(anchoredMachine(0L, specs), HOUR + MIN, EyeBreaks.Around(), specs, out)
+        s = BreakMachine.act(s, HOUR + 2 * MIN, EyeBreaks.Around(), specs, out)
+        BreakMachine.advance(s, HOUR + 10 * MIN, EyeBreaks.Around(), specs, out)
         assertEquals(2, out.count { it is BreakMachine.Event.Started && it.label == DynamicPeriods.LABEL_5MIN })
         val cues = SchedulerDomain.cueCrossings(sides, out, DynamicPeriods.MODE_AT_SCREEN, emptyList(), true, emptyMap(), 0L, HOUR + 10 * MIN)
         assertEquals(listOf(HOUR), cues.filter { it.kind == SchedulerDomain.CueKind.RestPoseDue }.map { it.instant })

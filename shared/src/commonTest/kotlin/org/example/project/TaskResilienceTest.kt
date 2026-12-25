@@ -146,7 +146,10 @@ class TaskResilienceTest {
                 // …and their FAKE halves (the "I'm away" button, 2026-09-30).
                 PeriodKinds.NOT_ON_A_COMPUTER,
                 PeriodKinds.NOT_ON_A_PHONE,
-                // The three screen breaks' kinds (the 20 s one since 2026-10-03; nobody is resilient to it).
+                // The two elements of the default rules of 2026-12-25.
+                PeriodKinds.LOOKING_AWAY,
+                PeriodKinds.NO_BREAK,
+                // The three screen breaks' kinds (the 20 s one since 2026-10-03).
                 PeriodKinds.BREAK_20S,
                 PeriodKinds.BREAK_5MIN,
                 PeriodKinds.BREAK_15MIN,
@@ -159,8 +162,9 @@ class TaskResilienceTest {
     /**
      * docs/invariants/scheduler.md / the edit window: **"no task allowed" is the one kind a task cannot be given a resilience
      * to** — it accepts nobody by its own name, so its multiplier is always `0` and there is nothing to
-     * choose. The window filters its rows with this predicate, so the rule is asserted where it lives rather
-     * than in Compose.
+     * choose. Every other kind is a constraint the user may put on a task (`default_scheduler_rules_english.md`, "Constraints of a
+     * task tree"), the 20s break included since 2026-12-25. The window filters its rows with this predicate, so the rule is
+     * asserted where it lives rather than in Compose.
      */
     @Test
     fun no_task_allowed_is_the_one_kind_with_no_resilience_to_edit() {
@@ -182,7 +186,9 @@ class TaskResilienceTest {
                 PeriodKinds.NO_PHONE_UNLOCKED,
                 PeriodKinds.NOT_ON_A_COMPUTER,
                 PeriodKinds.NOT_ON_A_PHONE,
-                // The two pose kinds .
+                PeriodKinds.LOOKING_AWAY,
+                PeriodKinds.NO_BREAK,
+                PeriodKinds.BREAK_20S,
                 PeriodKinds.BREAK_5MIN,
                 PeriodKinds.BREAK_15MIN,
                 "deep focus",
@@ -192,9 +198,8 @@ class TaskResilienceTest {
     }
 
     /**
-     * `docs/scheduler/scheduler_requirements.md`: the 20 s screen break and the 5 min break's first minute *"allow no task"* —
-     * [PeriodKinds.INACTIVITY]. An override a payload holds for it is not honoured (until 2026-09-29 it was, which let a
-     * task into a look-away), and sleep, whose `0` is only a default, is editable like any kind.
+     * `docs/scheduler/default_scheduler_rules_english.md`: *""Inactivity" is where there is no task"* — an override a payload holds
+     * for [PeriodKinds.INACTIVITY] is not honoured. Sleep, whose `0` is only a default, is editable like any kind.
      */
     @Test
     fun no_override_opens_what_allows_no_task() {

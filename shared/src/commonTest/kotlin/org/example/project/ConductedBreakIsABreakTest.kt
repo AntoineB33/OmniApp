@@ -16,7 +16,7 @@ import org.example.project.scheduler.state.SchedulerState
 /**
  * Account 3, 2026-10-03, 11:27:36: a "Look away now" the app CONDUCTED was drawn with a task panel inside it and no
  * "no screen", no "no computer unlocked" / "not on a computer" over it. It was recorded as an `inactivity` period —
- * which carries nothing — while the automatic look-away is a "20s screen break" that allows no task and lays its
+ * which carries nothing — while the automatic look-away is a "20s screen break" that refuses who needs the eyes and lays its
  * "no screen" where it is drawn; and recorded work was only ever cut out of the BANKED breaks, which a conducted one
  * is not. A conducted look-away is a 20 s screen break like the ones the app places
  * (`docs/invariants/screen-breaks.md` § *"Look away now" is a conducted 20 s break*).

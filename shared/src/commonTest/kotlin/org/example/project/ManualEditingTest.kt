@@ -97,10 +97,11 @@ class ManualEditingTest {
             return out
         }
         val blocks = joined(s.panels.filter(TimelineLevels::participates).map { piece(it, true) } + s.hiddenPanels.filter { !it.record }.map { piece(it.panel, false) })
-        val others = s.panels.filterNot(TimelineLevels::participates).map { listOf(whatOf(it), it.startEpochMillis, it.endEpochMillis, it.repeat?.skipped) }.sortedBy { it.toString() }
+        val patterns = TimelineLevels.patternsOf(s.panels, s.hiddenPanels).map { listOf(it.id, it.repeat) }.sortedBy { it.toString() }
+        val others = s.panels.filterNot(TimelineLevels::participates).map { listOf(whatOf(it), it.startEpochMillis, it.endEpochMillis) }.sortedBy { it.toString() }
         val records = s.tasks.values.sortedBy { it.id.value }.map { it.id.value to SchedulerDomain.mergeOccupied(it.record) }
         val hiddenWork = s.hiddenPanels.filter { it.record }.map { Triple(it.panel.taskId, it.panel.startEpochMillis, it.panel.endEpochMillis) }.sortedBy { it.toString() }
-        return listOf(blocks, others, records, hiddenWork, s.sleep?.skippedWakeEpochDays, s.sleep?.skippedBeforeBedEpochDays)
+        return listOf(blocks, patterns, others, records, hiddenWork, s.sleep?.skippedWakeEpochDays, s.sleep?.skippedBeforeBedEpochDays)
     }
 
     /** Where each block stands, whole — its pieces shown and hidden together — and whether it shares the width. */

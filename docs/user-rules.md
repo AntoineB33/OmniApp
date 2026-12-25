@@ -12,6 +12,45 @@ syntax does not say. It is the app's interpretation, not the spec: `docs/schedul
 - A kind of restrictive period, by the spec's name (`"20s break"`, `"no screen"`…).
 - **A category of tasks** (2026-12-09): its name is the "or" of the tasks carrying it, as `given: N, element types`
   says of a set. Where a rule places it, a task of it is laid, the leaves first (only a leaf is laid).
+- **A task with tasks under it** is where one of them is (`docs/general/default behaviors.md`: a parent needs one of its
+  children, a child one of its parents). A rule reads it there, and what it asks of it is asked of them.
+- `"exhausting the eyes"` is where no "no screen" is: `"A" → "exhausting the eyes"` is `"A" → no "no screen"`.
+- **`"computer"` and `"phone"` cannot be read** by these rules: which device it is, the app tells no rule of yours. Refused, with
+  the reason; `mode 1` and `mode "rest"` say whether one is unlocked at all.
+- A name no task, category or kind of period has is refused on a right side; on a left side it is never met.
+
+## Written otherwise than in the spec's syntax
+
+- `[l − 1h, l]`, `[−1h, 0] at l` and `on [l − 1h, l]` are one thing; `where possible` and `where it is possible` too.
+- `docs/scheduler/default_scheduler_rules.md` is written with three words more — `allowed`, `ignoring`, `in turn:` — defined at its
+  head. They are the default rules' alone: one of these rules saying one is refused.
+
+## Modes (2026-12-25)
+
+    - mode "no break" → "Work"
+    - mode 1 and mode "inactivity" → no "Work" or "Walk"
+
+- A rule beginning with a mode is about the now-line alone. The modes: the five switches by their names (`"no break"`, `"not
+  resting when unlocked"`, `"looking 20 feet away when locked"`, `"resting when locked"`, `"inactivity"`), `1` — a device of the
+  account is unlocked — and `"rest"` — none is.
+- Several can be on at once, and each asks what it asks. Where two of them ask what cannot both be, the one switched on last has
+  it, rule by rule.
+- Its "or": what is already at the now-line and satisfies it stays; otherwise the leftmost that can be there.
+- The plan ahead is made as if the modes of now lasted, and again when one changes.
+
+## What the plan does with a rule
+
+- **The rules are read on the plan itself**: a run the scheduler makes is on the line like a block of yours, so a rule about it holds
+  for it, and the plan is made again until it does (`docs/invariants/scheduler.md` § *The plan is held to the rules…*).
+- **A break is on the line too.** A rule may read one, keep one out or place one. One that empties the time before the very break
+  it reads has a plan that holds: that break's own time is then left without a task needing the screen.
+- **An "or" no goal settles** takes what the plan already holds, and else its leftmost operand that can be there.
+- **A task whose rule would leave time to nobody** is laid only where that time is nobody's anyway; a rule never puts a task in a
+  night.
+- **What was lived stays**: a change of the rules does not rewrite it.
+- **An occurrence of a block that repeats only stands**: a rule read at a distance keeps other blocks away from it, and never
+  takes a piece of it.
+- **A set no line satisfies is refused** when it is written, and so is an edit whose rules the app cannot read in time.
 
 ## Percentages (2026-12-22)
 
@@ -87,18 +126,25 @@ order `(PresenceRatios, MinimumTimes)` (`UserGoals`):
 
 The **Generated script** field (a control the left-side menu can hold, an app setting, an action of the Calendar) says the
 script in force and takes what the user makes of it (`domain/ScriptInWords.kt`, `domain/ScriptEdit.kt`). Written on a
-Tuesday at 09:00, cut:
+Tuesday at 08:00, cut:
 
-    // Found by the big scheduler at 09:00. It places up to 15:00.
+    // Found by the big scheduler at 08:00. It places up to 2025-12-10 04:00.
+    // First it takes off what an earlier script had placed ahead of the chip, never what you added.
+    // What is under one "if" is done from top to bottom: a task put where another one is takes its place.
 
-    if the chip is at or after 09:00, then
-      put "20s break" on (09:20, 09:20:20] U (09:40:20, 09:40:40] U …;
-      put "5min break" on (10:00, 10:05] U (12:15, 12:20] U (14:30, 14:35];
-      put "Read" on (09:00, 09:20] U (09:20:20, 09:40:20] U (09:40:40, 09:45:40];
-      put "Write" on (09:45:40, 10:00] U (10:05, 10:21].
+    if the chip is at or after 08:00, then
+      put "20s break" on (08:20, 08:20:20] U (08:40:20, 08:40:40] U …;
+      put "5min break" on (09:00, 09:05] U (11:15, 11:20] U …;
+      put "15min break" on (10:00, 10:15] U (12:15, 12:30] U …;
+      put "1h before bed" on (22:30, 23:30];
+      put "Read" on (08:00, 08:20] U (08:20:20, 08:40:20] U (08:40:40, 08:45:40];
+      put "Walk" on (08:45:40, 09:00] U (09:05, 09:25] U (09:25:20, 09:36];
+      …
 
     if the chip is at or after 12:00, then run the generator again.
     if the chip is on "user action" and is on "5min break", then from the chip, put "5min break" on (0, 5min]; run the generator again.
+    // The mode changes where your devices are locked or unlocked, and where you switch one on or off.
+    if 1 mode transition happened, then run the generator again.
     if the user edits what the rules, the constraints or the problems read, then run the generator again.
 
 - **Names and instants.** An element between quotation marks, `//` a comment, as in the rules. A task by its title; where

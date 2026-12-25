@@ -25,6 +25,8 @@ import org.example.project.scheduler.persistence.ActiveSessionRecord
 import org.example.project.scheduler.persistence.ActiveSessionStore
 import org.example.project.scheduler.persistence.FrozenScreenBreakStore
 import org.example.project.scheduler.platform.DeviceKind
+import org.example.project.scheduler.state.SchedulerIntent
+import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
 import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
@@ -49,11 +51,12 @@ class NoDeviceUnlockedIsARestTest {
         override fun deleteActiveSessionsForDevice(deviceId: String) { rows.keys.removeAll { it.first == deviceId } }
     }
 
-    /** The three breaks ended thirty minutes before [T0]; every device locked over [lock], in minutes. */
+    /** The three breaks ended thirty minutes before [T0], at work since; every device locked over [lock], in minutes. */
     private fun TestScope.after(lock: LongRange): SchedulerEngine {
         val scheduler = testScheduler
         val vm = TaskSchedulerViewModel(
-            initial = SchedulerState.empty().copy(sleep = SleepSchedule(sleepDurationMinutes = 0), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS),
+            initial = SchedulerState.empty().copy(sleep = SleepSchedule(sleepDurationMinutes = 0), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
+                .let { SchedulerReducer.reduce(it, SchedulerIntent.SetCellTitle(it.lists[it.rootListId]!!.cellIds[0], "Work")) }.worked("Work", T0 - 30 * MIN, T0),
             store = null, saveDispatcher = Dispatchers.Default,
         )
         val sessions = Sessions().apply { saveActiveSessions(listOf(ActiveSessionRecord("local", T0 - 30 * MIN, T0, T0, "desktop"))) }
@@ -113,29 +116,29 @@ class NoDeviceUnlockedIsARestTest {
         assertEquals(93L, nextFive(engine, 94))
     }
 
-    /** *"The chip is excluded if in mode "rest""* (2026-12-23): no break falls due while every device is locked, and none is behind the chip then. */
+    /** *Mode "resting when locked"*: no break is where every device is locked, and none is behind the chip then. */
     @Test
     fun a_break_due_in_a_shorter_lock_starts_at_its_end() = runTest {
         val engine = after(28L..38L)
         assertEquals(emptyList(), fives(engine), "none in the lock")
         moveTo(39)
         assertEquals(listOf(38L to 43L), fives(engine), "away ${engine.frozenBreaks.value!!.away.map { (it.startEpochMillis - T0) / 1000 to (it.endEpochMillis - T0) / 1000 }.takeLast(3)}, sessions ${engine.activeSessions.value.map { (it.startMillis - T0) / 1000 to (it.endMillis - T0) / 1000 }}")
-        // (a short lock does not restart the two hours: the 15min break comes at 90, and takes the place of the 5min one)
+        // (the unlock is an action: ten minutes of rest, then the break's five, do not restart the two hours: the 15min break comes at 90)
         assertEquals(38L, nextFive(engine, 94))
         assertEquals(listOf(90L), engine.frozenBreaks.value!!.breaks.filter { it.label == DynamicPeriods.LABEL_15MIN && it.startMillis >= T0 }.map { (it.startMillis - T0) / MIN })
     }
 
     @Test
-    fun the_line_was_in_mode_rest_where_the_app_ran_on_no_unlocked_device() {
+    fun no_device_was_unlocked_where_no_record_of_one_says_so() {
         val phone = ActiveSessionRecord("p", 10, 20, 20, "phone")
         assertEquals(listOf(TaskTimeRange(20, 30)), DeviceAssociation.awayStretches(listOf(phone), 0, 30), "nothing is known before the window")
         val before = phone.copy(startMillis = -9, endMillis = -5)
         assertEquals(listOf(TaskTimeRange(0, 10), TaskTimeRange(20, 30)), DeviceAssociation.awayStretches(listOf(before, phone), 0, 30))
-        // The app was closed from 20 on, the phone unlocked until 28: *"when the app wakes up … advancing rapidly in mode "rest""*.
+        // The app was closed from 20 on, the phone unlocked until 28, by the phone's own record of its locks.
         val os = phone.copy(deviceId = "p/os", startMillis = 5, endMillis = 28)
-        assertEquals(listOf(TaskTimeRange(5, 10), TaskTimeRange(20, 30)), DeviceAssociation.awayStretches(listOf(before, phone, os), 0, 30).map { TaskTimeRange(maxOf(it.startEpochMillis, 5), it.endEpochMillis) })
-        // Before the app first ran there, its record of locks is all there is to look at.
-        assertEquals(listOf(TaskTimeRange(3, 5), TaskTimeRange(20, 30)), DeviceAssociation.awayStretches(listOf(phone, os, os.copy(startMillis = 1, endMillis = 3)), 0, 30))
+        assertEquals(listOf(TaskTimeRange(0, 5), TaskTimeRange(28, 30)), DeviceAssociation.awayStretches(listOf(before, phone, os), 0, 30))
+        // Before the app first ran there, that record is all there is to look at.
+        assertEquals(listOf(TaskTimeRange(3, 5), TaskTimeRange(28, 30)), DeviceAssociation.awayStretches(listOf(phone, os, os.copy(startMillis = 1, endMillis = 3)), 0, 30))
         // Another device in use answers for the account.
         assertEquals(emptyList(), DeviceAssociation.awayStretches(listOf(before, phone, ActiveSessionRecord("d", 0, 30, 30, "desktop")), 0, 30))
         assertTrue(DeviceAssociation.awayStretches(emptyList(), 0, 30).isEmpty())

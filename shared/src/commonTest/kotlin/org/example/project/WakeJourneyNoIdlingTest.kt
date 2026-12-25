@@ -20,14 +20,12 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * direct consequence: *"If the device bearing the running
- * process is put to sleep, then when the program wakes up, the $now line$ does a fast move forward to the
- * current date. If the current date is beyond the definitive schedule, then it is similar to a case where no CPU were
- * available during this period and the current set of rules output … is used to define the schedule as the $now line$
- * does its fast move, while no better set of rules output was found."*
+ * `docs/scheduler/scheduler_requirements.md`: *"If the program was put to sleep, when it wakes up, the chip is at the position it
+ * would have been if it had moved continuously while the program was asleep."*
  *
- * So the journey walks the rules ALREADY HELD and searches nothing on the way; the landing re-plans. It is walked in the
- * user's mode "rest" (`default_scheduler_rules_english.md`, 2026-12-23): no "exhausting the eyes" there, and no break falls due.
+ * So the line walks the sleep in the mode it was in: by default "resting when locked" (`default_scheduler_rules_english.md`,
+ * 2026-12-25), where nothing needs the eyes and no break is at the chip. What needs no screen is done there. Nothing is searched on
+ * the way, the instantaneous scheduler alone says who; the landing runs the generator.
  */
 class WakeJourneyNoIdlingTest {
     private val MIN = 60_000L
@@ -95,19 +93,20 @@ class WakeJourneyNoIdlingTest {
 
         val journeyRuns = runs.filter { it.nowMillis < NOW }
         assertTrue(
-            journeyRuns.none { it.kind == SchedulerRunEntry.Kind.Replan },
+            journeyRuns.all { run -> run.search.let { it == null || it.searchMillis == 0L && it.preSearchCost.isNaN() } },
             "the journey searches nothing: ${journeyRuns.map { it.kind to (it.nowMillis - sleepStart) / MIN }}",
         )
+        // One plan at the lock, then one where the last ends (3 h here), and none in between.
+        assertEquals((0L until 10L).map { it * 180 }, journeyRuns.map { (it.nowMillis - sleepStart) / MIN }, "${journeyRuns.map { it.kind }}")
 
         val st = vm.state.value
         val walk = st.tasks.values.single { it.title == "Walk" }
         val screen = st.tasks.values.single { it.title == "Screen" }
-        assertEquals(emptyList(), engine.frozenBreaks.value!!.breaks.filter { it.startMillis > sleepStart }, "the line met no break on the way")
-        // As far as the held rules reach, the journey is worked by what the plan had there: what needs no eyes.
-        assertEquals(emptyList(), screen.record.filter { it.endEpochMillis > sleepStart + MIN }, "what needs the eyes is not recorded")
-        val held = TaskTimeRange(sleepStart + 5 * MIN, sleepStart + 3 * HOUR - 10 * MIN)
-        val worked = SchedulerDomain.intersectRegions(walk.record, listOf(held)).sumOf { it.endEpochMillis - it.startEpochMillis }
-        assertTrue(worked > (held.endEpochMillis - held.startEpochMillis) / 3, "the held rules are walked: ${worked / MIN} min")
+        assertEquals(emptyList(), engine.frozenBreaks.value!!.breaks.filter { it.startMillis > sleepStart && it.startMillis < NOW }, "the line met no break on the way")
+        // What needs no eyes is done all along, what needs them is not.
+        assertEquals(emptyList(), screen.record.filter { it.endEpochMillis > sleepStart }, "what needs the eyes is not recorded")
+        val worked = SchedulerDomain.intersectRegions(walk.record, listOf(TaskTimeRange(sleepStart, NOW)))
+        assertEquals(listOf(TaskTimeRange(sleepStart, NOW)), SchedulerDomain.mergeOccupied(worked), "the sleep is walked")
         // …and the line lands at the screen.
         assertTrue(engine.tpModeNow(NOW + MIN) == DynamicPeriods.MODE_AT_SCREEN, "${engine.frozenBreaks.value?.machine} ${engine.frozenBreaks.value?.breaks?.filter { it.startMillis >= NOW - 31 * HOUR }}")
     }

@@ -80,8 +80,15 @@ class PlacedTaskAtTheLineTest {
         // A run the RULES laid takes nothing from the band: it is the band that decides where that one may stand.
         val auto = placed.copy(id = "auto/1", auto = true, pinned = false, pins = PanelPins())
         assertEquals(listOf(NOW - 4 * HOUR to NOW + 4 * HOUR), spans(SchedulerDomain.giveWayToPlacedTasks(listOf(night), config, placedTasks = listOf(auto))))
-        // A task the user allowed to run through sleep stands IN the band: nothing gives way.
-        val allowed = SchedulerReducer.reduce(s0, SchedulerIntent.SetTaskResilience(solo, org.example.project.scheduler.domain.PeriodKinds.SLEEP, 1.0))
+        // A task the user allowed to run through sleep stands IN the band: nothing gives way — unless it needs the eyes, which
+        // "sleep" keeps at rest (`docs/scheduler/default_scheduler_rules_english.md`: "sleep" → "looking 20 feet away" → no
+        // "exhausting the eyes").
+        val inSleep = SchedulerReducer.reduce(s0, SchedulerIntent.SetTaskResilience(solo, org.example.project.scheduler.domain.PeriodKinds.SLEEP, 1.0))
+        assertEquals(
+            listOf(NOW - 4 * HOUR to NOW - HOUR / 2, NOW + HOUR / 2 to NOW + 4 * HOUR),
+            spans(SchedulerDomain.giveWayToPlacedTasks(listOf(night), config, placedTasks = listOf(placed), tasks = inSleep.tasks)),
+        )
+        val allowed = SchedulerReducer.reduce(inSleep, SchedulerIntent.SetTaskResilience(solo, org.example.project.scheduler.domain.PeriodKinds.NO_SCREEN, 1.0))
         assertEquals(
             listOf(NOW - 4 * HOUR to NOW + 4 * HOUR),
             spans(SchedulerDomain.giveWayToPlacedTasks(listOf(night), config, placedTasks = listOf(placed), tasks = allowed.tasks)),

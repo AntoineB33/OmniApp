@@ -7,18 +7,19 @@ import kotlinx.serialization.json.Json
 import org.example.project.scheduler.domain.BankedBreak
 import org.example.project.scheduler.domain.BreakMachine
 import org.example.project.scheduler.domain.BreakMachine.Event
+import org.example.project.scheduler.domain.ChipMode
 import org.example.project.scheduler.domain.DynamicPeriods.LABEL_15MIN
 import org.example.project.scheduler.domain.DynamicPeriods.LABEL_20S
 import org.example.project.scheduler.domain.DynamicPeriods.LABEL_5MIN
 import org.example.project.scheduler.domain.DynamicPeriods.MODE_AT_SCREEN
-import org.example.project.scheduler.domain.DynamicPeriods.MODE_AWAY
 import org.example.project.scheduler.domain.DynamicPeriods.MODE_ON_BREAK
 import org.example.project.scheduler.domain.DynamicPeriods.Span
+import org.example.project.scheduler.domain.EyeBreaks
 import org.example.project.scheduler.domain.SchedulerDomain
 
 /**
- * The line moved over the three screen breaks ([BreakMachine]): entered where `docs/scheduler/default_scheduler_rules.md`
- * places them, cut by a "user action", entered again after it. WHERE they fall is judged apart (`spec/EyeBreaksTest`).
+ * The line moved over the three screen breaks ([BreakMachine]): entered where `docs/scheduler/default_scheduler_rules_english.md`
+ * places them, cut by a "user action" or a mode, entered again after it. WHERE they fall is judged apart (`spec/EyeBreaksTest`).
  */
 class BreakMachineTest {
     private val SEC = 1_000L
@@ -28,7 +29,7 @@ class BreakMachineTest {
     private val specs = SchedulerDomain.dynamicPeriodSpecs(SchedulerDomain.DEFAULT_SCREEN_BREAKS)
 
     /** The line at [T0], the end of a night. */
-    private val night = listOf(Span(T0 - 9 * HOUR, T0))
+    private val night = listOf(Span(T0 - 9 * HOUR, T0)).let { EyeBreaks.Around(rests = it, sleeps = it) }
     private val morning = BreakMachine.initial(T0)
 
     private fun started(events: List<Event>, label: String) = events.filterIsInstance<Event.Started>().filter { it.label == label }
@@ -84,15 +85,42 @@ class BreakMachineTest {
         assertEquals(s.copy(atMillis = T0 + 11 * MIN), BreakMachine.act(s, T0 + 11 * MIN, night, specs))
     }
 
-    /** What is ahead of a line in mode "rest" is what it will meet once a device is unlocked: it is pushed on as the line goes. */
+    /** A mode does what it says where the chip is: what is ahead is what the line meets once a device is unlocked. */
     @Test
-    fun the_mode_alone_moves_no_break_ahead() {
-        val away = BreakMachine.switchMode(morning, MODE_AWAY)
-        assertEquals(MODE_AWAY, BreakMachine.effectiveMode(away))
-        assertEquals(BreakMachine.predict(morning, T0 + 9 * HOUR, night, specs), BreakMachine.predict(away, T0 + 9 * HOUR, night, specs))
+    fun a_lock_moves_no_break_ahead_of_the_chip() {
+        val locked = BreakMachine.switchMode(morning, ChipMode.RESTING)
+        assertEquals(ChipMode.RESTING, BreakMachine.effectiveMode(locked))
+        fun ahead(s: BreakMachine.State) = BreakMachine.predict(s, T0 + 9 * HOUR, night, specs).map { it.label to (it.startMillis - T0) / SEC }
+        assertEquals(ahead(morning), ahead(locked))
         val inside = BreakMachine.advance(morning, T0 + HOUR + MIN, night, specs)
         assertEquals(MODE_ON_BREAK, BreakMachine.effectiveMode(inside))
         assertEquals(MODE_AT_SCREEN, BreakMachine.effectiveMode(morning))
+    }
+
+    /** *Mode "resting when locked" → … no "looking 20 feet away …"*: every break is one, so it ends at the lock and is due again, whole, at the return. */
+    @Test
+    fun a_lock_in_a_break_ends_it_and_it_comes_whole_at_the_return() {
+        val events = ArrayList<Event>()
+        var s = BreakMachine.advance(morning, T0 + HOUR + 2 * MIN, night, specs)
+        s = BreakMachine.switchMode(s, ChipMode.RESTING, events)
+        assertEquals(Event.Cut(LABEL_5MIN, T0 + HOUR, T0 + HOUR + 2 * MIN, byMode = true), events.single())
+        s = BreakMachine.advance(s, T0 + HOUR + 6 * MIN, night, specs, events)
+        s = BreakMachine.switchMode(s, MODE_AT_SCREEN, events)
+        assertEquals(1, events.size, "nothing begins in a lock")
+        BreakMachine.advance(s, T0 + HOUR + 12 * MIN, night, specs, events)
+        assertEquals((T0 + HOUR + 6 * MIN) / SEC, started(events, LABEL_5MIN).single().startMillis / SEC)
+        assertEquals(5 * MIN, started(events, LABEL_5MIN).single().let { it.endMillis - it.startMillis })
+    }
+
+    /** *"the end of a continuous no "exhausting the eyes" stretch of 15 minutes"*: a lock that long is one. */
+    @Test
+    fun a_lock_of_15_minutes_stands_for_the_longer_breaks() {
+        var s = BreakMachine.switchMode(BreakMachine.advance(morning, T0 + 50 * MIN, night, specs), ChipMode.RESTING)
+        s = BreakMachine.switchMode(BreakMachine.advance(s, T0 + 65 * MIN, night, specs), MODE_AT_SCREEN)
+        assertEquals(65 * 60L, (BreakMachine.dueOf(s, LABEL_20S, night, specs)!! - T0) / SEC, "nobody looked 20 feet away in it")
+        // (that 20s break at the return goes on with the rest, which ends with it)
+        assertEquals((65 + 60) * 60L + 20, (BreakMachine.dueOf(s, LABEL_5MIN, night, specs)!! - T0) / SEC)
+        assertEquals((65 + 120) * 60L + 20, (BreakMachine.dueOf(s, LABEL_15MIN, night, specs)!! - T0) / SEC)
     }
 
     @Test
@@ -111,8 +139,8 @@ class BreakMachineTest {
         assertEquals(listOf(T0 + 40 * MIN to true, T0 + 105 * MIN to false), started(events, LABEL_5MIN).map { it.startMillis to it.byUser })
         val ahead = BreakMachine.predict(morning, T0 + 110 * MIN, night, mine)
         assertTrue(ahead.none { it.label == LABEL_5MIN && it.startMillis == placed.startMillis })
-        // The 20s break due 20 seconds into it starts with it: the three roll back (the user, 2026-12-23).
-        assertTrue(ahead.any { it.label == LABEL_20S && it.startMillis == placed.startMillis })
+        // It is "looking 20 feet away" for more than 20 seconds: no 20s break until 20 minutes after it.
+        assertEquals(listOf(20 * MIN, 65 * MIN), ahead.filter { it.label == LABEL_20S && it.startMillis < T0 + 70 * MIN }.map { it.startMillis - T0 })
     }
 
     @Test

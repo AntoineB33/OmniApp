@@ -270,7 +270,7 @@ class PeriodCombinationsTest {
 
     @Test
     fun a_rule_a_kind_satisfies_alone_is_what_it_carries() {
-        // "when sleep or commute then before bed": every sleep period carries a before-bed one (and its no screen).
+        // "when sleep or commute then before bed": every sleep period carries a before-bed one (and what that one brings).
         val config =
             PeriodKindConfig(
                 combinations =
@@ -281,8 +281,9 @@ class PeriodCombinationsTest {
                             PeriodFormula.of(setOf(PeriodKinds.BEFORE_BED)),
                         ),
             )
-        assertEquals(setOf(PeriodKinds.SLEEP, PeriodKinds.NO_SCREEN, PeriodKinds.BEFORE_BED), config.kindsOf(PeriodKinds.SLEEP))
-        assertEquals(setOf("commute", PeriodKinds.BEFORE_BED, PeriodKinds.NO_SCREEN), config.kindsOf("commute"))
+        val brought = setOf(PeriodKinds.BEFORE_BED, PeriodKinds.LOOKING_AWAY, PeriodKinds.NO_SCREEN)
+        assertEquals(brought + PeriodKinds.SLEEP, config.kindsOf(PeriodKinds.SLEEP))
+        assertEquals(brought + "commute", config.kindsOf("commute"))
         // Both layers together are no screen, but neither alone carries it.
         assertEquals(setOf(PeriodKinds.NO_COMPUTER_UNLOCKED), config.kindsOf(PeriodKinds.NO_COMPUTER_UNLOCKED))
     }
@@ -372,6 +373,25 @@ class PeriodCombinationsTest {
     }
 
     @Test
+    fun an_older_list_reads_the_default_rules_of_now_where_it_had_those_of_then() {
+        val payload = SchedulerStateCodec.encode(SchedulerState.empty())
+        fun then(kind: String) = """{"id":"companion-$kind","condition":[{"op":"","kinds":["$kind"]}],"thenFormula":[{"op":"","kinds":["no screen"]}]}"""
+        // As written until 2026-12-25 by an account that added a rule of its own, and took the 15min break's out.
+        val mine = """{"id":"combination-1","condition":[{"op":"","kinds":["sleep"]}],"thenFormula":[{"op":"","kinds":["before bed"]}]}"""
+        fun list(marker: String) = """{"rules":[${then("sleep")},${then("before bed")},${then(PeriodKinds.BREAK_5MIN)},$mine],"folded":true$marker}"""
+        val decoded = assertNotNull(SchedulerStateCodec.decode(withField(payload, "periodCombinations", list("")))).periodCombinations
+        val now = PeriodKinds.DEFAULT_COMBINATIONS.associateBy { it.id }
+        val mineRule = rule("combination-1", setOf(PeriodKinds.SLEEP), setOf(PeriodKinds.BEFORE_BED))
+        assertEquals(
+            setOf(PeriodKinds.SLEEP, PeriodKinds.BEFORE_BED, PeriodKinds.BREAK_5MIN, PeriodKinds.BREAK_20S, PeriodKinds.LOOKING_AWAY).mapTo(HashSet()) { now.getValue("companion-$it") } + mineRule,
+            decoded.toSet(),
+        )
+        // Written since, the same rules are what the account made of them.
+        val since = assertNotNull(SchedulerStateCodec.decode(withField(payload, "periodCombinations", list(""","lookingAway":true""")))).periodCombinations
+        assertEquals(listOf(PeriodKinds.SLEEP, PeriodKinds.BEFORE_BED, PeriodKinds.BREAK_5MIN).map { PeriodKinds.companionRule(it, setOf(PeriodKinds.NO_SCREEN)) } + mineRule, since)
+    }
+
+    @Test
     fun an_older_payload_s_own_companion_sets_become_rules_beside_its_combinations() {
         val payload = SchedulerStateCodec.encode(SchedulerState.empty())
         val old =
@@ -391,8 +411,11 @@ class PeriodCombinationsTest {
             listOf(
                 rule("combination-1", setOf(PeriodKinds.SLEEP, PeriodKinds.NO_PHONE_UNLOCKED), setOf(PeriodKinds.NO_SCREEN)),
                 PeriodKinds.companionRule(PeriodKinds.BEFORE_BED, setOf(PeriodKinds.NO_PHONE_UNLOCKED, PeriodKinds.NO_SCREEN)),
-                PeriodKinds.companionRule(PeriodKinds.BREAK_5MIN, setOf(PeriodKinds.NO_SCREEN)),
-                PeriodKinds.companionRule(PeriodKinds.BREAK_15MIN, setOf(PeriodKinds.NO_SCREEN)),
+                // (the default rules it had not touched are those of now)
+                PeriodKinds.companionRule(PeriodKinds.BREAK_20S, setOf(PeriodKinds.LOOKING_AWAY)),
+                PeriodKinds.companionRule(PeriodKinds.BREAK_5MIN, setOf(PeriodKinds.LOOKING_AWAY)),
+                PeriodKinds.companionRule(PeriodKinds.BREAK_15MIN, setOf(PeriodKinds.LOOKING_AWAY)),
+                PeriodKinds.companionRule(PeriodKinds.LOOKING_AWAY, setOf(PeriodKinds.NO_SCREEN)),
             ),
             decoded.periodCombinations,
         )
@@ -532,8 +555,10 @@ class PeriodCombinationsTest {
                 "periodCombinations",
                 """{"folded":true,"rules":[{"id":"x","condition":[{"kinds":["sleep"]}],"then":[["before bed"],["no screen"]]}]}""",
             )
+        // (and an older list has the two default rules that are new since, [an_older_list_reads_the_default_rules_of_now_where_it_had_those_of_then])
+        val since = listOf(PeriodKinds.BREAK_20S, PeriodKinds.LOOKING_AWAY).map { PeriodKinds.companionRule(it, PeriodKinds.DEFAULT_COMPANIONS.getValue(it)) }
         assertEquals(
-            listOf(PeriodCombination("x", listOf(A), PeriodFormula.allOf(listOf(setOf(PeriodKinds.BEFORE_BED), setOf(PeriodKinds.NO_SCREEN))))),
+            listOf(PeriodCombination("x", listOf(A), PeriodFormula.allOf(listOf(setOf(PeriodKinds.BEFORE_BED), setOf(PeriodKinds.NO_SCREEN))))) + since,
             assertNotNull(SchedulerStateCodec.decode(old)).periodCombinations,
         )
     }

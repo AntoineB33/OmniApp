@@ -540,11 +540,10 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
     reason a new family of generated panel would quietly acquire an outline. A panel is the user's exactly when
     it is neither `isRegeneratedPanel` (the fill's picks, the screen breaks, the derived sleep windows, the
     wind-down hours) nor a §14 tag (drawn as a chip, not a panel — its own answer below).
-  - **Pattern → `CalColors.pattern` (orange): stated in a WINDOW OFF THE LEFT MENU**, as a rule the app then
-    applies wherever it falls. What is left over, exactly when it is a restrictive period —
-    because the only periods the app lays by itself are the ones a REPEATING rule puts there (the §17 sleep
-    windows and the hours measured back from them). Add a fill-laid period family tomorrow and it is orange
-    for the same reason these are.
+  - **Pattern → `CalColors.pattern` (orange): laid by a rule the user stated**, wherever it falls: the §17 sleep windows
+    and the hours measured back from them, what the user's own rules place (`isRuleLaid`), and the later occurrences of a block
+    the user made repeat, a task's too — the first, which is the block they placed, is blue, and so is one they touched
+    since. (2026-12-25: a repeating task's occurrences had no outline, and were drawn as one with what they touched.)
   - **None.** The fill's own task panels, and every derived band — which has no panel behind it to ask about.
   All three outlines are `USER_PLACED_BORDER_DP`, a step thicker than the 1 dp every other block wears: a task
   panel keeps its task's own colour inside, so a colour that only *sometimes* differed from the body would
@@ -589,18 +588,18 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
 
 - **REMOVING A TASK BLOCK LEAVES A BLUE PERIOD "no B"** (`docs/scheduler/calendar_requirements.md`, 2026-12-06): *"under
   the hood it actually doesn't remove B but places a period x outlined in blue with 'x -> no B'. The generated script
-  can't remove x."* `SchedulerReducer.removalPeriods`, from both remove intents (the bin, the Search window's remove):
-  a period of `PeriodKinds.noTaskKind(B)` over the block's span, titled "no <B>", in the same undo unit. Whoever placed
+  can't remove x."* `SchedulerReducer.removalPeriods`, from "Remove" of the Search window's
+  "Blocks on the calendar", the only way there is: a period of `PeriodKinds.noTaskKind(B)` over the block's span, titled "no <B>", in the same undo unit. Whoever placed
   the block. Every other task may run in it; B's resilience to it is `0`, read by id (`PeriodKinds.resilienceFor(…,
   taskId)` — every resilience question that names a task passes its id). Not a kind the user picks or edits.
 - **REMOVING A PERIOD LEAVES "no B" TOO** (same sentence, B being any element): a period of kind K removed places
   `PeriodKinds.noPeriodKind(K)` ("no period: K", titled "no <title>"); a removal itself, a break-refused marker and a
   chore leave none. The rules never lay K there, nor a kind that carries K when K is "no screen"
   (`SchedulerDomain.removalRefusesKind`, one funnel: `placedRefusing` for what the fill lays, `breakRefusals` for the
-  breaks — "no no-screen" refuses the 5min and 15min breaks, not the 20s one, which is not "no screen"). On the levels
+  breaks — the three of them and the hour before bed bring "looking 20 feet away", which brings "no screen"). A "no
+  break" of the user's is read by the same question, and says nothing of a night. On the levels
   it is a period like another: of it and a period it refuses, the one above wins (`TimelineLevels.settle`). It refuses
-  no task (`resilienceFor` = 1). A break it moves past its end stays owed there even if a stretch of "no screen" ends
-  inside it (`BreakMachine.stretchDues`: the rule fired at its own anchor).
+  no task (`resilienceFor` = 1).
 - **A DRAG LEAVES "no A" WHERE A WENT AND IS NO MORE** (`calendar_requirements.md`, user 2026-12-06: *"each new
   position of the mouse under the hood actually removes A and place x where A no longer is, and places A in the new
   position … the result must be equivalent"*). The equivalent result is ONE intent, `SchedulerIntent.DragBlock(move,
@@ -647,9 +646,9 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   SAVES IT** (2026-10-02). A moved block keeps its length whatever it is carried over
   (`draggedBlockBounds`; the no-overlap snap `placeDraggedEntry` is gone) and the preview answers with the
   reducer's own rules, not with a picture of its own:
-  - over another **task panel** it **shares the width** — a move always commits `allowOverlap`
-    (`blockGestureOverlaps`), and the preview gives the dragged block the weight the commit will seed
-    (`SchedulerDomain.seedOverlapWeight`, which counts task panels only: a period is never one of the `n`);
+  - over another **task panel** it takes its place (the newer edit wins), or, with Shift held or Overlap Mode armed
+    (`blockGestureOverlaps`), **shares the width** with it: the preview gives the dragged block the weight the commit will
+    seed (`SchedulerDomain.seedOverlapWeight`, which counts task panels only: a period is never one of the `n`);
   - over a **period the user drew that refuses its task** the period **retracts** (`periodsForBlockDrag` →
     `shownPeriods`), and a dragged period box retracts the task panels it refuses (`blocksForPeriodDrag`).
     The question is `SchedulerDomain.periodRefuses` and the arithmetic `SchedulerDomain.retractAround` — the
@@ -680,9 +679,8 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   splits around the breaks; a panel placed by hand runs THROUGH them (`resolveScreenOverrides` never trims a
   dynamic period) and the band was merely drawn over it. Now the block's slices are cut where a break lies
   over it, by the one question (`periodRefuses`) asked of the break's own kind (`PlacedRecord.breakKind`,
-  kept apart from `restrictiveKind` so a break never becomes a period the chooser can open): nobody is
-  resilient to the 20-second look-away (`inactivity`), and a task given a resilience to a 5- or 15-minute
-  break is drawn straight through it. Because it is cut from where the break is NOW, the hole follows a
+  kept apart from `restrictiveKind` so a break never becomes a period the chooser can open): a task that
+  needs the eyes is cut by each of the three, one that does not is drawn straight through those it accepts. Because it is cut from where the break is NOW, the hole follows a
   break the now-line carries and leaves no trace on a block dragged across one. The pieces are still ONE
   block: every one of them holds the same gesture, so dragging any piece drags the whole panel, and only the
   first and last carry the resize strips. With `showScreenBreaks` off there are no bands and no holes.
@@ -816,137 +814,78 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
 
 ### The timeline levels (`tm_levels`)
 
-- **THE TIMELINE IS THE OVERLAP OF THE `tm_levels`; PLACING A BLOCK DESTROYS NOTHING** (`docs/scheduler_input_requirements.md`, since removed;
-  2026-10-10; `TimelineLevels`, `SchedulerReducer.settleLevels`, `TimelineLevelsTest`). *"When a blue/orange outlined
-  block is positioned at t_r, then what was there before is added at t_r to the lowest tm_level where nothing is at
-  t_r. What is in the timeline is the result of the overlap of those tm_levels, applying them from top to bottom,
-  ignoring those that are incompatible with the higher tm_levels."*
-  - **Every block a hand placed stands on a level** (`TaskPanel.tmLevel`), given when it is placed: above every
-    block there is (`TimelineLevels.placed`, asked by `settleLevels` of a block that was on no level before the edit —
-    laid, an auto panel or a Sleep window edited by hand, an occurrence taken out of its pattern, a record pinned).
-    **A move, a resize or a Shift-share raises it there again** (`TimelineLevels.raised`, 2026-12-06):
-    `docs/scheduler/scheduler_requirements.md`, *"The line is computed from all the user's edits, kept in the order they
-    were made … the newer one wins"* — the edit that positions a block is the newest, so a block dragged onto another
-    goes OVER it, and a block moved away and back is on top of what it overlapped (ADR 0018, decision 4, the user's
-    2026-10-22: *"a moved block lands on top"*). `TimelineLevelsTest.a_block_dragged_onto_one_placed_after_it_goes_over_it`.
-  - **Undo and removal** (`ManualEditingTest`, `TimelineLevelsFuzzTest`). The 2026-10-17 rule *"If the user moves some
-    elements, then moves them back to their original place, the state of the line is the same as before the move"*
-    left the requirements on 2026-11-12, and with it the rule that a move keeps its level; a block put back stands
-    where it stood, whole, as the newest edit. What still has to hold:
-    - **A block is one element, and moves whole** (`TimelineLevels.carried`): where a positioning moves both ends of a
-      block's piece by the same amount, every other piece of the block — shown or hidden — moves with it, and what the
-      hand says of sharing the width (Shift) it says of the whole block. A piece moved alone would stand on its own
-      block's level over its other pieces, fuse with them, and never come back off them.
-    - **Every block has a level of its own**, so two blocks of one task never fuse (`mergeSameTaskPanels` fuses only
-      on one level): an added block that touched another of its task used to swallow it, and removing it took both.
-    - **What the hole rule laid is taken back by the block that left** (`TaskPanel.tmLeft`, `takenBack`; the rule
-      itself is gone since 2026-12-04, this is for what an older build laid): a block dragged away from the past
-      remembers where the rule filled (its `tmFill` periods and the work it gave back);
-      brought back over it, those are CUT and the work leaves the records — not hidden under it, since the line before
-      the move had none of them. Authoritative, persisted with the panel.
-    - **An occurrence put back exactly where its pattern has it is the pattern's again** (`rejoinedPattern`): a
-      repeating panel's occurrence, a night of the Sleep schedule, its hour before bed — the exception goes and the
-      block with it, in the units the move out made.
-    - Not covered: an alarm's occurrence (`AlarmEntry.isolatedFrom`) and a reminder's tag moved back, which are rows of
-      their own and not blocks on a level; and ids, which an edit may hand out anew — "the state of the line" is what
-      stands where, on which level, and the records, not the ids of the pieces.
-  - **`state.panels` is the overlap as it stands; `state.hiddenPanels` is what the levels hide.** A block is shown
-    where it can share the stretch with the levels above it and HIDDEN where it cannot (`HiddenPanel`: the piece, its
-    level, the block it is a piece of — `TaskPanel.tmOrigin`). Hidden pieces are on no timeline: the scheduler, the
-    cues, the layers and the drawing read `state.panels` and nothing else, as before.
-  - **Incompatible is the override rule's one question** (`SchedulerDomain.periodRefuses`), asked of the periods in
-    force above — the combination rules' included (`PeriodKindConfig.closeRegions`: "no computer unlocked" under a
-    task standing with "no phone unlocked" is the level ignored, the document's first example) — plus: under a period
-    of ITS OWN kind a period says nothing new, so that part is hidden (*"the included block loses its blue/orange
-    outlines"*: 9h–12h and 12h–13h, where the two used to be fused into one 9h–13h period by
-    `unifyNoScreenPeriods`; that fusion now only heals payloads on decode).
-  - **A task panel above another task's panel HIDES it, unless it was positioned with Shift held** (*"Dragging task A
-    into task B hides task B, unless shift is pressed, which makes the two task panels share the width"* — since
-    2026-10-17 only where A was placed after B: which one is above is the order they were placed in; `TaskPanel.tmShare`,
-    said at every positioning from the intent's `allowOverlap`; `blockGestureOverlaps` = Shift at the release, or
-    Overlap Mode armed with `O`). Until 2026-10-10 a move always shared the width. Two panels on ONE level — everything
-    an older build left overlapping — go on sharing it. The Search window's "add, keeping everything" filter follows:
-    a task added over another task's panel takes it off the timeline.
-  - **One funnel, every calendar commit** (`commitPanels` → `settleLevels` → `TimelineLevels.settle`, over the
-    stretches the edit touched and every block reaching into them): a block moved away, resized or REMOVED gives back
-    what it stood over, as the object it was (its own id where it is whole again). `resolveScreenOverrides` settles
-    once before, so what stands behind the line where a period was is chosen from a timeline that already has the
-    pieces back; what it still TRIMS is the scheduler's own panels — the bottom level, laid again by the next fill.
-  - **Authoritative**: persisted (`PersistedState.hiddenPanels`, `PersistedPanel.tmLevel` / `tmOrigin`; absent from an
-    older payload = level 0, nothing hidden), synced one row per piece, merged piece by piece, and in the edit's own
-    history unit (`PanelDelta.hidden`), so one Ctrl+Z puts the block and what it covered back.
-  - **WORK banked under a period the user lays over the past is HIDDEN, never stripped** (user rule 2026-10-10, the
-    requirements' *frozen past*: *"According to the 'frozen past' rules, the schedule at t < now line never changes
-    unless explicitly rewritten. Stripping it violates this rule; it must be preserved."*; `settleRecords`,
-    `HiddenPanel.record`). While the period stands, the stretch is out of the task's record and on the level under it;
-    wherever the period no longer stands — moved, shrunk, removed, undone — it is back in the record as it was, joined
-    to what it was cut from. In the edit's own history unit (`PanelDelta.records`), so Ctrl+Z walks it; the engine is
-    asked for a run (`SchedulerState.recordRewrites` — records are outside `schedulingSignature`; never a plan inside
-    the edit, `scheduler.md` § *An EDIT never plans inside its reducer*). The periods are read as the line left them
-    (`afterCrossings`). `stripRecordsUnderPeriod` still runs after the commit and now finds nothing under a period of
-    the user's; the engine-start strip of what the OS log says was no screen time is unchanged.
-  - **A pattern's configuration SAYS its exceptions** (`docs/scheduler_input_requirements.md`, removed 2026-10-17, last paragraph: *"When
-    an orange outlined block/chip becomes blue outlined, that means that the configuration that created this orange
-    outlined block/chip gets an 'exception' info"*; anomaly 2026-10-11: *"I modified the occurrence of 'Sleep' at
-    11/10/2026, but I don't see the exception info"*). The exception was always STORED — the Sleep schedule skips the
-    night (`skippedWakeEpochDays` / `skippedBeforeBedEpochDays`), a repeating panel the occurrence
-    (`PanelRepeat.skipped`), an alarm the day (`skippedEpochDays`) — and said nowhere. Now the block a hand makes of
-    an occurrence remembers which one it was (`TaskPanel.patternOrigin`, `AlarmEntry.isolatedFrom`; authoritative,
-    persisted, synced with the row), and ONE funnel lists a configuration's exceptions with where each went
-    (`PatternExceptions.ofSleep` / `ofPanel` / `ofAlarm`, `text`: `11/10/2026 05:15–12:15 → 06:15–12:15 (1 h
-    later)`, or `→ removed` once no block of it stands). Drawn by `PatternExceptionsNote` under the configuration's
-    fields — **each exception AS THE BLOCK IT IS, the way "Blocks on the calendar" draws a block** (user rule
-    2026-10-11; `CalendarBlockFields`, the one drawing of both; `Entry.blockId` names the block that list holds): its
-    name, its start and its end in fields that edit it on the calendar, under a line saying what it stands instead
-    of. An occurrence no block is left of stays a line of text. Wherever the fields are drawn: the Sleep schedule's fields (the Sleep period's "Sleep schedule" action, the Sleep
-    window, a lateral-menu control — `SleepScheduleFields`), an alarm's row, and the "Repeat every" field of both
-    edit windows, and a reminder's "Every" (the Search window's action and the reminders manager's row —
-    `ofReminder`: a tag of the cadence pinned away from its slot, which keeps the id of the day it stood for, so no
-    link is stored for it — a tag under the older id form, `chore/<reminder>/<offset>`, names no day and is read as
-    an occurrence of the day it stands on; anomaly 2026-10-11, *"changed 14:50 to 14:51, but I didn't see an exception info under the
-    Every 1 day configuration"*). An exception made before the link existed reads where the user's period of that kind stands over
-    the occurrence's span. NOT covered: a timer's ring moved on the calendar (`calendarPlaced`) — a timer rings once,
-    so the moved ring is the timer itself, with no occurrence left behind to list.
-  - **Bounded** (`TimelineLevels.purged`, at every calendar commit): a hidden BLOCK piece wholly more than 90 days
-    behind the line is dropped, and never more than 500 are kept (`server-quota.md`). Hidden WORK is never dropped: it
-    is the record itself, moved, and no larger than it was there.
-  - **Not levels**: a repeating panel (a pattern — neither cut nor cutting), what a rule lays (sleep windows, the hour
-    before bed, the screen breaks: derived at every fill, a placed panel is placed through them), reminder tags.
-  - **What the hole rule lays where a dragged block stood wears NO outline** (anomaly 2026-10-10: a past 15-minute
-    break dragged away left *"an 'Inactivity' blue outlined block filling the vacated time interval"*;
-    `TaskPanel.tmFill`, `SchedulerDomain.panelOutline`, `VacatedPeriodFillTest`). It is the bottom level's — stored,
-    since nothing else remembers the choice (`PersistedPanel.tmFill`, default false), but nobody's statement, so
-    neither blue nor user-stated — until a hand edits it. A fill an older build laid is stored as a hand-placed
-    period and stays blue.
-  - **…and where it is Inactivity it is drawn as the DERIVED band it is part of, never as a box beside it** (anomaly
-    2026-10-10: *"there is an Inactivity period stopping at 16:28:48 and another starting at this exact time"* — the
-    stored fill of a dragged 15-minute break, and the derived Inactivity of the idle stretch after it;
-    `SchedulerDomain.isDerivedInactivityFill`, read in `App` beside `derivedInactivityBands`). The fill is left out of
-    what covers the timeline and out of the drawn records, so the band runs through it: one statement, one box. It
-    stays stored (the plan reads it); edited by hand it is a period of the user's again, with its own box.
-  - **THE LEVELS ARE TESTED AGAINST A MODEL OF THE DOCUMENT, AT RANDOM** (2026-10-10, the user: *"The tests must make
-    it extremely unlikely that the user gets a situation where those requirements are not strictly satisfied"*).
-    `TimelineLevelsFuzzTest` lives through seeded sessions of calendar edits — lay, drag, drag an edge, share, remove,
-    undo — and after EACH asks every 5-minute slot two things of a model written from the document's sentences alone
-    (a stack of what the user placed, read from the top): *the timeline is the overlap* and *nothing the user placed
-    is destroyed or invented*; and that settling again moves nothing. `RecordLevelsFuzzTest` does the same behind
-    the line: *no slot a task worked is ever lost*, *no work stands in the record under a period that refuses it*,
-    *none is hidden where no such period stands*, and with every period gone every worked slot is back. Both run in
-    `:shared:jvmTest`. **A new rule about what a calendar edit does to the blocks goes into the model first**; a seed
-    that fails prints its whole sequence — fix the cause, never the seed list.
-    What they found the day they were written, each now a rule above or here:
-    - a task panel under a panel of its OWN task is hidden there, like a period under one of its kind (two overlapping
-      shown panels of one task had no single answer to "which one did the hand take");
-    - **two panels are fused (`mergeSameTaskPanels`) only on ONE level and with ONE sharing flag**: fused across, the
-      panel positioned on top took the level of the one under it and was hidden where that one was;
-    - a positioning that changes only whether the panel SHARES the width settles too (it did not, so what the panel
-      had hidden stayed hidden);
-    - pieces of one block that differ in the sharing flag are separate stated blocks (settling was not idempotent);
-  - **A level is an ORDER here, not a row**: the document puts a block that hides nothing on the bottom level, and
-    this raises every positioned block above what it overlaps. Nothing observable differs, and the order is what its
-    first example needs (of two compatible periods, the one dragged later is the one that stays under a task).
-  - **Open**: where a block includes a block of ANOTHER kind, the included block still wears its whole outline; a part of
-    a block cannot be selected and dragged on its own (the document's second example).
+- **THE LINE IS THE USER'S EDITS, THE NEWER ONE WINNING, AND PLACING A BLOCK DESTROYS NOTHING.**
+  `docs/scheduler/scheduler_requirements.md`: *"The line is computed from all the user's edits, kept in the order they
+  were made … Where edits contradict each other, directly or through the rules, the newer one wins. An older edit gives
+  way only where, and as long as, it contradicts newer ones: when that contradiction disappears, it applies again."*
+  `TimelineLevels` is that reduction for the blocks the user placed; its KDoc states what each edit says.
+  - **`state.panels` is what stands, `state.hiddenPanels` what newer blocks cover** (`HiddenPanel`: the piece, its
+    level, the block it is a piece of — `TaskPanel.tmOrigin`). Nothing but the levels reads the hidden ones: the
+    scheduler, the cues, the layers and the drawing read `state.panels`, through `PanelRepeats.expand` where blocks
+    repeat. Authoritative: persisted, synced one row per piece, in the edit's own history unit (`PanelDelta.hidden`).
+  - **The order is the date of the edits** (`TimelineLevels.Order`): `statedAtMillis`, when the block was put there, then
+    `tmLevel`, all that a block of an older build has. So it is one order on every device, and an edit undone or made
+    again is back where it was. `saidAtMillis` dates the percentage: a newer edit, which moves nobody.
+  - **What an edit says** (`TimelineLevels.stated`). Placed, moved, set to share the width: the whole block, above every
+    other. **A block is one element however the levels cut it**: its covered pieces move with it (`carried`). Resized,
+    or made another task's or kind's: that stretch alone, a block of its own from there (`alone`). Given a percentage, or
+    pinned: the whole block, where it stood. Left where and as it was: no edit. Pinned or made to repeat, a block that
+    shares the width goes on sharing it.
+  - **What cannot stand together** (`TimelineLevels.settle`): a period and a task it refuses (`SchedulerDomain.periodRefuses`,
+    the combinations read by `PeriodKindConfig.closeRegions`); "x -> no B" and B (`removalRefusesKind`); two tasks' blocks,
+    unless the newer was positioned with Shift (`tmShare`; `blockGestureOverlaps`: at the release, or Overlap Mode armed with
+    `O`) or the percentages said of them fit in 100 % (`keepsOut`); what the user's own rules keep apart (`RulesOnEdits`,
+    `docs/user-rules.md`). Under a block of its own kind or task, one says nothing new and is covered too. One the user
+    unpinned is the generated script's: no older edit gives way to it.
+  - **One funnel, every calendar commit** (`commitPanels` → `settleLevels` → `TimelineLevels.settle`), over the
+    stretches the edit touched and every block reaching into them. Settling again moves nothing.
+  - **A block that REPEATS is one block, on one level** (`TimelineLevels.isPattern`; `spec/RepeatingBlocksTest`). Its
+    occurrences are never stored: each is derived where it is read, less what newer blocks take of it there
+    (`TimelineLevels.occurrences`), and covers the older ones as any block does. The panel that carries the pattern is its
+    first occurrence: among the panels while that one shows whole, among the hidden ones otherwise.
+    - An occurrence dragged, resized, or given a percentage or a category is a block of its own (`PanelRepeat.skipped`,
+      `TaskPanel.patternOrigin`), the first as any other, and the pattern goes on. Removed, it is under its "x -> no B" and
+      the pattern is what it was. Put back just as the pattern has it, it is the pattern's again (`rejoinedPattern`; a night
+      and its hour before bed too).
+    - How often it repeats, said on any occurrence, is said of the pattern. "Every 0" leaves the first occurrence still on
+      the calendar, where it is (`firstShown`).
+    - A block longer than 31 days is cut by a newer pattern only about 60 days ahead (`AHEAD_MILLIS`), and again at each
+      edit that touches it; for the user's own rules an occurrence only stands, none is moved for them.
+  - **A step back takes out one edit, not what came after it** (`state/EditsStillMade.kt`). A window's Ctrl+Z walks that
+    window's own edits, a device's its own: each block the step touches is where the last edit still made put it, and
+    each other thing of it — percentage, pins, cadence, occurrences taken out, categories — is what the last one that said
+    it says. How the blocks stand is read again. Where nothing was edited since (`asLeft`), the unit's own before is put
+    back. A unit deleted for good leaves the later ones what they said themselves (`without`).
+  - **Two devices that edited apart make one line** (`sync/EditsOfTwoDevices.kt`): a block is merged as one element, the
+    later placing and the later percentage standing, each other thing by itself; an occurrence both took out is one block.
+    Then it is settled again, the same on both.
+  - **Work done under what the user laid over it is HIDDEN, never stripped** (`WorkUnderBlocks`, `HiddenPanel.record`; the
+    frozen past): out of the task's record while the period or block stands there, back in it, joined to what it was cut
+    from, once it does not. In the edit's own history unit (`PanelDelta.records`); the engine is asked for a plan
+    (`SchedulerState.recordRewrites`: records are outside `schedulingSignature`), never made inside the edit.
+  - **Bounded** (`TimelineLevels.purged`, at every calendar commit): a hidden piece wholly more than 90 days behind the line is
+    dropped, and never more than 500 are kept (`server-quota.md`) — but hidden work, which is the record itself, and a
+    pattern that goes on.
+  - **Not levels**: what a rule lays (nights, hours before bed, screen breaks: derived at every fill, through the blocks),
+    reminder tags, rings.
+  - **What a build before 2026-12-04 filled where a block was dragged away from the past** (`TaskPanel.tmFill`, and
+    `tmLeft` on the block): stored, nobody's statement — no outline, and where it is Inactivity drawn as the derived band it
+    is part of (`SchedulerDomain.isDerivedInactivityFill`) — until a hand edits it. Nothing lays it any more.
+- **A PATTERN'S CONFIGURATION SAYS ITS EXCEPTIONS** (user 2026-10-10: *"the configuration that created this orange
+  outlined block/chip gets an 'exception' info"*; 2026-10-11). The block a hand makes of an occurrence remembers which one
+  it was (`TaskPanel.patternOrigin`, `AlarmEntry.isolatedFrom`), and one funnel lists a configuration's exceptions with where
+  each went: `PatternExceptions.ofSleep` / `ofPanel` / `ofAlarm` / `ofReminder`. `PatternExceptionsNote` draws them under the
+  configuration's fields — the Sleep schedule, an alarm's row, a reminder's "Every", "Repeat every" of the checked blocks
+  (`CheckedBlocksActions`) — each AS THE BLOCK IT IS, with the fields that edit it (`CalendarBlockFields`), under a line saying
+  what it stands instead of; one no block is left of is a line of text ("→ removed"). A timer's ring moved on the calendar
+  is the timer itself: no exception.
+- **THE LEVELS ARE TESTED AGAINST A MODEL WRITTEN FROM THE DOCUMENT, AT RANDOM** (user 2026-10-10: *"The tests must make it
+  extremely unlikely that the user gets a situation where those requirements are not strictly satisfied"*). Sessions of
+  edits, undos and redos from several windows, each slot asked after each: what stands there is what the edits still made
+  say, nothing placed is lost, settling again moves nothing. `TimelineLevelsFuzzTest` (blocks, and rules changed on the
+  way), `RepeatingBlocksFuzzTest` (blocks that repeat), `RecordLevelsFuzzTest` (work behind the line),
+  `CalendarEditsOnTwoDevicesTest`. **A new rule about what a calendar edit does goes into the model first.** A seed that
+  fails prints its session: fix the cause, never the seed list.
 
 ### Dragging periods, blocks and chips
 
@@ -963,12 +902,9 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   `no phone unlocked` one too, and edit all of them at once, because a no-screen period WAS "both layers". It
   is not any more — see *A "no screen" period says nothing about devices* — so the layer periods are rows of
   their own even where they overlap.
-- **A period LAID or DRAGGED over the past clears the work banked under it**, for exactly the tasks it
-  **refuses** — the same question the override rule asks, so the on-screen tasks' records go under a
-  no-screen period and everybody's under a grey one, as two resiliences rather than as two rules. Same
-  funnel as `StripNoScreenRecords` (`stripRecords`, now taking the predicate rather than an `onScreenOnly`
-  flag), applied at once rather than at the next engine start; in the period's own unit (`withStrippedRecordsInUnit`), so one Ctrl+Z brings the stripped work back. A **dragged** period re-applies it only where the period is the **user's** — a fill-laid break or
-  sleep band moving is not the user saying they were not working.
+- **A period LAID or DRAGGED over the past hides the work banked under it**, for exactly the tasks it **refuses** — the
+  same question the override rule asks — in the edit's own unit, and gives it back where it no longer stands
+  (`WorkUnderBlocks`, *The timeline levels* above).
 - **ANY BLOCK CAN BE DRAGGED — A SCREEN BREAK AHEAD OF THE LINE TOO — AND IT THEN GETS A BLUE OUTLINE**
   (`docs/scheduler/calendar_requirements.md`; the exception for breaks ahead of the line came from
   `docs/scheduler_input_requirements.md`, removed 2026-10-17, and went 2026-12-06; user rule 2026-10-07; anomaly
@@ -1042,7 +978,7 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
 - **WHERE A DRAGGED PERIOD WAS IS LEFT AS IT IS** (2026-12-04, `docs/scheduler/`: behind the chip the line changes
   only by the user's edit and what it contradicts; `VacatedPeriodFillTest`). A stored period, a Sleep window, an hour
   before bed or a screen break dragged away fills nothing where it stood: what it hid there (work, a block) comes back
-  through the levels (`settleRecords`, `TimelineLevels.settle`), since what contradicted it left, and nothing else is
+  through the levels (`WorkUnderBlocks`, `TimelineLevels.settle`), since what contradicted it left, and nothing else is
   chosen. The hole rule of 2026-10-07 that filled the place from its edges (`vacatedPastFill`,
   `withVacatedPastFilled`, `SchedulerReducer.layerKindsAt`) is gone. A fill an older build laid (`TaskPanel.tmFill`,
   remembered by `tmLeft`) is still taken back when the block is brought back over it (`takenBack`).
@@ -1145,13 +1081,6 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
     put the element's name in the menu) and the entries that named an object the calendar does not lay ("edit sleep
     schedule", "edit timer"; "edit task" went the day before). A double-click on a block still opens the block's own
     editor (`calendarBlockEditChoice`). The paragraph below is how it stood until then.
-  - *(until 2026-10-11)* the two rows that are NOT elements stay entries of their own (`CALENDAR_SIDE_EDIT_LABELS`):
-    `sleep schedule` and `timer`. Each names an object the calendar does not LAY — the §17 recurring rule, the §18
-    countdown — so neither can be a row of a window whose whole subject is what is drawn at a point, and folding
-    their fields in would be a second editor for a thing that already has one. (**The `task` row — "edit task" —
-    and "go to task tree" were entries here until 2026-10-10**, when the user had both removed from the calendar's
-    right-click menu: a task is reached through "edit…", whose Search window lists "Edit task" and "Go to task
-    tree" among its actions.) One list of what the window holds, one of what it does not, and no row in both;
   - **the double-click goes through the same table, minus the `task` row** (`calendarBlockEditChoice`): one
     block is the one-row case, so a double-click and a chooser row can never open two different windows for
     one thing — but the gesture is ON the block, and the task behind a panel is not what was double-clicked.
@@ -1159,12 +1088,8 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   occurrences of that task and the row edits the task, so two rows would offer the identical window; panels of
   DIFFERENT tasks are two answers to "which task?" and stay two rows. A panel whose title names no task grows
   no `task` row at all — there is nothing to open.
-- **"Remove" IS GONE: DELETING TRAVELS WITH EDITING.** Each editor carries a bin (`EditorBinButton`), absent
-  where there is nothing stored to delete — a derived band, or a row the element window is only ADDING. A
-  menu entry that deleted whatever happened to be top-most had exactly the defect that turned "Edit" into the
-  chooser, and one funnel for "get rid of this" is the point: a thing is binned from the window that names
-  it. In the element window that means **one bin PER ROW of the list**, never one for the window: the window
-  names several things, so a single bin could not say which of them it was about.
+- **THE MENU REMOVES NOTHING**: a block is removed from the Search window that names it ("Blocks on the calendar" →
+  "Remove"), a rule's occurrence there too.
 - **A task panel's menu no longer reaches the TASK directly** (user rule 2026-10-10: *"Remove the 'edit task' and
   'go to task tree' options from the calendar right-click menu"*). Both are actions of the Search window "edit…"
   opens on the task (`AddedAction.TaskEdit`, `TaskGoToTree`), which go through the same two handlers. What those
@@ -1179,12 +1104,12 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   depth-first, **each LIST visited once** (a mirrored sub-tree is one list under many parents) — and it
   skips a blank-titled cell entirely: that cell is the deleted one, and the reveal could not expand it
   anyway. The one place that says "not in the task tree" is the handler, once, for every one of those cases.
-- **"add…" OPENS THE SEARCH WINDOW OF WHAT CAN GO AT THE RIGHT-CLICK** (user rule 2026-10-01; `App.openCalendarAddSearch`,
+- **"add…" OPENS THE SEARCH WINDOW OF WHAT CAN GO AT THE RIGHT-CLICK** (user rule 2026-10-01; `App.openCalendarSearch(add = true)`,
   `SearchDomain.calendarAddConfig`). **It opens with the type selector deployed** (user rule 2026-10-01), new window or
   reused one, so the types are picked right away: `App.searchKindsToDeploy` names the window (`openNewWindow` returns
   the frame id it opened or brought back) and the window's `CheckBoxDropDown(deploy)` opens the list once, a frame
   after it is laid out, then takes the request back — a one-shot, never reopened by recomposition. "edit…" does not.
-  It no longer opens the element window below ("edit…" still does). The Search
+  The Search
   window's **calendar filter** — a GLOBAL setting of the Search configurations window (`Setting.CalendarAdd`: a switch,
   a `YYYY-MM-DD HH:MM` position, and "Set to the right-click", offered only while `Config.calendarClickMillis` says the
   window came from the calendar) — keeps only `SearchDomain.calendarAddable` rows: a placeable task, WHATEVER
@@ -1195,9 +1120,8 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   calendar"** lays the added ones at its START (`Config.placement`, user rule 2026-10-05: a day and a time, the
   filter's position until one is given — `SearchDomain.placementStart`; beside it, and beside the END when that is a
   day and a time, "Now" and — only while `Config.calendarClickMillis` says the window came from a right-click on the
-  calendar — "Right-click time", user rule 2026-10-07) through `SearchDomain.calendarDrafts` — the element window's
-  own seeding (`CalendarElements.seeded`) and Save (`saveCalendarElementIntents`); an alarm is the window's edit of that
-  alarm (`existingId`): it rings at that time of day, that weekday added to its days, switched on — and a timer is put
+  calendar — "Right-click time", user rule 2026-10-07) through `SearchDomain.calendarDrafts`
+  (`CalendarElements.seeded`, laid by `saveCalendarElementIntents`); an alarm is an edit of that alarm (`existingId`): it rings at that time of day, that weekday added to its days, switched on — and a timer is put
   on the clock to END there (`calendarTimerIntents`: reset, time left = instant − now, started; one `SetTimers`).
   A NEW alarm is laid by the alarms' "creation" row once it is among the added elements (`calendarDrafts` ->
   `calendarAlarmDraft`), like every other thing the action lays — never by a button of its own: "New alarm here" stood
@@ -1253,100 +1177,34 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   period, a reminder, an alarm, a timer — **the LAYER bands included**, which are in no hit list (drawn across the
   column, they displace nothing), so a task over "no phone unlocked" is two things and reads "edit…". The Search filter
   sees the same bands: `App` keeps the last drawn `layerRecords` (`CalendarLayersHolder`) and hands their kinds in
-  (`SearchDomain.results(layerKindsAt)`). A double-click on a block still
-  opens that block's own editor. The element window below is opened by neither entry any more.
-- **THE ONE ADD/EDIT WINDOW: "add…" AND "edit…" OPEN THE SAME THING** (`CalendarElementsWindow`,
-  `CalendarElements`, `CalendarElementsTest`) — a **set** of elements and their configuration grouped by who
-  shares it, rather than a router to one editor at a time. The window it replaced asked *what do you want to
-  add?*, handed off, and every editor asked for its own bounds again: fine for one element, wrong for
-  several — laying a task panel and the period that must cover it meant two windows and the same two instants
-  typed twice, and there was no way at all to say "these three things all start here". Its three sections are
-  the user's own, and eight rules hold them:
-  - **§1 the selection**: a search bar with the id and title menus (`EditModeMenuBlock`, the same control
-    every naming field in the app uses), a drop-down of the KIND, an *add* button greyed until something is
-    selected, and the list of what has been chosen. Each row of that list carries its own bin — the window
-    names several things, so one bin could not say which;
-  - **the four kinds are the four things a hand can put at a point**: `task` (meaning a task PANEL — a block
-    of work), `restrictive period`, `alarm`, `reminder`. Not `task`-the-§13-object, not `sleep schedule`, not
-    `timer`: see `CALENDAR_SIDE_EDIT_LABELS` above for why those three are entries of their own;
-  - **§2 is what EVERY element in the list answers the same way**, asked once, and **§3 is everything else**,
-    one section per set of elements that share it, titled by their names and kinds. The grouping is a
-    **partition of the FIELDS by their owner set** (`calendarConfigSections`): two fields are one section
-    exactly when the same elements own both. It is deliberately not a partition of the ELEMENTS — a panel
-    shares `Start` with an alarm and `End` with a period, so an element belongs to as many sections as it has
-    distinct owner sets, and giving each element one home is what makes the layout impossible rather than
-    merely awkward. **The one-element case needs no branch**: every field is then shared by all, so the
-    window is one untitled section and reads exactly like the single-object editor it replaces;
-  - **which fields a kind owns is `fieldsOf`, asked nowhere else**, so giving a kind a new field is one line
-    and no change at all to the grouping or to the window. `Start` is the one field all four have, which is
-    why §2 is usually it alone: a reminder is zero-duration (PRD §14) and has no `End`;
-  - **AN ALARM'S START IS THE INSTANT IT STARTS RINGING, AND ITS END IS WHERE THAT RING STOPS** (the user's
-    rule). An `AlarmEntry` is a time of day on a set of weekdays, so writing a start writes
-    `timeOfDayMinutes` (`alarmTimeOfDayMinutes`) and writing an end writes `soundSeconds`
-    (`alarmSoundSeconds`) — **the DATE is never written**: it is only where the occurrence the user
-    right-clicked was drawn. Which days it rings on is the `Rings on` field beside the start, asked in its
-    own right, so a start dragged onto another day cannot quietly add a weekday. A **ring is never
-    zero-length** — a silenced alarm is what the *Armed* switch says;
-  - **A VALUE THE ELEMENTS DISAGREE ABOUT IS MIXED AND SHOWS NOTHING** (`sharedValue` returns null). A field
-    seeded with the first element's value would have moved the other two to it the moment the user pressed
-    Save without typing anything. The other half of the rule costs nothing: each draft keeps its own value
-    and the only thing that copies one across a section is an edit (`applyToSection`, which writes by the
-    section's **indices** — a window may hold two equal drafts, and a write matched by value would land on
-    both), so an untouched window writes back exactly what it read;
-  - **a bound mode is offered only where EVERY element in the section can express it** (`offeredBounds`).
-    "∞" and "now" are a period's sentences — `∞ → now` is the period editor's whole reason for existing —
-    and mean nothing about a ring or a tag, so a section mixing a period with any other kind offers an
-    explicit instant alone;
-  - **"edit…" is confined to what is at the mouse.** The window's search bar offers only those elements
-    (`CalendarElementsMode.Edit`), so it can never reach past what was right-clicked — and an element struck
-    off the list can be put back without reopening it. A **derived** band is an element with nothing behind
-    it (`existingId` null), so saving it MATERIALIZES the period it was standing in for, exactly as the
-    period editor's Save always did.
-- **THE WINDOW LAYS, AND ONE SAVE COSTS ONE Ctrl+Z PER UNDO STACK IT TOUCHED — AT MOST TWO.** This is the one
-  thing the old chooser's "it lays nothing" rule bought, and it had to be re-bought rather than kept: the
-  window IS the placement path now. `SchedulerIntent.AddCalendarElements` carries every element that is a
-  PANEL (task panels, periods, reminder tags) and commits them as **one calendar delta**, folding them
-  through `resolveScreenOverrides` one at a time so each is resolved against the calendar the ones before it
-  already changed — a period and the panel inside it laid together leave what drawing them one after the
-  other would, and the id allocator is carried with them so two new panels can never share an id. **Alarms
-  are deliberately outside it**: an alarm is a row of `SetAlarms`, a **Main** history unit, and folding one
-  into the calendar's stack would leave a ring whose only undo is a Ctrl+Z aimed at the calendar. The screen
-  switch is a TASK setting and rides `SetTaskResilience`, once per task and only where the value changed.
-  `CalendarElementsSaveTest` holds all of it.
-- **The kind of a period is CHOSEN, off `state.allPeriodKinds`** (`PeriodKindField` — the task cell's
-  categories drop-down read for a single value: same rows, same naming field, same "a name the account
-  already holds picks THAT one"). Defining a kind from here goes through `AddPeriodKind`, the task edit
-  window's own `+` intent, never a second one. This is what the 2026-09-12 reshape bought and it is
-  unchanged: the menu used to name two KINDS of period by hand ("add a no-screen period", "add an inactivity
-  period"), which is a funnel with an exception list — `before bed` and every kind the account defines had no
-  way onto the calendar at all, because a menu can only list the kinds somebody typed into it.
-- **THE PERIOD EDITOR IS ONE WINDOW FOR EVERY KIND** (`PeriodEditWindow`), the ONE-ELEMENT case of a period
-  — reached from a period's own row of the menu — it never lays a panel directly. It takes the kind as a **name**, not as an enum of the
-  two the menu used to offer, which is what made the window itself a place a third kind could not be edited;
-  what it *says* about the kind is `periodKindBlurb`, written out of the model (`PeriodKinds.defaultResilience`)
-  rather than out of a list of cases. The kind is **shown, not changed**: re-kinding a period is a different
-  edit from moving its bounds, and the bin plus a fresh add is the one way to say it. Each bound is a
-  date+time, **"now"** (resolved at Save), or **"∞"** (`SchedulerDomain.OPEN_PAST_MILLIS` /
-  `OPEN_FUTURE_MILLIS` — real 1900/2200 instants, never `Long.MIN_VALUE`: every consumer does plain arithmetic
-  on a panel's bounds). A *derived* band HAS an editor, and saving it is what **materializes** the period it
-  was standing in for — under the band's own kind, not the row's, so a §17 wind-down hour materializes as
-  `before bed` and never as plain inactivity. It has no bin: there is nothing stored to delete. The case the
-  editor exists for: **an inactivity period from ∞ to now** empties the recorded past.
+  (`SearchDomain.results(layerKindsAt)`). A double-click on a block opens the Search window of
+  its element with that block checked in "Checked blocks" (`openBlocksSearch`; user rule 2026-11-25: no editor window).
+- **SEVERAL THINGS LAID AT ONCE ARE ONE EDIT** (`SchedulerIntent.AddCalendarElements`, `CalendarElementsSaveTest`): every
+  draft that is a PANEL (task panels, periods, reminder tags) goes in one calendar unit, each resolved against the
+  calendar the ones before it already changed, as drawing them one after the other would. An alarm is a row of `SetAlarms`, a
+  Main unit, outside it: folded in, its only undo would be a Ctrl+Z aimed at the calendar.
+  `CalendarElements.fieldsOf` says which fields a kind of thing has; an alarm's start is the instant it starts ringing
+  (`alarmTimeOfDayMinutes`; the date is never written), its end where that ring stops (`alarmSoundSeconds`).
+- **A PERIOD'S KIND IS A NAME**, chosen off `state.allPeriodKinds`, defined by `AddPeriodKind`: never a list of cases. A band
+  the app DERIVES (a past stretch of inactivity, a wind-down hour) is no block: a double-click on it opens the period's "Add to
+  the calendar" at its start, under the band's own kind. An open bound is `SchedulerDomain.OPEN_PAST_MILLIS` /
+  `OPEN_FUTURE_MILLIS` (1900 / 2200, never `Long.MIN_VALUE`: every reader does plain arithmetic on bounds).
+- Nothing opens `CalendarElementsWindow`, `ManualEntryEditWindow` or `ReminderEditWindow` any more (2026-10-11, 2026-11-25).
 - **A PERIOD'S PAINT IS DERIVED FROM ITS KIND, IN ONE PLACE** (`App.kt`'s `calendarRecords`). Both paints are
   now fill-less, and what the two bits still say is whether the period **asserts a layer**
   (`CalendarRecord.noScreen`, read off `PeriodKinds.isLayerKind` — its drawing is painted over it and the
   stretch is not covered past, so a derived Inactivity band may still be drawn under it) or only speaks about
   the timeline (`.inactivity` — it covers the past, so no band is derived under it). Read off the panel's two
   legacy flags instead, a period of any other kind carried neither and was drawn as a **task panel**. `CalendarRecord.restrictiveKind` / `PlacedRecord.restrictiveKind` carry the identity beside the
-  paint, and that is what the chooser's row hands the editor — a kind with no flag has nothing else to be
+  paint, and that is what a row of the menu hands on — a kind with no flag has nothing else to be
   recognised by. The same rule on the other side: the derived §17 wind-down bands are split off **by panel
   id** (`BEFORE_BED_PANEL_ID_PREFIX`), never by kind, or a `before bed` period the user drew would lose its
-  row and its bin along with the fill's own.
+  row along with the fill's own.
 
 ### The definitive front and what overrides a panel
 
 - **Derived inactivity periods run to the DEFINITIVE-SCHEDULE FRONT, not to the now-line**:
-  `[displayFloor, max(now, nearHorizonEnd)]` minus everything already drawn, except the periods that assert a
+  `[displayFloor, the front]` (`SchedulerDomain.derivedInactivityBands`) minus everything already drawn, except the periods that assert a
   layer and the screen breaks. The user's rule is that the timeline is fully accounted for — every stretch is
   a task panel or a restrictive period — and the ONE place that may fail is past the instant the scheduler
   has a definitive schedule for, where there is no answer yet to give. The future's empty stretches are the
@@ -1363,19 +1221,8 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   block asks every panel it fused, not its head, so a run straddling the front blurs whole — the guarantee is
   over `t < t₁`, and the front did not bound that run's length. The **paint** is blurred and the title is not:
   which task is planned is not what is uncertain, where it starts and ends is.
-- **A stretch carrying both layers OVERRIDES the on-screen task panels it covers**
-  (`clipPanelsForObservedNoScreen`), because it *is* a `no on-screen task` period — the same rule a hand-drawn
-  "No screen" panel follows, and the same set §9 refuses to bank a record over
-  (`observedNoScreenRegions`, asked once and read by both). Only the bank half shipped, so the calendar went on
-  drawing an on-screen task straight across a machine the OS reported asleep. Off-screen tasks are exempt (§9
-  lets them run there), a period is never cut (it is what the cut is made of), and a **failed** own scan is not
-  evidence — no regions, no cut. Display-side: the regions are the past,
-  the fill only places ahead of the now-line, and what the OS reports is not a user edit. What the cut vacates
-  is idle time and draws as a derived "Inactivity" band. **A panel the user PLACED is never cut by it**
-  (`SchedulerDomain.isUserPlaced`, user rule 2026-10-02): a hand placement is the user's word that the work
-  happened there, it keeps its length, and the derived band gives way instead — at rest exactly as the drag's
-  preview draws it (`inactivityBandsAfterMove`). Cutting it was the anomaly "a past panel dragged there is cut on
-  release": the preview drew the release the reducer makes, and this display clip then cut what was saved.
+- **THE WORK OF A TASK THAT NEEDS THE EYES IS NOT DRAWN WHERE THEY RESTED**: it is taken out of the record there (§ *What may
+  be banked as a record*), and the calendar draws what stands. An off-screen task is exempt.
 
 ### Screen breaks on the calendar
 
@@ -1541,18 +1388,17 @@ User spec 2026-09-26. `scheduler/domain/CalendarLockDomain.kt`; the task cell me
 (`SchedulerDomain.assertedNoScreenRanges`: a period that is or carries "No screen", companions included, or a
 computer-layer period overlapping a phone-layer one), over a night and its hour, and over every banked break.
 
-**Nor where no device of the account was unlocked** (user anomaly 2026-12-22: *"tasks needing screens are recorded from 5AM
-today even though the computer was locked"*): nothing is "exhausting the eyes" there, which such a task requires. The line
-itself never waits for a lock (time passing never re-plans), so it banks what it crossed, and the record is corrected once
-the devices' stretches are known: each derive (`refreshDerivedPausesNow`) dispatches `RemoveWorkWhereNoDeviceUnlocked` over
-the account's away stretches (`FrozenScreenBreaks.away`), which are also in `noScreenRangesFor`.
+**Nor where the modes left no "exhausting the eyes"** (`docs/scheduler/`; user anomaly 2026-12-22: *"tasks needing screens
+are recorded from 5AM today even though the computer was locked"*): by default, where no device of the account was
+unlocked. The line itself never waits for a lock (time passing never re-plans), so it banks what it crossed, less what it knows
+(`FrozenScreenBreaks.withoutEyesUpTo`), and the record is corrected once the devices' stretches are known: each derive
+(`refreshDerivedPausesNow`) dispatches `RemoveWorkTheModesRefused` — where the eyes rested, and, under mode "inactivity",
+all work.
 - **Not before this device's own lock log was read through** (`osUnlocksReadThrough`): until then a stretch at an unlocked
   screen looks like one away, and the removal syncs. A platform whose log cannot be read removes nothing.
 - It reaches as far back as a derive does (7 days), and re-plans only where something was removed. `RecordedWorkTest`,
   `OsUnlocksAreActivityTest`. (2026-12-12 to 12-22: a lock took nothing out of a record.)
 
 - **An off-screen task is exempt**: §9 lets it run in a no-screen period, so its record over one is true.
-- `StripNoScreenRecords` applies the same rule retroactively, once at engine start. Idempotent, and unlike the
-  tick it **syncs** — `Task.record` is authoritative and the merge UNIONS it, so a local-only deletion would be
+- Such a removal **syncs**: `Task.record` is authoritative and the merge UNIONS it, so a local-only deletion would be
   resurrected by a peer.
-

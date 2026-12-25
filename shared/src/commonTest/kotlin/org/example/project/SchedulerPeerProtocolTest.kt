@@ -1,5 +1,6 @@
 package org.example.project
 
+import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,10 +35,17 @@ class SchedulerPeerProtocolTest {
     /**
      * The leader plans by `SchedulerDomain.fillSchedule` with no engine; the follower adopts through the reducer,
      * which reads the engine seams — so they must be no engine's: one an earlier test in this JVM started leaves its
-     * own (a dead engine's mode left the follower without the leader's 20 s look-aways).
+     * own (a dead engine's mode left the follower without the leader's 20 s look-aways). Both read the same line, whose
+     * three breaks were just taken.
      */
     @BeforeTest
-    fun noEngine() = SchedulerReducer.releaseEngineSeams()
+    fun noEngine() {
+        SchedulerReducer.releaseEngineSeams()
+        SchedulerReducer.frozenScreenBreaks = { anchoredRecord(NOW) }
+    }
+
+    @AfterTest
+    fun releaseTheRecord() = SchedulerReducer.releaseEngineSeams()
 
     @Test
     fun every_message_survives_the_wire() {
@@ -90,7 +98,7 @@ class SchedulerPeerProtocolTest {
 
     private fun leaderPlan(state: SchedulerState, horizon: Long): Pair<List<TaskPanel>, ScheduleCycle?> {
         var cycle: ScheduleCycle? = null
-        val panels = SchedulerDomain.fillSchedule(state, NOW, horizonMillis = horizon, cycleSink = { cycle = it })
+        val panels = SchedulerDomain.fillSchedule(state, NOW, horizonMillis = horizon, cycleSink = { cycle = it }, frozenBreaks = anchoredRecord(NOW))
         return panels to cycle
     }
 

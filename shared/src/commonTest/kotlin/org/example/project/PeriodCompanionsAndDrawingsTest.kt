@@ -65,16 +65,21 @@ class PeriodCompanionsAndDrawingsTest {
         assertEquals(emptySet(), DEFAULT.impliedKinds(PeriodKinds.INACTIVITY), "inactivity carries no 'no screen'")
         assertEquals(emptySet(), DEFAULT.impliedKinds(PeriodKinds.NO_SCREEN), "'no screen' carries neither layer")
         assertEquals(emptySet(), DEFAULT.assertedLayers(PeriodKinds.NO_SCREEN))
-        // PRD §17 is kept: a night and the hour of wind-down into it still carry a no-screen period.
-        assertEquals(setOf(PeriodKinds.NO_SCREEN), DEFAULT.impliedKinds(PeriodKinds.SLEEP))
-        assertEquals(setOf(PeriodKinds.NO_SCREEN), DEFAULT.impliedKinds(PeriodKinds.BEFORE_BED))
+        // default_scheduler_rules_english.md, 2026-12-25: the night, the hour before it and the three breaks are "looking 20 feet
+        // away", which is no "exhausting the eyes".
+        for (kind in PeriodKinds.BREAK_KINDS + PeriodKinds.SLEEP + PeriodKinds.BEFORE_BED) {
+            assertEquals(setOf(PeriodKinds.LOOKING_AWAY, PeriodKinds.NO_SCREEN), DEFAULT.impliedKinds(kind), kind)
+        }
+        assertEquals(setOf(PeriodKinds.NO_SCREEN), DEFAULT.impliedKinds(PeriodKinds.LOOKING_AWAY))
+        assertEquals(emptySet(), DEFAULT.impliedKinds(PeriodKinds.NO_BREAK))
         assertEquals(emptySet(), DEFAULT.impliedKinds("deep work"))
     }
 
     @Test
     fun inactivity_sleep_no_screen_and_before_bed_wear_no_drawing_and_the_others_are_pairwise_distinct() {
-        // User rule 2026-10-02: the four are left to their label (and outline) until the account picks a pattern.
-        val bare = listOf(PeriodKinds.INACTIVITY, PeriodKinds.SLEEP, PeriodKinds.NO_SCREEN, PeriodKinds.BEFORE_BED)
+        // User rule 2026-10-02: the four are left to their label (and outline) until the account picks a pattern — and so are the
+        // two kinds of 2026-12-25.
+        val bare = listOf(PeriodKinds.INACTIVITY, PeriodKinds.SLEEP, PeriodKinds.NO_SCREEN, PeriodKinds.BEFORE_BED, PeriodKinds.LOOKING_AWAY, PeriodKinds.NO_BREAK)
         assertEquals(List(bare.size) { PeriodDrawing.None }, bare.map(DEFAULT::drawing))
         val drawings = (PeriodKinds.BUILT_IN - bare.toSet()).map(DEFAULT::drawing)
         assertTrue(PeriodDrawing.None !in drawings)
@@ -91,7 +96,8 @@ class PeriodCompanionsAndDrawingsTest {
                 PeriodKinds.NO_SCREEN to PeriodKindStyle(PeriodDrawing.HalfCirclesLeft),
             ),
         )
-        assertEquals(listOf(PeriodDrawing.Zigzags, PeriodDrawing.HalfCirclesLeft), drawn.boxDrawings(PeriodKinds.BEFORE_BED))
+        assertEquals(setOf(PeriodDrawing.Zigzags, PeriodDrawing.None, PeriodDrawing.HalfCirclesLeft), drawn.boxDrawings(PeriodKinds.BEFORE_BED).toSet())
+        assertEquals(PeriodDrawing.Zigzags, drawn.boxDrawings(PeriodKinds.BEFORE_BED).first(), "its own first")
         assertEquals(emptyList(), DEFAULT.boxDrawings(PeriodKinds.NO_COMPUTER_UNLOCKED))
         val layered = styled(PeriodKinds.NO_SCREEN to setOf(PeriodKinds.NO_PHONE_UNLOCKED))
         assertEquals(listOf(DEFAULT.drawing(PeriodKinds.NO_SCREEN)), layered.boxDrawings(PeriodKinds.NO_SCREEN))

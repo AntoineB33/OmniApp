@@ -153,15 +153,16 @@ class TimelineLevelsFuzzTest {
                                 else -> span()
                             }
                         val share = panel.taskId != null && random.nextInt(4) == 0
-                        // Put back exactly where and as it was, a block has not been positioned: nothing to ask.
-                        if (from == old.min() && to == old.max() + 1 && share == panel.tmShare) return@repeat
+                        // Put back exactly where it was, a block has not been positioned, and shares the width as it did.
+                        val still = from == old.min() && to == old.max() + 1
+                        if (still && share == panel.tmShare) return@repeat
                         log += "move ${whatOf(panel)} ${panel.id} [${old.min()},${old.max() + 1}) -> [$from,$to)" + if (share) " sharing" else ""
                         state =
                             SchedulerReducer.reduce(
                                 state,
                                 SchedulerIntent.UpdateTaskPanel(panel.id, panel.taskId, panel.title, t0 + from * SLOT, t0 + to * SLOT, pins, allowOverlap = share),
                             )
-                        nextStack = moved(stack, panel, (from until to).toSet(), share)
+                        nextStack = if (still && !share) stack else moved(stack, panel, (from until to).toSet(), share)
                     }
                     roll < 88 -> {
                         val panel = shown.random(random)

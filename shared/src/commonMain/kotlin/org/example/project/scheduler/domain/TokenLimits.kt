@@ -114,7 +114,7 @@ object TokenLimits {
             if (r.startEpochMillis < toMillis && r.endEpochMillis > fromMillis) raw += maxOf(r.startEpochMillis, fromMillis) to minOf(r.endEpochMillis, toMillis)
         }
         if (ids.isNotEmpty()) {
-            for (panel in PanelRepeats.expand(state.panels, fromMillis, toMillis, timeZone)) {
+            for (panel in PanelRepeats.expand(state, fromMillis, toMillis, timeZone)) {
                 val task = panel.taskId ?: continue
                 if (task !in ids || panel.isRestrictivePeriod) continue
                 if (panel.startEpochMillis < toMillis && panel.endEpochMillis > fromMillis) {

@@ -4,6 +4,7 @@ import org.example.project.scheduler.domain.BreakMachine
 import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.DynamicPeriods.MODE_AT_SCREEN
 import org.example.project.scheduler.domain.DynamicPeriods.MODE_AWAY
+import org.example.project.scheduler.domain.EyeBreaks
 import org.example.project.scheduler.domain.GeneratedScript
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.ScriptOfPlan
@@ -23,9 +24,9 @@ import kotlin.test.assertEquals
  * engine's interpreter ([ScriptShadow]), make the breaks the app's own code makes** on the same path of the devices.
  *
  * The app's answer is the break machine stepped along the path as the engine's runtime steps it; a rerun a script asks for
- * is answered by the app's generator at that instant ([ScriptOfPlan.scriptOf]). No break begins in mode "rest": one due in
- * it is at the return, where the script asks for a run (2026-12-23). A "user action" in a break starts it again right of it,
- * which the scripts say themselves (ADR 0018's stage F, 2026-12-22).
+ * is answered by the app's generator at that instant ([ScriptOfPlan.scriptOf]). No break is where the chip is locked (the modes
+ * on by default): one due there, or stopped by it, is at the return, where the script asks for a run. A "user action" in a break
+ * starts it again right of it, which the scripts say themselves (ADR 0018's stage F, 2026-12-22).
  */
 class ScriptShadowTest {
     private val SEC = 1_000L
@@ -43,7 +44,7 @@ class ScriptShadowTest {
     /** The app along a path of the devices' modes: the breaks it starts, the modes it reveals, the machine at each instant. */
     private class App(val taken: Map<String, List<Pair<Long, Long>>>, val modes: List<Pair<Long, Int>>, val machineAt: (Long) -> BreakMachine.State)
 
-    private fun app(firstMode: Int, switches: List<Pair<Long, Int>>, end: Long, chains: List<DynamicPeriods.Span>, at0: Long, actions: List<Long> = emptyList()): App {
+    private fun app(firstMode: Int, switches: List<Pair<Long, Int>>, end: Long, around: EyeBreaks.Around, at0: Long, actions: List<Long> = emptyList()): App {
         var s = anchoredMachine(at0, specs, firstMode)
         val events = ArrayList<BreakMachine.Event>()
         val modes = arrayListOf(at0 to s.baseMode)
@@ -54,29 +55,29 @@ class ScriptShadowTest {
         while (t < end) {
             val nextSwitch = switches.getOrNull(i)?.first ?: Long.MAX_VALUE
             val nextAction = actions.getOrNull(j) ?: Long.MAX_VALUE
-            val nextEvent = BreakMachine.nextEventMillis(s, chains, specs) ?: Long.MAX_VALUE
+            val nextEvent = BreakMachine.nextEventMillis(s, around, specs) ?: Long.MAX_VALUE
             val next = minOf(nextSwitch, maxOf(nextEvent, t + 1), minOf(nextAction, end))
-            s = BreakMachine.advance(s, next, chains, specs, events)
+            s = BreakMachine.advance(s, next, around, specs, events)
             if (next == nextAction) {
-                s = BreakMachine.act(s, next, chains, specs, events)
+                s = BreakMachine.act(s, next, around, specs, events)
                 j++
             }
             if (next == nextSwitch) {
-                s = BreakMachine.switchMode(s, switches[i].second)
+                s = BreakMachine.switchMode(s, switches[i].second, events)
                 i++
             }
             t = next
             states[t] = s
             if (s.baseMode != modes.last().second) modes += t to s.baseMode
         }
-        // (a break an action cut was on the line up to it)
+        // (a break an action or a lock cut was on the line up to it)
         val cuts = events.filterIsInstance<BreakMachine.Event.Cut>().associate { (it.label to it.startMillis) to it.atMillis }
         val taken = events.filterIsInstance<BreakMachine.Event.Started>()
             .groupBy { kindOfLabel.getValue(it.label) }
             .mapValues { (_, v) -> merged(v.map { it.startMillis to minOf(cuts[it.label to it.startMillis] ?: it.endMillis, end) }.filter { it.second > it.first }) }
         return App(taken, modes) { at ->
             val e = states.floorEntry(at)
-            BreakMachine.advance(e.value, at, chains, specs)
+            BreakMachine.advance(e.value, at, around, specs)
         }
     }
 
@@ -91,10 +92,10 @@ class ScriptShadowTest {
     }
 
     /** The app's generator at [at] in [mode]: the script of the breaks it plans around from the machine the line is in. */
-    private fun generator(app: App, chains: List<DynamicPeriods.Span>, origin: Long) = { at: Long, mode: Int ->
+    private fun generator(app: App, around: EyeBreaks.Around, origin: Long) = { at: Long, mode: Int ->
         val machine = app.machineAt(at)
         val horizon = at + 6 * 60 * MIN
-        val breaks = BreakMachine.predict(machine, horizon, chains, specs).map {
+        val breaks = BreakMachine.predict(machine, horizon, around, specs).map {
             TaskPanel("side/0/${it.startMillis}", null, it.label, it.startMillis, it.endMillis, screenBreak = true, periodKind = DynamicPeriods.breakKind(it.label))
         }
         val state = SchedulerState.empty().copy(screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS, panels = breaks)
@@ -106,11 +107,11 @@ class ScriptShadowTest {
     }
 
     private fun compare(
-        firstMode: Int, switches: List<Pair<Long, Int>>, end: Long, chains: List<DynamicPeriods.Span> = emptyList(), start: Long = this.start, origin: Long = this.origin,
+        firstMode: Int, switches: List<Pair<Long, Int>>, end: Long, around: EyeBreaks.Around = EyeBreaks.Around(), start: Long = this.start, origin: Long = this.origin,
         actions: List<Long> = emptyList(),
     ): String? {
-        val app = app(firstMode, switches, end, chains, start, actions)
-        val shadow = ScriptShadow.run(origin, start, end, app.modes, actions, generator(app, chains, origin))
+        val app = app(firstMode, switches, end, around, start, actions)
+        val shadow = ScriptShadow.run(origin, start, end, app.modes, actions, generator(app, around, origin))
         val diffs = ArrayList<String>()
         for (kind in kindOfLabel.values) {
             val want = app.taken[kind].orEmpty()
@@ -135,22 +136,27 @@ class ScriptShadowTest {
     fun a_break_due_in_a_lock_is_at_the_return() {
         val lock = listOf(start + 55 * MIN to MODE_AWAY, start + 65 * MIN to MODE_AT_SCREEN)
         assertEquals(null, compare(MODE_AT_SCREEN, lock, start + 90 * MIN))
-        assertEquals(start + 65 * MIN, app(MODE_AT_SCREEN, lock, start + 90 * MIN, emptyList(), start).taken.getValue(ScriptOfPlan.BREAK_5MIN).first().first / SEC * SEC)
-        // A break the lock finds the chip in goes on to its end.
-        assertEquals(null, compare(MODE_AT_SCREEN, listOf(start + 61 * MIN to MODE_AWAY, start + 70 * MIN to MODE_AT_SCREEN), start + 90 * MIN))
+        assertEquals(start + 65 * MIN, app(MODE_AT_SCREEN, lock, start + 90 * MIN, EyeBreaks.Around(), start).taken.getValue(ScriptOfPlan.BREAK_5MIN).first().first / SEC * SEC)
+        // A break the lock finds the chip in ends there, and is asked again whole.
+        val inside = listOf(start + 61 * MIN to MODE_AWAY, start + 70 * MIN to MODE_AT_SCREEN)
+        assertEquals(null, compare(MODE_AT_SCREEN, inside, start + 90 * MIN))
+        assertEquals(
+            listOf(60L to 61L, 70L to 75L),
+            app(MODE_AT_SCREEN, inside, start + 90 * MIN, EyeBreaks.Around(), start).taken.getValue(ScriptOfPlan.BREAK_5MIN).map { (a, b) -> (a - start) / MIN to (b - start) / MIN },
+        )
     }
 
     @Test
     fun an_action_in_a_break_starts_it_again_by_the_script_s_own_instruction() {
         // docs/scheduler/consequences.md: "that rule places it again at the first position it can take right of the action:
         // (now, now + 5min] for a 5min break. This happens at each action".
-        val first = app(MODE_AT_SCREEN, emptyList(), start + 70 * MIN, emptyList(), start).taken.getValue(ScriptOfPlan.BREAK_5MIN).first().first
+        val first = app(MODE_AT_SCREEN, emptyList(), start + 70 * MIN, EyeBreaks.Around(), start).taken.getValue(ScriptOfPlan.BREAK_5MIN).first().first
         val actions = listOf(first + 60 * SEC, first + 100 * SEC, first + 5 * MIN)
         assertEquals(null, compare(MODE_AT_SCREEN, emptyList(), start + 100 * MIN, actions = actions))
         // The script says it by itself: run with a generator that answers no rerun, the break still starts again.
-        val app = app(MODE_AT_SCREEN, emptyList(), start + 100 * MIN, emptyList(), start, actions)
+        val app = app(MODE_AT_SCREEN, emptyList(), start + 100 * MIN, EyeBreaks.Around(), start, actions)
         val alone = Script.of(
-            generator(app, emptyList(), origin)(start, MODE_AT_SCREEN).events
+            generator(app, EyeBreaks.Around(), origin)(start, MODE_AT_SCREEN).events
                 .map { Event(it.trigger, it.actions.filter { a -> a !is RerunAction }) }.filter { it.actions.isNotEmpty() },
         )
         val shadow = ScriptShadow.run(origin, start, first + 12 * MIN, app.modes, actions) { _, _ -> alone }
@@ -212,18 +218,18 @@ class ScriptShadowTest {
         val hours = (System.getenv("OMNIAPP_SHADOW_HOURS") ?: "30").toLong()
         val wall = System.currentTimeMillis()
         val first = SchedulerDomain.breakEnvironment(state, wall, wall + (hours + 24) * 3_600_000, tz)
-        val at = BreakMachine.chainsOf(first.periods).firstOrNull { it.startMillis <= wall && wall < it.endMillis }?.endMillis ?: wall
+        val at = BreakMachine.aroundOf(first.periods).sleeps.firstOrNull { it.startMillis <= wall && wall < it.endMillis }?.endMillis ?: wall
         val from = at - at.mod(1000L) + 1000
         val end = from + hours * 3_600_000
         val accountSpecs = SchedulerDomain.dynamicPeriodSpecs(state.screenBreaks.ifEmpty { SchedulerDomain.DEFAULT_SCREEN_BREAKS })
         require(accountSpecs == specs) { "the account's breaks are not the default ones: ${accountSpecs.map { it.label }}" }
-        val chains = BreakMachine.chainsOf(SchedulerDomain.breakEnvironment(state, from, end, tz).periods)
-        val switches = chains.filter { it.endMillis > from && it.startMillis < end }.flatMap { c ->
+        val around = BreakMachine.aroundOf(SchedulerDomain.breakEnvironment(state, from, end, tz).periods)
+        val switches = around.sleeps.filter { it.endMillis > from && it.startMillis < end }.flatMap { c ->
             listOf(maxOf(c.startMillis, from + 1000) to MODE_AWAY, minOf(c.endMillis, end - 1000) to MODE_AT_SCREEN)
         }.map { (it.first - it.first.mod(1000L)) to it.second }
-        println("nights (h after the start): " + chains.filter { it.endMillis > from && it.startMillis < end }
+        println("nights (h after the start): " + around.sleeps.filter { it.endMillis > from && it.startMillis < end }
             .joinToString { "%.1f..%.1f".format((it.startMillis - from) / 3.6e6, (it.endMillis - from) / 3.6e6) })
         val origin = ScriptOfPlan.originOf(from, tz)
-        assertEquals(null, compare(MODE_AT_SCREEN, switches, end, chains, from, origin))
+        assertEquals(null, compare(MODE_AT_SCREEN, switches, end, around, from, origin))
     }
 }

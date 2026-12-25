@@ -1656,6 +1656,11 @@ internal val ACTION_MENU_CONTROLS: Map<SearchDomain.AddedAction, MenuControl> =
         SearchDomain.AddedAction.MemoryLimitsControl to MenuControl.MemoryLimits,
         SearchDomain.AddedAction.ServerControl to MenuControl.Server,
         SearchDomain.AddedAction.PopupsFarFromBottomRightControl to MenuControl.PopupsFarFromBottomRight,
+        SearchDomain.AddedAction.ModeNoBreakControl to MenuControl.ModeNoBreak,
+        SearchDomain.AddedAction.ModeNotRestingWhenUnlockedControl to MenuControl.ModeNotRestingWhenUnlocked,
+        SearchDomain.AddedAction.ModeLookingWhenLockedControl to MenuControl.ModeLookingWhenLocked,
+        SearchDomain.AddedAction.ModeRestingWhenLockedControl to MenuControl.ModeRestingWhenLocked,
+        SearchDomain.AddedAction.ModeInactivityControl to MenuControl.ModeInactivity,
     )
 
 /**
@@ -1825,6 +1830,9 @@ private fun AddedActionBlocks(
         SearchDomain.AddedAction.SupabaseUsageControl, SearchDomain.AddedAction.MemoryLimitsControl,
         SearchDomain.AddedAction.ServerControl,
         SearchDomain.AddedAction.PopupsFarFromBottomRightControl,
+        SearchDomain.AddedAction.ModeNoBreakControl, SearchDomain.AddedAction.ModeNotRestingWhenUnlockedControl,
+        SearchDomain.AddedAction.ModeLookingWhenLockedControl, SearchDomain.AddedAction.ModeRestingWhenLockedControl,
+        SearchDomain.AddedAction.ModeInactivityControl,
         ->
             ACTION_MENU_CONTROLS[action]?.let { control ->
                 LocalMenuControlHost.current?.let { host -> MenuControlItem(control, null, host) }

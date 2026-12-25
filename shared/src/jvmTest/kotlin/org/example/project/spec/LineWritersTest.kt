@@ -35,7 +35,7 @@ class LineWritersTest {
             "AdoptScheduleRules" to SYNC,
             // The past corrected from what the devices collected (R126: "Info is collected by the app as best as it can").
             "MaterializePastSleep" to SYNC,
-            "RemoveWorkWhereNoDeviceUnlocked" to SYNC,
+            "RemoveWorkTheModesRefused" to SYNC,
             // The user's presses and what the user set.
             "RecordConductedBreak" to USER,
             "ForceTaskSwitch" to USER,

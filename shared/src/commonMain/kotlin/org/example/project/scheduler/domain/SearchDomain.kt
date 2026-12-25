@@ -6006,7 +6006,7 @@ object SearchDomain {
         /** User 2026-12-16: how many rows of each kind with no end are listed ([ENDLESS_KINDS]): the list grows it as it is scrolled. */
         endlessCount: Int = ElementIntervals.PAGE,
     ): List<Result> {
-        val calendar = if (filters.readsCalendar) CalendarBoxes(state, timeZone) else null
+        val calendar = if (filters.readsCalendar) CalendarBoxes(state, timeZone, filters) else null
         // Several bars, or a regular expression: every row of the kinds is read, and the bars decide ([barsMatch]). One
         // plain bar keeps the kinds' own search, which also ranks what it finds.
         val bars = listOf(query) + extraQueries
@@ -6528,7 +6528,7 @@ object SearchDomain {
      * The app's settings the Search window lists ([Kind.AppSetting]) — each one an element whose actions are its
      * controls. Named by [name] in a row's id, so a new one is one more entry here.
      */
-    enum class AppSettingEntry(val title: String) {
+    enum class AppSettingEntry(val title: String, val mode: LineMode? = null) {
         /** How loud the app's own sounds are: [SchedulerState.soundVolume], the "Global volume" action's slider. */
         Sound("Sound setting"),
         /**
@@ -6574,6 +6574,12 @@ object SearchDomain {
          * ([AddedAction.DefaultSubtreeTree]).
          */
         DefaultSubtree("Default sub-tree"),
+        // The user's modes (`docs/scheduler/default_scheduler_rules_english.md`), each a switch.
+        ModeNoBreak("Mode \"no break\"", LineMode.NoBreak),
+        ModeNotRestingWhenUnlocked("Mode \"not resting when unlocked\"", LineMode.NotRestingWhenUnlocked),
+        ModeLookingWhenLocked("Mode \"looking 20 feet away when locked\"", LineMode.LookingWhenLocked),
+        ModeRestingWhenLocked("Mode \"resting when locked\"", LineMode.RestingWhenLocked),
+        ModeInactivity("Mode \"inactivity\"", LineMode.Inactivity),
     }
 
     /**
@@ -6599,6 +6605,11 @@ object SearchDomain {
             AddedAction.MemoryLimitsControl to AppSettingEntry.MemoryLimits,
             AddedAction.ServerControl to AppSettingEntry.Server,
             AddedAction.PopupsFarFromBottomRightControl to AppSettingEntry.PopupsFarFromBottomRight,
+            AddedAction.ModeNoBreakControl to AppSettingEntry.ModeNoBreak,
+            AddedAction.ModeNotRestingWhenUnlockedControl to AppSettingEntry.ModeNotRestingWhenUnlocked,
+            AddedAction.ModeLookingWhenLockedControl to AppSettingEntry.ModeLookingWhenLocked,
+            AddedAction.ModeRestingWhenLockedControl to AppSettingEntry.ModeRestingWhenLocked,
+            AddedAction.ModeInactivityControl to AppSettingEntry.ModeInactivity,
             AddedAction.DefaultSubtreeApplied to AppSettingEntry.DefaultSubtree,
             AddedAction.DefaultSubtreeTree to AppSettingEntry.DefaultSubtree,
         )
@@ -6636,6 +6647,9 @@ object SearchDomain {
             AppSettingEntry.Sound -> "volume " + volumePercent(state.soundVolume) + " %"
             AppSettingEntry.Voice -> if (state.notificationVoiceEnabled) "on" else "off"
             AppSettingEntry.Notifications -> if (state.notificationsEnabled) "on" else "off"
+            AppSettingEntry.ModeNoBreak, AppSettingEntry.ModeNotRestingWhenUnlocked, AppSettingEntry.ModeLookingWhenLocked,
+            AppSettingEntry.ModeRestingWhenLocked, AppSettingEntry.ModeInactivity,
+            -> if (setting.mode?.let { LineModes.isOn(state.modeSwitches, it) } == true) "on" else "off"
         }
 
     /** A volume in `0..1` as a whole percentage. */
@@ -6658,10 +6672,19 @@ object SearchDomain {
     fun boxInWindow(box: TaskTimeRange, from: Long?, until: Long?): Boolean =
         (from == null || box.endEpochMillis > from) && (until == null || box.startEpochMillis <= until)
 
-    private class CalendarBoxes(private val state: SchedulerState, private val timeZone: TimeZone) {
-        private val byTask by lazy { SchedulerDomain.calendarBoxesByTask(state) }
+    private class CalendarBoxes(private val state: SchedulerState, private val timeZone: TimeZone, filters: Filters) {
+        // A block that repeats is where the windows asked for look, however far from the now line; without an end, as far as [REACH_MILLIS].
+        private val panels by lazy {
+            val windows = listOf(filters.taskBoxesFrom to filters.taskBoxesUntil, filters.periodBoxesFrom to filters.periodBoxesUntil).filter { (from, until) -> from != null || until != null }
+            if (windows.isEmpty()) state.panels
+            else windows.map { (from, until) -> (from ?: (until!! - REACH_MILLIS)) to (until ?: (from!! + REACH_MILLIS)) }.let { asked ->
+                // (the bound is an instant a box can begin at)
+                PanelRepeats.expand(state, asked.minOf { it.first }, asked.maxOf { it.second } + 1, timeZone)
+            }
+        }
+        private val byTask by lazy { SchedulerDomain.calendarBoxesByTask(state, panels) }
         private val byPeriodKind by lazy {
-            state.panels.filter { it.isRestrictivePeriod }
+            panels.filter { it.isRestrictivePeriod }
                 .groupBy({ it.restrictiveKind }) { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
         }
 
@@ -6684,6 +6707,10 @@ object SearchDomain {
             if (from == null && until == null) return true
             if (vouchedAt != null && (from == null || from <= vouchedAt) && (until == null || vouchedAt <= until)) return true
             return boxes.any { boxInWindow(it, from, until) }
+        }
+
+        private companion object {
+            const val REACH_MILLIS = 366L * 24L * 60L * 60L * 1000L
         }
     }
 
@@ -8205,6 +8232,12 @@ object SearchDomain {
         MemoryLimitsControl(Kind.AppSetting, "Memory limits"),
         ServerControl(Kind.AppSetting, "Server"),
         PopupsFarFromBottomRightControl(Kind.AppSetting, "Pop-ups far from the bottom right"),
+        /** The user's modes ([AppSettingEntry.mode]), each a switch. */
+        ModeNoBreakControl(Kind.AppSetting, "Mode \"no break\""),
+        ModeNotRestingWhenUnlockedControl(Kind.AppSetting, "Mode \"not resting when unlocked\""),
+        ModeLookingWhenLockedControl(Kind.AppSetting, "Mode \"looking 20 feet away when locked\""),
+        ModeRestingWhenLockedControl(Kind.AppSetting, "Mode \"resting when locked\""),
+        ModeInactivityControl(Kind.AppSetting, "Mode \"inactivity\""),
         /** User rule 2026-11-25: the default sub-tree's switch — applied to every new task or not. */
         DefaultSubtreeApplied(Kind.AppSetting, "Applied to new tasks"),
         /** User rule 2026-11-25: the default sub-tree's template, drawn as the task tree is (its window until that day). */
@@ -11354,7 +11387,7 @@ object SearchDomain {
         // through one — and the calendar draws it cut ([SchedulerDomain.atLine], the column's break holes); so must
         // this. Asked of the breaks the calendar DRAWS over the instant ([drawnPeriodKindsAt]).
         val breaksHere = drawnPeriodKindsAt(atMillis).orEmpty().filter { it in PeriodKinds.BREAK_KINDS }
-        fun underBreak(taskId: TaskId) = breaksHere.any { SchedulerDomain.periodRefuses(state.tasks, taskId, it) }
+        fun underBreak(taskId: TaskId) = breaksHere.any { SchedulerDomain.periodRefuses(state.tasks, taskId, it, state.periodKindConfig) }
         for (panel in SchedulerDomain.statedPanels(state)) {
             if (panel.chore) {
                 if (near(panel.startEpochMillis)) {
@@ -11403,8 +11436,8 @@ object SearchDomain {
     /**
      * **The kinds of the periods the calendar DRAWS at an instant**, or null where it shows nothing of it — injected by
      * `App`, which derives them. The stored panels cannot say it alone: a Sleep window the schedule lays is stored
-     * over its whole night, and the rules cut it where the line crossed it at a screen (`scheduler.md` § *A mode-1 line
-     * retracts*) from what the devices observed, which is not in the state. None where nothing draws a calendar (a
+     * over its whole night, and is cut where somebody was at a screen in it
+     * from what the devices observed, which is not in the state. None where nothing draws a calendar (a
      * test, a headless engine): the stored panels are then the answer.
      */
     var drawnPeriodKindsAt: (Long) -> Set<String>? = { null }
@@ -11858,7 +11891,7 @@ object SearchDomain {
     /** Every [CalendarBlock] of the account, in the timeline's order. */
     fun calendarBlocks(state: SchedulerState, timeZone: TimeZone = TimeZone.currentSystemDefault()): List<CalendarBlock> {
         val out = ArrayList<CalendarBlock>()
-        // As they stand on the calendar: a period a mode-1 line has crossed is listed over what is left of it.
+        // As they stand on the calendar: a period an older build's line has crossed is listed over what is left of it.
         for (panel in SchedulerDomain.statedPanels(state)) {
             if (panel.chore) {
                 val reminderId = SchedulerDomain.reminderIdOfChorePanel(panel.id) ?: continue
@@ -11978,15 +12011,19 @@ object SearchDomain {
         val kinds = PeriodKinds.BREAK_KINDS.filter { periodKey(it) in owners }.toSet()
         if (kinds.isEmpty() || untilMillis <= fromMillis) return emptyList()
         val spans = ArrayList<Triple<String, Long, Long>>()
-        SchedulerDomain.takenScreenBreakPanels(state.screenBreaks, fromMillis, minOf(untilMillis, nowMillis) - 1, frozen, panels = state.panels)
+        SchedulerDomain.takenScreenBreakPanels(
+            state.screenBreaks, fromMillis, minOf(untilMillis, nowMillis) - 1, frozen, panels = PanelRepeats.expand(state, fromMillis, untilMillis, timeZone),
+        )
             .filter { it.periodKind in kinds }.forEach { spans += Triple(it.periodKind, it.startEpochMillis, it.endEpochMillis) }
         if (untilMillis > nowMillis) {
+            // (whoever reads the list is at a device)
+            val mode = SchedulerDomain.tpMode(state, anyDeviceUnlocked = true, nowMillis = nowMillis)
             val env =
                 SchedulerDomain.breakEnvironment(
-                    state, nowMillis, untilMillis, timeZone, frozen = frozen,
+                    state, nowMillis, untilMillis, timeZone, mode = mode, frozen = frozen,
                     planned = state.script.windows?.let { SchedulerDomain.plannedWith(state, it.panels, nowMillis) },
                 )
-            SchedulerDomain.screenBreakPanels(state.screenBreaks, nowMillis, untilMillis, env.periods, DynamicPeriods.MODE_AT_SCREEN, env.frozen)
+            SchedulerDomain.screenBreakPanels(state.screenBreaks, nowMillis, untilMillis, env.periods, mode, env.frozen)
                 .filter { it.periodKind in kinds && it.startEpochMillis >= nowMillis }
                 .forEach { spans += Triple(it.periodKind, it.startEpochMillis, it.endEpochMillis) }
         }
@@ -12077,9 +12114,10 @@ object SearchDomain {
      * Anomaly 2026-10-11 (*"In the Sleep period actions … I see only one block. Since it is a pattern that repeats
      * infinitely, they must not all showing in the drop-down list, but more must show as the user scrolls down"*):
      * **the occurrences a pattern lays over `[fromMillis, untilMillis)`** for the elements [owners] name — the nights
-     * of the Sleep schedule and its periods before bed ([CalendarBlock.derivedKind]), and the later occurrences of a
-     * panel the user made repeat ([PanelRepeats]). A pattern has no end, so the caller asks for a stretch and for more
-     * as its list is scrolled. An occurrence taken out of its pattern (dragged, edited, removed) is not one of these.
+     * of the Sleep schedule and its periods before bed ([CalendarBlock.derivedKind]), and the occurrences of a panel the user
+     * made repeat ([PanelRepeats]) as they stand on the calendar — less what newer blocks take of them, and but the first where
+     * it stands whole: that one is the panel ([calendarBlocks]). A pattern has no end, so the caller asks for a stretch and for
+     * more as its list is scrolled. An occurrence taken out of its pattern (dragged, edited, removed) is not one of these.
      */
     fun patternBlocks(state: SchedulerState, owners: Set<String>, fromMillis: Long, untilMillis: Long, timeZone: TimeZone): List<CalendarBlock> {
         val out = ArrayList<CalendarBlock>()
@@ -12100,14 +12138,12 @@ object SearchDomain {
                 out += CalendarBlock(it.id, periodKey(PeriodKinds.BEFORE_BED), PeriodKinds.periodTitle(PeriodKinds.BEFORE_BED), it.startEpochMillis, it.endEpochMillis, PeriodKinds.BEFORE_BED)
             }
         }
-        for (panel in state.panels) {
-            if (panel.repeat == null || panel.chore || SchedulerDomain.panelOutline(panel) != SchedulerDomain.PanelOutline.User) continue
+        for (panel in PanelRepeats.expand(state, fromMillis, untilMillis, timeZone)) {
+            if (!PanelRepeats.isOccurrence(panel) || !SchedulerDomain.isPinnedByUser(panel)) continue
             val owner = if (panel.isRestrictivePeriod) periodKey(panel.restrictiveKind) else panel.taskId?.let(::taskKey) ?: continue
             if (owner !in owners) continue
             val name = if (panel.isRestrictivePeriod) PeriodKinds.periodTitle(panel.restrictiveKind) else state.tasks[panel.taskId]?.title?.ifBlank { null } ?: panel.title
-            PanelRepeats.occurrences(panel, fromMillis, untilMillis, timeZone).forEach {
-                out += CalendarBlock(it.id, owner, name, it.startEpochMillis, it.endEpochMillis)
-            }
+            out += CalendarBlock(panel.id, owner, name, panel.startEpochMillis, panel.endEpochMillis)
         }
         return out
     }
@@ -12158,12 +12194,17 @@ object SearchDomain {
 
     /**
      * The id [block] is listed under once [blockEditIntent] is applied: its own — except an occurrence of a pattern and
-     * what the generated script placed, which become the panel the state mints next (the reducers allocate it first).
-     * What lets the list keep showing the block the user is in the middle of editing.
+     * what the generated script placed, which become the panel the state mints next (the reducers allocate it first; the
+     * pieces newer blocks cut an occurrence into, one after the other). What lets the list keep showing the block the user is
+     * in the middle of editing.
      */
-    fun blockIdAfterEdit(state: SchedulerState, block: CalendarBlock): String =
-        if (blockIsOfPattern(block) || state.panels.any { it.id == block.id && SchedulerDomain.isOfTheScript(it) }) "panel/" + state.nextPanelCounter
-        else block.id
+    fun blockIdAfterEdit(state: SchedulerState, block: CalendarBlock, timeZone: TimeZone = TimeZone.currentSystemDefault()): String {
+        if (!blockIsOfPattern(block) && state.panels.none { it.id == block.id && SchedulerDomain.isOfTheScript(it) }) return block.id
+        val base = PanelRepeats.baseOf(state, block.id)
+        val occurrence = base?.let { PanelRepeats.occurrence(it, PanelRepeats.indexOf(block.id) ?: return@let null, timeZone) }
+        val piece = occurrence?.let { PanelRepeats.piecesOf(state, it, timeZone) }?.indexOfFirst { it.id == block.id } ?: 0
+        return "panel/" + (state.nextPanelCounter + maxOf(piece, 0))
+    }
 
     /** The alarm's or timer's id where [block] is a ring; null for a panel, a tag or a period. */
     fun blockRingId(block: CalendarBlock): String? =
@@ -12213,10 +12254,7 @@ object SearchDomain {
             return SchedulerIntent.PlaceDerivedPeriod(block.derivedKind, block.startMillis, block.endMillis, startMillis, endMillis)
         }
         // An occurrence of a repeating panel is written through its own id: it leaves the pattern as an exception.
-        val panel =
-            state.panels.firstOrNull { it.id == block.id }
-                ?: PanelRepeats.baseIdOf(block.id)?.let { baseId -> state.panels.firstOrNull { it.id == baseId }?.copy(id = block.id) }
-                ?: return null
+        val panel = PanelRepeats.panelOf(state, block.id, timeZone) ?: return null
         if (panel.chore) {
             if (startMillis == panel.startEpochMillis) return null
             return SchedulerIntent.AddCalendarElements(
@@ -12244,12 +12282,13 @@ object SearchDomain {
 
     /**
      * User rule 2026-11-25: **the panel [block] is** — the one the state holds, or the occurrence of a repeating one under
-     * its own id (written through it, it leaves its pattern) — and null for a ring, a night of a rule or a gone block.
+     * its own id (written through it, it leaves its pattern), with how its pattern repeats — and null for a ring, a night of a
+     * rule or a gone block.
      */
-    fun blockPanel(state: SchedulerState, block: CalendarBlock): TaskPanel? {
+    fun blockPanel(state: SchedulerState, block: CalendarBlock, timeZone: TimeZone = TimeZone.currentSystemDefault()): TaskPanel? {
         if (block.derivedKind != null || blockRingId(block) != null) return null
-        return state.panels.firstOrNull { it.id == block.id }
-            ?: PanelRepeats.baseIdOf(block.id)?.let { baseId -> state.panels.firstOrNull { it.id == baseId }?.copy(id = block.id) }
+        val panel = PanelRepeats.panelOf(state, block.id, timeZone) ?: return null
+        return if (PanelRepeats.isOccurrence(panel)) panel.copy(repeat = PanelRepeats.baseOf(state, block.id)?.repeat) else panel
     }
 
     /**

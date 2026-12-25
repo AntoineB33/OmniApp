@@ -12,23 +12,19 @@ import org.example.project.scheduler.model.TaskId
  * as long as the period lasts — so "on screen" is not a flag: it is exactly **a resilience of 0 to the kind
  * [NO_SCREEN]**, read through [resilienceFor] like every other kind.
  *
- * Six kinds are built in — three because the README names them (its one grey kind being two here), one
- * because the app's own §17 sleep schedule lays it, and two because PRD §8's two calendar LAYERS are sentences the user must be able to say
- * as well as read off a lock history:
+ * Built in are the elements of `docs/scheduler/default_scheduler_rules_english.md` and PRD §8's two calendar LAYERS, sentences the
+ * user must be able to say as well as read off a lock history:
  * - [INACTIVITY] / [SLEEP] — the README's *"no task allowed"*, split in two because the calendar always
- *   drew and named them apart: the kind of the three dynamic restrictive periods (§ *3 Dynamic Restrictive
- *   Period*) and of every grey stretch, and the kind of a §17 sleep window. Their default resilience is `0` —
- *   by their own names they accept nobody — and they are the two kinds a task may not be given a value for at
- *   all ([isResilienceEditable]).
- * - [NO_SCREEN] — *"no on-screen task"*, the kind the two `t_p` modes and all three recurrence bars are
- *   written in terms of.
+ *   drew and named them apart: the kind of every grey stretch, and the kind of a §17 sleep window. Their default
+ *   resilience is `0`; [INACTIVITY] is the one kind a task may not be given a value for at all ([isResilienceEditable]).
+ * - [NO_SCREEN] — no "exhausting the eyes": *"no on-screen task"*.
+ * - [LOOKING_AWAY] and [NO_BREAK] — *"looking 20 feet away"* and *"no break"*.
  * - [BEFORE_BED] — PRD §17's wind-down: **the hour before bed is covered by the period "before bed"**. It
  *   used to be a hard-coded extension of the sleep obstacle, which is a second mechanism for "where may this
  *   task run" and therefore the mistake this model exists to prevent. As a KIND it is one period like any
- *   other: its default `0` is what keeps the hour empty, and a task the user gives a non-zero resilience to
- *   it works through the wind-down without any rule of its own. By default it is **accompanied by a "no
- *   screen" period** over the same span ([defaultStyle], [PeriodKindConfig.kindsOf]) — a companion, never a
- *   second panel.
+ *   other. It turns nobody away by itself: it is "looking 20 feet away", so whoever needs no screen may be in it
+ *   ([DEFAULT_COMBINATIONS]).
+ * - [BREAK_20S], [BREAK_5MIN], [BREAK_15MIN] ([BREAK_KINDS]) — the three screen breaks, the same way.
  * - [NO_COMPUTER_UNLOCKED] / [NO_PHONE_UNLOCKED] — PRD §8's two layers, ASSERTED. Each hatches its own
  *   layer and restricts nothing by itself; where the two overlap the stretch is a no-screen period, which is
  *   the layers' own definition ([SchedulerDomain.assertedNoScreenRanges]).
@@ -41,7 +37,7 @@ import org.example.project.scheduler.model.TaskId
  * makes defining a kind free however many tasks the account holds and what makes a task created *later*
  * carry the same answer as the ones that were there.
  *
- * [NO_SCREEN] is the one kind whose default is `1`, and it has to be: "on screen" is a `0` against it
+ * [NO_SCREEN]'s default is `1`, and it has to be: "on screen" is a `0` against it
  * ([org.example.project.scheduler.model.Task.DEFAULT_RESILIENCE]), so an off-screen task is exactly one that
  * never overrode it. The two one-sided layer kinds share that default for a different reason — they are not
  * restrictions at all until they overlap each other.
@@ -84,6 +80,28 @@ object PeriodKinds {
     const val NO_SCREEN: String = "no screen"
 
     /**
+     * **"looking 20 feet away"** (`docs/scheduler/default_scheduler_rules_english.md`): each of the three breaks, "sleep" and the hour
+     * before bed are, and it is no "exhausting the eyes" ([DEFAULT_COMBINATIONS]). A 20s break is not asked for less than 20
+     * minutes after 20 seconds of it.
+     */
+    const val LOOKING_AWAY: String = "looking 20 feet away"
+
+    /** **"no break"** (same file): *""no break" → "exhausting the eyes""*, so none of the breaks, which are each without it. */
+    const val NO_BREAK: String = "no break"
+
+    /**
+     * **Where nothing puts "exhausting the eyes"**, whoever runs there: the marker `SchedulerDomain.breakEnvironment` lays for the break
+     * machine alone ([BreakMachine.aroundOf]). Nothing else reads it, and nothing draws it.
+     */
+    const val EYES_REST: String = "eyes rest"
+
+    /**
+     * **Where somebody who does not need the eyes could be**, were no screen break there: laid by `SchedulerDomain.breakEnvironment`
+     * for a plan in the making, read by the break machine alone ([EyeBreaks.Around.restable]).
+     */
+    const val EYES_MAY_REST: String = "eyes may rest"
+
+    /**
      * **Where a screen break of [label] cannot be chosen** (R42, R78): the kind of the marker periods
      * `SchedulerDomain.breakEnvironment` lays over a block the user placed of a task that refuses the break. Read by the
      * break machine alone ([SchedulerDomain.dynamicPeriodSpecs] -> [DynamicPeriods.Spec.refused]); it covers nothing, no
@@ -116,6 +134,24 @@ object PeriodKinds {
     const val BREAK_REMOVED_PREFIX: String = "break removed: "
 
     /**
+     * **Where a task that does not need the eyes would be in a screen break of [label]** ([InTheBreaks]): laid by
+     * `SchedulerDomain.breakEnvironment` for a plan in the making, read by the break machine alone ([DynamicPeriods.Spec.filled]).
+     */
+    fun breakFilledKind(label: String): String = "$BREAK_FILLED_PREFIX$label"
+
+    /** The prefix of every [breakFilledKind]. */
+    const val BREAK_FILLED_PREFIX: String = "break filled: "
+
+    /**
+     * **Where a task that does not need the eyes is planned, and will pause for a screen break of [label]**: laid by
+     * `SchedulerDomain.breakEnvironment`, read by the break machine alone ([DynamicPeriods.Spec.pausing]).
+     */
+    fun breakPausedKind(label: String): String = "$BREAK_PAUSED_PREFIX$label"
+
+    /** The prefix of every [breakPausedKind]. */
+    const val BREAK_PAUSED_PREFIX: String = "break paused: "
+
+    /**
      * `docs/scheduler/calendar_requirements.md`: *"If the user wants to remove B at [20, 70], under the hood it actually
      * doesn't remove B but places a period x outlined in blue with 'x -> no B'. The generated script can't remove x."*
      * The kind of that period for the task B: every task may run in it ([defaultResilience] `1`) except B, whose
@@ -141,6 +177,12 @@ object PeriodKinds {
     /** The period kind a [noPeriodKind] period refuses, or null when [kind] is not one. */
     fun refusedPeriodOf(kind: String): String? = if (kind.startsWith(NO_PERIOD_PREFIX)) kind.removePrefix(NO_PERIOD_PREFIX) else null
 
+    /**
+     * The periods one of [kind] keeps out by itself: a "no B" keeps B ([refusedPeriodOf]); a "no break" the three of them, and "no screen",
+     * *""no break" → "exhausting the eyes""* (`docs/scheduler/default_scheduler_rules_english.md`).
+     */
+    fun periodsKeptOutBy(kind: String): Set<String> = if (kind == NO_BREAK) BREAK_KINDS.toSet() + NO_SCREEN else setOfNotNull(refusedPeriodOf(kind))
+
     const val NO_PERIOD_PREFIX: String = "no period: "
 
     /**
@@ -163,8 +205,8 @@ object PeriodKinds {
      * PRD §17's wind-down: the kind the hour before each §17 bedtime is covered by
      * ([org.example.project.scheduler.domain.SchedulerDomain.beforeBedPanels]). Built in because the sleep
      * schedule lays periods of it by itself — the user can no more delete it than they can delete "no task
-     * allowed" — but an ordinary editable kind in every other respect ([isResilienceEditable]), so "I may
-     * still do this in the hour before bed" is a resilience above `0` and nothing else.
+     * allowed" — but an ordinary editable kind in every other respect ([isResilienceEditable]): "not this in the hour
+     * before bed" is a resilience of `0` to it.
      */
     const val BEFORE_BED: String = "before bed"
 
@@ -209,35 +251,24 @@ object PeriodKinds {
     const val NOT_ON_A_PHONE: String = "not on a phone"
 
     /**
-     * **the kind of the 5-minute screen break** — *"The 5min break is
-     * accompanied by two periods: the first minute that allow no tasks and the 4 next minutes"*. The break is a
-     * period of this kind end to end, accompanied by "no screen", and its first minute also by [INACTIVITY]
-     * (`SchedulerDomain.screenBreakPeriods`): nobody runs in that minute whatever their resilience, while in the four
-     * after it a task runs exactly when it has been given a resilience above `0` to this kind. Like every kind, it
-     * starts at `0` for every task — so an account nobody has touched keeps the whole break empty.
+     * **the kind of the 5-minute screen break**, "looking 20 feet away" like the two others
+     * (`docs/scheduler/default_scheduler_rules_english.md`, 2026-12-25). So nothing that needs the eyes is in it, and *"Minimize
+     * "inactivity""* puts there a task that does not, unless it was given a resilience of `0` to this kind. (Until then a break
+     * allowed no task that had not been given more, and its first minute none at all.)
      */
     const val BREAK_5MIN: String = "5min screen break"
 
-    /**
-     * **the kind of the 15-minute screen break**, accompanied by "no
-     * screen". The requirements say nothing more of it, so it is an ordinary editable kind: `0` for every task until
-     * one is given more.
-     */
+    /** **the kind of the 15-minute screen break**: as [BREAK_5MIN]. */
     const val BREAK_15MIN: String = "15min screen break"
 
     /**
-     * **the kind of the 20-second screen break** (user rule
-     * 2026-10-03: *"a 20s screen break is a restrictive period like any other"* — until then it was an [INACTIVITY]
-     * period with no kind of its own, so nothing could name it: the Search window listed "inactivity" for it). A kind
-     * like the two others, listed with them — and, as the requirements say, one that
-     * *"allows no task"*: its resilience is `0` for everybody and is not editable ([isResilienceEditable],
-     * [resilienceFor]), which is exactly what being an [INACTIVITY] period gave it.
-     * Like [INACTIVITY] it carries "no screen" by NO rule: what it is accompanied by is said where it is drawn (the bubble, the layers, the Search listing).
+     * **the kind of the 20-second screen break**: as [BREAK_5MIN] (user rule 2026-10-03: *"a 20s screen break is a restrictive
+     * period like any other"*).
      */
     const val BREAK_20S: String = "20s screen break"
 
     /**
-     * The two kinds of the screen breaks a task may be resilient to ([BREAK_5MIN], [BREAK_15MIN]). Offered by every
+     * The kinds of the three screen breaks. Offered by every
      * list of kinds a task can be resilient to (`SchedulerState.allPeriodKinds`), but not [BUILT_IN]: a break is laid by
      * the rules, drawn as the break it is, and has no drawing of its own to keep apart from the others.
      */
@@ -253,7 +284,7 @@ object PeriodKinds {
     val BUILT_IN: List<String> =
         listOf(
             INACTIVITY, SLEEP, NO_SCREEN, BEFORE_BED, NO_COMPUTER_UNLOCKED, NO_PHONE_UNLOCKED,
-            NOT_ON_A_COMPUTER, NOT_ON_A_PHONE,
+            NOT_ON_A_COMPUTER, NOT_ON_A_PHONE, LOOKING_AWAY, NO_BREAK,
         )
 
     /** The kinds' default "always present with it" sets until 2026-10-01 — the rest had none. */
@@ -266,6 +297,21 @@ object PeriodKinds {
         )
 
     /**
+     * What each kind brings by default (`docs/scheduler/default_scheduler_rules_english.md`, 2026-12-25): *""20s break" → "looking 20
+     * feet away"", … ""looking 20 feet away" → no "exhausting the eyes""*. Until then each brought [NO_SCREEN] itself, and the 20s
+     * break nothing ([LEGACY_DEFAULT_COMPANIONS], healed on decode).
+     */
+    val DEFAULT_COMPANIONS: Map<String, Set<String>> =
+        linkedMapOf(
+            SLEEP to setOf(LOOKING_AWAY),
+            BEFORE_BED to setOf(LOOKING_AWAY),
+            BREAK_20S to setOf(LOOKING_AWAY),
+            BREAK_5MIN to setOf(LOOKING_AWAY),
+            BREAK_15MIN to setOf(LOOKING_AWAY),
+            LOOKING_AWAY to setOf(NO_SCREEN),
+        )
+
+    /**
      * **The combination rules an account starts with** (user
      * rule 2026-09-30: *"when 'not on a computer' and 'no phone unlocked' are present, it is always accompanied
      * by 'no screen' (except if the user changes the period configurations)"*): **each computer layer with each phone
@@ -275,22 +321,41 @@ object PeriodKinds {
      * four cases are ONE rule, as the user wrote it: *"'no screen' is present when ('no computer unlocked' or 'not on
      * a computer') and ('no phone unlocked' or 'not on a phone')"* ([LAYERS_RULE]).
      *
-     * Then its reverse for the periods the user draws ([NO_SCREEN_LAYERS_RULE]). After them, the rules that were the
-     * kinds' default "always present with it" sets until 2026-10-01
-     * ([LEGACY_DEFAULT_COMPANIONS], each as [companionRule]):
-     * - [SLEEP] and [BEFORE_BED] bring a [NO_SCREEN] period (PRD §17: a night and the hour of wind-down leading
-     *   into it are the plainest stretches there are of nobody being at a screen), and so do the two break kinds
-     *   (*"always accompanied by the 'no screen' period"*);
+     * Then its reverse for the periods the user draws ([NO_SCREEN_LAYERS_RULE]). After them, what each kind brings
+     * ([DEFAULT_COMPANIONS], each as [companionRule]):
+     * - [SLEEP], [BEFORE_BED] and the three breaks bring [LOOKING_AWAY], which brings [NO_SCREEN];
      * - [INACTIVITY] brings **no** "no screen" period — it says the timeline is empty, not that nobody is at a
-     *   screen, and a grey stretch the user drew must not be retracted by a mode-1 line;
+     *   screen, and a grey stretch the user drew does not give way to somebody at one;
      * - [NO_SCREEN] CARRIES **neither** layer: since 2026-09-19 it is a period that refuses the tasks with a
      *   resilience of 0 to it, and nothing about computers or phones — only one the user draws brings them, by
      *   [NO_SCREEN_LAYERS_RULE].
      */
     val DEFAULT_COMBINATIONS: List<PeriodCombination> by lazy {
-        listOf(LAYERS_RULE, NO_SCREEN_LAYERS_RULE) +
-            LEGACY_DEFAULT_COMPANIONS.map { (kind, companions) -> companionRule(kind, companions) }
+        listOf(LAYERS_RULE, NO_SCREEN_LAYERS_RULE) + DEFAULT_COMPANIONS.map { (kind, companions) -> companionRule(kind, companions) }
     }
+
+    /**
+     * [rules], written before 2026-12-25, as they read since: each rule that was the default of its kind is the one of now, and those
+     * that are new are there. One the user changed or took out stays as they left it.
+     */
+    fun healedCombinations(rules: List<PeriodCombination>): List<PeriodCombination> {
+        // (at the places the defaults have them, so that an account that changed nothing holds the defaults)
+        val out = rules.map(::healedCombination).toMutableList()
+        for (kind in DEFAULT_COMPANIONS.keys - LEGACY_DEFAULT_COMPANIONS.keys) {
+            val rule = companionRule(kind, DEFAULT_COMPANIONS.getValue(kind))
+            if (out.any { it.id == rule.id }) continue
+            val before = DEFAULT_COMBINATIONS.takeWhile { it.id != rule.id }.map { it.id }
+            val at = out.indexOfLast { it.id in before }
+            out.add(if (at < 0) out.size else at + 1, rule)
+        }
+        return out
+    }
+
+    private val legacyDefaultRules: Set<PeriodCombination> by lazy { LEGACY_DEFAULT_COMPANIONS.mapTo(HashSet()) { (kind, companions) -> companionRule(kind, companions) } }
+
+    /** [rule], the default of its kind since 2026-12-25 where it was the default until then ([healedCombinations]). */
+    fun healedCombination(rule: PeriodCombination): PeriodCombination =
+        if (rule in legacyDefaultRules) DEFAULT_COMBINATIONS.first { it.id == rule.id } else rule
 
     /** `(no computer unlocked or not on a computer) and (no phone unlocked or not on a phone)`, the two layers' formula. */
     private val BOTH_LAYERS: List<PeriodFormulaToken> by lazy {
@@ -429,21 +494,23 @@ object PeriodKinds {
     private const val LEGACY_NO_SCREEN: String = "no on-screen task"
 
     /**
-     * The resilience a task that was never told about [kind] has to it: **`0` for every kind but
-     * [NO_SCREEN]**.
+     * The resilience a task that was never told about [kind] has to it: `0` for the kinds that accept nobody by their own names
+     * ([INACTIVITY], [SLEEP]) and for one the user defined, until its edit window says otherwise ("adding a period adds it to
+     * every task with the default value 0").
      *
-     * That is what a restrictive period *is* — [INACTIVITY] and [SLEEP] accept nobody by their own names, and a kind the user
-     * has just defined accepts nobody either until its edit window says otherwise, which is what "adding a
-     * period adds it to every task with the default value 0" means. The exceptions are the kinds that say
-     * something about a SCREEN rather than about the timeline being empty ([isLayerKind]): [NO_SCREEN],
+     * `1` for those that say something about a SCREEN rather than about the timeline being empty: [NO_SCREEN],
      * because an on-screen task is exactly a `0` against it
      * ([org.example.project.scheduler.model.Task.DEFAULT_RESILIENCE]) and its default has to be the *other*
-     * answer or an off-screen task would be the one that has to say so; and the two one-sided layer kinds,
+     * answer or an off-screen task would be the one that has to say so; the one-sided layer kinds,
      * because one locked screen is not "no screen" — what restricts there is their OVERLAP, which is a
-     * [NO_SCREEN] stretch and is answered as one ([SchedulerDomain.assertedNoScreenRanges]).
+     * [NO_SCREEN] stretch and is answered as one ([SchedulerDomain.assertedNoScreenRanges]); and [LOOKING_AWAY], [BEFORE_BED] and
+     * the breaks, which restrict by the [NO_SCREEN] they bring. [NO_BREAK] refuses breaks, not tasks.
      */
     fun defaultResilience(kind: String): Double =
-        if (isLayerKind(kind) || refusedTaskOf(kind) != null || namesTasks(kind)) 1.0 else 0.0
+        if (isLayerKind(kind) || kind in LOOKS_AWAY || kind == NO_BREAK || refusedTaskOf(kind) != null || namesTasks(kind) || isBreakMark(kind)) 1.0 else 0.0
+
+    /** The kinds that turn away only who needs the eyes. */
+    private val LOOKS_AWAY = setOf(LOOKING_AWAY, BEFORE_BED, BREAK_20S, BREAK_5MIN, BREAK_15MIN)
 
     /**
      * **The style a kind has until the account says otherwise** — its drawing ([PeriodKindStyle]). The account's
@@ -469,7 +536,7 @@ object PeriodKinds {
             // User rule 2026-10-15: "By default, the 'hour before bed' period sends a notification 20min before and
             // 1min before."
             BEFORE_BED -> PeriodKindStyle(PeriodDrawing.None, notices = listOf(20 * 60_000L, 60_000L))
-            INACTIVITY, SLEEP, NO_SCREEN -> PeriodKindStyle(PeriodDrawing.None)
+            INACTIVITY, SLEEP, NO_SCREEN, LOOKING_AWAY, NO_BREAK -> PeriodKindStyle(PeriodDrawing.None)
             NO_COMPUTER_UNLOCKED -> PeriodKindStyle(PeriodDrawing.RisingObliques)
             NO_PHONE_UNLOCKED -> PeriodKindStyle(PeriodDrawing.FallingObliques)
             // The real layer's slope, DOTTED: the look an "I'm away" stretch has always had on the calendar (the
@@ -488,8 +555,7 @@ object PeriodKinds {
      * layer kinds — as opposed to one that merely carries such a period as a companion.
      *
      * The difference matters wherever the question is what the period IS rather than what comes with it: its
-     * default resilience ([defaultResilience] — `before bed` still turns everybody away, the no-screen period it
-     * carries being the part that is about screens), the calendar paint of a drawn period (it does not cover the
+     * default resilience ([defaultResilience]), the calendar paint of a drawn period (it does not cover the
      * past), and which periods unify ([SchedulerDomain.unifyNoScreenPeriods]).
      */
     fun isLayerKind(kind: String): Boolean = kind == NO_SCREEN || kind in LAYER_KINDS
@@ -518,14 +584,11 @@ object PeriodKinds {
     /**
      * Whether a task may be given a resilience to [kind] **at all**.
      *
-     * [INACTIVITY] is the one it may not: it is the kind of what `docs/scheduler/scheduler_requirements.md` says *"allows no
-     * task"* — the 20 s screen break and the 5 min break's first minute — so its multiplier is `0` for everybody,
-     * whatever a resilience map holds ([resilienceFor]). Every other kind is an ordinary editable value — [SLEEP]
-     * included: the requirements say a sleep period *"allows no task (a task has a 0 resilience to it by default)"*,
-     * a default and not a rule (until 2026-09-29 it could not be edited).
+     * [INACTIVITY] is the one it may not: *""Inactivity" is where there is no task"*, so its multiplier is `0` for everybody,
+     * whatever a resilience map holds ([resilienceFor]). Every other kind is an ordinary editable value, [SLEEP] and the breaks
+     * included.
      */
-    fun isResilienceEditable(kind: String): Boolean =
-        kind != INACTIVITY && kind != BREAK_20S && !namesTasks(kind) && !isRemovalKind(kind)
+    fun isResilienceEditable(kind: String): Boolean = kind != INACTIVITY && !namesTasks(kind) && !isRemovalKind(kind)
 
     /** A resilience is a multiplier in `[0, 1]`; anything outside is healed to the nearest bound. */
     fun clamp(value: Double): Double = if (value.isNaN()) 1.0 else value.coerceIn(0.0, 1.0)
@@ -558,14 +621,11 @@ object PeriodKinds {
     }
 
     /**
-     * Whether a stretch of [kind] has no "exhausting the eyes" (`docs/scheduler/default_scheduler_rules_english_draft.md`):
-     * the breaks, "sleep", and [NO_SCREEN], the app's name for it. Not [INACTIVITY]: *"'Inactivity' is where there is no
-     * task"*, which says nothing of the eyes.
+     * Whether a stretch of [kind] has no "exhausting the eyes" by its name: the breaks, "sleep", and [NO_SCREEN], the app's name for
+     * it. Not [INACTIVITY]: *"'Inactivity' is where there is no task"*.
      *
-     * [BEFORE_BED] is not one of them BY NAME, and does not need to be: the no-screen period it carries
-     * ([PeriodKindConfig.impliedKinds]) reaches the bars as a [NO_SCREEN] period of its own
-     * ([SchedulerDomain.companionPeriods]), so the wind-down hour is a no-screen stretch exactly where
-     * that period is — and a second answer here would count it twice.
+     * [BEFORE_BED] and [LOOKING_AWAY] are not of them, and do not need to be: the "no screen" they bring
+     * ([PeriodKindConfig.impliedKinds]) is a [NO_SCREEN] period of its own ([SchedulerDomain.companionPeriods]).
      */
     fun coversNoScreen(kind: String): Boolean =
         kind == SLEEP || kind == NO_SCREEN || kind in BREAK_KINDS
@@ -589,6 +649,8 @@ object PeriodKinds {
             NO_PHONE_UNLOCKED -> SchedulerDomain.ActivityLayer.NoPhoneUnlocked.calendarLabel
             NOT_ON_A_COMPUTER -> "Not on a computer"
             NOT_ON_A_PHONE -> "Not on a phone"
+            LOOKING_AWAY -> "Looking 20 feet away"
+            NO_BREAK -> "No break"
             else -> kind
         }
 
@@ -613,9 +675,13 @@ object PeriodKinds {
      */
     fun legacyInactivityFlag(kind: String): Boolean = kind == INACTIVITY
 
+    /** Whether [kind] is one of the marks `SchedulerDomain.breakEnvironment` lays for the break machine alone. */
+    fun isBreakMark(kind: String): Boolean =
+        kind == EYES_REST || kind == EYES_MAY_REST || kind.startsWith(BREAK_REFUSED_PREFIX) || kind.startsWith(BREAK_PLACED_PREFIX) || kind.startsWith(BREAK_REMOVED_PREFIX) ||
+            kind.startsWith(BREAK_FILLED_PREFIX) || kind.startsWith(BREAK_PAUSED_PREFIX)
+
     /** A user-defined kind is any that is not one of the two the README names. Blank names are refused. */
-    fun isUserDefined(kind: String): Boolean = kind.isNotBlank() && kind !in BUILT_IN && kind !in BREAK_KINDS && !isRemovalKind(kind) && !namesTasks(kind) &&
-        !kind.startsWith(BREAK_REFUSED_PREFIX) && !kind.startsWith(BREAK_PLACED_PREFIX) && !kind.startsWith(BREAK_REMOVED_PREFIX)
+    fun isUserDefined(kind: String): Boolean = kind.isNotBlank() && kind !in BUILT_IN && kind !in BREAK_KINDS && !isRemovalKind(kind) && !namesTasks(kind) && !isBreakMark(kind)
 
     /** Trim + collapse whitespace, so "  deep   work " and "deep work" are one kind and not two. */
     fun normalize(raw: String): String = if (isNormal(raw)) raw else raw.trim().split(WHITESPACE).filter { it.isNotEmpty() }.joinToString(" ")

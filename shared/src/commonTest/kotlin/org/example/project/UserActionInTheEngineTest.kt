@@ -22,6 +22,7 @@ import org.example.project.scheduler.domain.BreakMachine
 import org.example.project.scheduler.domain.DynamicPeriods
 import org.example.project.scheduler.domain.FrozenScreenBreaks
 import org.example.project.scheduler.domain.GeneratedScript
+import org.example.project.scheduler.domain.LineMode
 import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.engine.SchedulerEngine
 import org.example.project.scheduler.platform.DeviceKind
@@ -38,8 +39,9 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/default_scheduler_rules.md`: `"user action" → "exhausting the eyes"` — a break the user acts in is cut
- * there and starts again right after, through the running engine: what is banked, what is announced, what the server is told.
+ * `docs/scheduler/default_scheduler_rules_english.md`: *"a point in time with a user action on a device also has "exhausting
+ * the eyes""* — a break the user acts in is cut there and starts again right after, through the running engine: what is banked,
+ * what is announced, what the server is told.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class UserActionInTheEngineTest {
@@ -47,8 +49,13 @@ class UserActionInTheEngineTest {
     private val MIN = 60 * SEC
     private val T0 = 1_700_000_000_000L
 
+    private val clockBefore = SchedulerReducer.clock
+
     @AfterTest
-    fun restore() = org.example.project.scheduler.state.SchedulerReducer.let { it.frozenScreenBreaks = { null } }
+    fun restore() {
+        SchedulerReducer.frozenScreenBreaks = { null }
+        SchedulerReducer.clock = clockBefore
+    }
 
     private class Gateway : PauseCueGateway {
         val breakWrites = mutableListOf<NextBreakState>()
@@ -71,20 +78,22 @@ class UserActionInTheEngineTest {
         fun said(title: String) = vm.state.value.notificationLog.filter { it.title == title }
     }
 
-    /** An engine started at [T0], the three breaks all ended [agoMillis] before. */
-    private fun TestScope.harness(agoMillis: Long, taskTitle: String? = null, lastActionBetween: ((Long, Long) -> Long?)? = null): Harness {
+    /** An engine started at [T0], the three breaks all ended [agoMillis] before, at work on a task that needs the eyes since. */
+    private fun TestScope.harness(agoMillis: Long, lastActionBetween: ((Long, Long) -> Long?)? = null): Harness {
         val scheduler = testScheduler
         val empty = SchedulerState.empty().copy(sleep = SleepSchedule(sleepDurationMinutes = 0), screenBreaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS)
         val vm =
             TaskSchedulerViewModel(
-                initial = if (taskTitle == null) empty else SchedulerReducer.reduce(empty, SchedulerIntent.SetCellTitle(empty.lists[empty.rootListId]!!.cellIds[0], taskTitle)),
+                initial = SchedulerReducer.reduce(empty, SchedulerIntent.SetCellTitle(empty.lists[empty.rootListId]!!.cellIds[0], "A")).worked("A", T0 - agoMillis, T0),
                 store = null, saveDispatcher = Dispatchers.Default,
             )
         val gateway = Gateway()
+        val clock = object : AppClock { override fun nowMillis(): Long = T0 + scheduler.currentTime }
+        SchedulerReducer.clock = clock
         val engine =
             SchedulerEngine(
                 vm = vm,
-                clock = object : AppClock { override fun nowMillis(): Long = T0 + scheduler.currentTime },
+                clock = clock,
                 scope = CoroutineScope(backgroundScope.coroutineContext + Job(backgroundScope.coroutineContext[Job])),
                 deviceKind = DeviceKind.Desktop,
                 tz = TimeZone.UTC,
@@ -149,7 +158,7 @@ class UserActionInTheEngineTest {
      */
     @Test
     fun an_action_in_a_break_has_the_plan_repaired_at_once_and_once_a_minute_at_most() = runTest {
-        val h = harness(agoMillis = 58 * MIN, taskTitle = "A")
+        val h = harness(agoMillis = 58 * MIN)
         goTo(3 * MIN - 1)
         fun runs() = SchedulerDomain.planInForce(h.vm.state.value, T0 + testScheduler.currentTime).map { it.startMillis - T0 to it.endMillis - T0 }
         assertEquals(7 * MIN, runs().first().first, "the plan has its hole where the break falls, 2 to 7 min: ${runs().take(3)}")
@@ -197,6 +206,51 @@ class UserActionInTheEngineTest {
         goTo(10 * MIN)
         // (one: the 5min break that stood with it is gone at the first action)
         assertTrue(h.gateway.breakWrites.size <= written + 1, "${h.gateway.breakWrites.drop(written)}")
+    }
+
+    /**
+     * Cases 2 and 3 of the breaks: with "resting when locked", on by default, no break is at the chip where every device is locked, and any of
+     * them is over once the eyes have rested 15 minutes; with "looking 20 feet away when locked" the one due goes on behind the lock.
+     * The server says when "the pause is over": it is told which, at the switch.
+     */
+    @Test
+    fun the_server_is_told_how_long_a_lock_has_to_last_in_the_modes_there_are() = runTest {
+        val h = harness(agoMillis = 58 * MIN)
+        goTo(1 * MIN)
+        fun told() = h.gateway.breakWrites.last().let { it.fiveMinDueMillis to it.fifteenMinDueMillis }
+        val five = T0 + 2 * MIN
+        val fifteen = T0 + 62 * MIN
+        assertEquals<Any?>(null to five, told(), "resting when locked")
+        h.vm.dispatch(SchedulerIntent.SetLineMode(LineMode.LookingWhenLocked, true))
+        goTo(1 * MIN + 5 * SEC)
+        assertEquals<Any?>(five to fifteen, told(), "looking 20 feet away when locked: each its own length")
+        h.vm.dispatch(SchedulerIntent.SetLineMode(LineMode.NoBreak, true))
+        goTo(1 * MIN + 10 * SEC)
+        assertEquals<Any?>(null to null, told(), "no break: a lock rests nobody's eyes")
+        h.vm.dispatch(SchedulerIntent.SetLineMode(LineMode.NoBreak, false))
+        h.vm.dispatch(SchedulerIntent.SetLineMode(LineMode.LookingWhenLocked, false))
+        goTo(1 * MIN + 15 * SEC)
+        assertEquals<Any?>(null to five, told(), "as before")
+    }
+
+    /**
+     * *"a point in time with a user action on a device also has "exhausting the eyes""*, whatever is left around it: the work behind the
+     * chip removed, the time it took is no rest where the user kept acting.
+     */
+    @Test
+    fun the_work_removed_the_users_actions_still_say_the_eyes_were_used() = runTest {
+        val h = harness(agoMillis = 10 * MIN)
+        for (m in 0..40) {
+            goTo(m * MIN)
+            h.engine.userAction()
+            runCurrent()
+        }
+        h.vm.dispatch(SchedulerIntent.RemovePastTasks(T0 + 40 * MIN))
+        goTo(41 * MIN)
+        assertTrue(h.vm.state.value.tasks.values.all { t -> t.record.none { it.startEpochMillis < T0 + 40 * MIN } }, "the past is empty")
+        // Before the first of them nothing says the eyes were used any more: that is where the rest ends. Not at the last one, 40 minutes on.
+        goTo(62 * MIN)
+        assertEquals(listOf(60 * MIN to 65 * MIN), h.breaks(DynamicPeriods.LABEL_5MIN, T0), "an hour after the first action: ${h.engine.frozenBreaks.value?.breaks}")
     }
 
     @Test

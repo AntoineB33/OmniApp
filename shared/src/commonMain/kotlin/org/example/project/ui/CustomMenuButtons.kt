@@ -183,7 +183,7 @@ data class ButtonExpandedRows(
  * (`MenuControlItem`). Named by [name] in a stored item, so an entry is never renamed; a new control is one more
  * entry here, a branch of `MenuControlItem`, and a [MenuAddable] round it where it lives.
  */
-enum class MenuControl(val title: String) {
+enum class MenuControl(val title: String, val mode: org.example.project.scheduler.domain.LineMode? = null) {
     Voice("Voice"),
     Notifications("Notifications"),
     LookAwayNow("Look away now"),
@@ -223,6 +223,13 @@ enum class MenuControl(val title: String) {
 
     /** User rule 2026-11-04: the Supabase project this device syncs with (docs/SERVER_SETUP.md) — the settings page's menu has it. */
     Server("Server"),
+
+    // The user's modes (`docs/scheduler/default_scheduler_rules_english.md`), each a switch.
+    ModeNoBreak("Mode \"no break\"", org.example.project.scheduler.domain.LineMode.NoBreak),
+    ModeNotRestingWhenUnlocked("Mode \"not resting when unlocked\"", org.example.project.scheduler.domain.LineMode.NotRestingWhenUnlocked),
+    ModeLookingWhenLocked("Mode \"looking 20 feet away when locked\"", org.example.project.scheduler.domain.LineMode.LookingWhenLocked),
+    ModeRestingWhenLocked("Mode \"resting when locked\"", org.example.project.scheduler.domain.LineMode.RestingWhenLocked),
+    ModeInactivity("Mode \"inactivity\"", org.example.project.scheduler.domain.LineMode.Inactivity),
     ;
 
     companion object {
