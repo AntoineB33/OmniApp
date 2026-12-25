@@ -10,7 +10,6 @@ This file compiles affirmations that directly derive from other docs in docs\sch
 - Only goal 1 is said to come before the others. The English doesn't say how 2 and 3 compare, so the formal version groups them in parentheses.
 - The startup state is not a user edit.
 - A "user action" at a point where a 20s, 5min or 15min break was puts "exhausting the eyes" at that point. If the break wasn't finished, it isn't a continuous stretch of its duration, so it doesn't count as taken. If nothing else meets the rule that placed it, that rule places it again at the first position it can take right of the action: (now, now + 5min] for a 5min break. This happens at each action, so the break is pushed forward as long as the user keeps acting. The "now line" still goes through the break between two actions, so the line keeps the break there, without "exhausting the eyes".
-- If a "5min break" has to move back to a stretch without "exhausting the eyes" that started left of the chip and reaches it, it isn't cancelled for that: it takes the first position it can right of the chip, and the now line is excluded from it.
 - A concept left undefined (where 0 is, how to compare infinite amounts, how changes are counted) doesn't limit the program.
 - Very fast changes can trigger fast re-runs that don't let time for a single run to publish a new generated script.
 - A generated script can't correct a constraint broken on the left of the now line, since it can't change what is there.

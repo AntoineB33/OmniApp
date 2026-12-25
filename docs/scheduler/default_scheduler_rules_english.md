@@ -28,34 +28,35 @@
 - **Find the smallest $s$:**
   - **Choosing i:** 
     - **Case 1:**
-      - $triggers$ = the end of a continuous ("looking 20 feet away" or "sleep") stretch of 20s,
-      - $obstacles$ = a continuous "looking 20 feet away" or "sleep" stretch of 20 seconds,
+      - $triggers$ = the end of a continuous ("looking 20 feet away" or "sleep") stretch of at least 20s,
+      - $obstacles$ = a continuous "looking 20 feet away" or "sleep" stretch of at least 20 seconds,
       - $spacing$ = 20 minutes,
       - $break title$ = "20s break",
       - $d$ = 20 seconds.
     - **Case 2:**
-      - $triggers$ = the end of a continuous "5min break" stretch of 5 minutes or the end of a continuous no "exhausting the eyes" stretch of 15 minutes,
-      - $obstacles$ = a continuous "5min break" stretch of 5 minutes or a continuous no "exhausting the eyes" stretch of 15 minutes,
+      - $triggers$ = the end of a continuous "5min break" stretch of at least 5 minutes or the end of a continuous no "exhausting the eyes" stretch of at least 15 minutes,
+      - $obstacles$ = a continuous "5min break" stretch of at least 5 minutes or a continuous no "exhausting the eyes" stretch of at least 15 minutes,
       - $spacing$ = 1 hour,
       - $break title$ = "5min break",
       - $d$ = 5 minutes.
     - **Case 3:**
-      - $triggers$ = the end of a continuous no "exhausting the eyes" stretch of 15 minutes,
-      - $obstacles$ = a continuous no "exhausting the eyes" stretch of 15 minutes,
+      - $triggers$ = the end of a continuous no "exhausting the eyes" stretch of at least 15 minutes,
+      - $obstacles$ = a continuous no "exhausting the eyes" stretch of at least 15 minutes,
       - $spacing$ = 2 hours,
       - $break title$ = "15min break",
       - $d$ = 15 minutes.
   - For every i, where i is -infinity or anything in $triggers$ that doesn't have anything in $obstacles$ overlapping (i, i+$spacing$], $s$ is:
     - $\ge max(i+$spacing$, now)$,
     - as small as possible,
-    - with a non-empty (no $break title$) stretch starting from $s$, $s$ excluded,
+    - with a non-empty continuous (no $break title$) stretch starting from $s$, $s$ excluded,
     - a non-empty continuous $break title$ stretch is allowed from $s$ with $s$ excluded if necessary, with a bigger priority than the optimization goals.
     
+    If no such $s$ exists, go back to choosing i.
   - $exclusion$ gets TRUE if $s$ needs to be excluded, FALSE otherwise.
   - If there is anything in $obstacles$ overlapping (i, $s$], go back to choosing i.
 - **Roll back check:** This check ignores screen breaks placed by the constraints. If $exclusion$ is FALSE, $break title$ is not "20s break", and there is an $a \lt s$ where $n$ = (no "exhausting the eyes" and $break title$ is allowed with a bigger priority than the optimization goals) is true for every b such as $a \le b \lt s$, then:
   - $exclusion$ gets FALSE.
-  - $s$ becomes $\ge \max(p, now)$ as small as possible where a non-empty continuous $break title$ stretch is allowed from $s$ with a bigger priority than the optimization goals and $s$ excluded if necessary. $p$ is the smallest start of this continuous $n$ stretch. If $s=p$ and $p$ is excluded from the continuous $n$ stretch, then $s$ is excluded. $exclusion$ gets TRUE if $s$ is excluded.
+  - $s$ becomes $\ge \max(p, now)$ as small as possible where a non-empty continuous $break title$ stretch is allowed from $s$ with a bigger priority than the optimization goals and $s$ excluded if necessary. $p$ is the left bound of the largest continuous $n$ stretch ending at $s$. If $s=p$ and $p$ is excluded from the continuous $n$ stretch, then $s$ is excluded. $exclusion$ gets TRUE if $s$ is excluded.
 - If this is the (Case, i) pair with the final lowest $s$, do the next steps, otherwise go back to choosing i. Tie-breakers: $exclusion$ = FALSE first, then longest $d$ first
 - From $s$ to $s$+$d$ $break title$ appears everywhere it is allowed, with a bigger priority than the optimization goals, with $s$ excluded if $exclusion$.
 - Repeat from the start of the procedural description.
