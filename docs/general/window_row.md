@@ -77,3 +77,5 @@ A row stops being selected if the user:
 A row can have an expansion arrow to navigate in a tree structure. Depending on the search configuration, expanding can display the sub-list under the row with an offset to the right, or show them in a pop-up window. Depending on the search configuration, the sub-list can be the elements defined as the "children" of the row, or the children according to the minimum-node DAG where each node that is not a leaf is a category and each leaf is an element that appears once.
 
 When there is a large list of elements, it can be hard to place them correctly in a tree: select the shape in the first level, then the color, then the size, or maybe in another order? With the minimum-node DAG, the app chooses the the order itself thanks to the categories the user give each element. If the user wants another order, they can change it in the search configuration.
+
+The minimum-node DAG is calculated according to q, so it is never significant in CPU usage, every time the data to calculate it changes.
