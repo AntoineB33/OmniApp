@@ -23,18 +23,20 @@
 
 - "sleep" from 22:50PM to 06:50AM, nowhere else.
 - "sleep" → "relaxing without screen" [-1h, 0] at l where it is possible, with a bigger priority than optimization goals
-- When a device of the account has the screen on → "screen" if not contradicting with user edit
-- When a computer of the account has the screen on → "computer" if not contradicting with user edit
-- When a phone of the account has the screen on → "phone" if not contradicting with user edit
+- "on screen" ↔ "intensive screen tasks" or "less intensive screen tasks"
+- "intensive screen tasks" → no "less intensive screen tasks"
+- When a device of the account has the screen on → "intensive screen tasks" or "less intensive screen tasks"
+- When a computer of the account has the screen on → "computer"
+- When a phone of the account has the screen on → "phone"
+- User action on a device of the account → "intensive screen tasks"
 - **Modes on by default:**
-  - Mode "intensive screen tasks" → "intensive screen tasks"
-  - mode "resting when locked" → "unlocked" or no "exhausting the eyes"
+  - Mode "intensive screen tasks when screen on" → "intensive screen tasks" or no "on screen"
 - **Modes off by default:**
+  - Mode "reading a book" → "intensive screen tasks"
+  - Mode "less intensive screen tasks when screen on" → "less intensive screen tasks" or no "on screen"
   - Mode "less intensive screen tasks" → "less intensive screen tasks"
-  - mode "not resting when unlocked" → ("computer" or "phone") and ("20s break" or "exhausting the eyes") or no ("computer" or "phone")
-  - mode "looking 20 feet away when locked" → "computer" or "phone" or "looking 20 feet away"
   - mode "inactivity" → "inactivity"
-  - mode "no break" → "no break"
+
 
 # Default constraints on a task T
 
@@ -42,8 +44,4 @@
 
 # Default categories on a task T
 
-- "on screen"
-- Constraints of a task tree, for example:
-        - task A 100% → no task B
-        - task A 80% → no task B or task B 20%
-        - task A >0% → "exhausting the eyes"
+- "intensive screen tasks" ("intensive screen tasks" element -> "intensive screen tasks")

@@ -13,7 +13,7 @@ There are "element rules". In an element rules, there are two sides:
 - The left side is a boolean expression manipulating element types and percentages.
 - The right side is an expression with "and", "or" and intervals of elements with percentages. The position of those intervals are relative to either the position p where the left side is met, or the l left edge (bound or unbound) of the largest continuous interval that meets the left side and includes p.
 
-"and"\"&" has more priority than "or".
+Priority order: no > and/& > or
 
 Examples:
 - A → B (meaning B 100%)
