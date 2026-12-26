@@ -457,6 +457,8 @@ object UserRules {
          * plan: *"with a bigger priority than the optimization goals"* —, refuse it or what it brings, or ask because of it what cannot be.
          */
         val keptOut: Map<String, List<TaskTimeRange>> = emptyMap(),
+        /** What of that a break asks for at a distance of its start, whichever break it is: it holds from the one that is there on, not before. */
+        val keptAround: List<KeptAround> = emptyList(),
         /** Of the breaks ahead on the line read, those that cannot be where they are for what they ask at a distance. */
         val unfit: List<Unfit> = emptyList(),
         /**
@@ -471,6 +473,9 @@ object UserRules {
         /** The periods the rules put on the line, whatever asked for them. */
         val laid: List<RestrictivePeriod> get() = firm + brought
     }
+
+    /** A break of [by] keeps [kind] out from [fromMillis] to [toMillis] after its start. */
+    data class KeptAround(val by: String, val kind: String, val fromMillis: Long, val toMillis: Long)
 
     /**
      * A break of [kind] cannot begin on [startMillis, endMillis): what it asks at a distance is kept out until then — by the line whatever the
@@ -1258,7 +1263,7 @@ object UserRules {
         val afarOnIt = whole.asked.filter { it.label !in hereLabels }
         // What the runs of the plan bring at their own place.
         val byRuns = HashMap<String, IntervalSet>()
-        val breaks = BreaksRead(tasks, if (withoutBreaks == null) emptyList() else items - withoutBreaks.toSet(), nowMillis, kinds)
+        val breaks = BreaksRead(tasks, if (withoutBreaks == null) emptyList() else items - withoutBreaks.toSet(), nowMillis, kinds, until)
 
         fun readHere(line: Line, lineHere: TimedLine) = evaluateTimed(here, lineHere, line.claims, Pos.ZERO, until, null, within, Planned(names, made = false))
 
@@ -1280,7 +1285,7 @@ object UserRules {
                     no = no or (ahead - may.getOrPut(its to turned) { standing(here, firmLine, line.claims, turned, listOf(its), ahead, within = within).single().where })
                 }
                 for (ask in firmAt?.asked.orEmpty()) if (ask.label in hereLabels && tasks.against(kind, ask)) no = no or (ask.where - ask.lost)
-                for (f in asks.firm) if (tasks.against(kind, f.ask)) no = no or (f.ask.where - f.lost - breaks.before(f.cause, f.ask))
+                for (f in asks.firm) if (tasks.against(kind, f.ask) && asks.around(f) == null) no = no or (f.ask.where - f.lost - breaks.before(f.cause, f.ask))
                 spansOf(no and ahead, nowMillis, untilMillis)
             }
         }
@@ -1376,6 +1381,9 @@ object UserRules {
             return Outputs(
                 periods + withdrawn, blocks, brought, withdrawn, asks.unmetMillis,
                 keptOut = if (readForThem) keptOut(line, asks, lineHere, at) else emptyMap(),
+                keptAround =
+                    if (!breaksAside) emptyList()
+                    else asks.firm.flatMap { f -> asks.around(f)?.let { (from, to) -> kinds.filter { tasks.against(it, f.ask) }.map { KeptAround(f.cause!!.kind, it, from, to) } }.orEmpty() }.distinct(),
                 unfit =
                     if (readForThem) emptyList()
                     else asks.firm.mapNotNull { f -> breaks.unfit(f, asks)?.let { Unfit(it.kind, millis(it.lo, nowMillis, untilMillis), millis(it.hi, nowMillis, untilMillis), beforeIt = lengthMillis(f.lost) == 0L) } }
@@ -1397,7 +1405,7 @@ object UserRules {
      * The breaks ahead of the chip on the line the rules are read on, which are to be placed by what they say ([Outputs.underTheBreaks]), or what else the
      * default rules place where it can be: the periods of [kinds] in [items].
      */
-    private class BreaksRead(private val tasks: NamedTasks, items: List<Item>, nowMillis: Long, kinds: List<String>) {
+    private class BreaksRead(private val tasks: NamedTasks, items: List<Item>, nowMillis: Long, kinds: List<String>, val until: Pos) {
         class Break(val kind: String, val lo: Pos, val hi: Pos)
 
         private val config = tasks.state.periodKindConfig
@@ -1406,6 +1414,9 @@ object UserRules {
                 val kind = if (i.taskId == null) kindOfElement(tasks.state, i.element) else null
                 if (kind in kinds) Break(kind!!, seconds(i.startMillis, nowMillis), seconds(i.endMillis, nowMillis)) else null
             }
+        /** How long each of the breaks is, whole. */
+        val lengths: Map<String, Long> =
+            if (all.isEmpty()) emptyMap() else SchedulerDomain.dynamicPeriodSpecs(tasks.state.screenBreaks).associate { DynamicPeriods.breakKind(it.label) to it.durationMillis }
         val theirs: IntervalSet = all.fold(IntervalSet.EMPTY) { a, b -> a or b.on }
         private val Break.on: IntervalSet get() = IntervalSet.of(Interval.of(lo, hi, true, false))
         private val about: Map<String, Set<String>> = if (all.isEmpty()) emptyMap() else tasks.rules.rules.associate { r -> r.label to askedKinds(r).mapNotNullTo(HashSet()) { kindOfElement(tasks.state, it) } }
@@ -1476,6 +1487,27 @@ object UserRules {
 
         /** What is asked at a distance because of a run of the plan. */
         val ofRuns = ArrayList<Asked>()
+
+        private val around = HashMap<String, Pair<Long, Long>?>()
+
+        /**
+         * From when to when after its start the break [firm] is asked because of asks for it: where every break of that kind does, wherever it is
+         * ([Outputs.keptAround]). Null where that is of this one alone.
+         */
+        fun around(firm: Firm): Pair<Long, Long>? {
+            if (firm.cause == null || breaks.lengths.isEmpty()) return null
+            return around.getOrPut(firm.ask.label + "\n" + firm.ask.kind) {
+                if (byLabel[firm.ask.label]?.rule?.base !is Atom || firm.ask.place?.domains?.isEmpty() != true) return@getOrPut null
+                // (read on one that is whole, and not cut by the chip or by the end of what is read)
+                this.firm.filter { it.ask.label == firm.ask.label && it.ask.kind == firm.ask.kind }.firstNotNullOfOrNull { f ->
+                    val cause = f.cause ?: return@firstNotNullOfOrNull null
+                    val on = (f.ask.where or f.lost).intervals.singleOrNull() ?: return@firstNotNullOfOrNull null
+                    val length = breaks.lengths[cause.kind]
+                    if (length == null || spanMillis(cause.lo, cause.hi) != length || !on.hi.isFinite || on.lo <= Pos.ZERO || on.hi >= breaks.until) null
+                    else (spanMillis(cause.lo, on.lo) to spanMillis(cause.lo, on.hi)).takeIf { (from, to) -> to <= 0 || from >= length }
+                }
+            }
+        }
 
         /** Who stands where: the runs what was taken comes from, whoever of the name the rule reads. */
         val standing = ArrayList<Pair<Set<TaskId>, IntervalSet>>()
@@ -1843,6 +1875,9 @@ object UserRules {
 
     /** Under this long, a run is no reason for what the rules would ask because of it ([Asks]). */
     private const val SLIVER_MILLIS: Long = 60_000L
+
+    /** From [lo] to [hi], both with an end. */
+    private fun spanMillis(lo: Pos, hi: Pos): Long = (hi.x - lo.x).let { it.num * 1000L / it.den }
 
     /** How long [on] is; a day where it has no end. */
     private fun lengthMillis(on: IntervalSet): Long = on.intervals.sumOf { if (it.length.isFinite) it.length.num * 1000L / it.length.den else PAST_MILLIS }

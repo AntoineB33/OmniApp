@@ -9773,6 +9773,13 @@ object SearchDomain {
                 listOf(AddedAction.CategoryRules, AddedAction.CategoryAddRule, AddedAction.CategoryTimeTotal, AddedAction.CategoryGoal),
             ),
         ),
+        // What the plan is made by, its settings and its text in one place (the window's own view stays at the top).
+        Kind.Calendar to listOf(
+            ActionCategory(
+                "calendar-plan", "How the plan is made",
+                listOf(AddedAction.CalendarPlanTimeLimit, AddedAction.CalendarMinimumTimeWeight, AddedAction.CalendarRules, AddedAction.CalendarGeneratedScript),
+            ),
+        ),
         Kind.RestrictivePeriod to listOf(
             ActionCategory("period-notices", "Notifications", listOf(AddedAction.PeriodNotices, AddedAction.PeriodTellsTimeline)),
         ),

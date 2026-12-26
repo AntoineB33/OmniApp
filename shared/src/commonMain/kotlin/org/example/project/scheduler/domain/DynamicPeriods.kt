@@ -94,7 +94,12 @@ object DynamicPeriods {
         val filled: List<Span> = emptyList(),
         /** Where one is planned who will pause for this label's break ([PeriodKinds.breakPausedKind]), merged and sorted. */
         val pausing: List<Span> = emptyList(),
+        /** What this label's break keeps out around it once it is there ([PeriodKinds.breakKeepsKind]). */
+        val keeps: List<Keeps> = emptyList(),
     )
+
+    /** The breaks of [label] are kept out from [fromMillis] to [toMillis] after a start. */
+    data class Keeps(val label: String, val fromMillis: Long, val toMillis: Long)
 
     /** A half-open `[startMillis, endMillis)` span of the timeline. */
     data class Span(val startMillis: Long, val endMillis: Long) {

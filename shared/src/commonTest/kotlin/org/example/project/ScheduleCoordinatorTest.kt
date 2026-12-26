@@ -237,6 +237,26 @@ class ScheduleCoordinatorTest {
         assertEquals(1, a.adopted.size + b.adopted.size, "the other took the leader's rules in")
     }
 
+    /** `docs/invariants/server-quota.md`: what nobody would hear is not sent — and who answers late is told all the same. */
+    @Test
+    fun an_election_nobody_answers_is_announced_to_whoever_answers_late() = runTest {
+        val bus = Bus()
+        val d = Device("desktop", this, backgroundScope, bus, desktop)
+        val p = Device("phone", this, backgroundScope, bus, phone)
+        runCurrent()
+        p.present = false
+        d.coordinator.requestPlan()
+        runCurrent()
+        advanceTimeBy(window + 1)
+        runCurrent()
+        assertEquals(1, d.plans.size)
+        val probe = bus.sent.filterIsInstance<PeerMessage.Probe>().single()
+        assertEquals(0, bus.sent.count { it is PeerMessage.Leader })
+        p.peer.send(PeerMessage.Reply("phone", probe.election, PeerCapability("phone", true, phone, 0.0, null)))
+        runCurrent()
+        assertEquals("desktop", bus.sent.filterIsInstance<PeerMessage.Leader>().single().leader)
+    }
+
     @Test
     fun rules_heard_before_the_state_caught_up_are_taken_when_it_does() = runTest {
         val bus = Bus()

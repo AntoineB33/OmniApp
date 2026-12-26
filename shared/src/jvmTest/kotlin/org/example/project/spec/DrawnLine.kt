@@ -40,11 +40,11 @@ internal class DrawnLine private constructor(
      * What rules the user wrote say of this line beside the default ones, read from their words by the test that wrote them: what cannot be, and
      * where; where "exhausting the eyes" is; and where a break cannot begin.
      */
-    class Ruled(val refused: List<Pair<String, Span>> = emptyList(), val eyes: List<Span> = emptyList(), val notFrom: List<Pair<Kind, Span>> = emptyList())
+    class Ruled(val refused: List<Pair<String, Span>> = emptyList(), val eyes: List<Span> = emptyList(), val apart: List<EyesRulesOracle.Apart> = emptyList(), val keeps: List<EyesRulesOracle.Apart> = emptyList(), val notFrom: List<Pair<Kind, Span>> = emptyList())
 
     /** The constraints, [ruled] with them, and the first goal where it leaves no choice: "inactivity" only where no task may run. */
     fun check(ruled: Ruled = Ruled()): List<EyesRulesOracle.Violation> {
-        val with = line.copy(refused = line.refused + ruled.refused, notFrom = ruled.notFrom, resting = EyesRulesOracle.minus(line.resting, ruled.eyes))
+        val with = line.copy(refused = line.refused + ruled.refused, notFrom = ruled.notFrom, apart = ruled.apart, keeps = ruled.keeps, resting = EyesRulesOracle.minus(line.resting, ruled.eyes))
         return (EyesRulesOracle.check(with) + idle.map { EyesRulesOracle.Violation("inactivity where a task may run", it.start) })
             .filter { it.at < judgedUntil }.sortedBy { it.at }
     }
@@ -84,7 +84,7 @@ internal class DrawnLine private constructor(
                 kinds.entries.firstOrNull { DynamicPeriods.breakKind(it.key) == p.periodKind }?.let { Break(it.value, Span(p.startEpochMillis, p.endEpochMillis)) }
             }
             val lived = machine?.lived.orEmpty()
-            val behind = lived.filter { !it.cancelled }.map { Break(kinds.getValue(it.label), Span(it.startMillis, it.endMillis)) }
+            val behind = lived.map { Break(kinds.getValue(it.label), Span(it.startMillis, it.endMillis)) }
                 .filter { b -> b.span.end <= now || ahead.none { it.kind == b.kind && it.span.start == b.span.start } }
             fun periodsOf(vararg of: String) = EyesRulesOracle.merge(env.periods.filter { it.kind in of && it.startMillis < until }.map { Span(it.startMillis, it.endMillis) })
             // The breaks the user placed: theirs, and breaks to the rules.
@@ -181,7 +181,6 @@ internal class DrawnLine private constructor(
                 placed = usersBreaks,
                 modes = machine?.rests.orEmpty().map { modeAt(Span(it.startMillis, it.endMillis), it.mode) } +
                     (if (ChipMode.leaves(mode)) listOf(modeAt(Span(now, now + 1), mode)) else emptyList()),
-                cancelled = lived.filter { it.cancelled }.map { Break(kinds.getValue(it.label), Span(it.startMillis, it.endMillis)) },
                 begun = machine?.coming.orEmpty().map { Break(kinds.getValue(it.label), Span(it.startMillis, it.endMillis)) },
                 eyeTasks = drawn.filter { needsEyes(it.taskId!!) }.map { it.title to Span(it.startEpochMillis, it.endEpochMillis) },
             )

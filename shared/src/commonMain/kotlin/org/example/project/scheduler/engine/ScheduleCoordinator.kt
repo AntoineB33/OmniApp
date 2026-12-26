@@ -24,7 +24,8 @@ import org.example.project.scheduler.sync.SchedulerPeerChannel
  *    using answers with what it is worth ([PeerMessage.Reply], [PeerCapability]). Two probes for the same rules
  *    crossing: the smaller election id wins and the other device joins it.
  * 2. After [probeWindowMillis] it **ranks** the candidates ([PeerCapability.rank]) and announces the leader
- *    ([PeerMessage.Leader]), with the furthest calendar end any of them shows.
+ *    ([PeerMessage.Leader]), with the furthest calendar end any of them shows — to those who answered: when none did in
+ *    time, it says so to whoever does later.
  * 3. The leader plans (once its own state has caught up with those rules) and broadcasts every progressive stage
  *    ([PeerMessage.Rules]); every other device adopts the newest rules for its own rule state.
  * 4. A device still without rules [rulesDeadlineMillis] after the announcement **plans for itself**: a leader that
@@ -200,8 +201,12 @@ class ScheduleCoordinator(
         Diagnostics.log(
             "scheduler peers: ${election.id} elected ${leader.deviceId} among ${candidates.map { it.deviceId }}",
         )
-        channel.send(PeerMessage.Leader(deviceId, election.id, election.signature, leader.deviceId, election.displayedEndMillis))
+        if (election.replies.isNotEmpty()) announce(election)
         announced(election)
+    }
+
+    private fun announce(election: Election) {
+        channel.send(PeerMessage.Leader(deviceId, election.id, election.signature, election.leader ?: return, election.displayedEndMillis))
     }
 
     private fun announced(election: Election) {
@@ -247,8 +252,11 @@ class ScheduleCoordinator(
         prune()
         when (message) {
             is PeerMessage.Probe -> onProbe(message)
-            is PeerMessage.Reply -> elections[message.election]?.takeIf { it.mine && it.leader == null }
-                ?.replies?.put(message.from, message.capability)
+            is PeerMessage.Reply -> elections[message.election]?.takeIf { it.mine }?.let {
+                if (it.leader == null) it.replies[message.from] = message.capability
+                // (nobody had answered in time, so nobody was told: this one may be waiting for the rules)
+                else if (it.replies.isEmpty()) { it.replies[message.from] = message.capability; announce(it) }
+            }
             is PeerMessage.Leader -> {
                 val election = elections.getOrPut(message.election) { Election(message.election, message.signature, mine = false) }
                 if (election.leader != null) return

@@ -126,7 +126,7 @@ class PulledChangeTest {
             val drawn = SchedulerDomain.instantDisplayPlan(pulled, now, front, now, now + HOUR, TimeZone.UTC)
             val fresh = SchedulerDomain.instantDisplayPlan(elsewhere.copy(panels = pulled.panels), now, front, now, now + HOUR, TimeZone.UTC)
             val runs = drawn.filter { it.taskId != null && !it.isRestrictivePeriod && it.endEpochMillis > now }
-            assertTrue(runs.isNotEmpty() && runs.minOf { it.startEpochMillis } == now, "a task at the line: ${runs.take(3).map { it.title to (it.startEpochMillis - now) / 60_000 }}")
+            assertTrue(runs.isNotEmpty() && runs.minOf { it.startEpochMillis } == now + 20_000L, "a task right after the 20s break the line begins with, none having been taken: ${runs.take(3).map { it.title to (it.startEpochMillis - now) / 60_000 }}")
             assertEquals(
                 fresh.map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) },
                 drawn.map { Triple(it.taskId, it.startEpochMillis, it.endEpochMillis) },

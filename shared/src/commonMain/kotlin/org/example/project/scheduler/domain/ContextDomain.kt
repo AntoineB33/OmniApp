@@ -286,7 +286,6 @@ object ContextDomain {
         Triple("History", "the History window", SearchDomain.WindowSize(980, 520)),
         Triple("History unit", "a history unit's window", SearchDomain.WindowSize(480, 420)),
         Triple("Edit task", "the calendar's edit task window", SearchDomain.WindowSize(320, 560)),
-        Triple("Period", "a period's window", SearchDomain.WindowSize(340, 520)),
         Triple("Add reminder", "the add reminder window", SearchDomain.WindowSize(320, 480)),
         Triple("Constrain to reminder", "the constrain to reminder window", SearchDomain.WindowSize(320, 420)),
         Triple("Categories", "the categories window", SearchDomain.WindowSize(460, 520)),

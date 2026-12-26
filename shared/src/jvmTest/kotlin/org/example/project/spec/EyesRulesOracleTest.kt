@@ -73,17 +73,34 @@ class EyesRulesOracleTest {
         assertEquals(30, busy.breaks.count { it.kind == Kind.B5 })
     }
 
-    /** Due inside a rest that began 5 minutes earlier: moved to where the rest began, it is all in it, and is cancelled. */
+    /** Due inside a rest that began 5 minutes earlier: moved to where the rest began, it is all in it, and is there. */
     @Test
-    fun a_break_a_rest_covers_is_cancelled() {
+    fun a_break_a_rest_covers_is_where_the_rest_begins() {
         val rest = listOf(Span(at(7, 55), at(8, 4)))
         val l = complete(day(at(7, 30), at(10, 30)).copy(resting = rest))
         assertEquals(listOf("9:00:00"), l.starts(Kind.B15))
-        assertEquals(listOf("10:15:00"), l.starts(Kind.B5))
-        // It counts as taken: with no 15min break to come, the next is an hour after its end.
-        assertEquals(listOf("9:00:00"), complete(day(at(7, 30), at(9, 50)).copy(resting = rest, refused = listOf("15min break" to Span(at(7), at(12))))).starts(Kind.B5))
+        assertEquals(listOf("7:55:00", "10:15:00"), l.starts(Kind.B5))
+        // With no 15min break to come, the next is an hour after its end.
+        assertEquals(listOf("7:55:00", "9:00:00"), complete(day(at(7, 30), at(9, 50)).copy(resting = rest, refused = listOf("15min break" to Span(at(7), at(12))))).starts(Kind.B5))
         // One that begins where the break is due covers it too.
-        assertEquals(listOf("10:15:00"), complete(day(at(7, 30), at(10, 30)).copy(resting = listOf(Span(at(8), at(8, 6))))).starts(Kind.B5))
+        assertEquals(listOf("8:00:00", "10:15:00"), complete(day(at(7, 30), at(10, 30)).copy(resting = listOf(Span(at(8), at(8, 6))))).starts(Kind.B5))
+    }
+
+    /**
+     * *"If this is the i with the final lowest $s$"*: a 15min break due at 9:03, a 5min one due at 9:00 and a 20s one due at 8:59:30, in a rest begun
+     * at 8:58, are read at 8:58 but for the last: *"longest $d$ first"*, which leaves nothing to the others.
+     */
+    @Test
+    fun the_lowest_is_read_once_each_is_moved_back() {
+        val l = complete(
+            Line(
+                at(8, 45), at(9, 40), resting = listOf(Span(at(6, 40), at(7, 3)), Span(at(8, 58), at(9, 6))),
+                breaks = listOf(Break(Kind.B5, Span(at(7, 55), at(8))), Break(Kind.B20, Span(at(8, 39, 10), at(8, 39, 30)))),
+            ),
+        )
+        assertEquals(listOf("8:58:00-9:13:00"), l.breaks.filter { it.span.start > at(8, 45) }.of(Kind.B15))
+        assertEquals(emptyList(), l.breaks.filter { it.span.start > at(8, 45) }.of(Kind.B5))
+        assertEquals("9:33:00", l.starts(Kind.B20).first())
     }
 
     /** The rest is too short for it: the break is moved to where the rest began, and goes on after it. */
@@ -136,8 +153,8 @@ class EyesRulesOracleTest {
     fun a_refused_break_moves_past_the_edit() {
         val l = complete(day(at(7), at(8, 50)).copy(refused = listOf("5min break" to Span(at(7, 50), at(8, 20)))))
         assertEquals(listOf("8:20:00"), l.starts(Kind.B5))
-        // A rest right there covers it, wherever it was due.
-        assertEquals(emptyList(), complete(day(at(7), at(8, 50)).copy(refused = listOf("5min break" to Span(at(7, 50), at(8, 20))), resting = listOf(Span(at(8, 20), at(8, 26))))).starts(Kind.B5))
+        // A rest right there is one it can be in, wherever it was due.
+        assertEquals(listOf("8:20:00"), complete(day(at(7), at(8, 50)).copy(refused = listOf("5min break" to Span(at(7, 50), at(8, 20))), resting = listOf(Span(at(8, 20), at(8, 26))))).starts(Kind.B5))
     }
 
     /** "From s to s+d $break title$ appears everywhere it is allowed", and not being whole, it is wanted again: "Small fragmented screen breaks can get scheduled." */
@@ -169,16 +186,14 @@ class EyesRulesOracleTest {
         assertEquals(listOf("8:17:00", "8:37:20", "9:35:00"), l.starts(Kind.B20).take(3))
     }
 
-    /** A 20s break put in a rest stays when a longer one is then moved over it. */
+    /** A 20s break due after where a longer one, due later, is moved back to: that one is the lowest, and stands for it. */
     @Test
-    fun a_20s_break_in_a_rest_another_break_is_moved_to() {
+    fun a_20s_break_due_in_a_rest_another_break_is_moved_to() {
         val start = day(at(7, 50), at(8, 30)).copy(breaks = listOf(Break(Kind.B20, Span(at(7, 37, 40), at(7, 38)))), resting = listOf(Span(at(7, 57), at(8, 1))))
         val l = complete(start)
-        assertEquals(listOf("7:58:00", "8:22:00"), l.starts(Kind.B20))
+        assertEquals(listOf("8:22:00"), l.starts(Kind.B20))
         assertEquals(listOf("7:57:00-8:02:00"), l.breaks.of(Kind.B5))
-        val entered = EyesRulesOracle.live(start, at(7, 57, 30))
-        assertEquals(listOf("7:58:00-7:58:20"), entered.begun.of(Kind.B20))
-        assertEquals(listOf("7:58:00-7:58:20"), EyesRulesOracle.live(entered, at(8)).breaks.of(Kind.B20).drop(1))
+        assertEquals(emptyList(), EyesRulesOracle.live(start, at(7, 57, 30)).begun.of(Kind.B20))
     }
 
     /** In mode "resting when locked" a lock is no "looking 20 feet away": no break is at the chip, and it waits for the return. */

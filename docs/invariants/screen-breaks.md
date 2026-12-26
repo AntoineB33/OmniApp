@@ -42,21 +42,24 @@ breaks"** everywhere — UI, docs, code identifiers, persisted keys. Each is a p
   that is or carries "no screen" (`PeriodKinds.coversNoScreen`) is where the eyes rest.
 - **Where the breaks fall is `EyeBreaks`, and nothing else**: the text's procedure, applied to what is on the line — the
   breaks lived, the action points, the rests, what the user placed, removed or refuses, the modes gone through. Pure; no
-  state of its own. Each step finds the smallest `s` of the three cases, moves it back to where the rest it is due in began,
-  and puts the break there, in the pieces the line leaves it.
+  state of its own. Each step finds the smallest `s` each of the three cases gives, moves each back to where the rest it is due in
+  began, and puts the break of the one that is then the lowest, in the pieces the line leaves it.
   - A 20s break is due 20 minutes after the last 20 s of "looking 20 feet away" or "sleep"; a 5min break an hour after the last
     whole 5min break or 15 minutes of rest; a 15min break two hours after the last 15 minutes of rest.
   - *`s` excluded* only where the position itself refuses the break (an action, a mode at the chip): it is then right after
-    it, and nothing is moved back. Two at one `s`: the longest first.
-  - **Moved back, it begins as its rest does** (`Put.afterChip`): where that rest leaves out its own first position — it began
-    right after an action —, the break leaves out the one it goes back to: `(now, now + 5min]` at the chip. Where the rest
-    holds it, the now line is in the break.
+    it, and nothing is moved back. Two at one `s`: the one `s` is not excluded from first, then the longest.
+  - **Moved back to a rest's own beginning, it begins as that rest does**: right after the action the rest began after. Moved
+    back to the chip, inside a rest that began before it, it begins at the chip (the user's text of 2026-12-26: *"If `s=p` and …"*).
+  - **What a break asks around it, by the user's rules, holds from the step it is put at** (`Spec.keeps`, `UserRules.KeptAround`):
+    it keeps later breaks out, never one put before it, and a break that would keep out one that is there begins later. Read off
+    the last line drawn instead, a 15min break cut by the next one's demand stayed cut: the next existed because it was.
   - **What a mode leaves at the chip is that one point** (`EyeBreaks.Walk.atChipAtRest`): it says nothing of a break due right after.
-  - **A break its rest covers is cancelled**: nothing is drawn and it counts as taken from its end on — but only while that
-    rest lasts to its end. Only a 5min break ever is: a rest of 15 minutes is a 15min break's own obstacle.
+  - **No break is cancelled** (the user's text since 2026-12-25, evening): one its rest covers whole is there, from where that rest
+    begins. Only a rest shorter than 15 minutes can hold one: a longer one is its obstacle. A machine written by a build of
+    that day can hold cancelled ones (`BreakMachine.Lived.cancelled`): they are dropped.
   - Less than a second is no place for a break, nor for a piece of one.
 - **A break comes before the goals** (*"with a bigger priority than the optimization goals"*): what the scheduler placed never
-  keeps one from being placed, moved back or cancelled; only what the user placed, their rules and the nights do.
+  keeps one from being placed, or moved back; only what the user placed, their rules and the nights do.
 - **`BreakMachine` moves the line over it**: the breaks the line is in, the ones lived as far back as a rule can read, the
   actions that can still change an answer, the modes the line went through (`State.rests`). Nothing deduced (a due, a bar, a
   drag) is carried, so nothing is re-derived when history is rewritten. Do not add a deduced field beside them.

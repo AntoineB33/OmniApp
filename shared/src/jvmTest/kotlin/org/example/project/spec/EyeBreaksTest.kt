@@ -40,7 +40,6 @@ class EyeBreaksTest {
                 sleeps = EyesRulesOracle.merge(line.sleeps).map(::span),
             ),
             breaks = (line.breaks + line.begun).map(::of),
-            cancelled = line.cancelled.map(::of),
             actions = line.actions,
             passed = passed,
             refusedAtChip = passed.filter { it.startMillis <= line.now && line.now < it.endMillis }.flatMap { p -> kinds.keys.filter { ChipMode.refuses(p.mode, it) } }.toSet(),
@@ -54,7 +53,7 @@ class EyeBreaksTest {
 
         internal fun told(line: Line): String = listOf(
             "now ${clock(line.now)}", "breaks " + line.breaks.map { it.kind.name + " " + told(it.span) }, "begun " + line.begun.map { it.kind.name + " " + told(it.span) },
-            "cancelled " + line.cancelled.map { it.kind.name + " " + told(it.span) }, "resting " + line.resting.map(::told), "looking " + line.looking.map(::told),
+            "resting " + line.resting.map(::told), "looking " + line.looking.map(::told),
             "sleeps " + line.sleeps.map(::told) + " beds " + line.beforeBeds.map(::told), "acts " + line.actions.map(::clock), "refused " + line.refused.map { it.first + " " + told(it.second) },
             "placed " + line.placed.map { it.kind.name + " " + told(it.span) }, "modes " + line.modes.map { told(it.span) + " eyes " + it.eyes + (if (it.looking) " looking" else "") + " refuses " + it.refuses },
         ).joinToString("\n   ")
@@ -107,7 +106,6 @@ class EyeBreaksTest {
             refused = if (r.nextInt(3) == 0) spans(4, now - HOUR, now + 10 * HOUR, 40).map { kind().label to it } else emptyList(),
             placed = if (r.nextInt(3) == 0) spans(3, now - 3 * HOUR, now + 10 * HOUR, 20).map { EyesRulesOracle.Break(kind(), it) } else emptyList(),
             modes = went.map { it.first },
-            cancelled = if (r.nextInt(4) == 0) List(1) { val k = Kind.entries[1 + r.nextInt(2)]; val a = now - r.nextLong(2 * HOUR); EyesRulesOracle.Break(k, Span(a, a + k.length)) } else emptyList(),
         ) to went.map { it.second }
     }
 
@@ -128,12 +126,11 @@ class EyeBreaksTest {
     }
 
     /**
-     * `docs/scheduler/consequences.md`: *"If a "5min break" has to move back to a stretch without "exhausting the eyes" that started left
-     * of the chip and reaches it, it isn't cancelled for that: it takes the first position it can right of the chip, and the now line is
-     * excluded from it."* — as that stretch leaves out the action it began right after.
+     * `docs/scheduler/default_scheduler_rules_english.md`, *"Roll back check"*: `s` is *"≥ max(p, now)"*, and left out only *"if s=p and p is excluded
+     * from the continuous n stretch"*: in a rest that began left of the chip, the break begins at the chip.
      */
     @Test
-    fun a_break_moved_back_to_the_chip_begins_right_after_it() {
+    fun a_break_moved_back_to_the_chip_begins_at_it() {
         val action = 8 * HOUR
         val now = action + 4 * MIN
         // (due at 8:05, an hour after the last one ended)
@@ -147,14 +144,14 @@ class EyeBreaksTest {
             assertEquals(EyesRulesOracle.plan(line).filter { it.kind == Kind.B5 }.map { clock(it.span.start) to clock(it.span.end) }, found)
             return found
         }
-        assertEquals(listOf("8:04:00.001" to "8:09:00.001"), five(Span(action, action + 7 * MIN)))
+        assertEquals(listOf("8:04:00" to "8:09:00"), five(Span(action, action + 7 * MIN)))
         // A rest that began otherwise has its first position in it.
         assertEquals(listOf("8:04:00" to "8:09:00"), five(Span(action - 2 * MIN, action + 7 * MIN), acted = false))
-        // "If the screen break ends up completely covered by this continuous n stretch, the break is canceled."
-        assertEquals(emptyList(), five(Span(action, action + 10 * MIN)))
+        // One that covers the whole break has it too.
+        assertEquals(listOf("8:04:00" to "8:09:00"), five(Span(action, action + 10 * MIN)))
         // Cut by an edit of the user, it is there on both sides of it; not whole, it is asked for again where it ends.
         assertEquals(
-            listOf("8:04:00.001" to "8:06:00", "8:07:00" to "8:09:00.001", "8:09:00.001" to "8:14:00.001"),
+            listOf("8:04:00" to "8:06:00", "8:07:00" to "8:09:00", "8:09:00" to "8:14:00"),
             five(Span(action, action + 7 * MIN), refused = Span(action + 6 * MIN, action + 7 * MIN)),
         )
     }

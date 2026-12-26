@@ -8,6 +8,33 @@ Newest first within each section.
 
 ---
 
+### No break is cancelled; the lowest `s` is chosen once each is moved back — 2026-12-26
+
+The user's text of 2026-12-25, 23:51 (`default_scheduler_rules_english.md`).
+- **A 5min break whose rest covers it whole is there**, from where that rest begins; it was cancelled and counted as taken.
+- **The roll back check comes before the choice**: of the three cases, the one that is the lowest once moved back; at one `s`, the
+  one it is not excluded from first, then the longest.
+- `PeriodKinds.EYES_MAY_REST`, `EyeBreaks.Put.cancelled` and `Line.cancelled` are gone. `BreakMachine.Lived.cancelled` is read, from
+  what a build of that day wrote, and dropped.
+- `default_scheduler_rules.md`: "in turn:" applies the rule that would place its element the furthest to the left first (`Timed.kt`).
+- The calendar's actions about the plan (`q`, the minimum time weight, the rules, the generated script) are under "How the plan is made".
+- **00:19's text**: a break moved back to the chip, in a rest that began before it, begins at the chip.
+- **What a break asks around it by the user's rules is applied when it is put** (`Spec.keeps`): the next one's demand cut the one before.
+- **Less time left to nobody** in the plans of accounts with tasks off the screen: whoever was kept out in passing is let back in.
+- The hour before bed is read with what the rules ask because of a block of the day after.
+- An election nobody answered is announced to nobody (`ScheduleCoordinator`): 198,900 realtime messages a heavy month, for 200,000.
+- The client apps need a rebuild; nothing on Supabase.
+
+### The modes, the breaks by a procedure, edits by date, colours over tasks — 2026-12-24 and 25
+
+- **The five modes** (`LineMode`), switched from Search or the left-side menu, each switch one Ctrl+Z; `ChipMode` says what they ask of the chip.
+- **The three breaks are placed by the user's procedure** (`EyeBreaks`); the due times and bars carried before are gone.
+- **Edits are ordered by their dates** (`TimelineLevels`): a newer one wins over an occurrence of a repeating block too, and the pattern stays.
+- **Two devices' edits make one line** (`EditsOfTwoDevices.kt`); devices write in turn.
+- **What is drawn over a task takes the most readable colour** (`calendar_requirements.md` § Colors).
+- **A row is deselected by two clicks alone**, one selection per section (`window_row.md` § *Row selection*).
+- Supabase: `20261224000000_account_write_turn.sql` (`scripts\deploy-supabase.bat`), before the client apps, which need a rebuild.
+
 ### The user's rules, the breaks and the hour before bed read each other — 2026-12-25
 
 - **What a rule demands keeps a break and the hour before bed out**, as a block placed by hand does; what it asks because of a run the

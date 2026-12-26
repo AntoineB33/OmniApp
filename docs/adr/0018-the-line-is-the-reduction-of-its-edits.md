@@ -416,7 +416,6 @@ Names above that the code no longer has belong to the steps they describe. What 
 - **Two devices' edits are one reduction** (`sync/EditsOfTwoDevices.kt`): merged by date, then read through the rules. Devices write in turn
   (`supabase/migrations/20261224000000_account_write_turn.sql`), so the second to push is the one that merges.
 - **A record under a block stays whole and is hidden** (`WorkUnderBlocks`), so that removing the block gives it back.
-- **The formal document's three break rules are applied in turn**, one position after the other, as the user's procedure is: read all at once,
+- **The formal document's three break rules are applied in turn**, the one that would place its break the furthest to the left first, as the user's procedure is: read all at once,
   one past in 2,000 differed.
-- **A break and a user's rule**: the breaks are placed on the line as the rules make it without them. Asking a cancelled break what it would
-  have asked was tried and dropped: the answer then depended on the order the breaks were tried in, and plans had holes.
+- **A break and a user's rule**: the breaks are placed on the line as the rules make it without them.

@@ -4,11 +4,10 @@ import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.model.TaskTimeRange
 
 /**
- * **Who is in the screen breaks**, or in the place of one that is not there because of who rests in it ([EyeBreaks.Put.cancelled]). A
- * break turns away who needs the eyes, and *"Minimize "inactivity" as much as possible"* comes before every other goal
+ * **Who is in the screen breaks**. A break turns away who needs the eyes, and *"Minimize "inactivity" as much as possible"* comes before every other goal
  * (`docs/scheduler/default_scheduler_rules_english.md`): where the account has a task that does not need them, it is there.
  *
- * The plan goes around both, whoever it plans: a run goes on after one. Each is then given to one of those tasks — the one whose
+ * The plan goes around them, whoever it plans: a run goes on after one. Each is then given to one of those tasks — the one whose
  * run it touches ([laid]), else the one that has had the least of its share ([chosen]). What they have there counts for the rest of the
  * plan ([ScoreModel]'s `given`).
  */
@@ -28,7 +27,7 @@ internal object InTheBreaks {
 
     /**
      * The stretches ahead of [fromMillis] where one of [tasks] may be by [periods], not in [blocks]: of the 20s breaks ([passing]), and
-     * of the longer ones and those that are not there ([lasting]).
+     * of the longer ones ([lasting]).
      */
     fun stretches(
         passing: List<TaskTimeRange>, lasting: List<TaskTimeRange>, blocks: List<PlanBlock>, periods: List<RestrictivePeriod>, tasks: List<PlanTask>, fromMillis: Long,

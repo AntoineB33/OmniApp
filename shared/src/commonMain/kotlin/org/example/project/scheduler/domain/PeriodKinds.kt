@@ -96,12 +96,6 @@ object PeriodKinds {
     const val EYES_REST: String = "eyes rest"
 
     /**
-     * **Where somebody who does not need the eyes could be**, were no screen break there: laid by `SchedulerDomain.breakEnvironment`
-     * for a plan in the making, read by the break machine alone ([EyeBreaks.Around.restable]).
-     */
-    const val EYES_MAY_REST: String = "eyes may rest"
-
-    /**
      * **Where a screen break of [label] cannot be chosen** (R42, R78): the kind of the marker periods
      * `SchedulerDomain.breakEnvironment` lays over a block the user placed of a task that refuses the break. Read by the
      * break machine alone ([SchedulerDomain.dynamicPeriodSpecs] -> [DynamicPeriods.Spec.refused]); it covers nothing, no
@@ -159,6 +153,23 @@ object PeriodKinds {
 
     /** The prefix of every [breakNotFromKind]. */
     const val BREAK_NOT_FROM_PREFIX: String = "no break from: "
+
+    /**
+     * **What a screen break of [label] keeps out around it once it is there, by what the user's rules ask because of it**: the breaks of
+     * [other], from [fromMillis] to [toMillis] after its start. Laid by `SchedulerDomain.breakEnvironment` for the whole line, read
+     * by the break machine alone ([DynamicPeriods.Spec.keeps]).
+     */
+    fun breakKeepsKind(label: String, other: String, fromMillis: Long, toMillis: Long): String = "$BREAK_KEEPS_PREFIX$label/$other/$fromMillis/$toMillis"
+
+    /** What a [breakKeepsKind] of [label] says, or null when [kind] is not one. */
+    fun keptOutBy(label: String, kind: String): DynamicPeriods.Keeps? {
+        if (!kind.startsWith("$BREAK_KEEPS_PREFIX$label/")) return null
+        val (other, from, to) = kind.removePrefix("$BREAK_KEEPS_PREFIX$label/").split('/')
+        return DynamicPeriods.Keeps(other, from.toLong(), to.toLong())
+    }
+
+    /** The prefix of every [breakKeepsKind]. */
+    const val BREAK_KEEPS_PREFIX: String = "break keeps out: "
 
     /**
      * `docs/scheduler/calendar_requirements.md`: *"If the user wants to remove B at [20, 70], under the hood it actually
@@ -686,8 +697,8 @@ object PeriodKinds {
 
     /** Whether [kind] is one of the marks `SchedulerDomain.breakEnvironment` lays for the break machine alone. */
     fun isBreakMark(kind: String): Boolean =
-        kind == EYES_REST || kind == EYES_MAY_REST || kind.startsWith(BREAK_REFUSED_PREFIX) || kind.startsWith(BREAK_PLACED_PREFIX) || kind.startsWith(BREAK_REMOVED_PREFIX) ||
-            kind.startsWith(BREAK_FILLED_PREFIX) || kind.startsWith(BREAK_PAUSED_PREFIX) || kind.startsWith(BREAK_NOT_FROM_PREFIX)
+        kind == EYES_REST || kind.startsWith(BREAK_REFUSED_PREFIX) || kind.startsWith(BREAK_PLACED_PREFIX) || kind.startsWith(BREAK_REMOVED_PREFIX) ||
+            kind.startsWith(BREAK_FILLED_PREFIX) || kind.startsWith(BREAK_PAUSED_PREFIX) || kind.startsWith(BREAK_NOT_FROM_PREFIX) || kind.startsWith(BREAK_KEEPS_PREFIX)
 
     /** A user-defined kind is any that is not one of the two the README names. Blank names are refused. */
     fun isUserDefined(kind: String): Boolean = kind.isNotBlank() && kind !in BUILT_IN && kind !in BREAK_KINDS && !isRemovalKind(kind) && !namesTasks(kind) && !isBreakMark(kind)

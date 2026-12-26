@@ -4,7 +4,7 @@
 Period*; the two `t_p` modes wired through 2026-08-28; the wake from device sleep made a mode-2 journey of the
 line 2026-09-03). **The placement — the recurrence-bar walk this record describes — was replaced on 2026-09-30 by a
 forward state machine ([ADR 0017](0017-rule-structure-break-machine-and-cursor.md)); what is said here about the walk
-is history.** **On 2026-12-25 the user gave the breaks as a procedure (the smallest `s`, a roll back check, a cancelled break) and five
+is history.** **On 2026-12-25 the user gave the breaks as a procedure (the smallest `s`, a roll back check, tie-breakers) and five
 modes: `EyeBreaks` runs it, and the names below that the code no longer has belong to what it replaced.** **Invariant summary:** see `docs/invariants/screen-breaks.md`.
 
 Terminology: the eye-care breaks are named **"screen breaks"** everywhere (PRD §15) — UI, docs, code

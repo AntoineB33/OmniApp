@@ -51,7 +51,7 @@ syntax does not say. It is the app's interpretation, not the spec: `docs/schedul
 - **A break is a pause** in a run, and in what a rule asks after a run of the plan: with `"Read" → "Write" on [r, r + 30min]`, the
   20s breaks stay inside those 30 minutes. By the letter such a plan is invalid, but Read could then never be planned.
 - **What a break itself asks for** (`"5min break" → "Read" on [l − 10min, l]`): where an earlier break, a night, the hour before one
-  or the now-line keeps it out, the break begins later; the hour before bed likewise. A break its rest cancels is nowhere, and asks for nothing.
+  or the now-line keeps it out, the break begins later; the hour before bed likewise.
 - **A task that needs the eyes is never asked for where they rest**: `"5min break" → "Read"`, `"no screen" → "Read"`, `"1h before bed" →
   "Read"`, `"sleep" → "Read"` are refused with the reason. One that needs no screen may be asked for there, in a night too.
 - **An "or" no goal settles** takes what the plan already holds, and else its leftmost operand that can be there.

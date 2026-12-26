@@ -43,7 +43,7 @@ class LivedLine(var state: SchedulerState, var record: FrozenScreenBreaks? = nul
         val done = step(SchedulerDomain.breakEnvironment(state, now, now + ahead, tz, frozen = record, tasks = emptyList()))
         record = done.record
         events += done.events
-        val taken = done.record.machine?.lived.orEmpty().filter { !it.cancelled && it.endMillis > (from ?: now) }.map { TaskTimeRange(it.startMillis, it.endMillis) }
+        val taken = done.record.machine?.lived.orEmpty().filter { it.endMillis > (from ?: now) }.map { TaskTimeRange(it.startMillis, it.endMillis) }
         if (from != null && taken.isNotEmpty()) worked(from, now, taken)
     }
 

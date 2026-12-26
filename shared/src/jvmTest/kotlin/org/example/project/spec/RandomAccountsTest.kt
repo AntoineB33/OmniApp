@@ -23,6 +23,9 @@ class RandomAccountsTest {
         69, 3001, 3059, 11001, 13056, 20073, 22014, 41244, 41450, 42050, 43012, 51158, 60462, 62678, 62723, 66079, 80599, 80871, 93138, 175122, 220845, 226882,
     )
 
+    /** And those whose plan turned between two sets of breaks, or left to nobody what it had kept somebody out of for a break that has moved since. */
+    private val turned = listOf<Long>(300009, 300089, 300212, 300307, 300344, 302190, 302249, 304192)
+
     @BeforeTest
     fun utc() {
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
@@ -50,14 +53,14 @@ class RandomAccountsTest {
     }
 
     @Test
-    fun without_rules_of_their_own() = holds(RandomAccounts.Family.NoRules, 60, once)
+    fun without_rules_of_their_own() = holds(RandomAccounts.Family.NoRules, 60, once + turned)
 
     @Test
     fun with_rules_that_refuse_a_task() = holds(RandomAccounts.Family.Refusing, 10, once, atOnceOnly = true)
 
     @Test
-    fun with_rules_that_ask_for_something_around_what_the_user_placed() = holds(RandomAccounts.Family.Asking, 40, atOnceOnly = true)
+    fun with_rules_that_ask_for_something_around_what_the_user_placed() = holds(RandomAccounts.Family.Asking, 40, listOf(400007, 400245, 400332, 400563), atOnceOnly = true)
 
     @Test
-    fun with_a_rule_that_asks_for_a_task_because_of_a_break() = holds(RandomAccounts.Family.AskingOfABreak, 25, listOf(7, 9, 63, 103, 107, 119, 168), atOnceOnly = true)
+    fun with_a_rule_that_asks_for_a_task_because_of_a_break() = holds(RandomAccounts.Family.AskingOfABreak, 25, listOf(7, 9, 63, 103, 107, 119, 168, 400035, 400044, 400080, 400141, 400146, 400157, 400169), atOnceOnly = true)
 }

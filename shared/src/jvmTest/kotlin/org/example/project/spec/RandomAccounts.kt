@@ -239,39 +239,41 @@ internal class RandomAccounts(val family: Family) {
 
     /** What keeps the breaks out for what [a]'s rules ask, of the line drawn. */
     private fun ruled(a: Account, line: DrawnLine, of: (String) -> List<Span>): DrawnLine.Ruled {
-        val refused = ArrayList<Pair<String, Span>>(); val eyes = ArrayList<Span>(); val notFrom = ArrayList<Pair<Kind, Span>>()
+        val refused = ArrayList<Pair<String, Span>>(); val eyes = ArrayList<Span>(); val notFrom = ArrayList<Pair<Kind, Span>>(); val apart = ArrayList<EyesRulesOracle.Apart>(); val keeps = ArrayList<EyesRulesOracle.Apart>()
         val all = Kind.entries.map { it.label } + "1h before bed"
         fun refuse(labels: List<String>, on: Span) = labels.forEach { refused += it to on }
         for (ask in a.asks) {
             val turnedAway =
                 when {
-                    ask.task == null -> emptyList()
+                    ask.task == null -> when (ask.what) {
+                        "no \"no screen\"", "\"no break\"" -> all
+                        "no \"5min break\"" -> listOf(Kind.B5.label)
+                        "no \"1h before bed\"" -> listOf("1h before bed")
+                        else -> emptyList()
+                    }
                     ask.task.startsWith("S") -> all
                     else -> Kind.entries.filter { k -> a.notIn.getValue(ask.task).any { it == breakKind(k) } }.map { it.label } + (if (PeriodKinds.BEFORE_BED in a.notIn.getValue(ask.task)) listOf("1h before bed") else emptyList())
                 }
             for (s in of(ask.left)) {
                 // (`consequences.md`: a generated script can't correct what is on the left of the now line)
                 val on = ask.on(s).let { Span(maxOf(it.start, a.now), it.end) }
-                when (ask.what) {
-                    "no \"no screen\"", "\"no break\"" -> { refuse(all, on); eyes += on }
-                    "no \"5min break\"" -> refuse(listOf(Kind.B5.label), on)
-                    "no \"1h before bed\"" -> refuse(listOf("1h before bed"), on)
-                    else -> if (ask.left == "gym" || ask.around != null) refuse(turnedAway, on)
-                }
+                if (ask.what == "no \"no screen\"" || ask.what == "\"no break\"") eyes += on
+                // (what a break asks around it keeps others out once it is there: [EyesRulesOracle.Line.keeps])
+                if (ask.left == "gym" || ask.around == null && ask.task == null) refuse(turnedAway, on) else refuse(turnedAway.filter { it == "1h before bed" }, on)
             }
             // A break that asks for a task around it cannot begin where that one could not be: in a night or the hour before one, behind the chip, where a
             // break that came before is.
             val kind = Kind.entries.firstOrNull { it.label == ask.left } ?: continue
             val around = ask.around ?: continue
             val (from, to) = around.of(Span(0L, kind.length)).let { it.start to it.end }
-            fun notIn(o: Span, first: Long = Long.MIN_VALUE / 4) { Span(maxOf(o.start - to + 1, first), o.end - from).let { if (it.length > 0) notFrom += kind to it } }
-            val task = ask.task!!
+            fun notIn(o: Span) { Span(o.start - to + 1, o.end - from).let { if (it.length > 0) notFrom += kind to it } }
+            val task = ask.task ?: ""
             for (o in line.sleeps) notIn(o)
             if (task.startsWith("S") || PeriodKinds.BEFORE_BED in a.notIn.getValue(task)) for (o in line.beforeBeds) notIn(o)
             notIn(Span(a.now - 2 * day, a.now))
-            for (k in Kind.entries) if (k.label in turnedAway) for (o in line.breaksOf(k)) notIn(o, first = if (k.length > kind.length) o.start else o.start + EyesRulesOracle.TOLERANCE)
+            Kind.entries.filterTo(HashSet()) { it.label in turnedAway }.let { apart += EyesRulesOracle.Apart(kind, it, from, to); keeps += EyesRulesOracle.Apart(kind, it, from, to) }
         }
-        return DrawnLine.Ruled(refused, eyes, notFrom)
+        return DrawnLine.Ruled(refused, eyes, apart, keeps, notFrom)
     }
 
     private fun breakKind(kind: Kind) = when (kind) { Kind.B20 -> PeriodKinds.BREAK_20S; Kind.B5 -> PeriodKinds.BREAK_5MIN; Kind.B15 -> PeriodKinds.BREAK_15MIN }

@@ -389,13 +389,15 @@ model exists to prevent.
   given to the next one as periods; after a few passes the plan is held to what it was asked already (`USER_RULES_HOLD_FROM…`), so
   that two rules answering each other do not turn for ever. The number of passes is capped; a plan that did not settle is
   published with what it breaks left to nobody, and logged (`user rules: the plan did not settle`).
+- **What was kept in passing is given back**: a plan settled with somebody held out of a stretch (`held`) is laid once more without,
+  and that is kept where it settles with less against the rules, or as little and more at work. The passes go on as long as each
+  settles the line further, up to a cap (`BREAKS_PASSES_MOST`).
 - **`stands(plan)` is the one test**: the searched plan, the joined one, a peer's and the repaired one all pass it or are not used.
 - **The breaks and the hour before bed are placed by the rules read without them** (`UserRules.Outputs.underTheBreaks`): what a rule
   demands keeps them out (`keptOut`), as a block placed by hand does, and what it asks because of a run of the plan never does — the run
   draws back (`docs/scheduler/consequences.md`: what is proposed for the goals is ignored there). A break whose own demand cannot be begins
   later (`unfit` → `PeriodKinds.breakNotFromKind` → `Spec.notFrom`, a mark that refuses the START only: the rest a break is moved back
-  to goes through it); of two breaks, the later moves. One its rest cancels is nowhere and asks nothing (a try at asking it made the
-  answer depend on the order the breaks were tried in, and plans with holes).
+  to goes through it); of two breaks, the later moves.
 - **Read once, told once**: a pass is no plan the app shows; the sinks (the run's report, `idleSink`) hear of the last one alone.
 - **A rule that can never hold is refused when it is written** (R71, `UserRules.check`), and an edit whose rules cannot be read in
   time is refused with it (R96, `SchedulerDomain.userRulesComputeInTime`, `EditRefusal`).
@@ -554,7 +556,7 @@ off the scheduler's own score, so a fault in the score model cannot hide behind 
   heartbeat to "know earlier" is the timer-driven traffic CLAUDE.md forbids, and it buys nothing the deadline does
   not already guarantee.
 - **One decider per election.** The device that probes ranks the replies and announces; two probes for the same
-  rules crossing resolve to the smaller election id. Never let each device rank on its own — they would hear
+  rules crossing resolve to the smaller election id. It announces to those who answered; when none did, to whoever does late. Never let each device rank on its own — they would hear
   different replies and elect different leaders.
 - **The ranking is `PeerCapability.rank`**: present, kind, speed bucket, device id. A value that changes from second
   to second (CPU load) must not enter it, or the leader flaps between elections.

@@ -176,6 +176,7 @@ limit, and nothing here may exceed it.
   changed*; `HistoryUnitSizeTest`: under 2 KB).
 - **Only `scheduler_head` is in the Realtime publication for sync**: one small message per push per connected device.
   Publishing a row table costs one message per changed row per device.
+- **Devices write in turn** (`20261224000000_account_write_turn.sql`): a push refused because another came first costs one more pull and push.
 - **A device ignores the head change it wrote itself** (`RealtimePhoenix.changeWriterDeviceId`): reconciling on its
   own echo is a whole round of requests at every edit.
 - **The scheduler peers' channel is silent when nobody else is there** (`scheduler.md` § *One device plans*): a

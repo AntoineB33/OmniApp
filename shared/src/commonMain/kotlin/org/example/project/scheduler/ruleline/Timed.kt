@@ -2863,7 +2863,8 @@ private class TimedEvaluator(
 
     /**
      * The instances not [done] yet, decided one at a time by increasing decision time, into [instances]: key -> (rule, interval).
-     * A rule applied in turn ([TimedRule.turn]) is, at the next position right of where it last was ([turned]).
+     * Of the rules applied in turn ([TimedRule.turn]), each read at the next position right of where it last was ([turned]), the one that
+     * would place something the furthest to the left is, then the one written first.
      */
     private fun sweep(done: HashSet<Instance>, turned: HashMap<Int, Pos>, instances: LinkedHashMap<Instance, Pair<TimedRule, Interval>>) {
         var ended = false
@@ -2909,8 +2910,10 @@ private class TimedEvaluator(
                 if (last != null && met.contains(last)) throw TimedError("(${rule.label}) is still to be applied where it was, at $last")
                 val p = real((met and from(last ?: now)).inf(), last ?: now)
                 if (p.isInfinite || p > horizon) continue
-                val cand = Triple(p, n, p)
-                if (best == null || before(cand, best.first)) best = Triple(cand, n to Interval.point(p), Instance(n, p, p) to p)
+                val at = Interval.point(p)
+                val start = execute(rule.rhs, env(at), vals, at, rule).filter { !it.held && it.value.sign > 0 && it.where.isNotEmpty() }.minOfOrNull { it.where.inf() } ?: p
+                val cand = Triple(start, n, p)
+                if (best == null || before(cand, best.first)) best = Triple(cand, n to at, Instance(n, p, p) to p)
             }
             if (best == null) {
                 ended = true

@@ -47,7 +47,7 @@ object BreakMachine {
         val label: String,
         val startMillis: Long,
         val endMillis: Long,
-        /** It was not there: the rest it was moved into covered it. It counts as taken ([EyeBreaks.Put.cancelled]). */
+        /** Only in a row a build of 2026-12-25 wrote: the rest it was moved into covered it, so it was not there. It is dropped ([withLived]). */
         val cancelled: Boolean = false,
     )
 
@@ -134,7 +134,6 @@ object BreakMachine {
             rests = spans { it.kind == PeriodKinds.EYES_REST || PeriodKinds.coversNoScreen(it.kind) }.let { rests -> if (used.isEmpty()) rests else rests.flatMap { without(it, used) } },
             looking = spans { it.kind == PeriodKinds.LOOKING_AWAY },
             sleeps = spans { it.kind == PeriodKinds.SLEEP },
-            restable = spans { it.kind == PeriodKinds.EYES_MAY_REST },
         )
     }
 
@@ -142,11 +141,10 @@ object BreakMachine {
     private fun line(state: State, around: Around, specs: List<Spec>, goingTo: Long? = null): EyeBreaks.Line {
         val at = state.atMillis
         val kept = specs.filter { ChipMode.refuses(state.baseMode, it.label) }.map { it.label }
-        val (cancelled, lived) = state.lived.orEmpty().partition { it.cancelled }
+        val lived = state.lived.orEmpty().filterNot { it.cancelled }
         return EyeBreaks.Line(
             around = around,
             breaks = lived.map { EyeBreaks.Break(it.label, it.startMillis, it.endMillis) } + state.coming.map { EyeBreaks.Break(it.label, it.startMillis, it.endMillis) },
-            cancelled = cancelled.map { EyeBreaks.Break(it.label, it.startMillis, it.endMillis) },
             actions = state.actions,
             passed = state.rests.map { EyeBreaks.Passed(it.startMillis, it.endMillis, it.mode) } +
                 (if (ChipMode.leaves(state.baseMode)) listOf(EyeBreaks.Passed(at, at + 1, state.baseMode)) else emptyList()),
@@ -180,7 +178,7 @@ object BreakMachine {
         var first = if (ChipMode.leaves(state.baseMode)) minOf(limit, EyeBreaks.nextTurn(line(state, around, specs), at)) else limit
         val back = EyeBreaks.reachBack(specs)
         for (p in EyeBreaks.puts(line(state, around, specs, goingTo = first), at)) {
-            if (p.dueMillis >= first + back) break
+            if (p.startMillis >= first + back) break
             for (piece in p.pieces) if (piece.startMillis in from until first) first = piece.startMillis
         }
         return first
@@ -189,8 +187,8 @@ object BreakMachine {
     /** Where [label]'s next break starts at this state of the line. */
     fun dueOf(state: State, label: String, around: Around, specs: List<Spec>): Long? {
         val back = EyeBreaks.reachBack(specs)
-        return EyeBreaks.puts(line(state, around, specs), state.atMillis).takeWhile { it.dueMillis < state.atMillis + SEARCH_MILLIS + back }
-            .firstOrNull { it.label == label && !it.cancelled }?.startMillis
+        return EyeBreaks.puts(line(state, around, specs), state.atMillis).takeWhile { it.startMillis < state.atMillis + SEARCH_MILLIS + back }
+            .firstOrNull { it.label == label }?.startMillis
     }
 
     /**
@@ -223,12 +221,12 @@ object BreakMachine {
         val inAll = ChipMode.refusesEveryBreak(state.baseMode)
         val puts =
             if (inAll || bound <= at) emptyList()
-            else EyeBreaks.puts(line(state, around, specs, goingTo = bound), at).takeWhile { it.dueMillis < bound + EyeBreaks.reachBack(specs) }.toList()
+            else EyeBreaks.puts(line(state, around, specs, goingTo = bound), at).takeWhile { it.startMillis < bound + EyeBreaks.reachBack(specs) }.toList()
         fun begins(p: EyeBreaks.Put) = p.startMillis < bound && (!here || p.startMillis <= at || p.afterChip)
-        val begun = puts.filter { !it.cancelled && begins(it) }
+        val begun = puts.filter(::begins)
         // What was put in one of them before it was moved over it is on the line with it.
         val within = puts.filterIndexed { k, p ->
-            !p.cancelled && !begins(p) && puts.subList(k + 1, puts.size).any { b -> !b.cancelled && begins(b) && p.startMillis < b.endMillis }
+            !begins(p) && puts.subList(k + 1, puts.size).any { b -> begins(b) && p.startMillis < b.endMillis }
         }
         val pieces = (begun + within).flatMap { p -> p.pieces.map { Active(p.label, it.startMillis, it.endMillis) } } + state.coming
         val placed = specs.flatMap { s ->
@@ -243,7 +241,7 @@ object BreakMachine {
             for (b in entered) {
                 val again = !b.byUser && (
                     entered.any { it.label == b.label && it.endMillis == b.startMillis } || specs.any { s -> s.label == b.label && s.placed.any { it.endMillis == b.startMillis } } ||
-                        state.lived.orEmpty().any { it.label == b.label && !it.cancelled && (it.endMillis == b.startMillis || it.endMillis == cutAt && b.startMillis == cutAt + 1) }
+                        state.lived.orEmpty().any { it.label == b.label && (it.endMillis == b.startMillis || it.endMillis == cutAt && b.startMillis == cutAt + 1) }
                     )
                 val inLonger = inside.any { it.label != b.label && it.startMillis <= b.startMillis && it.endMillis >= b.endMillis && it.endMillis - it.startMillis > b.endMillis - b.startMillis }
                 val inRest = around.rests.any { it.startMillis <= b.startMillis && b.endMillis < it.endMillis }
@@ -254,11 +252,7 @@ object BreakMachine {
         }
         return state.copy(atMillis = toMillis, coming = pieces.filter { it.startMillis >= bound })
             .let { if (toMillis > at && ChipMode.leaves(state.baseMode)) it.withRests(state.rests + Rest(at, toMillis, state.baseMode), specs) else it }
-            .withLived(
-                state.lived.orEmpty() + entered.filter { !it.byUser }.map { Lived(it.label, it.startMillis, it.endMillis) } +
-                    puts.filter { it.cancelled && begins(it) }.map { Lived(it.label, it.startMillis, it.endMillis, cancelled = true) },
-                specs,
-            )
+            .withLived(state.lived.orEmpty() + entered.filter { !it.byUser }.map { Lived(it.label, it.startMillis, it.endMillis) }, specs)
             .withActives(inside.filter { it.endMillis > toMillis })
     }
 
@@ -303,12 +297,12 @@ object BreakMachine {
     /** [list] as far back as a rule can read. */
     private fun State.withLived(list: List<Lived>, specs: List<Spec>): State {
         val floor = atMillis - reach(specs)
-        return copy(lived = list.filter { it.endMillis > floor }.distinct().sortedWith(compareBy({ it.startMillis }, { it.label })))
+        return copy(lived = list.filter { it.endMillis > floor && !it.cancelled }.distinct().sortedWith(compareBy({ it.startMillis }, { it.label })))
     }
 
     /** Is there no "exhausting the eyes" where the chip is, at [at], wherever it comes from? */
     fun restsAt(state: State, at: Long, around: Around): Boolean =
-        ChipMode.restsEyes(state.baseMode) || (activesOf(state) + state.coming).isNotEmpty() || state.lived.orEmpty().any { it.cancelled && at < it.endMillis } ||
+        ChipMode.restsEyes(state.baseMode) || (activesOf(state) + state.coming).isNotEmpty() ||
             state.rests.any { ChipMode.restsEyes(it.mode) && it.startMillis <= at && at <= it.endMillis } ||
             listOf(around.rests, around.looking, around.sleeps).any { l -> l.any { it.startMillis <= at && at < it.endMillis } }
 
@@ -322,13 +316,12 @@ object BreakMachine {
         // (one that would begin right at the action begins right after it)
         val s = upTo(state, atMillis, around, specs, events)
         val inside = activesOf(s)
-        val cancelled = s.lived.orEmpty().filter { it.cancelled && it.endMillis > atMillis }
         if (!restsAt(s, atMillis, around) && EyeBreaks.ahead(line(s, around, specs), atMillis, atMillis + 1).isEmpty()) return s
         // (the user's own, and one the app conducts, stay: the action is a point taken out of them)
         val cut = inside.filter { !it.byUser && !it.conducted }
         events?.addAll(cut.map { Event.Cut(it.label, it.startMillis, atMillis) })
         val short = (specs.minOfOrNull { it.durationMillis } ?: 0L) - 2
-        val lived = (s.lived.orEmpty() - cancelled.toSet()).mapNotNull { b ->
+        val lived = s.lived.orEmpty().mapNotNull { b ->
             when {
                 cut.any { it.label == b.label && it.startMillis == b.startMillis } -> b.copy(endMillis = atMillis).takeIf { it.endMillis > it.startMillis }
                 // A piece between two actions, shorter than every break: too short to count for anything.
@@ -366,10 +359,9 @@ object BreakMachine {
         val at = state.atMillis
         val s = state.copy(baseMode = mode)
         val cut = activesOf(s).filter { !it.byUser && !it.conducted && ChipMode.refuses(mode, it.label) }
-        val gone = s.lived.orEmpty().filter { it.cancelled && it.endMillis > at && ChipMode.refuses(mode, it.label) }
-        if (cut.isEmpty() && gone.isEmpty() && s.coming.none { ChipMode.refuses(mode, it.label) }) return s
+        if (cut.isEmpty() && s.coming.none { ChipMode.refuses(mode, it.label) }) return s
         events?.addAll(cut.map { Event.Cut(it.label, it.startMillis, at, byMode = true) })
-        val lived = (s.lived.orEmpty() - gone.toSet()).mapNotNull { b ->
+        val lived = s.lived.orEmpty().mapNotNull { b ->
             if (cut.any { it.label == b.label && it.startMillis == b.startMillis }) b.copy(endMillis = at).takeIf { it.endMillis > it.startMillis } else b
         }
         return s.copy(lived = lived, coming = s.coming.filterNot { ChipMode.refuses(mode, it.label) }).withActives(activesOf(s) - cut.toSet())
@@ -401,18 +393,14 @@ object BreakMachine {
                 // One longer than its kind was cut by the user's actions and placed again after each: its last piece is the one that
                 // counts. One that the machine holds a piece of says nothing more.
                 if (b.startMillis > state.atMillis || b.endMillis <= b.startMillis) return@mapNotNull null
-                if (own.any { it.label == b.label && !it.cancelled && it.startMillis < b.endMillis && b.startMillis < it.endMillis }) return@mapNotNull null
+                if (own.any { it.label == b.label && it.startMillis < b.endMillis && b.startMillis < it.endMillis }) return@mapNotNull null
                 Lived(b.label, maxOf(b.startMillis, b.endMillis - s.durationMillis), b.endMillis)
             } +
                 dynamic.filter { it.startMillis <= state.atMillis && it.endMillis > it.startMillis }.map { Lived(LABEL_20S, it.startMillis, it.endMillis) }
         val all = (own + history.filter { (it.label to it.startMillis) !in known })
-            .filterNot { b -> !b.cancelled && byLabel[b.label]?.let { removedOver(it, b.startMillis, b.endMillis) } == true }
+            .filterNot { b -> byLabel[b.label]?.let { removedOver(it, b.startMillis, b.endMillis) } == true }
         return state.withLived(all, specs)
     }
-
-    /** [state] knowing of these cancelled breaks too. */
-    fun alsoCancelled(state: State, cancelled: List<Lived>, specs: List<Spec>): State =
-        if (cancelled.isEmpty()) state else state.withLived(state.lived.orEmpty() + cancelled, specs)
 
     /** Does a removal of [spec]'s break ([Spec.removed]) cover part of `[start, end)`? */
     fun removedOver(spec: Spec, start: Long, end: Long): Boolean = spec.removed.any { it.startMillis < end && start < it.endMillis }
@@ -458,15 +446,10 @@ object BreakMachine {
             internal set
     }
 
-    /**
-     * The breaks as they fall, up to [untilMillis]: those the line is in, whole, then every one ahead. [cancelled] is handed where the
-     * others would be, the rests they are in covering them.
-     */
-    fun predict(state: State, untilMillis: Long, around: Around, specs: List<Spec>, cancelled: MutableList<Span>? = null): List<Placed> {
+    /** The breaks as they fall, up to [untilMillis]: those the line is in, whole, then every one ahead. */
+    fun predict(state: State, untilMillis: Long, around: Around, specs: List<Spec>): List<Placed> {
         val until = untilMillis + EyeBreaks.reachBack(specs)
-        if (cancelled != null) for (b in state.lived.orEmpty()) if (b.cancelled && b.endMillis > state.atMillis) cancelled += Span(b.startMillis, b.endMillis)
-        val ahead = EyeBreaks.puts(line(state, around, specs), state.atMillis).takeWhile { it.dueMillis < until }.flatMap { p ->
-            if (p.cancelled && cancelled != null && p.startMillis < untilMillis) cancelled += Span(p.startMillis, p.endMillis)
+        val ahead = EyeBreaks.puts(line(state, around, specs), state.atMillis).takeWhile { it.startMillis < until }.flatMap { p ->
             p.pieces.map { s -> Placed(p.label, s.startMillis, s.endMillis).also { if (s.startMillis < p.dueMillis) it.pulledFromMillis = p.dueMillis } }
         }.filter { it.startMillis < untilMillis }
         return (activesOf(state).filter { !it.byUser }.map { Placed(it.label, it.startMillis, it.endMillis) } + state.coming.map { Placed(it.label, it.startMillis, it.endMillis) } + ahead)

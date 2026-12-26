@@ -51,12 +51,16 @@ class CalendarBubbleSectionTest {
         // night with none — every future one — named nothing but the sleep. The companion is a period in
         // force wherever the sleep is, and the bubble names it with the sleep's own times.
         assertEquals(
-            listOf(CalendarBubbleSection(Kind.NoScreen, "No screen", "23:00:00 – 07:00:00")),
+            // ("sleep" → "looking 20 feet away" → no "exhausting the eyes", 2026-12-25)
+            listOf(
+                CalendarBubbleSection(Kind.Inactivity, "Looking 20 feet away", "23:00:00 – 07:00:00"),
+                CalendarBubbleSection(Kind.NoScreen, "No screen", "23:00:00 – 07:00:00"),
+            ),
             companionBubbleSections(PeriodKinds.SLEEP, PeriodKindConfig.DEFAULT, "23:00:00 – 07:00:00"),
         )
         // The wind-down hour carries one too.
         assertEquals(
-            listOf(Kind.NoScreen),
+            listOf(Kind.Inactivity, Kind.NoScreen),
             companionBubbleSections(PeriodKinds.BEFORE_BED, PeriodKindConfig.DEFAULT, "x").map { it.kind },
         )
     }

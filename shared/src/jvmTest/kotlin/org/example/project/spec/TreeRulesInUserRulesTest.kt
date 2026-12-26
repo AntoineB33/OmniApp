@@ -243,7 +243,7 @@ class TreeRulesInUserRulesTest {
         for (r in runs) {
             val from = ((r.startEpochMillis - now) / min).toInt() + 1
             val to = ((r.endEpochMillis - now) / min).toInt() - 1
-            if (to > from) assertTrue(s.minutesOfPeriod(PeriodKinds.NO_SCREEN, from, to) + s.breaksIn(from, to).size > to - from - 0.1, "no screen with Read at $from..$to")
+            if (to > from) assertTrue(covered(s.panels.filter { it.isRestrictivePeriod && (it.restrictiveKind == PeriodKinds.NO_SCREEN || it.screenBreak) }, from, to) > to - from - 0.1, "no screen with Read at $from..$to")
         }
     }
 

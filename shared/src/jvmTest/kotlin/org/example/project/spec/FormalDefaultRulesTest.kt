@@ -67,7 +67,6 @@ class FormalDefaultRulesTest {
         val behind = IntervalSet.upTo(pos(l.now))
         val on = Kind.entries.associate { k -> k.label to (set((l.breaks + l.begun).filter { it.kind == k }.map { it.span }) or (set(l.placed.filter { it.kind == k }.map { it.span }) - points)) } +
             mapOf(
-                "cancelled 5min break" to set(l.cancelled.filter { it.kind == Kind.B5 }.map { it.span }),
                 "sleep" to set(l.sleeps), "1h before bed" to set(l.beforeBeds) - eyes, "user action" to points,
                 // (the rules place nothing behind the chip: what the nights brought there is on the line)
                 "looking 20 feet away" to (((set(l.sleeps) and behind) or set(l.looking) or modes(l.modes.filter { it.looking })) - eyes),
@@ -145,7 +144,7 @@ class FormalDefaultRulesTest {
         assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
     }
 
-    /** *"`s` is excluded from the break if `p` is excluded from the continuous `n` stretch."* The other tests don't see one point. */
+    /** *"If `s`=`p` and `p` is excluded from the continuous `n` stretch, then `s` is excluded."* The other tests don't see one point. */
     @Test
     fun a_break_moved_back_to_where_a_rest_begins_begins_as_that_rest_does() {
         for ((title, length, due) in listOf(Triple("5min break", 5, at(8)), Triple("15min break", 15, at(9)))) for (open in listOf(false, true)) {

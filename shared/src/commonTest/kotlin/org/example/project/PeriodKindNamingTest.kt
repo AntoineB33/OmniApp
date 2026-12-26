@@ -34,6 +34,8 @@ class PeriodKindNamingTest {
             listOf(
                 "inactivity", "sleep", "no screen", "before bed", "no computer unlocked", "no phone unlocked",
                 "not on a computer", "not on a phone",
+                // The user's words of 2026-12-25 (`default_scheduler_rules_english.md`).
+                "looking 20 feet away", "no break",
                 "20s screen break", "5min screen break", "15min screen break",
             ),
             kinds,
