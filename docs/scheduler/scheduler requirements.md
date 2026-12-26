@@ -30,23 +30,6 @@ A "mode rule" is the same as an element rule, but only applied at the position o
 Example:
 - mode 1 → D 100% & E 100%
 
-Formal syntax of a set of rules (E is an element or a boolean expression of elements):
-- An element type is written between quotation marks, a name given by "N = E" or "given:" without them: `no "exhausting the eyes"` is "exhausting the eyes" 0%.
-- "N = E" names E. An element without a percentage is >0% in a boolean expression and 100% on a right side. "no E" is E 0%, and not E when E is an expression of elements.
-- "A ↔ B" is the two rules "A → B" and "B → A".
-- Positions are written with p, l, durations and ±∞; ±∞ plus or minus a duration is ±∞. ±∞ is not a position of the line: written as a position, it stands for that end of the line, and what is placed there is placed at infinity. "E at x" is E at the position x, "E on I" is E at every position of the interval I, "no E on I" is E at no position of I, "E just before x" is met if E is at every position of some interval (y, x) with y < x. "E from x" is E at x and not E just before x.
-- "E for ≥ d" is met at x if the largest continuous interval that meets E and includes x is at least d long. "end of E" is met at x if x is the right bound of a largest continuous interval that meets E. "−∞" is met only at p = −∞, the left end of the line.
-- l(E, x) is the left edge of the largest continuous interval that meets E and includes x, or, when E is not at x but just before x, that ends at x. l alone is l(left side, p).
-- On a right side: "first x ≥ a for R where C" is the smallest position x ≥ a where C is met and R can be chosen, R and C being written with x (+∞ if there is none; without "where C", only R is required). "let y = a;" names the position a. "if C then A else B" is A if C is met, B otherwise, A and B being right sides or positions. "nothing" places nothing. "R where possible" places R only at its positions where it can be chosen. R can be chosen when R, together with everything the rules then require because of it (for example a break's whole duration), can be on the line without breaking a rule and without removing what a generated script must not remove.
-- The rules hold all at once: a rule reads the line that meets all of them, what the other rules place included, except that for each p it reads the line without what is there only because of its own right side for this p, directly or through other rules.
-- "reserved: E" means the generated script places E only where the right side of a rule requires it, and a requirement that comes back to that E itself through the rules is not a reason.
-- "kept: E" means the generated script never removes E.
-- "start:" gives the state of the line at the absolute start of the program: what is under "user edit:" is added by user edits, what is under "not user edit:" is not.
-- "given: N, K" names N, something the user gives, of kind K: "element types" (in a boolean expression, N is the "or" of them), "rules" (all of them are rules of the set), "periodic intervals" (intervals repeating with a period; "E on N" is E on each of them) or "goals".
-- "minimize E" is the goal of having E on as little of the line as possible.
-- What follows "//" on a line is a comment and is not part of the rules.
-- "goals: G₁ ≫ G₂" means G₂ is only a tie-breaker of G₁, each goal being reached as much as possible. "(G₁, G₂)" groups goals whose order is not given.
-
 The rules must be deterministic, giving the same result if the input, the program's logic and resources (memory, CPU, time...) are the same, with an exception on the optimization problems that can be using randomness.
 
 **Or tie-breaker:** If there is an "or" on the right side of the element rule, and that no optimization goals act as a tie-breaker, then:
