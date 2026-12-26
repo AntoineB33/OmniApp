@@ -21,9 +21,9 @@ This file compiles affirmations that directly derive from other docs in docs\sch
 - Strictly satisfying docs\scheduler\ doesn't prevent the user from adding context-switching costs, transition buffers, or one-off deadlines in the optimization goals.
 - The pace of the big scheduler (10 minutes of schedule per 10 seconds) is a minimum, and the default rules have to keep it while the app stays lightweight most of the time.
 - If the syncing mechanism sees there was actually a "5min break", it doesn't need to see anything else to know that "exhausting the eyes" was absent there. If it sees there was a "user action", it knows "exhausting the eyes" was present at that point.
-- After the startup, the two schedulers never place "sleep": it is reserved, and no default rule requires it. So a change of the sleep frequency configuration changes the nights only as a user edit.
 - "sleep" can't be removed by a generated script, even to reduce "inactivity". The user can still move or remove a night: the edits from the user win over what is on the line.
 - The scheduler will harass the user with a screen break until it is done completely.
 - Small fragmented screen breaks can get scheduled.
 - Sometimes it says: ... where $break title$ is allowed with a bigger priority than the optimization goals. That means what in the elements proposed to satisfy the optimization goals are ignored when checking where $break title$ is allowed, and if it leads to placing something that contradicts with something proposed to satisfy the optimization goals, then the proposed schedule is invalid.
 - In the default constraints, the English version uses a procedural description that never ends. The actual project must reach the same result, without necessarily using the same procedural method.
+- With the default constraints, the scheduler doesn't add more screen breaks than necessary to reduce "inactivity".
