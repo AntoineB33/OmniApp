@@ -89,6 +89,8 @@ object BreakMachine {
             val conducted: Boolean = false,
             /** It was cut by an action and starts again right after it, or goes on from another one: already announced. */
             val again: Boolean = false,
+            /** The piece it goes on from began with every device locked: nobody was told of it. */
+            val untold: Boolean = false,
             /** The user placed it ([Spec.placed]): their period, never banked nor drawn as the machine's. */
             val byUser: Boolean = false,
             /** Another break the line is in holds the whole of it. */
@@ -230,8 +232,11 @@ object BreakMachine {
         }
         val pieces = (begun + within).flatMap { p -> p.pieces.map { Active(p.label, it.startMillis, it.endMillis) } } + state.coming
         val placed = specs.flatMap { s ->
-            s.placed.filter { it.startMillis < bound && it.endMillis > at && activesOf(state).none { a -> a.byUser && a.label == s.label && a.startMillis == it.startMillis } }
-                .map { Active(s.label, it.startMillis, it.endMillis, byUser = true) }
+            // (*"Mode rules win over user edits"*: not where a mode refuses it, and what is left of it once that mode ends)
+            if (ChipMode.refuses(state.baseMode, s.label)) return@flatMap emptyList()
+            val refusedUpTo = state.rests.lastOrNull { ChipMode.refuses(it.mode, s.label) }?.endMillis ?: Long.MIN_VALUE
+            s.placed.filter { it.startMillis < bound && it.endMillis > at && activesOf(state).none { a -> a.byUser && a.label == s.label && a.endMillis == it.endMillis } }
+                .map { Active(s.label, maxOf(it.startMillis, refusedUpTo), it.endMillis, byUser = true) }
         }
         val entered = pieces.filter { it.startMillis < bound } + placed
         val inside = activesOf(state) + entered
@@ -243,9 +248,11 @@ object BreakMachine {
                     entered.any { it.label == b.label && it.endMillis == b.startMillis } || specs.any { s -> s.label == b.label && s.placed.any { it.endMillis == b.startMillis } } ||
                         state.lived.orEmpty().any { it.label == b.label && (it.endMillis == b.startMillis || it.endMillis == cutAt && b.startMillis == cutAt + 1) }
                     )
+                val untold = again && state.lived.orEmpty().lastOrNull { it.label == b.label && it.startMillis < b.startMillis }
+                    ?.let { p -> state.rests.any { ChipMode.locked(it.mode) && it.startMillis <= p.startMillis && p.startMillis < it.endMillis } } == true
                 val inLonger = inside.any { it.label != b.label && it.startMillis <= b.startMillis && it.endMillis >= b.endMillis && it.endMillis - it.startMillis > b.endMillis - b.startMillis }
                 val inRest = around.rests.any { it.startMillis <= b.startMillis && b.endMillis < it.endMillis }
-                out += Event.Started(b.label, b.startMillis, b.endMillis, again = again, byUser = b.byUser, inLonger = inLonger, inRest = inRest)
+                out += Event.Started(b.label, b.startMillis, b.endMillis, again = again, untold = untold, byUser = b.byUser, inLonger = inLonger, inRest = inRest)
             }
             for (a in inside) if (a.endMillis <= toMillis) out += Event.Ended(a.label, a.startMillis, a.endMillis, a.conducted, a.byUser)
             events += out.sortedWith(compareBy({ it.atMillis }, { if (it is Event.Started) 1 else 0 }))
@@ -358,11 +365,11 @@ object BreakMachine {
         if (state.baseMode == mode) return state
         val at = state.atMillis
         val s = state.copy(baseMode = mode)
-        val cut = activesOf(s).filter { !it.byUser && !it.conducted && ChipMode.refuses(mode, it.label) }
+        val cut = activesOf(s).filter { !it.conducted && ChipMode.refuses(mode, it.label) }
         if (cut.isEmpty() && s.coming.none { ChipMode.refuses(mode, it.label) }) return s
-        events?.addAll(cut.map { Event.Cut(it.label, it.startMillis, at, byMode = true) })
+        events?.addAll(cut.filter { !it.byUser }.map { Event.Cut(it.label, it.startMillis, at, byMode = true) })
         val lived = s.lived.orEmpty().mapNotNull { b ->
-            if (cut.any { it.label == b.label && it.startMillis == b.startMillis }) b.copy(endMillis = at).takeIf { it.endMillis > it.startMillis } else b
+            if (cut.any { !it.byUser && it.label == b.label && it.startMillis == b.startMillis }) b.copy(endMillis = at).takeIf { it.endMillis > it.startMillis } else b
         }
         return s.copy(lived = lived, coming = s.coming.filterNot { ChipMode.refuses(mode, it.label) }).withActives(activesOf(s) - cut.toSet())
     }

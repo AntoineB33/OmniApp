@@ -164,9 +164,9 @@ class DynamicPeriodsTest {
 
     // ----- the t_p modes, as the app reads them --------------------------------------------------
 
-    /** *Mode "resting when locked" → … no "looking 20 feet away …"* (`default_scheduler_rules_english.md`, 2026-12-25). */
+    /** A lock of more than 15 minutes is the rest a pose is for (`default_scheduler_rules_english.md`, cases 2 and 3). */
     @Test
-    fun a_pose_is_entered_where_it_falls_but_in_a_lock() {
+    fun a_pose_is_entered_where_it_falls_but_in_a_long_lock() {
         fun entered(mode: Int) =
             walkLine(NOW, NOW + 70 * MIN, mode = mode).first!!.breaks.filter { it.label == DynamicPeriods.LABEL_5MIN && it.startMillis >= NOW }.map { it.startMillis }
         assertEquals(listOf(NOW + HOUR), entered(DynamicPeriods.MODE_AT_SCREEN))

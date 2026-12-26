@@ -222,8 +222,8 @@ class DefaultRulesOnDefaultAccountTest {
      * The record ends where the app was closed; ahead of a later chip the machine places its breaks from there, through
      * the stretch nothing banked. Judged on that record the next 20s break looks owed since its due, and the one drawn
      * after it has no anchor the record shows. The app never draws that: it walks the line there first
-     * (`catchUpAfterNotRunning`), with the devices locked as they were: here all along, so no break is in it, and after 50
-     * minutes of no "exhausting the eyes" the 5min and the 15min ones are counted from the launch.
+     * (`catchUpAfterNotRunning`), with the devices locked as they were: here all along, so the 20s breaks alone are in it, and after
+     * 50 minutes of no "exhausting the eyes" the 5min and the 15min ones are counted from the launch.
      */
     @Test
     fun an_app_closed_for_a_while_is_judged_after_the_walk_to_the_chip() {
@@ -252,7 +252,7 @@ class DefaultRulesOnDefaultAccountTest {
         violations.firstOrNull()?.let { println("  around the first one:\n" + line.dump(it.at - 90 * 60_000, it.at + 30 * 60_000)) }
         assertTrue(violations.isEmpty(), "${violations.size} places where the calendar breaks default_scheduler_rules.md (printed above)")
         fun first(l: List<EyesRulesOracle.Span>) = (l.minOf { it.start } - now) / 60_000L
-        assertEquals(listOf(0L, 60L, 120L), listOf(first(line.breaks20), first(line.breaks5), first(line.breaks15)), "minutes after the launch")
-        assertEquals(emptyList(), walkedRecord.breaks.filter { it.startMillis > closed }, "none in the stretch it was closed")
+        assertEquals(listOf(1L, 60L, 120L), listOf(first(line.breaks20), first(line.breaks5), first(line.breaks15)), "minutes after the launch")
+        assertEquals(listOf("20s", "20s"), walkedRecord.breaks.filter { it.startMillis > closed }.map { it.label }, "in the stretch it was closed")
     }
 }

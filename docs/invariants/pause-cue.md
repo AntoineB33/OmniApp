@@ -28,10 +28,9 @@ Global rules that always apply: `AGENTS.md`.
   a "user action" that cuts a break too, and may come at every keystroke: while the line is in a break that one reads "already due" and the
   other keeps the value sent (`SchedulerEngine.updatePresence`, `UserActionInTheEngineTest`), so it is no write per action (`server-quota.md`).
 - **The two dues say what a lock now has to last** (`SchedulerEngine.restedAway`, 2026-12-25): the server tells the pause is over once
-  the account has been away for the length of the longest one due. In the default modes ("resting when locked") no break is at
-  the now-line while locked, and the eyes must rest 15 minutes to end either long break (`default_scheduler_rules_english.md`,
-  cases 2 and 3): whichever is due is sent as the 15min one. With "looking 20 feet away when locked" on, each is sent as itself;
-  with a mode in which nothing rests, neither. Sent again when a mode is switched, by the one change write.
+  the account has been away for the length of the longest one due. A break goes on behind a lock for its own length, so each is
+  sent as itself (the user's text of 2026-12-26; from 12-25 to then the default modes sent either as the 15min one); with a mode in
+  which nothing rests, neither. Sent again when a mode is switched, by the one change write.
 - A device belongs to exactly **one** account — every per-device table needs a server-side eviction trigger
   **paired with** a client re-assertion when the row is written event-driven.
 - The Sleep/Work toggle writes `account_state` immediately, which suppresses the cue.

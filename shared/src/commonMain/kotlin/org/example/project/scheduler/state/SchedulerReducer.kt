@@ -3319,7 +3319,8 @@ object SchedulerReducer {
 
     /**
      * [SchedulerIntent.SetLineMode], at the chip. Mode "inactivity" switched off leaves "inactivity" behind the chip from where it was
-     * switched on: a period of the user's, stated there, which wins over what was on the line then and not over what they put since.
+     * switched on: a period stated as the chip leaves it, which wins over all the user had put there by then (*"Mode rules win over user
+     * edits"*) and not over what they put there afterwards.
      * One unit, among the settings': undone, the mode is on again and the period is not there.
      */
     private fun reduceSetLineMode(state: SchedulerState, mode: LineMode, on: Boolean): SchedulerState {
@@ -3334,7 +3335,7 @@ object SchedulerReducer {
             TaskPanel(
                 id = id, taskId = null, title = PeriodKinds.periodTitle(PeriodKinds.INACTIVITY), startEpochMillis = since, endEpochMillis = now,
                 noScreen = PeriodKinds.legacyNoScreenFlag(PeriodKinds.INACTIVITY), inactivity = PeriodKinds.legacyInactivityFlag(PeriodKinds.INACTIVITY),
-                periodKind = PeriodKinds.INACTIVITY, pins = PanelPins(existence = true), statedAtMillis = since,
+                periodKind = PeriodKinds.INACTIVITY, pins = PanelPins(existence = true), statedAtMillis = now,
             )
         val laid = withStrippedRecordsInUnit(state, commitPanels(allocated, allocated.panels + left, label = label, levelsBefore = state)) { stripRecordsUnderPeriod(it, left) }
         val before = userUnits(state).keys

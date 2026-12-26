@@ -148,14 +148,14 @@ class GeneratedScriptTest {
         assertEquals(s.script.waiting, ScriptOfPlan.scriptOf(s, later).events.takeLast(s.script.waiting.size), "what it waits for stays")
     }
 
-    /** *"The chip is excluded if in mode "rest""*: a run of that mode puts no break the chip is not in, and the end of it asks for another. */
+    /** A run of a mode that refuses the breaks puts none the chip is not in, and the end of it asks for another. */
     @Test
-    fun a_script_of_mode_rest_puts_no_break_that_has_not_begun() {
+    fun a_script_of_a_mode_that_refuses_breaks_puts_no_break_that_has_not_begun() {
         val s = planned()
         val breaks = setOf(ScriptOfPlan.BREAK_20S, ScriptOfPlan.BREAK_5MIN, ScriptOfPlan.BREAK_15MIN)
         val first = ScriptOfPlan.placements(s.panels, now).first { it.kind == ScriptOfPlan.BREAK_5MIN }
         val inIt = first.startMillis + MIN
-        val away = s.copy(script = s.script.copy(mode = DynamicPeriods.MODE_AWAY, chipMillis = inIt))
+        val away = s.copy(script = s.script.copy(mode = org.example.project.scheduler.domain.ChipMode.EYES_NO_BREAK, chipMillis = inIt))
         assertEquals(listOf(ScriptOfPlan.BREAK_5MIN to first.endMillis), ScriptOfPlan.placed(away, inIt).filter { it.kind in breaks && it.startMillis <= inIt }.map { it.kind to it.endMillis }, "the one it is in goes on")
         assertTrue(ScriptOfPlan.placed(away, inIt).none { it.kind in breaks && it.startMillis > inIt })
         assertEquals(ScriptOfPlan.placed(s, inIt).filter { it.kind !in breaks }, ScriptOfPlan.placed(away, inIt).filter { it.kind !in breaks })

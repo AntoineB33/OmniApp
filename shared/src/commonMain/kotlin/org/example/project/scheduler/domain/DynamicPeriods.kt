@@ -50,8 +50,8 @@ object DynamicPeriods {
      */
     const val MODE_AT_SCREEN: Int = ChipMode.NOTHING
 
-    /** No device unlocked, in the modes on by default ([ChipMode.RESTING]): no "exhausting the eyes", and none of the three breaks. */
-    const val MODE_AWAY: Int = ChipMode.RESTING
+    /** No device unlocked, in the modes on by default: no "exhausting the eyes"; the three breaks may be there. */
+    const val MODE_AWAY: Int = ChipMode.NO_EYES or ChipMode.LOCKED
 
     /** The line is in a screen break ([BreakMachine.effectiveMode]). */
     const val MODE_ON_BREAK: Int = ChipMode.ON_BREAK

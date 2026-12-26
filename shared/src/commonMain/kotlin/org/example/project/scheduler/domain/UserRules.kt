@@ -133,7 +133,7 @@ object UserRules {
     /** What a rule may call a mode: those, and the user's own ([LineMode]). (Being in a break is none: a rule names the break.) */
     private val MODE_NAMES: Map<String, String> =
         LineMode.entries.associate { it.title to it.title } +
-            mapOf("unlocked so not resting" to LineMode.NotRestingWhenUnlocked.title, UNLOCKED to UNLOCKED, LOCKED to LOCKED, "${DynamicPeriods.MODE_AWAY}" to LOCKED)
+            mapOf("unlocked so not resting" to LineMode.NotRestingWhenUnlocked.title, UNLOCKED to UNLOCKED, LOCKED to LOCKED, "${ChipMode.RESTING}" to LOCKED)
 
     /** The modes [rules] name. */
     private fun modesNamed(rules: TimedRules): List<String> = rules.modeRules.mapNotNull { it.mode }.map { MODE_NAMES[it] ?: it }.distinct()

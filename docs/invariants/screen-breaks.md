@@ -100,8 +100,11 @@ break is due. And a break turns away who needs the eyes.
 
 - **What a mode asks is asked of the chip alone**, by whether a device of the account is unlocked there. `LineModes.atChip` is
   the one place it is decided, for every combination: of two that contradict each other the one switched on last is, and of
-  the others what it leaves possible. "Resting when locked" is on by default: with every device locked there is neither
-  "exhausting the eyes" nor "looking 20 feet away", so no break either.
+  the others what it leaves possible. "Resting when locked" is on by default: with every device locked there is no
+  "exhausting the eyes", and a break due then is taken there (2026-12-26). A lock alone is no "looking 20 feet away": it stands for no 20s break.
+- **A mode wins over what the user placed** (*"Mode rules win over user edits"*, 2026-12-26): a break of theirs is not where a mode
+  refuses it, neither entered nor counted, and goes on when the mode ends. Their period is still drawn whole. Mode "inactivity" switched off
+  leaves "inactivity" over all they had put there by then. A mode rule of THEIR rules still gives way to their blocks: not done.
 - **Where the modes say nothing of the eyes**, a device unlocked leaves them to who is there; none unlocked is a rest.
 - **The switches are the user's state** (`SchedulerState.modeSwitches`: mode, on, since when), synced, one history unit each; kept
   for 15 days once another replaced them. Mode "inactivity" switched off leaves its "inactivity" behind it as a period.
@@ -200,7 +203,8 @@ break is due. And a break turns away who needs the eyes.
   (`displayInactivityGaps`). Inside a break it reads "on a break" (`BreakMachine.effectiveMode`). `ModeSwitch`es come from Search
   and the left-side menu (rows `Mode "…"`). A spell of "I'm away" an older build declared is still drawn.
 - **With every device locked a break is never announced** (`DynamicPeriods.breaksAreNotifiedAt`, read once, in
-  `SchedulerDomain.cueCrossings`): nobody is there to be told.
+  `SchedulerDomain.cueCrossings`): nobody is there to be told. One that began there and that the unlock cut starts again whole, and
+  is announced then (`Started.untold`).
 - **A LOCK silences this device** (`deviceUnlocked()`): every §11/§15 output gates on it; a task switch and a break due
   are suppressed, not spent. **An ALARM is the one deliberate exception** (ADR 0010). `LockedDeviceIsSilentTest`.
 - **The plan is built around the breaks drawn** (`SchedulerDomain.breaksTheLineWillMeet`), the three of them, where they

@@ -60,7 +60,7 @@ class LineModeSwitchTest {
         val state = SchedulerState.empty()
         assertEquals(listOf(LineMode.RestingWhenLocked), on(state, t0))
         assertEquals(ChipMode.NOTHING, SchedulerDomain.tpMode(state, anyDeviceUnlocked = true, nowMillis = t0))
-        assertEquals(ChipMode.RESTING, SchedulerDomain.tpMode(state, anyDeviceUnlocked = false, nowMillis = t0))
+        assertEquals(ChipMode.NO_EYES or ChipMode.LOCKED, SchedulerDomain.tpMode(state, anyDeviceUnlocked = false, nowMillis = t0))
     }
 
     @Test
@@ -128,7 +128,10 @@ class LineModeSwitchTest {
         val work = state.titleToTaskIds.getValue("Work").first()
         now = t0
         state = r(state, SchedulerIntent.AddTaskPanel(work, "Work", t0 - hour, t0 + 3 * hour, PanelPins(existence = true)))
-        val during = state.switch(LineMode.Inactivity, true, t0 + hour)
+        val switched = state.switch(LineMode.Inactivity, true, t0 + hour)
+        // *"Mode rules win over user edits"*: a block put there while the mode is on gives way too.
+        now = t0 + hour + 30 * min
+        val during = r(switched, SchedulerIntent.AddTaskPanel(work, "Work", t0 + hour + 10 * min, t0 + hour + 50 * min, PanelPins(existence = true)))
         val after = during.switch(LineMode.Inactivity, false, t0 + 2 * hour)
         fun of(s: SchedulerState, what: (org.example.project.scheduler.model.TaskPanel) -> Boolean) =
             s.panels.filter(what).map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }.sortedBy { it.startEpochMillis }

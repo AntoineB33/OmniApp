@@ -209,8 +209,7 @@ class UserActionInTheEngineTest {
     }
 
     /**
-     * Cases 2 and 3 of the breaks: with "resting when locked", on by default, no break is at the chip where every device is locked, and any of
-     * them is over once the eyes have rested 15 minutes; with "looking 20 feet away when locked" the one due goes on behind the lock.
+     * A break due goes on behind a lock for its own length, by default and with "looking 20 feet away when locked"; with "no break" none does.
      * The server says when "the pause is over": it is told which, at the switch.
      */
     @Test
@@ -220,17 +219,17 @@ class UserActionInTheEngineTest {
         fun told() = h.gateway.breakWrites.last().let { it.fiveMinDueMillis to it.fifteenMinDueMillis }
         val five = T0 + 2 * MIN
         val fifteen = T0 + 62 * MIN
-        assertEquals<Any?>(null to five, told(), "resting when locked")
+        assertEquals<Any?>(five to fifteen, told(), "resting when locked")
         h.vm.dispatch(SchedulerIntent.SetLineMode(LineMode.LookingWhenLocked, true))
         goTo(1 * MIN + 5 * SEC)
-        assertEquals<Any?>(five to fifteen, told(), "looking 20 feet away when locked: each its own length")
+        assertEquals<Any?>(five to fifteen, told(), "looking 20 feet away when locked")
         h.vm.dispatch(SchedulerIntent.SetLineMode(LineMode.NoBreak, true))
         goTo(1 * MIN + 10 * SEC)
         assertEquals<Any?>(null to null, told(), "no break: a lock rests nobody's eyes")
         h.vm.dispatch(SchedulerIntent.SetLineMode(LineMode.NoBreak, false))
         h.vm.dispatch(SchedulerIntent.SetLineMode(LineMode.LookingWhenLocked, false))
         goTo(1 * MIN + 15 * SEC)
-        assertEquals<Any?>(null to five, told(), "as before")
+        assertEquals<Any?>(five to fifteen, told(), "as before")
     }
 
     /**

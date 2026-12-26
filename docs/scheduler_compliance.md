@@ -13,7 +13,7 @@ A verdict rests on the user's text and on a test named here. **Read** means that
 | --- | --- |
 | The three screen breaks: the smallest `s`, the roll back check, the tie-breakers, `s` excluded | `spec/EyesRulesOracle` runs the text to the letter with none of the app's code; `EyeBreaksTest`, `BreakMachineFuzzTest`, `RandomAccountsTest` hold the app to it, `:shared:specCheck` on a copy of the release DB |
 | The formal version of the same rules | `FormalDefaultRulesTest`, against the same judge |
-| "1h before bed", "sleep" kept, what is reserved | `BeforeBedPeriodTest`, `TreeRulesInUserRulesTest`, the same judge |
+| "1h before bed", "sleep" kept | `BeforeBedPeriodTest`, `TreeRulesInUserRulesTest`, the same judge |
 | The five modes, their defaults, the two device elements | `ModesInTheEngineTest`, `PlanInEachModeTest`, `EyesRulesOracleTest` |
 | Tree constraints; "inactivity" where there is no task; least "inactivity" first | `RulesLeaveNoHoleTest`, `TasksThatNeedNoScreenTest`, `RandomAccountsTest` |
 
@@ -53,7 +53,13 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
 
 - **"computer" and "phone" in the user's own rules**: refused with the reason; the modes read them, these rules do not.
 - **A lock while the app is closed**: Windows' record tells sleep and not Win+L; iOS and a web page tell no lock at all.
-- **"1h before bed" behind the chip** after a default-mode lock is still drawn where the mode refused it.
-- **`consequences.md`** is judged by the user's rule: it must only state what the others imply. As of 2026-12-26, 00:44, every line is.
+- **"Mode rules win over user edits"** (2026-12-26): done for the five modes and the breaks the user placed, and for mode "inactivity"
+  (`BreakMachineTest`, `LineModeSwitchTest`). Not done: a mode rule of the user's own rules gives way to their blocks; a break of theirs a
+  mode refused is still drawn there.
+- **The generated script during a lock** says what comes at the return, tasks and breaks alike: it is not made again as the lock goes on, so
+  a break that begins in a lock can differ from the one it puts there. The line has the right one (`BreakMachine`).
+- **`consequences.md`** is judged by the user's rule: it must only state what the others imply. As of 2026-12-26 one is not
+  quite: *"… the scheduler doesn't add more screen breaks than necessary to reduce "inactivity""*. An early 5min break in a short block off the
+  screen can spare one that would leave nobody. The app follows the line as written.
 - **A few accounts in a thousand** of `RandomAccountsTest`'s kind (tasks off the screen that refuse breaks, or a rule that asks for a task
   because of a break) get a plan whose breaks do not settle: 2 of 1,862 new ones, 2026-12-26.

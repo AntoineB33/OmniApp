@@ -213,8 +213,13 @@ class FormalDefaultRulesTest {
         val eyes = "exhausting the eyes"
         val looking = "looking 20 feet away"
         val elements = listOf(eyes, looking, "no break", "inactivity", "a task")
-        val devices = mapOf("no device is unlocked" to null, "a computer is unlocked" to "computer", "a phone is unlocked and no computer" to "phone")
-        assertEquals(names.values.toSet() + devices.keys, set.modeRules.map { it.mode }.toSet())
+        val devices = mapOf(
+            listOf("no computer is unlocked", "no phone is unlocked", "no device is unlocked") to emptyList(),
+            listOf("a computer is unlocked", "no phone is unlocked") to listOf("computer"),
+            listOf("no computer is unlocked", "a phone is unlocked") to listOf("phone"),
+            listOf("a computer is unlocked", "a phone is unlocked") to listOf("computer", "phone"),
+        )
+        assertEquals(names.values.toSet() + devices.keys.flatten(), set.modeRules.map { it.mode }.toSet())
 
         fun Rhs.holds(on: Set<String>): Boolean = when (this) {
             is Places -> items.all { (it.kind in on) == (it.value.sign > 0) }
@@ -237,7 +242,7 @@ class FormalDefaultRulesTest {
 
         fun orders(of: List<Mode>): List<List<Mode>> = listOf(emptyList<Mode>()) + of.flatMap { m -> orders(of - m).map { it + m } }
         for ((said, device) in devices) for (on in orders(Mode.entries).distinct()) {
-            var left = all.map { it + listOfNotNull(device) }
+            var left = all.map { it + device }
             for (mode in on.asReversed().map(names::getValue) + said) for (rule in set.modeRules.filter { it.mode == mode }) for (asked in rule.rhs.asked()) {
                 left = left.filter { asked.holds(it) }.ifEmpty { left }
             }
@@ -245,7 +250,7 @@ class FormalDefaultRulesTest {
             // (nothing but a task, "no break" or a mode uses the eyes)
             val used = if (still.all { eyes in it }) true else if (still.none { eyes in it } || still.none { "a task" in it }) false else null
             val read = AtChip(Span(0, 1), used, still.all { looking in it }, Kind.entries.filter { k -> left.none { k.label in it } }.toSet())
-            assertEquals(EyesRulesOracle.atChip(on, device != null, Span(0, 1)), read, "$on, $said")
+            assertEquals(EyesRulesOracle.atChip(on, device.isNotEmpty(), Span(0, 1)), read, "$on, $said")
         }
     }
 }

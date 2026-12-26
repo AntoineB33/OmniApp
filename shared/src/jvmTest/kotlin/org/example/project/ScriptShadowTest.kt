@@ -108,14 +108,17 @@ class ScriptShadowTest {
 
     private fun compare(
         firstMode: Int, switches: List<Pair<Long, Int>>, end: Long, around: EyeBreaks.Around = EyeBreaks.Around(), start: Long = this.start, origin: Long = this.origin,
-        actions: List<Long> = emptyList(),
+        actions: List<Long> = emptyList(), inLocks: Boolean = true,
     ): String? {
         val app = app(firstMode, switches, end, around, start, actions)
         val shadow = ScriptShadow.run(origin, start, end, app.modes, actions, generator(app, around, origin))
         val diffs = ArrayList<String>()
+        // A script made at a lock says what comes at the return, and nobody asks for another as the lock goes on: which breaks begin in it is
+        // the machine's to say alone.
+        fun List<Pair<Long, Long>>.told() = if (inLocks) this else filter { (a, _) -> app.modes.last { it.first <= a + 50 }.second != MODE_AWAY }
         for (kind in kindOfLabel.values) {
-            val want = app.taken[kind].orEmpty()
-            val got = merged(shadow.spans[kind].orEmpty())
+            val want = app.taken[kind].orEmpty().told()
+            val got = merged(shadow.spans[kind].orEmpty()).told()
             // (the script's (a, b] against the machine's [a, b), each to the millisecond: equal within a step of the chip)
             val same = want.size == got.size && want.zip(got).all { (w, g) -> kotlin.math.abs(w.first - g.first) <= 50 && kotlin.math.abs(w.second - g.second) <= 50 }
             if (!same) diffs += "$kind: app ${want.map { fmt(it, start) }} script ${got.map { fmt(it, start) }}"
@@ -133,12 +136,25 @@ class ScriptShadowTest {
     }
 
     @Test
-    fun a_break_due_in_a_lock_is_at_the_return() {
-        val lock = listOf(start + 55 * MIN to MODE_AWAY, start + 65 * MIN to MODE_AT_SCREEN)
+    fun a_break_due_in_a_lock_is_taken_in_it() {
+        for (lock in listOf(55 to 66, 61 to 70)) {
+            val modes = listOf(start + lock.first * MIN to MODE_AWAY, start + lock.second * MIN to MODE_AT_SCREEN)
+            assertEquals(null, compare(MODE_AT_SCREEN, modes, start + 90 * MIN))
+            assertEquals(
+                60L to 65L,
+                app(MODE_AT_SCREEN, modes, start + 90 * MIN, EyeBreaks.Around(), start).taken.getValue(ScriptOfPlan.BREAK_5MIN).first().let { (a, b) -> (a - start) / MIN to (b - start) / MIN },
+            )
+        }
+    }
+
+    @Test
+    fun a_break_due_in_a_mode_that_refuses_it_comes_after_it() {
+        val refusing = org.example.project.scheduler.domain.ChipMode.EYES_NO_BREAK
+        val lock = listOf(start + 55 * MIN to refusing, start + 65 * MIN to MODE_AT_SCREEN)
         assertEquals(null, compare(MODE_AT_SCREEN, lock, start + 90 * MIN))
         assertEquals(start + 65 * MIN, app(MODE_AT_SCREEN, lock, start + 90 * MIN, EyeBreaks.Around(), start).taken.getValue(ScriptOfPlan.BREAK_5MIN).first().first / SEC * SEC)
-        // A break the lock finds the chip in ends there, and is asked again whole.
-        val inside = listOf(start + 61 * MIN to MODE_AWAY, start + 70 * MIN to MODE_AT_SCREEN)
+        // A break the mode finds the chip in ends there, and is asked again whole.
+        val inside = listOf(start + 61 * MIN to refusing, start + 70 * MIN to MODE_AT_SCREEN)
         assertEquals(null, compare(MODE_AT_SCREEN, inside, start + 90 * MIN))
         assertEquals(
             listOf(60L to 61L, 70L to 75L),
@@ -197,7 +213,7 @@ class ScriptShadowTest {
                 m = if (m == MODE_AT_SCREEN) MODE_AWAY else MODE_AT_SCREEN
                 switches += t to m
             }
-            compare(first, switches, end)?.let { failures += it }
+            compare(first, switches, end, inLocks = false)?.let { failures += it }
         }
         assertEquals(0, failures.size, failures.take(4).joinToString("\n\n"))
     }

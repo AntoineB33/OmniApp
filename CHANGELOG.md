@@ -8,6 +8,19 @@ Newest first within each section.
 
 ---
 
+### A break goes on behind a lock, and a mode wins over the user's edits — 2026-12-26
+
+The user's text of 2026-12-26, 14:02 (`default_scheduler_rules_english.md`, `scheduler_requirements.md`).
+- **"Resting when locked" asks for no "exhausting the eyes" and nothing more**: a break due with every device locked is taken there
+  (it waited for the return). A lock is still no "looking 20 feet away" by itself. Codes: `ChipMode.RESTING` is no longer asked, only read.
+- A break that began behind a lock and that the unlock cuts is announced as it starts again (`BreakMachine.Event.Started.untold`).
+- **The phone's "pause finished"** comes after 5 minutes for the 5min break again, not 15 (`SchedulerEngine.restedAway`).
+- "Not resting when unlocked" says nothing of a locked device.
+- **"Mode rules win over user edits"**: a break the user placed is not where a mode refuses it; mode "inactivity" switched off leaves
+  "inactivity" over what they put there while it was on too.
+- `default_scheduler_rules.md`: "computer" and "phone" each by itself, both where both are unlocked; nothing is reserved any more.
+- No migration. The client apps need a rebuild.
+
 ### The heavy month holds the tenth with every device's history — 2026-12-26
 
 `ServerQuotaTest` left the desktop's History Units out; with them the month drew 678.5 MB of egress for 512. It now draws 443.7 MB.

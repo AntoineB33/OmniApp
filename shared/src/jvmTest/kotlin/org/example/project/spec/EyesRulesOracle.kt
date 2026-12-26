@@ -19,6 +19,9 @@ package org.example.project.spec
  *    until an action, a mode or an edit refuses it where the chip is: then what is ahead is read again from the chip ([live]).
  *  - **What a mode does ends at the chip**: nobody knows ahead of a lock.
  *  - **Less than a second is no place** for a break to begin, nor a piece of one: the line is seen in discrete points.
+ *  - **A mode wins over a break the user placed** (*"Mode rules win over user edits"*): where one refused it, it was not there.
+ *  - **A break no rule puts is a fault here**, though the text no longer reserves them (`consequences.md`: the scheduler doesn't add
+ *    more screen breaks than necessary).
  *  - The goals (least "inactivity" first) are not judged here: only the constraints are.
  */
 internal object EyesRulesOracle {
@@ -64,24 +67,24 @@ internal object EyesRulesOracle {
             eyes = there
             if (there) { looking = false; refuses += Kind.entries - but }
         }
-        fun looking(there: Boolean) {
-            if (looking != null || there && eyes == true) return
-            looking = there
-            if (there) eyes = false else refuses += Kind.entries
+        fun looking() {
+            if (looking != null || eyes == true) return
+            looking = true
+            eyes = false
         }
         for (mode in on.asReversed()) when (mode) {
             Mode.NO_BREAK -> { eyes(true); if (eyes == true) refuses += Kind.entries }
-            Mode.NOT_RESTING_WHEN_UNLOCKED -> eyes(unlocked, but = setOf(Kind.B20))
-            Mode.LOOKING_WHEN_LOCKED -> if (!unlocked) looking(true)
-            Mode.RESTING_WHEN_LOCKED -> if (!unlocked) { eyes(false); looking(false) }
+            Mode.NOT_RESTING_WHEN_UNLOCKED -> if (unlocked) eyes(true, but = setOf(Kind.B20))
+            Mode.LOOKING_WHEN_LOCKED -> if (!unlocked) looking()
+            Mode.RESTING_WHEN_LOCKED -> if (!unlocked) eyes(false)
             Mode.INACTIVITY -> Unit
         }
         if (!unlocked || Mode.INACTIVITY in on) eyes(false)
         return AtChip(span, eyes, looking == true, refuses)
     }
 
-    /** No device unlocked in the default modes: the eyes rest, and are not on something 20 feet away: no break is there. */
-    fun locked(span: Span) = AtChip(span, eyes = false, refuses = Kind.entries.toSet())
+    /** No device unlocked in the default modes: the eyes rest. Nothing says they are 20 feet away, but a break may be there. */
+    fun locked(span: Span) = AtChip(span, eyes = false)
 
     data class Line(
         val now: Long,
@@ -195,7 +198,7 @@ internal object EyesRulesOracle {
 
         private fun titles(kind: Kind): List<Span> =
             merge(
-                onLine.filter { it.kind == kind }.map { it.span } + minus(line.placed.filter { it.kind == kind }.map { it.span }, points) +
+                onLine.filter { it.kind == kind }.map { it.span } + minus(line.placed.filter { it.kind == kind }.map { it.span }, points + line.modes.filter { it.eyes == true && kind in it.refuses }.map { it.span }) +
                     puts.filter { it.kind == kind }.flatMap(::pieces),
             )
 
@@ -356,9 +359,9 @@ internal object EyesRulesOracle {
         val wanted = plan(line.copy(breaks = behind)).filter { it.span.start > line.now || it.span.length > TOLERANCE } + line.begun
         out += wanted.filter { w -> w.span.end <= line.until && w.span.length > TOLERANCE && drawn.none { same(it, w) } }.map { Violation("${it.kind.label} due", it.span.start, it.kind) }
         out += drawn.filter { d -> d.span.end <= line.until && d.span.length > TOLERANCE && wanted.none { same(it, d) } }
-            .map { Violation("${it.kind.label} placed by no rule (reserved)", it.span.start, it.kind) }
+            .map { Violation("${it.kind.label} placed by no rule", it.span.start, it.kind) }
 
-        // `"sleep" → "1h before bed" [-1h, 0] at l where it is possible`, "1h before bed" reserved
+        // `"sleep" → "1h before bed" [-1h, 0] at l where it is possible`
         val bed = merge(line.beforeBeds)
         val hours = merge(merge(line.sleeps).map { Span(it.start - HOUR, it.start) })
         fun covered(by: List<Span>, s: Span) = by.sumOf { maxOf(0L, minOf(it.end, s.end) - maxOf(it.start, s.start)) }
@@ -370,10 +373,10 @@ internal object EyesRulesOracle {
         for (b in bed) {
             val s = Span(maxOf(b.start, line.now), b.end)
             // (an hour whose sleep is beyond the window is not judged)
-            if (s.length > 0 && s.end < line.until && covered(hours, s) < s.length - TOLERANCE) out += Violation("1h before bed placed by no rule (reserved)", s.start)
+            if (s.length > 0 && s.end < line.until && covered(hours, s) < s.length - TOLERANCE) out += Violation("1h before bed placed by no rule", s.start)
         }
 
-        // "sleep" is reserved, and no rule requires it: the nights are exactly those given.
+        // No rule requires "sleep", and the app's scheduler places none: the nights are exactly those given.
         line.nights?.let { given ->
             val sleeps = merge(line.sleeps)
             for (n in merge(given)) {
@@ -382,7 +385,7 @@ internal object EyesRulesOracle {
             }
             for (n in sleeps) {
                 val s = Span(maxOf(n.start, line.now), minOf(n.end, line.until))
-                if (s.length > 0 && covered(merge(given), s) < s.length - TOLERANCE) out += Violation("sleep placed by no rule (reserved)", s.start)
+                if (s.length > 0 && covered(merge(given), s) < s.length - TOLERANCE) out += Violation("sleep placed by no rule", s.start)
             }
         }
 

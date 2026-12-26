@@ -240,7 +240,8 @@ object EyeBreaks {
             away = of(line.around.looking + placed + passedAway).minus(withEyes)
             for (s in line.around.sleeps) away.add(s.startMillis, s.endMillis)
             rests = Stretches().also { it.list += given.list }
-            for (s in specs) of(s.placed).minus(points).list.forEach { titles.getValue(s.label).add(it.startMillis, it.endMillis) }
+            // (*"Mode rules win over user edits"*: one the user placed is not where the chip went in a mode that refuses it)
+            for (s in specs) if (s.placed.isNotEmpty()) of(s.placed).minus(points).minus(of(line.passed.filter { ChipMode.usesEyes(it.mode) && ChipMode.refuses(it.mode, s.label) }.map { Span(it.startMillis, it.endMillis) })).list.forEach { titles.getValue(s.label).add(it.startMillis, it.endMillis) }
             for (b in line.breaks) lay(b.label, b.startMillis, b.endMillis)
             for (b in line.breaks) if (b.endMillis > now) pause(b.label, maxOf(b.startMillis, now), b.endMillis)
             if (keeps.isNotEmpty()) for (b in line.breaks) {

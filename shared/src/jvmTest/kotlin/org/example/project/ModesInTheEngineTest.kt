@@ -35,8 +35,8 @@ import org.example.project.time.AppClock
 
 /**
  * The modes of the chip in the running engine: with "resting when locked" alone on, as by default, nothing is asked of it while
- * a device of the account is unlocked, and while none is it has neither "exhausting the eyes" nor "looking 20 feet away"
- * (`docs/scheduler/default_scheduler_rules_english.md`): no break is there. Over a stretch the app was asleep the line went on
+ * a device of the account is unlocked, and while none is it has no "exhausting the eyes"
+ * (`docs/scheduler/default_scheduler_rules_english.md`): a break due is taken there, told to nobody. Over a stretch the app was asleep the line went on
  * as it would have, the devices locked and unlocked as they were.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -128,6 +128,9 @@ class ModesInTheEngineTest {
         fun breaks(label: String): List<Pair<Long, Long>> =
             engine.frozenBreaks.value!!.breaks.filter { it.label == label && it.startMillis >= T0 }.map { (it.startMillis - T0) / SEC to (it.endMillis - T0) / SEC }
 
+        /** When a break was announced: not the task the user comes back to. */
+        fun toldOfBreaks(): List<Long> = told.filter { it.second == "Screen break" }.map { it.first }
+
         fun nextOf(label: String): Long {
             val m = engine.frozenBreaks.value!!.machine!!
             return BreakMachine.dueOf(m, label, EyeBreaks.Around(), SchedulerDomain.dynamicPeriodSpecs(vm.state.value.screenBreaks))!! - T0
@@ -216,14 +219,30 @@ class ModesInTheEngineTest {
 
     /** Nothing to unlock from: the app was launched on a locked device. */
     @Test
-    fun no_break_begins_on_a_device_locked_since_the_launch() = runTest {
+    fun a_break_is_taken_on_a_device_locked_since_the_launch_and_told_to_nobody() = runTest {
         val h = run(unlocked = false)
         h.goTo(10 * MIN)
         assertEquals(DynamicPeriods.MODE_AWAY, h.engine.tpModeNow())
-        for (label in breaksOfKind) assertEquals(emptyList(), h.breaks(label))
+        assertEquals(listOf(listOf(0L to 20L), emptyList(), emptyList()), breaksOfKind.map(h::breaks))
         h.lock(false)
         h.goTo(11 * MIN)
-        assertEquals(listOf(10 * 60L to 10 * 60L + 20), h.breaks(DynamicPeriods.LABEL_20S))
+        assertEquals(listOf(0L to 20L), h.breaks(DynamicPeriods.LABEL_20S))
+        assertEquals(emptyList(), h.toldOfBreaks())
+    }
+
+    /** A break that began behind the lock starts again at the return, an action: that is when there is somebody to tell. */
+    @Test
+    fun a_break_a_return_starts_again_is_told_then() = runTest {
+        val h = run()
+        h.goTo(29 * MIN)
+        h.lock(true)
+        h.told.clear()
+        h.goTo(32 * MIN)
+        assertEquals(emptyList(), h.toldOfBreaks())
+        h.lock(false)
+        h.goTo(33 * MIN)
+        assertEquals(listOf(32 * 60L), h.toldOfBreaks(), "${h.told}")
+        assertEquals(listOf(30 * 60L to 37 * 60L), h.breaks(DynamicPeriods.LABEL_5MIN), "one band on the calendar")
     }
 
     /** *"Info is collected by the app as best as it can, within the limit of each platform"*: no lock is known there. */
@@ -252,13 +271,14 @@ class ModesInTheEngineTest {
         assertEquals(emptyList(), h.stages, "no run")
         assertEquals(GeneratedScript.By.Instantaneous to h.now, h.script.by to h.script.chipMillis, "laid again around it")
         h.goTo(next + 2 * MIN + SEC)
-        assertEquals((next + 2 * MIN) / SEC, h.breaks(DynamicPeriods.LABEL_20S).last().first)
+        assertEquals(next / SEC, h.breaks(DynamicPeriods.LABEL_20S).last().first, "taken in the lock")
         // The 5min one was.
         val five = h.nextOf(DynamicPeriods.LABEL_5MIN)
         h.lockedOver(five - MIN, five + 3 * MIN)
+        // (the return is an action in it: the run comes once that break has ended)
+        h.goTo(five + 9 * MIN)
         assertTrue(h.stages.isNotEmpty(), "a run")
-        h.goTo(five + 3 * MIN + SEC)
-        assertEquals((five + 3 * MIN) / SEC, h.breaks(DynamicPeriods.LABEL_5MIN).last().first)
+        assertEquals(five / SEC to (five + 8 * MIN) / SEC, h.breaks(DynamicPeriods.LABEL_5MIN).last(), "begun in the lock, whole from the return")
     }
 
     @Test
@@ -273,7 +293,7 @@ class ModesInTheEngineTest {
         h.lockedOver(five - MIN, five + 3 * MIN)
         h.goTo(five + 3 * MIN + SEC)
         assertEquals(emptyList(), h.stages)
-        assertEquals((five + 3 * MIN) / SEC, h.breaks(DynamicPeriods.LABEL_5MIN).last().first, "the break is where the rules have it all the same")
+        assertEquals(five / SEC to (five + 8 * MIN) / SEC, h.breaks(DynamicPeriods.LABEL_5MIN).last(), "the break is where the rules have it all the same")
     }
 
     /** A 15min break the user placed two minutes into the 5min one due there: both stand, as the plan knew them. */
@@ -310,18 +330,17 @@ class ModesInTheEngineTest {
         assertEquals(listOf(60 * 60L), h.told.map { it.first }, "${h.told}")
     }
 
-    /** A break the line was in when every device went to sleep ends there, and stays so once the pauses are read again. */
+    /** A break the line was in when every device went to sleep goes on to its end, and stays so once the pauses are read again. */
     @Test
-    fun a_break_the_sleep_finds_the_line_in_ends_there_and_the_rest_answers_it() = runTest {
+    fun a_break_the_sleep_finds_the_line_in_goes_on_and_the_rest_answers_the_longer_one() = runTest {
         val h = run()
         h.goTo(30 * MIN + 30 * SEC)
         assertEquals(listOf(30 * 60L), h.breaks(DynamicPeriods.LABEL_5MIN).map { it.first })
         h.sleeps(40 * MIN)
-        assertEquals(listOf(30 * 60L to 30 * 60L + 30), h.breaks(DynamicPeriods.LABEL_5MIN))
+        assertEquals(listOf(30 * 60L to 35 * 60L), h.breaks(DynamicPeriods.LABEL_5MIN))
         h.goTo(75 * MIN)
-        assertEquals(listOf(30 * 60L to 30 * 60L + 30), h.breaks(DynamicPeriods.LABEL_5MIN))
-        // The rest answers the 15min one, due two hours after the last: the next is counted from where it ended, the 20s break
-        // at the landing with it.
-        assertEquals((70 * MIN + 30 * SEC + 20 * SEC + 120 * MIN) / SEC, h.nextOf(DynamicPeriods.LABEL_15MIN) / SEC)
+        assertEquals(listOf(30 * 60L to 35 * 60L), h.breaks(DynamicPeriods.LABEL_5MIN))
+        // The rest answers the 15min one, due two hours after the last: the next is counted from where it ended.
+        assertEquals((70 * MIN + 30 * SEC + 120 * MIN) / SEC, h.nextOf(DynamicPeriods.LABEL_15MIN) / SEC)
     }
 }

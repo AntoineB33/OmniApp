@@ -100,17 +100,16 @@ object LineModes {
             eyes = there
             if (there) looking = false
         }
-        fun looking(there: Boolean) {
-            if (looking != null || there && eyes == true) return
-            looking = there
-            // (each of the breaks is "looking 20 feet away")
-            if (there) eyes = false else noBreak = true
+        fun looking() {
+            if (looking != null || eyes == true) return
+            looking = true
+            eyes = false
         }
         for (mode in on.asReversed()) when (mode) {
             LineMode.NoBreak -> { eyes(true); if (eyes == true) noBreak = true }
-            LineMode.NotRestingWhenUnlocked -> eyes(unlocked)
-            LineMode.LookingWhenLocked -> if (!unlocked) looking(true)
-            LineMode.RestingWhenLocked -> if (!unlocked) { eyes(false); looking(false) }
+            LineMode.NotRestingWhenUnlocked -> if (unlocked) eyes(true)
+            LineMode.LookingWhenLocked -> if (!unlocked) looking()
+            LineMode.RestingWhenLocked -> if (!unlocked) eyes(false)
             LineMode.Inactivity -> Unit
         }
         if (!unlocked || LineMode.Inactivity in on) eyes(false)
@@ -149,11 +148,14 @@ object LineModes {
 /**
  * **What is asked of the chip where it is** ([LineModes.atChip]), as one number: it travels with the line's instant through the plan,
  * the break machine and the calendar (`tpMode`). [NOTHING] and [RESTING] are what builds before 2026-12-25 called "at the screen"
- * and "away" ([DynamicPeriods.MODE_AT_SCREEN], [DynamicPeriods.MODE_AWAY]).
+ * and "away".
  */
 object ChipMode {
     const val NOTHING: Int = 1
-    /** No "exhausting the eyes" and no "looking 20 feet away": none of the breaks, each being one. */
+    /**
+     * No "exhausting the eyes" and no "looking 20 feet away": none of the breaks, each being one. No mode asks it since the user's text
+     * of 2026-12-26 ("resting when locked" lets the breaks be); a stored machine of an older build can still say it.
+     */
     const val RESTING: Int = 2
     /** What the calendar shows of the chip inside a break ([DynamicPeriods.MODE_ON_BREAK]); no switch asks it. */
     const val ON_BREAK: Int = 3

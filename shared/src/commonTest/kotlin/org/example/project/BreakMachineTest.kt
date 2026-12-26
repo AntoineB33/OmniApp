@@ -12,6 +12,7 @@ import org.example.project.scheduler.domain.DynamicPeriods.LABEL_15MIN
 import org.example.project.scheduler.domain.DynamicPeriods.LABEL_20S
 import org.example.project.scheduler.domain.DynamicPeriods.LABEL_5MIN
 import org.example.project.scheduler.domain.DynamicPeriods.MODE_AT_SCREEN
+import org.example.project.scheduler.domain.DynamicPeriods.MODE_AWAY
 import org.example.project.scheduler.domain.DynamicPeriods.MODE_ON_BREAK
 import org.example.project.scheduler.domain.DynamicPeriods.Span
 import org.example.project.scheduler.domain.EyeBreaks
@@ -88,8 +89,8 @@ class BreakMachineTest {
     /** A mode does what it says where the chip is: what is ahead is what the line meets once a device is unlocked. */
     @Test
     fun a_lock_moves_no_break_ahead_of_the_chip() {
-        val locked = BreakMachine.switchMode(morning, ChipMode.RESTING)
-        assertEquals(ChipMode.RESTING, BreakMachine.effectiveMode(locked))
+        val locked = BreakMachine.switchMode(morning, MODE_AWAY)
+        assertEquals(MODE_AWAY, BreakMachine.effectiveMode(locked))
         fun ahead(s: BreakMachine.State) = BreakMachine.predict(s, T0 + 9 * HOUR, night, specs).map { it.label to (it.startMillis - T0) / SEC }
         assertEquals(ahead(morning), ahead(locked))
         val inside = BreakMachine.advance(morning, T0 + HOUR + MIN, night, specs)
@@ -97,16 +98,54 @@ class BreakMachineTest {
         assertEquals(MODE_AT_SCREEN, BreakMachine.effectiveMode(morning))
     }
 
-    /** *Mode "resting when locked" → … no "looking 20 feet away …"*: every break is one, so it ends at the lock and is due again, whole, at the return. */
+    /** *Mode "resting when locked" → "computer" or "phone" or no "exhausting the eyes"*: a break goes on in a lock, and begins in one. */
     @Test
-    fun a_lock_in_a_break_ends_it_and_it_comes_whole_at_the_return() {
+    fun a_lock_keeps_no_break_out() {
         val events = ArrayList<Event>()
         var s = BreakMachine.advance(morning, T0 + HOUR + 2 * MIN, night, specs)
-        s = BreakMachine.switchMode(s, ChipMode.RESTING, events)
+        s = BreakMachine.switchMode(s, MODE_AWAY, events)
+        assertEquals(emptyList(), events)
+        s = BreakMachine.advance(s, T0 + HOUR + 6 * MIN, night, specs, events)
+        assertEquals(T0 + HOUR + 5 * MIN, events.filterIsInstance<Event.Ended>().single { it.label == LABEL_5MIN }.endMillis)
+        // Locked two minutes before it is due, unlocked two minutes into it: an action, so it starts again, and nobody was told yet.
+        events.clear()
+        s = BreakMachine.switchMode(BreakMachine.advance(morning, T0 + 58 * MIN, night, specs), MODE_AWAY)
+        s = BreakMachine.act(BreakMachine.advance(s, T0 + 62 * MIN, night, specs, events), T0 + 62 * MIN, night, specs, events)
+        s = BreakMachine.advance(BreakMachine.switchMode(s, MODE_AT_SCREEN), T0 + 63 * MIN, night, specs, events)
+        BreakMachine.advance(BreakMachine.act(s, T0 + 63 * MIN, night, specs, events), T0 + 64 * MIN, night, specs, events)
+        assertEquals(
+            listOf(Triple(60L, false, false), Triple(62L, true, true), Triple(63L, true, false)),
+            started(events, LABEL_5MIN).map { Triple((it.startMillis - T0) / MIN, it.again, it.untold) },
+        )
+    }
+
+    /** *"Mode rules win over user edits"*: the break the user placed is not where the mode refuses it, and goes on once it ends. */
+    @Test
+    fun a_mode_that_refuses_breaks_wins_over_one_the_user_placed() {
+        val mine = specs.map { if (it.label == LABEL_5MIN) it.copy(placed = listOf(Span(T0 + 30 * MIN, T0 + 40 * MIN))) else it }
+        fun inIt(s: BreakMachine.State) = BreakMachine.activesOf(s).filter { it.byUser }.map { (it.startMillis - T0) / MIN to (it.endMillis - T0) / MIN }
+        var s = BreakMachine.advance(morning, T0 + 32 * MIN, night, mine)
+        assertEquals(listOf(30L to 40L), inIt(s))
+        s = BreakMachine.switchMode(s, ChipMode.EYES_NO_BREAK)
+        assertEquals(emptyList(), inIt(s))
+        s = BreakMachine.advance(s, T0 + 37 * MIN, night, mine)
+        assertEquals(emptyList(), inIt(s))
+        s = BreakMachine.advance(BreakMachine.switchMode(s, MODE_AT_SCREEN), T0 + 38 * MIN, night, mine)
+        assertEquals(listOf(37L to 40L), inIt(s))
+        // Two minutes and three: no whole 5min break, so the one due an hour after the night still is.
+        assertEquals(T0 + HOUR, BreakMachine.dueOf(BreakMachine.advance(s, T0 + 45 * MIN, night, mine), LABEL_5MIN, night, mine))
+    }
+
+    /** Mode "no break" ends the break the line is in: it is due again, whole, when the mode ends. */
+    @Test
+    fun a_mode_that_refuses_a_break_ends_it_and_it_comes_whole_after_it() {
+        val events = ArrayList<Event>()
+        var s = BreakMachine.advance(morning, T0 + HOUR + 2 * MIN, night, specs)
+        s = BreakMachine.switchMode(s, ChipMode.EYES_NO_BREAK, events)
         assertEquals(Event.Cut(LABEL_5MIN, T0 + HOUR, T0 + HOUR + 2 * MIN, byMode = true), events.single())
         s = BreakMachine.advance(s, T0 + HOUR + 6 * MIN, night, specs, events)
         s = BreakMachine.switchMode(s, MODE_AT_SCREEN, events)
-        assertEquals(1, events.size, "nothing begins in a lock")
+        assertEquals(1, events.size, "nothing begins in that mode")
         BreakMachine.advance(s, T0 + HOUR + 12 * MIN, night, specs, events)
         assertEquals((T0 + HOUR + 6 * MIN) / SEC, started(events, LABEL_5MIN).single().startMillis / SEC)
         assertEquals(5 * MIN, started(events, LABEL_5MIN).single().let { it.endMillis - it.startMillis })
@@ -115,12 +154,11 @@ class BreakMachineTest {
     /** *"the end of a continuous no "exhausting the eyes" stretch of 15 minutes"*: a lock that long is one. */
     @Test
     fun a_lock_of_15_minutes_stands_for_the_longer_breaks() {
-        var s = BreakMachine.switchMode(BreakMachine.advance(morning, T0 + 50 * MIN, night, specs), ChipMode.RESTING)
+        var s = BreakMachine.switchMode(BreakMachine.advance(morning, T0 + 50 * MIN, night, specs), MODE_AWAY)
         s = BreakMachine.switchMode(BreakMachine.advance(s, T0 + 65 * MIN, night, specs), MODE_AT_SCREEN)
-        assertEquals(65 * 60L, (BreakMachine.dueOf(s, LABEL_20S, night, specs)!! - T0) / SEC, "nobody looked 20 feet away in it")
-        // (that 20s break at the return goes on with the rest, which ends with it)
-        assertEquals((65 + 60) * 60L + 20, (BreakMachine.dueOf(s, LABEL_5MIN, night, specs)!! - T0) / SEC)
-        assertEquals((65 + 120) * 60L + 20, (BreakMachine.dueOf(s, LABEL_15MIN, night, specs)!! - T0) / SEC)
+        assertEquals((65 + 20) * 60L, (BreakMachine.dueOf(s, LABEL_20S, night, specs)!! - T0) / SEC, "the 5min break taken in it ended there")
+        assertEquals((65 + 60) * 60L, (BreakMachine.dueOf(s, LABEL_5MIN, night, specs)!! - T0) / SEC)
+        assertEquals((65 + 120) * 60L, (BreakMachine.dueOf(s, LABEL_15MIN, night, specs)!! - T0) / SEC)
     }
 
     @Test

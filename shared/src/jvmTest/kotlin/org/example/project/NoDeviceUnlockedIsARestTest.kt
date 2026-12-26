@@ -116,15 +116,15 @@ class NoDeviceUnlockedIsARestTest {
         assertEquals(93L, nextFive(engine, 94))
     }
 
-    /** *Mode "resting when locked"*: no break is where every device is locked, and none is behind the chip then. */
+    /** *Mode "resting when locked"* asks that the eyes rest: the break due where every device is locked is taken there. */
     @Test
-    fun a_break_due_in_a_shorter_lock_starts_at_its_end() = runTest {
+    fun a_break_due_in_a_shorter_lock_is_taken_in_it() = runTest {
         val engine = after(28L..38L)
-        assertEquals(emptyList(), fives(engine), "none in the lock")
+        assertEquals(listOf(30L to 35L), fives(engine), "in the lock")
         moveTo(39)
-        assertEquals(listOf(38L to 43L), fives(engine), "away ${engine.frozenBreaks.value!!.away.map { (it.startEpochMillis - T0) / 1000 to (it.endEpochMillis - T0) / 1000 }.takeLast(3)}, sessions ${engine.activeSessions.value.map { (it.startMillis - T0) / 1000 to (it.endMillis - T0) / 1000 }}")
-        // (the unlock is an action: ten minutes of rest, then the break's five, do not restart the two hours: the 15min break comes at 90)
-        assertEquals(38L, nextFive(engine, 94))
+        assertEquals(listOf(30L to 35L), fives(engine), "away ${engine.frozenBreaks.value!!.away.map { (it.startEpochMillis - T0) / 1000 to (it.endEpochMillis - T0) / 1000 }.takeLast(3)}, sessions ${engine.activeSessions.value.map { (it.startMillis - T0) / 1000 to (it.endMillis - T0) / 1000 }}")
+        // (ten minutes of rest do not restart the two hours: the 15min break comes at 90, and stands for the 5min one due at 95)
+        assertEquals(30L, nextFive(engine, 94))
         assertEquals(listOf(90L), engine.frozenBreaks.value!!.breaks.filter { it.label == DynamicPeriods.LABEL_15MIN && it.startMillis >= T0 }.map { (it.startMillis - T0) / MIN })
     }
 

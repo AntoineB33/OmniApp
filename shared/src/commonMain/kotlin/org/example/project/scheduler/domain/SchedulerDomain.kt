@@ -5177,7 +5177,7 @@ object SchedulerDomain {
      * **The breaks are the machine's own transitions** ([BreakMachine.Event], `docs/scheduler/scheduler_requirements.md` §
      * *Rule Structure*): the line entering the 20 s break is its start ([CueKind.LookAwayStart], resumed at its end); a pose
      * where the line enters it. One an action cut and the rules placed again ([BreakMachine.Event.Started.again]) is not
-     * announced twice, and a 20 s break in a rest that goes on after it ([BreakMachine.Event.Started.inRest]) not at all:
+     * announced twice (one that began behind a lock is, at the return: [BreakMachine.Event.Started.untold]), and a 20 s break in a rest that goes on after it ([BreakMachine.Event.Started.inRest]) not at all:
      * the user is told of that rest itself, and "resume work" would be wrong. Nothing here asks where a break falls: the
      * machine said so as the line moved.
      *
@@ -5222,10 +5222,10 @@ object SchedulerDomain {
                         if (e.label == DynamicPeriods.LABEL_20S) {
                             val title = titleOfLabel[e.label]
                             // Inside a 5min or 15min break that is announced itself, "resume work" 20 s later would be wrong.
-                            if (!e.conducted && !e.again && !e.inRest && title != null && !(e.inLonger && automaticSchedule)) {
+                            if (!e.conducted && (!e.again || e.untold) && !e.inRest && title != null && !(e.inLonger && automaticSchedule)) {
                                 out += CueCrossing(e.startMillis, CueKind.LookAwayStart, title, e.endMillis)
                             }
-                        } else if (!e.again) {
+                        } else if (!e.again || e.untold) {
                             pose(e.label, e.startMillis)
                         }
                     else -> Unit

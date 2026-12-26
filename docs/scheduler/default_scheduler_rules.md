@@ -47,16 +47,17 @@ Rest15 = Resting ignoring Breaks and "15min break" allowed
 - "sleep" → "looking 20 feet away" where possible // not at a "user action", nor where a mode says "exhausting the eyes"
 - "looking 20 feet away" → no "exhausting the eyes"
 - "sleep" → "1h before bed" on [l − 1h, l] where possible
-- reserved: "20s break", "5min break", "15min break", "1h before bed", "sleep"
 - "inactivity" ↔ no Tasks
 
 // The modes at the chip: what its devices are, and the switches that are on. Where they cannot all hold, the one switched on last does, and of
 // the others what it leaves possible.
-- mode "no device is unlocked" → no ("computer" or "phone") and no "exhausting the eyes"
 - mode "a computer is unlocked" → "computer"
-- mode "a phone is unlocked and no computer" → "phone"
+- mode "no computer is unlocked" → no "computer"
+- mode "a phone is unlocked" → "phone"
+- mode "no phone is unlocked" → no "phone"
+- mode "no device is unlocked" → no "exhausting the eyes" // what the records of locks and unlocks say (scheduler_requirements.md)
 - mode "no break" → "no break"
-- mode "not resting when unlocked" → ("computer" or "phone") and ("20s break" or "exhausting the eyes") or no ("computer" or "phone") and no "exhausting the eyes" // off by default
+- mode "not resting when unlocked" → ("computer" or "phone") and ("20s break" or "exhausting the eyes") or no ("computer" or "phone") // off by default
 - mode "looking 20 feet away when locked" → "computer" or "phone" or "looking 20 feet away" // off by default
-- mode "resting when locked" → "computer" or "phone" or no ("exhausting the eyes" or "looking 20 feet away") // on by default
+- mode "resting when locked" → "computer" or "phone" or no "exhausting the eyes" // on by default
 - mode "inactivity" → "inactivity"

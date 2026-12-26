@@ -5212,19 +5212,12 @@ class SchedulerEngine(
 
         /**
          * **What a lock now has to last for a break due to be over**, as the two dues the server knows: it tells the pause is over
-         * once the account has been away for the length of the longest one due. A mode that lets the breaks go on with no device
-         * unlocked ("looking 20 feet away when locked") leaves each its own length. One that keeps them out while the eyes rest
-         * ("resting when locked", on by default) makes any of them last until the eyes have rested 15 minutes, which ends both
-         * (`default_scheduler_rules_english.md`, cases 2 and 3): the 5min break due is then told as the 15min one. And one in
-         * which nothing rests ends none.
+         * once the account has been away for the length of the longest one due. A break goes on with no device unlocked, for its own
+         * length, wherever the eyes rest there (every mode but "no break"); where nothing rests, a lock ends none.
          */
         internal fun restedAway(lockedMode: Int, fiveMin: Long?, fifteenMin: Long?): NextBreakState {
             val chip = org.example.project.scheduler.domain.ChipMode
-            return when {
-                !chip.restsEyes(lockedMode) -> NextBreakState(null, null)
-                chip.refuses(lockedMode, DynamicPeriods.LABEL_5MIN) -> NextBreakState(null, listOfNotNull(fiveMin, fifteenMin).minOrNull())
-                else -> NextBreakState(fiveMin, fifteenMin)
-            }
+            return if (chip.restsEyes(lockedMode)) NextBreakState(fiveMin, fifteenMin) else NextBreakState(null, null)
         }
 
         /**

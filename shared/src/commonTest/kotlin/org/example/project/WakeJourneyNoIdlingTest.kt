@@ -24,7 +24,7 @@ import org.example.project.time.AppClock
  * would have been if it had moved continuously while the program was asleep."*
  *
  * So the line walks the sleep in the mode it was in: by default "resting when locked" (`default_scheduler_rules_english.md`,
- * 2026-12-25), where nothing needs the eyes and no break is at the chip. What needs no screen is done there. Nothing is searched on
+ * 2026-12-25), where nothing needs the eyes and the breaks due are taken. What needs no screen is done there. Nothing is searched on
  * the way, the instantaneous scheduler alone says who; the landing runs the generator.
  */
 class WakeJourneyNoIdlingTest {
@@ -102,7 +102,7 @@ class WakeJourneyNoIdlingTest {
         val st = vm.state.value
         val walk = st.tasks.values.single { it.title == "Walk" }
         val screen = st.tasks.values.single { it.title == "Screen" }
-        assertEquals(emptyList(), engine.frozenBreaks.value!!.breaks.filter { it.startMillis > sleepStart && it.startMillis < NOW }, "the line met no break on the way")
+        assertEquals(setOf(DynamicPeriods.LABEL_20S), engine.frozenBreaks.value!!.breaks.filter { it.startMillis > sleepStart && it.startMillis < NOW }.map { it.label }.toSet(), "the eyes rested all along: no longer break is due")
         // What needs no eyes is done all along, what needs them is not.
         assertEquals(emptyList(), screen.record.filter { it.endEpochMillis > sleepStart }, "what needs the eyes is not recorded")
         val worked = SchedulerDomain.intersectRegions(walk.record, listOf(TaskTimeRange(sleepStart, NOW)))

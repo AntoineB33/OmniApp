@@ -196,46 +196,45 @@ class EyesRulesOracleTest {
         assertEquals(emptyList(), EyesRulesOracle.live(start, at(7, 57, 30)).begun.of(Kind.B20))
     }
 
-    /** In mode "resting when locked" a lock is no "looking 20 feet away": no break is at the chip, and it waits for the return. */
+    /** In mode "resting when locked" the eyes rest in a lock, and nothing keeps a break out of it. */
     @Test
-    fun a_break_due_in_a_lock_comes_at_the_return() {
+    fun a_break_due_in_a_lock_is_taken_there() {
         val l = EyesRulesOracle.live(untilTen, at(8, 15), modes = listOf(EyesRulesOracle.locked(Span(at(7, 57), at(8, 6)))))
-        assertEquals(listOf("8:06:00-8:11:00"), l.breaks.of(Kind.B5))
-        assertEquals(listOf("7:20:00", "7:40:20"), l.breaks.of(Kind.B20).map { it.substringBefore('-') }, "the longest first: the 20s break due at 8:00:40 is 20 minutes after it")
-        assertEquals("8:31:00", clock(EyesRulesOracle.plan(l.copy(until = at(9))).first { it.kind == Kind.B20 }.span.start))
+        assertEquals(listOf("8:00:00-8:05:00"), l.breaks.of(Kind.B5))
+        assertEquals(listOf("7:20:00", "7:40:20"), l.breaks.of(Kind.B20).map { it.substringBefore('-') }, "the 20s break due at 8:00:40 is 20 minutes after it")
+        assertEquals("8:25:00", clock(EyesRulesOracle.plan(l.copy(until = at(9))).first { it.kind == Kind.B20 }.span.start))
     }
 
     /** While it lasts, the break is right of the chip, which pushes it on. */
     @Test
-    fun a_break_due_in_a_lock_is_pushed_on() {
-        val l = EyesRulesOracle.live(untilTen, at(8, 2), modes = listOf(EyesRulesOracle.locked(Span(at(7, 58), at(8, 6)))))
+    fun a_break_due_in_a_mode_that_refuses_it_is_pushed_on() {
+        val none = EyesRulesOracle.atChip(listOf(Mode.RESTING_WHEN_LOCKED, Mode.NO_BREAK), true, Span(at(7, 58), at(8, 6)))
+        val l = EyesRulesOracle.live(untilTen, at(8, 2), modes = listOf(none))
         assertEquals(emptyList(), l.breaks.of(Kind.B5))
         assertEquals(at(8, 2) + 1, EyesRulesOracle.plan(l).first { it.kind == Kind.B5 }.span.start)
-        val before = EyesRulesOracle.live(untilTen, at(7, 59), modes = listOf(EyesRulesOracle.locked(Span(at(7, 58), at(8, 6)))))
-        assertEquals("8:00:00", clock(EyesRulesOracle.plan(before).first { it.kind == Kind.B5 }.span.start), "ahead, a device is taken to be unlocked")
+        val before = EyesRulesOracle.live(untilTen, at(7, 59), modes = listOf(none))
+        assertEquals("8:00:00", clock(EyesRulesOracle.plan(before).first { it.kind == Kind.B5 }.span.start), "ahead, the mode is taken to be over")
     }
 
-    /** A lock of 15 minutes is a rest of 15 minutes; not a 20s break, which is due at the return. */
+    /** A lock of 15 minutes is a rest of 15 minutes. */
     @Test
     fun a_long_lock_stands_for_the_longer_breaks() {
         val l = EyesRulesOracle.live(untilTen, at(8, 30), modes = listOf(EyesRulesOracle.locked(Span(at(7, 57), at(8, 20)))))
-        assertEquals(emptyList(), l.breaks.of(Kind.B5))
-        assertEquals("8:20:00-8:20:20", l.breaks.of(Kind.B20).last())
-        assertEquals(listOf("9:20:20"), complete(l.copy(until = at(9, 40))).starts(Kind.B5), "an hour after the eyes are used again")
-        assertEquals("10:20:20", complete(l.copy(until = at(10, 40))).starts(Kind.B15).single())
-        // Unlocking is an action, where the rest ends: the 20s break after it is one of its own.
+        assertEquals(listOf("8:00:00-8:05:00"), l.breaks.of(Kind.B5))
+        assertEquals("8:25:00-8:25:20", l.breaks.of(Kind.B20).last())
+        assertEquals("9:20:00", complete(l.copy(until = at(9, 40))).starts(Kind.B5).last(), "an hour after the eyes are used again")
+        assertEquals("10:20:00", complete(l.copy(until = at(10, 40))).starts(Kind.B15).single())
         val acted = EyesRulesOracle.live(untilTen, at(8, 30), listOf(at(8, 20)), listOf(EyesRulesOracle.locked(Span(at(7, 57), at(8, 20)))))
-        assertEquals(listOf("9:20:00"), complete(acted.copy(until = at(9, 40))).starts(Kind.B5))
+        assertEquals("9:20:00", complete(acted.copy(until = at(9, 40))).starts(Kind.B5).last(), "unlocking is an action, where the rest ends")
     }
 
-    /** Locking in a break stops it: the eyes rest, and are not on something 20 feet away. It is wanted again at the return. */
+    /** Locking in a break changes nothing to it; unlocking in one is an action: it is wanted again, whole. */
     @Test
-    fun a_lock_in_a_break_stops_it() {
+    fun a_lock_in_a_break_leaves_it() {
         val l = EyesRulesOracle.live(untilTen, at(8, 30), modes = listOf(EyesRulesOracle.locked(Span(at(8, 0, 5), at(8, 12)))))
-        assertEquals(listOf("8:00:00-8:00:05", "8:12:00-8:17:00"), l.breaks.of(Kind.B5))
-        // From 8:00 to 8:15 without the eyes, the break's start included: 15 minutes.
-        val longer = EyesRulesOracle.live(untilTen, at(8, 30), modes = listOf(EyesRulesOracle.locked(Span(at(8, 0, 5), at(8, 15)))))
-        assertEquals(listOf("8:00:00-8:00:05"), longer.breaks.of(Kind.B5))
+        assertEquals(listOf("8:00:00-8:05:00"), l.breaks.of(Kind.B5))
+        val back = EyesRulesOracle.live(untilTen, at(8, 30), listOf(at(8, 2)), listOf(EyesRulesOracle.locked(Span(at(8, 0, 5), at(8, 2)))))
+        assertEquals(listOf("8:00:00-8:02:00", "8:02:00-8:07:00"), back.breaks.of(Kind.B5))
     }
 
     /** In mode "looking 20 feet away when locked", a lock is what a break is for. */
@@ -278,13 +277,14 @@ class EyesRulesOracleTest {
         }
         val every = "[20, 300, 900]"
         assertEquals("", asked(Mode.RESTING_WHEN_LOCKED, unlocked = true))
-        assertEquals("no eyes, $every", asked(Mode.RESTING_WHEN_LOCKED, unlocked = false))
+        assertEquals("no eyes", asked(Mode.RESTING_WHEN_LOCKED, unlocked = false))
         assertEquals("no eyes, looking", asked(Mode.RESTING_WHEN_LOCKED, Mode.LOOKING_WHEN_LOCKED, unlocked = false))
-        assertEquals("no eyes, $every", asked(Mode.LOOKING_WHEN_LOCKED, Mode.RESTING_WHEN_LOCKED, unlocked = false))
+        assertEquals("no eyes, looking", asked(Mode.LOOKING_WHEN_LOCKED, Mode.RESTING_WHEN_LOCKED, unlocked = false))
         assertEquals("eyes, [300, 900]", asked(Mode.NOT_RESTING_WHEN_UNLOCKED, unlocked = true))
         assertEquals("no eyes", asked(Mode.NOT_RESTING_WHEN_UNLOCKED, unlocked = false))
         assertEquals("eyes, $every", asked(Mode.RESTING_WHEN_LOCKED, Mode.NO_BREAK, unlocked = false))
-        assertEquals("no eyes, $every", asked(Mode.NO_BREAK, Mode.RESTING_WHEN_LOCKED, unlocked = false))
+        assertEquals("no eyes", asked(Mode.NO_BREAK, Mode.RESTING_WHEN_LOCKED, unlocked = false))
+        assertEquals("eyes, $every", asked(Mode.NO_BREAK, Mode.NOT_RESTING_WHEN_UNLOCKED, unlocked = false))
         assertEquals("eyes, $every", asked(Mode.NO_BREAK, Mode.NOT_RESTING_WHEN_UNLOCKED, unlocked = true))
         // (the records of locks say so by themselves, and no task is there in mode "inactivity")
         assertEquals("no eyes", asked(unlocked = false))
@@ -306,7 +306,7 @@ class EyesRulesOracleTest {
         }
         assertTrue("sleep removed (kept)" in rules(good.copy(sleeps = listOf(night))))
         assertTrue("1h before bed before sleep" in rules(good.copy(beforeBeds = hours.take(1))))
-        assertTrue("1h before bed placed by no rule (reserved)" in rules(good.copy(beforeBeds = hours + Span(at(12), at(13)))))
+        assertTrue("1h before bed placed by no rule" in rules(good.copy(beforeBeds = hours + Span(at(12), at(13)))))
         assertTrue("a task needing the eyes where they rest" in rules(good.copy(eyeTasks = listOf("Read" to Span(at(7), at(9))))))
     }
 
