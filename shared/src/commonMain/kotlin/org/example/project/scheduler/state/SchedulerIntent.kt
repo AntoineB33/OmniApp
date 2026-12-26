@@ -1531,6 +1531,13 @@ sealed interface SchedulerIntent {
     ) : SchedulerIntent
 
     /**
+     * *"Mode rules win over user edits"* (`docs/scheduler/scheduler_requirements.md`): the chip, at [atMillis] in [mode], against the user's blocks
+     * there ([org.example.project.scheduler.domain.ModesOverBlocks]). Those the mode refuses are under a "no B" from there on; one a mode
+     * laid before that nothing asks for any more ends there. Not undoable: no edit of the user's.
+     */
+    data class ModesOverBlocksAt(val atMillis: Long, val mode: Int) : SchedulerIntent
+
+    /**
      * [initialText] non-null when entering via typing (replaces cell content with first keystroke).
      *
      * [mode] forces the session's Edit Mode instead of letting it open on PRD §4's default (Change Task).

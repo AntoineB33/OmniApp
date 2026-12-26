@@ -1207,6 +1207,52 @@ object UserRules {
         }
     }
 
+    /**
+     * *"Mode rules win over user edits"*: of [blocks], the user's at the chip — the newest edit first —, those the mode rules cannot be
+     * with there, in [mode] with the user's modes [on]. The newest that can be with what the modes ask stay. [items]: the line with the
+     * blocks given. What the rules ask that no block of theirs is against (a night's, a period's nobody states) is nobody's to give.
+     */
+    fun refusedByTheMode(
+        state: SchedulerState, blocks: List<org.example.project.scheduler.model.TaskPanel>, items: (List<org.example.project.scheduler.model.TaskPanel>) -> List<Item>,
+        nowMillis: Long, untilMillis: Long, mode: Int, on: List<LineMode>, within: kotlin.time.Duration,
+    ): List<org.example.project.scheduler.model.TaskPanel> {
+        if (blocks.isEmpty()) return emptyList()
+        val started = kotlin.time.TimeSource.Monotonic.markNow()
+        try {
+            val formal = formalOf(state.userRules)
+            val modes = modesRead(state.userRules, mode, on)
+            if (formal.isBlank() || modes.isEmpty()) return emptyList()
+            val until = seconds(untilMillis, nowMillis)
+            val here = IntervalSet.of(Interval.of(Pos.ZERO, until, true, false))
+            fun reader(of: List<String>): (List<Item>) -> Set<Any> {
+                val written = rulesIn(state, formal, of)
+                val tasks = NamedTasks(state, written, namesIn(formal))
+                val rules = withPeriodRules(withTreeRules(written, tasks), tasks)
+                return { its ->
+                    val left = within - started.elapsedNow()
+                    if (left <= kotlin.time.Duration.ZERO) throw TimedTooSlow("what the mode asks at the chip took longer than $within to read")
+                    val line = Line(tasks, its, nowMillis, until, lived = true)
+                    val reading = Reading(evaluateTimed(rules, lineOf(line.given + TimedItem(IN_MODE, Pos.ZERO, until, PERCENT_100)), line.claims, Pos.ZERO, until, null, left).asked)
+                    fun at(on: Map<out Any, IntervalSet>): Set<Any> = on.filterValues { lengthMillis(it and here) > 0L }.keys
+                    at(reading.lost) + at(reading.torn)
+                }
+            }
+            val inTheMode = reader(modes)
+            val inNone = reader(emptyList())
+            // (what the user's blocks are against without the mode is between their edits: [Edits])
+            fun against(kept: List<org.example.project.scheduler.model.TaskPanel>): Set<Any> = items(kept).let { inTheMode(it) - inNone(it) }
+            val nobodys = against(emptyList())
+            if ((against(blocks) - nobodys).isEmpty()) return emptyList()
+            val kept = ArrayList<org.example.project.scheduler.model.TaskPanel>()
+            return blocks.filterNot { b -> (against(kept + b) - nobodys).isEmpty().also { if (it) kept += b } }
+        } catch (e: IllegalArgumentException) {
+            org.example.project.scheduler.platform.Diagnostics.log("user rules: the mode's not evaluated at the chip: ${e.message}")
+        } catch (e: IllegalStateException) {
+            org.example.project.scheduler.platform.Diagnostics.log("user rules: the mode's not evaluated at the chip: ${e.message}")
+        }
+        return emptyList()
+    }
+
     /** How many times an edit is read again as it gives way ([Edits]), and through how many rules in a row what it asks is followed. */
     private const val GIVING_WAY_STEPS: Int = 24
     private const val CONSEQUENCES: Int = 6

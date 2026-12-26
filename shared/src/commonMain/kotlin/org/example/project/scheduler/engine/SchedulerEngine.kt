@@ -366,6 +366,9 @@ private const val BREAK_INPUTS_REACH_MILLIS: Long = 24L * 60L * 60L * 1000L
 
 // How long a transition, a wind-down or a reminder the interpreter crossed waits for the cue sweep before it is too
 // late to be worth saying (the sweep's own real-age budget then decides; this only keeps the queues bounded).
+/** How far ahead of the chip the next block of the user's is looked for ([modesOverBlocks]). */
+private const val MODES_READ_AHEAD_MILLIS = 24L * 60 * 60 * 1000
+
 private const val PENDING_CUE_REACH_MILLIS: Long = 10L * 60L * 1000L
 
 // How far ahead the next scheduled sleep window's end is looked for, to arm the freezing of a Sleep period.
@@ -3579,6 +3582,7 @@ class SchedulerEngine(
      * the rules change.
      */
     private fun interpretTo(now: Long, bank: Boolean = false) {
+        modesOverBlocks(now)
         val state = vm.state.value
         val breakEvents = advanceBreaks(now)
         freezeSleepBehindLine(now)
@@ -3618,6 +3622,56 @@ class SchedulerEngine(
             updatePresence()
             presenceDirty = false
         }
+    }
+
+    /** What [modesOverBlocks] last read, and up to where that holds. */
+    private class ModesRead(
+        val panels: Any, val hidden: Any, val rules: String, val switches: Any, val constraints: Any, val mode: Int, val on: List<org.example.project.scheduler.domain.LineMode>,
+        val said: Set<List<Any?>>, val atMillis: Long, val untilMillis: Long, val concerned: Boolean,
+    )
+
+    private var modesRead: ModesRead? = null
+
+    /**
+     * *"Mode rules win over user edits"*: what the mode at the chip refuses of the user's blocks is not there
+     * ([org.example.project.scheduler.domain.ModesOverBlocks]), from where the mode began, or the block, up to the end of either. Looked at where one of
+     * these happens, or the user changes the blocks at the chip or the rules: nothing is read of the line in between.
+     */
+    private fun modesOverBlocks(now: Long) {
+        val over = org.example.project.scheduler.domain.ModesOverBlocks
+        val state = vm.state.value
+        val was = modesRead
+        val mode = machineMode(now)
+        val sameLine = was != null && was.panels === state.panels && was.hidden === state.hiddenPanels && was.rules == state.userRules && was.constraints === state.tasks
+        if (was != null && now < was.atMillis) { modesRead = null; return }
+        if (sameLine && was!!.mode == mode && was.switches === state.modeSwitches && now < was.untilMillis) return
+        val concerned = over.concerns(state)
+        fun on(at: Long) = org.example.project.scheduler.domain.LineModes.onAt(state.modeSwitches, at)
+        if (concerned) {
+            // Every place in between where the answer may be another one: a leap goes over several. (A rule changed is one from here on.)
+            val from = was?.takeIf { it.rules == state.userRules }?.atMillis ?: now
+            val edges = ((modeEdges(from, now) + over.startsIn(state, from, now, tz)).filter { it > from && it < now } + now).distinct().sorted()
+            var mode0 = was?.takeIf { it.concerned }?.mode
+            var on0 = was?.on
+            var said0 = was?.said
+            for (at in edges) {
+                val here = machineModeAt(at)
+                val onHere = on(at)
+                val said = over.saidAt(vm.state.value, at, tz)
+                if (here == mode0 && onHere == on0 && said == said0 && was?.rules == state.userRules) continue
+                if (said.isNotEmpty() || over.openAt(vm.state.value, at).isNotEmpty()) vm.dispatchNow(SchedulerIntent.ModesOverBlocksAt(at, here))
+                mode0 = here
+                on0 = onHere
+                said0 = said
+            }
+        }
+        val after = vm.state.value
+        val until = if (!concerned) Long.MAX_VALUE else over.startsIn(after, now, now + MODES_READ_AHEAD_MILLIS, tz).firstOrNull() ?: (now + MODES_READ_AHEAD_MILLIS)
+        modesRead =
+            ModesRead(
+                after.panels, after.hiddenPanels, after.userRules, after.modeSwitches, after.tasks, mode, on(now),
+                if (concerned) over.saidAt(after, now, tz) else emptySet(), now, until, concerned,
+            )
     }
 
     // The task side's compiled rules and the line's place in them ([interpretTo]).

@@ -217,6 +217,127 @@ class ModesInTheEngineTest {
         assertEquals(listOf(40 * 60L + 30), h.breaks(DynamicPeriods.LABEL_5MIN).map { it.first })
     }
 
+    /** The user's block of [title] on `[from, to)`, in minutes from [T0]. */
+    private fun SchedulerState.block(title: String, from: Long, to: Long): SchedulerState =
+        SchedulerReducer.reduce(this, added(title, from, to))
+
+    private fun SchedulerState.added(title: String, from: Long, to: Long) =
+        SchedulerIntent.AddTaskPanel(
+            tasks.values.single { it.title == title }.id, title, T0 + from * MIN, T0 + to * MIN, org.example.project.scheduler.model.PanelPins(existence = true),
+        )
+
+    private fun Run.blocks(title: String): List<Pair<Long, Long>> =
+        vm.state.value.let { s -> s.panels.filter { it.taskId != null && s.tasks[it.taskId]?.title == title && SchedulerDomain.isUsersEdit(it) } }
+            .sortedBy { it.startEpochMillis }.map { (it.startEpochMillis - T0) / MIN to (it.endEpochMillis - T0) / MIN }
+
+    /** What the user's mode rules laid over their blocks. */
+    private fun Run.refusals(): List<Triple<String, Long, Long>> =
+        vm.state.value.panels.filter(org.example.project.scheduler.domain.ModesOverBlocks::isLaid)
+            .sortedBy { it.startEpochMillis }.map { Triple(it.title, (it.startEpochMillis - T0) / MIN, (it.endEpochMillis - T0) / MIN) }
+
+    /** *"Mode rules win over user edits"*, where the chip is: the block is back where the mode ends, and one ahead is not touched. */
+    @Test
+    fun a_mode_rule_wins_over_a_block_of_the_users_where_the_chip_is() = runTest {
+        val h = run(account("- mode \"rest\" → no \"Walk\"").block("Walk", 10, 60).block("Walk", 90, 120))
+        h.goTo(20 * MIN)
+        assertEquals(listOf(10L to 60L, 90L to 120L), h.blocks("Walk"))
+        val units = h.vm.state.value.histories.all().sumOf { (_, u) -> u.units.count { !it.delta.authoredByApp } }
+        h.lock(true)
+        assertEquals(listOf(Triple("no Walk", 20L, 60L)), h.refusals())
+        assertEquals(listOf(10L to 20L, 90L to 120L), h.blocks("Walk"))
+        h.goTo(40 * MIN)
+        h.lock(false)
+        h.goTo(45 * MIN)
+        assertEquals(listOf(Triple("no Walk", 20L, 40L)), h.refusals())
+        assertEquals(listOf(10L to 20L, 40L to 60L, 90L to 120L), h.blocks("Walk"))
+        assertEquals(units, h.vm.state.value.histories.all().sumOf { (_, u) -> u.units.count { !it.delta.authoredByApp } }, "no edit of the user's")
+    }
+
+    /** What another device laid or cut, by locks this one does not see, is no reason to answer: they would in turn for ever. */
+    @Test
+    fun what_another_device_laid_is_left_as_it_is() = runTest {
+        val h = run(account("- mode \"rest\" → no \"Walk\"").block("Walk", 10, 60))
+        h.goTo(20 * MIN)
+        h.vm.dispatch(SchedulerIntent.ModesOverBlocksAt(h.now, DynamicPeriods.MODE_AWAY))
+        h.goTo(25 * MIN)
+        assertEquals(listOf(Triple("no Walk", 20L, 60L)), h.refusals())
+        // This one's own lock and unlock are.
+        h.lock(true)
+        h.goTo(30 * MIN)
+        h.lock(false)
+        h.goTo(35 * MIN)
+        assertEquals(listOf(Triple("no Walk", 20L, 30L)), h.refusals())
+        assertEquals(listOf(10L to 20L, 30L to 60L), h.blocks("Walk"))
+    }
+
+    /** The chip comes to the block in the mode, and what the rule asks for in its place is there. */
+    @Test
+    fun a_task_a_mode_rule_asks_for_takes_the_place_of_the_users_block() = runTest {
+        val h = run(account("- mode 1 → \"Read\"").block("Walk", 10, 30))
+        h.goTo(5 * MIN)
+        assertEquals(listOf(10L to 30L), h.blocks("Walk"))
+        h.goTo(15 * MIN)
+        assertEquals(emptyList(), h.blocks("Walk"))
+        assertEquals(listOf(Triple("no Walk", 10L, 30L)), h.refusals())
+        assertEquals(listOf("Read"), h.vm.state.value.panels.filter { it.taskId != null && it.startEpochMillis <= h.now && h.now < it.endEpochMillis }.map { it.title })
+        // The rule gone, so is what it did ahead of the chip.
+        h.vm.dispatch(SchedulerIntent.SetUserRules(""))
+        h.settle()
+        h.goTo(16 * MIN)
+        assertEquals(listOf(15L to 30L), h.blocks("Walk"))
+    }
+
+    /** A rule the block already satisfies, or an "or" it is one of, changes nothing; nor does a rule about something else. */
+    @Test
+    fun a_block_the_mode_rule_can_be_with_stays() {
+        for (rule in listOf("mode 1 → \"Walk\"", "mode 1 → \"Read\" or \"Walk\"", "mode 1 → no \"Read\"", "mode \"rest\" → no \"Walk\"")) runTest {
+            val h = run(account("- $rule").block("Walk", 0, 30))
+            h.goTo(2 * MIN)
+            assertEquals(emptyList(), h.refusals(), rule)
+            assertEquals(1, h.blocks("Walk").size, rule)
+        }
+    }
+
+    /** What the mode did is no edit: Ctrl+Z takes the user's block back whole, and nothing of it is left. */
+    @Test
+    fun undoing_the_block_a_mode_refused_leaves_nothing_of_it() = runTest {
+        val h = run(account("- mode \"rest\" → no \"Walk\""))
+        h.vm.dispatch(SchedulerIntent.FocusWindow(org.example.project.scheduler.state.HistoryWindow.Calendar))
+        h.vm.dispatch(h.vm.state.value.added("Walk", 5, 60))
+        h.settle()
+        h.goTo(20 * MIN)
+        h.lock(true)
+        assertEquals(1, h.refusals().size)
+        h.vm.dispatch(SchedulerIntent.Undo)
+        h.settle()
+        h.goTo(22 * MIN)
+        h.lock(false)
+        h.goTo(25 * MIN)
+        assertEquals(emptyList(), h.blocks("Walk"))
+        assertEquals(emptyList(), h.vm.state.value.hiddenPanels.filter { !it.record })
+        assertEquals(emptyList(), h.refusals().filter { it.third > 22 })
+    }
+
+    /** A break they placed is not drawn where mode "no break" kept it out. */
+    @Test
+    fun a_break_the_user_placed_is_not_drawn_where_a_mode_refused_it() = runTest {
+        val placed = SchedulerReducer.reduce(account(), SchedulerIntent.AddRestrictivePeriod(PeriodKinds.BREAK_15MIN, T0 + 10 * MIN, T0 + 25 * MIN))
+        val h = run(placed)
+        fun drawn() = h.vm.state.value.panels.filter { it.restrictiveKind == PeriodKinds.BREAK_15MIN && SchedulerDomain.isUsersEdit(it) }
+            .map { (it.startEpochMillis - T0) / MIN to (it.endEpochMillis - T0) / MIN }
+        h.goTo(5 * MIN)
+        h.vm.dispatch(SchedulerIntent.SetLineMode(org.example.project.scheduler.domain.LineMode.NoBreak, true))
+        h.goTo(9 * MIN)
+        assertEquals(listOf(10L to 25L), drawn())
+        h.goTo(15 * MIN)
+        assertEquals(emptyList(), drawn())
+        h.vm.dispatch(SchedulerIntent.SetLineMode(org.example.project.scheduler.domain.LineMode.NoBreak, false))
+        h.settle()
+        h.goTo(20 * MIN)
+        assertEquals(listOf(15L to 25L), drawn())
+        assertEquals(listOf(15 * 60L), h.toldOfBreaks().filter { it > 0 }, "it goes on from there")
+    }
+
     /** Nothing to unlock from: the app was launched on a locked device. */
     @Test
     fun a_break_is_taken_on_a_device_locked_since_the_launch_and_told_to_nobody() = runTest {

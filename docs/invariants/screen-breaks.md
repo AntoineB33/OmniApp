@@ -103,8 +103,12 @@ break is due. And a break turns away who needs the eyes.
   the others what it leaves possible. "Resting when locked" is on by default: with every device locked there is no
   "exhausting the eyes", and a break due then is taken there (2026-12-26). A lock alone is no "looking 20 feet away": it stands for no 20s break.
 - **A mode wins over what the user placed** (*"Mode rules win over user edits"*, 2026-12-26): a break of theirs is not where a mode
-  refuses it, neither entered nor counted, and goes on when the mode ends. Their period is still drawn whole. Mode "inactivity" switched off
-  leaves "inactivity" over all they had put there by then. A mode rule of THEIR rules still gives way to their blocks: not done.
+  refuses it, neither entered nor counted, and goes on when the mode ends. Mode "inactivity" switched off
+  leaves "inactivity" over all they had put there by then. A mode rule of THEIR rules wins over
+  their blocks too. Both by one mechanism, `ModesOverBlocks`: what the mode refuses of the blocks AT THE CHIP is under a "no B" laid from
+  there to the block's end, and cut where the mode, the block or the rule ends. A block ahead is not touched before the chip is there. It is
+  in no history (an undo reads the block from the edits still made). **A device answers its own changes alone** (mode, blocks, rules), never
+  a "no B" that arrived: two that see different locks would lay and cut it in turn for ever, a push each time. `ModesInTheEngineTest`.
 - **Where the modes say nothing of the eyes**, a device unlocked leaves them to who is there; none unlocked is a rest.
 - **The switches are the user's state** (`SchedulerState.modeSwitches`: mode, on, since when), synced, one history unit each; kept
   for 15 days once another replaced them. Mode "inactivity" switched off leaves its "inactivity" behind it as a period.

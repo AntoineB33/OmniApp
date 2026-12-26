@@ -1048,6 +1048,7 @@ object SchedulerReducer {
                     reduceSetSleepMode(it, intent.sleepingUntilMillis)
                 }
             is SchedulerIntent.MaterializePastSleep -> materializePastSleep(state, intent.ranges)
+            is SchedulerIntent.ModesOverBlocksAt -> reduceModesOverBlocks(state, intent.atMillis, intent.mode)
             is SchedulerIntent.RemoveWorkTheModesRefused ->
                 stripRecords(
                     stripRecords(state, intent.withoutEyes, affects = { it.onScreen && !doneWithoutScreen(state, it.id) }), intent.withoutTask, affects = { true },
@@ -3343,6 +3344,42 @@ object SchedulerReducer {
         val after = switched(laid)
         return commitDelta(state, CompositeDelta(steps + SettingsDelta.of(laid, after, label), label), committed = after.copy(histories = state.histories))
     }
+
+    /** [SchedulerIntent.ModesOverBlocksAt]. The very same state where what the modes laid is what they ask. */
+    private fun reduceModesOverBlocks(state: SchedulerState, atMillis: Long, mode: Int): SchedulerState {
+        val modes = org.example.project.scheduler.domain.ModesOverBlocks
+        val open = modes.openAt(state, atMillis)
+        val timeZone = TimeZone.currentSystemDefault()
+        // The line as the modes find it: what they laid ends at the chip.
+        val bare =
+            if (open.isEmpty()) state
+            else {
+                fun cut(p: TaskPanel): TaskPanel? =
+                    if (!modes.isLaid(p) || p.endEpochMillis <= atMillis) p else if (p.startEpochMillis >= atMillis) null else p.copy(endEpochMillis = atMillis)
+                laidByTheApp(state, state.copy(hiddenPanels = state.hiddenPanels.mapNotNull { h -> if (h.record) h else cut(h.panel)?.let { if (it == h.panel) h else HiddenPanel(it) } }), state.panels.mapNotNull(::cut))
+            }
+        val asked = modes.over(modes.refusedAt(bare, atMillis, mode, frozenScreenBreaks(), timeZone), atMillis)
+        val still = open.filter { state.panels.any { p -> p.id == it.id } }.associate { it.restrictiveKind to it.endEpochMillis }
+        // (one that is there already goes on; a block stated over it since is refused again, above it)
+        if (still == asked.mapValues { it.value.endEpochMillis } && modes.refusedAt(state, atMillis, mode, frozenScreenBreaks(), timeZone).isEmpty()) return state
+        if (asked.isEmpty()) return bare
+        var panels = bare.panels
+        for ((kind, at) in asked) {
+            val refused = PeriodKinds.refusedTaskOf(kind)?.let { state.tasks[TaskId(it)]?.title } ?: PeriodKinds.periodTitle(PeriodKinds.refusedPeriodOf(kind).orEmpty())
+            val id = modes.idOf(at.startEpochMillis, kind)
+            val laid =
+                TaskPanel(
+                    id = id, taskId = null, title = "no $refused", startEpochMillis = at.startEpochMillis, endEpochMillis = at.endEpochMillis,
+                    periodKind = kind, pins = PanelPins(existence = true),
+                )
+            panels = TimelineLevels.placed(panels.filterNot { it.id == id } + laid, bare.hiddenPanels, id, editDate(state))
+        }
+        return laidByTheApp(bare, bare, panels)
+    }
+
+    /** [panels] on [working]'s line, what stood on [origin]'s settled with them as at an edit, but no edit of the user's: in no history. */
+    private fun laidByTheApp(origin: SchedulerState, working: SchedulerState, panels: List<TaskPanel>): SchedulerState =
+        commitPanels(working, panels, levelsBefore = origin).copy(histories = origin.histories)
 
     /**
      * PRD §8 **"add…" / "edit…" window Save**: lay (or re-lay) every element the window holds in **one**

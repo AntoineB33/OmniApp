@@ -8,6 +8,14 @@ Newest first within each section.
 
 ---
 
+### The user's own mode rules win over their blocks — 2026-12-26
+
+*"Mode rules win over user edits"* (`scheduler_requirements.md`), for the rules the user writes and for how a refused break is drawn.
+- What the mode at the chip refuses of the user's blocks there is under a "no B" from the chip on, and back where the mode ends
+  (`ModesOverBlocks`, `SchedulerIntent.ModesOverBlocksAt`, `SchedulerEngine.modesOverBlocks`). Outlined as a pattern's; no history unit.
+- A break the user placed is no longer drawn where a mode refused it.
+- No migration: the periods are of a kind there was, under ids `mode/…`. The client apps need a rebuild.
+
 ### A break goes on behind a lock, and a mode wins over the user's edits — 2026-12-26
 
 The user's text of 2026-12-26, 14:02 (`default_scheduler_rules_english.md`, `scheduler_requirements.md`).

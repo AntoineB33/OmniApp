@@ -53,9 +53,9 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
 
 - **"computer" and "phone" in the user's own rules**: refused with the reason; the modes read them, these rules do not.
 - **A lock while the app is closed**: Windows' record tells sleep and not Win+L; iOS and a web page tell no lock at all.
-- **"Mode rules win over user edits"** (2026-12-26): done for the five modes and the breaks the user placed, and for mode "inactivity"
-  (`BreakMachineTest`, `LineModeSwitchTest`). Not done: a mode rule of the user's own rules gives way to their blocks; a break of theirs a
-  mode refused is still drawn there.
+- **"Mode rules win over user edits"** (2026-12-26): done for the breaks the user placed, for mode "inactivity" and for the mode
+  rules of the user's own rules (`ModesInTheEngineTest`, `BreakMachineTest`, `LineModeSwitchTest`). Not done: a block they placed of a task that
+  needs a screen stays on the calendar while "resting when locked" leaves no "exhausting the eyes" (its work there is not recorded).
 - **The generated script during a lock** says what comes at the return, tasks and breaks alike: it is not made again as the lock goes on, so
   a break that begins in a lock can differ from the one it puts there. The line has the right one (`BreakMachine`).
 - **`consequences.md`** is judged by the user's rule: it must only state what the others imply. As of 2026-12-26 one is not

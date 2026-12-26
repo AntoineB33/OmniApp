@@ -6096,6 +6096,8 @@ object SchedulerDomain {
         panel.tmFill -> PanelOutline.None
         // `calendar_requirements.md`: *"If the user unpins a block outlined in blue, it is not outlined in blue anymore
         // and the generated script can remove it."*
+        // (what a mode of theirs laid is a pattern's, not an edit by hand)
+        ModesOverBlocks.isLaid(panel) -> PanelOutline.Pattern
         isUserPlaced(panel) -> if (isPinnedByUser(panel)) PanelOutline.User else PanelOutline.None
         PanelRepeats.isOccurrence(panel) -> if (isPinnedByUser(panel)) PanelOutline.Pattern else PanelOutline.None
         panel.isRestrictivePeriod -> PanelOutline.Pattern

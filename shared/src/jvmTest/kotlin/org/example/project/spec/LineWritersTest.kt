@@ -36,6 +36,8 @@ class LineWritersTest {
             // The past corrected from what the devices collected (R126: "Info is collected by the app as best as it can").
             "MaterializePastSleep" to SYNC,
             "RemoveWorkTheModesRefused" to SYNC,
+            // What a mode refuses of the user's blocks at the chip.
+            "ModesOverBlocksAt" to MODES,
             // The user's presses and what the user set.
             "RecordConductedBreak" to USER,
             "ForceTaskSwitch" to USER,
@@ -64,6 +66,7 @@ class LineWritersTest {
 
     private companion object {
         const val USER = "the user"
+        const val MODES = "the mode rules"
         const val SCRIPT = "the generated script"
         const val SYNC = "the syncing between devices"
         const val NOT_THE_LINE = "not the line"
