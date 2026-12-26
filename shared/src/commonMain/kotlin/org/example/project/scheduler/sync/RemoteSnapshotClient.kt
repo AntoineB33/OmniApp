@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.example.project.scheduler.model.TaskTimeRange
 import org.example.project.scheduler.persistence.ActiveSessionRecord
 
@@ -350,11 +351,97 @@ class RemoteSnapshotClient(
 
     // ---- Rows (migration 20260917000000, docs/invariants/sync-and-accounts.md § Sync by rows) ----
 
+    // Whether this server answered that it has no `pull_account`: it is read table by table until the next start.
+    @kotlin.concurrent.Volatile
+    private var readsByTable = false
+
+    /**
+     * Everything a reconcile reads, in one call (migration 20261226000000, `docs/invariants/server-quota.md`): what the
+     * account holds that this device has not read, at most [PAGE] entity rows and [PAGE] units — call again from its
+     * revisions while there is [AccountPull.more]. [historySince] null: no units; both [sessionsSince] (a revision) and
+     * [sessionsFrom] (an instant) null: no sessions. [full]: every device's live rows, no tombstones, for a device that no
+     * longer trusts its cursor.
+     *
+     * The values come back SEALED ([openEntities], [openHistoryUnit], [openSessions]): the logout marker is to be read before
+     * a row this device's key may no longer open. A server without the function is read table by table, and nothing after the
+     * marker where [loggedOut] says so of it.
+     */
+    suspend fun pullAccount(
+        session: SupabaseSession,
+        deviceId: String,
+        entitiesSince: Long,
+        full: Boolean = false,
+        historySince: Long? = null,
+        sessionsSince: Long? = null,
+        sessionsFrom: Long? = null,
+        loggedOut: (Long?) -> Boolean = { false },
+    ): AccountPull {
+        val asked = PullAccountArgs(deviceId, entitiesSince, historySince, full, sessionsSince, sessionsFrom)
+        if (!readsByTable) {
+            val sentAt = kotlin.time.Clock.System.now().toEpochMilliseconds()
+            val response =
+                http.post("${config.restUrl}/rpc/pull_account") {
+                    authHeaders(session)
+                    contentType(ContentType.Application.Json)
+                    setBody(json.encodeToString(asked))
+                }
+            val text = response.bodyAsText()
+            if (response.status.isSuccess() && text.isNotBlank()) {
+                noteServerClock(response.headers[io.ktor.http.HttpHeaders.Date], sentAt)
+                return AccountPull.of(json.parseToJsonElement(text).jsonObject, asked)
+            }
+            // 404: a project that has not applied the migration.
+            if (!response.status.isSuccess() && response.status != HttpStatusCode.NotFound) throw SupabaseException(response.status.value, text)
+            readsByTable = true
+        }
+        // The marker fails open: a table missing, or an error, is "not signed out"; a later reconcile says otherwise.
+        val logoutAt =
+            try {
+                fetchLogoutAt(session)
+            } catch (e: SupabaseException) {
+                if (e.status == HttpStatusCode.Unauthorized.value) throw e else null
+            }
+        if (loggedOut(logoutAt)) return AccountPull(logoutAt, entityRevision = entitiesSince, unitRevision = historySince, sessionRevision = 0L)
+        val entities = fetchEntities(session, if (full) null else deviceId, entitiesSince, liveOnly = full)
+        val units = if (historySince == null) emptyList() else fetchHistoryUnits(session, deviceId, historySince)
+        val sessions =
+            if (!asked.sessions) null
+            else
+                try {
+                    fetchActiveSessionRows(session, sessionsFrom ?: 0L, sessionsSince, excludeDeviceId = deviceId)
+                } catch (e: SupabaseException) {
+                    // They ride the next sync; the rows do not wait for them.
+                    if (e.status == HttpStatusCode.Unauthorized.value) throw e else null
+                }
+        return AccountPull(
+            logoutAt = logoutAt,
+            entities = entities,
+            entityRevision = entities.maxOfOrNull { it.revision } ?: entitiesSince,
+            units = units,
+            unitRevision = units.maxOfOrNull { it.revision } ?: historySince,
+            sessions = sessions?.first,
+            sessionRevision = sessions?.second ?: sessionsSince ?: 0L,
+            more = entities.size >= PAGE || units.size >= PAGE,
+        )
+    }
+
+    /** [rows] of an [AccountPull], opened with the account's key. */
+    suspend fun openEntities(rows: List<EntityRow>): List<EntityRow> =
+        rows.map { it.copy(payload = opened(it.payload, E2ee.entityPlace(it.kind, it.entityId)), sealed = E2ee.isEncrypted(it.payload)) }
+
+    /** A unit of an [AccountPull], opened with the account's key. */
+    suspend fun openHistoryUnit(row: HistoryUnitRow): HistoryUnitRow =
+        row.copy(delta = opened(row.delta, E2ee.historyPlace(row.deviceId, row.category, row.deviceSeq)).orEmpty())
+
+    /** The sessions of an [AccountPull], opened: a row that does not open is a row of nothing, never a pull that fails. */
+    suspend fun openSessions(records: List<ActiveSessionRecord>): List<ActiveSessionRecord> =
+        records.map { it.copy(kind = runCatching { opened(it.kind, E2ee.userActionsPlace(it.deviceId, it.startMillis)) }.getOrNull().orEmpty()) }
+
     /**
      * The account's entity rows written after [sinceRevision] (by another device, unless [excludeDeviceId] is null), oldest first, at most [limit] of
-     * them — call again from the last revision for the next page.
+     * them, still sealed.
      */
-    suspend fun fetchEntities(
+    private suspend fun fetchEntities(
         session: SupabaseSession,
         /** Leave out the rows this device wrote; null reads every device's rows. */
         excludeDeviceId: String?,
@@ -378,7 +465,6 @@ class RemoteSnapshotClient(
         if (!response.status.isSuccess()) throw response.toException()
         noteServerClock(response.headers[io.ktor.http.HttpHeaders.Date], sentAt)
         return json.decodeFromString<List<EntityRow>>(response.bodyAsText())
-            .map { it.copy(payload = opened(it.payload, E2ee.entityPlace(it.kind, it.entityId)), sealed = E2ee.isEncrypted(it.payload)) }
     }
 
     /**
@@ -481,8 +567,8 @@ class RemoteSnapshotClient(
         }
     }
 
-    /** The account's History Unit rows another device wrote after [sinceRevision], oldest first. */
-    suspend fun fetchHistoryUnits(session: SupabaseSession, deviceId: String, sinceRevision: Long, limit: Int = PAGE): List<HistoryUnitRow> {
+    /** The account's History Unit rows another device wrote after [sinceRevision], oldest first, still sealed. */
+    private suspend fun fetchHistoryUnits(session: SupabaseSession, deviceId: String, sinceRevision: Long, limit: Int = PAGE): List<HistoryUnitRow> {
         val response =
             http.get("${config.restUrl}/history_unit") {
                 authHeaders(session)
@@ -494,7 +580,6 @@ class RemoteSnapshotClient(
             }
         if (!response.status.isSuccess()) throw response.toException()
         return json.decodeFromString<List<HistoryUnitRow>>(response.bodyAsText())
-            .map { it.copy(delta = opened(it.delta, E2ee.historyPlace(it.deviceId, it.category, it.deviceSeq)).orEmpty()) }
     }
 
     /**
@@ -727,7 +812,7 @@ class RemoteSnapshotClient(
      * The account's session rows ending at/after [sinceMillis] — or, given [sinceRevision], only those written after it
      * (migration 20261122000000: the server's revision, never a device's clock) — with the highest revision read.
      */
-    suspend fun fetchActiveSessionRows(
+    private suspend fun fetchActiveSessionRows(
         session: SupabaseSession,
         sinceMillis: Long,
         sinceRevision: Long?,
@@ -746,17 +831,7 @@ class RemoteSnapshotClient(
             }
         if (!response.status.isSuccess()) throw response.toException()
         val rows = json.decodeFromString<List<ActiveSessionRow>>(response.bodyAsText())
-        val records =
-            rows.map {
-                ActiveSessionRecord(
-                    deviceId = it.deviceId,
-                    startMillis = it.startMs,
-                    endMillis = it.endMs,
-                    updatedAtMillis = it.updatedAt,
-                    // (a row that does not open is a row of nothing, never a pull that fails)
-                    kind = runCatching { opened(it.kind, E2ee.userActionsPlace(it.deviceId, it.startMs)) }.getOrNull().orEmpty(),
-                )
-            }
+        val records = rows.map { ActiveSessionRecord(it.deviceId, it.startMs, it.endMs, it.updatedAt, it.kind) }
         return records to (rows.maxOfOrNull { it.revision } ?: sinceRevision ?: 0L)
     }
 

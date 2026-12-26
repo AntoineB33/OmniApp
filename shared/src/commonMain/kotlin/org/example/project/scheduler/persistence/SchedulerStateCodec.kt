@@ -424,8 +424,18 @@ object SchedulerStateCodec {
         }.let { EncodedDelta(json = it, hash = HistoryDigest.hash(it)) }
             .also { unit.encodedDelta = it }
 
-    /** A unit's row text — what the store writes and what the account's `history_unit` row holds. */
+    /** A unit's row text — what the store writes. */
     fun encodeUnit(unit: HistoryUnit): String = encodedDeltaOf(unit).json
+
+    /**
+     * What the account's `history_unit` row holds of [unit]: its row text without what the row's own columns say (its owner,
+     * number and undone flag) nor when it last changed here, which no other device reads (`docs/invariants/server-quota.md`).
+     * [decodeUnit] takes them from the columns, of a row that has them in its text as well.
+     */
+    fun encodeUnitForAccount(unit: HistoryUnit): String {
+        val text = json.parseToJsonElement(encodeUnit(unit)) as JsonObject
+        return JsonObject(text - setOf(UNIT_DEVICE_KEY, UNIT_SEQ_KEY, UNIT_UNDONE_KEY, UNIT_CHANGED_KEY)).toString()
+    }
 
     /** A unit read back from a `history_unit` row, or null when this build cannot read its delta (a newer build's). */
     fun decodeUnit(

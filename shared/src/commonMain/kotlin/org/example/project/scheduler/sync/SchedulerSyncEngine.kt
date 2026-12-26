@@ -652,15 +652,55 @@ open class SchedulerSyncEngine(
         // session locally and push NOTHING — otherwise a still-running device would re-seed the snapshot the
         // empty just deleted. `null` baseline = unknown (pre-feature / failed login fetch), which still logs out
         // if a marker exists; `0` = seen with no marker at login. See docs/invariants/sync-and-accounts.md "Account scripts".
-        if (isRemotelyLoggedOut(session)) {
+        val m = meta()
+        val base = rowBase(m)
+        val now = clock()
+        // A cursor older than the tombstones the server still keeps cannot be trusted to have seen every deletion.
+        val full = base.entityCursor > 0 && now - base.pulledAtMillis > FULL_PULL_AFTER_MILLIS
+        val read =
+            readAccount(session, m.deviceId, if (full) 0L else base.entityCursor, full, base.historyCursor, sessionsOf = session.userId)
+        if (isLoggedOutBy(read.logoutAt)) {
             Diagnostics.log("remote force-logout detected — signing out, pushing nothing")
             signOut()
             return
         }
-        rowReconcile(session)
+        // Before the rows: their push is what calls the other devices, which then read everything at once.
+        syncActiveSessions(session, read)
+        rowReconcile(session, read, full, now)
         reconciledAccount = session.userId
+    }
 
-        syncActiveSessions(session)
+    /**
+     * What a reconcile reads of the account, in one request where a page holds it (`docs/invariants/server-quota.md`): the
+     * logout marker, the entity rows after [entitiesSince], the units after [historySince], and, given [sessionsOf] (the
+     * account), the other devices' sessions. Its values are still sealed.
+     */
+    private suspend fun readAccount(
+        session: SupabaseSession,
+        me: String,
+        entitiesSince: Long,
+        full: Boolean,
+        historySince: Long,
+        sessionsOf: String? = null,
+    ): AccountPull {
+        val takesUnits = ownHistory != null && mergePeerHistory != null
+        val sessionCursor = pulledSessionsRevision?.takeIf { it.first == sessionsOf }?.second
+        val store = activeSessionStore?.takeIf { sessionsOf != null }
+        val from = if (store == null || sessionCursor != null) null else runCatching { sessionHorizon(appSessions(store)) }.getOrNull()
+        val first =
+            withAuth(session) {
+                client.pullAccount(it, me, entitiesSince, full, historySince.takeIf { takesUnits }, sessionCursor.takeIf { store != null }, from, ::isLoggedOutBy)
+            }
+        var last = first
+        val entities = ArrayList(first.entities)
+        val units = ArrayList(first.units)
+        // The units again with each page of rows: those of a row read now may have been written since the page before.
+        while (last.more) {
+            last = withAuth(session) { client.pullAccount(it, me, last.entityRevision, full, last.unitRevision) }
+            entities += last.entities
+            units += last.units
+        }
+        return AccountPull(first.logoutAt, entities, last.entityRevision, units, last.unitRevision, first.sessions, first.sessionRevision)
     }
 
     // How far back the per-row active-session merge reaches — the same 168 h horizon the Inactivity bands /
@@ -726,11 +766,18 @@ open class SchedulerSyncEngine(
     // horizon once — what the device may have missed while it was not running.
     private var pulledSessionsRevision: Pair<String, Long>? = null
 
-    private suspend fun syncActiveSessions(session: SupabaseSession) {
+    private fun appSessions(store: ActiveSessionStore) =
+        store.loadActiveSessions().filterNot { org.example.project.scheduler.domain.DeviceAssociation.isActions(it.deviceId) }
+
+    private fun sessionHorizon(sessions: List<org.example.project.scheduler.persistence.ActiveSessionRecord>): Long =
+        (sessions.maxOfOrNull { it.endMillis } ?: 0L) - ACTIVE_SESSION_SYNC_HORIZON_MILLIS
+
+    /** Sends this device's sessions, and takes in the other devices' as this reconcile [read] them. */
+    private suspend fun syncActiveSessions(session: SupabaseSession, read: AccountPull) {
         val store = activeSessionStore ?: return
         runCatching {
-            val all = store.loadActiveSessions().filterNot { org.example.project.scheduler.domain.DeviceAssociation.isActions(it.deviceId) }
-            val since = (all.maxOfOrNull { it.endMillis } ?: 0L) - ACTIVE_SESSION_SYNC_HORIZON_MILLIS
+            val all = appSessions(store)
+            val since = sessionHorizon(all)
             val ownId = meta().deviceId
             // Only rows recorded under this install's real device id are ours to push: rows written while
             // signed out ("local") or by the retired remote-activity adoption never leave the device. Its app sessions and
@@ -751,12 +798,12 @@ open class SchedulerSyncEngine(
             // The server leaves this device's own rows out (`server-quota.md`: egress): it holds them already, and
             // read back they were only thrown away here.
             val cursor = pulledSessionsRevision?.takeIf { it.first == session.userId }?.second
-            val (pulled, revision) = withAuth(session) { client.fetchActiveSessionRows(it, since, cursor, excludeDeviceId = ownId) }
-            val peers = pulled.filter { org.example.project.scheduler.domain.DeviceAssociation.deviceOf(it.deviceId) != ownId }
+            val sealed = checkNotNull(read.sessions) { "the other devices' were not read" }
+            val peers = client.openSessions(sealed).filter { org.example.project.scheduler.domain.DeviceAssociation.deviceOf(it.deviceId) != ownId }
             // A first pull for this account (a launch, a switch) reads its whole horizon: the peers' rows another account
             // left here are not this account's devices, so they go before it lands.
             if (cursor == null) store.deleteActiveSessionsExceptDevice(ownId)
-            pulledSessionsRevision = session.userId to revision
+            pulledSessionsRevision = session.userId to read.sessionRevision
             store.saveActiveSessions(peers)
             Diagnostics.log("reconcile: active sessions pushed=${changed.size}, pulled=${peers.size} (since=$since)")
         }.onFailure { Diagnostics.log("reconcile: active-session merge failed (${it.message}); rows ride the next sync") }
@@ -883,25 +930,26 @@ open class SchedulerSyncEngine(
     /**
      * One reconcile by rows:
      *
+     * 0. **Pull** ([read], one request: `docs/invariants/server-quota.md`): the entity rows and the units another device wrote
+     *    since the cursors.
      * 1. **History**: push this device's units changed since the last push, and mark dropped those a new one deleted for good.
-     * 2. **Pull** the entity rows another device wrote since the cursor. When there are any, the account's state is
+     * 2. **Merge** the entity rows read. When there are any, the account's state is
      *    the base with them applied; a device with no edits of its own takes it as is, one with edits MERGES
      *    (`SnapshotMerge` — the same three-way rules the document sync had).
      * 3. **Push** every entity row that differs from what the server now holds, and a tombstone for every one the
      *    device no longer has. An edit therefore writes the rows it touched, and nothing else. The server refuses them
      *    where another device's landed since the pull ([UnseenRowsException]): two devices that sync in the same instant
-     *    would each write over what it never read. Then 2 and 3 are done again, on what the account now is.
-     * 4. **History**: take in the units other devices changed.
+     *    would each write over what it never read. Then it pulls again, and 2 and 3 are done again on what the account now is.
+     * 4. **History**: take in the units read.
      *
-     * The units are sent before the rows and read after them, so of every row read here the edits it comes from are known:
-     * the history is never behind the state it says how to read ([org.example.project.scheduler.state.EditsStillMade.readAgain]).
+     * The units are sent before the rows and read with them (one snapshot of the server's) or after them, so of every row read
+     * here the edits it comes from are known: the history is never behind the state it says how to read ([org.example.project.scheduler.state.EditsStillMade.readAgain]).
      *
      * Every write is an idempotent upsert keyed by the entity (or the unit), and a pull never returns this device's
      * own rows, so a push whose answer was lost is simply written again — the lost-acknowledgement repair the
      * document sync needed has nothing left to repair.
      */
-    private suspend fun rowReconcile(session: SupabaseSession) {
-        if (!keyReady()) throw E2eeException(E2ee.SIGN_IN_FOR_ENCRYPTION)
+    private suspend fun rowReconcile(session: SupabaseSession, read: AccountPull, full: Boolean, now: Long) {
         val m = meta()
         val me = m.deviceId
         var base = rowBase(m)
@@ -927,22 +975,14 @@ open class SchedulerSyncEngine(
         }
         sendUnits()
 
-        val now = clock()
         var refused = 0
+        val units = ArrayList(read.units)
+        var unitRevision = read.unitRevision ?: base.historyCursor
 
-        /** Steps 2 and 3: the entity rows of this device once they are the server's; null where the server refused them, to be done [again]. */
-        suspend fun exchanged(again: Boolean): Map<EntityRows.Key, String>? {
-            // A cursor older than the tombstones the server still keeps cannot be trusted to have seen every deletion.
-            val full = !again && base.entityCursor > 0 && now - base.pulledAtMillis > FULL_PULL_AFTER_MILLIS
-            val pulled = ArrayList<EntityRow>()
-            var cursor = if (full) 0L else base.entityCursor
-            while (true) {
-                val page = withAuth(session) { client.fetchEntities(it, if (full) null else me, cursor, liveOnly = full) }
-                pulled += page
-                if (page.isEmpty()) break
-                cursor = page.maxOf { it.revision }
-                if (page.size < RemoteSnapshotClient.PAGE) break
-            }
+        /** Steps 2 and 3, of what was just [read]: the entity rows of this device once they are the server's; null where the server refused them. */
+        suspend fun exchanged(read: AccountPull, full: Boolean): Map<EntityRows.Key, String>? {
+            val pulled = client.openEntities(read.entities)
+            var cursor = read.entityRevision
 
             val baseRows = EntityRows.split(base.rows)
             var here = localAccount()
@@ -1068,8 +1108,13 @@ open class SchedulerSyncEngine(
             }
             return local
         }
-        var local = exchanged(again = false)
-        while (local == null) local = exchanged(again = true)
+        var local = exchanged(read, full)
+        while (local == null) {
+            val again = readAccount(session, me, base.entityCursor, full = false, historySince = unitRevision)
+            units += again.units
+            unitRevision = again.unitRevision ?: unitRevision
+            local = exchanged(again, full = false)
+        }
         base = base.copy(rows = EntityRows.join(local), pulledAtMillis = now, pending = emptyList(), sealed = true)
         // The dates went with their rows; an edit made since this reconcile began keeps its own.
         val kept = rowEditedAt(meta()).filter { (key, at) -> at > now || key.startsWith(DROPPED_UNIT) }
@@ -1077,7 +1122,8 @@ open class SchedulerSyncEngine(
         setMeta(meta().copy(lastKnownRevision = base.entityCursor, dirty = false, baseSnapshot = encodeBase(base)))
 
         unsent?.let { throw it }
-        base = pullHistory(session, me, base)
+        takeHistory(units)
+        base = base.copy(historyCursor = unitRevision)
         if (reseal) Diagnostics.log("reconcile: the account's rows are now all end-to-end encrypted on the server")
         setMeta(meta().copy(lastKnownRevision = base.entityCursor, dirty = false, baseSnapshot = encodeBase(base)))
     }
@@ -1105,7 +1151,7 @@ open class SchedulerSyncEngine(
                         tainted = unit.debugTainted,
                         undone = unit.undone,
                         window = unit.windowColumn(),
-                        delta = org.example.project.scheduler.persistence.SchedulerStateCodec.encodeUnit(unit),
+                        delta = org.example.project.scheduler.persistence.SchedulerStateCodec.encodeUnitForAccount(unit),
                     )
                 }
             for (batch in rows.chunked(WRITE_BATCH)) withAuth(session) { client.upsertHistoryUnits(it, batch) }
@@ -1132,31 +1178,24 @@ open class SchedulerSyncEngine(
         return base
     }
 
-    private suspend fun pullHistory(session: SupabaseSession, me: String, start: RowBase): RowBase {
-        val merge = mergePeerHistory?.takeIf { ownHistory != null } ?: return start
-        var cursor = start.historyCursor
+    /** Takes the other devices' units, as read, into the local history. */
+    private suspend fun takeHistory(units: List<HistoryUnitRow>) {
+        val merge = mergePeerHistory?.takeIf { ownHistory != null } ?: return
         val peers = HashMap<String, MutableList<org.example.project.scheduler.state.HistoryUnit>>()
         val dropped = HashMap<String, MutableSet<Pair<String, Long>>>()
-        while (true) {
-            val page = withAuth(session) { client.fetchHistoryUnits(it, me, cursor) }
-            for (row in page) {
-                if (row.dropped) {
-                    dropped.getOrPut(row.category) { HashSet() } += row.deviceId to row.deviceSeq
-                    continue
-                }
-                org.example.project.scheduler.persistence.SchedulerStateCodec.decodeUnit(
-                    row.timeMillis, row.chronoId, row.tainted, row.window, row.deviceId, row.deviceSeq, row.undone, row.delta,
-                )?.let { peers.getOrPut(row.category) { ArrayList() } += it }
+        for (row in units) {
+            if (row.dropped) {
+                dropped.getOrPut(row.category) { HashSet() } += row.deviceId to row.deviceSeq
+                continue
             }
-            if (page.isEmpty()) break
-            cursor = page.maxOf { it.revision }
-            if (page.size < RemoteSnapshotClient.PAGE) break
+            org.example.project.scheduler.persistence.SchedulerStateCodec.decodeUnit(
+                row.timeMillis, row.chronoId, row.tainted, row.window, row.deviceId, row.deviceSeq, row.undone, client.openHistoryUnit(row).delta,
+            )?.let { peers.getOrPut(row.category) { ArrayList() } += it }
         }
         if (peers.isNotEmpty() || dropped.isNotEmpty()) {
             merge(peers, dropped)
             Diagnostics.log("reconcile: pulled ${peers.values.sumOf { it.size }} history unit(s), ${dropped.values.sumOf { it.size }} dropped")
         }
-        return start.copy(historyCursor = cursor)
     }
 
     private fun persistSession(s: SupabaseSession, email: String?) =
@@ -1175,12 +1214,10 @@ open class SchedulerSyncEngine(
 
     /**
      * True when the account's server-side logout marker has advanced past this session's login baseline.
-     * Fails **open**: a missing `account_logout` table (migration not yet applied) or any transport error
-     * counts as "not logged out" so it can never wedge normal syncing — the logout is simply honored on a
-     * later reconcile once the fetch succeeds. `null` (no row) likewise means no logout.
+     * `null` (no row, or a marker that could not be read: [RemoteSnapshotClient.pullAccount]) means no logout.
      */
-    private suspend fun isRemotelyLoggedOut(session: SupabaseSession): Boolean {
-        val logoutAt = runCatching { withAuth(session) { client.fetchLogoutAt(it) } }.getOrNull() ?: return false
+    private fun isLoggedOutBy(logoutAt: Long?): Boolean {
+        if (logoutAt == null) return false
         val baseline = meta().acknowledgedLogoutAtMillis
         return baseline == null || logoutAt > baseline
     }

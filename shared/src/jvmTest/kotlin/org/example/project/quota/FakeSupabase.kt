@@ -676,6 +676,7 @@ class FakeSupabase(
                 HttpStatusCode.OK to "false"
             }
             "away_spans" -> HttpStatusCode.OK to "[]"
+            "pull_account" -> HttpStatusCode.OK to pullAccount(user, args).toString()
             // Migration 20261103000000: what the database holds, and the calling account's rows in its three row tables.
             "project_usage" -> {
                 val account = listOf("scheduler_entity", "history_unit", "claude_log_entry").sumOf { name ->
@@ -685,6 +686,51 @@ class FakeSupabase(
             }
             else -> HttpStatusCode.OK to ""
         }
+    }
+
+    /** `pull_account` (migration 20261226000000), as it answers: every value of a row in an array, grouped under what the rows share. */
+    private fun pullAccount(user: String, args: JsonObject): JsonObject {
+        val me = scalarOf(args, "p_device_id")!!
+        val limit = scalarOf(args, "p_limit")?.toInt() ?: 1000
+        fun long(row: JsonObject, column: String) = scalarOf(row, column)?.toLong()
+        fun rows(table: String) = table(table).rows.values.filter { scalarOf(it, "user_id") == user }
+        fun after(table: String, since: Long) = rows(table).filter { long(it, "revision")!! > since }.sortedBy { long(it, "revision") }
+        /** Its groups by [shared], each row's values by [values]; null where there is no row: the part is left out. */
+        fun part(rows: List<JsonObject>, shared: List<String>, values: (JsonObject) -> List<JsonElement?>): JsonObject? {
+            if (rows.isEmpty()) return null
+            val groups =
+                rows.groupBy { row -> shared.map { row.getValue(it) } }.map { (key, held) ->
+                    JsonArray(key + listOf(JsonArray(held.map { row -> JsonArray(values(row).map { it ?: JsonNull }) })))
+                }
+            return JsonObject(mapOf("r" to JsonPrimitive(rows.maxOf { long(it, "revision")!! }), "n" to JsonPrimitive(rows.size), "g" to JsonArray(groups)))
+        }
+        val full = scalarOf(args, "p_full") == "true"
+        val entities =
+            after("scheduler_entity", long(args, "p_entity_since")!!)
+                .filter { if (full) scalarOf(it, "deleted") != "true" else scalarOf(it, "device_id").let { device -> device != null && device != me } }
+                .take(limit)
+        val units =
+            long(args, "p_history_since")?.let { since -> after("history_unit", since).filter { scalarOf(it, "device_id") != me }.take(limit) }.orEmpty()
+        val since = long(args, "p_session_since")
+        val from = long(args, "p_session_from")
+        val sessions =
+            rows("device_active_session").filter { row ->
+                (if (since != null) long(row, "revision")!! > since else from != null && long(row, "end_ms")!! >= from) && !scalarOf(row, "device_id")!!.startsWith(me)
+            }.sortedBy { long(it, "start_ms") }
+        val parts = LinkedHashMap<String, JsonElement?>()
+        parts["l"] =
+            rows("account_logout").firstOrNull()?.let { scalarOf(it, "logout_at") }
+                ?.let { JsonPrimitive(kotlin.time.Instant.parse(it).toEpochMilliseconds()) }
+        parts["e"] =
+            part(entities, listOf("kind")) { listOf(it["entity_id"], it["payload"].takeIf { _ -> scalarOf(it, "deleted") != "true" }, it["edited_at"]) }
+        parts["h"] =
+            part(units, listOf("device_id", "category")) { row ->
+                val flags = listOf("tainted" to 1, "undone" to 2, "dropped" to 4).sumOf { (column, bit) -> if (scalarOf(row, column) == "true") bit else 0 }
+                val dated = long(row, "device_seq") == long(row, "time_millis")!! * 1000 + (long(row, "chrono_id") ?: 0L)
+                listOf(row["device_seq"], JsonPrimitive(flags), row["unit_window"], row["delta"]) + if (dated) emptyList() else listOf(row["time_millis"], row["chrono_id"])
+            }
+        parts["s"] = part(sessions, listOf("device_id")) { listOf(it["start_ms"], it["end_ms"], it["updated_at"], it["kind"]) }
+        return JsonObject(parts.mapNotNull { (name, value) -> value?.let { name to it } }.toMap())
     }
 
     private fun parseRows(body: String): List<JsonObject> =

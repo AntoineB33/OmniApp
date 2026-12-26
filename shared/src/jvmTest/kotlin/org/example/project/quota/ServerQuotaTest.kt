@@ -54,9 +54,7 @@ class ServerQuotaTest {
         }
         val server =
             FakeSupabase({ t0 + testScheduler.currentTime }, cronLogRetentionMillis = cronLogRetentionMillis(), claudeLogKeptBytes = claudeLogBound)
-        // KNOWN GAP (2026-12-24): only the phone's History Units are sent, the desktop's are not measured. With them
-        // (`ownEdits = true`) the heavy month draws 671 MB of egress, over its tenth: `server-quota.md` § *What the measure misses*.
-        val scenario = QuotaScenario(this, server, QuotaScenario.Millis(t0), ownEdits = false)
+        val scenario = QuotaScenario(this, server, QuotaScenario.Millis(t0))
         val desktop = scenario.Device("desktop", "user-quota", QuotaScenario.account(), DeviceKind.Desktop)
         // The Claude Code logs: the desktop's folder holds months of them (more than the server keeps), read once, so
         // the table is at its bound before the hour is measured; the phone pulls what it keeps. Read inside the setup's

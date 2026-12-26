@@ -8,6 +8,16 @@ Newest first within each section.
 
 ---
 
+### The heavy month holds the tenth with every device's history — 2026-12-26
+
+`ServerQuotaTest` left the desktop's History Units out; with them the month drew 678.5 MB of egress for 512. It now draws 443.7 MB.
+- **A reconcile reads the account in one request**, `pull_account`, in place of four; its answer names no column.
+- A History Unit's sealed text no longer repeats its owner, number, date and undone flag. Rows written before read the same.
+- A reconcile sends a device's sessions and actions before its rows, whose push is what calls the other devices.
+- A server without the migration is read table by table, as before; so does a build from before, on tables that did not change.
+- Tests: `RowSyncTest`; `FakeSupabase` answers `pull_account`; `QuotaScenario` has no `ownEdits` any more.
+- Supabase: `20261226000000_pull_account.sql` (`scripts\deploy-supabase.bat`), before the client apps, which need a rebuild.
+
 ### No break is cancelled; the lowest `s` is chosen once each is moved back — 2026-12-26
 
 The user's text of 2026-12-25, 23:51 (`default_scheduler_rules_english.md`).

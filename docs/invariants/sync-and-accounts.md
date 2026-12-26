@@ -99,6 +99,13 @@ rewritten on every edit is what filled the database.
   histories are not entities.** A new top-level collection needs nothing: it splits by the same rule.
 - **Every write takes the next `revision`** from one sequence (a trigger). A pull asks for `revision > cursor` written
   by another device (`device_id <> me`), in pages of 1000.
+- **A reconcile reads everything in one request** (`pull_account`, migration 20261226000000, `RemoteSnapshotClient.pullAccount`,
+  2026-12-26): the logout marker, the entity rows, the history units and the other devices' sessions, in one snapshot of the
+  server's. It comes first, before anything is pushed, and its values are opened only once the marker is read: a row sealed
+  under a key made after the account was emptied must not keep this device signed in. **The rows are pushed last**: their push
+  is what calls the other devices (`scheduler_head`), which read everything at once, so what goes after it waits for the next
+  call. A project without the function (404)
+  is read table by table, asked again at the next start. A build from before reads the tables, which did not change.
 - **The devices of an account write one at a time, each only over what it has read** (2026-12-24, `take_write_turn`,
   migration 20261224000000). A push says the last revision the device has read (`X-Seen-Revision`), and the server refuses
   its rows (409, `UnseenRowsException`) where another device's is newer: the device pulls again, merges and pushes again,
@@ -124,7 +131,7 @@ rewritten on every edit is what filled the database.
 - **History units are rows too** (`history_unit`, `persistence.md` § *One history, per-device undo*): a device
   pushes its own units changed since its last push (a commit, or an undo/redo flipping `undone`), marks `dropped` (and
   empties the delta of) those a new edit deleted for good, and pulls the other devices' units by revision. **Its units go
-  before its rows, and the others' are read after theirs**: of every row read, the edits it comes from are known. A unit
+  before its rows, and the others' are read with theirs, in one snapshot, or after them**: of every row read, the edits it comes from are known. A unit
   deleted for good is told whether or not its undo was (a device can undo and edit again between two pushes): it is noted
   as the local history loses it, in `SyncMeta.rowEditedAt` under `history_unit/<category>/<number>`, until it is told.
   The server keeps the newest 1000 per category (a trigger), like each device. A unit that is the device's view alone

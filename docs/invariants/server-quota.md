@@ -39,22 +39,24 @@ block every 20, a minimum-time change every 10. The account is the release accou
 - **A failure prints the per-table, per-call and per-stream breakdown.** Fix the call that costs; do not raise the
   budget or thin the scenario to pass. Changing the scenario needs a reason about real use written next to it.
 
-### What the measure misses — OPEN since 2026-12-24
+### Every device's History Units are measured — since 2026-12-26
 
-**The desktop's History Units are not measured.** The reducer's device id is one global (`SchedulerReducer.deviceId`), and the
-two simulated devices share a JVM: every edit of the hour is the phone's (the last one made), and a device sends its own units
-alone (`POST history_unit`: 8 in the hour, 62 with each device's own). Measured with them (`QuotaScenario(ownEdits = true)`):
-the database is unchanged (`history_unit` was projected at its 1000-unit bound), **egress is 671 MB a month, 13 % of the free
-tier: over the tenth**. `ServerQuotaTest` says so where it sets the scenario, and is green without them.
+The reducer's device id is one global (`SchedulerReducer.deviceId`) and the two simulated devices share a JVM: until 2026-12-26
+every edit of the hour was the phone's, and the desktop's units were not sent. Each device now dispatches under its own id
+(`QuotaScenario.Device.dispatch`). Measured so, the heavy month drew 678.5 MB of egress; **with what follows, 443.7 MB** (87 %
+of the tenth), the database 45.9 MB a year, the Realtime messages 197,100 (198,900 before).
 
-What there is to take, per heavy hour (0.18 MB is needed):
-- a unit's row is 512 bytes for a selection of 197: the columns' names (127 bytes with `user_id`, `time_millis` and `chrono_id`,
-  which its number says; `select` can rename or leave them out), and its owner, number and date a second time inside the sealed
-  text (about 80 bytes): 0.09 MB;
-- each reconcile makes four GETs (`account_logout`, `device_active_session`, `scheduler_entity`, `history_unit`), each counted 300
-  bytes of headers: one function of the server answering the four would save 0.11 MB;
-- asking for gzip on the desktop (its engine, CIO, does not; the phone's OkHttp does) would halve the rows, but whether Supabase
-  counts what is sent compressed is not in its documentation.
+- **A reconcile reads everything in one request** (`pull_account`, migration 20261226000000; `sync-and-accounts.md` § *Sync by
+  rows*), where it made four: an answer's headers are counted 300 bytes, and most answers are empty. Do not add a read beside
+  it: add a part to its answer.
+- **Its answer names no column**: each row is an array of its values, grouped under what the rows share (the kind; the device
+  and the category). A unit's date is read off its number, and sent only where the two disagree.
+- **A unit's sealed text does not repeat its columns** (`SchedulerStateCodec.encodeUnitForAccount`). Rows written before, which
+  do, read the same (`RowSyncTest`, `a_history_unit_written_before_reads_as_one_written_now`).
+- **A server without the migration costs what it did**: read table by table, over the tenth in a heavy month.
+- **Not counted on: compression.** The desktop's engine (CIO) does not ask for gzip, the phone's OkHttp does. Supabase's
+  documentation does not say whether egress is counted before or after it (searched again 2026-12-26), so nothing here assumes it.
+- **What is left close to its limit is the Realtime messages** (197,100 of 200,000): nothing may add one.
 
 ## Near the limit, the server forgets — HISTORY BUILT 2026-11-03/04, NOT DEPLOYED; THE VISIBLE TREE'S SUB-LISTS NOT BUILT
 

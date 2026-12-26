@@ -11,10 +11,13 @@ import kotlinx.coroutines.test.runTest
 import org.example.project.quota.FakeSupabase
 import org.example.project.scheduler.model.AlarmEntry
 import org.example.project.scheduler.model.ChoreEntry
+import org.example.project.scheduler.persistence.SchedulerStateCodec
 import org.example.project.scheduler.state.HistoryCategory
 import org.example.project.scheduler.state.SchedulerIntent
 import org.example.project.scheduler.state.SchedulerReducer
 import org.example.project.scheduler.state.SchedulerState
+import org.example.project.scheduler.state.windowColumn
+import org.example.project.scheduler.sync.E2ee
 
 /**
  * `docs/invariants/sync-and-accounts.md` § *Sync by rows*: **the account is synced as one row per entity and one row
@@ -455,6 +458,89 @@ class RowSyncTest {
         val frame = """{"event":"postgres_changes","payload":{"data":{"record":{"user_id": "u", "revision": 7, "device_id": "desk"}}}}"""
         assertEquals("desk", org.example.project.scheduler.sync.RealtimePhoenix.changeWriterDeviceId(frame))
         assertEquals("desk", org.example.project.scheduler.sync.RealtimePhoenix.changeWriterDeviceId("""{"device_id":"desk"}"""))
+    }
+
+    private val tablesOfAReconcile = listOf("account_logout", "scheduler_entity", "history_unit", "device_active_session").map { "GET $it" }
+
+    /** `server-quota.md`: all a reconcile reads comes in one answer (migration 20261226000000). */
+    @Test
+    fun a_reconcile_reads_the_account_in_one_request() = runTest {
+        val server = FakeSupabase({ t0 })
+        val (desk, phone) = twoDevices(server)
+        desk.act(SchedulerIntent.SetCellTitle(desk.state.lists[desk.state.rootListId]!!.cellIds[0], "Read"))
+        desk.sync.reconcile()
+        val before = HashMap(server.requestsByCall)
+        phone.sync.reconcile()
+        fun made(call: String) = (server.requestsByCall[call] ?: 0L) - (before[call] ?: 0L)
+        assertEquals(1L, made("POST rpc/pull_account"))
+        for (call in tablesOfAReconcile) assertEquals(0L, made(call), call)
+        assertEquals(listOf("desk"), phone.state.histories.forCategory(HistoryCategory.Main).units.map { it.deviceId })
+    }
+
+    /** A project the migration is not applied to is read table by table, as before, and asked for the function once. */
+    @Test
+    fun a_server_without_the_function_is_read_table_by_table() = runTest {
+        val server = FakeSupabase({ t0 }).apply { undeployed += "pull_account" }
+        val (desk, phone) = twoDevices(server)
+        desk.act(SchedulerIntent.SetCellTitle(desk.state.lists[desk.state.rootListId]!!.cellIds[0], "Read"))
+        desk.sync.reconcile()
+        phone.label("Phone", t0 + 10_000)
+        phone.sync.reconcile()
+        desk.sync.reconcile()
+        assertEquals(listOf("Phone"), desk.state.alarms.map { it.label })
+        fun SyncedDevice.units() = state.histories.forCategory(HistoryCategory.Main).units.map { Triple(it.deviceId, it.deviceSeq, it.delta) }
+        assertTrue(desk.units().isNotEmpty())
+        assertEquals(desk.units(), phone.units())
+        assertEquals(2L, server.requestsByCall["POST rpc/pull_account"], "once per device and start")
+    }
+
+    /** An account of more rows than a page holds is read whole. */
+    @Test
+    fun an_account_of_several_pages_is_read_whole() = runTest {
+        val server = FakeSupabase({ t0 })
+        val alarms = (0 until 2_100).map { AlarmEntry(id = "alarm-$it", label = "a$it", timeOfDayMinutes = it % 1_440) }
+        val desk = SyncedDevice("desk", server, this, SchedulerState.empty().copy(alarms = alarms))
+        desk.sync.signIn("a@b.c", "pw")
+        desk.sync.reconcile()
+        val phone = SyncedDevice("phone", server, this)
+        phone.sync.signIn("a@b.c", "pw")
+        phone.sync.reconcile()
+        assertEquals(alarms.map { it.id }.toSet(), phone.state.alarms.map { it.id }.toSet())
+    }
+
+    /**
+     * The unit's row text no longer says what its columns do. A row written before, which says it twice, reads the same; and so
+     * does the new one to a build from before, which reads the columns ([SchedulerStateCodec.decodeUnit] is as it was).
+     */
+    @Test
+    fun a_history_unit_written_before_reads_as_one_written_now() = runTest {
+        val server = FakeSupabase({ t0 })
+        val (desk, phone) = twoDevices(server)
+        desk.act(SchedulerIntent.SetCellTitle(desk.state.lists[desk.state.rootListId]!!.cellIds[0], "Read"))
+        desk.act(SchedulerIntent.AddPeriodKind("commute"))
+        desk.act(SchedulerIntent.Undo)
+        desk.sync.reconcile()
+        val units = desk.state.histories.all().flatMap { (category, h) -> h.units.map { category.name to it } }.filter { it.second.delta.synced }
+        assertTrue(units.any { it.second.undone } && units.any { !it.second.undone })
+        for ((_, unit) in units) {
+            val text = SchedulerStateCodec.encodeUnitForAccount(unit)
+            for (key in listOf("deviceId", "deviceSeq", "changedAt")) assertTrue("\"$key\"" !in text, "$key: $text")
+            val read = SchedulerStateCodec.decodeUnit(unit.timeMillis, unit.chronoId, unit.debugTainted, unit.windowColumn(), unit.deviceId, unit.deviceSeq, unit.undone, text)
+            assertEquals(SchedulerStateCodec.decodeUnit(unit.timeMillis, unit.chronoId, unit.debugTainted, unit.windowColumn(), unit.deviceId, unit.deviceSeq, unit.undone, SchedulerStateCodec.encodeUnit(unit)), read)
+        }
+        // The rows as the build before this one wrote them.
+        val key = desk.sync.contentKey!!
+        for ((category, unit) in units) {
+            val sealed = E2ee.encrypt(key, SchedulerStateCodec.encodeUnit(unit), E2ee.historyPlace("desk", category, unit.deviceSeq))
+            server.table("history_unit").update(
+                { it["category"].toString() == "\"$category\"" && it["device_seq"].toString() == unit.deviceSeq.toString() },
+                kotlinx.serialization.json.JsonObject(mapOf("delta" to kotlinx.serialization.json.JsonPrimitive(sealed))), null,
+            )
+        }
+        phone.sync.reconcile()
+        val there = phone.state.histories.all().flatMap { (category, h) -> h.units.map { category.name to it } }
+        fun said(of: List<Pair<String, org.example.project.scheduler.state.HistoryUnit>>) = of.map { (c, u) -> listOf(c, u.deviceId, u.deviceSeq, u.timeMillis, u.undone, u.undoneBy, u.delta) }.toSet()
+        assertEquals(said(units), said(there))
     }
 
     /** A realistic account, built once. */

@@ -83,7 +83,7 @@ class OfflineModeTest {
         assertEquals(false, sync.signedIn)
         assertFailsWith<WorkingOfflineException> { sync.signIn("a@b.c", "pw") }
         // The hard gate: even a direct call is never sent.
-        assertFailsWith<WorkingOfflineException> { client.fetchEntities(org.example.project.scheduler.sync.SupabaseSession("t", "r", "u"), null, 0) }
+        assertFailsWith<WorkingOfflineException> { client.pullAccount(org.example.project.scheduler.sync.SupabaseSession("t", "r", "u"), "d", 0) }
 
         assertEquals(0L, server.requests)
         assertEquals(SyncState.Offline, sync.state.value)

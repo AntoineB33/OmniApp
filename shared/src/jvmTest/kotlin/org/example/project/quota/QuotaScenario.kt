@@ -48,11 +48,6 @@ class QuotaScenario(
     private val test: TestScope,
     val server: FakeSupabase,
     val t0: Millis,
-    /**
-     * Each device's edits are its own. The reducer's device id is one global and the devices share a JVM here: false, every
-     * edit is the last device's, and no other sends its history.
-     */
-    private val ownEdits: Boolean = true,
 ) {
     data class Millis(val value: Long)
 
@@ -184,7 +179,8 @@ class QuotaScenario(
             }
         }
 
-        fun dispatch(intent: SchedulerIntent) = if (ownEdits) asThisDevice { vm.dispatch(intent) } else vm.dispatch(intent)
+        /** This device's edits are its own: the reducer's device id is one global, and the devices share a JVM here. */
+        fun dispatch(intent: SchedulerIntent) = asThisDevice { vm.dispatch(intent) }
         val state: SchedulerState get() = vm.state.value
     }
 
