@@ -9,12 +9,11 @@ Example of a state of the line:
 - B at $x_3$ 100%
 - C at $x_1$ 100%
 
-There are several modes, and only one is applied for one position of the chip on the line. Every bounded stretch of the line contains finitely many mode transitions. The mode transitions are given externally.
-
 There are "element rules". In an element rules, there are two sides:
 - The left side is a boolean expression manipulating element types and percentages.
 - The right side is an expression with "and", "or" and intervals of elements with percentages. The position of those intervals are relative to either the position p where the left side is met, or the l left edge (bound or unbound) of the largest continuous interval that meets the left side and includes p.
 
+"and"\"&" has more priority than "or".
 
 Examples:
 - A → B (meaning B 100%)
@@ -24,7 +23,12 @@ Examples:
 - A or B → C 2 units on the right of l or D 3 units on the left
 
 The left bound of intervals applied from intervals relative to l in the "right side" of the element rule are open if the "right side" says it is open or if the intervals that match the "left side" exclude l.
-Example: A -> B [1, 2] at l, A at (0, 1] adds B at (1, 2]
+Example: A → B [1, 2] at l, A at (0, 1] adds B at (1, 2]
+
+A "mode rule" is the same as an element rule, but only applied at the position of the chip. The mode transitions are given externally.
+
+Example:
+- mode 1 → D 100% & E 100%
 
 Formal syntax of a set of rules (E is an element or a boolean expression of elements):
 - An element type is written between quotation marks, a name given by "N = E" or "given:" without them: `no "exhausting the eyes"` is "exhausting the eyes" 0%.
@@ -58,11 +62,6 @@ The rules must be deterministic, giving the same result if the input, the progra
 
 
 If an interval that stretches to +infinity must be placed at -infinity and vice versa, then it is placed on the whole line.
-
-A "mode rule" is the same as an element rule, but can add or remove elements only at the position of the chip.
-
-Example:
-- mode 1 → D 100% & E 100%
 
 A set of rules that is impossible to satisfy is refused. If the rules imply to put something at infinity, it is considered possible. Some possible sets of rules are refused too, as this problem is undecidable in general.
 
@@ -100,7 +99,7 @@ Of course, it must not be an excuse to increase the cpu usage for little gain. T
 The "probability finder" program is used to find probability rules in the mode transitions pattern. This helps the rules generator be more performant with a low q.
 
 # user edits
-Edits from the user (including mode switches) win over what is on the line. The fewest older elements are changed. If a result cannot be computed in reasonable time, the edit is refused and a pop-up tells the user that something is wrong with the rules. For example:
+Edits from the user win over what is on the line. Mode rules win over user edits. The fewest older elements are changed. If a result cannot be computed in reasonable time, the edit is refused and a pop-up tells the user that something is wrong with the rules. For example:
 "A → B 100% or C 100%"
 A and B at [1, 2]
 user edit: remove B at 1.5

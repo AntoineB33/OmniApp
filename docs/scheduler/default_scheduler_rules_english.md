@@ -70,19 +70,18 @@
 - "sleep" → "looking 20 feet away"
 - "1h before bed" → "looking 20 feet away"
 - "sleep" → "1h before bed" [-1h, 0] at l where it is possible, with a bigger priority than optimization goals
-- the three screen breaks, “1h before bed" and "sleep" are reserved to those rules: the scheduler can’t place them outside of those rules.
 - "Inactivity" is where there is no task.
 - Constraints of a task tree, for example:
         - task A 100% → no task B
         - task A 80% → no task B or task B 20%
         - task A >0% → "exhausting the eyes"
-- When a computer of the account is unlocked → "computer"
-- When a phone of the account is unlocked, but no computer of the account is unlocked → "phone"
+- When a computer of the account is unlocked ↔ "computer"
+- When a phone of the account is unlocked ↔ "phone"
 - By default:
   - mode "not resting when unlocked" is off,
   - mode "looking 20 feet away when locked" is off,
   - mode "resting when locked" is on.
-- Mode "unlocked so not resting" → ("computer" or "phone") and ("20s break" or "exhausting the eyes") or no ("computer" or "phone") and (no "exhausting the eyes")
-- Mode "looking 20 feet away when locked" → "computer" or "phone" or "looking 20 feet away when locked"
-- Mode "resting when locked" → "computer" or "phone" or no ("exhausting the eyes" or "looking 20 feet away when locked")
+- Mode "not resting when unlocked" → ("computer" or "phone") and ("20s break" or "exhausting the eyes") or no ("computer" or "phone")
+- Mode "looking 20 feet away when locked" → "computer" or "phone" or "looking 20 feet away"
+- Mode "resting when locked" → "computer" or "phone" or no "exhausting the eyes"
 - Mode "inactivity" → "inactivity"
