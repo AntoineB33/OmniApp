@@ -46,7 +46,8 @@ The rules must be deterministic, giving the same result if the input, the progra
 
 If an interval that stretches to +infinity must be placed at -infinity and vice versa, then it is placed on the whole line.
 
-A set of rules that is impossible to satisfy is refused. If the rules imply to put something at infinity, it is considered possible. Some possible sets of rules are refused too, as this problem is undecidable in general.
+A set of rules that is impossible to satisfy is refused. If the rules imply to put something at infinity, it is considered possible.
+Some possible sets of rules are refused too, with an error message explaining the user where it goes wrong.
 
 The state of the line can be modified only by the user, the mode rules, the "generated script", the memory limit managers and the syncing between devices.
 
