@@ -1309,6 +1309,10 @@ User rule 2026-11-12. `SearchDomain.Kind.Calendar` (one element, `CALENDAR_ID`),
   window's, the panel window's "Begins"/"Ends" and the reminder tag's "Time" (`TimeTextNudgeMenu`: text held until
   Save). A field that holds an INSTANT steps the instant, its date carried past midnight; one that holds only a time
   on a fixed day steps round the clock. A field with no time in it (blank, half-typed, mixed) opens nothing.
+- **A block whose end is its start is a POINT** (`PointElementTest`; 2026-12-27, *"remove B at 1.5"*): held as `[t, t + POINT_MILLIS)`, so
+  every reading of a span reads it. What a hand states ends at `SchedulerDomain.placedEnd` — a point, or a minute at least —, never at a
+  minimum added on the spot. A filter that drops slivers drops what a CUT left, never a block that is whole. `recordsForDay` places a
+  point over a second: a `Float` of hours cannot tell its two ends apart. `joinedOverEdges` joins no runs over one.
 - **Every one of those time fields says the SECOND, `HH:MM:SS`** (user rule 2026-10-14: *"The time fields must also
   show the seconds. Find in the app other fields that should do that as well."*), and its menu steps ±10 s and ±1 s
   too (`LENGTH_NUDGE_MILLIS`). They say instants the calendar draws to the second — a 20-second look-away, a

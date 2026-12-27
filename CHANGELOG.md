@@ -8,6 +8,16 @@ Newest first within each section.
 
 ---
 
+### Elements at a single point, and "task" in the user's rules — 2026-12-27
+
+- **An element can be at a single point** (*"remove B at 1.5"*, *"add A at 1"*, `scheduler requirements.md`): every block the user
+  placed was made a minute long. An end put at its start states a point; it is held as a millisecond (`SchedulerDomain.POINT_MILLIS`),
+  cuts there what it keeps out — a task, a break, a rest, which is then two stretches — and is drawn at the least height of a block.
+  Two runs of the plan less than 2 s apart are no longer joined over one.
+- **"task" is every task** (*"Default categories on a task T: … "task""*, `default constraints and optimization goals.md`): it was accepted
+  in a rule and meant nothing. A task or a kind of period of that very name comes first, as for any name.
+- No migration: a point is a block like the others. The client apps need a rebuild; one not rebuilt keeps a point as it is until it is edited there.
+
 ### Rules: algebraic constraints, and refusals that say which rule goes wrong — 2026-12-27
 
 The user's new text on the right side of a rule and on refused sets (`scheduler requirements.md`).

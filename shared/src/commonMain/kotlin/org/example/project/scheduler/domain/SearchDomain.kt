@@ -12275,7 +12275,7 @@ object SearchDomain {
      * **The edit that puts [block] over `[startMillis, endMillis)`** — the one a drag of it on the calendar commits:
      * a task's panel or a period through [SchedulerIntent.UpdateTaskPanel] (placed by hand, so the existence pin), a
      * reminder's tag through the calendar's own element save, a ring through [calendarRingMoveIntent]. Null where
-     * there is nothing to write: the block is gone, the span is not one (an end not after the start), or it is where
+     * there is nothing to write: the block is gone, the span is not one (an end before the start), or it is where
      * it already stands.
      */
     fun blockEditIntent(
@@ -12324,10 +12324,12 @@ object SearchDomain {
                 ),
             )
         }
-        if (endMillis <= startMillis) return null
-        if (startMillis == block.startMillis && endMillis == block.endMillis) return null
+        // (an end that is the start states a point)
+        if (endMillis < startMillis) return null
+        val end = if (SchedulerDomain.isPoint(startMillis, endMillis)) SchedulerDomain.placedEnd(startMillis, endMillis) else endMillis
+        if (startMillis == block.startMillis && end == block.endMillis) return null
         return SchedulerIntent.UpdateTaskPanel(
-            panel.id, panel.taskId, panel.title, startMillis, endMillis, SchedulerDomain.pinsAfterHandPlacement(panel.pins),
+            panel.id, panel.taskId, panel.title, startMillis, end, SchedulerDomain.pinsAfterHandPlacement(panel.pins),
         )
     }
 

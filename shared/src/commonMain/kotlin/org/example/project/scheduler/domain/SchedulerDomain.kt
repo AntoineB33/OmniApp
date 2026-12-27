@@ -1422,6 +1422,19 @@ object SchedulerDomain {
     const val MIN_MANUAL_ENTRY_MILLIS: Long = 60_000L
 
     /**
+     * How long an element at a single point ("A at x", `docs/scheduler/scheduler requirements.md`) is on the calendar: the
+     * shortest time it holds. It covers the instant it is at, and cuts there what it keeps out.
+     */
+    const val POINT_MILLIS: Long = 1L
+
+    /** Whether [startMillis, endMillis) is a single point: stated as one (its end is its start), or as it is held ([POINT_MILLIS]). */
+    fun isPoint(startMillis: Long, endMillis: Long): Boolean = endMillis - startMillis in 0L..POINT_MILLIS
+
+    /** Where a block stated over [startMillis, endMillis] ends: a point is one, and anything else at least [MIN_MANUAL_ENTRY_MILLIS] long. */
+    fun placedEnd(startMillis: Long, endMillis: Long): Long =
+        if (isPoint(startMillis, endMillis)) startMillis + POINT_MILLIS else maxOf(endMillis, startMillis + MIN_MANUAL_ENTRY_MILLIS)
+
+    /**
      * PRD §7 **the switch entry**: how long the block both switch chords lay at the now-line is —
      * **epsilon**, and deliberately not a length anybody chose.
      *
@@ -1934,14 +1947,14 @@ object SchedulerDomain {
     /**
      * PRD §8 extend/shorten: the new bounds when the [edge] of [entry] is dragged to [value], clamped
      * so the edge cannot cross a neighbouring entry in [others] ("it can't be dragged any further")
-     * nor shrink the block below [MIN_MANUAL_ENTRY_MILLIS].
+     * nor shrink the block below [MIN_MANUAL_ENTRY_MILLIS] (one that is shorter already, a point, below what it is).
      */
     fun clampResize(
         others: List<TaskTimeRange>,
         entry: TaskTimeRange,
         edge: CalendarEdge,
         value: Long,
-        minLength: Long = MIN_MANUAL_ENTRY_MILLIS,
+        minLength: Long = minOf(MIN_MANUAL_ENTRY_MILLIS, entry.endEpochMillis - entry.startEpochMillis),
     ): TaskTimeRange =
         when (edge) {
             CalendarEdge.Start -> {
@@ -7153,15 +7166,16 @@ object SchedulerDomain {
 
     /**
      * [panels] with the runs of the plan that only an edge keeps apart ([UserRules.EDGE_MILLIS]) in one piece — nobody or some
-     * other task's instant being all there is between them. Null where there are none.
+     * other task's instant being all there is between them; not over an element at a single point, which is no rounding. Null where there are none.
      */
     private fun joinedOverEdges(panels: List<TaskPanel>, nowMillis: Long): List<TaskPanel>? {
         val edge = 2 * UserRules.EDGE_MILLIS
         val (ahead, rest) = panels.partition { isPlanRun(it) && it.endEpochMillis > nowMillis }
         val (instants, runs) = ahead.partition { it.endEpochMillis - it.startEpochMillis <= edge }
+        val points = rest.filter { !it.chore && isPoint(it.startEpochMillis, it.endEpochMillis) }.map { it.startEpochMillis }
         val gaps = HashMap<String, TaskTimeRange>()
         for ((a, b) in runs.sortedBy { it.startEpochMillis }.zipWithNext()) {
-            if (a.taskId == b.taskId && b.startEpochMillis - a.endEpochMillis in 1..edge) gaps[a.id] = TaskTimeRange(a.endEpochMillis, b.startEpochMillis)
+            if (a.taskId == b.taskId && b.startEpochMillis - a.endEpochMillis in 1..edge && points.none { it >= a.endEpochMillis && it < b.startEpochMillis }) gaps[a.id] = TaskTimeRange(a.endEpochMillis, b.startEpochMillis)
         }
         if (gaps.isEmpty()) return null
         val left = instants.filter { i -> gaps.values.none { it.startEpochMillis <= i.startEpochMillis && i.endEpochMillis <= it.endEpochMillis } }

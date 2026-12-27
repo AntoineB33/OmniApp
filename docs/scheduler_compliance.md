@@ -25,6 +25,7 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
 | --- | --- |
 | The rules hold all at once; "or"; mode rules; intervals and their open bounds | `ruleline/FormalRulesTest`, `UserRulesTest`, `TreeRulesInUserRulesTest`, `RulesHoldOnThePlanTest` |
 | Edits kept in order, the newest wins, an older one applies again when the contradiction is gone | `NewestEditTest`, `RepeatingBlocksTest`, `RepeatingBlocksFuzzTest`, `TimelineLevelsFuzzTest`, `EditsThroughTheRulesTest` |
+| An element at a single point | `PointElementTest` |
 | Who may modify the line | `LineWritersTest` |
 | The generated script: changed by the generator or the user alone, readable, editable; it runs the schedulers | `GeneratedScriptTest`, `EditedScriptTest`, `EditedScriptInTheEngineTest` |
 | Edits on several devices; delays rewrite the past | `CalendarEditsOnTwoDevicesTest`, `TwoDevicesEditTest` |
@@ -54,6 +55,8 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
 
 ## Not satisfied, or not shown
 
+- **The category "task"** is every task's in the rules (`PointElementTest`), but is not shown among a task's categories nor can be taken off it.
+- **What a rule puts at a single position away from its reason** (`"A" → "B" at l + 1h`) is dropped where it has no length.
 - **"computer", "phone" and "screen on" in the user's own rules**: refused with the reason; the modes read them, these rules do not.
 - **A lock while the app is closed**: Windows' record tells sleep and not Win+L; iOS and a web page tell no lock at all.
 - **The category "light eye-strain"** is not made for the user: a task is of it once they create one of that very name.

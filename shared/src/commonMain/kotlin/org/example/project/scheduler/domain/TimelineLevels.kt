@@ -280,7 +280,7 @@ object TimelineLevels {
         val cut =
             rest.associate { p ->
                 p.id to SchedulerDomain.subtractRegions(listOf(spanOf(p)), listOf(spanOf(piece)))
-                    .filter { it.endEpochMillis - it.startEpochMillis >= SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS }
+                    .filter { it == spanOf(p) || it.endEpochMillis - it.startEpochMillis >= SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS }
                     .mapIndexed { i, range -> p.copy(id = if (i == 0) p.id else allocate(), startEpochMillis = range.startEpochMillis, endEpochMillis = range.endEpochMillis) }
             }
         // (nothing is left of it: what the hand holds is the block it was; one that repeats is no piece of another)

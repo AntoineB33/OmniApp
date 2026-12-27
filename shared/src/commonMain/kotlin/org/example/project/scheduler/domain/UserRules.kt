@@ -98,16 +98,25 @@ object UserRules {
      * The tasks the element [element] is: every task of that title; where no task has it, every task carrying the
      * category of that name (user 2026-12-09, walked: *"a scheduler rule about the tasks of category A"*) — a category
      * is the "or" of its tasks, as `given: N, element types` says of a set of element types.
+     *
+     * **"task"** is every task (*"Default categories on a task T: … "task""*, `default constraints and optimization goals.md`),
+     * whichever of them the user has put in a category of that name.
      */
     fun tasksOfElement(state: SchedulerState, element: String): List<TaskId> {
         state.titleToTaskIds[element]?.takeIf { it.isNotEmpty() }?.let { return it }
+        if (element == ANY_TASK) return leavesFirst(state, state.tasks.values)
         val category = state.categories.firstOrNull { it.title == element && it.kind == CategoryKind.TaskId }
             ?: state.categories.firstOrNull { SchedulerDomain.isLightEyeStrain(element) && SchedulerDomain.isLightEyeStrain(it.title) && it.kind == CategoryKind.TaskId }
             ?: return emptyList()
         // A task with sub-tasks is not laid itself (only a leaf is): the leaves come first, for what the rules place.
-        return state.tasks.values.filter { category.id in it.categoryIds }
-            .sortedWith(compareBy({ !SchedulerDomain.isLeafTask(state, it.id) }, { it.id.value })).map { it.id }
+        return leavesFirst(state, state.tasks.values.filter { category.id in it.categoryIds })
     }
+
+    private fun leavesFirst(state: SchedulerState, tasks: Collection<Task>): List<TaskId> =
+        tasks.sortedWith(compareBy({ !SchedulerDomain.isLeafTask(state, it.id) }, { it.id.value })).map { it.id }
+
+    /** The category every task has by default. */
+    private const val ANY_TASK = "task"
 
     private val QUOTED = Regex("\"([^\"\\n]+)\"")
 

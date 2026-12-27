@@ -14,6 +14,8 @@ syntax does not say. It is the app's interpretation, not the spec: `docs/schedul
   `"away from screen and moving"`; and so are `"intensive screen tasks"` and `"less intensive screen tasks"`, as elements and in the modes' names.
 - **A category of tasks** (2026-12-09): its name is the "or" of the tasks carrying it, as `given: N, element types`
   says of a set. Where a rule places it, a task of it is laid, the leaves first (only a leaf is laid).
+- **`"task"`** (2026-12-27) is the category every task has by default: `"gym" → no "task"` keeps them all out. It cannot be taken off a task yet.
+- **An element at a single point** (its end is its start) is a reason like any other: it holds at its instant.
 - **A task with tasks under it** is where one of them is (`docs/general/defaults.md`: a parent needs one of its
   children, a child one of its parents). A rule reads it there, and what it asks of it is asked of them.
 - `"exhausting the eyes"` is where no "no screen" is: `"A" → "exhausting the eyes"` is `"A" → no "no screen"`.

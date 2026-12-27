@@ -649,9 +649,9 @@ class SearchAddedElementsTest {
         val period = blocks.last()
         val moved = SchedulerReducer.reduce(s, assertNotNull(SearchDomain.blockEditIntent(s, period, t0 + 18 * HOUR, t0 + 19 * HOUR, 0L, TimeZone.UTC)))
         assertEquals(t0 + 18 * HOUR to t0 + 19 * HOUR, moved.panels.first { it.id == period.id }.let { it.startEpochMillis to it.endEpochMillis })
-        // Nothing is written for the span it already has, nor for an end not after its start, nor for a block that is gone.
+        // Nothing is written for the span it already has, nor for an end before its start, nor for a block that is gone (an end that IS its start states a point: `PointElementTest`).
         assertNull(SearchDomain.blockEditIntent(s, panel, panel.startMillis, panel.endMillis, 0L, TimeZone.UTC))
-        assertNull(SearchDomain.blockEditIntent(s, panel, panel.startMillis, panel.startMillis, 0L, TimeZone.UTC))
+        assertNull(SearchDomain.blockEditIntent(s, panel, panel.startMillis, panel.startMillis - 1, 0L, TimeZone.UTC))
         assertNull(SearchDomain.blockEditIntent(s, panel.copy(id = "panel/gone"), panel.startMillis, t0 + 12 * HOUR, 0L, TimeZone.UTC))
 
         // "Remove": the blocks shown are taken off the calendar, in one unit — the others stay.

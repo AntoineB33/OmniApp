@@ -519,6 +519,9 @@ internal fun LocalTime.hourOfDayExact(): Double = toNanosecondOfDay() / 3_600_00
 internal fun Density.nowLineOffsetPx(hourHeight: Dp, hour: Double): Float =
     (hourHeight.toPx().toDouble() * hour).toFloat()
 
+/** The hours an element at a single point is placed over: a second, under the least height a block is drawn at. */
+private const val POINT_DRAWN_HOURS: Float = 1f / 3600f
+
 /**
  * PRD §8: the portions of [records] that fall on [day] (in [tz]), each clipped to that day so a
  * period spanning midnight renders as one block per day it covers. Pure for unit-testing the
@@ -544,8 +547,11 @@ fun recordsForDay(
         //    advanced in visible 1.7 dp jerks while the line beside it glided — the reported anomaly. Read
         //    off the nanosecond-of-day the step is the `Float`'s own (~7 ms around hour 24, i.e. ~0.01 dp at
         //    that same ceiling), which is comfortably under a pixel at every zoom.
-        val startHour = if (start.date < day) 0f else start.time.hourOfDayExact().toFloat()
-        val endHour = if (end.date > day) 24f else end.time.hourOfDayExact().toFloat()
+        // An element at a single point is shorter than a `Float` of hours can tell: it is placed over [POINT_DRAWN_HOURS].
+        val point = start.date == day && record.range.endEpochMillis - record.range.startEpochMillis == SchedulerDomain.POINT_MILLIS
+        val startHour =
+            if (start.date < day) 0f else start.time.hourOfDayExact().toFloat().let { if (point) minOf(it, 24f - POINT_DRAWN_HOURS) else it }
+        val endHour = if (point) startHour + POINT_DRAWN_HOURS else if (end.date > day) 24f else end.time.hourOfDayExact().toFloat()
         // PRD §14/§15/§18: reminders and alarm rings (zero-duration) render as fixed-height markers and
         // screen breaks (down to sub-minute durations) as min-height bands, so keep them even though the
         // block path would drop a ~zero-height period.
@@ -938,7 +944,7 @@ internal fun draggedBlockBounds(
     refused: List<TaskTimeRange> = emptyList(),
 ): TaskTimeRange {
     val entry = TaskTimeRange(record.fullStartMillis, record.fullEndMillis)
-    val minLen = SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS
+    val minLen = minOf(SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS, entry.endEpochMillis - entry.startEpochMillis)
     return when (edge) {
         null -> {
             val length = entry.endEpochMillis - entry.startEpochMillis
@@ -11117,7 +11123,10 @@ internal fun bubbleTimeRange(
     endMillis: Long,
     tz: TimeZone,
     openStart: Boolean = false,
-): String = "${hmsOrInfinity(startMillis, openStart, tz)} – ${hmsOrInfinityEnd(endMillis, tz)}"
+): String =
+    // (an element at a single point is at one time)
+    if (endMillis - startMillis == SchedulerDomain.POINT_MILLIS) hmsOrInfinity(startMillis, openStart, tz)
+    else "${hmsOrInfinity(startMillis, openStart, tz)} – ${hmsOrInfinityEnd(endMillis, tz)}"
 
 /** Parse "H:mm" / "HH:mm" / "HH:mm:ss" onto the calendar date of [refMillis]; null when malformed. */
 private fun parseHmOnDateOf(text: String, refMillis: Long, tz: TimeZone): Long? {

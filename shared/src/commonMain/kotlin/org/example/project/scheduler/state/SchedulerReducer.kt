@@ -3256,8 +3256,8 @@ object SchedulerReducer {
         state: SchedulerState,
         intent: SchedulerIntent.AddTaskPanel,
     ): SchedulerState {
-        // Keep end strictly after start so a placed panel never collapses to a zero-length block.
-        val end = maxOf(intent.endEpochMillis, intent.startEpochMillis + SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS)
+        // Keep end strictly after start: a point is held as the shortest block there is ([SchedulerDomain.placedEnd]).
+        val end = SchedulerDomain.placedEnd(intent.startEpochMillis, intent.endEpochMillis)
         val (panelId, allocated) = state.allocatePanelId()
         val panel =
             TaskPanel(
@@ -3300,7 +3300,7 @@ object SchedulerReducer {
     ): SchedulerState {
         val kind = PeriodKinds.normalize(intent.kind)
         if (kind.isBlank()) return state
-        val end = maxOf(intent.endEpochMillis, intent.startEpochMillis + SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS)
+        val end = SchedulerDomain.placedEnd(intent.startEpochMillis, intent.endEpochMillis)
         val (panelId, allocated) = state.allocatePanelId()
         val panel =
             TaskPanel(
@@ -3479,7 +3479,7 @@ object SchedulerReducer {
             // other panel gets would turn every tag into a block.
             val end =
                 if (draft.kind == CalendarElements.Kind.Reminder) draft.startMillis
-                else maxOf(draft.endMillis, draft.startMillis + SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS)
+                else SchedulerDomain.placedEnd(draft.startMillis, draft.endMillis)
             // Editing what the script placed makes it user-authored and re-ids it out of the script's own
             // namespaces — [reduceUpdateTaskPanel]'s rule, asked here for the same reason.
             val needsFreshId = existing == null || SchedulerDomain.isOfTheScript(existing)
@@ -3807,7 +3807,7 @@ object SchedulerReducer {
             val covered = state.hiddenPanels.firstOrNull { it.id == intent.id && !it.record && TimelineLevels.isPattern(it.panel) } ?: return state
             return reduceUpdateTaskPanel(state.copy(panels = panels + covered.panel, hiddenPanels = state.hiddenPanels - covered), intent, gestureOrigin = gestureOrigin ?: state)
         }
-        val end = maxOf(intent.endEpochMillis, intent.startEpochMillis + SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS)
+        val end = SchedulerDomain.placedEnd(intent.startEpochMillis, intent.endEpochMillis)
         // Editing what the script placed makes it user-authored; re-id it out of the script's own namespaces
         // (`auto/`, [SchedulerDomain.isRuleLaid]) so what the next plan lays can't collide with the kept (pinned) one.
         val existing = panels[index]
@@ -3938,7 +3938,7 @@ object SchedulerReducer {
         // The record period leaves in the SAME unit the panel arrives in, so one Ctrl+Z puts the block back where it
         // was. (It used to leave outside the history: undoing the drag removed the panel, and the block was gone.) Before
         // the block is laid: it is that work, not something over it.
-        val end = maxOf(intent.endEpochMillis, intent.startEpochMillis + SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS)
+        val end = SchedulerDomain.placedEnd(intent.startEpochMillis, intent.endEpochMillis)
         val (panelId, allocated) =
             state.copy(tasks = state.tasks + (intent.recordTaskId to sourceTask.copy(record = sourceTask.record - sourceRange))).allocatePanelId()
         val weight =
@@ -4103,7 +4103,7 @@ object SchedulerReducer {
                 else -> held
             }
         fun panelOf(id: String): TaskPanel? = source.panels.firstOrNull { it.id == id }
-        fun span(start: Long, end: Long) = TaskTimeRange(start, maxOf(end, start + SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS))
+        fun span(start: Long, end: Long) = TaskTimeRange(start, SchedulerDomain.placedEnd(start, end))
         val (removal, released) =
             when (move) {
                 is SchedulerIntent.UpdateTaskPanel ->
@@ -4306,7 +4306,7 @@ object SchedulerReducer {
         /** The state the gesture started from, where [state] already holds a step of it ([reduceDragBlock]). */
         origin: SchedulerState? = null,
     ): SchedulerState {
-        val end = maxOf(intent.endEpochMillis, intent.startEpochMillis + SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS)
+        val end = SchedulerDomain.placedEnd(intent.startEpochMillis, intent.endEpochMillis)
         val (source, own) = takenOutOfPatterns(state, intent.removeIds)
         val idSet = intent.removeIds.mapTo(HashSet(), own::getValue)
         val members = source.panels.filter { it.id in idSet }.sortedBy { it.startEpochMillis }
@@ -4353,7 +4353,7 @@ object SchedulerReducer {
         val there = members.map { it to TaskTimeRange(it.startEpochMillis + by, it.endEpochMillis + by) }
         val kept =
             there.filter { (_, span) ->
-                minOf(span.endEpochMillis, end) - maxOf(span.startEpochMillis, intent.startEpochMillis) >= SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS
+                minOf(span.endEpochMillis, end) - maxOf(span.startEpochMillis, intent.startEpochMillis) >= minOf(SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS, span.endEpochMillis - span.startEpochMillis)
             }.ifEmpty { listOf(there.first()) }
         val ids = members.mapTo(HashSet()) { it.id }
         val others = state.panels.filterNot { it.id in ids }
@@ -5047,7 +5047,7 @@ object SchedulerReducer {
         var working = state
         fun cut(p: TaskPanel): List<TaskPanel> =
             SchedulerDomain.subtractRegions(listOf(TaskTimeRange(p.startEpochMillis, p.endEpochMillis)), back)
-                .filter { it.endEpochMillis - it.startEpochMillis >= SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS }
+                .filter { it == TaskTimeRange(p.startEpochMillis, p.endEpochMillis) || it.endEpochMillis - it.startEpochMillis >= SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS }
                 .mapIndexed { i, piece ->
                     val id =
                         if (i == 0) {

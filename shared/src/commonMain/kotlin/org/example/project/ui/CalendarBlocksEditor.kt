@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.TimeZone
+import org.example.project.scheduler.domain.SchedulerDomain
 import org.example.project.scheduler.domain.SearchDomain
 import org.example.project.scheduler.state.SchedulerState
 
@@ -78,7 +79,7 @@ internal fun CalendarBlocksEditor(
         val from = localOf(drawnAt?.startEpochMillis ?: block.startMillis, tz)
         val to = localOf(drawnAt?.endEpochMillis ?: block.endMillis, tz)
         val hours =
-            if (block.endMillis > block.startMillis) hm(from.hour * 60 + from.minute) + "–" + hm(to.hour * 60 + to.minute)
+            if (!SchedulerDomain.isPoint(block.startMillis, block.endMillis)) hm(from.hour * 60 + from.minute) + "–" + hm(to.hour * 60 + to.minute)
             else hm(from.hour * 60 + from.minute)
         return block.name.ifBlank { "(untitled)" } + "  " + from.date + " " + hours
     }
@@ -275,7 +276,9 @@ internal fun CalendarBlockFields(
             }
             // The start moved: the block keeps its END (it is the start field that was edited), unless
             // that would leave it no length — then it keeps its length.
-            fun moveStart(start: Long) = write(start, if (instant) start else restEnd.takeIf { it > start } ?: (start + (restEnd - restStart)))
+            // A point is moved as it is.
+            val point = SchedulerDomain.isPoint(restStart, restEnd)
+            fun moveStart(start: Long) = write(start, if (instant) start else restEnd.takeIf { it > start && !point } ?: (start + (restEnd - restStart)))
             // To the second, as the calendar draws the block (user rule 2026-10-14).
             TimeOfDaySecondsField(
                 secondOfDay(from),

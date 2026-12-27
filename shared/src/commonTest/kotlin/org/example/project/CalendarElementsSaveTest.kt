@@ -201,7 +201,7 @@ class CalendarElementsSaveTest {
         val saved =
             SchedulerReducer.reduce(
                 s0,
-                SchedulerIntent.AddCalendarElements(listOf(panelDraft(a, 9 * HOUR, 9 * HOUR))),
+                SchedulerIntent.AddCalendarElements(listOf(panelDraft(a, 9 * HOUR, 9 * HOUR + MIN / 3))),
             )
         val panel = saved.panels.single { !it.auto && !it.isRestrictivePeriod }
         assertTrue(panel.endEpochMillis - panel.startEpochMillis >= MIN)
