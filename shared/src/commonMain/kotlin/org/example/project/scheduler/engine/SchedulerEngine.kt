@@ -4966,7 +4966,7 @@ class SchedulerEngine(
      * Two chords post no receipt where their action is already seen landing (user rule 2026-10-03) — the very
      * thing the receipt exists to give the others:
      *  - [GlobalShortcut.PickTask]: the task picker opens at the pointer, in front of whatever window the user is in;
-     *  - [GlobalShortcut.LookAwayNow]: [restartLookAway] posts the break's own "Screen break" notification at once, so a
+     *  - [GlobalShortcut.LookAwayNow]: [restartLookAway] posts the break's own "Eye break" notification at once, so a
      *    receipt would be a second pop-up for one press.
      */
     fun announceShortcutReceived(shortcut: GlobalShortcut) {

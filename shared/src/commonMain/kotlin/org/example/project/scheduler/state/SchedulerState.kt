@@ -246,8 +246,11 @@ object NotificationTitles {
     const val TASK_TO_DO_NOW: String = "Task to do now"
 
     /** PRD §15: a screen break starting, and the end of one. */
-    const val SCREEN_BREAK: String = "Screen break"
-    const val SCREEN_BREAK_OVER: String = "Screen break over"
+    const val SCREEN_BREAK: String = "Eye break"
+    const val SCREEN_BREAK_OVER: String = "Eye break over"
+
+    /** The same until 2026-12-27: what the log holds from before. */
+    val FORMER_SCREEN_BREAKS: Set<String> = setOf("Screen break", "Screen break over")
 
     /** PRD §17: the wind-down, an hour before bedtime. */
     const val STOP_WORK: String = "Stop work"
@@ -272,7 +275,7 @@ object NotificationTitles {
 enum class NotificationSource(val label: String) {
     /** PRD §11: the notification naming the task the plan says to do now. */
     TaskToDoNow("task to do now"),
-    ScreenBreak("screen break"),
+    ScreenBreak("eye break"),
     SleepSchedule("sleep schedule"),
     Alarm("alarm"),
     Timer("timer"),
@@ -292,6 +295,7 @@ enum class NotificationSource(val label: String) {
                 NotificationTitles.TIMER -> Timer
                 NotificationTitles.REMINDER -> Reminder
                 NotificationTitles.SHORTCUT_RECEIVED, NotificationTitles.NOTIFICATIONS_ON -> Shortcut
+                in NotificationTitles.FORMER_SCREEN_BREAKS -> ScreenBreak
                 else -> Other
             }
     }

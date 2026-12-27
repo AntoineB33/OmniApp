@@ -39,7 +39,7 @@ class LineModeFieldTest {
                     Surface {
                         Column {
                             LineModeField(
-                                LineMode.LessIntensive, "Mode \"less intensive screen tasks\"", state.modeSwitches, state.modeActions,
+                                LineMode.LessIntensive, "Mode \"light eye-strain\"", state.modeSwitches, state.modeActions,
                                 { mode, on -> state = SchedulerReducer.reduce(state, SchedulerIntent.SetLineMode(mode, on)) },
                                 { mode, on, what -> state = SchedulerReducer.reduce(state, SchedulerIntent.SetModeAction(mode, on, what)) },
                             )
@@ -72,7 +72,7 @@ class LineModeFieldTest {
             assertEquals("off", answerOf(LineMode.ReadingABook).config[SemanticsProperties.Text].single().text)
             assertEquals("unchanged", answerOf(LineMode.Inactivity).config[SemanticsProperties.Text].single().text)
             assertTrue("Back to the default" !in said())
-            // off → unchanged → on: with "less intensive screen tasks", that cannot be.
+            // off → unchanged → on: with "light eye-strain", that cannot be.
             click(answerOf(LineMode.ReadingABook).boundsInRoot.center)
             assertTrue(LineMode.ReadingABook !in does())
             click(answerOf(LineMode.ReadingABook).boundsInRoot.center)

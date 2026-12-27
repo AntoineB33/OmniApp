@@ -31,8 +31,8 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * A lock is not a break by itself: `docs/scheduler/default constraints and optimization goals.md` counts *"away from screen and
- * moving"* and *"sleep"*. The break falling due while every device is locked is entered there, no mode keeping it out.
+ * A lock is not a break by itself: `docs/scheduler/default constraints and optimization goals.md` counts *"eye
+ * rest and moving"* and *"sleep"*. The break falling due while every device is locked is entered there, no mode keeping it out.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class NoDeviceUnlockedIsARestTest {

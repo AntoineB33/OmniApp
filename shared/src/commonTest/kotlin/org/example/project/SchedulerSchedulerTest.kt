@@ -469,11 +469,11 @@ class SchedulerSchedulerTest {
 
 
 
-    /** *"... isn't overlapped by a continuous "away from screen and moving" or "sleep" stretch of 5 min"*, in any hour. */
+    /** *"... isn't overlapped by a continuous "eye rest and moving" or "sleep" stretch of 5 min"*, in any hour. */
     @Test
     fun the_one_screen_break_is_five_minutes_away_from_the_screen_an_hour() {
         val break5 = SchedulerDomain.DEFAULT_SCREEN_BREAKS.single()
-        assertEquals("away from screen and moving", break5.title)
+        assertEquals("eye rest and moving", break5.title)
         assertEquals(5 * MIN, break5.durationMillis)
         assertEquals(60 * MIN, break5.intervalMillis)
     }

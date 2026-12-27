@@ -36,8 +36,8 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * The modes of the chip in the running engine (`docs/scheduler/default constraints and optimization goals.md`). With "intensive screen
- * tasks when screen on", on by default, a break due waits as long as a screen is on ([withTheDefaultMode]); the others are run with it off:
+ * The modes of the chip in the running engine (`docs/scheduler/default constraints and optimization goals.md`). With "high
+ * eye-strain when screen on", on by default, a break due waits as long as a screen is on ([withTheDefaultMode]); the others are run with it off:
  * nothing is asked of the chip, and a break due is taken there. Over a stretch the app was asleep the line went on as it would have, the
  * devices locked and unlocked as they were.
  */
@@ -131,7 +131,7 @@ class ModesInTheEngineTest {
             engine.frozenBreaks.value!!.breaks.filter { it.label == label && it.startMillis >= T0 }.map { (it.startMillis - T0) / SEC to (it.endMillis - T0) / SEC }
 
         /** When a break was announced: not the task the user comes back to. */
-        fun toldOfBreaks(): List<Long> = told.filter { it.second == "Screen break" }.map { it.first }
+        fun toldOfBreaks(): List<Long> = told.filter { it.second == "Eye break" }.map { it.first }
 
         fun nextOf(label: String): Long {
             val m = engine.frozenBreaks.value!!.machine!!
@@ -165,7 +165,7 @@ class ModesInTheEngineTest {
 
     private fun withTheDefaultMode(account: SchedulerState = account()) = account.copy(modeSwitches = emptyList())
 
-    /** *""intensive screen tasks" when screen on"*, and the break as early as it can be from then on: at the lock. */
+    /** *""high eye-strain" when screen on"*, and the break as early as it can be from then on: at the lock. */
     @Test
     fun by_default_a_break_due_waits_for_the_screen_to_go_off() = runTest {
         val h = run(withTheDefaultMode())
@@ -477,7 +477,7 @@ class ModesInTheEngineTest {
     /** One notice a break; and one a rule of the user's places is told like any other. */
     @Test
     fun what_is_announced() = runTest {
-        val rules = "- \"gym\" → \"away from screen and moving\" on [l, l + 15min]"
+        val rules = "- \"gym\" → \"eye rest and moving\" on [l, l + 15min]"
         // (the other one is due at 38 min)
         val h = run(SchedulerReducer.reduce(account(rules), SchedulerIntent.AddRestrictivePeriod("gym", T0 + 60 * MIN, T0 + 80 * MIN)), lastBreaks = 22)
         h.goTo(59 * MIN)

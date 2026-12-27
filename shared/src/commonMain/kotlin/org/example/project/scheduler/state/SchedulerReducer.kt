@@ -970,7 +970,7 @@ object SchedulerReducer {
                     }
                 }
             is SchedulerIntent.SetShowScreenBreaks ->
-                settingsUnit(state, if (intent.show) "Show screen breaks" else "Hide screen breaks") {
+                settingsUnit(state, if (intent.show) "Show eye breaks" else "Hide eye breaks") {
                     if (it.showScreenBreaks == intent.show) it else it.copy(showScreenBreaks = intent.show)
                 }
             is SchedulerIntent.SetShowReminders ->

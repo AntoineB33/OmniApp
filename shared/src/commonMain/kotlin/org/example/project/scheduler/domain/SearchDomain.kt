@@ -4666,7 +4666,7 @@ object SearchDomain {
             Setting.HistoryChangedElementSetting -> "Only the history units that changed the element chosen, even one deleted since."
             Setting.HistoryWindowChangeSetting ->
                 "Only the history units that did what is checked to a window: opened it, closed it, minimized it, brought it back, moved it…"
-            Setting.NotificationSourceSetting -> "Only the notifications that came from what is checked: a task to do now, a screen break, an alarm…"
+            Setting.NotificationSourceSetting -> "Only the notifications that came from what is checked: a task to do now, an eye break, an alarm…"
             Setting.RelationSectionSetting -> "Only the task relations of one section of the task relations list."
             Setting.ShortcutReboundSetting -> "Yes: only the keyboard shortcuts bound to another chord than the one they come with. No: the others."
             Setting.WindowStatusSetting -> "Only the windows that are open, minimized to the window bar, or not open."
@@ -6586,7 +6586,7 @@ object SearchDomain {
         Online("Online"),
         AutoSchedule("Auto schedule"),
         Reminders("Reminders"),
-        ScreenBreaks("Screen breaks"),
+        ScreenBreaks("Eye breaks"),
         CalendarDisplay("Calendar display"),
         PlanTimeLimit("Allocated resources (q)"),
         MinimumTimeWeight("Minimum time weight"),
@@ -6607,10 +6607,10 @@ object SearchDomain {
          */
         DefaultSubtree("Default sub-tree"),
         // The user's modes (`docs/scheduler/default constraints and optimization goals.md`), each a switch.
-        ModeIntensiveWhenScreenOn("Mode \"intensive screen tasks when screen on\"", LineMode.IntensiveWhenScreenOn),
+        ModeIntensiveWhenScreenOn("Mode \"high eye-strain when screen on\"", LineMode.IntensiveWhenScreenOn),
         ModeReadingABook("Mode \"reading a book\"", LineMode.ReadingABook),
-        ModeLessIntensiveWhenScreenOn("Mode \"less intensive screen tasks when screen on\"", LineMode.LessIntensiveWhenScreenOn),
-        ModeLessIntensive("Mode \"less intensive screen tasks\"", LineMode.LessIntensive),
+        ModeLessIntensiveWhenScreenOn("Mode \"light eye-strain when screen on\"", LineMode.LessIntensiveWhenScreenOn),
+        ModeLessIntensive("Mode \"light eye-strain\"", LineMode.LessIntensive),
         ModeInactivity("Mode \"inactivity\"", LineMode.Inactivity),
     }
 
@@ -8130,7 +8130,7 @@ object SearchDomain {
         CalendarLocks(Kind.Calendar, "Lock"),
         CalendarAutoSchedule(Kind.Calendar, "Auto schedule"),
         CalendarReminders(Kind.Calendar, "Reminders"),
-        CalendarScreenBreaks(Kind.Calendar, "Screen breaks"),
+        CalendarScreenBreaks(Kind.Calendar, "Eye breaks"),
         CalendarPlanTimeLimit(Kind.Calendar, "Allocated resources (q)"),
         CalendarMinimumTimeWeight(Kind.Calendar, "Minimum time weight"),
         /** The user's rules in the formal syntax (`docs/scheduler/scheduler requirements.md` R25–R49, `UserRules`). */
@@ -8254,7 +8254,7 @@ object SearchDomain {
         OnlineControl(Kind.AppSetting, "Online"),
         AutoScheduleControl(Kind.AppSetting, "Auto schedule"),
         RemindersControl(Kind.AppSetting, "Reminders"),
-        ScreenBreaksControl(Kind.AppSetting, "Screen breaks"),
+        ScreenBreaksControl(Kind.AppSetting, "Eye breaks"),
         CalendarDisplayControl(Kind.AppSetting, "Display"),
         PlanTimeLimitControl(Kind.AppSetting, "Allocated resources (q)"),
         MinimumTimeWeightControl(Kind.AppSetting, "Minimum time weight"),
@@ -8265,10 +8265,10 @@ object SearchDomain {
         ServerControl(Kind.AppSetting, "Server"),
         PopupsFarFromBottomRightControl(Kind.AppSetting, "Pop-ups far from the bottom right"),
         /** The user's modes ([AppSettingEntry.mode]), each a switch. */
-        ModeIntensiveWhenScreenOnControl(Kind.AppSetting, "Mode \"intensive screen tasks when screen on\""),
+        ModeIntensiveWhenScreenOnControl(Kind.AppSetting, "Mode \"high eye-strain when screen on\""),
         ModeReadingABookControl(Kind.AppSetting, "Mode \"reading a book\""),
-        ModeLessIntensiveWhenScreenOnControl(Kind.AppSetting, "Mode \"less intensive screen tasks when screen on\""),
-        ModeLessIntensiveControl(Kind.AppSetting, "Mode \"less intensive screen tasks\""),
+        ModeLessIntensiveWhenScreenOnControl(Kind.AppSetting, "Mode \"light eye-strain when screen on\""),
+        ModeLessIntensiveControl(Kind.AppSetting, "Mode \"light eye-strain\""),
         ModeInactivityControl(Kind.AppSetting, "Mode \"inactivity\""),
         /** User rule 2026-11-25: the default sub-tree's switch — applied to every new task or not. */
         DefaultSubtreeApplied(Kind.AppSetting, "Applied to new tasks"),

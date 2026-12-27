@@ -42,8 +42,8 @@ class NotificationClickTargetTest {
 
         assertEquals(
             listOf(
-                "Screen break" to NotificationTarget.Calendar,
-                "Screen break over" to NotificationTarget.Calendar,
+                "Eye break" to NotificationTarget.Calendar,
+                "Eye break over" to NotificationTarget.Calendar,
                 "Shortcut received" to NotificationTarget.App,
             ),
             posted,

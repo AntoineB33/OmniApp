@@ -179,7 +179,7 @@ internal class RandomAccounts(val family: Family) {
         val asks = (0 until rnd.nextInt(1, 3)).map {
             val where = if (rnd.nextInt(4) == 0) null else around(rnd)
             if (rnd.nextInt(3) > 0) { val task = t.titles.random(rnd); Ask("gym", "\"$task\"", where, task) }
-            else Ask("gym", listOf("no \"no screen\"", "\"no break\"", "no \"away from screen and moving\"", "no \"relaxing without screen\"", "\"quiet\"", "\"inactivity\"").random(rnd), where, null)
+            else Ask("gym", listOf("no \"no screen\"", "\"no break\"", "no \"eye rest and moving\"", "no \"relaxing without screen\"", "\"quiet\"", "\"inactivity\"").random(rnd), where, null)
         }.distinctBy { it.text }
         // (two that ask for different things of one time are another matter)
         val spans = asks.map { a -> gyms.map { a.on(it) } }
@@ -246,7 +246,7 @@ internal class RandomAccounts(val family: Family) {
                 when {
                     ask.task == null -> when (ask.what) {
                         "no \"no screen\"", "\"no break\"" -> all
-                        "no \"away from screen and moving\"" -> listOf(Kind.B5.label)
+                        "no \"eye rest and moving\"" -> listOf(Kind.B5.label)
                         "no \"relaxing without screen\"" -> listOf(EyesRulesOracle.BED)
                         else -> emptyList()
                     }

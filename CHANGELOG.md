@@ -8,6 +8,14 @@ Newest first within each section.
 
 ---
 
+### "High eye-strain", "light eye-strain", "eye rest and moving" — 2026-12-27
+
+The user renamed these elements in `default constraints and optimization goals.md` (they were "intensive screen tasks", "less intensive screen
+tasks", "away from screen and moving"), the modes named after them, and the "Screen breaks" goals, now "Eye breaks".
+- The app shows the new names: modes, calendar, notifications ("Eye break"), settings, Search.
+- What was written with the old ones means the same: rules (kept as they were typed), a category, a period's title, the notification log.
+- Stored keys and kinds are unchanged ("5min screen break" is still what the lists of kinds show). No migration. The client apps need a rebuild.
+
 ### The user can say a screen was on, or was not — 2026-12-27
 
 *"When a device of the account has the screen on → "screen on" (but can be edited later by the user)"* (`default constraints and

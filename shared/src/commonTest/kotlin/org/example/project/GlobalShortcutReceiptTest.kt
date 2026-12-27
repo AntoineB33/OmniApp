@@ -69,7 +69,7 @@ class GlobalShortcutReceiptTest {
 
     /**
      * User rule 2026-10-03: the look-away chord posts no receipt when there is a look-away break to run — the
-     * break's own "Screen break" notification follows at once, and a receipt was a second pop-up for one press.
+     * break's own "Eye break" notification follows at once, and a receipt was a second pop-up for one press.
      */
     @Test
     fun the_look_away_chord_posts_no_receipt_when_the_break_it_starts_announces_itself() {

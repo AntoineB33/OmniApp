@@ -194,7 +194,7 @@ enum class MenuControl(val title: String, val mode: org.example.project.schedule
     Online("Online"),
     AutoSchedule("Auto schedule"),
     Reminders("Reminders"),
-    ScreenBreaks("Screen breaks"),
+    ScreenBreaks("Eye breaks"),
     CalendarDisplay("Display"),
     PlanTimeLimit("Allocated resources (q)"),
     MinimumTimeWeight("Minimum time weight"),
@@ -225,10 +225,10 @@ enum class MenuControl(val title: String, val mode: org.example.project.schedule
     Server("Server"),
 
     // The user's modes (`docs/scheduler/default constraints and optimization goals.md`), each a switch.
-    ModeIntensiveWhenScreenOn("Mode \"intensive screen tasks when screen on\"", org.example.project.scheduler.domain.LineMode.IntensiveWhenScreenOn),
+    ModeIntensiveWhenScreenOn("Mode \"high eye-strain when screen on\"", org.example.project.scheduler.domain.LineMode.IntensiveWhenScreenOn),
     ModeReadingABook("Mode \"reading a book\"", org.example.project.scheduler.domain.LineMode.ReadingABook),
-    ModeLessIntensiveWhenScreenOn("Mode \"less intensive screen tasks when screen on\"", org.example.project.scheduler.domain.LineMode.LessIntensiveWhenScreenOn),
-    ModeLessIntensive("Mode \"less intensive screen tasks\"", org.example.project.scheduler.domain.LineMode.LessIntensive),
+    ModeLessIntensiveWhenScreenOn("Mode \"light eye-strain when screen on\"", org.example.project.scheduler.domain.LineMode.LessIntensiveWhenScreenOn),
+    ModeLessIntensive("Mode \"light eye-strain\"", org.example.project.scheduler.domain.LineMode.LessIntensive),
     ModeInactivity("Mode \"inactivity\"", org.example.project.scheduler.domain.LineMode.Inactivity),
     ;
 

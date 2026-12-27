@@ -43,7 +43,7 @@ Everything in this section belongs to the Task Scheduler page. Additional pages 
 
 **A calendar.** A week view in the style of Google Calendar showing what is scheduled and what you actually did. Drag panels to move them, grab an edge to resize, pin a block so the scheduler works around it, and mark periods as away-from-screen or inactive.
 
-**Screen breaks for eye health.** Five minutes away from the screen and moving for every hour of screen tasks, placed on the calendar as real time and announced by notification and by voice. While a screen is on, a break that is due waits just ahead of the current time, and is taken when you leave. Tasks of the category "less intensive screen tasks" get two short breaks an hour instead of one. If you walk away from every device with a break due, your phone tells you when it is over, even with the app closed. A "Look away now" button gives you a 20-second one whenever you want it.
+**Screen breaks for eye health.** Five minutes away from the screen and moving for every hour of screen tasks, placed on the calendar as real time and announced by notification and by voice. While a screen is on, a break that is due waits just ahead of the current time, and is taken when you leave. Tasks of the category "light eye-strain" get two short breaks an hour instead of one. If you walk away from every device with a break due, your phone tells you when it is over, even with the app closed. A "Look away now" button gives you a 20-second one whenever you want it.
 
 **Reminders.** Recurring check-off items at any cadence (including formulas like `31/21` and rates like "2.5 per week"), which stack on the current-time line when overdue and can be constrained to occur only on another reminder's days.
 

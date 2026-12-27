@@ -430,7 +430,7 @@ object BreakMachine {
         return out
     }
 
-    /** The 15-minute breaks a build before 2026-12-27 lived were "away from screen and moving" too. */
+    /** The 15-minute breaks a build before 2026-12-27 lived were "eye rest and moving" too. */
     private fun labelNow(label: String): String = if (label == LABEL_15MIN) LABEL_5MIN else label
 
     /** The configuration moved (a break added, removed or retimed): labels that are gone leave the state. */

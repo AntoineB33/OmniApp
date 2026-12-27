@@ -2374,13 +2374,13 @@ object SchedulerDomain {
     const val FIFTEEN_MIN_BREAK_KEY: String = "15min_break"
 
     /**
-     * The screen breaks an account has: one, *"away from screen and moving"* for 5 minutes, an hour after the last at most
+     * The screen breaks an account has: one, *"eye rest and moving"* for 5 minutes, an hour after the last at most
      * (`docs/scheduler/default constraints and optimization goals.md`, 2026-12-27; [EyeBreaks]). The 20-second and the 15-minute ones
      * of before are gone. Its [ScreenBreak.key] is the break type the server configures (`break_config`) and the phone's cue names.
      */
     val DEFAULT_SCREEN_BREAKS: List<ScreenBreak> = listOf(
         ScreenBreak(
-            "away from screen and moving",
+            "eye rest and moving",
             intervalMillis = 60L * 60_000,
             durationMillis = 5L * 60_000,
             restBreak = true,
@@ -3499,18 +3499,25 @@ object SchedulerDomain {
     /** (where the walk of the breaks starts from when none is known, [EyeBreaks]) */
     private const val BEFORE_ANY_WORK_MILLIS: Long = Long.MIN_VALUE / 4
 
-    /** *"less intensive screen tasks"*: the category that makes a task's screen time that, instead of the default "intensive screen tasks". */
-    const val LESS_INTENSIVE_CATEGORY: String = "less intensive screen tasks"
+    /** *"light eye-strain"*: the category that makes a task's screen time that, instead of the default "high eye-strain". */
+    const val LESS_INTENSIVE_CATEGORY: String = "light eye-strain"
+
+    /** What the documents called it until later on 2026-12-27: a category the user made under that name is it still. */
+    private const val FORMER_LESS_INTENSIVE_CATEGORY: String = "less intensive screen tasks"
+
+    /** Whether a category titled [title] is [LESS_INTENSIVE_CATEGORY]. */
+    fun isLightEyeStrain(title: String): Boolean =
+        title.trim().let { it.equals(LESS_INTENSIVE_CATEGORY, ignoreCase = true) || it.equals(FORMER_LESS_INTENSIVE_CATEGORY, ignoreCase = true) }
 
     /** The tasks in [LESS_INTENSIVE_CATEGORY], by the category's title: the user may make it like any other. */
     fun lessIntensiveTasks(state: SchedulerState): Set<TaskId> {
-        val ids = state.categories.filter { it.title.trim().equals(LESS_INTENSIVE_CATEGORY, ignoreCase = true) }.mapTo(HashSet()) { it.id }
+        val ids = state.categories.filter { isLightEyeStrain(it.title) }.mapTo(HashSet()) { it.id }
         return if (ids.isEmpty()) emptySet() else state.tasks.values.filter { t -> t.categoryIds.any { it in ids } }.mapTo(HashSet()) { it.id }
     }
 
     /**
-     * The tasks one of which must be at the chip in [mode], or null for any: *"intensive screen tasks" → no "less intensive screen
-     * tasks"*, and a task is one or the other. Null too where the account has none it asks for: the plan ahead is then what comes when
+     * The tasks one of which must be at the chip in [mode], or null for any: *"high eye-strain" → no "light
+     * eye-strain"*, and a task is one or the other. Null too where the account has none it asks for: the plan ahead is then what comes when
      * the mode ends.
      */
     fun tasksOfMode(state: SchedulerState, mode: Int): Set<TaskId>? {
@@ -4968,7 +4975,7 @@ object SchedulerDomain {
         return valid.sortedBy { it.durationMillis }.mapIndexed { i, side ->
             val label = barLabelOf(side, i)
             val kind = PeriodKinds.breakRefusedKind(label)
-            // (a 15min one the user placed or removed in a build before 2026-12-27 was "away from screen and moving" too)
+            // (a 15min one the user placed or removed in a build before 2026-12-27 was "eye rest and moving" too)
             val roles = if (label == DynamicPeriods.LABEL_5MIN) listOf(label, DynamicPeriods.LABEL_15MIN) else listOf(label)
             DynamicPeriods.Spec(
                 label = label,

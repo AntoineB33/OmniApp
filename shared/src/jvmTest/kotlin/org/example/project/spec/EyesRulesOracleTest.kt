@@ -39,7 +39,7 @@ class EyesRulesOracleTest {
         assertEquals(true, "a break as soon as it can be" in rules(late.copy(breaks = listOf(five(9, 10), five(10, 15)))))
     }
 
-    /** "less intensive screen tasks": two of 5 minutes apart, or one of 15, for every two hours. */
+    /** "light eye-strain": two of 5 minutes apart, or one of 15, for every two hours. */
     @Test
     fun less_intensive_work_needs_two_or_a_long_one() {
         val less = day.copy(less = listOf(Span(0, at(24))), sleeps = day.sleeps)

@@ -95,7 +95,7 @@ object PeriodKinds {
      */
     const val EYES_REST: String = "eyes rest"
 
-    /** **Where the screen tasks are "less intensive screen tasks"**, outside of [EYES_REST]: a marker as it is ([EyeBreaks.Around.less]). */
+    /** **Where the screen tasks are "light eye-strain"**, outside of [EYES_REST]: a marker as it is ([EyeBreaks.Around.less]). */
     const val EYES_LESS: String = "eyes less"
 
     /**
@@ -327,8 +327,8 @@ object PeriodKinds {
         )
 
     /**
-     * What each kind brings by default (`docs/scheduler/default constraints and optimization goals.md`, 2026-12-27): *""away from screen
-     * and moving" → no ("intensive screen tasks" or "less intensive screen tasks")"*. "sleep" and "relaxing without screen" bring nothing:
+     * What each kind brings by default (`docs/scheduler/default constraints and optimization goals.md`, 2026-12-27): *""eye
+     * rest and moving" → no ("high eye-strain" or "light eye-strain")"*. "sleep" and "relaxing without screen" bring nothing:
      * they turn tasks away themselves ([defaultResilience]), and a task may be let into the second. The two breaks an older build laid
      * are read as this one.
      */
@@ -515,6 +515,9 @@ object PeriodKinds {
         when (stored) {
             "Fake no computer unlocked" -> periodTitle(NOT_ON_A_COMPUTER)
             "Fake no phone unlocked" -> periodTitle(NOT_ON_A_PHONE)
+            // (until 2026-12-27, as a period the user laid and as the break of the rules)
+            "Away from screen and moving" -> periodTitle(BREAK_5MIN)
+            "away from screen and moving" -> SchedulerDomain.DEFAULT_SCREEN_BREAKS.single().title
             else -> stored
         }
 
@@ -690,7 +693,7 @@ object PeriodKinds {
             LOOKING_AWAY -> "Looking 20 feet away"
             NO_BREAK -> "No break"
             SCREEN_ON -> "Screen on"
-            BREAK_5MIN -> "Away from screen and moving"
+            BREAK_5MIN -> "Eye rest and moving"
             else -> kind
         }
 

@@ -65,7 +65,7 @@ class PeriodCompanionsAndDrawingsTest {
         assertEquals(emptySet(), DEFAULT.impliedKinds(PeriodKinds.INACTIVITY), "inactivity carries no 'no screen'")
         assertEquals(emptySet(), DEFAULT.impliedKinds(PeriodKinds.NO_SCREEN), "'no screen' carries neither layer")
         assertEquals(emptySet(), DEFAULT.assertedLayers(PeriodKinds.NO_SCREEN))
-        // *""away from screen and moving" → no ("intensive screen tasks" or "less intensive screen tasks")"*; the night and the hour
+        // *""eye rest and moving" → no ("high eye-strain" or "light eye-strain")"*; the night and the hour
         // before it turn every task away themselves.
         for (kind in PeriodKinds.BREAK_KINDS) assertEquals(setOf(PeriodKinds.NO_SCREEN), DEFAULT.impliedKinds(kind), kind)
         for (kind in listOf(PeriodKinds.SLEEP, PeriodKinds.BEFORE_BED)) assertEquals(emptySet(), DEFAULT.impliedKinds(kind), kind)

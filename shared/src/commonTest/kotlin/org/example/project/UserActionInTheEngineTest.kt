@@ -40,7 +40,7 @@ import org.example.project.scheduler.ui.TaskSchedulerViewModel
 import org.example.project.time.AppClock
 
 /**
- * `docs/scheduler/default constraints and optimization goals.md`: *""user action" → "intensive screen tasks""* — a break the user acts in is cut there and starts again right after, through the running engine: what is banked,
+ * `docs/scheduler/default constraints and optimization goals.md`: *""user action" → "high eye-strain""* — a break the user acts in is cut there and starts again right after, through the running engine: what is banked,
  * what is announced, what the server is told. With the mode on by default no break is entered at a screen at all: it is off here.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -220,7 +220,7 @@ class UserActionInTheEngineTest {
     }
 
     /**
-     * *""user action" → "intensive screen tasks""*, whatever is left around it: the work behind the
+     * *""user action" → "high eye-strain""*, whatever is left around it: the work behind the
      * chip removed, the time it took is no rest where the user kept acting.
      */
     @Test

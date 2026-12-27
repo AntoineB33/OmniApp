@@ -22,8 +22,8 @@ internal object EyesRulesOracle {
     const val MIN = 60_000L
     const val HOUR = 60 * MIN
 
-    /** "away from screen and moving". */
-    enum class Kind(val label: String, val length: Long) { B5("away from screen and moving", 5 * MIN) }
+    /** "eye rest and moving". */
+    enum class Kind(val label: String, val length: Long) { B5("eye rest and moving", 5 * MIN) }
 
     data class Span(val start: Long, val end: Long) {
         val length get() = end - start
@@ -219,7 +219,7 @@ internal object EyesRulesOracle {
             }
         }
 
-        // `"away from screen and moving" → no ("intensive screen tasks" or …)`, `"sleep" → no task`
+        // `"eye rest and moving" → no ("high eye-strain" or …)`, `"sleep" → no task`
         val away = merge(line.sleeps + line.beforeBeds + (line.breaks + line.placed).map { it.span })
         for ((_, s) in line.eyeTasks) for (r in away) {
             val a = maxOf(s.start, r.start, line.now + 1)

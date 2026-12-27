@@ -55,7 +55,7 @@ Readings the text leaves open are listed at the head of `spec/EyesRulesOracle.kt
 
 - **"computer", "phone" and "screen on" in the user's own rules**: refused with the reason; the modes read them, these rules do not.
 - **A lock while the app is closed**: Windows' record tells sleep and not Win+L; iOS and a web page tell no lock at all.
-- **The category "less intensive screen tasks"** is not made for the user: a task is of it once they create one of that very name.
+- **The category "light eye-strain"** is not made for the user: a task is of it once they create one of that very name.
 - **"minimum window discrepancy criterion"** (*"All those optimization goals are using"* it, 2026-12-27) is defined in none of the user's
   documents. The presence ratios are judged over every window, by the sum of the squared errors (`docs/scheduler_score.md`), where the
   user's `schedule.py` reports the largest one. The break goals and the time with no task are judged as their own sentences say.

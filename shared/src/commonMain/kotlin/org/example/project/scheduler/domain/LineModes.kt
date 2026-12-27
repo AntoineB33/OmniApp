@@ -23,10 +23,10 @@ enum class LineMode(
     /** Before the user ever touched it: *"Modes on by default"*. */
     val onByDefault: Boolean = false,
 ) {
-    @SerialName("intensiveWhenScreenOn") IntensiveWhenScreenOn("intensive screen tasks when screen on", onByDefault = true),
+    @SerialName("intensiveWhenScreenOn") IntensiveWhenScreenOn("high eye-strain when screen on", onByDefault = true),
     @SerialName("readingABook") ReadingABook("reading a book"),
-    @SerialName("lessIntensiveWhenScreenOn") LessIntensiveWhenScreenOn("less intensive screen tasks when screen on"),
-    @SerialName("lessIntensive") LessIntensive("less intensive screen tasks"),
+    @SerialName("lessIntensiveWhenScreenOn") LessIntensiveWhenScreenOn("light eye-strain when screen on"),
+    @SerialName("lessIntensive") LessIntensive("light eye-strain"),
     @SerialName("inactivity") Inactivity("inactivity"),
 }
 
@@ -44,6 +44,14 @@ object ModeSwitchesSerializer : JsonTransformingSerializer<List<ModeSwitch>>(Lis
 data class ModeSwitch(val mode: LineMode, val on: Boolean, val atMillis: Long)
 
 object LineModes {
+
+    /** The modes the documents renamed on 2026-12-27, by the names a rule may have been written with. */
+    val FORMER_TITLES: Map<String, LineMode> =
+        mapOf(
+            "intensive screen tasks when screen on" to LineMode.IntensiveWhenScreenOn,
+            "less intensive screen tasks when screen on" to LineMode.LessIntensiveWhenScreenOn,
+            "less intensive screen tasks" to LineMode.LessIntensive,
+        )
 
     /** How long a switch another one has replaced is kept: past what the line behind the chip is ever read again over. */
     private const val KEPT_MILLIS = 15L * 24 * 60 * 60_000
@@ -74,8 +82,8 @@ object LineModes {
         }
 
     /**
-     * *"Some combination of modes are impossible"*: the pairs among [on] that ask for "intensive screen tasks" and for "less intensive
-     * screen tasks", which cannot both be, once a screen is on.
+     * *"Some combination of modes are impossible"*: the pairs among [on] that ask for "high eye-strain" and for "light
+     * eye-strain", which cannot both be, once a screen is on.
      */
     fun impossible(on: Collection<LineMode>): List<Pair<LineMode, LineMode>> {
         val less = on.filter { asksLess(it) == true }.sorted()
@@ -167,8 +175,8 @@ object LineModes {
     }
 
     /**
-     * What the modes [on] ask of the chip, a screen of the account being on ([unlocked]) or none: one of [ChipMode]'s codes. "intensive
-     * screen tasks" and "less intensive screen tasks" cannot both be: of two modes that ask one each, the one switched on last has it.
+     * What the modes [on] ask of the chip, a screen of the account being on ([unlocked]) or none: one of [ChipMode]'s codes. "high
+     * eye-strain" and "light eye-strain" cannot both be: of two modes that ask one each, the one switched on last has it.
      * With every screen off, and no mode that asks for one all the same, nothing is asked: what is planned goes on.
      */
     fun atChip(on: List<LineMode>, unlocked: Boolean): Int {
@@ -220,9 +228,9 @@ object ChipMode {
     private const val EYES: Int = 6
     /** What the calendar shows of the chip inside a break ([DynamicPeriods.MODE_ON_BREAK]); no switch asks it. */
     const val ON_BREAK: Int = 3
-    /** "intensive screen tasks": no "away from screen and moving". */
+    /** "high eye-strain": no "eye rest and moving". */
     const val INTENSIVE: Int = 7
-    /** "less intensive screen tasks": no "away from screen and moving" either. */
+    /** "light eye-strain": no "eye rest and moving" either. */
     const val LESS_INTENSIVE: Int = 8
     /** *"mode "inactivity" → no task"*, with any of the others. */
     const val NO_TASK: Int = 16
@@ -257,8 +265,8 @@ object ChipMode {
             NOTHING, 0 -> null
             RESTING, NO_EYES, LOOKING -> "no screen task"
             ON_BREAK -> "on a break"
-            EYES, INTENSIVE -> "\"intensive screen tasks\""
-            LESS_INTENSIVE -> "\"less intensive screen tasks\""
+            EYES, INTENSIVE -> "\"high eye-strain\""
+            LESS_INTENSIVE -> "\"light eye-strain\""
             else -> "unknown"
         }
         return listOfNotNull(if (mode and LOCKED != 0) "every screen off" else null, eyes, "no task".takeIf { noTask(mode) }).joinToString(", ").ifEmpty { "a screen on" }

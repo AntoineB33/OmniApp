@@ -37,7 +37,7 @@ class PlanMismatchAtLineTest {
         TaskPanel(id, org.example.project.scheduler.model.TaskId("placeholder"), "Work", start, end, auto = true)
 
     /** Twenty-five minutes away from the screen: what the next break is counted from. */
-    private fun rest(endMillis: Long) = TaskPanel("rest/0", null, "away from screen and moving", endMillis - 25 * MIN, endMillis, periodKind = PeriodKinds.BREAK_5MIN)
+    private fun rest(endMillis: Long) = TaskPanel("rest/0", null, "eye rest and moving", endMillis - 25 * MIN, endMillis, periodKind = PeriodKinds.BREAK_5MIN)
 
     /** ([sinceBreak]: a break was taken, up to then) */
     private fun mismatch(s: SchedulerState, mode: Int = DynamicPeriods.MODE_AT_SCREEN, sinceBreak: Long = NOW - 5 * MIN) =

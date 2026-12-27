@@ -3960,7 +3960,7 @@ internal fun TaskEditWindow(
                     Text(
                         "A multiplier on this task\u2019s priority inside a period of that kind: " +
                             "0 % forbids it there, 100 % leaves it untouched. A period also counts as the ones it brings: " +
-                            "by default, 0 % to \u201cno screen\u201d forbids the screen breaks, the hour before bed and the night too.",
+                            "by default, 0 % to \u201cno screen\u201d forbids the eye breaks, the hour before bed and the night too.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

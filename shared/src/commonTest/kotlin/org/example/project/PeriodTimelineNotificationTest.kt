@@ -52,7 +52,7 @@ class PeriodTimelineNotificationTest {
         for (kind in PeriodKinds.BUILT_IN + PeriodKinds.BREAK_20S + "commute") assertFalse(config.tellsTimeline(kind), kind)
         // The break's title names its kind, so the start cue finds the setting.
         val breaks = SchedulerDomain.DEFAULT_SCREEN_BREAKS
-        assertEquals(PeriodKinds.BREAK_5MIN, SchedulerDomain.screenBreakKindOf(breaks, "away from screen and moving"))
+        assertEquals(PeriodKinds.BREAK_5MIN, SchedulerDomain.screenBreakKindOf(breaks, "eye rest and moving"))
         assertEquals(null, SchedulerDomain.screenBreakKindOf(breaks, "nothing"))
     }
 

@@ -54,7 +54,7 @@ class NotificationMuteTest {
 
         engineWith(vm, sink).announceResumeWork()
 
-        assertEquals(listOf("Screen break over" to "Resume your work"), sink.posted)
+        assertEquals(listOf("Eye break over" to "Resume your work"), sink.posted)
         assertEquals(1, vm.state.value.notificationLog.size)
     }
 

@@ -72,7 +72,7 @@ class NotificationVoiceTest {
         engine.setNotificationsEnabled(true, fromChord = true)
 
         assertEquals(
-            listOf("Screen break over", "Shortcut received", "Notifications on"),
+            listOf("Eye break over", "Shortcut received", "Notifications on"),
             sink.posted.map { it.first },
         )
         assertEquals(
@@ -147,7 +147,7 @@ class NotificationVoiceTest {
         vm.dispatch(SchedulerIntent.SetNotificationVoice(enabled = false))
         engine.announceResumeWork()
 
-        assertEquals(listOf("Screen break over" to "Resume your work"), sink.posted)
+        assertEquals(listOf("Eye break over" to "Resume your work"), sink.posted)
         assertEquals(emptyList(), sink.spoken)
         assertEquals(1, vm.state.value.notificationLog.size)
 

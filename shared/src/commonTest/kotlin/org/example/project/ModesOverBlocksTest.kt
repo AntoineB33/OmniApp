@@ -76,7 +76,7 @@ class ModesOverBlocksTest {
         assertTrue(gone.seen().of(movie).none { (_, to) -> to > 20 }, "${gone.seen().of(movie)}")
     }
 
-    /** *"away from screen and moving" → no "intensive screen tasks"*, which the default mode asks for while a screen is on. */
+    /** *"eye rest and moving" → no "high eye-strain"*, which the default mode asks for while a screen is on. */
     @Test
     fun a_break_placed_over_the_line_is_eaten_while_a_screen_is_on() {
         val placed = SchedulerReducer.reduce(account(), SchedulerIntent.AddRestrictivePeriod(PeriodKinds.BREAK_5MIN, NOW - 10 * MIN, NOW + 30 * MIN))

@@ -16,7 +16,7 @@ import org.example.project.scheduler.model.TaskTimeRange
 import org.example.project.scheduler.state.SchedulerState
 
 /**
- * **where "away from screen and moving" goes**, as the app reads it — the break machine's placement ([SchedulerDomain.screenBreakPanels] for what is drawn,
+ * **where "eye rest and moving" goes**, as the app reads it — the break machine's placement ([SchedulerDomain.screenBreakPanels] for what is drawn,
  * [SchedulerDomain.breaksTheLineWillMeet] for what the plan is built around), the banked record behind the line and
  * the cues. The machine's own transitions, one requirement each, are `BreakMachineTest`.
  */
@@ -101,7 +101,7 @@ class DynamicPeriodsTest {
 
     // ----- the t_p modes, as the app reads them --------------------------------------------------
 
-    /** *"intensive screen tasks when screen on"* keeps the break ahead of the chip; with nothing asked there, it is taken where it falls. */
+    /** *"high eye-strain when screen on"* keeps the break ahead of the chip; with nothing asked there, it is taken where it falls. */
     @Test
     fun the_break_is_entered_where_it_falls_unless_the_mode_refuses_it() {
         fun entered(mode: Int) =

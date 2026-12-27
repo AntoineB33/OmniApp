@@ -5,10 +5,10 @@ import org.example.project.scheduler.domain.DynamicPeriods.Span
 import org.example.project.scheduler.domain.DynamicPeriods.Spec
 
 /**
- * **Where the screen breaks fall from the chip on**: the two goals under *"Screen breaks"* of
+ * **Where the screen breaks fall from the chip on**: the two goals under *"Eye breaks"* of
  * `docs/scheduler/default constraints and optimization goals.md` (the user's, 2026-12-27), read from what is on the line and nothing
- * else. The one place they are applied; [BreakMachine] moves the line over it. A break is 5 minutes of *"away from screen and
- * moving"*.
+ * else. The one place they are applied; [BreakMachine] moves the line over it. A break is 5 minutes of *"eye
+ * rest and moving"*.
  *
  * - **The hour of an intensive `s`** needs one stretch of 5 minutes of it, or of "sleep", that touches `[s, s + 1h]`: so one begins
  *   an hour at most after the first such `s` past the last stretch.
@@ -40,10 +40,10 @@ object EyeBreaks {
 
     /** The line around the breaks, behind the chip and ahead: each merged and in order, the user's actions left in. */
     data class Around(
-        /** Where there is neither "intensive screen tasks" nor "less intensive screen tasks", these breaks left aside. */
+        /** Where there is neither "high eye-strain" nor "light eye-strain", these breaks left aside. */
         val rests: List<Span> = emptyList(),
         val sleeps: List<Span> = emptyList(),
-        /** Where what is outside of [rests] is "less intensive screen tasks". */
+        /** Where what is outside of [rests] is "light eye-strain". */
         val less: List<Span> = emptyList(),
     )
 
@@ -156,7 +156,7 @@ object EyeBreaks {
         private val d = spec?.durationMillis ?: 0L
         private val hour = spec?.cadenceMillis ?: 0L
 
-        /** *"i=[s, s+2h], s has "less intensive screen tasks""*. */
+        /** *"i=[s, s+2h], s has "light eye-strain""*. */
         private val twoHours = 2 * hour
 
         /** Two breaks this long after each other's end leave two closed hours touching both, whichever `s` they begin at. */
@@ -174,7 +174,7 @@ object EyeBreaks {
         private val rests: Stretches
         private val less: Stretches
 
-        /** "away from screen and moving" or "sleep". */
+        /** "eye rest and moving" or "sleep". */
         private val away: Stretches
 
         /** Where the walk is: the index in [away] of the last stretch of 5 minutes gone through, -1: none; and the end of the one before it. */
@@ -198,7 +198,7 @@ object EyeBreaks {
                 val left = s.minus(intense).list.toList()
                 s.list.clear()
                 left.forEach { s.add(it.startMillis, it.endMillis) }
-                // (*"User action … → "intensive screen tasks" (but a mode rule wins over it)"*: no point is taken out of these)
+                // (*"User action … → "high eye-strain" (but a mode rule wins over it)"*: no point is taken out of these)
                 line.passed.filter { ChipMode.lessIntensive(it.mode) }.forEach { s.add(it.startMillis, it.endMillis) }
             }
             rests = Stretches().also { it.list += given.list }

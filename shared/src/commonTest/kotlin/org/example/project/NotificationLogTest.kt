@@ -44,7 +44,7 @@ class NotificationLogTest {
         engine.announceResumeWork()
         // The entry remembers the recording it was spoken with, so the History window replays THAT.
         assertEquals(
-            NotificationLogEntry(7_000L, "Screen break over", "Resume your work", VoiceCue.ResumeWork),
+            NotificationLogEntry(7_000L, "Eye break over", "Resume your work", VoiceCue.ResumeWork),
             vm.state.value.notificationLog.single(),
         )
         // Spoken off the BUNDLED recording rather than re-synthesized from the notification's text: this

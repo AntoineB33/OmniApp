@@ -25,20 +25,23 @@ records each night once it is behind the line, and a line stepped without that s
 
 ---
 
-## Screen breaks — "away from screen and moving"
+## Screen breaks — "eye rest and moving"
 
 → ADR 0003, ADR 0017, ADR 0018 (the 20 s and 15 min breaks they speak of went 2026-12-27). There is ONE break: 5 minutes of
-*"away from screen and moving"*. Terminology: **"screen breaks"** everywhere — UI, docs, code identifiers, persisted keys. Its kind keeps
+*"eye rest and moving"*. Terminology: the user reads **"eye breaks"** since 2026-12-27; the code
+identifiers and persisted keys say "screen break", and "less intensive" for "light eye-strain". **A name of before is still read**: in a rule
+(`UserRules.FORMER_NAMES`, `LineModes.FORMER_TITLES`), as a category's title (`SchedulerDomain.isLightEyeStrain`), as a stored title
+(`PeriodKinds.migrateStoredTitle`, `NotificationSource.of`); `FormerElementNamesTest`. Its kind keeps
 the name it was stored under, `PeriodKinds.BREAK_5MIN` ("5min screen break"), titled as the user's text names it. `BREAK_20S` and
 `BREAK_15MIN` are kinds of the past: what holds one is still read and drawn, and nothing lays one, but "Look away now" its 20 s.
 
 ### One element, one calculation, one machine
 
-- **What the breaks are for is an `s` with "intensive screen tasks" or "less intensive screen tasks"**: a task that needs the eyes (the
-  first, unless it is of the category "less intensive screen tasks"), a "user action" point, a mode. In the app's model a period that is or
+- **What the breaks are for is an `s` with "high eye-strain" or "light eye-strain"**: a task that needs the eyes (the
+  first, unless it is of the category "light eye-strain"), a "user action" point, a mode. In the app's model a period that is or
   carries "no screen" (`PeriodKinds.coversNoScreen`) has neither.
-- **What counts as a stretch is "away from screen and moving" or "sleep"**, 5 minutes of it. "Relaxing without screen", a lock, a task that
-  needs no screen or an empty plan is none: leaving early is a break only once "away from screen and moving" is placed.
+- **What counts as a stretch is "eye rest and moving" or "sleep"**, 5 minutes of it. "Relaxing without screen", a lock, a task that
+  needs no screen or an empty plan is none: leaving early is a break only once "eye rest and moving" is placed.
 - **Where the breaks fall is `EyeBreaks`, and nothing else**: read from what is on the line — the breaks lived, the action points, what the
   user placed, removed or refuses, the modes gone through. Pure; no state of its own.
   - After an intensive `s`, one stretch that touches the hour from it: a break begins an hour at most after the first such `s` past the last
@@ -56,10 +59,10 @@ the name it was stored under, `PeriodKinds.BREAK_5MIN` ("5min screen break"), ti
   drag) is carried, so nothing is re-derived when history is rewritten. Do not add a deduced field beside them.
 - **A break the line entered stays for its whole nominal length** until an action, a mode or an edit refuses it where the line
   is. What is ahead is then read again: a break that was not whole is no stretch, so it is asked again.
-- **A "user action" is a point** (`BreakMachine.act`): in a rest it puts "intensive screen tasks" there, so it cuts the break it
+- **A "user action" is a point** (`BreakMachine.act`): in a rest it puts "high eye-strain" there, so it cuts the break it
   falls in (`Event.Cut`). Elsewhere it changes nothing while the work around it is there; where that work is later removed the
-  points still say the eyes were used (`BreakMachine.knowingActions`). **A mode wins over it**: where the chip went in a "less
-  intensive screen tasks" mode, the point is less intensive like the rest (`EyeBreaks.Walk.less`).
+  points still say the eyes were used (`BreakMachine.knowingActions`). **A mode wins over it**: where the chip went in a "light
+  eye-strain" mode, the point is less intensive like the rest (`EyeBreaks.Walk.less`).
 - **What is armed** (`BreakMachine.nextEventMillis`): the end of the break the line is in, the next break's start, where the mode
   changes what is ahead. The runtime compares the line with that one instant and does nothing before it.
 - **One list of what can move a break**: `SchedulerDomain.breaksReadOf(state)`, the key of the calendar's own reading and of the
@@ -89,19 +92,19 @@ needs the eyes.
 
 - **What a mode asks is asked of the chip alone**, by whether a device of the account is unlocked there. `LineModes.atChip` is
   the one place it is decided, for every combination: of two that contradict each other the one switched on last is, and of
-  the others what it leaves possible. **"Intensive screen tasks when screen on" is on by default**; "reading a book", "less intensive screen
-  tasks when screen on", "less intensive screen tasks" and "inactivity" are off.
-- **Some combinations are impossible** (user 2026-12-27; `LineModes.impossible`): one that asks for "intensive screen tasks" and one for
+  the others what it leaves possible. **"High eye-strain when screen on" is on by default**; "reading a book", "light
+  eye-strain when screen on", "light eye-strain" and "inactivity" are off.
+- **Some combinations are impossible** (user 2026-12-27; `LineModes.impossible`): one that asks for "high eye-strain" and one for
   "less intensive". **Switching a mode switches others with it** (`LineModes.actionOf`, one action for on, one for off): by default, on
-  switches off those it cannot be with; a less intensive one off gives "intensive screen tasks when screen on" back. The user changes each
+  switches off those it cannot be with; a less intensive one off gives "high eye-strain when screen on" back. The user changes each
   under the mode's switch (`LineModeField`; `SchedulerState.modeActions` keeps only what is not the default). A switch that would end on a
   NEW impossible pair is refused (`EditRefusal`), and an action that is one in itself says so in red. Two devices' switches merged can still
   make one: it is shown in red, and the one switched on last is.
-- **So with a screen on, a break due waits ahead of the chip** (*"away from screen and moving" → no "intensive screen tasks"*): told once,
+- **So with a screen on, a break due waits ahead of the chip** (*"eye rest and moving" → no "high eye-strain"*): told once,
   where it fell due (`SchedulerEngine.tellDue`), and taken when the screen goes off. With every screen off, or that mode off, it is entered
   where it falls.
 - **A mode asking for a kind of screen task plans the tasks of it** (`SchedulerDomain.tasksOfMode`): under an intensive one no task of the
-  category "less intensive screen tasks", under a less intensive one those alone, and no difference where the account has none.
+  category "light eye-strain", under a less intensive one those alone, and no difference where the account has none.
 - **Every stretch with the screens off is remembered** (`ChipMode.remembered`), by the machine and by what the pauses are derived into
   (`LineModes.passed`) alike: a break begun there was told to nobody. It is NOT a `ChipMode.leaves`: that wakes the machine at each turn.
 - **What the user says of the screens behind the chip wins over the devices** (*""screen on" (but can be edited later by the user)"*,
@@ -110,7 +113,7 @@ needs the eyes.
   the chip when it was said: one laid ahead is a plan, and at the chip the devices alone are read. What the devices recorded is never changed,
   nor are the "Inactivity" bands and the layers drawn from it. `ScreenOnEditsTest`, `ModesInTheEngineTest`.
 - **A mode wins over what the user placed** (*"Mode rules win over user edits"*, 2026-12-26): a break of theirs is not where a mode
-  refuses it, neither entered nor counted, and goes on when the mode ends. With the default mode and a screen on, "away from screen and moving" dropped over the now-line is eaten by it. Mode "inactivity" switched off
+  refuses it, neither entered nor counted, and goes on when the mode ends. With the default mode and a screen on, "eye rest and moving" dropped over the now-line is eaten by it. Mode "inactivity" switched off
   leaves "inactivity" over all they had put there by then. A mode rule of THEIR rules wins over
   their blocks too. Both by one mechanism, `ModesOverBlocks`: what the mode refuses of the blocks AT THE CHIP is under a "no B" laid from
   there to the block's end, and cut where the mode, the block or the rule ends. A block ahead is not touched before the chip is there. **The line eats the block as it goes** (`calendar requirements.md`): the calendar draws what is left ahead of

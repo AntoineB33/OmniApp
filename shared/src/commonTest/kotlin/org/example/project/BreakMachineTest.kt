@@ -61,7 +61,7 @@ class BreakMachineTest {
         assertEquals(BreakMachine.predict(morning, T0 + 9 * HOUR, night, specs).map { it.startMillis to it.label }.toSet(), once.filterIsInstance<Event.Started>().map { it.startMillis to it.label }.toSet())
     }
 
-    /** "user action" → "intensive screen tasks": the point cuts the break, and its rule places it again right after. */
+    /** "user action" → "high eye-strain": the point cuts the break, and its rule places it again right after. */
     @Test
     fun an_action_in_a_break_cuts_it_and_it_starts_again_right_after() {
         val events = ArrayList<Event>()

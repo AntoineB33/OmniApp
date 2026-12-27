@@ -68,7 +68,7 @@ class PlanInEachModeTest {
         assertTrue(planned.any { it.first == "Screen" }, "and after it")
     }
 
-    /** *""intensive screen tasks" → no "less intensive screen tasks""*: under a mode asking for the one, the plan is of the tasks of it. */
+    /** *""high eye-strain" → no "light eye-strain""*: under a mode asking for the one, the plan is of the tasks of it. */
     @Test
     fun a_mode_asking_for_a_kind_of_screen_time_plans_the_tasks_of_it() {
         val s = account(offScreen = false).let {

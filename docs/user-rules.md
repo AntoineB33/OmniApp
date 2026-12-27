@@ -9,8 +9,9 @@ syntax does not say. It is the app's interpretation, not the spec: `docs/schedul
 ## Elements
 
 - A task's title: every task of that title.
-- A kind of restrictive period, by the spec's name (`"away from screen and moving"`, `"relaxing without screen"`, `"no screen"`, `"sleep"`…). A rule
-  written with a name of before 2026-12-27 is read with the one of now: `"5min break"` and `"15min break"`, `"1h before bed"`.
+- A kind of restrictive period, by the spec's name (`"eye rest and moving"`, `"relaxing without screen"`, `"no screen"`, `"sleep"`…). A rule
+  written with a name of before 2026-12-27 is read with the one of now: `"5min break"` and `"15min break"`, `"1h before bed"`,
+  `"away from screen and moving"`; and so are `"intensive screen tasks"` and `"less intensive screen tasks"`, as elements and in the modes' names.
 - **A category of tasks** (2026-12-09): its name is the "or" of the tasks carrying it, as `given: N, element types`
   says of a set. Where a rule places it, a task of it is laid, the leaves first (only a leaf is laid).
 - **A task with tasks under it** is where one of them is (`docs/general/defaults.md`: a parent needs one of its
@@ -31,8 +32,8 @@ syntax does not say. It is the app's interpretation, not the spec: `docs/schedul
     - mode "reading a book" → "Work"
     - mode 1 and mode "inactivity" → no "Work" or "Walk"
 
-- A rule beginning with a mode is about the now-line alone. The modes: the five switches by their names (`"intensive screen tasks
-  when screen on"`, `"reading a book"`, `"less intensive screen tasks when screen on"`, `"less intensive screen tasks"`, `"inactivity"`), `1` — a device of the
+- A rule beginning with a mode is about the now-line alone. The modes: the five switches by their names (`"high eye-strain
+  when screen on"`, `"reading a book"`, `"light eye-strain when screen on"`, `"light eye-strain"`, `"inactivity"`), `1` — a device of the
   account is unlocked — and `"rest"` — none is.
 - Several can be on at once, and each asks what it asks. Where two of them ask what cannot both be, the one switched on last has
   it, rule by rule.
@@ -52,7 +53,7 @@ syntax does not say. It is the app's interpretation, not the spec: `docs/schedul
   breaks stay inside those 30 minutes. By the letter such a plan is invalid, but Read could then never be planned.
 - **What a break itself asks for** (`"5min break" → "Read" on [l − 10min, l]`): where an earlier break, a night, the hour before one
   or the now-line keeps it out, the break begins later; the hour before bed likewise.
-- **A task that needs the eyes is never asked for where they rest**: `"away from screen and moving" → "Read"`, `"no screen" → "Read"` are
+- **A task that needs the eyes is never asked for where they rest**: `"eye rest and moving" → "Read"`, `"no screen" → "Read"` are
   refused with the reason. One that needs no screen may be asked for there. `"sleep" → "Read"` is refused whatever the task (*"sleep" → no
   task*); `"relaxing without screen" → "Read"` is not: refusing that hour is a task's own default, which a rule may override.
 - **An "or" no goal settles** takes what the plan already holds, and else its leftmost operand that can be there.
@@ -144,7 +145,7 @@ Tuesday at 08:00, cut:
     // What is under one "if" is done from top to bottom: a task put where another one is takes its place.
 
     if the chip is at or after 08:00, then
-      put "away from screen and moving" on (09:00, 09:05] U (10:05, 10:10] U …;
+      put "eye rest and moving" on (09:00, 09:05] U (10:05, 10:10] U …;
       put "5min break" on (09:00, 09:05] U (11:15, 11:20] U …;
       put "1h before bed" on (22:30, 23:30];
       put "Read" on (08:00, 08:20] U (08:20:20, 08:40:20] U (08:40:40, 08:45:40];

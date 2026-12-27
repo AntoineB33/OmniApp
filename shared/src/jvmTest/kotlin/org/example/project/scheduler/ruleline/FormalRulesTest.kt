@@ -268,8 +268,8 @@ class FormalRulesTest {
     /** The default constraints of `docs/scheduler/default constraints and optimization goals.md` that are at one position, in the formal syntax. */
     private val defaultText = "- kept: \"sleep\"\n" +
         "- \"sleep\" → \"relaxing without screen\" on [l − 1h, l] where possible\n" +
-        "- \"away from screen and moving\" → no \"intensive screen tasks\"\n- \"away from screen and moving\" → no \"less intensive screen tasks\"\n" +
-        "- \"intensive screen tasks\" → no \"less intensive screen tasks\"\n- \"user action\" → \"intensive screen tasks\"\n"
+        "- \"eye rest and moving\" → no \"high eye-strain\"\n- \"eye rest and moving\" → no \"light eye-strain\"\n" +
+        "- \"high eye-strain\" → no \"light eye-strain\"\n- \"user action\" → \"high eye-strain\"\n"
 
     private val nights = mapOf("Nights" to IntervalSet.of(Interval.make(Pos.of(22 * 3_600), Pos.of(30 * 3_600), true, false)!!))
 

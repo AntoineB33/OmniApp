@@ -77,14 +77,14 @@ class EyeBreaksTest {
             val said = "$on, a screen on $screen: $asked"
             assertEquals(asked.eyes, ChipMode.usesEyes(code), said)
             assertEquals(asked.less, ChipMode.lessIntensive(code), said)
-            // "away from screen and moving" → no screen task of either kind
+            // "eye rest and moving" → no screen task of either kind
             assertEquals(asked.eyes, ChipMode.refusesEveryBreak(code), said)
             assertEquals(LineMode.Inactivity in on, ChipMode.noTask(code), said)
             assertEquals(!screen, ChipMode.locked(code), said)
         }
     }
 
-    /** *"User action on a device of the account → "intensive screen tasks" (but a mode rule wins over it)"*. */
+    /** *"User action on a device of the account → "high eye-strain" (but a mode rule wins over it)"*. */
     @Test
     fun a_mode_wins_over_a_user_action() {
         fun line(mode: Int?, less: Boolean, acts: List<Long>): List<String> {
@@ -101,7 +101,7 @@ class EyeBreaksTest {
         val act = listOf(up + 10 * MIN)
         assertEquals(line(ChipMode.LESS_INTENSIVE, true, emptyList()), line(ChipMode.LESS_INTENSIVE, true, act))
         assertEquals(line(ChipMode.INTENSIVE, false, emptyList()), line(ChipMode.INTENSIVE, false, act))
-        // With no mode there, the action is an intensive screen task: its hour asks for a break.
+        // With no mode there, the action is high eye-strain: its hour asks for a break.
         assertEquals(emptyList(), line(null, false, emptyList()))
         assertEquals(1, line(null, false, act).size)
     }

@@ -110,11 +110,11 @@ class LineModeSwitchTest {
     fun what_two_devices_switched_is_all_there() {
         val base = SchedulerState.empty().switch(LineMode.ReadingABook, true, t0)
         val here = base.switch(LineMode.LessIntensive, true, t0 + hour)
-        // (there, "reading a book" is taken back, and "intensive screen tasks when screen on" switched off)
+        // (there, "reading a book" is taken back, and "high eye-strain when screen on" switched off)
         val there = r(base, SchedulerIntent.Undo).switch(LineMode.IntensiveWhenScreenOn, false, t0 + 2 * hour)
         for ((a, b) in listOf(here to there, there to here)) {
             val merged = SnapshotMerge.mergeStates(base, a, b)
-            // ("less intensive screen tasks" switched the two it cannot be with off)
+            // ("light eye-strain" switched the two it cannot be with off)
             assertEquals(listOf(LineMode.LessIntensive), on(merged, t0 + hour))
             assertEquals(listOf(LineMode.LessIntensive), on(merged, t0 + 3 * hour))
         }

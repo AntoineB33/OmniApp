@@ -77,7 +77,7 @@ object UserRules {
             "15min break" to PeriodKinds.BREAK_15MIN,
             "1h before bed" to PeriodKinds.BEFORE_BED,
             // (as the default constraints name them since 2026-12-27: what is shown; those above are still read)
-            "away from screen and moving" to PeriodKinds.BREAK_5MIN,
+            "eye rest and moving" to PeriodKinds.BREAK_5MIN,
             "relaxing without screen" to PeriodKinds.BEFORE_BED,
             "not on computer" to PeriodKinds.NOT_ON_A_COMPUTER,
             "not on phone" to PeriodKinds.NOT_ON_A_PHONE,
@@ -100,7 +100,9 @@ object UserRules {
      */
     fun tasksOfElement(state: SchedulerState, element: String): List<TaskId> {
         state.titleToTaskIds[element]?.takeIf { it.isNotEmpty() }?.let { return it }
-        val category = state.categories.firstOrNull { it.title == element && it.kind == CategoryKind.TaskId } ?: return emptyList()
+        val category = state.categories.firstOrNull { it.title == element && it.kind == CategoryKind.TaskId }
+            ?: state.categories.firstOrNull { SchedulerDomain.isLightEyeStrain(element) && SchedulerDomain.isLightEyeStrain(it.title) && it.kind == CategoryKind.TaskId }
+            ?: return emptyList()
         // A task with sub-tasks is not laid itself (only a leaf is): the leaves come first, for what the rules place.
         return state.tasks.values.filter { category.id in it.categoryIds }
             .sortedWith(compareBy({ !SchedulerDomain.isLeafTask(state, it.id) }, { it.id.value })).map { it.id }
@@ -129,10 +131,10 @@ object UserRules {
     }
 
     /** What the default constraints renamed on 2026-12-27; the 15min break went into the one there is. */
-    private val FORMER_NAMES = listOf("5min break" to "away from screen and moving", "15min break" to "away from screen and moving", "1h before bed" to "relaxing without screen")
+    private val FORMER_NAMES = listOf("5min break" to "eye rest and moving", "15min break" to "eye rest and moving", "away from screen and moving" to "eye rest and moving", "1h before bed" to "relaxing without screen")
 
-    /** What the user's documents call it: "exhausting the eyes" until 2026-12-27, "intensive screen tasks" since. */
-    private val EYES = listOf("exhausting the eyes", "intensive screen tasks")
+    /** What the user's documents call it: "exhausting the eyes", then "intensive screen tasks", and "high eye-strain" since 2026-12-27. */
+    private val EYES = listOf("exhausting the eyes", "intensive screen tasks", "high eye-strain")
 
     /** The modes the devices report, as a rule names them: one of the account is unlocked, or none is. */
     private const val UNLOCKED = "1"
@@ -144,7 +146,7 @@ object UserRules {
 
     /** What a rule may call a mode: those, and the user's own ([LineMode]). (Being in a break is none: a rule names the break.) */
     private val MODE_NAMES: Map<String, String> =
-        LineMode.entries.associate { it.title to it.title } +
+        LineMode.entries.associate { it.title to it.title } + LineModes.FORMER_TITLES.mapValues { (_, mode) -> mode.title } +
             mapOf("unlocked so not resting" to LineMode.IntensiveWhenScreenOn.title, UNLOCKED to UNLOCKED, LOCKED to LOCKED, "${ChipMode.RESTING}" to LOCKED)
 
     /** The modes [rules] name. */
