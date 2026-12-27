@@ -90,6 +90,8 @@ object SchedulerHolder {
                 planDispatcher = Dispatchers.Default,
                 // R86: the big scheduler on threads of a lower priority (SchedulerEngine.stepDispatcher).
                 stepDispatcher = org.example.project.scheduler.platform.bigSchedulerDispatcher,
+                // The engine's own SQLite rows are not written on the main thread (SchedulerEngine.storeDispatcher).
+                storeDispatcher = Dispatchers.Default,
                 // Spend what the progressive pace leaves on reaching the best score (SchedulerEngine.planSearch).
                 planSearch = true,
                 planReachByWork = true,

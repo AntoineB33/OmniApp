@@ -8,6 +8,15 @@ Newest first within each section.
 
 ---
 
+### The engine writes its own rows off the frame loop — 2026-12-28
+
+- **An edit froze the window while its own save was written.** The engine wrote the banked breaks and this device's session from the
+  frame loop; each write opened an SQLite connection and waited for the snapshot save's transaction. They go to `SchedulerEngine`'s
+  `storeDispatcher` now (`EngineStoreWritesOffTheFrameLoopTest`).
+- **`startupCheck` is timed as the app in front of the user runs** (`ProbeForeground`). A JVM Gradle forks is throttled by Windows:
+  the same load, 1 s of processor time, took 1.5–1.7 s in front and 2.4–5.5 s throttled. The limits are unchanged.
+- No migration. The client apps need a rebuild.
+
 ### Elements at a single point, and "task" in the user's rules — 2026-12-27
 
 - **An element can be at a single point** (*"remove B at 1.5"*, *"add A at 1"*, `scheduler requirements.md`): every block the user

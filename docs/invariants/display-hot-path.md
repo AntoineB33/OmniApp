@@ -119,6 +119,10 @@ Global rules that always apply: `AGENTS.md`.
   frames (a time simulation runs it at anything; a held one is read every frame); a zoom restarts the wait; a newer
   reading of the rules pulls the clock forward at once. Never put a per-frame read back: measure an idle release app
   (CPU-seconds of the process over a minute, then the threads' own) before and after any change to this path.
+- **The engine writes no row on the frame loop** (2026-12-28). SQLite has one write lock and the snapshot save holds it for
+  its whole transaction, so the smallest write from this thread waits for the save the user's own edit set off. The engine's go
+  to `SchedulerEngine.storeDispatcher`, one at a time and in order: `awaitStoreWrite` where the row is read back after (the
+  session), `queueStoreWrite` elsewhere (the banked breaks). `EngineStoreWritesOffTheFrameLoopTest`.
 - **THE CALENDAR IS HANDED THE RULES OVER AN INTERVAL, NOT ONE READING** (user rule 2026-10-15: *"as performant as
   the graph by the Python program, with the scheduler engine returning a set of rules that covers all the situations
   over a bigger time interval"*). `App` reads the derivation into a CHAIN of pieces (`CalendarChain`,

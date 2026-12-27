@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -528,6 +529,13 @@ class SchedulerEngine(
      */
     private val stepDispatcher: CoroutineDispatcher? = planDispatcher,
     /**
+     * Where the engine writes its own small rows (the banked breaks and the machine, this device's open session): the
+     * production hosts pass [Dispatchers.Default], null writes on the caller's thread (tests keep their ordering). On the
+     * frame loop each write opened a connection and waited for the snapshot save's transaction, so an edit froze the
+     * window for as long as its own save took (2026-12-28).
+     */
+    storeDispatcher: CoroutineDispatcher? = null,
+    /**
      * `docs/scheduler_score.md` § *Degradation*: whether the engine's re-plans spend the time the progressive pace
      * leaves each stage on REACHING the best score (the exhaustive search, the desktop's solver). Wall time, so the
      * default is off: tests reduce on a virtual clock and would otherwise wait on a real one. Both production hosts
@@ -708,6 +716,25 @@ class SchedulerEngine(
     // forced-inactivity flip ([setDebugForcedInactive]), and [freshenOpenSession] all advance it.
     private var currentSession: ActiveSessionRecord? = null
     private val activeSessionMutex = Mutex()
+
+    // One at a time, in the order they are asked for: a later record is never overwritten by an earlier one.
+    private val storeWrites: CoroutineDispatcher? = storeDispatcher?.limitedParallelism(1)
+
+    /**
+     * [write] queued behind the display. On a scope of its own: a write asked for is done though the engine is cancelled
+     * meanwhile. One the process ends before is lost whole (each is one transaction), and the next start walks from
+     * the record before it.
+     */
+    private fun queueStoreWrite(write: () -> Unit) {
+        val writes = storeWrites ?: return write()
+        CoroutineScope(writes).launch { write() }
+    }
+
+    /** [write] done, off the frame loop, when this returns: for rows read back from the store right after. */
+    private suspend fun awaitStoreWrite(write: () -> Unit) {
+        val writes = storeWrites ?: return write()
+        withContext(NonCancellable + writes) { write() }
+    }
 
     // Debug "simulate pause + leap": while true, every screen-activity sample reads INACTIVE, exactly as if
     // the user had walked away — the active-session beat finalizes the open session (so a pause derives),
@@ -2156,7 +2183,7 @@ class SchedulerEngine(
             val updated = cur.copy(endMillis = claimEnd, updatedAtMillis = realNow)
             currentSession = updated
             // Straight to the store: the row list in memory is re-published at an open, a finalize and a derive.
-            activeSessionStore?.saveActiveSessions(listOf(updated))
+            awaitStoreWrite { activeSessionStore?.saveActiveSessions(listOf(updated)) }
         }
     }
 
@@ -2315,12 +2342,12 @@ class SchedulerEngine(
         advanceActiveSession(clock.nowMillis(), active, suspended)
 
     // Finalize a session: persist its final bounds locally. Caller holds [activeSessionMutex].
-    private fun finalizeSessionLocked(session: ActiveSessionRecord) {
+    private suspend fun finalizeSessionLocked(session: ActiveSessionRecord) {
         persistSessionLocked(session)
     }
 
-    private fun persistSessionLocked(session: ActiveSessionRecord) {
-        activeSessionStore?.saveActiveSessions(listOf(session))
+    private suspend fun persistSessionLocked(session: ActiveSessionRecord) {
+        awaitStoreWrite { activeSessionStore?.saveActiveSessions(listOf(session)) }
         publishSessionRow(session)
     }
 
@@ -2453,12 +2480,14 @@ class SchedulerEngine(
             )
         }
         lastFrozenPersistRealMillis = SystemAppClock.nowMillis()
-        runCatching {
-            frozenBreakStore?.saveFrozenScreenBreaks(
-                step.added, step.record.untilMillis, step.record.lineMillis,
-                now - SchedulerDomain.SCREEN_BREAK_HISTORY_RETENTION_MILLIS, step.removed, step.record.machine,
-            )
-        }.onFailure { Diagnostics.log("screen-break history: could not persist (${it.message})") }
+        queueStoreWrite {
+            runCatching {
+                frozenBreakStore?.saveFrozenScreenBreaks(
+                    step.added, step.record.untilMillis, step.record.lineMillis,
+                    now - SchedulerDomain.SCREEN_BREAK_HISTORY_RETENTION_MILLIS, step.removed, step.record.machine,
+                )
+            }.onFailure { Diagnostics.log("screen-break history: could not persist (${it.message})") }
+        }
     }
 
     private suspend fun refreshDerivedPausesNow() {
@@ -4029,11 +4058,13 @@ class SchedulerEngine(
             return
         }
         lastFrozenPersistRealMillis = SystemAppClock.nowMillis()
-        runCatching {
-            frozenBreakStore?.saveFrozenScreenBreaks(
-                step.added, step.record.untilMillis, step.record.lineMillis, pruneBefore, step.removed, step.record.machine,
-            )
-        }.onFailure { Diagnostics.log("screen-break history: could not persist (${it.message})") }
+        queueStoreWrite {
+            runCatching {
+                frozenBreakStore?.saveFrozenScreenBreaks(
+                    step.added, step.record.untilMillis, step.record.lineMillis, pruneBefore, step.removed, step.record.machine,
+                )
+            }.onFailure { Diagnostics.log("screen-break history: could not persist (${it.message})") }
+        }
     }
 
     // The breaks an action cut that have not ended since, whose end the script in force asks for a run at ([answerActionsInBreaks]).
@@ -4146,12 +4177,14 @@ class SchedulerEngine(
         lastFrozenPersistRealMillis = realNow
         val moved = record.copy(untilMillis = now, lineMillis = maxOf(now, record.lineMillis))
         _frozenBreaks.value = moved
-        runCatching {
-            frozenBreakStore?.saveFrozenScreenBreaks(
-                emptyList(), moved.untilMillis, moved.lineMillis, now - SchedulerDomain.SCREEN_BREAK_HISTORY_RETENTION_MILLIS,
-                emptyList(), moved.machine,
-            )
-        }.onFailure { Diagnostics.log("screen-break history: could not persist (${it.message})") }
+        queueStoreWrite {
+            runCatching {
+                frozenBreakStore?.saveFrozenScreenBreaks(
+                    emptyList(), moved.untilMillis, moved.lineMillis, now - SchedulerDomain.SCREEN_BREAK_HISTORY_RETENTION_MILLIS,
+                    emptyList(), moved.machine,
+                )
+            }.onFailure { Diagnostics.log("screen-break history: could not persist (${it.message})") }
+        }
     }
 
     // The real instant the banked record was last written ([commitBreakStep], [persistFront]).

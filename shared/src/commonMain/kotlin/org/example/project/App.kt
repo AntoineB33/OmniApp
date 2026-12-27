@@ -1293,6 +1293,8 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                     planDispatcher = Dispatchers.Default,
                     // R86: the big scheduler on threads of a lower priority (SchedulerEngine.stepDispatcher).
                     stepDispatcher = org.example.project.scheduler.platform.bigSchedulerDispatcher,
+                    // The engine's own SQLite rows are not written on the frame loop (SchedulerEngine.storeDispatcher).
+                    storeDispatcher = Dispatchers.Default,
                     // `docs/scheduler_score.md` § *Degradation*: spend what the progressive pace leaves on reaching
                     // the best score (SchedulerEngine.planSearch).
                     planSearch = true,

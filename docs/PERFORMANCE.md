@@ -140,6 +140,10 @@ view-model, engine), with everything `App.kt` runs on the frame loop on one thre
 moved 12 hours ahead so the "app was not running" catch-up walks a night — the morning start. It fails if that thread
 is held longer than 5 s at any one time. The release app's own files are only read.
 
+It is timed as the app in front of the user runs (`ProbeForeground`): Windows throttles a JVM Gradle forks, and the same load
+then took 2.4–5.5 s instead of 1.5–1.7 s at the same processor time (2026-12-28). The report says which it was;
+`-PstartupBackground` leaves it throttled, and `-PstartupJvmArgs=` passes the JVM options of a recording.
+
 Run it before reporting a client change done. It shows what a green `jvmTest` cannot: on 2026-09-30 the release
 drew no window for ~90 s on account 3 (the catch-up re-read the whole sync row once per stored session); the check
 measured 101 s on that code and ~1 s after the fix. Not covered: Compose's own composition and drawing — a slow

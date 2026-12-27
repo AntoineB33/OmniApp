@@ -65,6 +65,9 @@ class StartupOnRealDbTest {
         val stateDir = System.getProperty("omniapp.stateDir")?.let(::File)
         assertEquals(dir.canonicalFile, stateDir?.canonicalFile, "the store must open the copy, never a live state dir")
         assertTrue(File(dir, "scheduler-state.db").isFile, "no database copy in $dir")
+        // As Windows runs the app in front of the user: a JVM Gradle forks is a background process to it, throttled, and the
+        // same load then measured 2.4-5.5 s for the 1.6 s it takes in front, at the same second of processor time.
+        val foreground = System.getProperty("omniapp.startupCheckBackground") == null && ProbeForeground.apply()
 
         val uiExecutor = Executors.newSingleThreadExecutor { Thread(it, "startup-check-ui") }
         val scope = CoroutineScope(SupervisorJob() + uiExecutor.asCoroutineDispatcher())
@@ -147,7 +150,7 @@ class StartupOnRealDbTest {
             editsDoNotHoldTheUiThread(vm, uiExecutor)
 
             val report = timings.entries.joinToString("\n") { (k, v) -> "  %-55s %7d ms".format(k, v) }
-            println("start-up on ${File(dir, "scheduler-state.db").length() / 1_000_000} MB database, closed for ${CLOSED_FOR_MILLIS / 3_600_000} h:\n$report")
+            println("start-up on ${File(dir, "scheduler-state.db").length() / 1_000_000} MB database, closed for ${CLOSED_FOR_MILLIS / 3_600_000} h, as a foreground app $foreground:\n$report")
             val over = timings.filterValues { it > UI_BUDGET_MILLIS }
             assertTrue(over.isEmpty(), "the UI thread was held longer than $UI_BUDGET_MILLIS ms:\n$report")
         } finally {

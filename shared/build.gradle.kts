@@ -249,6 +249,10 @@ val startupCheck by tasks.registering(Test::class) {
         )
     val copyDir = layout.buildDirectory.dir("startup-check").get().asFile
     systemProperty("omniapp.startupCheckDir", copyDir.absolutePath)
+    // To see what a slow row spends its time on: `-PstartupJvmArgs=-XX:StartFlightRecording=filename=<file>,settings=profile`.
+    providers.gradleProperty("startupJvmArgs").orNull?.let { jvmArgs(it.split(" ")) }
+    // Timed as the app in front of the user runs; `-PstartupBackground` leaves the JVM throttled as Windows throttles a background one.
+    providers.gradleProperty("startupBackground").orNull?.let { systemProperty("omniapp.startupCheckBackground", "true") }
     systemProperty("omniapp.stateDir", copyDir.absolutePath)
     maxHeapSize = "4g"
     testLogging { showStandardStreams = true }
