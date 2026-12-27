@@ -22,7 +22,7 @@ All those optimization goals are using the minimum window discrepancy criterion.
 # Constraints
 
 - "sleep" from 22:50 to 06:50, nowhere else. Other options allow customizing it easily depending on life constraints or other contexts.
-- "sleep" → "relaxing without screen" [-1h, 0] at l where it is possible, with a bigger priority than optimization goals. That means what in the elements proposed to satisfy the optimization goals are ignored when checking where "relaxing without screen" is allowed, and if it leads to placing something that contradicts with something proposed to satisfy the optimization goals, then the proposed schedule is invalid.
+- "sleep" → "relaxing without screen" [-1h, 0] at l where it is possible, with a bigger priority than optimization goals.
 - "sleep" → no task
 - "eye rest and moving" → no ("high eye-strain" or "light eye-strain")
 - "high eye-strain" → no "light eye-strain"

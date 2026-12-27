@@ -11,7 +11,12 @@ Example of a state of the line:
 
 There are "element rules". In an element rules, there are two sides:
 - The left side is a boolean expression manipulating element types and percentages.
-- The right side is an expression with "and", "or" and intervals of elements with percentages. The position of those intervals are relative to either the position p where the left side is met, or the l left edge (bound or unbound) of the largest continuous interval that meets the left side and includes p.
+- The right side is an expression with 
+  - boolean operators "no", "and", "or",
+  - intervals of elements with percentages,
+  - algebraic constraints,
+  - where it is possible, with a bigger priority than optimization goals. That means what in the elements proposed to satisfy the optimization goals are ignored when checking where "relaxing without screen" is allowed, and if it leads to placing something that contradicts with something proposed to satisfy the optimization goals, then the proposed schedule is invalid.
+  The position of those intervals are relative to either the position p where the left side is met, or the l left edge (bound or unbound) of the largest continuous interval that meets the left side and includes p.
 
 Priority order: no > and/& > or
 
