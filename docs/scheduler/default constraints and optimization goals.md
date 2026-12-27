@@ -21,14 +21,14 @@
 
 # Constraints
 
-- "sleep" from 22:50PM to 06:50AM, nowhere else.
-- "sleep" → "relaxing without screen" [-1h, 0] at l where it is possible, with a bigger priority than optimization goals
+- "sleep" from 22:50PM to 06:50AM, nowhere else. Other options allow customizing it easily depending on life constraints or other contexts.
+- "sleep" → "relaxing without screen" [-1h, 0] at l where it is possible, with a bigger priority than optimization goals. That means what in the elements proposed to satisfy the optimization goals are ignored when checking where "relaxing without screen" is allowed, and if it leads to placing something that contradicts with something proposed to satisfy the optimization goals, then the proposed schedule is invalid.
 - "sleep" → no task
 - "away from screen and moving" → no ("intensive screen tasks" or "less intensive screen tasks")
 - "intensive screen tasks" → no "less intensive screen tasks"
 - When a device of the account has the screen on → "screen on"
 - When a computer of the account has the screen on → "computer"
-- When a phone of the account has the screen on → "phone"
+- When a phone of the account has the screen on → "phone" (can be useful information on the calendar)
 - User action on a device of the account → "intensive screen tasks" (but a mode rule wins over it)
 - **Modes on by default:**
   - Mode "intensive screen tasks when screen on" → "intensive screen tasks" or no "screen on"

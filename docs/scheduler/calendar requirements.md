@@ -1,6 +1,5 @@
 # Elements
 Any interval of elements on the calendar is an element, so it shows in a window that a search configuration with nothing in Currently on.
-Any interval of element can be associated with a category.
 
 # User Edition
 If the user adds A [0, 10], it is a user edit the generated script can't remove. A [0, 10] is outlined in blue.

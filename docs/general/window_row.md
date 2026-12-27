@@ -34,7 +34,9 @@ A row can vary in height, from standard row height to higher.
 The same row id can be displayed in several search windows at the same time.
 Some rows are search configuration elements. If the window of the row is the search configuration window of another window A, then the state of the search configuration row defines the search configuration of A. The state of a search configuration row is the state of its check-boxes, buttons and input fields. Thus, two search configuration rows with the same id in two different search windows can have a different state. A search configuration can filter, sort, change the display of the rows, change what happens when they are selected, double-clicked, right-clicked, add horizontal-line separators etc...
 Example of a search configuration: every element that have an ordered list of row children with an expansion button set to expanded will have them showing beneath them, each shifted to the right more than the expanded row, and the parent of the highest row that has its upper bound at or under the upper bound of the scrolling window is frozen at the top in standard row height.
-Whether expanded result rows show their task sub-trees or linked element children is itself a setting in that window's search configuration, shared by every caller and sections (contexts of window apparition).
+Whether expanded result rows show their task subtrees or linked element children is itself a setting in that window's search configuration, shared by every caller and sections (contexts of window apparition).
+
+
 
 # Caller
 A button/input field/right-click can summon a window. When a caller opens a pop-up window, the pop-up window must be sticking to the row of the caller (or the right-click position or follows the mouse), but, from biggest to lowest priority:
@@ -63,6 +65,7 @@ When a user change gives an error, the direct parent row P of the row A the user
 
 # Elements
 Any element can be associated with any element, as children, parents, or neither one of them.
+Any element can be associated to any category.
 
 # Pop-up windows
 The pop-up window must never be bigger than its list.
@@ -76,6 +79,6 @@ A row stops being selected if the user:
 # Tree navigation
 A row can have an expansion arrow to navigate in a tree structure. Depending on the search configuration, expanding can display the sub-list under the row with an offset to the right, or show them in a pop-up window. Depending on the search configuration, the sub-list can be the elements defined as the "children" of the row, or the children according to the minimum-node DAG where each node that is not a leaf is a category and each leaf is an element that appears once.
 
-When there is a large list of elements, it can be hard to place them correctly in a tree: select the shape in the first level, then the color, then the size, or maybe in another order? With the minimum-node DAG, the app chooses the the order itself thanks to the categories the user give each element. If the user wants another order, they can change it in the search configuration.
+When there is a large list of elements, it can be hard to place them correctly in a tree: select the shape in the first level, then the color, then the size, or maybe in another order? With the minimum-node DAG, the app chooses the order itself thanks to the categories the user give each element. If the user wants another order, they can change it in the search configuration.
 
 The minimum-node DAG is calculated according to q, so it is never significant in CPU usage, every time the data to calculate it changes.
