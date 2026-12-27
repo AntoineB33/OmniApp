@@ -1,7 +1,5 @@
 package org.example.project.scheduler.ruleline
 
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeSource
 
 /**
  * The line computed from its claims: what the element rules make of the elements placed — a port of
@@ -25,17 +23,19 @@ class Undetermined(message: String) : Exception(message)
 class Interrupted(message: String) : Exception(message)
 
 /**
- * The reference's `limited` and `STOP`. **Process-wide here** where the reference's limit is per thread: only the
+ * The reference's `limited` and `STOP`, the limit counted in steps ([checkpoint]) and never on a clock: what is refused is the same
+ * on every device (`docs/scheduler/scheduler requirements.md`: *"The project defines what "reasonable" is, to keep determinism"*). **Process-wide here** where the reference's limit is per thread: only the
  * generator's runs may set it, never a display path (to settle when the generator is wired, ADR 0018).
  */
 object SolverLimits {
     var stop: Boolean = false
-    private var at: TimeSource.Monotonic.ValueTimeMark? = null
+    private var steps = 0L
+    private var at: Long? = null
 
-    /** What is computed inside gives up ([Undetermined]) after [seconds]; inside another limit the earlier holds. */
-    fun <T> limited(seconds: Double?, body: () -> T): T {
+    /** What is computed inside gives up ([Undetermined]) after [most] steps; inside another limit the earlier holds. */
+    fun <T> limited(most: Long?, body: () -> T): T {
         val outer = at
-        val mine = seconds?.let { TimeSource.Monotonic.markNow() + (it * 1000).toLong().milliseconds }
+        val mine = most?.let { steps + it }
         at = when {
             outer == null -> mine
             mine == null -> outer
@@ -51,8 +51,9 @@ object SolverLimits {
     /** Raise [Interrupted] if stopped, [Undetermined] past the limit: called in the long loops. */
     fun checkpoint() {
         if (stop) throw Interrupted("stopped")
+        steps++
         val a = at
-        if (a != null && a.hasPassedNow()) throw Undetermined("it takes too long to compute")
+        if (a != null && steps > a) throw Undetermined("it takes too long to compute")
     }
 }
 
@@ -998,8 +999,8 @@ private fun lastK(hi: Pos, r: Pos, g: Rational, default: Int): Int {
 
 // ====================================================================== entry point
 
-/** How long a set of rules may take to show a line: beyond, it is refused. */
-const val SATISFY_SECONDS = 5.0
+/** The steps a set of rules may take to show a line: beyond, it is refused. About 5 s where 4 are done in a millisecond (2026-12-27). */
+const val SATISFY_STEPS = 20_000L
 
 /** Lines tried at most. */
 const val SATISFY_TRIES = 400
@@ -1036,7 +1037,7 @@ fun satisfiable(rs: RuleSet): String? {
     val step = h ?: Rational.ONE
     var tries = 0
     return try {
-        SolverLimits.limited(SATISFY_SECONDS) {
+        SolverLimits.limited(SATISFY_STEPS) {
             for (m in 1..2) {
                 val cells = (0 until m).flatMap { k ->
                     val a = Pos(step * Rational.of(k))

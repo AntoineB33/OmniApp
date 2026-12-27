@@ -8,6 +8,17 @@ Newest first within each section.
 
 ---
 
+### "Reasonable" and "insignificant" are defined, not timed — 2026-12-27
+
+*"The project defines what "reasonable" is, to keep determinism"* (`scheduler requirements.md`, and the same of "insignificant").
+- An edit was refused when the user's rules took over half a second to read: a slow phone, or a busy one, refused what the desktop took,
+  and a merge past 5 s was read without the rules on that device alone. The limit is now a count of steps (`RulesWork`: 200,000 for an
+  edit, ten times that for a merge), the same on every device.
+- An answer kept from before is charged what it cost: whether an edit is refused does not depend on what was asked earlier.
+- The older solver's limits (`SolverLimits`) are counted the same way. A search for a better plan still stops on a clock.
+- "Insignificant" was already one definition: ε is exact, δ is sized by the positions around it.
+- No migration. The client apps need a rebuild.
+
 ### What a mode switches with it, and combinations that cannot be — 2026-12-27
 
 *"Some combination of modes are impossible"*, and the user: *"There are actions by default that switch some and some off, but the user can

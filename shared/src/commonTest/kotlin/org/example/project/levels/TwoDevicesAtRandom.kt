@@ -1,7 +1,6 @@
 package org.example.project.levels
 
 import kotlin.random.Random
-import kotlin.time.Duration.Companion.minutes
 import org.example.project.scheduler.domain.PeriodKinds
 import org.example.project.scheduler.domain.TimelineLevels
 import org.example.project.scheduler.model.TaskPanel
@@ -80,9 +79,9 @@ internal abstract class TwoDevicesAtRandom(private val seed: Int, private val un
         val random = Random(seed)
         val clockBefore = SchedulerReducer.clock
         SchedulerReducer.clock = object : AppClock { override fun nowMillis() = now }
-        val budgetBefore = SchedulerReducer.editRulesBudget
-        // (how long the rules may take is another matter, and the machine's)
-        SchedulerReducer.editRulesBudget = 1.minutes
+        val budgetBefore = SchedulerReducer.editRulesWork
+        // (how much work the rules may take is another matter)
+        SchedulerReducer.editRulesWork = Long.MAX_VALUE
         try {
             val rules = if (ruled) RulesAtRandom(random) else null
             val first = rules?.let { SchedulerReducer.reduce(it.account, SchedulerIntent.SetUserRules(it.next(orNone = false))) } ?: account()
@@ -217,7 +216,7 @@ internal abstract class TwoDevicesAtRandom(private val seed: Int, private val un
             settled(devices)
         } finally {
             SchedulerReducer.deviceId = { SchedulerReducer.LOCAL_DEVICE_ID }
-            SchedulerReducer.editRulesBudget = budgetBefore
+            SchedulerReducer.editRulesWork = budgetBefore
             SchedulerReducer.clock = clockBefore
         }
     }

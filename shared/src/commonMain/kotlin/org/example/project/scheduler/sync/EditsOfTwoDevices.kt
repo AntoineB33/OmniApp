@@ -135,7 +135,7 @@ internal class EditsOfTwoDevices(
         }
     }
 
-    private fun rulesOf(line: SchedulerState): RulesOnEdits? = nowMillis?.let { RulesOnEdits.of(line, it, frozen = null, within = RULES_BUDGET) }
+    private fun rulesOf(line: SchedulerState): RulesOnEdits? = nowMillis?.let { RulesOnEdits.of(line, it, frozen = null, limit = RULES_WORK) }
 
     // ---- the blocks ----------------------------------------------------------------------------
 
@@ -462,8 +462,8 @@ internal class EditsOfTwoDevices(
         ranges.filter { r -> windows.any { r.startEpochMillis <= it.endEpochMillis && it.startEpochMillis <= r.endEpochMillis } }
 
     private companion object {
-        /** How long the rules may take to be read on the two lines: no gesture waits for a sync, and it has every edit made since the last. */
-        private val RULES_BUDGET = kotlin.time.Duration.parse("5s")
+        /** The work the rules may take to be read on the two lines: no gesture waits for a sync, and it has every edit made since the last. */
+        private const val RULES_WORK: Long = 10 * SchedulerDomain.EDIT_RULES_WORK
 
         /** How many times what the rules put behind the chip and the work it leaves there are read, one after the other. */
         const val STEPS = 4

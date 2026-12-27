@@ -13,7 +13,7 @@ package org.example.project.scheduler.ruleline
  * place when it is found ([publish], [complete]). The reference's other processes (the user's edits computed
  * elsewhere, the mode rules checked ahead) are hooks here: [calculate], [aheadJobs].
  */
-const val EDIT_LIMIT = 2.0
+const val EDIT_LIMIT = 8_000L
 
 /** Changes of the line kept in the log, at least. */
 const val LOG_KEPT = 512

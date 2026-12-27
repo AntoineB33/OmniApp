@@ -79,7 +79,7 @@ generator's inputs, the generator, the two schedulers and the simulation); the f
   x)" and "first x ≥ l(E, x)" read that position, not the next. `E just before x` is read at p, l, a name, and those plus a distance.
 - **`first x ≥ a for R where C`** jumps from one bound of what it reads to the next, never scans, and may answer the chip itself.
   In a closure rule, what it places changes what it reads: the position is held by a `let`, or it runs for ever.
-- **ε is exact, δ is of its context** (requirements, § *Or tie-breaker*): an ε is insignificant everywhere, so a chain of ε-steps is
+- **"Insignificant" has one definition: ε is exact, δ is of its context** (requirements, § *Or tie-breaker*): an ε is insignificant everywhere, so a chain of ε-steps is
   taken as significant after `MAX_EPS_STEPS` at one coordinate; the next choice is then `deltaAt` further: a tenth of the distance
   between the positions around, never over one of them, read before the "or" chose anything (else it shrinks at every step).
 - **Right sides with "or"**: what is there already is kept; else the leftmost operand that can be chosen, the position closest to 0
@@ -88,8 +88,12 @@ generator's inputs, the generator, the two schedulers and the simulation); the f
 - **A stretch may follow a parenthesis or the eyes** on a right side: `("Read" or "Walk") on [l, r]`, `"exhausting the eyes" on […]`.
 - **One rule that is met changes nothing for the others elsewhere** (`standing`: what was there before is read with the same absences).
 - **What a sweep placed and another rule takes back** does not end it: the rest is swept on, and `refusal` alone says no line
-  satisfies a set (R71). An evaluation past its time throws `TimedTooSlow`: the edit is refused (R96), a plan keeps the rules' last
+  satisfies a set (R71). An evaluation past its work throws `TimedTooSlow`: the edit is refused (R96), a plan keeps the rules' last
   answer.
+- **"Reasonable time" is a count of steps, never a clock** (*"The project defines what "reasonable" is, to keep determinism"*):
+  `RulesWork`, `SchedulerDomain.EDIT_RULES_WORK` for an edit, ten times that for a merge of two devices, `SolverLimits` for the older
+  solver. A slow or busy device refuses what the others do. An answer kept from before is charged what it cost. Only a search for a
+  better plan may stop on a clock. A new loop of the evaluator counts its steps (`work.spend`).
 - **The golden file** keeps the document as it was before 2026-12-12: a test of the reader, no longer regenerable. Eleven cases were
   removed, each with its reason at the head of `TimedRulesGoldenTest`.
 

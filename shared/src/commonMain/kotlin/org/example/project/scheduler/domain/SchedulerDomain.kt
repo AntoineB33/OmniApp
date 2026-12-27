@@ -7284,16 +7284,18 @@ object SchedulerDomain {
 
     /**
      * R96: *"If a result cannot be computed in reasonable time, the edit is refused and a pop-up tells the user that
-     * something is wrong with the rules."* **What reasonable time is for an edit**: half a second — the edit is the user's
-     * gesture, reduced where the frame waits (`StartupOnRealDbTest`'s edit budget is a second).
+     * something is wrong with the rules."* *"The project defines what "reasonable" is, to keep determinism"*: for an edit, this many
+     * steps of the rules' evaluation ([org.example.project.scheduler.ruleline.RulesWork]), the same on every device.
+     * Measured on 2026-12-27: 200 to 1,900 steps a millisecond on the desktop, so a fifth of a second for most rules and one at
+     * the worst; no edit of the random accounts under rules asked for 11,000.
      */
-    val EDIT_RULES_BUDGET: kotlin.time.Duration = kotlin.time.Duration.parse("500ms")
+    const val EDIT_RULES_WORK: Long = 200_000L
 
     /** How far ahead of the chip an edit's result is computed for R96: the day the rules' refusal looks at too. */
     const val EDIT_RULES_HORIZON_MILLIS: Long = 24L * 60 * 60 * 1000
 
     /**
-     * R96: **whether the user's rules compute their result on [state]'s line within [within]** — the line as the break
+     * R96: **whether the user's rules compute their result on [state]'s line within [limit]** — the line as the break
      * machine reads it (the user's blocks and periods, the nights), over [EDIT_RULES_HORIZON_MILLIS] ahead of
      * [nowMillis]. True for an account with no rules of its own (the default rules are hand-written and bounded).
      */
@@ -7301,7 +7303,7 @@ object SchedulerDomain {
         state: SchedulerState,
         nowMillis: Long,
         timeZone: TimeZone = TimeZone.currentSystemDefault(),
-        within: kotlin.time.Duration = EDIT_RULES_BUDGET,
+        limit: Long = EDIT_RULES_WORK,
     ): Boolean {
         if (state.userRules.isBlank()) return true
         val untilMillis = nowMillis + EDIT_RULES_HORIZON_MILLIS
@@ -7309,7 +7311,7 @@ object SchedulerDomain {
         val periods =
             restrictivePeriodsOf(withoutLaidAgain(panels, nowMillis), state.periodKindConfig) + projectedSleepPeriods(state, nowMillis, untilMillis, timeZone)
         val items = userRulesItems(state, panels, periods, nowMillis, untilMillis)
-        return UserRules.computesWithin(state, items, nowMillis, untilMillis, DynamicPeriods.MODE_AT_SCREEN, within)
+        return UserRules.computesWithin(state, items, nowMillis, untilMillis, DynamicPeriods.MODE_AT_SCREEN, limit)
     }
 
     /**

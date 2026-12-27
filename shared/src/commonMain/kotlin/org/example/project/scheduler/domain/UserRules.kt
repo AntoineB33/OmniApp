@@ -29,6 +29,7 @@ import org.example.project.scheduler.ruleline.TimedRule
 import org.example.project.scheduler.ruleline.TimedResult
 import org.example.project.scheduler.ruleline.TimedRules
 import org.example.project.scheduler.ruleline.TimedTooSlow
+import org.example.project.scheduler.ruleline.RulesWork
 import org.example.project.scheduler.ruleline.askedKinds
 import org.example.project.scheduler.ruleline.atOnePosition
 import org.example.project.scheduler.ruleline.endsRead
@@ -517,8 +518,11 @@ object UserRules {
         val withoutBreaks: List<Item>? = null, val kinds: List<String> = emptyList(),
     )
 
+    /** An answer kept, and the work it cost ([RulesWork]). */
+    private class Kept<K, A>(val key: K, val answer: A, val cost: Long)
+
     /** The last few answers: the fill and the break machine ask for the same line in turn. */
-    private var recent: List<Pair<Key, Outputs>> = emptyList()
+    private var recent: List<Kept<Key, Outputs>> = emptyList()
 
     private fun seconds(millis: Long, nowMillis: Long): Pos = Pos(Rational.of(millis - nowMillis, 1000L))
 
@@ -547,13 +551,14 @@ object UserRules {
         if (text.isBlank() || untilMillis <= nowMillis) return Outputs()
         val modes = modesRead(text, mode, on)
         val key = Key(text, items, nowMillis, untilMillis, modes, pulledBack, unplanned, withoutBreaks, kinds)
-        recent.firstOrNull { it.first == key }?.let { return it.second }
+        recent.firstOrNull { it.key == key }?.let { return it.answer }
+        val work = RulesWork()
         val out =
             try {
                 val formal = formalOf(text)
                 // The totals of time are the plan's constraints, kept by the search itself ([TimeTotals.quantitiesOf]).
                 if (formal.isBlank()) Outputs()
-                else evaluate(state, formal, items, nowMillis, untilMillis, modes, pulledBack = pulledBack, unplanned = unplanned, withoutBreaks = withoutBreaks, kinds = kinds)
+                else evaluate(state, formal, items, nowMillis, untilMillis, modes, work, pulledBack = pulledBack, unplanned = unplanned, withoutBreaks = withoutBreaks, kinds = kinds)
             } catch (e: IllegalArgumentException) {
                 org.example.project.scheduler.platform.Diagnostics.log("user rules: not evaluated on this line: ${e.message}")
                 Outputs()
@@ -561,27 +566,28 @@ object UserRules {
                 org.example.project.scheduler.platform.Diagnostics.log("user rules: not evaluated on this line: ${e.message}")
                 Outputs()
             }
-        recent = (listOf(key to out) + recent).take(4)
+        recent = (listOf(Kept(key, out, work.spent)) + recent).take(4)
         return out
     }
 
     /**
      * R96 (*"If a result cannot be computed in reasonable time, the edit is refused and a pop-up tells the user that
-     * something is wrong with the rules"*): false when [state]'s rules, read on [items], take longer than [within] to
-     * give what they require on [nowMillis, untilMillis]. True when they answer in time, and when they fail otherwise
-     * (that failure is [outputs]' to log, not a cost). An answer found in time is kept for the fill that follows.
+     * something is wrong with the rules"*): false when [state]'s rules, read on [items], take more than [limit] ([RulesWork]) to
+     * give what they require on [nowMillis, untilMillis]. True when they answer within it, and when they fail otherwise
+     * (that failure is [outputs]' to log, not a cost). An answer found is kept for the fill that follows.
      */
-    fun computesWithin(state: SchedulerState, items: List<Item>, nowMillis: Long, untilMillis: Long, mode: Int, within: kotlin.time.Duration): Boolean {
+    fun computesWithin(state: SchedulerState, items: List<Item>, nowMillis: Long, untilMillis: Long, mode: Int, limit: Long): Boolean {
         val text = state.userRules
         if (text.isBlank() || untilMillis <= nowMillis) return true
         val modes = modesRead(text, mode, LineModes.onAt(state.modeSwitches, nowMillis))
         val key = Key(text, items, nowMillis, untilMillis, modes)
-        if (recent.any { it.first == key }) return true
+        recent.firstOrNull { it.key == key }?.let { return it.cost <= limit }
         val formal = formalOf(text)
         if (formal.isBlank()) return true
         return try {
-            val out = evaluate(state, formal, items, nowMillis, untilMillis, modes, within)
-            recent = (listOf(key to out) + recent).take(4)
+            val work = RulesWork(limit)
+            val out = evaluate(state, formal, items, nowMillis, untilMillis, modes, work)
+            recent = (listOf(Kept(key, out, work.spent)) + recent).take(4)
             true
         } catch (e: org.example.project.scheduler.ruleline.TimedTooSlow) {
             org.example.project.scheduler.platform.Diagnostics.log("user rules: ${e.message}: the edit is refused (R96)")
@@ -974,7 +980,7 @@ object UserRules {
      * nobody stands for it, who can ([OnlyTasks], [Outputs.blocks]). Not what the mode rules put there: they *"can add or
      * remove elements only at the position of the chip"*, which is not there any more.
      */
-    fun behind(state: SchedulerState, items: List<Item>, fromMillis: Long, untilMillis: Long, within: kotlin.time.Duration): Outputs {
+    fun behind(state: SchedulerState, items: List<Item>, fromMillis: Long, untilMillis: Long, work: RulesWork): Outputs {
         val formal = formalOf(state.userRules)
         if (formal.isBlank() || untilMillis <= fromMillis) return Outputs()
         val rules = elementRules(parse(formal))
@@ -983,7 +989,7 @@ object UserRules {
         val until = seconds(untilMillis, fromMillis)
         val line = Line(tasks, items, fromMillis, until, lived = true)
         val given = lineOf(line.given)
-        val asked = evaluateTimed(rules, given, line.claims, Pos.ZERO, until, null, within).asked.filter { it.value.sign > 0 }
+        val asked = evaluateTimed(rules, given, line.claims, Pos.ZERO, until, null, work).asked.filter { it.value.sign > 0 }
         val here = onePositionRules(rules).rules.mapTo(HashSet()) { it.label }
         fun where(asks: List<Asked>) = asks.fold(IntervalSet.EMPTY) { a, it -> a or (it.where - it.lost) }
         fun on(where: IntervalSet) = spansOf(where, fromMillis, untilMillis)
@@ -1059,7 +1065,7 @@ object UserRules {
     private data class ReadingKey(val text: String, val named: Any, val items: List<Item>, val fromMillis: Long, val untilMillis: Long)
 
     /** The last answers of [Edits]: one edit has the same blocks read several times. */
-    private var readings: List<Pair<ReadingKey, Reading>> = emptyList()
+    private var readings: List<Kept<ReadingKey, Reading>> = emptyList()
     private const val READINGS_KEPT: Int = 64
 
     /** How many answers [answered] keeps of one state: more are the rules of an editor being typed. */
@@ -1070,12 +1076,12 @@ object UserRules {
      * directly or through the rules, the newer one wins. An older edit gives way only where, and as long as, it contradicts
      * newer ones"*), for what the rules they wrote say of them together: at every position of the line, the rules about the
      * chip's mode aside. [others]: what else is on a stretch of the line, for what a left side reads (without what was lived
-     * of the task given); it says nothing against an edit. Throws [TimedTooSlow] past [within].
+     * of the task given); it says nothing against an edit. Throws [TimedTooSlow] past [limit].
      */
     class Edits(
         private val state: SchedulerState,
         private val reachMillis: Long,
-        private val within: kotlin.time.Duration,
+        limit: Long,
         private val others: (fromMillis: Long, untilMillis: Long, without: TaskId?) -> List<Item>,
     ) {
         private val names: Set<String>
@@ -1083,7 +1089,7 @@ object UserRules {
         private val rules: TimedRules
         private val byLabel: Map<String, TimedRule>
         private val placed: Set<String>
-        private val started = kotlin.time.TimeSource.Monotonic.markNow()
+        private val work = RulesWork(limit)
 
         /** What the rules read of the account besides the line. */
         private val named: Any = listOf(Named(state.tasks, state.lists, state.cells), state.periodKindStyles, state.periodCombinations, state.categories)
@@ -1150,15 +1156,17 @@ object UserRules {
 
         private fun read(items: List<Item>, fromMillis: Long, untilMillis: Long): Reading {
             val key = ReadingKey(state.userRules, named, items, fromMillis, untilMillis)
-            readings.firstOrNull { it.first == key }?.let { return it.second }
-            val left = within - started.elapsedNow()
-            if (left <= kotlin.time.Duration.ZERO) throw TimedTooSlow("the user's edits took longer than $within to read together")
+            readings.firstOrNull { it.key == key }?.let {
+                work.spend(it.cost)
+                return it.answer
+            }
+            val before = work.spent
             val until = seconds(untilMillis, fromMillis)
             val line = Line(tasks, items, fromMillis, until, lived = true)
             // (what the tree says of a block of the user's — which of two is there, or both sharing the width — is for the levels to
             // read, [TimelineLevels]: here, of what their rules bring)
             val theirs = line.claims.filter { (it.value ?: Rational.ZERO).sign > 0 }.groupBy { it.kind }.mapValues { (_, on) -> on.fold(IntervalSet.EMPTY) { a, it -> a or it.region } }
-            val asked = evaluateTimed(rules, lineOf(line.given), line.claims, Pos.ZERO, until, null, left).asked
+            val asked = evaluateTimed(rules, lineOf(line.given), line.claims, Pos.ZERO, until, null, work).asked
             val out =
                 Reading(
                     asked.mapNotNull { ask ->
@@ -1168,7 +1176,7 @@ object UserRules {
                         if (where.isEmpty && lost.isEmpty) null else Asked(ask.label, ask.kind, ask.value, where, lost, ask.by, ask.place)
                     },
                 )
-            readings = (listOf(key to out) + readings).take(READINGS_KEPT)
+            readings = (listOf(Kept(key, out, work.spent - before)) + readings).take(READINGS_KEPT)
             return out
         }
 
@@ -1225,10 +1233,10 @@ object UserRules {
      */
     fun refusedByTheMode(
         state: SchedulerState, blocks: List<org.example.project.scheduler.model.TaskPanel>, items: (List<org.example.project.scheduler.model.TaskPanel>) -> List<Item>,
-        nowMillis: Long, untilMillis: Long, mode: Int, on: List<LineMode>, within: kotlin.time.Duration,
+        nowMillis: Long, untilMillis: Long, mode: Int, on: List<LineMode>, limit: Long,
     ): List<org.example.project.scheduler.model.TaskPanel> {
         if (blocks.isEmpty()) return emptyList()
-        val started = kotlin.time.TimeSource.Monotonic.markNow()
+        val work = RulesWork(limit)
         try {
             val formal = formalOf(state.userRules)
             val modes = modesRead(state.userRules, mode, on)
@@ -1240,10 +1248,8 @@ object UserRules {
                 val tasks = NamedTasks(state, written, namesIn(formal))
                 val rules = withPeriodRules(withTreeRules(written, tasks), tasks)
                 return { its ->
-                    val left = within - started.elapsedNow()
-                    if (left <= kotlin.time.Duration.ZERO) throw TimedTooSlow("what the mode asks at the chip took longer than $within to read")
                     val line = Line(tasks, its, nowMillis, until, lived = true)
-                    val reading = Reading(evaluateTimed(rules, lineOf(line.given + TimedItem(IN_MODE, Pos.ZERO, until, PERCENT_100)), line.claims, Pos.ZERO, until, null, left).asked)
+                    val reading = Reading(evaluateTimed(rules, lineOf(line.given + TimedItem(IN_MODE, Pos.ZERO, until, PERCENT_100)), line.claims, Pos.ZERO, until, null, work).asked)
                     fun at(on: Map<out Any, IntervalSet>): Set<Any> = on.filterValues { lengthMillis(it and here) > 0L }.keys
                     at(reading.lost) + at(reading.torn)
                 }
@@ -1288,7 +1294,7 @@ object UserRules {
 
     private fun evaluate(
         state: SchedulerState, formal: String, items: List<Item>, nowMillis: Long, untilMillis: Long, modes: List<String>,
-        within: kotlin.time.Duration? = null, pulledBack: List<PulledBack> = emptyList(), unplanned: List<Item>? = null,
+        work: RulesWork, pulledBack: List<PulledBack> = emptyList(), unplanned: List<Item>? = null,
         withoutBreaks: List<Item>? = null, kinds: List<String> = emptyList(),
     ): Outputs {
         val rules = rulesIn(state, formal, modes)
@@ -1311,7 +1317,7 @@ object UserRules {
 
         val wholeLine = Line(tasks, items, nowMillis, until, deciding = kinds)
         // **Read on the whole line** (R43), the runs the plan made included.
-        val whole = evaluateTimed(rules, lineOf(wholeLine.given + wholeLine.runItems + lasting), wholeLine.claims, Pos.ZERO, until, null, within, Planned(names, wholeLine.runs.isNotEmpty()))
+        val whole = evaluateTimed(rules, lineOf(wholeLine.given + wholeLine.runItems + lasting), wholeLine.claims, Pos.ZERO, until, null, work, Planned(names, wholeLine.runs.isNotEmpty()))
         // **The rules read at one position**: what a run of the plan asks there of itself is no demand on the plan — where the
         // run is not, nothing asks — but says who may run there at all. So what they demand is read on the line without its
         // runs, with what the other rules put there because of them.
@@ -1322,7 +1328,7 @@ object UserRules {
         val byRuns = HashMap<String, IntervalSet>()
         val breaks = BreaksRead(tasks, if (withoutBreaks == null) emptyList() else items - withoutBreaks.toSet(), nowMillis, kinds, until)
 
-        fun readHere(line: Line, lineHere: TimedLine) = evaluateTimed(here, lineHere, line.claims, Pos.ZERO, until, null, within, Planned(names, made = false))
+        fun readHere(line: Line, lineHere: TimedLine) = evaluateTimed(here, lineHere, line.claims, Pos.ZERO, until, null, work, Planned(names, made = false))
 
         /** Where a period of each of [kinds] cannot be ([Outputs.keptOut]) on [line], [asks] being what is asked at a distance of it, and [at] what is of [lineHere]. */
         fun keptOut(line: Line, asks: Asks, lineHere: TimedLine, at: TimedResult?): Map<String, List<TaskTimeRange>> {
@@ -1339,7 +1345,7 @@ object UserRules {
                 var no = if (whyNever(state, formal, modes, kind) != null) ahead else IntervalSet.EMPTY
                 if (its.isNotEmpty() && here.rules.isNotEmpty()) {
                     val turned = tasks.turnedAwayBy(kind)
-                    no = no or (ahead - may.getOrPut(its to turned) { standing(here, firmLine, line.claims, turned, listOf(its), ahead, within = within).single().where })
+                    no = no or (ahead - may.getOrPut(its to turned) { standing(here, firmLine, line.claims, turned, listOf(its), ahead, work = work).single().where })
                 }
                 for (ask in firmAt?.asked.orEmpty()) if (ask.label in hereLabels && tasks.against(kind, ask)) no = no or (ask.where - ask.lost)
                 for (f in asks.firm) if (tasks.against(kind, f.ask) && asks.around(f) == null) no = no or (f.ask.where - f.lost - breaks.before(f.cause, f.ask))
@@ -1419,7 +1425,7 @@ object UserRules {
                 // breaking a rule"*: where a run of each task may be, against where one of a task the rules do not name may.
                 val leaves = SchedulerDomain.schedulableLeaves(state).associateWith { tasks.namesWith(it) }.filterValues { ways -> ways.none { it.isEmpty() } }
                 val sets = listOf(emptySet<String>()) + leaves.values.flatten().distinct()
-                val stands = sets.zip(standing(here, lineHere, line.claims, names, sets, ahead, within = within)).toMap()
+                val stands = sets.zip(standing(here, lineHere, line.claims, names, sets, ahead, work = work)).toMap()
                 val free = stands.getValue(emptySet()).where
                 val out = LinkedHashMap<IntervalSet, MutableSet<TaskId>>()
                 for ((task, ways) in leaves) {

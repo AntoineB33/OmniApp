@@ -106,7 +106,7 @@ class LastLayerGoldenTest {
         val out = LinkedHashMap<String, Any>()
         fun put(name: String, fn: () -> Any) {
             out[name] = try {
-                SolverLimits.limited(3.0) { fn() }
+                SolverLimits.limited(12_000L) { fn() }
             } catch (e: Refused) {
                 "error Refused: ${e.message}"
             } catch (e: NoBestScript) {

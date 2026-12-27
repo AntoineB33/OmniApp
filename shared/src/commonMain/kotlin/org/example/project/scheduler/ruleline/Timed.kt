@@ -25,10 +25,28 @@ package org.example.project.scheduler.ruleline
 class TimedError(message: String) : IllegalArgumentException(message)
 
 /**
- * R96 (*"If a result cannot be computed in reasonable time, the edit is refused"*): the evaluation ran past the time it
- * was given ([evaluateTimed]'s `within`). Not a [TimedError]: the rules are not wrong on their face, only too slow here.
+ * R96 (*"If a result cannot be computed in reasonable time, the edit is refused"*): the evaluation needs more work than
+ * it was given ([RulesWork]). Not a [TimedError]: the rules are not wrong on their face, only too slow here.
  */
 class TimedTooSlow(message: String) : IllegalStateException(message)
+
+/**
+ * **What "reasonable time" is** (`docs/scheduler/scheduler requirements.md`: *"The project defines what "reasonable" is, to keep
+ * determinism"*): a count of what the evaluation does — a step of a search, an interval of the line read —, never a clock. The
+ * same rules on the same line cost the same on every device, however slow or busy: all of them refuse the same edits. Shared
+ * by the evaluations that answer one question. An answer kept from before is charged what it cost ([spend]), or whether an
+ * edit is refused would depend on what was asked earlier.
+ */
+class RulesWork(val limit: Long = Long.MAX_VALUE) {
+    var spent: Long = 0L
+        private set
+
+    /** Counts [steps] more; throws [TimedTooSlow] past [limit]. */
+    fun spend(steps: Long) {
+        spent += steps
+        if (spent > limit) throw TimedTooSlow("the rules take more than $limit steps to compute")
+    }
+}
 
 private val UNITS = mapOf("s" to 1L, "min" to 60L, "h" to 3600L, "d" to 86400L)
 private const val NUM = """\d+(?:/\d+|\.\d+)?"""
@@ -1874,16 +1892,8 @@ private fun content(vals: TimedLine): List<Triple<String, Rational, String>> =
 
 private class TimedEvaluator(
     val rules: TimedRules, val baseLine: TimedLine, val claims: List<Claim>, val now: Pos, val horizon: Pos, val mode: String? = null,
-    val within: kotlin.time.Duration? = null, val planned: Planned? = null,
+    val work: RulesWork = RulesWork(), val planned: Planned? = null,
 ) {
-    private val started = kotlin.time.TimeSource.Monotonic.markNow()
-
-    /** Throws [TimedTooSlow] once the evaluation has run longer than [within]. */
-    private fun checkTime() {
-        val limit = within ?: return
-        if (started.elapsedNow() > limit) throw TimedTooSlow("the rules took longer than $limit to compute")
-    }
-
     /** The rules closed over the line: the closure rules, and the mode rules of the mode at the chip. */
     val closureRules: List<TimedRule> = rules.closure + rules.modeRules.filter { it.mode == mode }
 
@@ -1909,6 +1919,7 @@ private class TimedEvaluator(
 
     fun regionOf(f: Formula, vals: TimedLine): IntervalSet {
         for ((g, v, s) in memo) if (v === vals && g == f) return s
+        work.spend(1L + vals.values.sumOf { by -> by.values.sumOf { it.intervals.size } })
         val out = if (readsBeyond(f)) beyond(f, vals) else f.region(timedRegions(vals), Region.UNIVERSE, Region.EMPTY).on(Pos.NEG_INF, Pos.INF)
         if (memo.size > 64) memo.clear()
         memo.add(Triple(f, vals, out))
@@ -2399,7 +2410,7 @@ private class TimedEvaluator(
     private fun canStand(op: List<Out>, vals: TimedLine): Boolean {
         if (op.any { it.impossible || (it.where and forbidden(it.kind, it.value)).isNotEmpty() }) return false
         if (choosing || inSweep) return true
-        checkTime()
+        work.spend(1)
         inSweep = true
         try {
             var after = cleared(vals, op.fold(NONE_SET) { a, o -> a or o.where })
@@ -2519,7 +2530,7 @@ private class TimedEvaluator(
             return cur
         }
         fun can(i: Int, s: IntervalSet): Boolean {
-            checkTime()
+            work.spend(1)
             val add = outs(i, s)
             if (add.any { (it.where and forbidden(it.kind, it.value)).isNotEmpty() }) return false
             val saved = inSweep
@@ -2586,7 +2597,7 @@ private class TimedEvaluator(
             var epsSteps = 0
             repeat(STEPS) {
                 if (todo.isEmpty) return@repeat
-                checkTime()
+                work.spend(1)
                 val x = if (dir == 1) todo.inf() else todo.sup()
                 if (x.isInfinite) {
                     assign(fallback(todo), todo)
@@ -2699,7 +2710,7 @@ private class TimedEvaluator(
         var close = 0
         repeat(STEPS) {
             if (t.isInfinite) return null
-            checkTime()
+            work.spend(1)
             val inner = env + (first.v to t)
             if (first.cond != null) {
                 val nxt = real((condSet(first.cond, first.v, env, vals) and IntervalSet.of(Interval.of(t, Pos.INF, true, false))).inf(), t)
@@ -2803,7 +2814,7 @@ private class TimedEvaluator(
      */
     fun run(): TimedResult {
         repeat(64) {
-            checkTime()
+            work.spend(1)
             placed = ArrayList()
             contradictions = ArrayList()
             decisions = ArrayList()
@@ -2899,7 +2910,7 @@ private class TimedEvaluator(
     private fun sweep(done: HashSet<Instance>, turned: HashMap<Int, Pos>, instances: LinkedHashMap<Instance, Pair<TimedRule, Interval>>) {
         var ended = false
         for (step in 0 until STEPS) {
-            checkTime()
+            work.spend(1)
             val vals = line()
             var best: Triple<Triple<Pos, Int, Pos>, Pair<Int, Interval>, Pair<Instance, Pos>>? = null
             for ((n, rule) in rules.scheduling.withIndex()) {
@@ -3025,7 +3036,7 @@ private class TimedEvaluator(
         val todo = ArrayDeque(on.intervals)
         var steps = 0
         while (todo.isNotEmpty()) {
-            checkTime()
+            work.spend(1)
             if (++steps > STEPS) throw TimedError("no choice in $STEPS steps for ${set.joinToString(" and ") { showKind(it) }}")
             val piece = IntervalSet.of(todo.removeFirst())
             val (vals, refused) = with(piece)
@@ -3053,11 +3064,11 @@ fun evaluateTimed(
     rules: TimedRules, line: TimedLine, claims: List<Claim> = emptyList(), now: Pos = Pos.ZERO, horizon: Pos? = null,
     /** The mode at the chip, given from outside (R12): its mode rules act there. */
     mode: String? = null,
-    /** R96: the time the evaluation may take; past it, [TimedTooSlow]. Null: no limit. */
-    within: kotlin.time.Duration? = null,
+    /** What the evaluation may cost, and what it did; past it, [TimedTooSlow]. */
+    work: RulesWork = RulesWork(),
     /** The plan the rules are read for; null: the line alone, every "or" the tie-breaker's. */
     planned: Planned? = null,
-): TimedResult = TimedEvaluator(rules, line, claims, now, horizon ?: Pos.INF, mode, within, planned).run()
+): TimedResult = TimedEvaluator(rules, line, claims, now, horizon ?: Pos.INF, mode, work, planned).run()
 
 /** Where elements can be together ([where]), and what the rules put on the line with them there ([brings], by kind). */
 class Standing(val where: IntervalSet, val brings: Map<String, IntervalSet>)
@@ -3112,13 +3123,13 @@ fun endsRead(rule: TimedRule): Set<String> =
  */
 fun standing(
     rules: TimedRules, line: TimedLine, claims: List<Claim>, among: Set<String>, sets: List<Set<String>>, on: IntervalSet,
-    now: Pos = Pos.ZERO, within: kotlin.time.Duration? = null,
+    now: Pos = Pos.ZERO, work: RulesWork = RulesWork(),
 ): List<Standing> {
     val here = onePositionRules(rules)
     if (here.rules.isEmpty()) return sets.map { Standing(on, emptyMap()) }
     return sets.map { set ->
         val absent = (among - set).map { Claim(it, on, null) }
-        TimedEvaluator(here, line, claims + absent, now, Pos.INF, null, within).let { it.standingOf(set, on, before = it.breaks(line)) }
+        TimedEvaluator(here, line, claims + absent, now, Pos.INF, null, work).let { it.standingOf(set, on, before = it.breaks(line)) }
     }
 }
 

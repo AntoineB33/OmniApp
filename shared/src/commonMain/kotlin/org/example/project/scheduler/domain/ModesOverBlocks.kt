@@ -91,7 +91,7 @@ object ModesOverBlocks {
         val on = LineModes.onAt(state.modeSwitches, atMillis)
         val refused =
             try {
-                UserRules.refusedByTheMode(state, rest, ::items, atMillis, until, mode, on, SchedulerDomain.EDIT_RULES_BUDGET)
+                UserRules.refusedByTheMode(state, rest, ::items, atMillis, until, mode, on, SchedulerDomain.EDIT_RULES_WORK)
             } catch (e: TimedTooSlow) {
                 org.example.project.scheduler.platform.Diagnostics.log("user rules: ${e.message}: the blocks at the chip stay")
                 emptyList()

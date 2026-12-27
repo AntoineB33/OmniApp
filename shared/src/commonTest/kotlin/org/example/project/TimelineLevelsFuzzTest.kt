@@ -222,9 +222,9 @@ class TimelineLevelsFuzzTest {
         val clockBefore = SchedulerReducer.clock
         SchedulerReducer.clock = object : AppClock { override fun nowMillis() = now }
         SchedulerReducer.stampsWindow = true
-        val budgetBefore = SchedulerReducer.editRulesBudget
-        // (how long the rules may take is another matter, and the machine's)
-        SchedulerReducer.editRulesBudget = 1.minutes
+        val budgetBefore = SchedulerReducer.editRulesWork
+        // (how much work the rules may take is another matter)
+        SchedulerReducer.editRulesWork = Long.MAX_VALUE
         try {
             val rules = if (ruled) RulesAtRandom(random) else null
             var state = rules?.account ?: account()
@@ -343,7 +343,7 @@ class TimelineLevelsFuzzTest {
                 check(state, stack(), t0, closures, rules?.of(state).orEmpty(), ::told)
             }
         } finally {
-            SchedulerReducer.editRulesBudget = budgetBefore
+            SchedulerReducer.editRulesWork = budgetBefore
             SchedulerReducer.stampsWindow = false
             SchedulerReducer.clock = clockBefore
         }

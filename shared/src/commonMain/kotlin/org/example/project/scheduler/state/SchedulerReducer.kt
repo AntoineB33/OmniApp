@@ -399,7 +399,7 @@ object SchedulerReducer {
      * `docs/scheduler/scheduler requirements.md` R96: *"If a result cannot be computed in reasonable time, the edit is
      * refused and a pop-up tells the user that something is wrong with the rules."* An edit of the line — a change of
      * what the user placed on it ([SchedulerDomain.isUsersEdit]) — while the account has rules of its own, whose result
-     * those rules do not compute within [SchedulerDomain.EDIT_RULES_BUDGET]: [state] as it was, with the notice. Null
+     * those rules do not compute within [SchedulerDomain.EDIT_RULES_WORK]: [state] as it was, with the notice. Null
      * otherwise. Free on an account with no rules of its own, and on every reduction that leaves the panels alone.
      */
     private fun refusedWhenTooSlow(state: SchedulerState, next: SchedulerState): SchedulerState? {
@@ -407,15 +407,15 @@ object SchedulerReducer {
         if (next.userRules != state.userRules) return null
         fun usersEdits(s: SchedulerState) = s.panels.filter(SchedulerDomain::isUsersEdit)
         if (usersEdits(next) == usersEdits(state)) return null
-        if (SchedulerDomain.userRulesComputeInTime(next, clock.nowMillis(), within = editRulesBudget)) return null
+        if (SchedulerDomain.userRulesComputeInTime(next, clock.nowMillis(), limit = editRulesWork)) return null
         return tooSlow(state, next)
     }
 
     private fun tooSlow(state: SchedulerState, next: SchedulerState): SchedulerState =
         org.example.project.scheduler.domain.EditRefusal.refused(state, next, "Refused: the rules take too long", EDIT_TOO_SLOW_MESSAGE)
 
-    /** R96: the time an edit's result may take ([SchedulerDomain.EDIT_RULES_BUDGET]); a seam for the tests. */
-    var editRulesBudget: kotlin.time.Duration = SchedulerDomain.EDIT_RULES_BUDGET
+    /** R96: the work an edit's result may take ([SchedulerDomain.EDIT_RULES_WORK]); a seam for the tests. */
+    var editRulesWork: Long = SchedulerDomain.EDIT_RULES_WORK
 
     /** R96's pop-up. */
     const val EDIT_TOO_SLOW_MESSAGE: String =
@@ -3178,7 +3178,7 @@ object SchedulerReducer {
 
     /** What the rules the user wrote say of [state]'s calendar ([RulesOnEdits]); null where they say nothing of the line. */
     private fun rulesOnEdits(state: SchedulerState): RulesOnEdits? =
-        RulesOnEdits.of(state, clock.nowMillis(), frozenScreenBreaks(), within = editRulesBudget)
+        RulesOnEdits.of(state, clock.nowMillis(), frozenScreenBreaks(), limit = editRulesWork)
 
     /**
      * **What an edit leads to behind the chip through the rules the user wrote** ([RulesOnEdits]): [working]'s work and
@@ -5214,7 +5214,7 @@ object SchedulerReducer {
         // (what was there because of them by the user's rules goes with them)
         val without = state.copy(tasks = state.tasks + after.mapValues { (id, record) -> state.tasks.getValue(id).copy(record = record) }, panels = panels, hiddenPanels = hidden)
         val laid = panels.filter { SchedulerDomain.isRuleLaid(it) && it.endEpochMillis <= nowMillis }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) }
-        val left = if (laid.isEmpty()) panels else RulesOnEdits.laidWithout(state, without, laid, nowMillis, frozenScreenBreaks(), editRulesBudget)
+        val left = if (laid.isEmpty()) panels else RulesOnEdits.laidWithout(state, without, laid, nowMillis, frozenScreenBreaks(), editRulesWork)
         val delta =
             PanelDelta(
                 state.panels, left, "Remove every past task", RecordChanges.of(before, after),

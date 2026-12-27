@@ -325,21 +325,21 @@ class UserRulesTest {
 
     /**
      * R96: *"If a result cannot be computed in reasonable time, the edit is refused and a pop-up tells the user that
-     * something is wrong with the rules."* The time an edit's result may take is forced to nothing: the edit is refused
+     * something is wrong with the rules."* The work an edit's result may take is forced to nothing: the edit is refused
      * (the line as it was, the notice raised); with the real budget the same edit is taken; an account with no rules of
      * its own never pays the check.
      */
     @Test
     fun an_edit_whose_result_the_rules_cannot_compute_in_time_is_refused_with_a_notice() {
         val clock = SchedulerReducer.clock
-        val budget = SchedulerReducer.editRulesBudget
+        val budget = SchedulerReducer.editRulesWork
         SchedulerReducer.clock = object : org.example.project.time.AppClock { override fun nowMillis() = now }
         try {
             val ruled = SchedulerReducer.reduce(account(), SchedulerIntent.SetUserRules("- \"gym\" → \"no screen\" on [l + 1h, l + 2h]"))
             assertNull(ruled.categoryRuleError)
             val edit = SchedulerIntent.AddRestrictivePeriod("gym", now + 5 * h, now + 6 * h)
 
-            SchedulerReducer.editRulesBudget = kotlin.time.Duration.ZERO
+            SchedulerReducer.editRulesWork = 0L
             val refused = SchedulerReducer.reduce(ruled, edit)
             assertEquals(SchedulerReducer.EDIT_TOO_SLOW_MESSAGE, refused.categoryRuleError)
             assertEquals(ruled.panels, refused.panels, "a refused edit changed the line")
@@ -351,13 +351,32 @@ class UserRulesTest {
             assertNull(plain.categoryRuleError)
             assertTrue(plain.panels.size > account().panels.size)
 
-            SchedulerReducer.editRulesBudget = budget
+            SchedulerReducer.editRulesWork = budget
             val taken = SchedulerReducer.reduce(ruled, edit)
             assertNull(taken.categoryRuleError)
             assertTrue(taken.panels.size > ruled.panels.size, "the edit was not taken with the real budget")
         } finally {
             SchedulerReducer.clock = clock
-            SchedulerReducer.editRulesBudget = budget
+            SchedulerReducer.editRulesWork = budget
         }
+    }
+
+    /**
+     * *"The project defines what "reasonable" is, to keep determinism."* What the rules cost is a count: the same whenever it is
+     * asked, and an answer kept from before is refused under the limit that refuses it computed.
+     */
+    @Test
+    fun whether_the_rules_answer_in_reasonable_time_does_not_depend_on_what_was_asked_before() {
+        val ruled = SchedulerReducer.reduce(account(), SchedulerIntent.SetUserRules("- \"gym\" → \"no screen\" on [l + 1h, l + 2h]"))
+        assertNull(ruled.categoryRuleError)
+        fun within(limit: Long, at: Long = now) =
+            UserRules.computesWithin(ruled, listOf(UserRules.Item("gym", at + 5 * h, at + 6 * h, usersEdit = true)), at, at + 24 * h, DynamicPeriods.MODE_AT_SCREEN, limit)
+        fun forget() = (1..10).forEach { within(Long.MAX_VALUE, now + it * 1_000L) }
+        forget()
+        val cost = (0L..100_000L).first { within(it) } // (a refused answer is not kept)
+        assertTrue(cost > 1, "nothing was counted")
+        assertEquals(listOf(false, true), listOf(within(cost - 1), within(cost)), "the answer kept")
+        forget()
+        assertEquals(listOf(false, true), listOf(within(cost - 1), within(cost)), "computed again")
     }
 }

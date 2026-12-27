@@ -4,6 +4,7 @@ import kotlinx.datetime.TimeZone
 import org.example.project.scheduler.model.TaskId
 import org.example.project.scheduler.model.TaskPanel
 import org.example.project.scheduler.model.TaskTimeRange
+import org.example.project.scheduler.ruleline.RulesWork
 import org.example.project.scheduler.ruleline.TimedTooSlow
 import org.example.project.scheduler.state.SchedulerState
 
@@ -21,18 +22,18 @@ import org.example.project.scheduler.state.SchedulerState
  * The rules about the chip's mode have no part in it: they act where the chip is.
  *
  * Read on [state] as it stands: its blocks, its work, its nights; [frozen], the breaks taken. Throws [TimedTooSlow] where
- * the rules take longer than [within] (R96: the edit is refused).
+ * the rules take more than [limit] ([RulesWork]; R96: the edit is refused).
  */
 class RulesOnEdits private constructor(
     private val state: SchedulerState,
     private val nowMillis: Long,
     private val timeZone: TimeZone,
     private val frozen: FrozenScreenBreaks?,
-    private val within: kotlin.time.Duration,
+    private val limit: Long,
 ) : TimelineLevels.Rules {
     override val reachMillis: Long = UserRules.reachMillis(state)
 
-    private val edits = UserRules.Edits(state, reachMillis, within, ::others)
+    private val edits = UserRules.Edits(state, reachMillis, limit, ::others)
 
     override fun start() = edits.start()
 
@@ -155,16 +156,14 @@ class RulesOnEdits private constructor(
     fun laidBehind(spans: List<TaskTimeRange>): List<TaskPanel> =
         read(emptyList()) {
             val out = ArrayList<TaskPanel>()
-            val started = kotlin.time.TimeSource.Monotonic.markNow()
+            val work = RulesWork(limit)
             for (span in SchedulerDomain.mergeOccupied(spans.map { TaskTimeRange(it.startEpochMillis - reachMillis, minOf(it.endEpochMillis + reachMillis, nowMillis)) }.filter { it.endEpochMillis > it.startEpochMillis })) {
                 val from = span.startEpochMillis
                 val until = span.endEpochMillis
                 val panels = standing(from, until)
                 val periods = SchedulerDomain.periodsStanding(state, panels, from, until, nowMillis, timeZone, frozen)
                 val items = SchedulerDomain.userRulesItems(state, panels, periods, from, until, frozen, livedUntilMillis = until)
-                val left = within - started.elapsedNow()
-                if (left <= kotlin.time.Duration.ZERO) throw TimedTooSlow("the user's rules took longer than $within to read behind the chip")
-                val asked = UserRules.behind(state, items, from, until, left)
+                val asked = UserRules.behind(state, items, from, until, work)
                 for (p in asked.firm) out += SchedulerDomain.ruleLaidPanel(p, SchedulerDomain.RULE_PERIOD_ID_PREFIX)
                 for (p in asked.brought) out += SchedulerDomain.ruleLaidPanel(p, SchedulerDomain.RULE_COMPANY_ID_PREFIX)
                 fun lay(who: Collection<TaskId>, start: Long, end: Long, presence: Double?) {
@@ -267,21 +266,21 @@ class RulesOnEdits private constructor(
          * the chip, because of it.
          */
         fun laidWithout(
-            before: SchedulerState, after: SchedulerState, laid: List<TaskTimeRange>, nowMillis: Long, frozen: FrozenScreenBreaks?, within: kotlin.time.Duration,
+            before: SchedulerState, after: SchedulerState, laid: List<TaskTimeRange>, nowMillis: Long, frozen: FrozenScreenBreaks?, limit: Long,
         ): List<TaskPanel> {
-            val was = of(before, nowMillis, frozen, within = within) ?: return after.panels
-            val now = of(after, nowMillis, frozen, within = within) ?: return after.panels
+            val was = of(before, nowMillis, frozen, limit = limit) ?: return after.panels
+            val now = of(after, nowMillis, frozen, limit = limit) ?: return after.panels
             return SchedulerDomain.withRuleLaidBehind(after.panels, was.laidBehind(laid), now.laidBehind(laid))
         }
 
         /** The reading of [state]; null where its rules say nothing of the line. */
         fun of(
             state: SchedulerState, nowMillis: Long, frozen: FrozenScreenBreaks?, timeZone: TimeZone = TimeZone.currentSystemDefault(),
-            within: kotlin.time.Duration = SchedulerDomain.EDIT_RULES_BUDGET,
+            limit: Long = SchedulerDomain.EDIT_RULES_WORK,
         ): RulesOnEdits? =
             if (!UserRules.readTheLine(state)) null
             else try {
-                RulesOnEdits(state, nowMillis, timeZone, frozen, within)
+                RulesOnEdits(state, nowMillis, timeZone, frozen, limit)
             } catch (e: IllegalArgumentException) {
                 null
             }
