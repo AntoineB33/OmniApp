@@ -926,6 +926,11 @@ object SchedulerReducer {
                     if (it.automaticSchedule == intent.enabled) it else it.copy(automaticSchedule = intent.enabled)
                 }
             is SchedulerIntent.SetLineMode -> reduceSetLineMode(state, intent.mode, intent.on)
+            is SchedulerIntent.SetModeAction ->
+                settingsUnit(state, "What mode \"${intent.mode.title}\" switches") {
+                    val actions = LineModes.withAction(it.modeActions, intent.mode, intent.on, intent.does)
+                    if (actions == it.modeActions) it else it.copy(modeActions = actions)
+                }
             is SchedulerIntent.SetMinimumTimeWeight ->
                 minimumTimeWeightOf(intent.weight).let { weight ->
                     settingsUnit(state, "Minimum time weight", coalesceKey = "setting/minimum-time-weight") {
@@ -3328,14 +3333,22 @@ object SchedulerReducer {
      * switched on: a period stated as the chip leaves it, which wins over all the user had put there by then (*"Mode rules win over user
      * edits"*) and not over what they put there afterwards.
      * One unit, among the settings': undone, the mode is on again and the period is not there.
+     *
+     * The other modes its action switches ([LineModes.actionOf]) go with it, in that unit. A combination that cannot be is refused, and said.
      */
     private fun reduceSetLineMode(state: SchedulerState, mode: LineMode, on: Boolean): SchedulerState {
         if (LineModes.isOn(state.modeSwitches, mode) == on) return state
         val now = clock.nowMillis()
         val since = LineModes.onSince(state.modeSwitches, LineMode.Inactivity)
+        val then = LineModes.switchedWithItsAction(state.modeSwitches, state.modeActions, mode, on, now)
+        val already = LineModes.impossible(LineModes.onNow(state.modeSwitches)).toSet()
+        if (LineModes.impossible(LineModes.onNow(then)).any { it !in already }) {
+            val why = LineModes.whyImpossible(LineModes.onNow(then))!! + ". Change what mode \"${mode.title}\" switches with it"
+            return org.example.project.scheduler.domain.EditRefusal.refused(state, state.copy(modeSwitches = then), "Refused: these modes cannot be together", why)
+        }
         val label = "Mode \"${mode.title}\" " + if (on) "on" else "off"
-        fun switched(s: SchedulerState) = s.copy(modeSwitches = LineModes.switched(s.modeSwitches, mode, on, now))
-        if (mode != LineMode.Inactivity || on || since == null || now - since < SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS) return settingsUnit(state, label) { switched(it) }
+        fun switched(s: SchedulerState) = s.copy(modeSwitches = then)
+        if (LineModes.isOn(then, LineMode.Inactivity) || since == null || now - since < SchedulerDomain.MIN_MANUAL_ENTRY_MILLIS) return settingsUnit(state, label) { switched(it) }
         val (id, allocated) = state.allocatePanelId()
         val left =
             TaskPanel(

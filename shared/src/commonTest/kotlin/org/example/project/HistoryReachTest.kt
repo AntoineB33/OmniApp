@@ -229,7 +229,8 @@ class HistoryReachTest {
                 SchedulerIntent.TogglePriorityWeightPin(list, cell, 0),
                 SchedulerIntent.KeepTaskRelation(id, id),
                 SchedulerIntent.SetSleepMode(now + 60 * min, byUser = true),
-            ) + org.example.project.scheduler.domain.LineMode.entries.map { SchedulerIntent.SetLineMode(it, !it.onByDefault) }
+            ) + org.example.project.scheduler.domain.LineMode.entries.map { SchedulerIntent.SetLineMode(it, !it.onByDefault) } +
+                SchedulerIntent.SetModeAction(org.example.project.scheduler.domain.LineMode.Inactivity, true, mapOf(org.example.project.scheduler.domain.LineMode.ReadingABook to true))
         for (intent in intents) {
             val done = r(s, intent)
             assertEquals(main(s).size + 1, main(done).size, "one unit: $intent")

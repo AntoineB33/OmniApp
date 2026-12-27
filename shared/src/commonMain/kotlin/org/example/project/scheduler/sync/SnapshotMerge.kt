@@ -254,6 +254,8 @@ object SnapshotMerge {
                 sleepingSinceMillis =
                     pickNullable(base.sleepingSinceMillis, local.sleepingSinceMillis, remote.sleepingSinceMillis, f("sleepingSinceMillis")),
                 modeSwitches = org.example.project.scheduler.domain.LineModes.merged(base.modeSwitches, local.modeSwitches, remote.modeSwitches),
+                // Per switch: what one does is a whole value.
+                modeActions = mergeKeyed(base.modeActions, local.modeActions, remote.modeActions, { k -> n("modeActions")(k) }) { bb, ll, rr, lw -> pick(bb, ll, rr, lw) },
                 // PRD §7 "Switch task": the refusal is one indivisible statement (which task, refused when),
                 // so it resolves as a whole value — never a task from one device paired with an instant from
                 // the other, which would refuse a task at a moment nobody asked about.

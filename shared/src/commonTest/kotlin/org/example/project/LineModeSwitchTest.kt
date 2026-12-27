@@ -114,9 +114,60 @@ class LineModeSwitchTest {
         val there = r(base, SchedulerIntent.Undo).switch(LineMode.IntensiveWhenScreenOn, false, t0 + 2 * hour)
         for ((a, b) in listOf(here to there, there to here)) {
             val merged = SnapshotMerge.mergeStates(base, a, b)
-            assertEquals(listOf(LineMode.IntensiveWhenScreenOn, LineMode.LessIntensive), on(merged, t0 + hour))
+            // ("less intensive screen tasks" switched the two it cannot be with off)
+            assertEquals(listOf(LineMode.LessIntensive), on(merged, t0 + hour))
             assertEquals(listOf(LineMode.LessIntensive), on(merged, t0 + 3 * hour))
         }
+    }
+
+    /** User 2026-12-27: *"There are actions by default that switch some and some off"*. No default ends on a combination that cannot be. */
+    @Test
+    fun by_default_a_mode_switches_off_those_it_cannot_be_with_and_gives_back_the_default_one() {
+        val less = SchedulerState.empty().switch(LineMode.ReadingABook, true, t0).switch(LineMode.LessIntensive, true, t0 + hour)
+        assertEquals(listOf(LineMode.LessIntensive), on(less, t0 + hour))
+        assertEquals(listOf(LineMode.IntensiveWhenScreenOn), on(less.switch(LineMode.LessIntensive, false, t0 + 2 * hour), t0 + 2 * hour))
+        // One Ctrl+Z takes all of it back.
+        assertEquals(setOf(LineMode.IntensiveWhenScreenOn, LineMode.ReadingABook), on(r(less, SchedulerIntent.Undo), t0 + hour).toSet())
+        var seen = listOf(SchedulerState.empty())
+        repeat(3) { step ->
+            seen = seen.flatMap { s -> LineMode.entries.map { s.switch(it, !LineModes.isOn(s.modeSwitches, it), t0 + step * hour) } }
+            for (s in seen) {
+                assertEquals(emptyList(), LineModes.impossible(LineModes.onNow(s.modeSwitches)))
+                assertEquals(null, s.editRefusal)
+            }
+        }
+    }
+
+    /** User 2026-12-27: *"but the user can customize it how they want with an error showing when there is an error"*. */
+    @Test
+    fun what_a_mode_switches_is_the_users_and_what_cannot_be_is_refused_and_said() {
+        val mine = r(SchedulerState.empty(), SchedulerIntent.SetModeAction(LineMode.ReadingABook, true, mapOf(LineMode.Inactivity to true, LineMode.IntensiveWhenScreenOn to false)))
+        assertEquals(listOf(LineMode.ReadingABook, LineMode.Inactivity), on(mine.switch(LineMode.ReadingABook, true, t0), t0))
+        // It is saved, and merged with what another device changed.
+        assertEquals(mine.modeActions, SchedulerStateCodec.decode(SchedulerStateCodec.encode(mine))!!.modeActions)
+        val theirs = r(SchedulerState.empty(), SchedulerIntent.SetModeAction(LineMode.LessIntensive, false, emptyMap()))
+        assertEquals(mine.modeActions + theirs.modeActions, SnapshotMerge.mergeStates(SchedulerState.empty(), mine, theirs).modeActions)
+        // Back to the default: nothing is kept of it.
+        assertEquals(emptyMap(), r(mine, SchedulerIntent.SetModeAction(LineMode.ReadingABook, true, null)).modeActions)
+
+        // It leaves the default mode on: the two cannot be, nothing is switched, and it says why.
+        val wrong = r(SchedulerState.empty(), SchedulerIntent.SetModeAction(LineMode.LessIntensive, true, emptyMap()))
+        val refused = wrong.switch(LineMode.LessIntensive, true, t0)
+        assertEquals(wrong.modeSwitches, refused.modeSwitches)
+        assertTrue("cannot both be on" in refused.editRefusal!!.why, refused.editRefusal!!.why)
+        assertEquals(null, LineModes.whyActionImpossible(wrong.modeActions, LineMode.LessIntensive, true))
+        // One that switches both on itself is wrong before it is used.
+        val never = r(wrong, SchedulerIntent.SetModeAction(LineMode.LessIntensive, true, mapOf(LineMode.ReadingABook to true)))
+        assertTrue(LineModes.whyActionImpossible(never.modeActions, LineMode.LessIntensive, true) != null)
+    }
+
+    /** Mode "inactivity" switched off by another mode's action leaves its "inactivity" behind it all the same. */
+    @Test
+    fun inactivity_switched_off_by_an_action_leaves_its_period() {
+        val s = r(SchedulerState.empty(), SchedulerIntent.SetModeAction(LineMode.ReadingABook, true, mapOf(LineMode.Inactivity to false)))
+        val after = s.switch(LineMode.Inactivity, true, t0).switch(LineMode.ReadingABook, true, t0 + hour)
+        assertEquals(listOf(TaskTimeRange(t0, t0 + hour)), after.panels.filter { it.restrictiveKind == PeriodKinds.INACTIVITY }.map { TaskTimeRange(it.startEpochMillis, it.endEpochMillis) })
+        assertTrue(LineMode.ReadingABook in on(after, t0 + hour) && LineMode.Inactivity !in on(after, t0 + hour))
     }
 
     @Test

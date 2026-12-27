@@ -2131,6 +2131,8 @@ class MenuControlHost(
     val onSetPopupsFarFromBottomRight: (Boolean) -> Unit = {},
     /** One of the user's modes switched ([MenuControl.mode]). */
     val onSetLineMode: (org.example.project.scheduler.domain.LineMode, Boolean) -> Unit = { _, _ -> },
+    /** What switching a mode on or off does to the others; null: the default. */
+    val onSetModeAction: (org.example.project.scheduler.domain.LineMode, Boolean, Map<org.example.project.scheduler.domain.LineMode, Boolean>?) -> Unit = { _, _, _ -> },
     /** The Claude Code logs as last read, the directory they are read from set, and read again. */
     val claudeLogs: org.example.project.claudelogs.ClaudeLogCatalog = org.example.project.claudelogs.ClaudeLogCatalog.EMPTY,
     val onSetClaudeLogsDirectory: (String) -> Unit = {},
@@ -2188,12 +2190,7 @@ internal fun MenuControlItem(control: MenuControl, title: String?, host: MenuCon
             switchRow(title ?: control.title, host.state.popupsFarFromBottomRight, onChange = host.onSetPopupsFarFromBottomRight)
         MenuControl.ModeIntensiveWhenScreenOn, MenuControl.ModeReadingABook, MenuControl.ModeLessIntensiveWhenScreenOn,
         MenuControl.ModeLessIntensive, MenuControl.ModeInactivity,
-        -> control.mode?.let { mode ->
-            switchRow(
-                title ?: control.title, org.example.project.scheduler.domain.LineModes.isOn(host.state.modeSwitches, mode),
-                onChange = { host.onSetLineMode(mode, it) },
-            )
-        }
+        -> control.mode?.let { mode -> LineModeField(mode, title ?: control.title, host.state.modeSwitches, host.state.modeActions, host.onSetLineMode, host.onSetModeAction) }
         MenuControl.Notifications ->
             switchRow(
                 title ?: control.title, host.state.notificationsEnabled,
@@ -2265,6 +2262,57 @@ internal fun MenuControlItem(control: MenuControl, title: String?, host: MenuCon
                 Text(title ?: control.title, style = MaterialTheme.typography.labelMedium)
                 ClaudeLogsDirectoryField(host.claudeLogs, host.onSetClaudeLogsDirectory, host.onRefreshClaudeLogs)
             }
+    }
+}
+
+/**
+ * One of the user's modes: its switch, and — unfolded — what switching it on and off does to the other modes, the user's to change. What
+ * cannot be is said in red: by the modes that are on, and by an action that would switch on two that cannot be together.
+ */
+@Composable
+internal fun LineModeField(
+    mode: org.example.project.scheduler.domain.LineMode,
+    label: String,
+    switches: List<org.example.project.scheduler.domain.ModeSwitch>,
+    actions: Map<String, String>,
+    onSwitch: (org.example.project.scheduler.domain.LineMode, Boolean) -> Unit,
+    onSetAction: (org.example.project.scheduler.domain.LineMode, Boolean, Map<org.example.project.scheduler.domain.LineMode, Boolean>?) -> Unit,
+) {
+    val modes = org.example.project.scheduler.domain.LineModes
+    // Refused, the row it stands in is A (docs/general/window_row.md § user edit errors).
+    val fromRow = LocalChangeFromRow.current
+    var open by remember(mode) { mutableStateOf(false) }
+    val small = MaterialTheme.typography.bodySmall
+    @Composable
+    fun error(why: String?) { if (why != null) Text("$why.", style = small, color = MaterialTheme.colorScheme.error) }
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { open = !open }) { Text(if (open) "▾" else "▸") }
+            Text(text = label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Switch(
+                checked = modes.isOn(switches, mode),
+                onCheckedChange = { on -> if (fromRow == null) onSwitch(mode, on) else fromRow { onSwitch(mode, on) } },
+            )
+        }
+        error(modes.whyImpossible(modes.impossible(modes.onNow(switches)).filter { mode == it.first || mode == it.second }.flatMap { listOf(it.first, it.second) }.distinct()))
+        for (on in listOf(true, false)) {
+            if (open) {
+                val does = modes.actionOf(actions, mode, on)
+                Text(if (on) "Switched on, it switches:" else "Switched off, it switches:", style = MaterialTheme.typography.labelMedium)
+                for (other in org.example.project.scheduler.domain.LineMode.entries) {
+                    if (other == mode) continue
+                    Row(modifier = Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("\"${other.title}\"", style = small, modifier = Modifier.weight(1f))
+                        // (nothing → on → off → nothing)
+                        TextButton(onClick = {
+                            onSetAction(mode, on, when (does[other]) { null -> does + (other to true); true -> does + (other to false); false -> does - other })
+                        }) { Text(when (does[other]) { null -> "unchanged"; true -> "on"; false -> "off" }) }
+                    }
+                }
+                if (modes.isCustom(actions, mode, on)) TextButton(onClick = { onSetAction(mode, on, null) }) { Text("Back to the default") }
+            }
+            error(modes.whyActionImpossible(actions, mode, on)?.let { (if (on) "Switched on: " else "Switched off: ") + it })
+        }
     }
 }
 

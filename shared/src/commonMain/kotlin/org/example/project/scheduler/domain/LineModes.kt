@@ -63,6 +63,72 @@ object LineModes {
         return ordered(LineMode.entries.flatMap { m -> of(all, m).let { l -> l.filterIndexed { i, s -> s.atMillis > floor || i == l.size - 1 || l[i + 1].atMillis > floor } } })
     }
 
+    // ------------------------------------------------ what a switch does to the other modes
+
+    /** Which kind of screen task [mode] asks for, a screen being on: true a less intensive one, null neither. */
+    private fun asksLess(mode: LineMode): Boolean? =
+        when (mode) {
+            LineMode.IntensiveWhenScreenOn, LineMode.ReadingABook -> false
+            LineMode.LessIntensiveWhenScreenOn, LineMode.LessIntensive -> true
+            LineMode.Inactivity -> null
+        }
+
+    /**
+     * *"Some combination of modes are impossible"*: the pairs among [on] that ask for "intensive screen tasks" and for "less intensive
+     * screen tasks", which cannot both be, once a screen is on.
+     */
+    fun impossible(on: Collection<LineMode>): List<Pair<LineMode, LineMode>> {
+        val less = on.filter { asksLess(it) == true }.sorted()
+        return on.filter { asksLess(it) == false }.sorted().flatMap { a -> less.map { a to it } }
+    }
+
+    /** [impossible] in words; null: [on] can be. */
+    fun whyImpossible(on: Collection<LineMode>): String? =
+        impossible(on).takeIf { it.isNotEmpty() }?.joinToString("; ") { (a, b) -> "\"${a.title}\" and \"${b.title}\" cannot both be on" }
+
+    /**
+     * What switching [mode] on or off does to the other modes, before the user says otherwise ([actionOf]). On: those it cannot be with
+     * go off. Off, for a less intensive one: back to the mode on by default, which it had switched off.
+     */
+    fun defaultAction(mode: LineMode, on: Boolean): Map<LineMode, Boolean> =
+        when {
+            on -> LineMode.entries.filter { impossible(listOf(mode, it)).isNotEmpty() }.associateWith { false }
+            asksLess(mode) == true -> LineMode.entries.filter { it != mode && asksLess(it) == true }.associateWith { false } + (LineMode.IntensiveWhenScreenOn to true)
+            else -> emptyMap()
+        }
+
+    private fun actionKey(mode: LineMode, on: Boolean): String = mode.name + if (on) "|on" else "|off"
+
+    /** [defaultAction], or what the user made of it ([org.example.project.scheduler.state.SchedulerState.modeActions]). */
+    fun actionOf(actions: Map<String, String>, mode: LineMode, on: Boolean): Map<LineMode, Boolean> {
+        val said = actions[actionKey(mode, on)] ?: return defaultAction(mode, on)
+        return said.split(',').mapNotNull { t -> LineMode.entries.firstOrNull { it.name == t.drop(1) && it != mode }?.let { it to t.startsWith("+") } }.toMap()
+    }
+
+    fun isCustom(actions: Map<String, String>, mode: LineMode, on: Boolean): Boolean = actionKey(mode, on) in actions
+
+    /** [actions] with that of switching [mode] on or off being [does]; null: the default one again. */
+    fun withAction(actions: Map<String, String>, mode: LineMode, on: Boolean, does: Map<LineMode, Boolean>?): Map<String, String> {
+        val key = actionKey(mode, on)
+        val kept = does?.minus(mode)
+        if (kept == null || kept == defaultAction(mode, on)) return actions - key
+        return actions + (key to kept.entries.sortedBy { it.key }.joinToString(",") { (if (it.value) "+" else "-") + it.key.name })
+    }
+
+    /** What is impossible in that action whatever else is on: what it leaves on for certain. Null: nothing. */
+    fun whyActionImpossible(actions: Map<String, String>, mode: LineMode, on: Boolean): String? =
+        whyImpossible((actionOf(actions, mode, on) + (mode to on)).filterValues { it }.keys)
+
+    /** [switches] with [mode] switched at [atMillis], and with it every other its action switches that is not so already. */
+    fun switchedWithItsAction(switches: List<ModeSwitch>, actions: Map<String, String>, mode: LineMode, on: Boolean, atMillis: Long): List<ModeSwitch> {
+        var out = switched(switches, mode, on, atMillis)
+        for ((other, to) in actionOf(actions, mode, on)) if (isOn(out, other) != to) out = switched(out, other, to, atMillis)
+        return out
+    }
+
+    /** The modes on after the last switch of each. */
+    fun onNow(switches: List<ModeSwitch>): List<LineMode> = onAt(switches, Long.MAX_VALUE)
+
     private fun ordered(switches: List<ModeSwitch>): List<ModeSwitch> = switches.sortedWith(compareBy({ it.atMillis }, { it.mode.ordinal }))
 
     /** What two devices switched since [base], as one list: each keeps what it did and what it took back. */

@@ -862,6 +862,7 @@ object SchedulerStateCodec {
             sleepingUntilMillis = sleepingUntilMillis,
             sleepingSinceMillis = sleepingSinceMillis,
             modeSwitches = modeSwitches,
+            modeActions = modeActions,
             // PRD §7 "Switch task": the outstanding refusal, flattened to its two scalars.
             forcedSwitchTaskId = forcedSwitch?.taskId?.value,
             forcedSwitchAtMillis = forcedSwitch?.atMillis,
@@ -1639,6 +1640,7 @@ object SchedulerStateCodec {
             sleepingUntilMillis = sleepingUntilMillis,
             sleepingSinceMillis = sleepingSinceMillis,
             modeSwitches = modeSwitches,
+            modeActions = modeActions,
             // PRD §7 "Switch task": both halves are needed for a refusal to mean anything, so a payload
             // written before the button existed — or a half-written one — decodes to "nothing outstanding".
             forcedSwitch =
@@ -2172,6 +2174,8 @@ private data class PersistedState(
     // on by default, which is what the app did.
     @Serializable(with = org.example.project.scheduler.domain.ModeSwitchesSerializer::class)
     val modeSwitches: List<org.example.project.scheduler.domain.ModeSwitch> = emptyList(),
+    // What a mode's switch does to the others ([SchedulerState.modeActions]); none in a payload written before 2026-12-27: the defaults.
+    val modeActions: Map<String, String> = emptyMap(),
     // PRD §7 "Switch task" (see [org.example.project.scheduler.model.ForcedTaskSwitch]): the task the user
     // refused and the instant they refused it. Missing values decode to no outstanding refusal — which is
     // what every payload written before the button existed says.
@@ -3935,6 +3939,7 @@ internal object SettingEntries {
             s.sleepingUntilMillis?.let { put("sleepingUntilMillis", it.toString()) }
             s.sleepingSinceMillis?.let { put("sleepingSinceMillis", it.toString()) }
             for (mode in LineMode.entries) LineModes.textOf(s.modeSwitches, mode)?.let { put("mode|" + mode.name, it) }
+            for ((key, does) in s.modeActions) put("modeAction|" + key, does)
             put("newAlarmDefaults", json.encodeToString(PersistedAlarm.serializer(), s.newAlarmDefaults.toPersisted()))
             put("newTimerDefaults", json.encodeToString(PersistedTimer.serializer(), s.newTimerDefaults.toPersisted()))
             put("newQuotaDefaults", json.encodeToString(PersistedQuota.serializer(), s.newQuotaDefaults.toPersisted()))
@@ -3990,6 +3995,7 @@ internal object SettingEntries {
             "sleepingUntilMillis" -> s.copy(sleepingUntilMillis = value?.toLong())
             "sleepingSinceMillis" -> s.copy(sleepingSinceMillis = value?.toLong())
             "mode" -> LineMode.entries.firstOrNull { it.name == parts[1] }?.let { s.copy(modeSwitches = LineModes.withText(s.modeSwitches, it, value)) } ?: s
+            "modeAction" -> key.substringAfter('|').let { s.copy(modeActions = if (value == null) s.modeActions - it else s.modeActions + (it to value)) }
             else -> if (value == null) s else withScalar(s, key, value)
         }
     }

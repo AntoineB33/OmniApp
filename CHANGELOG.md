@@ -8,6 +8,15 @@ Newest first within each section.
 
 ---
 
+### What a mode switches with it, and combinations that cannot be — 2026-12-27
+
+*"Some combination of modes are impossible"*, and the user: *"There are actions by default that switch some and some off, but the user can
+customize it how they want with an error showing when there is an error."*
+- Switching a mode on switches off those it cannot be with; a less intensive one switched off gives the default mode back. One Ctrl+Z.
+- Each is the user's to change, on and off apart, under the mode's switch. A combination that cannot be is refused with an error.
+- `SchedulerState.modeActions`, a new field with a default: older payloads read the same. No SQLite nor Supabase migration. The client
+  apps need a rebuild.
+
 ### Less intensive screen tasks: two breaks in two hours — 2026-12-27
 
 *"i=[s, s+2h], s has "less intensive screen tasks""* (`default constraints and optimization goals.md`; one hour before).

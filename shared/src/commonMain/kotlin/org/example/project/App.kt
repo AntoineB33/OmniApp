@@ -5081,6 +5081,7 @@ fun App(store: SchedulerStore? = createDefaultSchedulerStore(), host: AppSchedul
                         onSetSoundMuted = { vm.dispatch(inMenu(SchedulerIntent.SetSoundMuted(it))) },
                         onSetPopupsFarFromBottomRight = { vm.dispatch(inMenu(SchedulerIntent.SetPopupsFarFromBottomRight(it))) },
                         onSetLineMode = { mode, on -> vm.dispatch(inMenu(SchedulerIntent.SetLineMode(mode, on))) },
+                        onSetModeAction = { mode, on, does -> vm.dispatch(inMenu(SchedulerIntent.SetModeAction(mode, on, does))) },
                         onLookAwayNow = { engine.restartLookAway() },
                         onSwitchTask = { engine.forceTaskSwitch() },
                         onToggleSleepWork = {

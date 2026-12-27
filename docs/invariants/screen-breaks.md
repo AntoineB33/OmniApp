@@ -91,6 +91,12 @@ needs the eyes.
   the one place it is decided, for every combination: of two that contradict each other the one switched on last is, and of
   the others what it leaves possible. **"Intensive screen tasks when screen on" is on by default**; "reading a book", "less intensive screen
   tasks when screen on", "less intensive screen tasks" and "inactivity" are off.
+- **Some combinations are impossible** (user 2026-12-27; `LineModes.impossible`): one that asks for "intensive screen tasks" and one for
+  "less intensive". **Switching a mode switches others with it** (`LineModes.actionOf`, one action for on, one for off): by default, on
+  switches off those it cannot be with; a less intensive one off gives "intensive screen tasks when screen on" back. The user changes each
+  under the mode's switch (`LineModeField`; `SchedulerState.modeActions` keeps only what is not the default). A switch that would end on a
+  NEW impossible pair is refused (`EditRefusal`), and an action that is one in itself says so in red. Two devices' switches merged can still
+  make one: it is shown in red, and the one switched on last is.
 - **So with a screen on, a break due waits ahead of the chip** (*"away from screen and moving" → no "intensive screen tasks"*): told once,
   where it fell due (`SchedulerEngine.tellDue`), and taken when the screen goes off. With every screen off, or that mode off, it is entered
   where it falls.

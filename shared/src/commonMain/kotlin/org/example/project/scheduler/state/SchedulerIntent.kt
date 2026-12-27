@@ -1258,6 +1258,16 @@ sealed interface SchedulerIntent {
     ) : SchedulerIntent
 
     /**
+     * What switching [mode] on (or off: not [on]) does to the other modes: on, off, or — absent from [does] — nothing. Null: the default
+     * again. Persisted and synced; one History Unit.
+     */
+    data class SetModeAction(
+        val mode: org.example.project.scheduler.domain.LineMode,
+        val on: Boolean,
+        val does: Map<org.example.project.scheduler.domain.LineMode, Boolean>?,
+    ) : SchedulerIntent
+
+    /**
      * PRD §7 **"Switch task"** — the lateral-menu button and its system-wide `Ctrl+Shift+Alt+Z` chord: the
      * task the now-line sits on at [nowMillis] is refused there, so the plan starts a *different* one from
      * [nowMillis] on.

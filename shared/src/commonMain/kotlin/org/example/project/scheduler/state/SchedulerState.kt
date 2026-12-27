@@ -1169,6 +1169,11 @@ data class SchedulerState(
      */
     val modeSwitches: List<org.example.project.scheduler.domain.ModeSwitch> = emptyList(),
     /**
+     * What switching a mode on or off does to the others, where the user made it other than the default
+     * ([org.example.project.scheduler.domain.LineModes.actionOf]): "<mode>|on" or "<mode>|off" → "+<mode>,-<mode>". Persisted and synced.
+     */
+    val modeActions: Map<String, String> = emptyMap(),
+    /**
      * PRD §4 **Default sub-tree**: the template grafted under every task the user creates by typing into an
      * empty cell — a tree of titles, each either minting a fresh task id or bound to one existing task (see
      * [org.example.project.scheduler.model.DefaultSubtreeNode]). Authoritative user data (nothing re-derives
